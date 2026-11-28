@@ -159,7 +159,8 @@ filters; the browser does not duplicate their theme or visibility policy.
 The loading worker draws the SlopWorld logo, timed progress and a four-second hint
 on black using the console atlas. The page shares its renderer for fallback.
 Stage weights in loading-renderer.js come from interpreted Firefox startup timings.
-The workspace owns animated backdrop downloads from its first frame onward.
+The workspace gives its first live frame a paint opportunity before requesting
+the animated backdrop, and starts the download only when the backdrop is visible.
 Browser backdrop rendering consumes the native dimming preference;
 profile files stay read-only and browser changes remain local to its origin.
 Selecting server output or reconnecting observes shared playback. An orderly exit applies stop-on-exit only

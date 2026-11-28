@@ -21,13 +21,18 @@ export function startWorkspace(managed, canvas, initialTime = 0) {
   const backgroundAbort = new AbortController();
   let background = null;
   let backgroundStarted = performance.now()/1000;
-  const backgroundReady = loadBackground(backgroundAbort.signal)
-    .then(animation=>animation ? {animation,started:performance.now()/1000} : null);
-  backgroundReady.then(value => {
-    const animation=value?.animation;
-    if (backgroundAbort.signal.aborted) { animation?.dispose(); return; }
-    background=animation;backgroundStarted=value?.started ?? backgroundStarted;
-  }).catch(error=>{if(error.name!=='AbortError') console.warn('Workspace background unavailable:',String(error));});
+  let backgroundRequested = false;
+  async function startBackground() {
+    backgroundRequested = true;
+    try {
+      const animation = await loadBackground(backgroundAbort.signal);
+      if (backgroundAbort.signal.aborted) { animation?.dispose(); return; }
+      background = animation;
+      backgroundStarted = performance.now()/1000;
+    } catch (error) {
+      if (error.name !== 'AbortError') console.warn('Workspace background unavailable:', String(error));
+    }
+  }
   const parameters = workspaceParameters();
   managed.WorkspacePacketCache(workspaceOption(parameters,'packetCache'));
   let rowCommands=parameters.get('rowCommands')==='1';
@@ -63,7 +68,10 @@ export function startWorkspace(managed, canvas, initialTime = 0) {
     activationKey: key => managed.WorkspaceFullscreenKey(key),
     get allowFrameReuse() { return reuseCanvas && !managed.WorkspaceBackgroundVisible(); },
     drawBackground(context) {
-      if (!managed.WorkspaceBackgroundVisible() || !background) return;
+      if (!managed.WorkspaceBackgroundVisible()) return;
+      // Admission on a later live frame leaves a paint opportunity for the initial UI.
+      if (!backgroundRequested && state.frames > 0) void startBackground();
+      if (!background) return;
       background.advance(performance.now()/1000-backgroundStarted);
       context.save();context.setTransform(scale,0,0,scale,0,0);
       background.draw(context,canvas.width/scale,canvas.height/scale,managed.WorkspaceBackgroundDimming());

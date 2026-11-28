@@ -210,9 +210,10 @@ export async function startRuntime(dotnet, parameters = workspaceParameters(), {
                     workspace.fonts = JSON.parse(exports.Probe.WorkspaceFontSnapshot());
                     workspace.game = JSON.parse(exports.Probe.GameSnapshot());
                 }
-                workspace.live = (await loadModule('./workspace.js')).startWorkspace(exports.Probe, canvas, 0);
+                const {startWorkspace} = await loadModule('./workspace.js');
                 window.__loading?.status('ready');
                 await paint(true);
+                workspace.live = startWorkspace(exports.Probe, canvas, 0);
                 document.body.classList.add('ready');
                 window.__loading?.finish();
 
