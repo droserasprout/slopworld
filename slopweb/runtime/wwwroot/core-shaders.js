@@ -1,6 +1,6 @@
 // Verse and Waylith open shaders synchronously. Keep MEMFS metadata available
 // to stat/readdir and materialize a file only when MEMFS accesses its contents.
-export function mountCoreShaders(fs, catalog, read = readShader) {
+export function mountCoreShaders(fs, catalog, read = readBinaryFile) {
   for (const [path, size] of catalog) {
     if (!/^(Data\/Core\/Shaders|Rendering\/Shaders)\//.test(path)
         || path.split('/').some(part => !part || part === '.' || part === '..')
@@ -28,7 +28,7 @@ export function mountCoreShaders(fs, catalog, read = readShader) {
   }
 }
 
-function readShader(url) {
+export function readBinaryFile(url) {
   const request = new XMLHttpRequest();
   request.open('GET', url, false);
   // Window synchronous XHR supports binary through this single-byte encoding.

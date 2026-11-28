@@ -59,7 +59,7 @@ internal static class CoreBootstrap
             "Core-only bootstrap: custom CLR injection callbacks replaced with guards rejecting mod assemblies",
             BrowserTextLayoutPatch.Description
         );
-        PatchRuntimeServices(root, resolver);
+        PatchRuntimeServices(root, resolver, adapter);
         PatchCoreLoading(root, resolver, adapter);
         BrowserSteamPatch.Apply(root, resolver);
         BrowserVulkanPatch.Apply(root, resolver);
@@ -374,7 +374,11 @@ internal static class CoreBootstrap
         ExpandBranches(method);
     }
 
-    private static void PatchRuntimeServices(string root, IAssemblyResolver resolver)
+    private static void PatchRuntimeServices(
+        string root,
+        IAssemblyResolver resolver,
+        TypeDefinition probe
+    )
     {
         var path = Path.Combine(root, "game", "Waylith.dll");
         using var target = AssemblyDefinition.ReadAssembly(
@@ -382,6 +386,7 @@ internal static class CoreBootstrap
             new ReaderParameters { InMemory = true, AssemblyResolver = resolver }
         );
         using var adapters = AssemblyDefinition.ReadAssembly(Path.Combine(root, "Adapters.dll"));
+        BrowserEcoPackPatch.Apply(target.MainModule, probe);
         var applyTexture = target
             .MainModule.Types.Single(t => t.FullName == "Waylith.Rendering.Texture2D")
             .Methods.Single(m => m.Name == "Apply");
@@ -450,6 +455,7 @@ internal static class CoreBootstrap
             root,
             "Waylith uses the stopwatch clock and disables custom CLR profiling and injection splices",
             "Cache writes execute serially using the installed atomic writer; zero cache worker threads",
+            "AssetPack registers loose Eco members before alias resolution and reads their compressed payloads on demand",
             "AssetPack retains its readable browser mapping without native OS resident-page advice",
             "Texture2D.Apply retains CPU pixels for WebGL capture instead of discarding them after headless native upload"
         );

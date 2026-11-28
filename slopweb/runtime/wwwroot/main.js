@@ -4,7 +4,7 @@ import { workspaceViewport, workspaceParameters } from './workspace-viewport.js'
 import { loadStartupAssembly, loadStartupAssemblies } from './startup-assemblies.js';
 import { yieldStartupPaint } from './startup-yield.js';
 import { jukeboxLikes } from './jukebox-likes.js';
-import { mountCoreShaders } from './core-shaders.js';
+import { mountCoreShaders, readBinaryFile } from './core-shaders.js';
 import { installCoreLanguage } from './core-language.js';
 function entryReport(probe) {
     try { return JSON.parse(probe.EntryReport()); }
@@ -30,6 +30,7 @@ export async function startRuntime(dotnet, parameters = workspaceParameters(), {
         if (!parameters.has('managedDebug')) builder.withDebugging(0);
         const runtime = await builder.create();
         const exports = await runtime.getAssemblyExports('Probe.dll');
+        runtime.setModuleImports('eco-members', {read: hash => readBinaryFile('./assets/eco-members/' + hash)});
         const assemblyRequest = published ? null : fetch;
         const loadAssembly = published
             ? (_, file) => exports.Probe.LoadPublishedAssembly(file.replace(/\.dll$/, ''))

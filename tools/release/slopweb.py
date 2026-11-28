@@ -101,6 +101,7 @@ AOT_SOURCES = (
     'BrowserInput.cs',
     'BrowserMod.cs',
     'BrowserEntry.cs',
+    'BrowserEcoMembers.cs',
     'CoreLanguagePacks.cs',
     'BrowserWorkspace.cs',
     'BrowserCursor.cs',

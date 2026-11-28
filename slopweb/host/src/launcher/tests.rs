@@ -853,11 +853,32 @@ fn assets_phase_stages_entry_and_workspace_members_without_full_pack() {
             .unwrap();
         source.write_all(name.as_bytes()).unwrap();
     }
+    let terrain = "Resources/Textures/Terrain/soil.dds";
+    source
+        .start_file(
+            terrain,
+            zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored),
+        )
+        .unwrap();
+    source.write_all(b"soil").unwrap();
     source.finish().unwrap();
     preparation::assets(&game, &root).unwrap();
     assert!(!root.join("assets/Assets.zip").exists());
     let mut eco = zip::ZipArchive::new(File::open(root.join("assets/Eco.zip")).unwrap()).unwrap();
-    assert_eq!(eco.len(), keep.len());
+    assert_eq!(eco.len(), keep.len() + 1);
+    assert!(eco.by_name(terrain).is_err());
+    let hash = files::digest_bytes(b"soil");
+    let catalog: serde_json::Value =
+        serde_json::from_reader(eco.by_name("slopweb.members").unwrap()).unwrap();
+    assert_eq!(
+        catalog,
+        serde_json::json!([[terrain, hash, 4, 4, 0xeb7ea1ee_u32, 0]])
+    );
+    assert_eq!(
+        fs::read(root.join("assets/eco-members").join(hash)).unwrap(),
+        b"soil"
+    );
     for name in keep {
         let mut contents = String::new();
         eco.by_name(name)

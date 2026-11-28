@@ -9,6 +9,7 @@ use serde_json::{Map, Value, json};
 use std::{
     collections::BTreeMap,
     fs::{self, File},
+    io::Read,
     path::{Path, PathBuf},
     process::Command,
     time::Instant,
@@ -54,12 +55,62 @@ fn eco_member(name: &str) -> bool {
 fn eco_archive(source: &Path, destination: &Path) -> Result<()> {
     let mut source = zip::ZipArchive::new(File::open(source)?)?;
     let mut archive = ZipWriter::new(File::create(destination)?);
+    let loose = destination.with_file_name("eco-members");
+    let mut catalog = Vec::new();
     for index in 0..source.len() {
         // Waylith reads stored and Zstandard members directly from the ZIP mapping.
-        let member = source.by_index_raw(index)?;
-        if eco_member(member.name()) {
+        let mut member = source.by_index_raw(index)?;
+        let name = member.name().to_owned();
+        ensure!(name != "slopweb.members", "Reserved Eco member: {name}");
+        if !eco_member(&name) {
+            continue;
+        }
+        let codec = match member.compression() {
+            zip::CompressionMethod::ZSTD => Some(1),
+            zip::CompressionMethod::Stored if !name.ends_with(".lz4") => Some(0),
+            _ => None,
+        };
+        // Entry reads the shared effects in Other synchronously during bootstrap.
+        let defer = name.starts_with("Resources/Textures/Terrain/")
+            || name.starts_with("Resources/Textures/Weather/")
+            || name.starts_with("Resources/Fonts/")
+            || name.starts_with("Resources/Sounds/")
+            || (name.starts_with("Resources/Textures/")
+                && !name.starts_with("Resources/Textures/Other/")
+                && member.compressed_size() >= 128 * 1024);
+        if let Some(codec) = codec
+            && defer
+            && member.size() <= i32::MAX as u64
+            && member.compressed_size() <= i32::MAX as u64
+        {
+            let mut bytes = Vec::new();
+            member.read_to_end(&mut bytes)?;
+            ensure!(
+                bytes.len() as u64 == member.compressed_size(),
+                "Incomplete Eco member: {name}"
+            );
+            let hash = files::digest_bytes(&bytes);
+            fs::create_dir_all(&loose)?;
+            fs::write(loose.join(&hash), &bytes)?;
+            catalog.push((
+                name,
+                hash,
+                bytes.len(),
+                member.size(),
+                member.crc32(),
+                codec,
+            ));
+        } else {
             archive.raw_copy_file(member)?;
         }
+    }
+    if !catalog.is_empty() {
+        archive.start_file(
+            "slopweb.members",
+            zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored),
+        )?;
+        serde_json::to_writer(&mut archive, &catalog)?;
     }
     archive.finish()?;
     Ok(())
@@ -245,7 +296,7 @@ fn plan(
             Phase::Assets,
             Inputs::new(),
             files::inputs(game, &["Assets.zip", "Data/Core", "Rendering/Shaders"])?,
-            json!("eco-assets-locales-v5"),
+            json!("eco-assets-loose-v7"),
         ),
         (
             Phase::Fonts,
