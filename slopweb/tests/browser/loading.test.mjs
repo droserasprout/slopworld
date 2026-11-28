@@ -29,8 +29,9 @@ test('renderer centers progress, rotates bottom-left hints at four seconds and r
   t.mock.method(globalThis,'clearInterval',()=>{tick=null;});
   t.mock.method(globalThis,'fetch',async()=>new Response('one\ntwo'));
   const rows=new Map(),images=[];
+  let logoBounds;
   const context={setTransform(){},fillRect(){rows.clear();},drawImage(image,sx,sy,w,h,x,y){
-    if(!image.path.includes('LoadingFont'))return;
+    if(image.path==='./favicon.png'){logoBounds=[sx,sy,w,h];return;}
     const row=rows.get(y)??{x,text:''};
     row.text+=String.fromCharCode(32+(sx-1)/34+16*(sy-1)/66);
     rows.set(y,row);
@@ -39,11 +40,12 @@ test('renderer centers progress, rotates bottom-left hints at four seconds and r
     async path=>{images.push(path);return {path};},()=>{});
   await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(images,['./mod/LoadingFont.png','./favicon.png']);
-  assert.deepEqual([...rows.values()][0],{x:322,text:'Loading 0%...'});
-  const hint=()=>rows.get(560);
+  assert.deepEqual(logoBounds,[368,258,64,64]);
+  assert.deepEqual(rows.get(326),{x:348,text:'Loading 0%...'});
+  const hint=()=>rows.get(572);
   const first=hint().text;
   assert.match(first,/^Hint: (one|two)$/);
-  assert.equal(hint().x,16);
+  assert.equal(hint().x,12);
   now=3999;tick();assert.equal(hint().text,first);
   now=4000;tick();assert.notEqual(hint().text,first);
   view.finish();assert.equal(tick,null);

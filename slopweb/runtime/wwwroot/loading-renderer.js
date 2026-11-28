@@ -43,10 +43,11 @@ export function renderLoading(canvas,viewport,referenceAppearance,loadImage,repo
     const scale=viewport.uiScale,width=canvas.width/scale,height=canvas.height/scale;
     context.setTransform(scale,0,0,scale,0,0);
     context.fillStyle='#000';context.fillRect(0,0,width,height);
-    const size=Math.min(128,width*.32,height*.30),top=(height-size-32)/2;
+    const size=Math.min(64,width*.32,height*.30);
+    const font=Math.min(16,width/14,height/8),advance=font/2;
+    const gap=4,top=(height-size-gap-font)/2;
     if(logo)context.drawImage(logo,(width-size)/2,top,size,size);
     if(!atlas)return;
-    const font=Math.min(24,width/14,height/8),advance=font/2;
     function line(text,x,y) {
       for(const char of text) {
         const code=char.charCodeAt(0),slot=(code>=32 && code<=126 ? code : 63)-32;
@@ -55,9 +56,9 @@ export function renderLoading(canvas,viewport,referenceAppearance,loadImage,repo
       }
     }
     const status='Loading '+percent+'%...';
-    line(status,(width-status.length*advance)/2,top+size+8);
+    line(status,(width-status.length*advance)/2,top+size+gap);
     if(!hint)return;
-    const padding=Math.min(16,width*.04),columns=Math.max(1,Math.floor((width-2*padding)/advance));
+    const padding=Math.min(12,width*.04),columns=Math.max(1,Math.floor((width-2*padding)/advance));
     const lines=[];
     let row='';
     for(const word of ('Hint: '+hint).split(/\s+/)) {
