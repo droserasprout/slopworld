@@ -79,6 +79,7 @@ internal static class CoreBootstrap
         );
         using var adapters = AssemblyDefinition.ReadAssembly(Path.Combine(root, "Adapters.dll"));
         BrowserLanguagePatch.Apply(target, probe);
+        BrowserXmlParserCache.Apply(target.MainModule);
         BrowserDefXmlPatch.Apply(
             target.MainModule,
             adapters.MainModule.GetType("BrowserAdapters.BrowserDefXml")

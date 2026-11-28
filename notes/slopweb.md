@@ -106,6 +106,8 @@ During Entry’s private definition load, file-backed Core XML roots share the f
 document. Combining them follows the native asset order and records the original
 file and mod for every top-level node. Translation keys, patches, inheritance and
 definition conversion then consume the combined tree through their native loaders.
+The converter caches each concrete type’s selected delegate in its native field,
+list-item or definition parser cache, including delegates shared across types.
 Browser staging leaves texture-only static field initialization to the CLR. Initializers with other calls or writes retain the game’s eager startup behavior.
 The pack omits expansion menu backgrounds and non-UI audio except the placeholder.
 Source-only shaders register their identities and scene-grab declarations at startup. The first layout or validation query runs Waylith’s native layout loader. Explicit layouts and precompiled stages retain their native initialization.
