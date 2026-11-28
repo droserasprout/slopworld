@@ -45,7 +45,7 @@ export function renderLoading(canvas,viewport,referenceAppearance,loadImage,repo
     context.fillStyle='#000';context.fillRect(0,0,width,height);
     const size=Math.min(64,width*.32,height*.30);
     const font=Math.min(16,width/14,height/8),advance=font/2;
-    const gap=8,top=(height-size-gap-font)/2;
+    const gap=16,top=(height-size-gap-font)/2;
     if(logo)context.drawImage(logo,(width-size)/2,top,size,size);
     if(!atlas)return;
     function line(text,x,y) {

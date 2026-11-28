@@ -40,8 +40,8 @@ test('renderer centers progress, rotates bottom-left hints at four seconds and r
     async path=>{images.push(path);return {path};},()=>{});
   await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(images,['./mod/LoadingFont.png','./favicon.png']);
-  assert.deepEqual(logoBounds,[368,256,64,64]);
-  assert.deepEqual(rows.get(328),{x:348,text:'Loading 0%...'});
+  assert.deepEqual(logoBounds,[368,252,64,64]);
+  assert.deepEqual(rows.get(332),{x:348,text:'Loading 0%...'});
   const hint=()=>rows.get(572);
   const first=hint().text;
   assert.match(first,/^Hint: (one|two)$/);
