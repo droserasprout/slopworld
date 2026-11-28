@@ -45,7 +45,11 @@ public partial class Probe
     ) => switchLanguage = select;
 
     [JSExport]
-    public static void InstallCoreLanguage(byte[] archive) => languagePacks.Install(archive);
+    public static void AddCoreLanguageFile(string path, byte[] contents) =>
+        languagePacks.Add(path, contents);
+
+    [JSExport]
+    public static void FinishCoreLanguage(bool commit) => languagePacks.Finish(commit);
 
     public static string StartupLanguage(string nativeDefault) =>
         languagePacks.StartupLanguage(nativeDefault);

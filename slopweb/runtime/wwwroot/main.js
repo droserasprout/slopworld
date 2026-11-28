@@ -4,6 +4,7 @@ import { workspaceViewport, workspaceParameters } from './workspace-viewport.js'
 import { loadStartupAssembly, loadStartupAssemblies } from './startup-assemblies.js';
 import { yieldStartupPaint } from './startup-yield.js';
 import { jukeboxLikes } from './jukebox-likes.js';
+import { mountCoreShaders } from './core-shaders.js';
 import { installCoreLanguage } from './core-language.js';
 function entryReport(probe) {
     try { return JSON.parse(probe.EntryReport()); }
@@ -109,6 +110,9 @@ export async function startRuntime(dotnet, parameters = workspaceParameters(), {
             runtime.setModuleImports('jukebox-likes', jukeboxLikes(window));
             exports.Probe.InstallPlatform(new URL('.', window.location.href).href);
             stage = 'Installing assets/Core.zip and language';
+            const shaders = await fetch('./assets/shaders.json');
+            if (!shaders.ok) throw new Error('Core shader catalog: HTTP ' + shaders.status);
+            mountCoreShaders(runtime.Module?.FS, await shaders.json());
             const response = await fetch('./assets/Core.zip');
             if (!response.ok) throw new Error(`Core.zip: HTTP ${response.status}`);
             const core = new Uint8Array(await response.arrayBuffer());

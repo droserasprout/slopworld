@@ -63,11 +63,25 @@ fn core_archive_keeps_fallback_and_names_and_delivers_each_selected_layout() {
         "loose override"
     );
     let packs = temp.path().join("locales");
+    let locale_files = |folder: &str| {
+        let dir = packs.join(folder);
+        let entries: Vec<(String, u64)> =
+            serde_json::from_reader(File::open(dir.join("files.json")).unwrap()).unwrap();
+        entries
+            .into_iter()
+            .enumerate()
+            .map(|(index, (name, size))| {
+                let data = fs::read_to_string(dir.join(index.to_string())).unwrap();
+                assert_eq!(data.len() as u64, size);
+                (name, data)
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
     assert_eq!(
-        contents(&packs.join("French (Français).zip"))["French (Français).tar"],
+        locale_files("French (Français)")["French (Français).tar"],
         "tar contents"
     );
-    let loose = contents(&packs.join("Custom.zip"));
+    let loose = locale_files("Custom");
     assert_eq!(loose["Custom/Keyed/strings.xml"], "loose contents");
     assert_eq!(loose["Custom/LanguageInfo.xml"], "metadata");
     write(&languages, "Custom/unsafe.DLL", "dll");

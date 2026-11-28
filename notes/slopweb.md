@@ -97,10 +97,10 @@ map it at `/Assets.zip` before its first synchronous read. Entry retains the bak
 catalogs, Core textures (including def icons), fonts and UI sounds. The host bakes the planet backdrop from the original installation. The browser uses prepared frames and skips the original full-resolution texture.
 Browser staging leaves texture-only static field initialization to the CLR. Initializers with other calls or writes retain the game’s eager startup behavior.
 The pack omits expansion menu backgrounds and non-UI audio except the placeholder.
+The Core shader catalog supplies native paths and sizes. A synchronous first read fetches the loose shader and subsequent reads use its browser filesystem contents.
 The Core metadata preview is fetched as a loose PNG when its native getter is first used.
 Core carries English fallback data and the folder names Verse uses to enumerate
-installed languages. Other translations are separate packs, fetched before Entry
-when selected. Native language controls reload the workspace with the selected
+installed languages. Each deferred language has a file catalog. Selecting it fetches its native tar or loose files individually before Entry. The runtime checks each transfer length and publishes the selection only after every file is staged. Native language controls reload the workspace with the selected
 folder so Entry also rebuilds its browser-only mod content and keybindings.
 The workspace soundtrack and prepared background frames have separate delivery paths.
 Assembly loading, archive transfer, font installation and startup stages yield to

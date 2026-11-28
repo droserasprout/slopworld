@@ -1,6 +1,5 @@
 // Entry reads language files synchronously. Keep catalog directories visible to
 // Verse while a selected translation is downloaded and validated before startup.
-using System.IO.Compression;
 
 internal sealed class CoreLanguagePacks(string root)
 {
@@ -42,55 +41,61 @@ internal sealed class CoreLanguagePacks(string root)
         : deferred.Contains(nativePreference) ? "English"
         : nativePreference;
 
-    internal void Install(byte[] bytes)
+    private DirectoryInfo? staging;
+
+    internal void Add(string name, byte[] bytes)
     {
-        var folder = pending ?? throw new InvalidOperationException("No selected language pack");
-        using var archive = new ZipArchive(new MemoryStream(bytes));
-        bool tar = archive.Entries.Count == 1 && archive.Entries[0].FullName == folder + ".tar";
+        var folder = pending ?? throw new InvalidOperationException("No selected language");
         if (
-            !tar
+            name != folder + ".tar"
             && (
-                archive.Entries.Count == 0
-                || archive.Entries.Any(entry =>
-                    !entry.FullName.StartsWith(folder + "/", StringComparison.Ordinal)
-                    || entry.FullName.Split('/').Any(part => part is "" or "." or "..")
-                    || entry.FullName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
-                )
+                !name.StartsWith(folder + "/", StringComparison.Ordinal)
+                || name.Split('/').Any(part => part is "" or "." or "..")
+                || name.Contains('\\')
+                || name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
             )
         )
-            throw new InvalidDataException("Unexpected language pack contents");
+            throw new InvalidDataException("Unexpected language file");
 
-        // A failed or truncated pack must leave an enumerable catalog entry and
-        // allow native startup to fall back without exposing partial translations.
-        var temporary = Directory.CreateDirectory(
+        staging ??= Directory.CreateDirectory(
             Path.Combine(root, ".install-" + Guid.NewGuid().ToString("N"))
         );
+        var path = Path.Combine(staging.FullName, name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var file = new FileStream(path, FileMode.CreateNew);
+        file.Write(bytes);
+    }
+
+    internal void Finish(bool commit)
+    {
         try
         {
-            archive.ExtractToDirectory(temporary.FullName);
-            var placeholder = Path.Combine(root, folder);
+            if (!commit)
+                return;
+            if (pending == null || staging == null)
+                throw new InvalidDataException("Empty language selection");
+            var source = staging.GetFileSystemInfos().Single();
+            var placeholder = Path.Combine(root, pending);
             Directory.Delete(placeholder);
             try
             {
-                if (tar)
-                    File.Move(
-                        Path.Combine(temporary.FullName, folder + ".tar"),
-                        placeholder + ".tar"
-                    );
+                if (source is FileInfo tar)
+                    tar.MoveTo(placeholder + ".tar");
                 else
-                    Directory.Move(Path.Combine(temporary.FullName, folder), placeholder);
+                    ((DirectoryInfo)source).MoveTo(placeholder);
             }
             catch
             {
                 Directory.CreateDirectory(placeholder);
                 throw;
             }
-            deferred.Remove(folder);
+            deferred.Remove(pending);
             pending = null;
         }
         finally
         {
-            temporary.Delete(true);
+            staging?.Delete(true);
+            staging = null;
         }
     }
 }

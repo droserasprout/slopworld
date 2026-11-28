@@ -35,7 +35,7 @@ async function start({published=false, query='', failAt='', incomplete=false, as
   };
   const fetch=async path=>{calls.push(['fetch',path]);return {ok:true,headers:new Headers(assetHeaders ?? {'x-slop-decoded-length':incomplete?'2':'1'}),
     arrayBuffer:async()=>new TextEncoder().encode(path).buffer,
-    json:async()=>path==='./game/manifest.json'?[{file:'Game.dll'}]:[],
+    json:async()=>path==='./game/manifest.json'?[{file:'Game.dll'}]:path.endsWith('/files.json')?[['Loose/text.xml', './assets/locales/Loose/0'.length]]:[],
     text:async()=>'{}',
     // Reader-only body, as on browsers without async stream iteration.
     body:{getReader:()=>new Response(new Uint8Array([1])).body.getReader()}};};
@@ -236,8 +236,8 @@ test('selected Core locale installs before native Entry in both execution modes'
   for(const published of [false,true]) {
     const {calls,result}=await start({published,query:'language=Loose'});
     assert.equal(result.error,undefined);
-    const transfer=calls.findIndex(c=>c[0]==='fetch'&&c[1]==='./assets/locales/Loose.zip');
-    const install=calls.findIndex(c=>c[0]==='InstallCoreLanguage');
+    const transfer=calls.findIndex(c=>c[0]==='fetch'&&c[1]==='./assets/locales/Loose/files.json');
+    const install=calls.findIndex(c=>c[0]==='FinishCoreLanguage');
     assert.ok(calls.findIndex(c=>c[0]==='InstallCore')<transfer && transfer<install);
     assert.ok(install<calls.findIndex(c=>c[0]==='StartEntry'));
     assert.ok(calls.findLastIndex(c=>c[0]==='EntryFrame')<calls.findIndex(c=>c[0]==='EnableLanguageMenu'));

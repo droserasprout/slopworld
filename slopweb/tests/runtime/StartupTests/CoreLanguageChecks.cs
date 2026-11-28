@@ -1,16 +1,7 @@
-using System.IO.Compression;
+using System.Text;
 
 internal static class CoreLanguageChecks
 {
-    private static byte[] Pack(string name, string text)
-    {
-        using var bytes = new MemoryStream();
-        using (var archive = new ZipArchive(bytes, ZipArchiveMode.Create, true))
-        using (var writer = new StreamWriter(archive.CreateEntry(name).Open()))
-            writer.Write(text);
-        return bytes.ToArray();
-    }
-
     internal static void Run()
     {
         var temp = Directory.CreateTempSubdirectory();
@@ -42,10 +33,14 @@ internal static class CoreLanguageChecks
             {
                 try
                 {
-                    packs.Install(Pack(invalid, "bad"));
+                    packs.Add("Loose/test.xml", [1]);
+                    packs.Add(invalid, [2]);
                     throw new Exception("Accepted invalid locale member");
                 }
-                catch (InvalidDataException) { }
+                catch (InvalidDataException)
+                {
+                    packs.Finish(false);
+                }
             }
             if (
                 packs.StartupLanguage("Loose") != "English"
@@ -54,7 +49,8 @@ internal static class CoreLanguageChecks
                 throw new Exception("Failed pack promoted an unmaterialized catalog entry");
             if (Directory.EnumerateFileSystemEntries(Path.Combine(temp.FullName, "Loose")).Any())
                 throw new Exception("A failed pack published partial data");
-            packs.Install(Pack("Loose/Keyed/test.xml", "translated"));
+            packs.Add("Loose/Keyed/test.xml", Encoding.UTF8.GetBytes("translated"));
+            packs.Finish(true);
             if (
                 packs.StartupLanguage("Loose") != "Loose"
                 || packs.StartupLanguage("English") != "English"
@@ -65,7 +61,8 @@ internal static class CoreLanguageChecks
 
             if (packs.Choose("French (Français)", "English") != "French (Français)")
                 throw new Exception("Did not request selected tar language");
-            packs.Install(Pack("French (Français).tar", "original tar"));
+            packs.Add("French (Français).tar", Encoding.UTF8.GetBytes("original tar"));
+            packs.Finish(true);
             if (
                 packs.StartupLanguage("English") != "French (Français)"
                 || File.ReadAllText(Path.Combine(temp.FullName, "French (Français).tar"))

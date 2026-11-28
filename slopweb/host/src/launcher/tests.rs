@@ -290,7 +290,7 @@ fn malicious_private_cache_pointer_and_symlink_inputs_are_rejected() {
     files::files(temp.path()).unwrap_err();
 }
 #[test]
-fn core_archive_contains_only_core_and_shaders_and_rejects_dlls() {
+fn core_stages_shaders_as_loose_files_and_rejects_dlls() {
     let temp = tempfile::tempdir().unwrap();
     let game = temp.path().join("game");
     let archive = temp.path().join("Core.zip");
@@ -299,7 +299,18 @@ fn core_archive_contains_only_core_and_shaders_and_rejects_dlls() {
     write(game.join("Data/Expansion/private.xml"), "expansion");
     preparation::core_archive(&game, &archive).unwrap();
     let mut zip = zip::ZipArchive::new(File::open(&archive).unwrap()).unwrap();
-    assert_eq!(zip.len(), 2);
+    assert_eq!(zip.len(), 1);
+    assert_eq!(
+        fs::read(temp.path().join("shaders/Rendering/Shaders/a.shader")).unwrap(),
+        b"shader"
+    );
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(
+            &fs::read(temp.path().join("shaders.json")).unwrap()
+        )
+        .unwrap(),
+        serde_json::json!([["Rendering/Shaders/a.shader", 6]])
+    );
     zip.by_name("Data/Core/Defs/a.xml").unwrap();
     write(game.join("Data/Core/unsafe.DLL"), "dll");
     assert!(preparation::core_archive(&game, &archive).is_err());

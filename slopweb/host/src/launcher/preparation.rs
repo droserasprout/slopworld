@@ -245,7 +245,7 @@ fn plan(
             Phase::Assets,
             Inputs::new(),
             files::inputs(game, &["Assets.zip", "Data/Core", "Rendering/Shaders"])?,
-            json!("eco-assets-locales-v4"),
+            json!("eco-assets-locales-v5"),
         ),
         (
             Phase::Fonts,

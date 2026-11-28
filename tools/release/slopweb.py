@@ -42,6 +42,7 @@ WEB_ASSETS = (
     'browser-storage.js',
     'clipboard.js',
     'core-language.js',
+    'core-shaders.js',
     'font-delivery.js',
     'glyph-storage.js',
     'glyph-worker.js',

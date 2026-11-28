@@ -1,6 +1,6 @@
 //! Partition Core data by native language folder, retaining English fallback and discovery.
 use super::files::{self, Inputs};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
@@ -25,6 +25,7 @@ fn add_files(archive: &mut ZipWriter<File>, files: Inputs) -> Result<()> {
 pub(in crate::launcher) fn core_archive(game: &Path, destination: &Path) -> Result<()> {
     let inputs = files::inputs(game, &["Data/Core", "Rendering/Shaders"])?;
     let mut base = Inputs::new();
+    let mut shaders = Vec::new();
     let mut locales: BTreeMap<String, Inputs> = BTreeMap::new();
     for (name, path) in inputs {
         ensure!(
@@ -35,6 +36,12 @@ pub(in crate::launcher) fn core_archive(game: &Path, destination: &Path) -> Resu
             "Core-only staging rejects {}",
             path.display()
         );
+        if name.starts_with("Data/Core/Shaders/") || name.starts_with("Rendering/Shaders/") {
+            let file = destination.with_file_name("shaders").join(&name);
+            fs::create_dir_all(file.parent().context("missing shader parent")?)?;
+            shaders.push((name, fs::copy(path, file)?));
+            continue;
+        }
         if let Some(relative) = name.strip_prefix(LANGUAGES)
             && let Some(folder) = relative
                 .split_once('/')
@@ -42,6 +49,10 @@ pub(in crate::launcher) fn core_archive(game: &Path, destination: &Path) -> Resu
                 .or_else(|| relative.strip_suffix(".tar"))
             && !folder.is_empty()
         {
+            ensure!(
+                !matches!(folder, "." | ".."),
+                "Invalid language folder {folder}"
+            );
             locales
                 .entry(folder.to_owned())
                 .or_default()
@@ -51,6 +62,10 @@ pub(in crate::launcher) fn core_archive(game: &Path, destination: &Path) -> Resu
         }
     }
 
+    serde_json::to_writer(
+        File::create(destination.with_file_name("shaders.json"))?,
+        &shaders,
+    )?;
     let mut archive = ZipWriter::new(File::create(destination)?);
     let has_english = locales.contains_key("English");
     // Verse merges modern names with legacy folders while enumerating. Preserve
@@ -86,10 +101,14 @@ pub(in crate::launcher) fn core_archive(game: &Path, destination: &Path) -> Resu
             format!("{LANGUAGES}{folder}/"),
             SimpleFileOptions::default(),
         )?;
-        fs::create_dir_all(&packs)?;
-        let mut pack = ZipWriter::new(File::create(packs.join(format!("{folder}.zip")))?);
-        add_files(&mut pack, members)?;
-        pack.finish()?;
+        let destination = packs.join(&folder);
+        fs::create_dir_all(&destination)?;
+        let mut catalog = Vec::new();
+        for (index, (name, source)) in members.into_iter().enumerate() {
+            let size = fs::copy(source, destination.join(index.to_string()))?;
+            catalog.push((name, size));
+        }
+        serde_json::to_writer(File::create(destination.join("files.json"))?, &catalog)?;
     }
     // Preserve the native path for discovery. The preview getter hydrates its
     // empty file on first display, before Verse caches the decoded texture.
