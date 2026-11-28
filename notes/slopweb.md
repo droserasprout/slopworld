@@ -161,8 +161,6 @@ on black using the console atlas. The page shares its renderer for fallback.
 Stage weights in loading-renderer.js come from interpreted Firefox startup timings.
 The workspace gives its first live frame a paint opportunity before requesting
 the animated backdrop, and starts the download only when the backdrop is visible.
-Web preparation samples half the intro frames and loop phases from the native
-cache, preserving the intro duration, phase interval, and all depth levels.
 Browser backdrop rendering consumes the native dimming preference;
 profile files stay read-only and browser changes remain local to its origin.
 Selecting server output or reconnecting observes shared playback. An orderly exit applies stop-on-exit only
