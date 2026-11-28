@@ -104,6 +104,7 @@ from the original installation. The browser uses prepared frames and skips the
 original full-resolution texture.
 Browser staging leaves texture-only static field initialization to the CLR. Initializers with other calls or writes retain the game’s eager startup behavior.
 The pack omits expansion menu backgrounds and non-UI audio except the placeholder.
+Source-only shaders register their identities and scene-grab declarations at startup. The first layout or validation query runs Waylith’s native layout loader. Explicit layouts and precompiled stages retain their native initialization.
 The Core shader catalog supplies native paths and sizes. A synchronous first read fetches the loose shader and subsequent reads use its browser filesystem contents.
 The Core metadata preview is fetched as a loose PNG when its native getter is first used.
 Core carries English fallback data and the folder names Verse uses to enumerate

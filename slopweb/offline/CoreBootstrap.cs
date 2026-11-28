@@ -387,6 +387,7 @@ internal static class CoreBootstrap
         );
         using var adapters = AssemblyDefinition.ReadAssembly(Path.Combine(root, "Adapters.dll"));
         BrowserEcoPackPatch.Apply(target.MainModule, probe);
+        BrowserShaderLayouts.Apply(target.MainModule);
         var applyTexture = target
             .MainModule.Types.Single(t => t.FullName == "Waylith.Rendering.Texture2D")
             .Methods.Single(m => m.Name == "Apply");
