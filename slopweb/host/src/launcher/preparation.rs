@@ -57,6 +57,11 @@ fn eco_archive(source: &Path, destination: &Path) -> Result<()> {
     let mut archive = ZipWriter::new(File::create(destination)?);
     let loose = destination.with_file_name("eco-members");
     let mut catalog = Vec::new();
+    let startup_names: std::collections::BTreeSet<_> =
+        include_str!("preparation/eco-startup-things.txt")
+            .lines()
+            .collect();
+    let mut startup_hashes = std::collections::BTreeSet::new();
     for index in 0..source.len() {
         // Waylith reads stored and Zstandard members directly from the ZIP mapping.
         let mut member = source.by_index_raw(index)?;
@@ -72,6 +77,7 @@ fn eco_archive(source: &Path, destination: &Path) -> Result<()> {
         };
         // Entry reads the shared effects in Other synchronously during bootstrap.
         let defer = name.starts_with("Resources/Textures/Terrain/")
+            || name.starts_with("Resources/Textures/Things/")
             || name.starts_with("Resources/Textures/Weather/")
             || name.starts_with("Resources/Fonts/")
             || name.starts_with("Resources/Sounds/")
@@ -92,6 +98,9 @@ fn eco_archive(source: &Path, destination: &Path) -> Result<()> {
             let hash = files::digest_bytes(&bytes);
             fs::create_dir_all(&loose)?;
             fs::write(loose.join(&hash), &bytes)?;
+            if startup_names.contains(name.as_str()) {
+                startup_hashes.insert(hash.clone());
+            }
             catalog.push((
                 name,
                 hash,
@@ -112,6 +121,10 @@ fn eco_archive(source: &Path, destination: &Path) -> Result<()> {
         )?;
         serde_json::to_writer(&mut archive, &catalog)?;
     }
+    serde_json::to_writer(
+        File::create(destination.with_file_name("eco-startup.json"))?,
+        &startup_hashes,
+    )?;
     archive.finish()?;
     Ok(())
 }
@@ -296,7 +309,10 @@ fn plan(
             Phase::Assets,
             Inputs::new(),
             files::inputs(game, &["Assets.zip", "Data/Core", "Rendering/Shaders"])?,
-            json!("eco-assets-loose-v7"),
+            json!([
+                "eco-assets-loose-v8",
+                include_str!("preparation/eco-startup-things.txt")
+            ]),
         ),
         (
             Phase::Fonts,

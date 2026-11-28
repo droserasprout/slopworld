@@ -6,6 +6,21 @@ import { yieldStartupPaint } from './startup-yield.js';
 import { jukeboxLikes } from './jukebox-likes.js';
 import { mountCoreShaders, readBinaryFile } from './core-shaders.js';
 import { installCoreLanguage } from './core-language.js';
+// A missed prefetch is recoverable through the normal first-read path.
+async function prefetchEcoMembers(fetch, members) {
+    try {
+        const catalog = await fetch('./assets/eco-startup.json');
+        if (!catalog.ok) return;
+        const hashes = await catalog.json();
+        await Promise.allSettled(hashes.filter(hash => /^[0-9a-f]{64}$/.test(hash)).map(async hash => {
+            const response = await fetch('./assets/eco-members/' + hash);
+            if (response.ok) members.set(hash, new Uint8Array(await response.arrayBuffer()));
+        }));
+    } catch {
+        // The native catalog still provides names and verified content identities.
+    }
+}
+
 function entryReport(probe) {
     try { return JSON.parse(probe.EntryReport()); }
     catch (error) { return {diagnosticError: String(error)}; }
@@ -30,7 +45,13 @@ export async function startRuntime(dotnet, parameters = workspaceParameters(), {
         if (!parameters.has('managedDebug')) builder.withDebugging(0);
         const runtime = await builder.create();
         const exports = await runtime.getAssemblyExports('Probe.dll');
-        runtime.setModuleImports('eco-members', {read: hash => readBinaryFile('./assets/eco-members/' + hash)});
+        const startupMembers = new Map();
+        runtime.setModuleImports('eco-members', {read(hash) {
+            const bytes = startupMembers.get(hash);
+            if (!bytes) return readBinaryFile('./assets/eco-members/' + hash);
+            startupMembers.delete(hash);
+            return bytes;
+        }});
         const assemblyRequest = published ? null : fetch;
         const loadAssembly = published
             ? (_, file) => exports.Probe.LoadPublishedAssembly(file.replace(/\.dll$/, ''))
@@ -53,6 +74,7 @@ export async function startRuntime(dotnet, parameters = workspaceParameters(), {
         let assetTransfer = null;
         {
             stage = 'Streaming assets/Eco.zip';
+            const prefetch = prefetchEcoMembers(fetch, startupMembers);
             const archive = await (await loadModule('./asset-archive.js')).openAssetArchive('./assets/Eco.zip');
             const response = archive.response;
             if (!response.ok) throw new Error(`Eco.zip: HTTP ${response.status}`);
@@ -78,7 +100,7 @@ export async function startRuntime(dotnet, parameters = workspaceParameters(), {
                 // MEMFS takes ownership of this exact backing buffer after validation.
                 runtime.Module.FS.createDataFile('/', 'Assets.zip', contents, true, false, true);
                 committed = true;
-                await archive.stored;
+                await Promise.all([archive.stored, prefetch]);
                 assetTransfer = { bytes, destination: '/Assets.zip', persistent: false };
             } finally {
                 if (!committed && reader) void reader.cancel().catch(() => {});

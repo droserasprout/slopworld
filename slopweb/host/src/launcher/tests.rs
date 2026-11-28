@@ -862,6 +862,15 @@ fn assets_phase_stages_entry_and_workspace_members_without_full_pack() {
         )
         .unwrap();
     source.write_all(b"soil").unwrap();
+    let startup = "Resources/Textures/Things/Building/BuildingFrame/Corner.psd.dds.split";
+    source
+        .start_file(
+            startup,
+            zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored),
+        )
+        .unwrap();
+    source.write_all(b"corner").unwrap();
     source.finish().unwrap();
     preparation::assets(&game, &root).unwrap();
     assert!(!root.join("assets/Assets.zip").exists());
@@ -873,7 +882,24 @@ fn assets_phase_stages_entry_and_workspace_members_without_full_pack() {
         serde_json::from_reader(eco.by_name("slopweb.members").unwrap()).unwrap();
     assert_eq!(
         catalog,
-        serde_json::json!([[terrain, hash, 4, 4, 0xeb7ea1ee_u32, 0]])
+        serde_json::json!([
+            [terrain, hash, 4, 4, 0xeb7ea1ee_u32, 0],
+            [
+                startup,
+                files::digest_bytes(b"corner"),
+                6,
+                6,
+                0x13e3d04_u32,
+                0
+            ]
+        ])
+    );
+    assert_eq!(
+        serde_json::from_slice::<Vec<String>>(
+            &fs::read(root.join("assets/eco-startup.json")).unwrap()
+        )
+        .unwrap(),
+        vec![files::digest_bytes(b"corner")]
     );
     assert_eq!(
         fs::read(root.join("assets/eco-members").join(hash)).unwrap(),

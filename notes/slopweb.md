@@ -95,8 +95,8 @@ selects CLR identity loading in its private copy and skips raw DLL transfers.
 Host preparation builds the startup Eco pack from installed ZIP members so Waylith can
 map it at `/Assets.zip` before its first synchronous read. The browser fills one
 decoded-length buffer and hands ownership to MEMFS after the final length check.
-The pack carries a catalog for loose terrain, weather, large texture, font and sound
-payloads. Shared effects textures stay in the startup pack because Entry reads them
+The pack carries a catalog for loose terrain, weather, Things, large texture, font and sound
+payloads. Host preparation resolves the observed startup Things paths to installed content hashes. The browser prefetches those files alongside the Eco transfer and hands each buffer to the first native reader. Shared effects textures stay in the startup pack because Entry reads them
 synchronously. Waylith registers loose members' native lengths, codec and CRC before
 building aliases. The first payload read retrieves the compressed bytes, verifies
 their hash and pins them for borrowed spans. The host bakes the planet backdrop
