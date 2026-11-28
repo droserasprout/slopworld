@@ -102,6 +102,10 @@ building aliases. The first payload read retrieves the compressed bytes, verifie
 their hash and pins them for borrowed spans. The host bakes the planet backdrop
 from the original installation. The browser uses prepared frames and skips the
 original full-resolution texture.
+During Entry’s private definition load, file-backed Core XML roots share the final
+document. Combining them follows the native asset order and records the original
+file and mod for every top-level node. Translation keys, patches, inheritance and
+definition conversion then consume the combined tree through their native loaders.
 Browser staging leaves texture-only static field initialization to the CLR. Initializers with other calls or writes retain the game’s eager startup behavior.
 The pack omits expansion menu backgrounds and non-UI audio except the placeholder.
 Source-only shaders register their identities and scene-grab declarations at startup. The first layout or validation query runs Waylith’s native layout loader. Explicit layouts and precompiled stages retain their native initialization.

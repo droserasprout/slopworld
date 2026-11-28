@@ -79,6 +79,10 @@ internal static class CoreBootstrap
         );
         using var adapters = AssemblyDefinition.ReadAssembly(Path.Combine(root, "Adapters.dll"));
         BrowserLanguagePatch.Apply(target, probe);
+        BrowserDefXmlPatch.Apply(
+            target.MainModule,
+            adapters.MainModule.GetType("BrowserAdapters.BrowserDefXml")
+        );
         DisableStaticAtlasBatching(target);
         DisablePawnAtlasCaching(target);
         BrowserTextureStartup.DeferCorePreview(target.MainModule, probe);
