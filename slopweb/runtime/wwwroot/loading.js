@@ -1,46 +1,27 @@
 // The page owns the loading canvas element; its renderer owns the pixels.
 import {workspaceViewport} from './workspace-viewport.js';
 import {renderLoading} from './loading-renderer.js';
-import {backgroundPlayer} from './loading-background.js';
-
 function pageRenderer(canvas,viewport,referenceAppearance) {
-  return renderLoading(canvas,viewport,referenceAppearance,(w,h)=>{
-    const surface=document.createElement('canvas');
-    surface.width=w;surface.height=h;return surface;
-  },async ()=>{
-    const atlas=new Image();
-    atlas.src='./mod/LoadingFont.png';
-    await atlas.decode();
-    return atlas;
-  },(key,value)=>{canvas.dataset[key]=value;});
+  return renderLoading(canvas,viewport,referenceAppearance,async path=>{
+    const image=new Image();
+    image.src=path;await image.decode();return image;
+  },(key,value)=>canvas.setAttribute('aria-label','Loading '+value+'%...'));
 }
 
 function workerRenderer(canvas,viewport,referenceAppearance,onFailure) {
   const worker=new Worker(new URL('./loading-worker.js',import.meta.url),{type:'module'});
-  let settle,transferred=false;
-  const ready=new Promise(resolve=>{settle=resolve;});
-  const cancel=()=>{worker.terminate();settle(null);};
-  worker.onmessage=({data})=>{
-    if(data.type==='report')canvas.dataset[data.key]=data.value;
-    if(data.type==='background') {
-      const {frames,started}=data;
-      settle(frames ? {animation:backgroundPlayer(frames.manifest,frames.images,frames.state),
-        started:(started-performance.timeOrigin)/1000} : null);
-      worker.terminate();
-    }
-  };
-  worker.onerror=()=>{cancel();if(!transferred)onFailure();};
+  worker.onmessage=({data})=>canvas.setAttribute('aria-label','Loading '+data.value+'%...');
+  worker.onerror=()=>{worker.terminate();onFailure();};
   try {
     const surface=canvas.transferControlToOffscreen();
     worker.postMessage({type:'start',canvas:surface,viewport,referenceAppearance},[surface]);
   } catch(error) {
-    cancel();throw error;
+    worker.terminate();throw error;
   }
   return {
     resize:viewport=>worker.postMessage({type:'resize',viewport}),
     status:text=>worker.postMessage({type:'status',text}),
-    takeBackground() {transferred=true;worker.postMessage({type:'take'});return {ready,cancel};},
-    finish() {if(!transferred)cancel();},
+    finish() {worker.terminate();},
   };
 }
 
@@ -51,12 +32,12 @@ export async function startLoading(parameters) {
   document.body.classList.add('workspace-app','loading');
   const setAspect=()=>document.body.style.setProperty('--workspace-aspect',viewport.width/viewport.height);
   setAspect();
-  let message='Loading SlopWorld...',finished=false,renderer;
+  let message='Starting the .NET runtime',finished=false,renderer;
   function makeCanvas() {
     const canvas=document.createElement('canvas');
     canvas.id='loading-screen';
     canvas.width=viewport.width;canvas.height=viewport.height;
-    canvas.setAttribute('aria-label',message);
+    canvas.setAttribute('aria-label','Loading 0%...');
     canvas.setAttribute('role','img');
     document.body.prepend(canvas);
     return canvas;
@@ -83,8 +64,7 @@ export async function startLoading(parameters) {
     requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(timer);resolve();}));
   });
   return {
-    takeBackground:()=>renderer.takeBackground(),
-    status(text) {message=text;canvas.setAttribute('aria-label',text);renderer.status(text);},
+    status(text) {message=text;renderer.status(text);},
     finish() {
       finished=true;window.removeEventListener('resize',resize);
       renderer.finish();canvas.remove();document.body.classList.remove('loading');

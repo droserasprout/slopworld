@@ -155,18 +155,11 @@ edits on hide. Each field loads from its own storage key and uses its default
 when absent. Separate keys preserve concurrent edits to different fields.
 The Eco prefix weaver installs the mod’s options category and page prefixes.
 Offline UI hooks invoke the mod’s action-caption backdrop and translated settings-row
-filters; the browser does not duplicate their theme or visibility policy. Loading
-shows the clean first frame as a preview. A starter pack contains the one-time intro and
-one complete loop depth. The starter stays playable while the selected additional depth loads from individual JPEGs. Playback retains one additional decoded depth and replaces it after the next depth finishes loading. The host background
-helper bakes a missing frame cache from installed CPU pixels and mod-owned pixel
-math; it does not require a prior desktop game launch. Background animation
-and quote scrolling start independently as their own presentation assets arrive;
-failed optional assets must not hold the other animation. A dedicated worker draws
-both animations directly to a transferred canvas during synchronous WASM startup.
-The page uses the same renderer locally when worker rendering is unavailable.
-Decoded background bitmaps transfer to the workspace at handoff.
-Workspace startup takes ownership of pending background downloads as well as ready
-frames; loading-screen teardown must not cancel a transferred load.
+filters; the browser does not duplicate their theme or visibility policy.
+The loading worker draws the SlopWorld logo, timed progress and a four-second hint
+on black using the console atlas. The page shares its renderer for fallback.
+Stage weights in loading-renderer.js come from interpreted Firefox startup timings.
+The workspace owns animated backdrop downloads from its first frame onward.
 Browser backdrop rendering consumes the native dimming preference;
 profile files stay read-only and browser changes remain local to its origin.
 Selecting server output or reconnecting observes shared playback. An orderly exit applies stop-on-exit only

@@ -19,10 +19,9 @@ export function startWorkspace(managed, canvas, initialTime = 0) {
   document.body.prepend(canvas);
   const started = performance.now();
   const backgroundAbort = new AbortController();
-  const retainedBackground = window.__loading?.takeBackground?.();
   let background = null;
   let backgroundStarted = performance.now()/1000;
-  const backgroundReady = retainedBackground?.ready ?? loadBackground(backgroundAbort.signal)
+  const backgroundReady = loadBackground(backgroundAbort.signal)
     .then(animation=>animation ? {animation,started:performance.now()/1000} : null);
   backgroundReady.then(value => {
     const animation=value?.animation;
@@ -107,7 +106,7 @@ export function startWorkspace(managed, canvas, initialTime = 0) {
     stopped = true; scheduler.stop();activity.abort();managed.WorkspaceClearWake();
     audio.dispose(orderly);
     if(rowCommands) managed.WorkspaceRowCommands(false);
-    backgroundAbort.abort();retainedBackground?.cancel();background?.dispose();background=null;
+    backgroundAbort.abort();background?.dispose();background=null;
     device.dispose(); gui.dispose(); fonts.dispose();
     cursor.dispose(); fullscreen.dispose(); links.dispose();
   };
