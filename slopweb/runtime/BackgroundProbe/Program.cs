@@ -122,23 +122,31 @@ if (!cached)
     );
 }
 
+// Sample the native cache for web delivery. Keep both ends of the intro,
+// all depth levels, and the native playback clocks.
+int nativeOnset = (int)Tune("Onset");
+int nativePhases = (int)preset.GetType().GetField("Phases")!.GetValue(preset)!;
+int depths = (int)preset.GetType().GetField("Depths")!.GetValue(preset)!;
+int onset = (nativeOnset + 1) / 2;
+int phases = (nativePhases + 1) / 2;
+var selected = new List<string>();
+for (int i = 0; i < onset; i++)
+    selected.Add(frames[i * (nativeOnset - 1) / Math.Max(1, onset - 1)]);
+for (int depth = 0; depth < depths; depth++)
+    for (int phase = 0; phase < phases; phase++)
+        selected.Add(frames[nativeOnset + depth * nativePhases + 2 * phase]);
+
 Directory.CreateDirectory(Path.Combine(output, key));
-foreach (string name in frames)
+foreach (string name in selected)
     File.Copy(Path.Combine(directory, name), Path.Combine(output, key, name), true);
 
-// Native onset frame zero contains the downsampled original, before any grading.
-var publishedFrames = frames.Select(name => key + "/" + name).ToArray();
-
-// The first response contains enough frames to play the intro and then loop
-// indefinitely while the remaining depths arrive.
-int onset = (int)Tune("Onset");
-int phases = (int)preset.GetType().GetField("Phases")!.GetValue(preset)!;
-int starter = Math.Min(onset + phases, frames.Length);
-string file = $"{key}/frames-0.bin";
+var publishedFrames = selected.Select(name => key + "/" + name).ToArray();
+// The native key also names immutable full-density packs on existing clients.
+string file = $"{key}/frames-half-0.bin";
 var lengths = new List<long>();
 using (var packFile = File.Create(Path.Combine(output, file)))
 {
-    foreach (string frameName in frames[..starter])
+    foreach (string frameName in selected.Take(onset + phases))
     {
         using var jpeg = File.OpenRead(Path.Combine(directory, frameName));
         lengths.Add(jpeg.Length);
@@ -164,7 +172,7 @@ var report = new
         jitter = Tune("WalkJitter"),
         gapMax = Tune("WalkGapMax"),
         phaseSeconds = Tune("PhaseSecs"),
-        depths = preset.GetType().GetField("Depths")!.GetValue(preset),
+        depths,
         phases,
         offsetX = offset.GetType().GetField("x")!.GetValue(offset),
         offsetY = offset.GetType().GetField("y")!.GetValue(offset),
@@ -182,7 +190,7 @@ Console.WriteLine(
             height,
             key,
             cached = true,
-            frames = total,
+            frames = selected.Count,
         }
     )
 );
