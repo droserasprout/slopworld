@@ -99,7 +99,6 @@ CONTRACT_SOURCES = ('SlopWeb.Runtime.Contract.csproj', 'IWorkspaceRuntime.cs', '
 AOT_SOURCES = (
     'Program.cs',
     'BrowserInput.cs',
-    'BrowserLifecycle.cs',
     'BrowserMod.cs',
     'BrowserEntry.cs',
     'CoreLanguagePacks.cs',

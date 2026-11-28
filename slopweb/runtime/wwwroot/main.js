@@ -59,7 +59,7 @@ export async function startRuntime(dotnet, parameters = workspaceParameters(), {
             const expected = Number(response.headers.get('x-slop-decoded-length'));
             if (!Number.isSafeInteger(expected) || expected <= 0 || expected > 0x7fffffff)
                 throw new Error('Incomplete asset transfer: invalid decoded length');
-            exports.Probe.BeginAssetUpload(expected);
+            const contents = new Uint8Array(expected);
             let bytes = 0, committed = false;
             let reader;
             try {
@@ -69,20 +69,18 @@ export async function startRuntime(dotnet, parameters = workspaceParameters(), {
                     if (done) break;
                     if (chunk.length > expected - bytes) throw new Error('Archive exceeds declared length');
                     await paint();
-                    exports.Probe.AssetChunk(chunk);
+                    contents.set(chunk, bytes);
                     bytes += chunk.length;
                 }
                 // Proxies may compress the response; fetch yields decoded bytes.
                 if (bytes !== expected) throw new Error(`Incomplete asset transfer: ${bytes}/${expected}`);
-                exports.Probe.EndAssetUpload(true);
+                // MEMFS takes ownership of this exact backing buffer after validation.
+                runtime.Module.FS.createDataFile('/', 'Assets.zip', contents, true, false, true);
                 committed = true;
                 await archive.stored;
                 assetTransfer = { bytes, destination: '/Assets.zip', persistent: false };
             } finally {
-                if (!committed) {
-                    if (reader) void reader.cancel().catch(() => {});
-                    exports.Probe.EndAssetUpload(false);
-                }
+                if (!committed && reader) void reader.cancel().catch(() => {});
                 reader?.releaseLock();
             }
         }

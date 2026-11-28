@@ -93,7 +93,7 @@ assembly failure ends startup before the Eco archive transfer.
 Startup selects its assembly loader through a staged mode module. AOT composition
 selects CLR identity loading in its private copy and skips raw DLL transfers.
 Host preparation raw-copies the Eco pack from installed ZIP members so Waylith can
-map it at `/Assets.zip` before its first synchronous read. Entry retains the baked
+map it at `/Assets.zip` before its first synchronous read. The browser fills one decoded-length buffer and hands ownership to MEMFS after the final length check. Entry retains the baked
 catalogs, Core textures (including def icons), fonts and UI sounds. The host bakes the planet backdrop from the original installation. The browser uses prepared frames and skips the original full-resolution texture.
 Browser staging leaves texture-only static field initialization to the CLR. Initializers with other calls or writes retain the game’s eager startup behavior.
 The pack omits expansion menu backgrounds and non-UI audio except the placeholder.

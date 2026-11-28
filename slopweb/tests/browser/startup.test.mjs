@@ -5,7 +5,7 @@ import {startRuntime} from '../../runtime/wwwroot/main.js';
 import {nativeWasmResource} from '../../runtime/wwwroot/native-wasm.js';
 import {renderGui} from '../../runtime/wwwroot/gui.js';
 
-async function start({published=false, query='', failAt='', incomplete=false, assetHeaders=null, reports={},render=()=>{},warm=async()=>false}={}) {
+async function start({published=false, query='', failAt='', incomplete=false, chunks=[Uint8Array.of(1)], assetHeaders=null, reports={},render=()=>{},warm=async()=>false}={}) {
   const calls=[];
   const result={textContent:''};
   const window={location:{href:'http://localhost/slopweb-demo/workspace.html'},__loading:{status(){},finish(){calls.push('finish');}}};
@@ -29,7 +29,7 @@ async function start({published=false, query='', failAt='', incomplete=false, as
     withDebugging(){return this;},
     async create(){
       calls.push('create');
-      return {getAssemblyExports:async()=>({Probe:managed}),
+      return {Module:{FS:{createDataFile:(...args)=>calls.push(['mount',...args])}},getAssemblyExports:async()=>({Probe:managed}),
         setModuleImports:(name, methods)=>calls.push([name, methods])};
     },
   };
@@ -38,7 +38,10 @@ async function start({published=false, query='', failAt='', incomplete=false, as
     json:async()=>path==='./game/manifest.json'?[{file:'Game.dll'}]:path.endsWith('/files.json')?[['Loose/text.xml', './assets/locales/Loose/0'.length]]:[],
     text:async()=>'{}',
     // Reader-only body, as on browsers without async stream iteration.
-    body:{getReader:()=>new Response(new Uint8Array([1])).body.getReader()}};};
+    body:{getReader:()=>new ReadableStream({start(controller){
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    }}).getReader()}};};
   const modules={
     './asset-archive.js':{openAssetArchive:async url=>({response:await fetch(url),stored:Promise.resolve()})},
     './gui.js':{renderGui:render},
@@ -71,7 +74,7 @@ test('product startup enters the workspace without running compatibility or colo
   assert.equal(calls.includes('readPixels'),false);
   assert.equal(calls.some(c=>c[0]==='EntryReport'),false);
   assert.equal(calls.some(c=>c[0]==='WorkspaceUpdate'),false);
-  assert.deepEqual(calls.filter(c=>c[0]==='EndAssetUpload'),[['EndAssetUpload',true]]);
+  assert.deepEqual(calls.filter(c=>c[0]==='mount'),[['mount','/','Assets.zip',Uint8Array.of(1),true,false,true]]);
   for(const name of ['Run','Deep','Jobs','RequestPlay','LoadGame','SaveGame','GuiControlProbe'])
     assert.equal(calls.some(c=>c[0]===name),false,name);
 });
@@ -153,7 +156,7 @@ test('colony actions are rejected before creating a runtime',async()=>{
 test('archive chunks and synchronous startup stages admit painting before managed work',async()=>{
   const {calls,result}=await start({query:'nativeFonts',warm:async()=>true});
   assert.equal(result.error,undefined);
-  for(const name of ['LoadAssembly','AssetChunk','InstallCore','StartEntry','EntryFrame','InstallModContent','InitializeEco','WorkspaceFrame','WorkspaceUpdate']) {
+  for(const name of ['LoadAssembly','InstallCore','StartEntry','EntryFrame','InstallModContent','InitializeEco','WorkspaceFrame','WorkspaceUpdate']) {
     const indices=calls.flatMap((call,index)=>Array.isArray(call)&&call[0]===name?[index]:[]);
     assert.ok(indices.length>0,name);
     for(const index of indices)assert.equal(calls[index-1],'paint',name);
@@ -164,8 +167,19 @@ test('incomplete archives abort upload before Entry and report failure',async()=
   const {calls,result,message}=await start({incomplete:true});
   assert.match(message,/Streaming assets\/Eco.zip\nError: Incomplete asset transfer: 1\/2/);
   assert.match(result.error,/Incomplete asset transfer/);
-  assert.deepEqual(calls.filter(c=>c[0]==='EndAssetUpload'),[['EndAssetUpload',false]]);
+  assert.deepEqual(calls.filter(c=>c[0]==='mount'),[]);
   assert.equal(calls.some(c=>c[0]==='StartEntry'),false);
+});
+
+test('archive mounting preserves chunk order and rejects overflow before publication',async()=>{
+  const chunks=[Uint8Array.of(0,255), Uint8Array.of(128)];
+  const startWithLength=size=>start({chunks,assetHeaders:{'x-slop-decoded-length':String(size)}});
+  const complete=await startWithLength(3);
+  assert.deepEqual(complete.calls.filter(c=>c[0]==='mount'),
+    [['mount','/','Assets.zip',Uint8Array.of(0,255,128),true,false,true]]);
+  const short=await startWithLength(2);
+  assert.match(short.result.error,/exceeds declared length/);
+  assert.equal(short.calls.some(c=>c[0]==='mount' || c[0]==='StartEntry'),false);
 });
 
 test('compressed archives validate decoded size without a transport length',async()=>{
@@ -174,14 +188,14 @@ test('compressed archives validate decoded size without a transport length',asyn
     if(contentLength!==null)assetHeaders['content-length']=contentLength;
     const {calls,result}=await start({assetHeaders});
     assert.equal(result.error,undefined);
-    assert.deepEqual(calls.filter(c=>c[0]==='EndAssetUpload'),[['EndAssetUpload',true]]);
+    assert.deepEqual(calls.filter(c=>c[0]==='mount'),[['mount','/','Assets.zip',Uint8Array.of(1),true,false,true]]);
   }
 });
 
 test('missing decoded archive size fails before allocating the browser file',async()=>{
   const {calls,result}=await start({assetHeaders:{'content-length':'1','content-encoding':'gzip'}});
   assert.match(result.error,/Incomplete asset transfer/);
-  assert.equal(calls.some(c=>c[0]==='BeginAssetUpload'),false);
+  assert.equal(calls.some(c=>c[0]==='mount'),false);
 });
 
 test('failed workspace initialization releases Entry and never starts the live loop',async()=>{
