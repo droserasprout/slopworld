@@ -106,16 +106,22 @@ public sealed partial class BrowserGui
         }
         RejectRow();
         bool appendOnly = atlas != null;
-        object image = appendOnly
-            ? new PendingAtlasImage(
-                texture,
-                identity,
-                atlas!,
-                id,
-                texture.width,
-                texture.height,
-                atlas!.Pixels ?? texture.GetPixels32()
-            )
+        string kind =
+            ReferenceEquals(texture, BrowserModContent.EmojiAtlas) ? "emojiAtlas"
+            : ReferenceEquals(texture, BrowserModContent.SymbolAtlas) ? "symbolAtlas"
+            : "image";
+        object image =
+            kind != "image" ? id
+            : appendOnly
+                ? new PendingAtlasImage(
+                    texture,
+                    identity,
+                    atlas!,
+                    id,
+                    texture.width,
+                    texture.height,
+                    atlas!.Pixels ?? texture.GetPixels32()
+                )
             : EncodeImage(id, texture.width, texture.height, texture.GetPixels32());
         if (
             appendOnly
@@ -127,7 +133,7 @@ public sealed partial class BrowserGui
         else
         {
             int before = commands.Count;
-            Emit("image", image);
+            Emit(kind, image);
             if (appendOnly && commands.Count == before + 1)
             {
                 pendingAtlasImages[id] = (before, identity);

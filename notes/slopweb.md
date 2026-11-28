@@ -102,6 +102,7 @@ The Core metadata preview is fetched as a loose PNG when its native getter is fi
 Core carries English fallback data and the folder names Verse uses to enumerate
 installed languages. Each deferred language has a file catalog. Selecting it fetches its native tar or loose files individually before Entry. The runtime checks each transfer length and publishes the selection only after every file is staged. Native language controls reload the workspace with the selected
 folder so Entry also rebuilds its browser-only mod content and keybindings.
+The mod's emoji and symbol atlases use identity textures in Verse. Canvas loads the original PNG on the first draw and invalidates retained targets when it arrives. Normalized glyph coordinates work independently of the managed texture dimensions.
 The workspace soundtrack and prepared background frames have separate delivery paths.
 Assembly loading, archive transfer, font installation and startup stages yield to
 browser painting between work batches; individual synchronous managed calls still

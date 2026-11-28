@@ -7,6 +7,9 @@ from pathlib import Path
 from PIL import Image
 
 
+BROWSER_ATLASES = ('TerminalEmoji', 'TerminalSymbols')
+
+
 def write_member(archive: zipfile.ZipFile, name: str, data: bytes) -> None:
     # Runtime identity hashes archive bytes. Wall clock, source mtimes and modes
     # must not invalidate an otherwise identical content publication.
@@ -27,6 +30,8 @@ def pack_mod_content(root: Path, destination: Path) -> None:
                 if path.is_file() and path.suffix in ('.xml', '.toml'):
                     write_member(archive, path.relative_to(root).as_posix(), path.read_bytes())
         for path in sorted((root / 'Textures').rglob('*.png')):
+            if path.parent == root / 'Textures/SlopWorld' and path.stem in BROWSER_ATLASES:
+                continue
             with Image.open(path) as source:
                 pixels = source.convert('RGBA').transpose(Image.Transpose.FLIP_TOP_BOTTOM)
                 write_member(
