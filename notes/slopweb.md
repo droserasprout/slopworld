@@ -94,8 +94,10 @@ Startup selects its assembly loader through a staged mode module. AOT compositio
 selects CLR identity loading in its private copy and skips raw DLL transfers.
 Host preparation raw-copies the Eco pack from installed ZIP members so Waylith can
 map it at `/Assets.zip` before its first synchronous read. Entry retains the baked
-catalogs, Core textures (including def icons), fonts, UI sounds and base menu art.
+catalogs, Core textures (including def icons), fonts and UI sounds. The host bakes the planet backdrop from the original installation. The browser uses prepared frames and skips the original full-resolution texture.
+Browser staging leaves texture-only static field initialization to the CLR. Initializers with other calls or writes retain the game’s eager startup behavior.
 The pack omits expansion menu backgrounds and non-UI audio except the placeholder.
+The Core metadata preview is fetched as a loose PNG when its native getter is first used.
 Core carries English fallback data and the folder names Verse uses to enumerate
 installed languages. Other translations are separate packs, fetched before Entry
 when selected. Native language controls reload the workspace with the selected
@@ -140,8 +142,7 @@ The Eco prefix weaver installs the mod’s options category and page prefixes.
 Offline UI hooks invoke the mod’s action-caption backdrop and translated settings-row
 filters; the browser does not duplicate their theme or visibility policy. Loading
 shows the clean first frame as a preview. A starter pack contains the one-time intro and
-one complete loop depth. Its decoded frames can play continuously while the remaining
-depths download in a second pack. The host background
+one complete loop depth. The starter stays playable while the selected additional depth loads from individual JPEGs. Playback retains one additional decoded depth and replaces it after the next depth finishes loading. The host background
 helper bakes a missing frame cache from installed CPU pixels and mod-owned pixel
 math; it does not require a prior desktop game launch. Background animation
 and quote scrolling start independently as their own presentation assets arrive;

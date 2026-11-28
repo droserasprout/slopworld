@@ -178,10 +178,10 @@ test('compressed archives validate decoded size without a transport length',asyn
   }
 });
 
-test('missing decoded archive size aborts instead of trusting compressed length',async()=>{
+test('missing decoded archive size fails before allocating the browser file',async()=>{
   const {calls,result}=await start({assetHeaders:{'content-length':'1','content-encoding':'gzip'}});
   assert.match(result.error,/Incomplete asset transfer/);
-  assert.deepEqual(calls.filter(c=>c[0]==='EndAssetUpload'),[['EndAssetUpload',false]]);
+  assert.equal(calls.some(c=>c[0]==='BeginAssetUpload'),false);
 });
 
 test('failed workspace initialization releases Entry and never starts the live loop',async()=>{
@@ -242,4 +242,16 @@ test('selected Core locale installs before native Entry in both execution modes'
     assert.ok(install<calls.findIndex(c=>c[0]==='StartEntry'));
     assert.ok(calls.findLastIndex(c=>c[0]==='EntryFrame')<calls.findIndex(c=>c[0]==='EnableLanguageMenu'));
   }
+});
+
+test('Core preview downloads once when concurrent native draws ask for it',async()=>{
+  const {calls}=await start();
+  const requests=()=>calls.filter(c=>c[0]==='fetch' && c[1]==='./assets/core-preview.png');
+  assert.equal(requests().length,0);
+  const preview=calls.find(c=>c[0]==='core-preview')[1];
+  preview.request();
+  preview.request();
+  await new Promise(setImmediate);
+  assert.equal(requests().length,1);
+  assert.equal(calls.filter(c=>c[0]==='InstallCorePreview').length,1);
 });

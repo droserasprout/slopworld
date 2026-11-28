@@ -8,10 +8,20 @@ public partial class Probe
     // The host serves an ignored copy; chunks enter the browser VFS, never the
     // host installation. A partial transfer is not exposed as a complete pack.
     [JSExport]
-    public static void BeginAssetUpload()
+    public static void BeginAssetUpload(int length)
     {
         assetUpload?.Dispose();
         assetUpload = File.Create("/Assets.zip.partial");
+        try
+        {
+            // Reserve the browser file once instead of growing and copying its backing array.
+            assetUpload.SetLength(length);
+        }
+        catch
+        {
+            EndAssetUpload(false);
+            throw;
+        }
     }
 
     [JSExport]

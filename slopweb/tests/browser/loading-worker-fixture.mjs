@@ -31,7 +31,9 @@ globalThis.fetch=async url=>{
     animation:{onsetSeconds:.04,onset:2,depths:2,phases:2,step:1,pull:0,jitter:0,gapMax:8,phaseSeconds:.02,offsetX:0,offsetY:0}
   });
   if(String(url).endsWith('/starter.bin'))return new Response('onetwothreefour');
-  if(String(url).endsWith('/rest.bin')){await finalFrame;return new Response('fivesix');}
+  if(['/five','/six'].some(name=>String(url).endsWith(name))) {
+    await finalFrame;return new Response(new URL(url).pathname.split('/').pop());
+  }
   return new Response(String(url));
 };
 await import('../../runtime/wwwroot/loading-worker.js');

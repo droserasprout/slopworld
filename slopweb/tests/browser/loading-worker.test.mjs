@@ -22,7 +22,7 @@ test('loading animates the visible loop through a stalled depth pack and transfe
   assert.ok(Atomics.load(paints,1)>=8,'Loop must keep advancing before the remaining depths arrive');
   worker.postMessage({type:'take'});
   const result=await background;
-  assert.equal(result.frames.images.length,6);
+  assert.equal(result.frames.images.length,4);
   assert.equal(result.frames.images[0].byteLength,4);
   assert.ok(result.started>=performance.timeOrigin);
 });

@@ -24,6 +24,7 @@ self.onmessage=({data})=>{
         const frames=value?.animation.frames;
         self.postMessage({type:'background',frames,
           started:value ? performance.timeOrigin+value.started*1000 : 0},frames?.images ?? []);
+        value?.animation.dispose();
       }).catch(()=>self.postMessage({type:'background'})).finally(()=>self.close());
       break;
   }

@@ -134,21 +134,16 @@ var publishedFrames = frames.Select(name => key + "/" + name).ToArray();
 int onset = (int)Tune("Onset");
 int phases = (int)preset.GetType().GetField("Phases")!.GetValue(preset)!;
 int starter = Math.Min(onset + phases, frames.Length);
-var framePacks = new List<object>();
-foreach (var group in new[] { frames[..starter], frames[starter..] })
+string file = $"{key}/frames-0.bin";
+var lengths = new List<long>();
+using (var packFile = File.Create(Path.Combine(output, file)))
 {
-    if (group.Length == 0)
-        continue;
-    string file = $"{key}/frames-{framePacks.Count}.bin";
-    using var packFile = File.Create(Path.Combine(output, file));
-    var lengths = new List<long>();
-    foreach (string frameName in group)
+    foreach (string frameName in frames[..starter])
     {
         using var jpeg = File.OpenRead(Path.Combine(directory, frameName));
         lengths.Add(jpeg.Length);
         jpeg.CopyTo(packFile);
     }
-    framePacks.Add(new { file, lengths });
 }
 var report = new
 {
@@ -159,7 +154,7 @@ var report = new
     key,
     cached = true,
     frames = publishedFrames,
-    framePacks,
+    framePacks = new[] { new { file, lengths } },
     animation = new
     {
         onset,

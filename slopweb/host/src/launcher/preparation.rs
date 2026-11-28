@@ -40,14 +40,15 @@ fn prefixed(target: &mut Inputs, prefix: &str, source: Inputs) {
 }
 
 // Entry resolves Core defs and texture aliases synchronously, including assets outside UI/.
-// Keep their baked catalogs and texture sources together. Eco uses the Core background
+// Keep their baked catalogs and texture sources together. The browser draws host-prepared background frames
 // and streams its own soundtrack through workspace-audio.js.
 fn eco_member(name: &str) -> bool {
     if name.starts_with("Resources/Sounds/") {
         return name.starts_with("Resources/Sounds/UI/")
             || name == "Resources/Sounds/PlaceholderWav.ogg";
     }
-    !name.starts_with("Resources/Textures/UI/HeroArt/MenuBG_")
+    name != "Resources/Textures/UI/HeroArt/BGPlanet.png.dds.split"
+        && !name.starts_with("Resources/Textures/UI/HeroArt/MenuBG_")
 }
 
 fn eco_archive(source: &Path, destination: &Path) -> Result<()> {
@@ -244,7 +245,7 @@ fn plan(
             Phase::Assets,
             Inputs::new(),
             files::inputs(game, &["Assets.zip", "Data/Core", "Rendering/Shaders"])?,
-            json!("eco-assets-locales-v2"),
+            json!("eco-assets-locales-v4"),
         ),
         (
             Phase::Fonts,

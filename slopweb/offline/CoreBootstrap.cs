@@ -81,6 +81,9 @@ internal static class CoreBootstrap
         BrowserLanguagePatch.Apply(target, probe);
         DisableStaticAtlasBatching(target);
         DisablePawnAtlasCaching(target);
+        BrowserTextureStartup.DeferCorePreview(target.MainModule, probe);
+        BrowserTextureStartup.ReplacePlanetBackground(target.MainModule);
+        int lazyTextureTypes = BrowserTextureStartup.Defer(target.MainModule);
         var constructors = target
             .MainModule.Types.Single(t => t.FullName == "Verse.StaticConstructorOnStartupUtility")
             .Methods.Single(m => m.Name == "CallAll");
@@ -279,6 +282,7 @@ internal static class CoreBootstrap
             "Browser locale packs are installed before native language metadata selection; menu changes restart Entry",
             "GenThreading.ParallelForEach executes serially, retaining per-item exception logging and continuation",
             "GenThreading.ParallelFor dispatches original batches inline; world/map generation stages are traced",
+            $"Deferred eager initialization of {lazyTextureTypes} texture-only types until CLR use",
             "Static atlas admission disabled: original material/UV fallback avoids unbuilt native GPU atlas pages",
             "Pawn pre-render uses its existing disableCache argument, retaining direct body/apparel rendering without native offscreen atlases"
         );

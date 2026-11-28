@@ -6,6 +6,28 @@ public partial class Probe
 {
     private static bool coreInstalled;
     private static bool entryStarted;
+    private const string CorePreview = "/Data/Core/About/Preview.png";
+    private static bool previewDeferred;
+
+    [JSImport("request", "core-preview")]
+    internal static partial void RequestCorePreview();
+
+    public static bool PreviewAvailable(string path)
+    {
+        if (!previewDeferred || path != CorePreview)
+            return true;
+        RequestCorePreview();
+        return false;
+    }
+
+    [JSExport]
+    public static void InstallCorePreview(byte[] contents)
+    {
+        if (!previewDeferred)
+            return;
+        File.WriteAllBytes(CorePreview, contents);
+        previewDeferred = false;
+    }
 
     private const string Languages = "/Data/Core/Languages/";
     private static readonly CoreLanguagePacks languagePacks = new(Languages);
@@ -58,6 +80,8 @@ public partial class Probe
             )
                 throw new InvalidOperationException("Only Core data files are supported");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (path == CorePreview && entry.Length == 0)
+                previewDeferred = true;
             using var input = entry.Open();
             using var output = File.Create(path);
             input.CopyTo(output);

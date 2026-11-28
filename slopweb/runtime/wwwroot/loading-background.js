@@ -73,7 +73,7 @@ export async function loadBackground(signal, showOriginal=value=>value.dispose()
   }
   try {
     if(manifest.framePacks) {
-      for(const {file,lengths} of manifest.framePacks) {
+      for(const {file,lengths} of manifest.framePacks.slice(0,1)) {
         const pack=await fetchBlob(file);
         if(lengths.reduce((sum,n)=>sum+n,0)!==pack.size)throw Error('Incomplete background pack: '+file);
         let offset=0;
@@ -84,14 +84,11 @@ export async function loadBackground(signal, showOriginal=value=>value.dispose()
       }
     } else {
       // Existing prepared runtimes serve individual JPEGs.
-      for(const name of manifest.frames)await decode(name===manifest.original ? previewBlob : await fetchBlob(name));
+      for(const name of manifest.frames.slice(0,playable))await decode(name===manifest.original ? previewBlob : await fetchBlob(name));
     }
   } catch(error) {
-    if(signal.aborted || images.length<playable) {
-      player.dispose();
-      throw error;
-    }
-    // A failed optional depth download still leaves a complete playable loop.
+    player.dispose();
+    throw error;
   }
   return player;
 }
@@ -99,12 +96,46 @@ export async function loadBackground(signal, showOriginal=value=>value.dispose()
 export function backgroundPlayer(manifest,images,state=initialPlayback()) {
   const select=backgroundAnimation(manifest.animation,Math.random,state);
   if(state.current===null)select(0);
+  // Keep the starter loop available during cache misses. Decode one optional
+  // depth at a time; keep drawing the starter until the full depth is ready.
+  const {onset,phases}=manifest.animation;
+  const requests=new AbortController();
+  let extra=[], extraStart=-1, pending=false, retryAfter=0, changed=false;
+  const imageAt=index=>images[index] ?? extra[index-extraStart]
+    ?? images[onset+(index-onset)%phases] ?? images[0];
+  async function loadDepth(start) {
+    pending=true;
+    const next=[];
+    try {
+      for(const name of manifest.frames.slice(start,start+phases)) {
+        const url=new URL('./assets/background/'+name,location.href);
+        // Native bake keys include the source, preset and tuning. Revisiting a
+        // depth can reuse its encoded JPEGs after discarding the decoded pixels.
+        const immutable=/^[a-f0-9]{64}$/.test(manifest.key) && name.startsWith(manifest.key+'/');
+        const response=await fetch(url,{signal:requests.signal,cache:immutable?'force-cache':'default'});
+        if(!response.ok)throw Error('Background frame unavailable');
+        next.push(await createImageBitmap(await response.blob()));
+        requests.signal.throwIfAborted();
+      }
+      for(const image of extra)image.close();
+      extra=next;extraStart=start;changed=true;
+    } catch {
+      for(const image of next)image.close();
+      retryAfter=performance.now()+5000;
+    } finally {pending=false;}
+  }
   return {
-    // Worker handoff transfers ownership of the decoded frames without copying pixels.
     frames: {manifest,images,state},
     advance(seconds) {
       const current=state.current;
-      return select(seconds,images.length).current!==current;
+      const index=select(seconds,manifest.frames.length).current;
+      if(index>=images.length && !pending && !requests.signal.aborted && performance.now()>=retryAfter) {
+        const start=onset+Math.floor((index-onset)/phases)*phases;
+        if(start!==extraStart)void loadDepth(start);
+      }
+      const redraw=changed || index!==current;
+      changed=false;
+      return redraw;
     },
     draw(context,width,height,dimming=0) {
       const aspect=manifest.width/manifest.height;
@@ -113,9 +144,9 @@ export function backgroundPlayer(manifest,images,state=initialPlayback()) {
       const {offsetX,offsetY}=manifest.animation;
       context.save();
       context.globalAlpha=1;
-      context.drawImage(images[state.previous],x-offsetX,y-offsetY,w,h);
+      context.drawImage(imageAt(state.previous),x-offsetX,y-offsetY,w,h);
       context.globalAlpha=.5;
-      context.drawImage(images[state.current],x+offsetX,y+offsetY,w,h);
+      context.drawImage(imageAt(state.current),x+offsetX,y+offsetY,w,h);
       // Dimming belongs to workspace preferences, after both animation layers.
       // Loading retains the undimmed native menu background by default.
       if(dimming>0) {
@@ -125,6 +156,6 @@ export function backgroundPlayer(manifest,images,state=initialPlayback()) {
       }
       context.restore();
     },
-    dispose() {for(const image of images) image.close();},
+    dispose() {requests.abort();for(const image of [...images,...extra]) image.close();},
   };
 }

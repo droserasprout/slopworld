@@ -90,3 +90,16 @@ fn core_archive_keeps_native_first_language_fallback_without_english() {
     );
     assert!(!temp.path().join("locales").exists());
 }
+
+#[test]
+fn core_preview_keeps_its_native_path_and_serves_pixels_separately() {
+    let temp = tempfile::tempdir().unwrap();
+    write(temp.path(), "Data/Core/About/Preview.png", "pixels");
+    let archive = temp.path().join("Core.zip");
+    core_archive(temp.path(), &archive).unwrap();
+    assert_eq!(contents(&archive)["Data/Core/About/Preview.png"], "");
+    assert_eq!(
+        fs::read(temp.path().join("core-preview.png")).unwrap(),
+        b"pixels"
+    );
+}

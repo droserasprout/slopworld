@@ -91,6 +91,13 @@ pub(in crate::launcher) fn core_archive(game: &Path, destination: &Path) -> Resu
         add_files(&mut pack, members)?;
         pack.finish()?;
     }
+    // Preserve the native path for discovery. The preview getter hydrates its
+    // empty file on first display, before Verse caches the decoded texture.
+    let preview = "Data/Core/About/Preview.png";
+    if let Some(source) = base.remove(preview) {
+        fs::copy(source, destination.with_file_name("core-preview.png"))?;
+        archive.start_file(preview, SimpleFileOptions::default())?;
+    }
     add_files(&mut archive, base)?;
     archive.finish()?;
     Ok(())

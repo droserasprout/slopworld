@@ -75,9 +75,8 @@ public static class BrowserModContent
                 || entry.Length != 8L + width * height * 4L
             )
                 throw new InvalidOperationException("Invalid mod texture dimensions");
-            var bytes = new byte[checked(width * height * 4)];
-            stream.ReadExactly(bytes);
-            var pixels = MemoryMarshal.Cast<byte, Color32>(bytes).ToArray();
+            var pixels = new Color32[checked(width * height)];
+            stream.ReadExactly(MemoryMarshal.AsBytes(pixels.AsSpan()));
             string key = entry.FullName["Textures/".Length..^".rgba".Length];
             var texture = new Texture2D(width, height, TextureFormat.RGBA32, false) { name = key };
             texture.SetPixels32(pixels);

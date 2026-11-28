@@ -64,6 +64,7 @@ export function renderLoading(canvas, viewport, referenceAppearance, createSurfa
   }).catch(()=>{});
   const startPlayback=value=>{
     if(stopped || backgroundTransferred || !value)return;
+    original?.dispose();original=null;
     background=value;backgroundAt=performance.now();
     report('background','native-cache');paint();
   };

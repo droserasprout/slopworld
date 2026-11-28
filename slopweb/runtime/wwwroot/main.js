@@ -55,7 +55,10 @@ export async function startRuntime(dotnet, parameters = workspaceParameters(), {
             const response = archive.response;
             if (!response.ok) throw new Error(`Eco.zip: HTTP ${response.status}`);
             if (!response.body) throw new Error('The archive response has no body');
-            exports.Probe.BeginAssetUpload();
+            const expected = Number(response.headers.get('x-slop-decoded-length'));
+            if (!Number.isSafeInteger(expected) || expected <= 0 || expected > 0x7fffffff)
+                throw new Error('Incomplete asset transfer: invalid decoded length');
+            exports.Probe.BeginAssetUpload(expected);
             let bytes = 0, committed = false;
             let reader;
             try {
@@ -63,13 +66,13 @@ export async function startRuntime(dotnet, parameters = workspaceParameters(), {
                 for (;;) {
                     const {value: chunk, done} = await reader.read();
                     if (done) break;
+                    if (chunk.length > expected - bytes) throw new Error('Archive exceeds declared length');
                     await paint();
                     exports.Probe.AssetChunk(chunk);
                     bytes += chunk.length;
                 }
                 // Proxies may compress the response; fetch yields decoded bytes.
-                const expected = Number(response.headers.get('x-slop-decoded-length'));
-                if (!expected || bytes !== expected) throw new Error(`Incomplete asset transfer: ${bytes}/${expected}`);
+                if (bytes !== expected) throw new Error(`Incomplete asset transfer: ${bytes}/${expected}`);
                 exports.Probe.EndAssetUpload(true);
                 committed = true;
                 await archive.stored;
@@ -91,6 +94,18 @@ export async function startRuntime(dotnet, parameters = workspaceParameters(), {
                 await loadFile(`./mod/${name}.dll`);
             }
             loaded.push(await loadFile('./Adapters.dll'));
+            let previewPending = false, previewRetryAt = 0;
+            runtime.setModuleImports('core-preview', {request() {
+                if (previewPending || performance.now() < previewRetryAt) return;
+                previewPending = true;
+                void fetch('./assets/core-preview.png').then(async response => {
+                    if (!response.ok) throw new Error('Core preview: HTTP ' + response.status);
+                    exports.Probe.InstallCorePreview(new Uint8Array(await response.arrayBuffer()));
+                }).catch(error => {
+                    previewRetryAt = performance.now() + 5000;
+                    console.warn('Could not load Core preview', error);
+                }).finally(() => { previewPending = false; });
+            }});
             runtime.setModuleImports('jukebox-likes', jukeboxLikes(window));
             exports.Probe.InstallPlatform(new URL('.', window.location.href).href);
             stage = 'Installing assets/Core.zip and language';

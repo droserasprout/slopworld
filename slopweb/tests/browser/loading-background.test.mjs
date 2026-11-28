@@ -88,3 +88,38 @@ test('slow delivery plays the intro forward once and animates only decoded loop 
   }
   assert.ok(frame(25,16)>=8,'Full playback resumes the native selected depth');
 });
+
+test('loop depths fetch only the selected JPEGs and release replaced bitmaps', async t => {
+  const {backgroundPlayer}=await import('../../runtime/wwwroot/loading-background.js');
+  const manifest={frames:['intro','base','middle','deep'],animation:{
+    onset:1,onsetSeconds:1,phases:1,depths:3,step:1,gapMax:10,pull:0,jitter:0,
+  }};
+  const fetched=[],closed=[];
+  const location=Object.getOwnPropertyDescriptor(globalThis,'location');
+  const bitmap=Object.getOwnPropertyDescriptor(globalThis,'createImageBitmap');
+  Object.defineProperty(globalThis,'location',{configurable:true,value:new URL('http://localhost/dev/')});
+  Object.defineProperty(globalThis,'createImageBitmap',{configurable:true,
+    value:async name=>({close:()=>closed.push(name)})});
+  t.after(()=>{
+    for(const [key,value] of [['location',location],['createImageBitmap',bitmap]])
+      if(value)Object.defineProperty(globalThis,key,value);else delete globalThis[key];
+  });
+  t.mock.method(globalThis,'fetch',async url=>{
+    fetched.push(url.pathname);
+    return {ok:true,blob:async()=>url.pathname};
+  });
+  const state={depth:.5,phase:0,walkAt:0,phaseAt:0,current:null,previous:null};
+  const player=backgroundPlayer(manifest,[{close(){}},{close(){}}],state);
+  player.advance(0);
+  assert.deepEqual(fetched,[]);
+  player.advance(1);
+  player.advance(1);
+  await new Promise(setImmediate);
+  state.depth=1;
+  player.advance(2);
+  await new Promise(setImmediate);
+  assert.deepEqual(fetched,['/dev/assets/background/middle','/dev/assets/background/deep']);
+  assert.deepEqual(closed,[fetched[0]]);
+  player.dispose();
+  assert.deepEqual(closed,fetched);
+});
