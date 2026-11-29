@@ -4,35 +4,26 @@ function initialPlayback() {
   return {depth:.5,phase:0,walkAt:0,phaseAt:0,current:null,previous:null};
 }
 
+// Slopweb publishes only the native loop: depths of phase frames, without the
+// desktop onset that blends in from the game's own menu art.
 export function backgroundAnimation(tuning, random=Math.random, state=initialPlayback()) {
-  return (seconds,available=Infinity)=>{
-    let index;
-    if(seconds<tuning.onsetSeconds) {
-      const t=Math.max(0,seconds/tuning.onsetSeconds), u=t*t*(3-2*t);
-      index=Math.min(available-1,tuning.onset-1,Math.floor(u*tuning.onset));
-    } else if(available<=tuning.onset) {
-      // The intro plays once. Hold its latest decoded frame until a loop frame arrives.
-      index=available-1;
-    } else {
-      const t=seconds-tuning.onsetSeconds;
-      if(tuning.depths>1) {
-        if(t-state.walkAt>tuning.gapMax) state.walkAt=t-tuning.step;
-        while(t-state.walkAt>=tuning.step) {
-          state.walkAt+=tuning.step;
-          state.depth=Math.max(0,Math.min(1,state.depth+(.5-state.depth)*tuning.pull+
-            tuning.jitter*(random()+random()+random()-1.5)));
-        }
+  return (t,available=Infinity)=>{
+    if(tuning.depths>1) {
+      if(t-state.walkAt>tuning.gapMax) state.walkAt=t-tuning.step;
+      while(t-state.walkAt>=tuning.step) {
+        state.walkAt+=tuning.step;
+        state.depth=Math.max(0,Math.min(1,state.depth+(.5-state.depth)*tuning.pull+
+          tuning.jitter*(random()+random()+random()-1.5)));
       }
-      if(tuning.phases>1 && t-state.phaseAt>=tuning.phaseSeconds) {
-        state.phaseAt=t;
-        state.phase=(state.phase+1+Math.floor(random()*(tuning.phases-1)))%tuning.phases;
-      }
-      const decoded=available-tuning.onset;
-      const depth=Math.min(Math.round(state.depth*(tuning.depths-1)),Math.max(0,Math.floor(decoded/tuning.phases)-1));
-      const start=depth*tuning.phases;
-      const phases=Math.min(tuning.phases,decoded-start);
-      index=tuning.onset+start+state.phase%phases;
     }
+    if(tuning.phases>1 && t-state.phaseAt>=tuning.phaseSeconds) {
+      state.phaseAt=t;
+      state.phase=(state.phase+1+Math.floor(random()*(tuning.phases-1)))%tuning.phases;
+    }
+    // Animate only decoded phases until the selected depth arrives.
+    const depth=Math.min(Math.round(state.depth*(tuning.depths-1)),Math.max(0,Math.floor(available/tuning.phases)-1));
+    const start=depth*tuning.phases;
+    const index=start+state.phase%Math.min(tuning.phases,available-start);
     if(index!==state.current) {state.previous=state.current??index;state.current=index;}
     return {current:state.current,previous:state.previous};
   };
@@ -65,7 +56,7 @@ export async function loadBackground(signal, showOriginal=value=>value.dispose()
   if(!manifest.cached || !manifest.animation || !manifest.frames.length) return null;
   const images=[];
   const player=backgroundPlayer(manifest,images);
-  const playable=Math.min(manifest.frames.length,manifest.animation.onset+manifest.animation.phases);
+  const playable=Math.min(manifest.frames.length,manifest.animation.phases);
   async function decode(blob) {
     images.push(await createImageBitmap(blob));
     signal.throwIfAborted();
@@ -98,11 +89,11 @@ export function backgroundPlayer(manifest,images,state=initialPlayback()) {
   if(state.current===null)select(0);
   // Keep the starter loop available during cache misses. Decode one optional
   // depth at a time; keep drawing the starter until the full depth is ready.
-  const {onset,phases}=manifest.animation;
+  const {phases}=manifest.animation;
   const requests=new AbortController();
   let extra=[], extraStart=-1, pending=false, retryAfter=0, changed=false;
   const imageAt=index=>images[index] ?? extra[index-extraStart]
-    ?? images[onset+(index-onset)%phases] ?? images[0];
+    ?? images[index%phases] ?? images[0];
   async function loadDepth(start) {
     pending=true;
     const next=[];
@@ -130,7 +121,7 @@ export function backgroundPlayer(manifest,images,state=initialPlayback()) {
       const current=state.current;
       const index=select(seconds,manifest.frames.length).current;
       if(index>=images.length && !pending && !requests.signal.aborted && performance.now()>=retryAfter) {
-        const start=onset+Math.floor((index-onset)/phases)*phases;
+        const start=Math.floor(index/phases)*phases;
         if(start!==extraStart)void loadDepth(start);
       }
       const redraw=changed || index!==current;

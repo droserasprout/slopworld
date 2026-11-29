@@ -122,23 +122,24 @@ if (!cached)
     );
 }
 
-Directory.CreateDirectory(Path.Combine(output, key));
-foreach (string name in frames)
-    File.Copy(Path.Combine(directory, name), Path.Combine(output, key, name), true);
-
-// Native onset frame zero contains the downsampled original, before any grading.
-var publishedFrames = frames.Select(name => key + "/" + name).ToArray();
-
-// The first response contains enough frames to play the intro and then loop
-// indefinitely while the remaining depths arrive.
+// The native onset frames blend from the game's own menu art into the graded loop.
+// The browser has no game background to leave, so it publishes only loop frames.
 int onset = (int)Tune("Onset");
+string[] loopFrames = frames[onset..];
+Directory.CreateDirectory(Path.Combine(output, key));
+foreach (string name in loopFrames)
+    File.Copy(Path.Combine(directory, name), Path.Combine(output, key, name), true);
+var publishedFrames = loopFrames.Select(name => key + "/" + name).ToArray();
+
+// The first response contains the base depth, which loops indefinitely while
+// the remaining depths arrive.
 int phases = (int)preset.GetType().GetField("Phases")!.GetValue(preset)!;
-int starter = Math.Min(onset + phases, frames.Length);
+int starter = Math.Min(phases, loopFrames.Length);
 string file = $"{key}/frames-0.bin";
 var lengths = new List<long>();
 using (var packFile = File.Create(Path.Combine(output, file)))
 {
-    foreach (string frameName in frames[..starter])
+    foreach (string frameName in loopFrames[..starter])
     {
         using var jpeg = File.OpenRead(Path.Combine(directory, frameName));
         lengths.Add(jpeg.Length);
@@ -157,8 +158,6 @@ var report = new
     framePacks = new[] { new { file, lengths } },
     animation = new
     {
-        onset,
-        onsetSeconds = Tune("OnsetSecs"),
         step = Tune("WalkStep"),
         pull = Tune("WalkPull"),
         jitter = Tune("WalkJitter"),
@@ -182,7 +181,7 @@ Console.WriteLine(
             height,
             key,
             cached = true,
-            frames = total,
+            frames = publishedFrames.Length,
         }
     )
 );
