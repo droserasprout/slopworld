@@ -14,10 +14,23 @@ namespace SlopWorld
     {
         internal static readonly KeyboardEventQueue Events = new KeyboardEventQueue();
         static readonly Dictionary<Key, KeyCode> Codes = new Dictionary<Key, KeyCode>();
-        delegate bool GetControl(KeyCode code, out ButtonControl control);
-        static readonly GetControl FindControl = AccessTools.MethodDelegate<GetControl>(
-            AccessTools.Method(typeof(Input), "TryGetKeyControl")
-        );
+        delegate bool GetButton(KeyCode code, out ButtonControl control);
+        delegate bool GetKey(KeyCode code, out KeyControl control);
+        static readonly Func<KeyCode, ButtonControl> FindControl = BindControl();
+
+        // RimWorld 1.7.5014 declares this out parameter as KeyControl; 1.7.5021 widens it
+        // to ButtonControl. Bind whichever the running build declares.
+        static Func<KeyCode, ButtonControl> BindControl()
+        {
+            var method = AccessTools.Method(typeof(Input), "TryGetKeyControl");
+            if (method.GetParameters()[1].ParameterType.GetElementType() == typeof(KeyControl))
+            {
+                var key = AccessTools.MethodDelegate<GetKey>(method);
+                return code => key(code, out var control) ? control : null;
+            }
+            var button = AccessTools.MethodDelegate<GetButton>(method);
+            return code => button(code, out var control) ? control : null;
+        }
 
         internal static MethodBase RuntimeMethod(string name) =>
             AccessTools.Method(
@@ -45,7 +58,7 @@ namespace SlopWorld
             if (Codes.Count == 0)
                 foreach (KeyCode code in Enum.GetValues<KeyCode>())
                     // Input also resolves mouse buttons; only keyboard controls have a Key.
-                    if (FindControl(code, out var control) && control is KeyControl keyControl)
+                    if (FindControl(code) is KeyControl keyControl)
                         Codes.TryAdd(keyControl.keyCode, code);
             if (Codes.TryGetValue(key, out var mapped))
                 Events.Key(mapped, pressed, repeat, Modifiers());
