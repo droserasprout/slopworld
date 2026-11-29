@@ -237,23 +237,48 @@ internal static class CoreBootstrap
         );
         il.Emit(OpCodes.Ret);
         // Coarse installed loader stages remain observable while a synchronous
-        // interpreter frame occupies the browser thread. Do not log XML nodes.
-        foreach (
-            var (type, method) in new[]
-            {
-                ("Verse.PlayDataLoader", "DoPlayLoad"),
-                ("Verse.LoadedModManager", "LoadAllActiveMods"),
-                ("RimWorld.Planet.WorldGenerator", "GenerateWorld"),
-                ("RimWorld.Planet.WorldGenerator", "GeneratePlanetLayer"),
-                ("Verse.MapGenerator", "GenerateMap"),
-                ("Verse.MapGenerator", "GenerateContentsIntoMap"),
-            }
-        )
+        // interpreter frame occupies the browser thread. Do not log XML nodes:
+        // ParseAndProcessXML starts a per-node stage for these labels.
+        var perNodeStages = new HashSet<string>
         {
-            var body = target
-                .MainModule.Types.Single(t => t.FullName == type)
-                .Methods.Single(m => m.Name == method)
-                .Body;
+            "assetlookup.TryGetValue",
+            "XmlInheritance.TryRegister",
+        };
+        var traced = new[]
+        {
+            ("Verse.PlayDataLoader", "DoPlayLoad"),
+            ("Verse.LoadedModManager", "LoadAllActiveMods"),
+            ("Verse.LoadedModManager", "ParseAndProcessXML"),
+            ("Verse.ModContentPack", "ReloadContentInt"),
+            ("RimWorld.Planet.WorldGenerator", "GenerateWorld"),
+            ("RimWorld.Planet.WorldGenerator", "GeneratePlanetLayer"),
+            ("Verse.MapGenerator", "GenerateMap"),
+            ("Verse.MapGenerator", "GenerateContentsIntoMap"),
+        }
+            .Select(entry =>
+                target
+                    .MainModule.Types.Single(t => t.FullName == entry.Item1)
+                    .Methods.Single(m => m.Name == entry.Item2)
+            )
+            // Later loader stages run as ExecuteWhenFinished closures.
+            .Concat(
+                new[]
+                {
+                    ("Verse.PlayDataLoader", "<DoPlayLoad>"),
+                    ("Verse.LoadedModManager", "<LoadModContent>"),
+                }.SelectMany(owner =>
+                    target
+                        .MainModule.Types.Single(t => t.FullName == owner.Item1)
+                        .NestedTypes.SelectMany(t => t.Methods)
+                        .Where(m =>
+                            m.HasBody && m.Name.StartsWith(owner.Item2, StringComparison.Ordinal)
+                        )
+                )
+            )
+            .ToArray();
+        foreach (var traceMethod in traced)
+        {
+            var body = traceMethod.Body;
             var processor = body.GetILProcessor();
             foreach (
                 var start in body
@@ -261,22 +286,16 @@ internal static class CoreBootstrap
                         i.Operand is MethodReference m
                         && m.DeclaringType.FullName == "Verse.DeepProfiler"
                         && m.Name == "Start"
+                        && !(
+                            i.Previous?.OpCode == OpCodes.Ldstr
+                            && perNodeStages.Contains((string)i.Previous.Operand)
+                        )
                     )
                     .ToArray()
             )
             {
                 processor.InsertBefore(start, processor.Create(OpCodes.Dup));
-                processor.InsertBefore(
-                    start,
-                    processor.Create(
-                        OpCodes.Call,
-                        target.MainModule.ImportReference(
-                            adapters
-                                .MainModule.Types.Single(t => t.Name == "RuntimeServices")
-                                .Methods.Single(m => m.Name == "TraceLoadingStage")
-                        )
-                    )
-                );
+                processor.InsertBefore(start, processor.Create(OpCodes.Call, traceStage));
             }
             ExpandBranches(body.Method);
         }
