@@ -296,10 +296,12 @@ fn core_stages_shaders_as_loose_files_and_rejects_dlls() {
     let archive = temp.path().join("Core.zip");
     write(game.join("Data/Core/Defs/a.xml"), "core");
     write(game.join("Rendering/Shaders/a.shader"), "shader");
+    write(game.join("Data/Core/Languages/English.tar"), "english");
+    write(game.join("Data/Core/Languages/French.tar"), "french");
     write(game.join("Data/Expansion/private.xml"), "expansion");
     preparation::core_archive(&game, &archive).unwrap();
     let mut zip = zip::ZipArchive::new(File::open(&archive).unwrap()).unwrap();
-    assert_eq!(zip.len(), 1);
+    assert_eq!(zip.len(), 2);
     assert_eq!(
         fs::read(temp.path().join("shaders/Rendering/Shaders/a.shader")).unwrap(),
         b"shader"

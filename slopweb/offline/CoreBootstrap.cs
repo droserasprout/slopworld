@@ -78,7 +78,7 @@ internal static class CoreBootstrap
             new ReaderParameters { InMemory = true, AssemblyResolver = resolver }
         );
         using var adapters = AssemblyDefinition.ReadAssembly(Path.Combine(root, "Adapters.dll"));
-        BrowserLanguagePatch.Apply(target, probe);
+        BrowserLanguagePatch.Apply(target);
         BrowserXmlParserCache.Apply(target.MainModule);
         BrowserDefLoading.Apply(target.MainModule, adapters.MainModule);
         BrowserDefXmlPatch.Apply(

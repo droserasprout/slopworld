@@ -17,7 +17,6 @@ async function start({published=false, query='', failAt='', incomplete=false, ch
   const managed=new Proxy({}, {get(_,name){
     return (...args)=>{
       calls.push([name,...args]);
-      if(name==='ConfigureCoreLanguage')return args[0]==='Loose' ? 'Loose' : '';
       if(name===failAt) throw new Error('injected '+name);
       if(name==='EntryFrame' || name==='InitializeEco') return values[name];
       if(name in values) return JSON.stringify(typeof values[name]==='function'?values[name](...args):values[name]);
@@ -35,7 +34,7 @@ async function start({published=false, query='', failAt='', incomplete=false, ch
   };
   const fetch=async path=>{calls.push(['fetch',path]);return {ok:true,headers:new Headers(assetHeaders ?? {'x-slop-decoded-length':incomplete?'2':'1'}),
     arrayBuffer:async()=>new TextEncoder().encode(path).buffer,
-    json:async()=>path==='./game/manifest.json'?[{file:'Game.dll'}]:path.endsWith('/files.json')?[['Loose/text.xml', './assets/locales/Loose/0'.length]]:[],
+    json:async()=>path==='./game/manifest.json'?[{file:'Game.dll'}]:[],
     text:async()=>'{}',
     // Reader-only body, as on browsers without async stream iteration.
     body:{getReader:()=>new ReadableStream({start(controller){
@@ -231,7 +230,6 @@ test('unavailable diagnostics preserve the startup error and release Entry',asyn
 test('unfinished Entry loading fails visibly and releases the engine',async()=>{
   const {calls,result,message}=await start({reports:{EntryFrame:false}});
   assert.match(result.error,/Entry did not finish loading/);
-  assert.equal(calls.some(c=>c[0]==='EnableLanguageMenu'),false);
   assert.match(message,/Workspace could not start/);
   assert.equal(calls.filter(c=>c[0]==='EntryFrame').length,5);
   assert.equal(calls.filter(c=>c[0]==='StopEntry').length,1);
@@ -246,15 +244,13 @@ test('published startup resolves game, adapters and mod dependencies without fet
   assert.deepEqual(calls.filter(c=>c[0]==='fetch' && c[1].endsWith('.dll')),[]);
 });
 
-test('selected Core locale installs before native Entry in both execution modes',async()=>{
+test('Core installs once and fetches no language packs before native Entry',async()=>{
   for(const published of [false,true]) {
-    const {calls,result}=await start({published,query:'language=Loose'});
+    const {calls,result}=await start({published,query:'language=French'});
     assert.equal(result.error,undefined);
-    const transfer=calls.findIndex(c=>c[0]==='fetch'&&c[1]==='./assets/locales/Loose/files.json');
-    const install=calls.findIndex(c=>c[0]==='FinishCoreLanguage');
-    assert.ok(calls.findIndex(c=>c[0]==='InstallCore')<transfer && transfer<install);
-    assert.ok(install<calls.findIndex(c=>c[0]==='StartEntry'));
-    assert.ok(calls.findLastIndex(c=>c[0]==='EntryFrame')<calls.findIndex(c=>c[0]==='EnableLanguageMenu'));
+    assert.equal(calls.filter(c=>c[0]==='InstallCore').length,1);
+    assert.ok(calls.findIndex(c=>c[0]==='InstallCore')<calls.findIndex(c=>c[0]==='StartEntry'));
+    assert.deepEqual(calls.filter(c=>c[0]==='fetch'&&c[1].includes('/locales/')),[]);
   }
 });
 

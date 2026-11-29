@@ -310,7 +310,7 @@ fn plan(
             Inputs::new(),
             files::inputs(game, &["Assets.zip", "Data/Core", "Rendering/Shaders"])?,
             json!([
-                "eco-assets-loose-v9",
+                "eco-assets-loose-v10",
                 include_str!("preparation/eco-startup-things.txt")
             ]),
         ),

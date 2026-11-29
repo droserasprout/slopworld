@@ -4,7 +4,6 @@ public interface IWorkspaceRuntime
 {
     void InputFrame(string batch, int height);
     string WorkspaceCursorTake();
-    string SystemLanguageFolder();
     bool InitializeEco();
     void StartEntryEngine();
     bool UpdateEntryEngine(int frame);

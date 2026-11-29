@@ -20,7 +20,6 @@
     <Compile Include="BrowserMod.cs" />
     <Compile Include="BrowserEntry.cs" />
     <Compile Include="BrowserEcoMembers.cs" />
-    <Compile Include="CoreLanguagePacks.cs" />
     <Compile Include="BrowserWorkspace.cs" />
     <Compile Include="BrowserCursor.cs" />
     <SupportedPlatform Include="browser" />

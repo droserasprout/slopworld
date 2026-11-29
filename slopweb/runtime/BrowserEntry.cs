@@ -29,39 +29,6 @@ public partial class Probe
         previewDeferred = false;
     }
 
-    private const string Languages = "/Data/Core/Languages/";
-    private static readonly CoreLanguagePacks languagePacks = new(Languages);
-    private static Action<string>? switchLanguage;
-
-    [JSExport]
-    public static string ConfigureCoreLanguage(string folder)
-    {
-        return languagePacks.Choose(folder, Runtime.SystemLanguageFolder());
-    }
-
-    [JSExport]
-    public static void EnableLanguageMenu(
-        [JSMarshalAs<JSType.Function<JSType.String>>] Action<string> select
-    ) => switchLanguage = select;
-
-    [JSExport]
-    public static void AddCoreLanguageFile(string path, byte[] contents) =>
-        languagePacks.Add(path, contents);
-
-    [JSExport]
-    public static void FinishCoreLanguage(bool commit) => languagePacks.Finish(commit);
-
-    public static string StartupLanguage(string nativeDefault) =>
-        languagePacks.StartupLanguage(nativeDefault);
-
-    public static bool SwitchLanguage(string folder)
-    {
-        if (switchLanguage == null)
-            return false;
-        switchLanguage(folder);
-        return true;
-    }
-
     [JSExport]
     public static int InstallCore(byte[] archive)
     {
@@ -71,11 +38,6 @@ public partial class Probe
         foreach (var entry in zip.Entries)
         {
             var path = Path.GetFullPath("/" + entry.FullName);
-            if (entry.Name.Length == 0 && path.StartsWith(Languages, StringComparison.Ordinal))
-            {
-                languagePacks.Register(path[Languages.Length..].TrimEnd('/'));
-                continue;
-            }
             if (
                 !(
                     path.StartsWith("/Data/Core/", StringComparison.Ordinal)
@@ -139,7 +101,6 @@ public partial class Probe
     [JSExport]
     public static void StopEntry()
     {
-        switchLanguage = null;
         if (entryStarted)
             Runtime.Dispose();
     }

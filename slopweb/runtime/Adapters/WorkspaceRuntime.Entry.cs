@@ -12,8 +12,6 @@ public sealed partial class WorkspaceRuntime : IDisposable
 {
     EngineApplication? entry;
 
-    public string SystemLanguageFolder() => LanguageDatabase.SystemLanguageFolderName();
-
     public bool InitializeEco()
     {
         var mod = new ModEntry(
