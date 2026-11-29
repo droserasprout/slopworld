@@ -1,17 +1,22 @@
 import {loadingHints} from './loading-quotes.js';
+import {publishedAssemblies} from './assembly-mode.js';
 
-// Firefox interpreted startup trace, milliseconds between successive markers.
-// The final stage uses the connected dev warm ready time, excluding the offline daemon timeout.
-const durations=new Map([
-  ['Starting the .NET runtime',720], ['Loading game assemblies',490],
-  ['Streaming assets/Eco.zip',396], ['Installing mod assemblies and platform',341],
-  ['Installing assets/Core.zip and language',450], ['Starting the game entry point',908],
-  ['Entry frame 0',157], ['Entry frame 1',1339], ['Entry frame 2',13365],
-  ['Entry frame 3',65], ['Entry frame 4',30], ['Installing mod/Content.zip',53],
-  ['Initializing the workspace',469], ['Rendering the first workspace frame',2090],
-]);
-const total=[...durations.values()].reduce((sum,value)=>sum+value,0);
-export function progressClock(now) {
+// Milliseconds between successive startup markers, medians of measured demo loads.
+// Progress holds at each stage's budget, so a stale table jumps or stalls; remeasure
+// both builds after startup work moves between stages. The AOT runtime stage splits
+// the cold (6.1 s) and warm (2.1 s) downloads and compiles of dotnet.native.wasm.
+const stages=['Starting the .NET runtime','Loading game assemblies','Streaming assets/Eco.zip',
+  'Installing mod assemblies and platform','Installing assets/Core.zip and language',
+  'Starting the game entry point','Entry frame 0','Entry frame 1','Entry frame 2',
+  'Entry frame 3','Entry frame 4','Installing mod/Content.zip','Initializing the workspace',
+  'Rendering the first workspace frame'];
+const stageDurations={
+  interpreted:[240,550,200,240,350,755,142,920,8590,56,25,62,390,1384],
+  aot:[4000,20,190,45,160,218,55,415,3350,31,20,29,220,472],
+};
+export function progressClock(now,aot=publishedAssemblies) {
+  const durations=new Map(stages.map((stage,i)=>[stage,stageDurations[aot ? 'aot' : 'interpreted'][i]]));
+  const total=[...durations.values()].reduce((sum,value)=>sum+value,0);
   let ready=false,start=0, duration=durations.values().next().value, since=now();
   return {
     stage(name) {

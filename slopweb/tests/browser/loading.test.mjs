@@ -21,6 +21,20 @@ test('estimated progress waits at each measured boundary and reserves completion
   assert.equal(clock.percent(),100);
 });
 
+test('each build advances smoothly through its own measured stage durations',()=>{
+  for(const [aot,steps] of [[false,[['Entry frame 1',920],['Entry frame 2',8590]]],[true,[['Entry frame 1',415],['Entry frame 2',3350]]]]) {
+    let now=0;
+    const clock=progressClock(()=>now,aot);
+    for(const [stage,ms] of steps) {
+      clock.stage(stage);
+      now+=ms;
+    }
+    const before=clock.percent();
+    clock.stage('Entry frame 3');
+    assert.ok(clock.percent()-before<=1,`${aot ? 'AOT' : 'interpreted'} jumps from ${before}%`);
+  }
+});
+
 test('renderer centers progress, rotates bottom-left hints at four seconds and requests only loading artwork',async t=>{
   const {renderLoading}=await import('../../runtime/wwwroot/loading-renderer.js');
   let now=0,tick;
