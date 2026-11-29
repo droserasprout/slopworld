@@ -159,6 +159,10 @@ filters; the browser does not duplicate their theme or visibility policy.
 The loading worker draws the SlopWorld logo, timed progress and a four-second hint
 on black using the console atlas. The page shares its renderer for fallback.
 Stage weights in loading-renderer.js come from interpreted Firefox startup timings.
+Startup records a `slopweb <stage>` performance mark with the WASM heap size at
+each browser stage. EntryReport `stages` lists the woven loader stage starts with
+elapsed milliseconds. Do not sample `GC.GetTotalMemory` per stage: on Mono SGen it
+walks every major block's free list and added about two seconds to Entry.
 The workspace gives its first live frame a paint opportunity before requesting
 the animated backdrop, and starts the download only when the backdrop is visible.
 Browser backdrop rendering consumes the native dimming preference;

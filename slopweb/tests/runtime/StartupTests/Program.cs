@@ -30,6 +30,7 @@ static class Check
         BrowserActivity.Wake = () => Calls.Add("Notify");
         CoreLanguageChecks.Run();
         DefXmlChecks.Run();
+        StartupTraceChecks.Run();
         const int mib = 1024 * 1024;
         Expect(
             BrowserAdapters.BrowserSocketLimits.FitsOutgoing(0, 20 * mib + 128),
