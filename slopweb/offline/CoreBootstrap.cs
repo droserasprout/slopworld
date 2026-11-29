@@ -89,6 +89,7 @@ internal static class CoreBootstrap
         BrowserTextureStartup.DeferCorePreview(target.MainModule, probe);
         BrowserTextureStartup.ReplacePlanetBackground(target.MainModule);
         int lazyTextureTypes = BrowserTextureStartup.Defer(target.MainModule);
+        BrowserEntryContent.Apply(target.MainModule);
         var constructors = target
             .MainModule.Types.Single(t => t.FullName == "Verse.StaticConstructorOnStartupUtility")
             .Methods.Single(m => m.Name == "CallAll");
@@ -310,6 +311,7 @@ internal static class CoreBootstrap
             "Static atlas admission disabled: original material/UV fallback avoids unbuilt native GPU atlas pages",
             "Pawn pre-render uses its existing disableCache argument, retaining direct body/apparel rendering without native offscreen atlases"
         );
+        StagedAssembly.RecordAdaptations(root, BrowserEntryContent.Descriptions);
     }
 
     private static void DisableStaticAtlasBatching(AssemblyDefinition target)
