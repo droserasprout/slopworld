@@ -73,8 +73,11 @@ public static class RuntimeServices
     public static void DesktopSteamUnavailable() =>
         Console.WriteLine("Browser: desktop Steam integration is unavailable; continuing offline");
 
-    public static void TraceLoadingStage(string stage) =>
+    public static void TraceLoadingStage(string stage)
+    {
+        StartupTrace.Record(stage);
         Console.WriteLine("Loading stage: " + stage);
+    }
 
     public static void RunStartupConstructor(RuntimeTypeHandle handle)
     {

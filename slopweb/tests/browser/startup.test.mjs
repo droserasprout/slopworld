@@ -269,3 +269,17 @@ test('Core preview downloads once when concurrent native draws ask for it',async
   assert.equal(requests().length,1);
   assert.equal(calls.filter(c=>c[0]==='InstallCorePreview').length,1);
 });
+
+test('startup marks each stage on the performance timeline with the WASM heap size',async()=>{
+  performance.clearMarks();
+  await start();
+  const marks=performance.getEntriesByType('mark').filter(m=>m.name.startsWith('slopweb '));
+  const names=marks.map(m=>m.name.slice('slopweb '.length));
+  assert.equal(names[0],'Starting the .NET runtime');
+  assert.ok(names.indexOf('Loading game assemblies')<names.indexOf('Entry frame 0'));
+  assert.deepEqual(names.filter(n=>n.startsWith('Entry frame')),[0,1,2,3,4].map(f=>'Entry frame '+f));
+  assert.equal(names.at(-1),'ready');
+  // The double exposes no heap view, so marks keep an explicit null.
+  assert.ok(marks.every(m=>m.detail.heap===null));
+  performance.clearMarks();
+});

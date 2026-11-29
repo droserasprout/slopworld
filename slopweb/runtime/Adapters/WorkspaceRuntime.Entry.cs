@@ -73,6 +73,8 @@ public sealed partial class WorkspaceRuntime : IDisposable
                 engineErrors = RuntimeServices.Errors,
                 engineErrorCount = RuntimeServices.ErrorCount,
                 omittedErrorCount = RuntimeServices.OmittedErrorCount,
+                stages = StartupTrace.Stages,
+                omittedStageCount = StartupTrace.OmittedCount,
                 unityFrame = runtime?.FrameCount,
                 loaded,
                 humanBody = loaded

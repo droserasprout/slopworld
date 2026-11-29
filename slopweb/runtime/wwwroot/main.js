@@ -21,6 +21,13 @@ async function prefetchEcoMembers(fetch, members) {
     }
 }
 
+// Startup marks let profilers read stage boundaries and the WASM heap size
+// from the performance timeline. They cost one entry per stage.
+function markStage(name, runtime) {
+    try { globalThis.performance?.mark?.('slopweb ' + name, {detail: {heap: runtime?.Module?.HEAPU8?.byteLength ?? null}}); }
+    catch { /* Timeline buffers are diagnostic only. */ }
+}
+
 function entryReport(probe) {
     try { return JSON.parse(probe.EntryReport()); }
     catch (error) { return {diagnosticError: String(error)}; }
@@ -31,7 +38,9 @@ export async function startRuntime(dotnet, parameters = workspaceParameters(), {
     published = publishedAssemblies, paint = yieldStartupPaint, loadModule = path => import(path),
 } = {}) {
     let stage = 'Starting the .NET runtime';
-    function begin(name) { stage = name; window.__loading?.status(name); }
+    let runtime = null;
+    function begin(name) { stage = name; markStage(name, runtime); window.__loading?.status(name); }
+    markStage(stage, runtime);
     let workspace = null;
     let entry = null;
     document.title = 'SlopWorld';
@@ -44,7 +53,7 @@ export async function startRuntime(dotnet, parameters = workspaceParameters(), {
         const builder = dotnet.withResourceLoader(nativeWasmResource);
         // Managed debugging disables Mono's Jiterpreter; keep it opt-in.
         if (!parameters.has('managedDebug')) builder.withDebugging(0);
-        const runtime = await builder.create();
+        runtime = await builder.create();
         const exports = await runtime.getAssemblyExports('Probe.dll');
         const startupMembers = new Map();
         runtime.setModuleImports('eco-members', {read(hash) {
@@ -148,6 +157,7 @@ export async function startRuntime(dotnet, parameters = workspaceParameters(), {
                 for (let frame = 0; frame < 5; frame++) {
                     await paint(true);
                     window.__loading?.status('Entry frame '+frame);
+                    markStage('Entry frame '+frame, runtime);
                     ready = exports.Probe.EntryFrame(frame);
                 }
                 if (!ready) throw new Error('Entry did not finish loading during startup');
@@ -215,6 +225,7 @@ export async function startRuntime(dotnet, parameters = workspaceParameters(), {
                 await paint(true);
                 workspace.live = startWorkspace(exports.Probe, canvas, 0);
                 document.body.classList.add('ready');
+                markStage('ready', runtime);
                 window.__loading?.finish();
 
             } catch (error) {
