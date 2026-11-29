@@ -256,11 +256,7 @@ namespace SlopWorld
             var target = PickTarget();
             if (target == null)
             {
-                Messages.Message(
-                    "SlopWorld: nothing to kill on this map.",
-                    MessageTypeDefOf.RejectInput,
-                    false
-                );
+                UiNotice.Show("nothing to kill on this map.", MessageTypeDefOf.RejectInput);
                 return;
             }
 

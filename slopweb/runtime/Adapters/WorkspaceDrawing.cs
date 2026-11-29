@@ -80,7 +80,6 @@ public static partial class WorkspaceDrawing
         RequireEntry();
         BrowserWorkspaceDoors.Update();
         Find.WindowStack.WindowsUpdate();
-        Messages.Update();
     }
 
     public static void RequireEntry()
@@ -116,10 +115,8 @@ public static partial class WorkspaceDrawing
                 GUI.ProcessPendingWindows();
                 // Offline WASM installs selected hooks instead of running Harmony. Use
                 // the same framework presenter as native, once after the window pass.
+                // Mod notices use that bubble. Like desktop, vanilla message toasts stay hidden.
                 drawUiBubble?.Invoke();
-                // The Entry workspace owns the foreground. Draw native rejection
-                // messages after deferred windows so their backgrounds cannot cover them.
-                Messages.MessagesDoGUI();
             },
             flushTerminalInput,
             retainedPacket,

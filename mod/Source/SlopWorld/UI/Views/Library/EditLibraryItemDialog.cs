@@ -424,11 +424,7 @@ namespace SlopWorld
                 return;
             if (string.IsNullOrEmpty((_s.Name ?? "").Trim()))
             {
-                Messages.Message(
-                    "SlopWorld: a library entry needs a name.",
-                    MessageTypeDefOf.RejectInput,
-                    false
-                );
+                UiNotice.Show("a library entry needs a name.", MessageTypeDefOf.RejectInput);
                 return;
             }
             if (
@@ -437,10 +433,9 @@ namespace SlopWorld
                 && string.IsNullOrEmpty((_s.Project ?? "").Trim())
             )
             {
-                Messages.Message(
-                    "SlopWorld: pick a project, or a way to choose one.",
-                    MessageTypeDefOf.RejectInput,
-                    false
+                UiNotice.Show(
+                    "pick a project, or a way to choose one.",
+                    MessageTypeDefOf.RejectInput
                 );
                 return;
             }
@@ -458,11 +453,7 @@ namespace SlopWorld
                 && string.IsNullOrEmpty((_s.Command ?? "").Trim())
             )
             {
-                Messages.Message(
-                    "SlopWorld: a file action needs a command.",
-                    MessageTypeDefOf.RejectInput,
-                    false
-                );
+                UiNotice.Show("a file action needs a command.", MessageTypeDefOf.RejectInput);
                 return;
             }
             if (
@@ -471,10 +462,9 @@ namespace SlopWorld
                 && string.IsNullOrEmpty((_s.Text ?? "").Trim())
             )
             {
-                Messages.Message(
-                    "SlopWorld: a library entry needs something to send.",
-                    MessageTypeDefOf.RejectInput,
-                    false
+                UiNotice.Show(
+                    "a library entry needs something to send.",
+                    MessageTypeDefOf.RejectInput
                 );
                 return;
             }
@@ -490,11 +480,7 @@ namespace SlopWorld
                         msg =>
                         {
                             fail(msg);
-                            Messages.Message(
-                                $"SlopWorld: {msg}",
-                                MessageTypeDefOf.RejectInput,
-                                false
-                            );
+                            UiNotice.Show(msg, MessageTypeDefOf.RejectInput);
                         }
                     ),
                 () =>

@@ -16,12 +16,11 @@ namespace SlopWorld
                 UiLayout.Fail(message);
                 return;
             }
-            Messages.Message(
+            UiNotice.Show(
                 message,
                 kind == JukeboxNoticeKind.Success ? MessageTypeDefOf.TaskCompletion
                     : kind == JukeboxNoticeKind.Rejected ? MessageTypeDefOf.RejectInput
-                    : MessageTypeDefOf.NeutralEvent,
-                false
+                    : MessageTypeDefOf.NeutralEvent
             );
         }
 

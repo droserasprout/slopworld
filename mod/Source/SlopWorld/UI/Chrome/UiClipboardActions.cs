@@ -9,7 +9,7 @@ namespace SlopWorld
         public static void Copy(string text, string confirmation) =>
             DesktopClipboard.Copy(
                 text,
-                () => Messages.Message(confirmation, MessageTypeDefOf.SilentInput, false),
+                () => UiNotice.Show(confirmation, MessageTypeDefOf.SilentInput),
                 UiLayout.Fail
             );
     }

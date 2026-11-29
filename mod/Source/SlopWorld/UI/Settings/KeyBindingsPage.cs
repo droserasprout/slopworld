@@ -231,10 +231,9 @@ namespace SlopWorld
             {
                 KeyPrefs.KeyPrefsData.ResetToDefaults();
                 KeyPrefs.Save();
-                Messages.Message(
-                    "SlopWorld: key bindings restored to defaults.",
-                    MessageTypeDefOf.TaskCompletion,
-                    false
+                UiNotice.Show(
+                    "key bindings restored to defaults.",
+                    MessageTypeDefOf.TaskCompletion
                 );
             }
             return UiTheme.BtnH;
@@ -271,10 +270,9 @@ namespace SlopWorld
             {
                 var clash = Conflict(code, _listening);
                 if (clash != null)
-                    Messages.Message(
-                        $"SlopWorld: {ShortcutLabels.Key(code)} is also on \"{clash.label}\".",
-                        MessageTypeDefOf.CautionInput,
-                        false
+                    UiNotice.Show(
+                        $"{ShortcutLabels.Key(code)} is also on \"{clash.label}\".",
+                        MessageTypeDefOf.CautionInput
                     );
             }
 
