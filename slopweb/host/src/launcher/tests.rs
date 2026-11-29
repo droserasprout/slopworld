@@ -840,11 +840,12 @@ fn assets_phase_stages_entry_and_workspace_members_without_full_pack() {
         "bake.manifest",
         "Resources/Fonts/ui.ttf",
         "Resources/Textures/Things/icon.dds.split",
-        "Resources/Sounds/UI/click.ogg",
+        "Resources/Sounds/PlaceholderWav.ogg",
     ];
     let mut source = zip::ZipWriter::new(File::create(game.join("Assets.zip")).unwrap());
     for name in keep.into_iter().chain([
         "Resources/Sounds/Songs/theme.ogg",
+        "Resources/Sounds/UI/click.ogg",
         "Resources/Textures/UI/HeroArt/BGPlanet.png.dds.split",
         "Resources/Textures/UI/HeroArt/MenuBG_Anomaly.jpg.dds.split",
     ]) {

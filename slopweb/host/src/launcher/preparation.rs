@@ -42,11 +42,11 @@ fn prefixed(target: &mut Inputs, prefix: &str, source: Inputs) {
 
 // Entry resolves Core defs and texture aliases synchronously, including assets outside UI/.
 // Keep their baked catalogs and texture sources together. The browser draws host-prepared background frames
-// and streams its own soundtrack through workspace-audio.js.
+// and streams its own soundtrack through workspace-audio.js. Entry never resolves or plays game sounds,
+// so only the placeholder that undefined sound defs name remains.
 fn eco_member(name: &str) -> bool {
     if name.starts_with("Resources/Sounds/") {
-        return name.starts_with("Resources/Sounds/UI/")
-            || name == "Resources/Sounds/PlaceholderWav.ogg";
+        return name == "Resources/Sounds/PlaceholderWav.ogg";
     }
     name != "Resources/Textures/UI/HeroArt/BGPlanet.png.dds.split"
         && !name.starts_with("Resources/Textures/UI/HeroArt/MenuBG_")
@@ -310,7 +310,7 @@ fn plan(
             Inputs::new(),
             files::inputs(game, &["Assets.zip", "Data/Core", "Rendering/Shaders"])?,
             json!([
-                "eco-assets-loose-v8",
+                "eco-assets-loose-v9",
                 include_str!("preparation/eco-startup-things.txt")
             ]),
         ),
