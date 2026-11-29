@@ -117,9 +117,9 @@ deferred initializers still run on first CLR use.
 Source-only shaders register their identities and scene-grab declarations at startup. The first layout or validation query runs Waylith’s native layout loader. Explicit layouts and precompiled stages retain their native initialization.
 The Core shader catalog supplies native paths and sizes. A synchronous first read fetches the loose shader and subsequent reads use its browser filesystem contents.
 The Core metadata preview is fetched as a loose PNG when its native getter is first used.
-Core carries English fallback data and the folder names Verse uses to enumerate
-installed languages. Each deferred language has a file catalog. Selecting it fetches its native tar or loose files individually before Entry. The runtime checks each transfer length and publishes the selection only after every file is staged. Native language controls reload the workspace with the selected
-folder so Entry also rebuilds its browser-only mod content and keybindings.
+Core carries only the English language folder; host staging drops other folders and tars.
+The offline language patch forces English before Verse reads metadata and makes native
+language selection a no-op, since Entry cannot reload play data in place.
 The mod's emoji and symbol atlases use identity textures in Verse. Canvas loads the original PNG on the first draw and invalidates retained targets when it arrives. Normalized glyph coordinates work independently of the managed texture dimensions.
 The workspace soundtrack and prepared background frames have separate delivery paths.
 Assembly loading, archive transfer, font installation and startup stages yield to

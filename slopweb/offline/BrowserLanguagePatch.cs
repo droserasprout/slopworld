@@ -1,11 +1,12 @@
-// Native controls enumerate and choose LoadedLanguage objects. A browser language
-// change needs a fresh Entry bootstrap to recreate its mod content and UI definitions.
+// The browser ships only Core's English language data (host Core staging). Force
+// English before Verse reads language metadata, and keep native language controls
+// from starting a play-data reload, which the browser Entry cannot rebuild in place.
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 
 internal static class BrowserLanguagePatch
 {
-    internal static void Apply(AssemblyDefinition game, TypeDefinition probe)
+    internal static void Apply(AssemblyDefinition game)
     {
         var module = game.MainModule;
         var database = module.GetType("Verse.LanguageDatabase");
@@ -17,22 +18,11 @@ internal static class BrowserLanguagePatch
             && m.Parameters.Count == 1
             && m.Parameters[0].ParameterType.FullName == language.FullName
         );
-        var folder = language.Fields.Single(f =>
-            f.Name == "folderName" && !f.IsStatic && f.FieldType.FullName == "System.String"
-        );
-        var switchLanguage = probe.Methods.Single(m =>
-            m.FullName == "System.Boolean Probe::SwitchLanguage(System.String)"
-        );
         var il = select.Body.GetILProcessor();
-        var first = select.Body.Instructions[0];
-        il.InsertBefore(first, il.Create(OpCodes.Ldarg_0));
-        il.InsertBefore(first, il.Create(OpCodes.Ldfld, folder));
-        il.InsertBefore(first, il.Create(OpCodes.Call, module.ImportReference(switchLanguage)));
-        il.InsertBefore(first, il.Create(OpCodes.Brfalse, first));
-        il.InsertBefore(first, il.Create(OpCodes.Ret));
+        il.InsertBefore(select.Body.Instructions[0], il.Create(OpCodes.Ret));
 
-        // Apply the validated folder after Prefs has finished reading its native
-        // defaults and before Verse assigns activeLanguage or reads metadata.
+        // Apply after Prefs has read its native default (the system language) and
+        // before Verse assigns activeLanguage or reads metadata.
         var metadata = database.Methods.Single(m =>
             m.Name == "InitAllMetadata"
             && m.IsStatic
@@ -44,16 +34,11 @@ internal static class BrowserLanguagePatch
             .Properties.Single(p =>
                 p.Name == "LangFolderName"
                 && p.PropertyType.FullName == "System.String"
-                && p.GetMethod.IsStatic
                 && p.SetMethod.IsStatic
             );
-        var startup = probe.Methods.Single(m =>
-            m.FullName == "System.String Probe::StartupLanguage(System.String)"
-        );
         il = metadata.Body.GetILProcessor();
-        first = metadata.Body.Instructions[0];
-        il.InsertBefore(first, il.Create(OpCodes.Call, preference.GetMethod));
-        il.InsertBefore(first, il.Create(OpCodes.Call, module.ImportReference(startup)));
+        var first = metadata.Body.Instructions[0];
+        il.InsertBefore(first, il.Create(OpCodes.Ldstr, "English"));
         il.InsertBefore(first, il.Create(OpCodes.Call, preference.SetMethod));
     }
 }

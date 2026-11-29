@@ -5,7 +5,6 @@ import { loadStartupAssembly, loadStartupAssemblies } from './startup-assemblies
 import { yieldStartupPaint } from './startup-yield.js';
 import { jukeboxLikes } from './jukebox-likes.js';
 import { mountCoreShaders, readBinaryFile } from './core-shaders.js';
-import { installCoreLanguage } from './core-language.js';
 // A missed prefetch is recoverable through the normal first-read path.
 async function prefetchEcoMembers(fetch, members) {
     try {
@@ -139,7 +138,7 @@ export async function startRuntime(dotnet, parameters = workspaceParameters(), {
             }});
             runtime.setModuleImports('jukebox-likes', jukeboxLikes(window));
             exports.Probe.InstallPlatform(new URL('.', window.location.href).href);
-            begin('Installing assets/Core.zip and language');
+            begin('Installing assets/Core.zip');
             const shaders = await fetch('./assets/shaders.json');
             if (!shaders.ok) throw new Error('Core shader catalog: HTTP ' + shaders.status);
             mountCoreShaders(runtime.Module?.FS, await shaders.json());
@@ -148,7 +147,6 @@ export async function startRuntime(dotnet, parameters = workspaceParameters(), {
             const core = new Uint8Array(await response.arrayBuffer());
             await paint();
             exports.Probe.InstallCore(core);
-            const enableLanguageMenu = await installCoreLanguage(exports.Probe, parameters, window, fetch);
             try {
                 await paint();
                 begin('Starting the game entry point');
@@ -161,7 +159,6 @@ export async function startRuntime(dotnet, parameters = workspaceParameters(), {
                     ready = exports.Probe.EntryFrame(frame);
                 }
                 if (!ready) throw new Error('Entry did not finish loading during startup');
-                enableLanguageMenu();
                 const viewport = workspaceViewport(parameters);
                 exports.Probe.ConfigureWorkspaceViewport(viewport.width, viewport.height, viewport.uiScale);
                 document.documentElement.style.setProperty('--workspace-aspect', viewport.width / viewport.height);

@@ -6,7 +6,7 @@ import {publishedAssemblies} from './assembly-mode.js';
 // both builds after startup work moves between stages. The AOT runtime stage splits
 // the cold (6.1 s) and warm (2.1 s) downloads and compiles of dotnet.native.wasm.
 const stages=['Starting the .NET runtime','Loading game assemblies','Streaming assets/Eco.zip',
-  'Installing mod assemblies and platform','Installing assets/Core.zip and language',
+  'Installing mod assemblies and platform','Installing assets/Core.zip',
   'Starting the game entry point','Entry frame 0','Entry frame 1','Entry frame 2',
   'Entry frame 3','Entry frame 4','Installing mod/Content.zip','Initializing the workspace',
   'Rendering the first workspace frame'];

@@ -1,6 +1,6 @@
-//! Core fallback, locale layout, and staging admission contracts.
+//! Core English-only language layout and staging admission contracts.
 use super::*;
-use std::io::Read;
+use std::{collections::BTreeMap, io::Read};
 use zip::ZipArchive;
 
 fn write(root: &Path, name: &str, data: &str) {
@@ -22,87 +22,29 @@ fn contents(path: &Path) -> BTreeMap<String, String> {
 }
 
 #[test]
-fn core_archive_keeps_fallback_and_names_and_delivers_each_selected_layout() {
+fn core_archive_keeps_only_english_language_data() {
     let temp = tempfile::tempdir().unwrap();
     let game = temp.path().join("game");
     let languages = game.join(LANGUAGES);
     let core = temp.path().join("Core.zip");
     write(&languages, "English/Keyed/base.xml", "fallback");
+    write(&languages, "English/LanguageInfo.xml", "metadata");
     write(&languages, "French (Français).tar", "tar contents");
     write(&languages, "Custom/Keyed/strings.xml", "loose contents");
-    write(&languages, "Custom/LanguageInfo.xml", "metadata");
-    write(&languages, "Legacy/LanguageInfo.xml", "old folder");
-    write(&languages, "Legacy (Native).tar", "modern tar");
-    write(&languages, "Mixed.tar", "tar preferred by Verse");
-    write(&languages, "Mixed/LanguageInfo.xml", "loose override");
     write(&languages, "Readme.txt", "note");
     core_archive(&game, &core).unwrap();
     let base = contents(&core);
-    assert_eq!(base.len(), 8);
     assert_eq!(
-        base["Data/Core/Languages/Legacy (Native).tar"],
-        "modern tar"
-    );
-    assert_eq!(
-        base["Data/Core/Languages/Legacy/LanguageInfo.xml"],
-        "old folder"
-    );
-    assert_eq!(
-        base["Data/Core/Languages/English/Keyed/base.xml"],
-        "fallback"
-    );
-    assert_eq!(base["Data/Core/Languages/Readme.txt"], "note");
-    assert_eq!(base["Data/Core/Languages/French (Français)/"], "");
-    assert_eq!(base["Data/Core/Languages/Custom/"], "");
-    assert_eq!(
-        base["Data/Core/Languages/Mixed.tar"],
-        "tar preferred by Verse"
-    );
-    assert_eq!(
-        base["Data/Core/Languages/Mixed/LanguageInfo.xml"],
-        "loose override"
-    );
-    let packs = temp.path().join("locales");
-    let locale_files = |folder: &str| {
-        let dir = packs.join(folder);
-        let entries: Vec<(String, u64)> =
-            serde_json::from_reader(File::open(dir.join("files.json")).unwrap()).unwrap();
-        entries
-            .into_iter()
-            .enumerate()
-            .map(|(index, (name, size))| {
-                let data = fs::read_to_string(dir.join(index.to_string())).unwrap();
-                assert_eq!(data.len() as u64, size);
-                (name, data)
-            })
-            .collect::<BTreeMap<_, _>>()
-    };
-    assert_eq!(
-        locale_files("French (Français)")["French (Français).tar"],
-        "tar contents"
-    );
-    let loose = locale_files("Custom");
-    assert_eq!(loose["Custom/Keyed/strings.xml"], "loose contents");
-    assert_eq!(loose["Custom/LanguageInfo.xml"], "metadata");
-    write(&languages, "Custom/unsafe.DLL", "dll");
-    assert!(core_archive(&game, &core).is_err());
-}
-
-#[test]
-fn core_archive_keeps_native_first_language_fallback_without_english() {
-    let temp = tempfile::tempdir().unwrap();
-    write(
-        temp.path(),
-        "Data/Core/Languages/Custom.tar",
-        "native fallback",
-    );
-    let core = temp.path().join("Core.zip");
-    core_archive(temp.path(), &core).unwrap();
-    assert_eq!(
-        contents(&core)["Data/Core/Languages/Custom.tar"],
-        "native fallback"
+        base.keys().map(String::as_str).collect::<Vec<_>>(),
+        [
+            "Data/Core/Languages/English/Keyed/base.xml",
+            "Data/Core/Languages/English/LanguageInfo.xml",
+            "Data/Core/Languages/Readme.txt",
+        ]
     );
     assert!(!temp.path().join("locales").exists());
+    write(&languages, "English/unsafe.DLL", "dll");
+    assert!(core_archive(&game, &core).is_err());
 }
 
 #[test]

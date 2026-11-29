@@ -41,7 +41,6 @@ WEB_ASSETS = (
     'bootstrap.js',
     'browser-storage.js',
     'clipboard.js',
-    'core-language.js',
     'core-shaders.js',
     'font-delivery.js',
     'glyph-storage.js',
@@ -102,7 +101,6 @@ AOT_SOURCES = (
     'BrowserMod.cs',
     'BrowserEntry.cs',
     'BrowserEcoMembers.cs',
-    'CoreLanguagePacks.cs',
     'BrowserWorkspace.cs',
     'BrowserCursor.cs',
 )
