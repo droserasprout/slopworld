@@ -85,7 +85,7 @@ See [Agent collaboration](../agents/agent-collaboration.md#parent-worker-access)
 
 ## Board
 
-Open [Board](../workspace/board.md) with the chessboard beside Settings or the colony chess table.
+Open [Board](../workspace/board.md) with the chess table beside Settings or in the colony.
 
 ## Configuration file
 

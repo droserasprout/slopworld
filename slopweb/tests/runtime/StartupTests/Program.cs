@@ -30,6 +30,7 @@ static class Check
         BrowserActivity.Wake = () => Calls.Add("Notify");
         CoreLanguageChecks.Run();
         DefXmlChecks.Run();
+        DefLoadingChecks.Run();
         StartupTraceChecks.Run();
         const int mib = 1024 * 1024;
         Expect(

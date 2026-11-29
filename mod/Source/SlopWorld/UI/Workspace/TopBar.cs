@@ -182,7 +182,13 @@ namespace SlopWorld
         {
             PrepareDoors(r);
             if (_doors.HasBoard)
-                BoardButton(_doors.Board, live);
+                Thing(
+                    _doors.Board,
+                    ModDefOf.SlopPlannerBench,
+                    new TipSignal("Board"),
+                    BoardView.Toggle,
+                    live
+                );
             if (_doors.HasConfig)
                 SettingsButton(_doors.Config, live);
             if (_doors.HasCore)
@@ -256,43 +262,6 @@ namespace SlopWorld
         // Full-height targets keep the shared glyph size centered inside their hover face.
         internal static Rect DoorIconRect(Rect slot) =>
             new Rect(slot.center.x - IconW / 2f, slot.center.y - IconW / 2f, IconW, IconW);
-
-        static void BoardButton(Rect rect, bool live)
-        {
-            TooltipHandler.TipRegion(rect, "Board");
-            bool over = ColonistBarStrip.Hover(rect);
-            if (Event.current.type == EventType.Repaint)
-            {
-                UiLayout.IconButtonBackground(rect, over, over && Input.GetMouseButton(0));
-                DrawChessboard(DoorIconRect(rect));
-            }
-            Press(over, BoardView.Toggle, live);
-        }
-
-        static Texture2D _chessboard;
-
-        static void DrawChessboard(Rect rect)
-        {
-            if (_chessboard == null)
-            {
-                _chessboard = new Texture2D(8, 8, TextureFormat.RGBA32, false)
-                {
-                    name = "Board",
-                    filterMode = FilterMode.Point,
-                };
-                var pixels = new Color32[64];
-                for (int i = 0; i < pixels.Length; i++)
-                    pixels[i] = (i % 8 + i / 8) % 2 == 0 ? Color.white : Color.clear;
-                _chessboard.SetPixels32(pixels);
-                _chessboard.Apply(false, false);
-            }
-            using (WidgetState.Save())
-            {
-                Slab.Fill(rect, UiTheme.Well);
-                GUI.color = UiTheme.Lead;
-                GUI.DrawTexture(rect, _chessboard);
-            }
-        }
 
         static void SettingsButton(Rect rect, bool live)
         {
@@ -390,7 +359,7 @@ namespace SlopWorld
                     );
                     GUI.color = Color.white;
                     if (board)
-                        DrawChessboard(icon);
+                        Widgets.ThingIcon(icon, ModDefOf.SlopPlannerBench);
                     else
                     {
                         GUI.color = UiTheme.Lead;

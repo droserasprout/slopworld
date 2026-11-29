@@ -80,6 +80,7 @@ internal static class CoreBootstrap
         using var adapters = AssemblyDefinition.ReadAssembly(Path.Combine(root, "Adapters.dll"));
         BrowserLanguagePatch.Apply(target, probe);
         BrowserXmlParserCache.Apply(target.MainModule);
+        BrowserDefLoading.Apply(target.MainModule, adapters.MainModule);
         BrowserDefXmlPatch.Apply(
             target.MainModule,
             adapters.MainModule.GetType("BrowserAdapters.BrowserDefXml")
@@ -312,6 +313,7 @@ internal static class CoreBootstrap
             "Pawn pre-render uses its existing disableCache argument, retaining direct body/apparel rendering without native offscreen atlases"
         );
         StagedAssembly.RecordAdaptations(root, BrowserEntryContent.Descriptions);
+        StagedAssembly.RecordAdaptations(root, BrowserDefLoading.Descriptions);
     }
 
     private static void DisableStaticAtlasBatching(AssemblyDefinition target)
@@ -359,7 +361,7 @@ internal static class CoreBootstrap
         il.InsertBefore(first, il.Create(OpCodes.Starg, disableCache));
     }
 
-    private static void ExpandBranches(MethodDefinition method)
+    internal static void ExpandBranches(MethodDefinition method)
     {
         // Cecil preserves short branch encodings. Inserted tracing/callback IL
         // must not push a target beyond its signed-byte displacement.
@@ -407,12 +409,14 @@ internal static class CoreBootstrap
     )
     {
         var path = Path.Combine(root, "game", "Waylith.dll");
+        var engine = File.ReadAllBytes(path);
         using var target = AssemblyDefinition.ReadAssembly(
             path,
             new ReaderParameters { InMemory = true, AssemblyResolver = resolver }
         );
         using var adapters = AssemblyDefinition.ReadAssembly(Path.Combine(root, "Adapters.dll"));
         BrowserEcoPackPatch.Apply(target.MainModule, probe);
+        BrowserBc7Tables.Apply(target.MainModule, engine, Path.Combine(root, "game"));
         BrowserShaderLayouts.Apply(target.MainModule);
         var applyTexture = target
             .MainModule.Types.Single(t => t.FullName == "Waylith.Rendering.Texture2D")
@@ -481,6 +485,7 @@ internal static class CoreBootstrap
         StagedAssembly.RecordAdaptations(
             root,
             "Waylith uses the stopwatch clock and disables custom CLR profiling and injection splices",
+            BrowserBc7Tables.Description,
             "Cache writes execute serially using the installed atomic writer; zero cache worker threads",
             "AssetPack registers loose Eco members before alias resolution and reads their compressed payloads on demand",
             "AssetPack retains its readable browser mapping without native OS resident-page advice",
