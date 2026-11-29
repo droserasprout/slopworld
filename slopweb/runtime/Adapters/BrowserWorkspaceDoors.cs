@@ -40,6 +40,21 @@ public static class BrowserWorkspaceDoors
             core = Door(doors.HasCore, doors.Core),
             jukebox = Door(doors.HasJukebox, doors.Jukebox),
             view = WorkspaceWindow.Showing?.GetType().Name,
+            // Entry resolves a door's graphic and icon when the top bar first draws it.
+            icons = installed
+                ? new[]
+                {
+                    ModDefOf.Ship_ComputerCore,
+                    ModDefOf.SlopPlannerBench,
+                    ModDefOf.SlopJukebox,
+                }
+                    .Select(def => new
+                    {
+                        def.defName,
+                        resolved = def.uiIcon != null && def.uiIcon != BaseContent.BadTex,
+                    })
+                    .ToArray()
+                : null,
         };
     }
 

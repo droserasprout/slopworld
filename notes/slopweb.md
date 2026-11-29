@@ -167,6 +167,13 @@ Startup records a `slopweb <stage>` performance mark with the WASM heap size at
 each browser stage. EntryReport `stages` lists the woven loader stage starts with
 elapsed milliseconds. Do not sample `GC.GetTotalMemory` per stage: on Mono SGen it
 walks every major block's free list and added about two seconds to Entry.
+For CPU sampling, build with `EnableDiagnostics=true`, `WasmPerformanceInstrumentation=all`,
+`WasmBuildNative=true` and `EmccLinkOptimizationFlag=-O2`, then call the runtime's
+`collectCpuSamples`. The Debug relink defaults to emscripten assertions, which abort
+when the sampling timer stops. Entry frames are synchronous, so a session cannot
+stop mid-frame. Instrumented samples over-weight call-heavy loops; confirm each win
+with the stage trace. `BrowserDefLoading` keeps the native definition copy and
+XmlInheritance field-name results while avoiding their interpreted reflection scans.
 The workspace gives its first live frame a paint opportunity before requesting
 the animated backdrop, and starts the download only when the backdrop is visible.
 Browser backdrop rendering consumes the native dimming preference;
