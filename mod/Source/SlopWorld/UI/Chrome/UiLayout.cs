@@ -211,8 +211,7 @@ namespace SlopWorld
             }
         }
 
-        public static void Fail(string msg) =>
-            Messages.Message($"SlopWorld: {msg}", MessageTypeDefOf.RejectInput, false);
+        public static void Fail(string msg) => UiNotice.Show(msg, MessageTypeDefOf.RejectInput);
 
         public static FloatMenuOption MenuToggle(string label, bool on, Action act)
         {
