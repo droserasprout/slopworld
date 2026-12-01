@@ -22,7 +22,7 @@ namespace SlopWorld
                 if (!string.IsNullOrEmpty(version))
                     return version;
             }
-            return "0.2.0";
+            return "0.2.1";
         }
 
         public ModEntry(ModContentPack content)

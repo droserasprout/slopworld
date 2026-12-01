@@ -813,11 +813,6 @@ async fn page_exit_beacon_delivers_one_final_stop_after_a_blocked_large_write_an
     check_backpressure(true).await;
 }
 
-// Tungstenite fixes the handshake callback error type to an unboxed HTTP response.
-#[expect(
-    clippy::result_large_err,
-    reason = "Tungstenite fixes the callback error type"
-)]
 async fn accept_throttled(
     listener: &TcpListener,
 ) -> tokio_tungstenite::WebSocketStream<tokio::net::TcpStream> {

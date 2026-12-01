@@ -3076,8 +3076,8 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-byteorder 1.5.0 — Unlicense OR MIT
-Source: https://crates.io/api/v1/crates/byteorder/1.5.0/download
+byteorder 1.5.1 — Unlicense OR MIT
+Source: https://crates.io/api/v1/crates/byteorder/1.5.1/download
 
 COPYING
 
@@ -11440,8 +11440,8 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-http 1.5.0 — MIT OR Apache-2.0
-Source: https://crates.io/api/v1/crates/http/1.5.0/download
+http 1.6.0 — MIT OR Apache-2.0
+Source: https://crates.io/api/v1/crates/http/1.6.0/download
 
 LICENSE-APACHE
 

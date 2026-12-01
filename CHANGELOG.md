@@ -6,6 +6,25 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog], and this project adheres to [Semantic Versioning].
 
+## [0.2.1] - 2026-12-02
+
+### Added
+
+- Agents: Added preset variants (`app/variant`). Built-in `claude` and `codex` presets run the vanilla CLIs; SlopWorld's tuning moved to the `recommended` variant.
+- Claude: The `recommended` variant turns off telemetry and commit/PR attribution.
+
+### Changed
+
+- Sandbox: `claude` and `codex` now share configuration and logins with the host. Conversations stay private to each agent.
+- Web: Jukebox starts paused and downloads no music until you press Play.
+- Web: Faster startup and lower RAM usage.
+
+### Fixed
+
+- Claude: Fixed smooth scrolling, native text selection, copying, and image paste.
+- Game: Fixed keyboard shortcuts failing to open sessions on RimWorld builds older than 1.7.5021.
+- Web: Fixed notices drawing without a background and never disappearing.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added
@@ -489,7 +508,8 @@ Initial release 🐈
 [semantic versioning]: https://semver.org/spec/v2.0.0.html
 
 <!-- Versions -->
-[Unreleased]: https://github.com/droserasprout/slopworld/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/droserasprout/slopworld/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/droserasprout/slopworld/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/droserasprout/slopworld/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/droserasprout/slopworld/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/droserasprout/slopworld/compare/v0.1.1...v0.1.2
