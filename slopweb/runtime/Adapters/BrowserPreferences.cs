@@ -35,6 +35,7 @@ public static class BrowserPreferences
         typeof(ModSettings).GetField(nameof(ModSettings.radio))!,
         typeof(ModSettings).GetField(nameof(ModSettings.radioOutput))!,
         typeof(ModSettings).GetField(nameof(ModSettings.radioVolume))!,
+        typeof(ModSettings).GetField(nameof(ModSettings.radioMute))!,
         typeof(ModSettings).GetField(nameof(ModSettings.radioHiddenSources))!,
     ];
 

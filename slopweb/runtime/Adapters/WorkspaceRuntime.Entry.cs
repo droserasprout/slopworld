@@ -19,6 +19,9 @@ public sealed partial class WorkspaceRuntime : IDisposable
                 ?? throw new InvalidOperationException("Mount mod content before mod startup")
         );
         mod.settings.ecoMode = true;
+        // The browser stays silent and downloads no soundtrack until this origin
+        // saves an unpaused Jukebox; desktop playback state is never imported.
+        mod.settings.radioMute = true;
         return Eco.Resting;
     }
 
