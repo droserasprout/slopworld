@@ -219,7 +219,9 @@ namespace SlopWorld
         // data and the daemon pastes a staged path; its image admission mirrors this list.
         bool AgentImagePaste =>
             !HostClipboardTextOnly
-            && SessionHub.Instance.Get(_state.Name)?.CommandPreset is "codex" or "claude";
+            && CommandInfo.AppName(SessionHub.Instance.Get(_state.Name)?.CommandPreset)
+                is "codex"
+                    or "claude";
 
         internal void PasteClipboard()
         {

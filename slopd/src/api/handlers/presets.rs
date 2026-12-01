@@ -76,6 +76,7 @@ pub(crate) fn command_json(
         "description": c.description,
         "cmd": c.cmd,
         "sandbox": c.sandbox,
+        "variants": c.variants,
     })
 }
 

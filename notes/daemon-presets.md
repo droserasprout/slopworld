@@ -4,6 +4,15 @@
 `config/resolution.rs` expands dependencies before session additions, including the
 implicit global preset. Project mounts are separate. Sandbox validation rejects cycles.
 API responses explicitly project fields; schema additions do not extend them automatically.
+
+App variants live inside their root definition and resolve as `app/variant`.
+`Table::command` flattens them; `Table::app` returns the stored root used for files,
+copies, and source labels. App-specific behavior such as image paste or titles uses
+`presets::app_name`, never the qualified name. Before variants, bare `codex` and
+`claude` launched tuned commands. `config/variant_migration.rs` upgrades those
+stored selections in agent records and `[defaults]` once. A `preset_schema` marker
+written on save keeps a later vanilla choice. Captured command snapshots keep their
+pinned command line.
 Test preset parsing and sandbox mechanisms, not the contents of individual shipped TOML presets.
 
 OpenCode configuration is private and writable because its background server writes

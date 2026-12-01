@@ -293,7 +293,11 @@ impl AgentTemplate {
             source
                 .command_snapshot
                 .clone()
-                .or_else(|| table.command(&command_name).cloned())
+                .or_else(|| {
+                    table
+                        .command(&command_name)
+                        .map(std::borrow::Cow::into_owned)
+                })
                 .ok_or_else(|| anyhow::anyhow!("command preset {command_name:?} is unavailable"))
                 .map(Some)?
         };

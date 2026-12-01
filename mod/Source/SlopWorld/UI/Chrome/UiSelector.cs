@@ -13,11 +13,35 @@ namespace SlopWorld
         public readonly Action Choose;
         public readonly bool Enabled;
 
+        // Non-null children make this row open a nested menu instead of choosing a value.
+        public readonly Func<IEnumerable<SelectorOption>> Children;
+
         public SelectorOption(string label, Action choose, bool enabled = true)
         {
             Label = label;
             Choose = choose;
             Enabled = enabled;
+        }
+
+        public SelectorOption(string label, Func<IEnumerable<SelectorOption>> children)
+        {
+            Label = label;
+            Choose = () => { };
+            Enabled = true;
+            Children = children;
+        }
+
+        internal FloatMenuOption ToMenuOption()
+        {
+            if (Children != null)
+            {
+                var children = Children;
+                return new UiSubmenu(
+                    Label,
+                    () => children().Select(child => child.ToMenuOption()).ToList()
+                );
+            }
+            return new FloatMenuOption(Label, Choose) { Disabled = !Enabled };
         }
     }
 
@@ -59,10 +83,7 @@ namespace SlopWorld
                 value,
                 () =>
                     (source ?? Enumerable.Empty<SelectorOption>())
-                        .Select(option => new FloatMenuOption(option.Label, option.Choose)
-                        {
-                            Disabled = !option.Enabled,
-                        })
+                        .Select(option => option.ToMenuOption())
                         .ToList(),
                 out box,
                 tip,
@@ -248,14 +269,7 @@ namespace SlopWorld
             if (!pressed)
                 return false;
 
-            var menu = options
-                .Select(option =>
-                {
-                    var item = new FloatMenuOption(option.Label, option.Choose);
-                    item.Disabled = !option.Enabled;
-                    return item;
-                })
-                .ToList();
+            var menu = options.Select(option => option.ToMenuOption()).ToList();
             var popup = Menu(menu, ScreenBox(box));
             if (openMenu != null)
                 openMenu(popup);

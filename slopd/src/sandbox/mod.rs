@@ -239,11 +239,11 @@ pub(crate) fn agent_shell_path(cfg: &Config) -> Result<String> {
         if preset.kind != crate::presets::CommandKind::Shell {
             bail!("agent shell preset {configured:?} is not a shell command");
         }
-        preset.cmd.trim()
+        preset.cmd.trim().to_string()
     } else {
-        configured
+        configured.to_string()
     };
-    let executable = shell_split(command)?
+    let executable = shell_split(&command)?
         .into_iter()
         .find(|arg| !arg.is_empty())
         .ok_or_else(|| anyhow::anyhow!("agent shell {configured:?} has no executable"))?;

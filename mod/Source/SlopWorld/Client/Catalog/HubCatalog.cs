@@ -315,8 +315,7 @@ namespace SlopWorld
                 ok?.Invoke();
             };
 
-        public CommandInfo Command(string name) =>
-            string.IsNullOrEmpty(name) ? null : Commands.FirstOrDefault(c => c.Name == name);
+        public CommandInfo Command(string name) => CommandInfo.Find(Commands, name);
 
         public void SaveProject(
             ProjectInfo p,

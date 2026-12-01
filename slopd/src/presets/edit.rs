@@ -147,6 +147,9 @@ pub fn validate_and_save(definition: &PresetDefinition) -> Result<(), PresetErro
             if preset.cmd.trim().is_empty() {
                 return Err(PresetError::Invalid("command line is empty".into()));
             }
+            preset
+                .validate_variants()
+                .map_err(|error| PresetError::Invalid(error.to_string()))?;
             let table = Table::try_load_from(&Table::dir()).map_err(PresetError::Storage)?;
             for dependency in &preset.sandbox {
                 crate::sandbox::validate_preset_name(dependency, &table).map_err(|error| {

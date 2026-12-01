@@ -99,7 +99,13 @@ namespace SlopWorld
             var choices = SessionHub
                 .Instance.Commands.Where(c => c.Kind == kind)
                 .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(c => new CommandChoice(c.Name, c.Name))
+                // Variants follow their app as qualified `app/variant` names.
+                .SelectMany(c =>
+                    new[] { c.Name }.Concat(
+                        c.Variants.Select(v => CommandInfo.Qualified(c.Name, v.Name))
+                    )
+                )
+                .Select(name => new CommandChoice(name, name))
                 .ToList();
             if (!string.IsNullOrEmpty(current) && !choices.Any(c => c.Value == current))
                 choices.Insert(0, new CommandChoice(current, current));

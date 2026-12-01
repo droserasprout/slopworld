@@ -56,6 +56,40 @@ The daemon omits ordinary preset binds when their host paths do not exist.
 `cache` directories are created at launch; previewing a preset does not create them. A `private` bind can use
 an existing session copy when its host path is missing.
 
+## App variants
+
+An app preset can define named variants that override its launch fields. Select
+one as `app/variant`; the bare app name runs the root command unchanged.
+
+```toml
+name = "my-agent"
+kind = "agent"
+cmd = "my-agent"
+sandbox = ["my-agent"]
+
+[[variants]]
+name = "recommended"
+args = "--quiet"
+```
+
+`cmd` replaces the root command line, `args` appends to it, and `description`
+replaces the description. Variants inherit `kind` and `sandbox`. The agent editor
+shows apps with variants as a nested menu, with `recommended` first.
+
+The supplied `codex` and `claude` apps run vanilla CLIs. Their `recommended`
+variants, the default for new agents, add SlopWorld tuning:
+
+- **Codex** adds `--yolo`, keeps the transcript inline, and turns off decorative
+  effects. The root keeps `--no-daemon` because SlopWorld owns the session lifecycle.
+- **Claude Code** passes `--settings` to select the classic renderer, reduced motion,
+  and no spinner tips. These flag settings override `/tui fullscreen` and the
+  private settings file.
+
+Either way, the transcript stays in terminal scrollback, so SlopWorld scrolls,
+selects, and copies it. Agents and machine defaults saved by earlier versions with
+`codex` or `claude` move to the `recommended` variant once. Restart running agents
+to apply a changed command.
+
 ## Global preset and composition
 
 The implicit `global` preset supplies existing `/usr`, `/etc`, `/opt`, and
@@ -88,12 +122,6 @@ for state locations and [Backup and recovery](../maintenance/backup-and-recovery
 
 The `codex` preset seeds user prompts and skills into new private copies. Existing
 copies need the skills installed there or a private-state reset to pick them up.
-
-The `claude` command passes `--settings` to select the classic renderer, reduced
-motion, and no spinner tips. The transcript then stays in terminal scrollback, so
-SlopWorld scrolls, selects, and copies it as it does for Codex. These flag settings
-override `/tui fullscreen` and the private settings file. Restart running Claude
-agents to apply them.
 
 `shared` mounts existing host credential files read-write inside private directories.
 Host updates reach the sandboxes, and agents can overwrite those files in place.

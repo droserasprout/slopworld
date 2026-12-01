@@ -90,7 +90,7 @@ impl SessionRuntime {
 /// Agent presets whose composer attaches a readable image path delivered as one paste.
 /// The client keeps its own list for choosing image fallback; this check authorizes upload.
 pub(crate) fn accepts_image_paths(command: &str) -> bool {
-    matches!(command, "codex" | "claude")
+    matches!(crate::presets::app_name(command), "codex" | "claude")
 }
 
 #[cfg(test)]

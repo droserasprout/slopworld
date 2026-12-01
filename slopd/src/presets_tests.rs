@@ -418,3 +418,72 @@ fn warning_levels_round_trip_and_reject_unknown_values() {
     }
     toml::from_str::<SandboxPreset>("name='bad'\nwarning_level='safe'").unwrap_err();
 }
+
+#[test]
+fn variants_resolve_as_qualified_commands_over_their_vanilla_root() {
+    let mut t = Table::default();
+    t.merge(
+        toml::from_str(
+            r#"
+                [[command]]
+                name = "agent"
+                kind = "agent"
+                description = "Agent"
+                cmd = "agent --embedded"
+                sandbox = ["agent"]
+                [[command.variants]]
+                name = "recommended"
+                args = "--quiet"
+                [[command.variants]]
+                name = "replaced"
+                description = "Other binary"
+                cmd = "other"
+                "#,
+        )
+        .unwrap(),
+    );
+
+    let root = t.command("agent").unwrap();
+    assert_eq!(root.cmd, "agent --embedded");
+    let recommended = t.command("agent/recommended").unwrap();
+    assert_eq!(recommended.name, "agent/recommended");
+    assert_eq!(recommended.cmd, "agent --embedded --quiet");
+    assert_eq!(recommended.description, "Agent");
+    assert_eq!(recommended.sandbox, vec!["agent"]);
+    assert!(recommended.variants.is_empty());
+    let replaced = t.command("agent/replaced").unwrap();
+    assert_eq!(replaced.cmd, "other");
+    assert_eq!(replaced.description, "Other binary");
+    assert!(t.command("agent/missing").is_none());
+    assert!(t.command("missing/recommended").is_none());
+    assert_eq!(app_name("agent/recommended"), "agent");
+    assert_eq!(app_name("agent"), "agent");
+}
+
+#[test]
+fn builtin_tuned_agents_keep_vanilla_roots_and_recommended_variants() {
+    let t = Table::builtins();
+    assert_eq!(t.command("claude").unwrap().cmd, "claude");
+    assert_eq!(t.command("codex").unwrap().cmd, "codex --no-daemon");
+    for name in ["claude", "codex"] {
+        let recommended = t.command(&format!("{name}/recommended")).unwrap();
+        assert_eq!(recommended.name, format!("{name}/recommended"));
+        assert!(recommended.cmd.len() > t.command(name).unwrap().cmd.len());
+        assert_eq!(recommended.sandbox, vec![name]);
+    }
+}
+
+#[test]
+fn duplicate_or_invalid_variant_names_are_rejected() {
+    for variants in [
+        r#"[{ name = "a" }, { name = "a" }]"#,
+        r#"[{ name = "a/b" }]"#,
+        r#"[{ name = "" }]"#,
+    ] {
+        let preset: CommandPreset = toml::from_str(&format!(
+            "name = \"x\"\nkind = \"agent\"\ncmd = \"x\"\nvariants = {variants}"
+        ))
+        .unwrap();
+        assert!(preset.validate_variants().is_err(), "{variants}");
+    }
+}

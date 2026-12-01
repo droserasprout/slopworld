@@ -20,7 +20,7 @@ namespace SlopWorld
 
         // Asked for rather than assumed: `[defaults] shell` is a per-machine answer and
         // this dialog would otherwise print somebody else's.
-        protected string _agentDefault = "claude";
+        protected string _agentDefault = "claude/recommended";
         protected string _shellDefault = "Daemon default";
 
         protected EditLibraryItemDialog(LibraryItemInfo existing, bool copy, LibraryItemKind kind)

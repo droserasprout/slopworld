@@ -111,7 +111,7 @@ namespace SlopWorld
             var captured = DefaultsSnapshot.Command;
             return !string.IsNullOrEmpty(name) && captured?.Name == name
                 ? CommandInfo.FromWire(captured)
-                : commands.FirstOrDefault(c => c.Name == name);
+                : CommandInfo.Find(commands, name);
         }
 
         public List<PresetInfo> SandboxCatalog(IEnumerable<PresetInfo> presets) =>

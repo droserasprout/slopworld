@@ -20,6 +20,7 @@ mod sandbox;
 pub(crate) mod settings;
 pub(crate) mod transactions;
 mod validation;
+pub(crate) mod variant_migration;
 pub(crate) use validation::check_belongs;
 
 pub(crate) use commands::resolve_highlighter;

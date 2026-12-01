@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
@@ -341,6 +342,29 @@ namespace SlopWorld
                 : "If blank, the daemon runs its default agent.";
         }
 
+        SelectorOption CommandOption(string label, CommandInfo pick) =>
+            new SelectorOption(
+                label,
+                () =>
+                {
+                    _s.Command = pick.Name;
+                    _s.CommandPreset = pick.Name;
+                }
+            );
+
+        IEnumerable<SelectorOption> VariantOptions(CommandInfo app)
+        {
+            var variants = app
+                .Variants.OrderBy(v => v.Name == CommandInfo.RecommendedVariant ? 0 : 1)
+                .ThenBy(v => v.Name, StringComparer.Ordinal);
+            foreach (var variant in variants)
+            {
+                var resolved = app.Resolve(variant);
+                yield return CommandOption($"{variant.Name}  -  {resolved.Cmd}", resolved);
+            }
+            yield return CommandOption($"vanilla  -  {app.Cmd}", app);
+        }
+
         IEnumerable<SelectorOption> CommandOptions()
         {
             var options = new List<SelectorOption>();
@@ -369,17 +393,14 @@ namespace SlopWorld
                     .Select(g => g.First());
             foreach (var c in commands)
             {
-                var pick = c;
-                options.Add(
-                    new SelectorOption(
-                        $"{pick.Name}  -  {pick.Cmd}",
-                        () =>
-                        {
-                            _s.Command = pick.Name;
-                            _s.CommandPreset = pick.Name;
-                        }
-                    )
-                );
+                var app = c;
+                if (app.Variants.Count == 0)
+                {
+                    options.Add(CommandOption($"{app.Name}  -  {app.Cmd}", app));
+                    continue;
+                }
+                // Apps with variants open a nested menu: recommended first, vanilla last.
+                options.Add(new SelectorOption(app.Name, () => VariantOptions(app)));
             }
 
             options.Add(

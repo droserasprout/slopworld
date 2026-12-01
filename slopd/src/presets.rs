@@ -145,6 +145,76 @@ pub struct CommandPreset {
     pub cmd: String,
     #[serde(default)]
     pub sandbox: Vec<String>,
+    /// Named launch variants of this app. The root definition remains the vanilla command.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<CommandVariant>,
+}
+
+/// A named override of its parent app's launch fields, selected as `app/variant`.
+/// Unset fields inherit the root definition; `args` appends to the resulting command line.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CommandVariant {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cmd: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<String>,
+}
+
+/// Separates an app name from its variant in qualified command names.
+pub const VARIANT_SEPARATOR: char = '/';
+
+/// The tuned variant that new selections of built-in agents use.
+pub const RECOMMENDED_VARIANT: &str = "recommended";
+
+/// The app part of a possibly qualified command name, for app-specific behavior.
+pub fn app_name(name: &str) -> &str {
+    name.split_once(VARIANT_SEPARATOR)
+        .map_or(name, |(app, _)| app)
+}
+
+impl CommandPreset {
+    fn variant(&self, name: &str) -> Option<&CommandVariant> {
+        self.variants.iter().find(|variant| variant.name == name)
+    }
+
+    /// Flatten one variant into a launchable definition named `app/variant`.
+    fn resolve_variant(&self, variant: &CommandVariant) -> Self {
+        let base = variant.cmd.as_deref().unwrap_or(&self.cmd).trim();
+        let cmd = match variant.args.as_deref().map(str::trim) {
+            Some(args) if !args.is_empty() => format!("{base} {args}"),
+            _ => base.to_string(),
+        };
+        Self {
+            name: format!("{}{VARIANT_SEPARATOR}{}", self.name, variant.name),
+            kind: self.kind,
+            description: variant
+                .description
+                .clone()
+                .unwrap_or_else(|| self.description.clone()),
+            cmd,
+            sandbox: self.sandbox.clone(),
+            variants: Vec::new(),
+        }
+    }
+
+    /// Reject duplicate or malformed variant names before they reach the catalog.
+    pub(crate) fn validate_variants(&self) -> anyhow::Result<()> {
+        let mut seen = std::collections::BTreeSet::new();
+        for variant in &self.variants {
+            valid_name(&variant.name)?;
+            anyhow::ensure!(
+                seen.insert(variant.name.as_str()),
+                "app {:?} defines variant {:?} twice",
+                self.name,
+                variant.name
+            );
+        }
+        Ok(())
+    }
 }
 
 /// A concrete preset selected for a domain operation. Keeping the variants typed means the
@@ -404,6 +474,7 @@ impl Table {
             PresetKind::AppPresets => {
                 let preset: CommandPreset = toml::from_str(text)?;
                 valid_name(&preset.name)?;
+                preset.validate_variants()?;
                 if file_name != preset.name {
                     anyhow::bail!("file name does not match app name {:?}", preset.name);
                 }
@@ -440,14 +511,28 @@ impl Table {
         self.sandbox.iter().find(|p| p.name == name)
     }
 
-    pub fn command(&self, name: &str) -> Option<&CommandPreset> {
+    /// The stored app definition, including its variants. Only root names have files.
+    pub fn app(&self, name: &str) -> Option<&CommandPreset> {
         self.commands.iter().find(|c| c.name == name)
+    }
+
+    /// Resolve a launchable command: the vanilla app, or `app/variant` flattened.
+    pub fn command(&self, name: &str) -> Option<std::borrow::Cow<'_, CommandPreset>> {
+        use std::borrow::Cow;
+        match name.split_once(VARIANT_SEPARATOR) {
+            None => self.app(name).map(Cow::Borrowed),
+            Some((app, variant)) => {
+                let app = self.app(app)?;
+                app.variant(variant)
+                    .map(|variant| Cow::Owned(app.resolve_variant(variant)))
+            }
+        }
     }
 
     pub fn definition(&self, kind: PresetKind, name: &str) -> Option<PresetDefinitionRef<'_>> {
         match kind {
             PresetKind::SandboxPresets => self.sandbox(name).map(PresetDefinitionRef::Sandbox),
-            PresetKind::AppPresets => self.command(name).map(PresetDefinitionRef::Command),
+            PresetKind::AppPresets => self.app(name).map(PresetDefinitionRef::Command),
         }
     }
 

@@ -23,7 +23,14 @@ name = "codex"
 kind = "agent"
 description = "OpenAI Codex CLI"
 # SlopWorld owns the session lifecycle; explicitly keep Codex in embedded mode.
+cmd = "codex --no-daemon"
+sandbox = ["codex"]
+
+# Selected by default for new Codex agents; the root command stays vanilla.
+[[command.variants]]
+name = "recommended"
+description = "OpenAI Codex CLI tuned for SlopWorld"
+# Keep the transcript inline so SlopWorld owns scrolling, selection, and copying.
 # Keep the Working timer's one-second repaint active without decorative effects.
 # Codex currently stops scheduling timer frames when the animation master switch is false.
-cmd = "codex --no-daemon --yolo -c tui.fullscreen_transcript=false -c tui.animations=true -c tui.effects.starfield=false -c tui.effects.shimmer=false -c tui.effects.welcome=false -c tui.effects.effort=false -c tui.effects.progress=false -c tui.effects.title=false"
-sandbox = ["codex"]
+args = "--yolo -c tui.fullscreen_transcript=false -c tui.animations=true -c tui.effects.starfield=false -c tui.effects.shimmer=false -c tui.effects.welcome=false -c tui.effects.effort=false -c tui.effects.progress=false -c tui.effects.title=false"

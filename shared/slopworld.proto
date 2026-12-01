@@ -312,6 +312,16 @@ message CommandPreset {
   optional string cmd = 4;
   repeated string sandbox = 5;
   optional string source = 6;
+  // Named launch variants selected as `name/variant`; resolved views leave this empty.
+  repeated CommandVariant variants = 7;
+}
+
+// Unset fields inherit the parent app; args append to the resulting command line.
+message CommandVariant {
+  string name = 1;
+  optional string description = 2;
+  optional string cmd = 3;
+  optional string args = 4;
 }
 
 message AgentTemplate {
