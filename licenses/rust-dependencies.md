@@ -137,7 +137,7 @@ and does not identify which crates are included in a particular binary.
 | image | 0.25.10 | MIT OR Apache-2.0 |
 | image-webp | 0.2.4 | MIT OR Apache-2.0 |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT |
-| ipnet | 2.12.2 | MIT OR Apache-2.0 |
+| ipnet | 2.12.3 | MIT OR Apache-2.0 |
 | is_terminal_polyfill | 1.70.2 | MIT OR Apache-2.0 |
 | itertools | 0.15.0 | MIT OR Apache-2.0 |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
@@ -420,5 +420,5 @@ and does not identify which crates are included in a particular binary.
 | zlib-rs | 0.6.9 | Zlib |
 | zmij | 1.0.23 | MIT |
 | zopfli | 0.8.4 | Apache-2.0 |
-| zune-core | 0.5.3 | MIT OR Apache-2.0 OR Zlib |
+| zune-core | 0.5.4 | MIT OR Apache-2.0 OR Zlib |
 | zune-jpeg | 0.5.15 | MIT OR Apache-2.0 OR Zlib |
