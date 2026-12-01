@@ -122,6 +122,8 @@ The offline language patch forces English before Verse reads metadata and makes 
 language selection a no-op, since Entry cannot reload play data in place.
 The mod's emoji and symbol atlases use identity textures in Verse. Canvas loads the original PNG on the first draw and invalidates retained targets when it arrives. Normalized glyph coordinates work independently of the managed texture dimensions.
 The workspace soundtrack and prepared background frames have separate delivery paths.
+Browser Jukebox pause state is origin-local and defaults to paused; the host import
+never carries `radioMute`, so no soundtrack request starts until the user plays it.
 Assembly loading, archive transfer, font installation and startup stages yield to
 browser painting between work batches; individual synchronous managed calls still
 own their uninterrupted cost.

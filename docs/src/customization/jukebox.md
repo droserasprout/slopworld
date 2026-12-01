@@ -17,7 +17,9 @@ In slopweb, open **Jukebox → Output** to choose where you hear music.
   resume it. The latest command controls playback. If shared controls ask for a
   daemon update, update `slopd` or choose **This device** for local playback.
 
-The browser remembers your output. Switching outputs stops local sound and leaves
+Local playback starts paused, and the browser downloads no music until you press
+Play. The browser remembers your output and whether you left local playback
+playing. Switching outputs stops local sound and leaves
 the server player alone. On returning to **This device**, press Play to hear your
 local selection again. With **Server** selected, **Stop shared player on exit** stops shared
 playback when you close the workspace normally, even if another device last changed
