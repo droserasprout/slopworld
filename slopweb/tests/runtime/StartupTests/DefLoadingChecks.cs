@@ -33,7 +33,8 @@ internal static class DefLoadingChecks
             [typeof(Base), typeof(Derived), typeof(Other), typeof(string)],
             type =>
             {
-                copied++;
+                // Copies run in parallel; a plain increment can lose updates.
+                Interlocked.Increment(ref copied);
                 Expect(Same<Base>() && Same<Derived>(), "Indexed filter lost order or subclasses");
                 Expect(Same<Other>() && Same<string>() && Same<object>(), "Indexed filter differs");
             }
