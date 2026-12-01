@@ -24,9 +24,11 @@ fn launch_prepares_planned_cache_after_catalog_replacement() {
     validate_and_save(&PresetDefinition::Sandbox(Box::new(preset.clone()))).unwrap();
     assert!(crate::presets::reload());
     let cfg = Config::default();
+    // A standalone command keeps the default agent's own caches out of this plan.
     let session = SessionCfg {
         name: "agent".into(),
         project: "project".into(),
+        cmd: Some("true".into()),
         sandbox: vec![preset.name.clone()],
         ..Default::default()
     };

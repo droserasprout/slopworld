@@ -572,78 +572,101 @@ fn relative_preset_sources_cannot_change_meaning_in_the_project_directory() {
     let error = build_argv(&Config::default(), &session, &project).unwrap_err();
     assert!(format!("{error:#}").contains("must be absolute after expansion"));
 }
-/// Mount the private copy after ordinary preset mounts at the same target.
-/// bwrap applies mounts in order, so the sandbox uses the private copy.
-#[test]
-fn a_private_bind_is_last_and_beats_an_ordinary_preset_bind() {
-    let Some(home) = dirs::home_dir() else { return };
-    let claude = home.join(".claude").to_string_lossy().into_owned();
-    if !std::path::Path::new(&claude).exists() {
-        return; // nothing to keep private on a machine that has never run it
-    }
-
-    let cfg = Config::default();
-    let s = SessionCfg {
+fn layered_fixture(name: &str) -> (std::path::PathBuf, String, String, Vec<String>) {
+    let root = std::env::temp_dir().join(format!("slopd-{name}-{}", uuid::Uuid::new_v4()));
+    let config = root.join("config");
+    std::fs::create_dir_all(config.join("projects")).unwrap();
+    let config_path = config.to_string_lossy().into_owned();
+    let private = config.join("projects").to_string_lossy().into_owned();
+    let preset = SandboxPreset {
+        name: "layered".into(),
+        rw: vec![config_path.clone()],
+        private: vec![private.clone()],
+        ..Default::default()
+    };
+    let session = SessionCfg {
         name: "a".into(),
         state_id: "a".into(),
         project: "p".into(),
-        command: "claude".into(),
+        cmd: Some("true".into()),
+        sandbox: vec![preset.name.clone()],
+        sandbox_snapshots: vec![preset],
         ..Default::default()
     };
-    let p = ProjectCfg {
+    let project = ProjectCfg {
         name: "p".into(),
         dir: "/tmp".into(),
         ..Default::default()
     };
-    let a = build_argv(&cfg, &s, &p).expect("sandbox argv");
+    let argv = build_argv(&Config::default(), &session, &project).expect("sandbox argv");
+    (root, config_path, private, argv)
+}
 
-    let copy = private_path("a", &claude)
+/// A private directory nested in a shared read-write mount lands after it.
+/// bwrap applies mounts in order, so the sandbox uses the private copy there
+/// while siblings remain the host's files.
+#[test]
+fn a_private_bind_nested_in_a_shared_mount_lands_last() {
+    let (root, config, private, a) = layered_fixture("nested-private");
+    let shared_at = a
+        .iter()
+        .rposition(|x| x == &config)
+        .expect("no shared bind");
+    let copy = private_path("a", &private)
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    assert!(a.contains(&copy), "no private bind in {a:?}");
-    // The last mount at the host path uses the private copy.
-    let last = a.iter().rposition(|x| x == &claude).expect("the target");
-    assert_eq!(a[last - 1], copy, "the copy is not what lands last");
+    let copy_at = at(&a, &copy);
+    assert_eq!(a[copy_at + 1], private, "copy lands at the private path");
+    assert!(
+        copy_at > shared_at,
+        "the shared mount would hide the private copy"
+    );
+    drop(std::fs::remove_dir_all(root));
 }
 
-/// Mount shared credentials after the private directory so they remain accessible.
-/// Mounting them before private `~/.claude` would send credential updates to the session's copy instead of the host file.
+/// Mount shared credentials after the private directory that contains them.
+/// Mounting them first would send credential updates to the session's copy instead of the host file.
 #[test]
 fn a_shared_file_lands_on_top_of_the_private_copy_it_sits_in() {
-    let Some(home) = dirs::home_dir() else { return };
-    let claude = home.join(".claude").to_string_lossy().into_owned();
-    let creds = home.join(".claude/.credentials.json");
-    if !creds.exists() {
-        return; // nothing shared on a machine that has never logged in
-    }
-    let creds = creds.to_string_lossy().into_owned();
-
-    let cfg = Config::default();
-    let s = SessionCfg {
+    let root = std::env::temp_dir().join(format!("slopd-shared-top-{}", uuid::Uuid::new_v4()));
+    let config = root.join("config");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(config.join("token.json"), "token").unwrap();
+    let private = config.to_string_lossy().into_owned();
+    let token = config.join("token.json").to_string_lossy().into_owned();
+    let preset = SandboxPreset {
+        name: "credentials".into(),
+        private: vec![private.clone()],
+        shared: vec![token.clone()],
+        ..Default::default()
+    };
+    let session = SessionCfg {
         name: "a".into(),
         state_id: "a".into(),
         project: "p".into(),
-        command: "claude".into(),
+        cmd: Some("true".into()),
+        sandbox: vec![preset.name.clone()],
+        sandbox_snapshots: vec![preset],
         ..Default::default()
     };
-    let p = ProjectCfg {
+    let project = ProjectCfg {
         name: "p".into(),
         dir: "/tmp".into(),
         ..Default::default()
     };
-    let a = build_argv(&cfg, &s, &p).expect("sandbox argv");
-
-    let copy = private_path("a", &claude)
+    let a = build_argv(&Config::default(), &session, &project).expect("sandbox argv");
+    let copy = private_path("a", &private)
         .unwrap()
         .to_string_lossy()
         .into_owned();
     let private_at = at(&a, &copy);
-    let shared_at = a.iter().rposition(|x| x == &creds).expect("no shared bind");
+    let shared_at = a.iter().rposition(|x| x == &token).expect("no shared bind");
     assert!(
         shared_at > private_at,
         "the copy is mounted over the credential it was supposed to expose"
     );
+    drop(std::fs::remove_dir_all(root));
 }
 
 /// Share only files that pass the path guard.

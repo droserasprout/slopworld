@@ -1,41 +1,23 @@
-# Each session receives private copies of Claude configuration files.
-# `~/.claude/settings.json` defines hooks. `~/.claude.json` defines MCP servers.
-# Host Claude Code executes these commands when it starts.
-# Private copies prevent sandbox edits from defining commands for the host.
-# Initialize each copy from the user's files once. Do not write changes to the host files.
+# Claude Code configuration, credentials, skills, plugins, and MCP servers are
+# shared with the host and every Claude agent. A login refreshed on the host or in
+# any agent reaches all of them, and configuration edits apply everywhere.
 #
-# Private `projects/` directories also prevent agents from reading host transcripts or other agents' transcripts.
+# Trade-off: settings hooks and MCP servers are commands. An agent that edits them
+# runs code in other agents and in host Claude Code outside the sandbox.
+#
+# Transcripts stay private per agent so `/resume` and auto-resume pick this agent's
+# conversation and agents cannot read each other's transcripts.
 [[sandbox]]
 name = "claude"
-description = "Private Claude Code state and shared credentials"
-# Claude Code stores temporary work in /tmp/claude-0/.
-# The sandbox tmpfs normally removes this directory between runs.
-# A private copy in the session state directory preserves this work after a restart.
-# It keeps subagent files, analysis output, and temporary scripts separate from other /tmp data.
-private = ["~/.claude", "~/.claude.json", "/tmp/claude-0"]
-# Share the credential file so the host and all sessions receive refreshed tokens.
-# A private copy can become invalid when another session replaces the refresh token.
-#
-# This file contains no commands, unlike settings.json.
-# Sandbox writes can invalidate the user's login but cannot define a host command.
-# `SandboxPreset::shared` permits only regular files.
-shared = ["~/.claude/.credentials.json"]
-# Copy user definitions. Top-level files in `~/.claude`, including settings, are copied automatically.
-#
-# Omit `plugins` to avoid copying language servers and marketplace repositories that the session does not need.
-# Add required plugin directories to `seed`.
-seed = [
-    "~/.claude/agents",
-    "~/.claude/commands",
-    "~/.claude/skills",
-]
-# Exclude user prompt history, cached statistics, and the settings backup from automatic copying.
-# These files are not needed to initialize a session.
-skip = [
-    "~/.claude/history.jsonl",
-    "~/.claude/stats-cache.json",
-    "~/.claude/settings.json.bak",
-]
+description = "Claude Code configuration and credentials shared with the host; private transcripts"
+warning_level = "host_control"
+escapes = "Agents can change Claude Code hooks and MCP servers, which run in other agents and in host Claude Code"
+# Create the directory on first launch so a first login inside an agent persists.
+cache = ["~/.claude"]
+# Claude Code rewrites this file in place when it is a bind mount.
+rw = ["~/.claude.json"]
+# Claude Code stores temporary work in /tmp/claude-0/; keep it across restarts.
+private = ["~/.claude/projects", "/tmp/claude-0"]
 env = ["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"]
 
 [[command]]

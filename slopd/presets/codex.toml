@@ -1,22 +1,32 @@
-# Use private configuration because `~/.codex/config.toml` defines MCP servers that host Codex executes at startup.
-# Share the authentication file because OAuth refresh tokens are single-use.
-# A copied authentication file can become invalid when another Codex session refreshes the host login.
+# Codex configuration, credentials, prompts, skills, and MCP servers are shared
+# with the host and every Codex agent. A login refreshed on the host or in any
+# agent reaches all of them, and configuration edits apply everywhere.
+#
+# Trade-off: `config.toml` defines MCP servers and notify commands. An agent that
+# edits them runs code in other agents and in host Codex outside the sandbox.
+#
+# Rollouts and the thread index stay private per agent so `/resume` and
+# auto-resume pick this agent's conversation.
 [[sandbox]]
 name = "codex"
-description = "Private OpenAI Codex CLI state and configuration with shared credentials"
+description = "Codex configuration and credentials shared with the host; private conversations"
+warning_level = "host_control"
+escapes = "Agents can change Codex MCP servers and notify commands, which run in other agents and in host Codex"
 # SlopWorld uploads clipboard images from the game desktop; no sandbox display access is needed.
 requires = []
-private = ["~/.codex"]
-# Codex saves refreshed tokens in this file. Sharing it gives the host and all sandboxes the same tokens.
-# Configuration and MCP definitions remain private.
-shared = ["~/.codex/auth.json"]
-seed = ["~/.codex/prompts", "~/.codex/skills"]
+# Create the directory on first launch so a first login inside an agent persists.
+cache = ["~/.codex"]
+private = ["~/.codex/sessions", "~/.codex/archived_sessions", "/tmp/codex-state"]
 env = [
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "OPENAI_ORG_ID",
     "OPENAI_PROJECT_ID",
 ]
+
+# The thread index lists rollouts; keep it beside this agent's private sessions.
+[sandbox.setenv]
+CODEX_SQLITE_HOME = "/tmp/codex-state"
 
 [[command]]
 name = "codex"

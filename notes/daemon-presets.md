@@ -15,6 +15,13 @@ written on save keeps a later vanilla choice. Captured command snapshots keep th
 pinned command line.
 Test preset parsing and sandbox mechanisms, not the contents of individual shipped TOML presets.
 
+Claude and Codex configuration roots are shared read-write with the host so logins
+and edits reach every agent; this deliberately accepts host-control risk from hooks
+and MCP definitions. Only conversation state stays private: resume discovery reads
+`home/.claude/projects` and `home/.codex/sessions` in private state, and Codex's
+thread index moves to private `/tmp/codex-state` through `CODEX_SQLITE_HOME`.
+A shared index would list rollouts that this agent cannot open.
+
 OpenCode configuration is private and writable because its background server writes
 `service.json` there. Seed configuration subdirectories but exclude the host server
 descriptor so each agent starts its own server.

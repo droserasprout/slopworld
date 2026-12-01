@@ -95,10 +95,11 @@ Add more `--workspace` options when needed.
 
 Add credentials to the initial `start` command with
 `--credential-ro SOURCE=TARGET` or `--credential-rw SOURCE=TARGET`.
-For Codex, mount `$HOME/.codex/auth.json` at `/home/slop/.codex/auth.json` read-write so
-refresh-token updates remain shared with the host.
-Claude's rotating `$HOME/.claude/.credentials.json` needs a read-write mount at
-`/home/slop/.claude/.credentials.json`.
+Agents share their CLI configuration directory with the daemon's home. To share it
+with the host too, mount `$HOME/.codex` at `/home/slop/.codex` and `$HOME/.claude` at
+`/home/slop/.claude` read-write; Claude also needs `$HOME/.claude.json` at
+`/home/slop/.claude.json`. To share only logins, mount `$HOME/.codex/auth.json` and
+`$HOME/.claude/.credentials.json` at the matching paths instead.
 
 Workspace and credential sources cannot be the filesystem root, the entire home
 folder, or paths overlapping sidecar configuration or session state. Credential

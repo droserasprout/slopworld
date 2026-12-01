@@ -120,8 +120,23 @@ different presets. Use one private root with `seed` entries for its subdirectori
 Existing copies are retained and are not reseeded on restart. See [Paths and files](../reference/paths.md)
 for state locations and [Backup and recovery](../maintenance/backup-and-recovery.md) for reset and restore.
 
-The `codex` preset seeds user prompts and skills into new private copies. Existing
-copies need the skills installed there or a private-state reset to pick them up.
+### Agent configuration
+
+The `claude` and `codex` presets mount `~/.claude`, `~/.claude.json`, and `~/.codex`
+read-write from the host. Logins, settings, skills, plugins, prompts, and MCP servers
+are shared by the host and every agent: renew a login once, on the host or in any
+agent, and edits made in one agent apply to the others. The directories are created
+on first launch.
+
+Conversations stay private per agent, so resume picks the agent's own conversation:
+`~/.claude/projects` for Claude, and `~/.codex/sessions`, `~/.codex/archived_sessions`
+and the thread index (`CODEX_SQLITE_HOME`) for Codex. Claude Code's auto memory lives
+under `projects` and is private too.
+
+Both presets carry a **Host control** warning. Hooks, MCP servers and notify commands
+are commands that agents can edit; they run in every agent and in host CLIs outside
+the sandbox. To isolate an agent's configuration, copy the preset and use `private`
+for those paths instead.
 
 `shared` mounts existing host credential files read-write inside private directories.
 Host updates reach the sandboxes, and agents can overwrite those files in place.
@@ -245,4 +260,4 @@ Preset `setenv` values override forwarded variables.
 The daemon then sets `SHELL` to the agent's configured shell.
 
 Default presets do not forward configuration-root variables such as `CODEX_HOME`.
-The Codex preset stores `~/.codex` in private state.
+The Codex preset sets `CODEX_SQLITE_HOME` to keep its thread index private.
