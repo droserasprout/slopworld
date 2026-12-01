@@ -6,7 +6,6 @@ from pathlib import Path
 
 from PIL import Image
 
-
 BROWSER_ATLASES = ('TerminalEmoji', 'TerminalSymbols')
 
 
