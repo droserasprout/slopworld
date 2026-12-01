@@ -28,7 +28,9 @@ static class Check
             when (error.Message == "Workspace engine is stopped") { }
         runtime.entry = new object();
         BrowserActivity.Wake = () => Calls.Add("Notify");
-        CoreLanguageChecks.Run();
+        DefXmlChecks.Run();
+        DefLoadingChecks.Run();
+        StartupTraceChecks.Run();
         const int mib = 1024 * 1024;
         Expect(
             BrowserAdapters.BrowserSocketLimits.FitsOutgoing(0, 20 * mib + 128),

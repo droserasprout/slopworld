@@ -94,6 +94,32 @@ function drawTexture(ctx, source, pattern, sx, sy, sw, sh, x, y, width, height) 
   ctx.fillRect(x, y, width, height);
 }
 
+function requestAtlas(id, entry) {
+  if (entry.loading || performance.now() < entry.retryAt) return;
+  entry.loading = true;
+  const image = new Image();
+  image.onload = () => {
+    if (images.get(id) !== entry) return;
+    entry.source = image;
+    resourceRestored();
+  };
+  image.onerror = () => {
+    entry.loading = false;
+    entry.retryAt = performance.now() + 5000;
+    setTimeout(() => { if (images.get(id) === entry) resourceRestored(); }, 5000);
+  };
+  image.src = entry.atlas === 'emojiAtlas' ? './mod/TerminalEmoji.png' : './mod/TerminalSymbols.png';
+}
+
+function tintSourceContext(source) {
+  if (source.getContext) return source.getContext('2d');
+  const canvas = document.createElement('canvas');
+  canvas.width = source.width; canvas.height = source.height;
+  const context = canvas.getContext('2d');
+  context.drawImage(source, 0, 0);
+  return context;
+}
+
 export function renderGui(canvas, commands) {
   watchRenderCanvas(canvas);
   renderRevision++;
@@ -139,6 +165,12 @@ export function renderGui(canvas, commands) {
         ctx.fillText(v.text, x + w * horizontal / 2, y + Math.max(0, h - (v.fontSize || 16)) * vertical / 2);
         ctx.restore(); break;
       }
+      case 'emojiAtlas':
+      case 'symbolAtlas': {
+        if (images.get(v)?.atlas !== kind)
+          images.set(v, {atlas:kind, source:null, tints:new Map(), retryAt:0});
+        break;
+      }
       case 'image': {
         const source = document.createElement('canvas'); source.width = v.width; source.height = v.height;
         const data = decodeGuiPixels(v.pixels);
@@ -150,18 +182,25 @@ export function renderGui(canvas, commands) {
       case 'imageBatch': {
         const entry = images.get(v.id);
         if (!entry) throw new Error(`Missing GUI image ${v.id}`);
+        if (entry.atlas && !entry.source) {
+          requestAtlas(v.id, entry);
+          break;
+        }
         let source = entry.source;
         if (v.color.slice(0,3).some(channel => channel !== 1)) {
           const key = v.color.slice(0,3).join(',');
           if (!entry.tints.has(key)) {
             // A lost canvas can read back transparent pixels. Wait for
             // restoration before taking the first persistent tint source.
-            if (!entry.pixels && source.getContext('2d').isContextLost?.()) break;
+            if (!entry.pixels) {
+              const context = tintSourceContext(source);
+              if (context.isContextLost?.()) break;
+              entry.pixels = context.getImageData(0, 0, source.width, source.height).data;
+            }
             const limit = Math.max(1, Math.min(expandedTintCache ? 32 : 16, Math.floor(32 * 1024 * 1024 / (source.width * source.height * 4))));
             if (entry.tints.size >= limit) entry.tints.delete(entry.tints.keys().next().value);
             // Read back once per immutable upload. Using the Canvas round trip
             // retains its premultiplied-alpha quantization from the old path.
-            entry.pixels ??= source.getContext('2d').getImageData(0, 0, source.width, source.height).data;
             if(tintProfile){tintProfile.imageMisses++;tintProfile.imagePixels+=source.width*source.height;}
             const tinted = tintImage(source, v.color, entry.pixels);
             // Rebuild derived colors from the upload after their context is

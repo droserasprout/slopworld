@@ -209,17 +209,16 @@ files are read from the user's own installation during local preparation.
 ## Interface
 
 Select an agent in the sidebar or click `+` to create a session. The Core and
-Jukebox doors open their native menus. Map actions require a colony. The browser
-plays the Jukebox soundtrack and may require a click or key press to start audio.
+Jukebox doors open their native menus. Map actions require a colony. The Jukebox
+starts paused and downloads no soundtrack until you press Play; the browser may then
+require a click or key press to start audio.
 Use **Jukebox → Output** to play the soundtrack or radio in this browser or on the shared daemon host. Choosing Spotify opens the server player. See the [Jukebox guide](../docs/src/customization/jukebox.md).
 
 Ctrl+V pastes text into the terminal. Ready Codex agents also accept PNG images.
 Ctrl+C or Ctrl+Shift+C copies selected text. With no selection, Ctrl+C interrupts
 the terminal process. Context menu actions use the browser’s clipboard permissions.
-Open settings with the gear icon. Choosing a language in the native menu reloads
-the workspace and downloads that translation. English stays available for fallback.
-The selection is retained in the workspace URL and, when local preferences are enabled,
-in this browser origin.
+Open settings with the gear icon. The browser workspace is English-only; it does not
+ship the game's other translations.
 
 Web and game may share a terminal: the browser sends new pane sizes on local
 geometry changes or reconnect, and does not continually override another client's

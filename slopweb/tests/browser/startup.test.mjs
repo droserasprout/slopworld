@@ -5,7 +5,7 @@ import {startRuntime} from '../../runtime/wwwroot/main.js';
 import {nativeWasmResource} from '../../runtime/wwwroot/native-wasm.js';
 import {renderGui} from '../../runtime/wwwroot/gui.js';
 
-async function start({published=false, query='', failAt='', incomplete=false, assetHeaders=null, reports={},render=()=>{},warm=async()=>false}={}) {
+async function start({published=false, query='', failAt='', incomplete=false, chunks=[Uint8Array.of(1)], assetHeaders=null, reports={},render=()=>{},warm=async()=>false}={}) {
   const calls=[];
   const result={textContent:''};
   const window={location:{href:'http://localhost/slopweb-demo/workspace.html'},__loading:{status(){},finish(){calls.push('finish');}}};
@@ -17,7 +17,6 @@ async function start({published=false, query='', failAt='', incomplete=false, as
   const managed=new Proxy({}, {get(_,name){
     return (...args)=>{
       calls.push([name,...args]);
-      if(name==='ConfigureCoreLanguage')return args[0]==='Loose' ? 'Loose' : '';
       if(name===failAt) throw new Error('injected '+name);
       if(name==='EntryFrame' || name==='InitializeEco') return values[name];
       if(name in values) return JSON.stringify(typeof values[name]==='function'?values[name](...args):values[name]);
@@ -29,7 +28,7 @@ async function start({published=false, query='', failAt='', incomplete=false, as
     withDebugging(){return this;},
     async create(){
       calls.push('create');
-      return {getAssemblyExports:async()=>({Probe:managed}),
+      return {Module:{FS:{createDataFile:(...args)=>calls.push(['mount',...args])}},getAssemblyExports:async()=>({Probe:managed}),
         setModuleImports:(name, methods)=>calls.push([name, methods])};
     },
   };
@@ -38,7 +37,10 @@ async function start({published=false, query='', failAt='', incomplete=false, as
     json:async()=>path==='./game/manifest.json'?[{file:'Game.dll'}]:[],
     text:async()=>'{}',
     // Reader-only body, as on browsers without async stream iteration.
-    body:{getReader:()=>new Response(new Uint8Array([1])).body.getReader()}};};
+    body:{getReader:()=>new ReadableStream({start(controller){
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    }}).getReader()}};};
   const modules={
     './asset-archive.js':{openAssetArchive:async url=>({response:await fetch(url),stored:Promise.resolve()})},
     './gui.js':{renderGui:render},
@@ -71,7 +73,7 @@ test('product startup enters the workspace without running compatibility or colo
   assert.equal(calls.includes('readPixels'),false);
   assert.equal(calls.some(c=>c[0]==='EntryReport'),false);
   assert.equal(calls.some(c=>c[0]==='WorkspaceUpdate'),false);
-  assert.deepEqual(calls.filter(c=>c[0]==='EndAssetUpload'),[['EndAssetUpload',true]]);
+  assert.deepEqual(calls.filter(c=>c[0]==='mount'),[['mount','/','Assets.zip',Uint8Array.of(1),true,false,true]]);
   for(const name of ['Run','Deep','Jobs','RequestPlay','LoadGame','SaveGame','GuiControlProbe'])
     assert.equal(calls.some(c=>c[0]===name),false,name);
 });
@@ -153,7 +155,7 @@ test('colony actions are rejected before creating a runtime',async()=>{
 test('archive chunks and synchronous startup stages admit painting before managed work',async()=>{
   const {calls,result}=await start({query:'nativeFonts',warm:async()=>true});
   assert.equal(result.error,undefined);
-  for(const name of ['LoadAssembly','AssetChunk','InstallCore','StartEntry','EntryFrame','InstallModContent','InitializeEco','WorkspaceFrame','WorkspaceUpdate']) {
+  for(const name of ['LoadAssembly','InstallCore','StartEntry','EntryFrame','InstallModContent','InitializeEco','WorkspaceFrame','WorkspaceUpdate']) {
     const indices=calls.flatMap((call,index)=>Array.isArray(call)&&call[0]===name?[index]:[]);
     assert.ok(indices.length>0,name);
     for(const index of indices)assert.equal(calls[index-1],'paint',name);
@@ -164,8 +166,19 @@ test('incomplete archives abort upload before Entry and report failure',async()=
   const {calls,result,message}=await start({incomplete:true});
   assert.match(message,/Streaming assets\/Eco.zip\nError: Incomplete asset transfer: 1\/2/);
   assert.match(result.error,/Incomplete asset transfer/);
-  assert.deepEqual(calls.filter(c=>c[0]==='EndAssetUpload'),[['EndAssetUpload',false]]);
+  assert.deepEqual(calls.filter(c=>c[0]==='mount'),[]);
   assert.equal(calls.some(c=>c[0]==='StartEntry'),false);
+});
+
+test('archive mounting preserves chunk order and rejects overflow before publication',async()=>{
+  const chunks=[Uint8Array.of(0,255), Uint8Array.of(128)];
+  const startWithLength=size=>start({chunks,assetHeaders:{'x-slop-decoded-length':String(size)}});
+  const complete=await startWithLength(3);
+  assert.deepEqual(complete.calls.filter(c=>c[0]==='mount'),
+    [['mount','/','Assets.zip',Uint8Array.of(0,255,128),true,false,true]]);
+  const short=await startWithLength(2);
+  assert.match(short.result.error,/exceeds declared length/);
+  assert.equal(short.calls.some(c=>c[0]==='mount' || c[0]==='StartEntry'),false);
 });
 
 test('compressed archives validate decoded size without a transport length',async()=>{
@@ -174,14 +187,14 @@ test('compressed archives validate decoded size without a transport length',asyn
     if(contentLength!==null)assetHeaders['content-length']=contentLength;
     const {calls,result}=await start({assetHeaders});
     assert.equal(result.error,undefined);
-    assert.deepEqual(calls.filter(c=>c[0]==='EndAssetUpload'),[['EndAssetUpload',true]]);
+    assert.deepEqual(calls.filter(c=>c[0]==='mount'),[['mount','/','Assets.zip',Uint8Array.of(1),true,false,true]]);
   }
 });
 
-test('missing decoded archive size aborts instead of trusting compressed length',async()=>{
+test('missing decoded archive size fails before allocating the browser file',async()=>{
   const {calls,result}=await start({assetHeaders:{'content-length':'1','content-encoding':'gzip'}});
   assert.match(result.error,/Incomplete asset transfer/);
-  assert.deepEqual(calls.filter(c=>c[0]==='EndAssetUpload'),[['EndAssetUpload',false]]);
+  assert.equal(calls.some(c=>c[0]==='mount'),false);
 });
 
 test('failed workspace initialization releases Entry and never starts the live loop',async()=>{
@@ -217,7 +230,6 @@ test('unavailable diagnostics preserve the startup error and release Entry',asyn
 test('unfinished Entry loading fails visibly and releases the engine',async()=>{
   const {calls,result,message}=await start({reports:{EntryFrame:false}});
   assert.match(result.error,/Entry did not finish loading/);
-  assert.equal(calls.some(c=>c[0]==='EnableLanguageMenu'),false);
   assert.match(message,/Workspace could not start/);
   assert.equal(calls.filter(c=>c[0]==='EntryFrame').length,5);
   assert.equal(calls.filter(c=>c[0]==='StopEntry').length,1);
@@ -232,14 +244,38 @@ test('published startup resolves game, adapters and mod dependencies without fet
   assert.deepEqual(calls.filter(c=>c[0]==='fetch' && c[1].endsWith('.dll')),[]);
 });
 
-test('selected Core locale installs before native Entry in both execution modes',async()=>{
+test('Core installs once and fetches no language packs before native Entry',async()=>{
   for(const published of [false,true]) {
-    const {calls,result}=await start({published,query:'language=Loose'});
+    const {calls,result}=await start({published,query:'language=French'});
     assert.equal(result.error,undefined);
-    const transfer=calls.findIndex(c=>c[0]==='fetch'&&c[1]==='./assets/locales/Loose.zip');
-    const install=calls.findIndex(c=>c[0]==='InstallCoreLanguage');
-    assert.ok(calls.findIndex(c=>c[0]==='InstallCore')<transfer && transfer<install);
-    assert.ok(install<calls.findIndex(c=>c[0]==='StartEntry'));
-    assert.ok(calls.findLastIndex(c=>c[0]==='EntryFrame')<calls.findIndex(c=>c[0]==='EnableLanguageMenu'));
+    assert.equal(calls.filter(c=>c[0]==='InstallCore').length,1);
+    assert.ok(calls.findIndex(c=>c[0]==='InstallCore')<calls.findIndex(c=>c[0]==='StartEntry'));
+    assert.deepEqual(calls.filter(c=>c[0]==='fetch'&&c[1].includes('/locales/')),[]);
   }
+});
+
+test('Core preview downloads once when concurrent native draws ask for it',async()=>{
+  const {calls}=await start();
+  const requests=()=>calls.filter(c=>c[0]==='fetch' && c[1]==='./assets/core-preview.png');
+  assert.equal(requests().length,0);
+  const preview=calls.find(c=>c[0]==='core-preview')[1];
+  preview.request();
+  preview.request();
+  await new Promise(setImmediate);
+  assert.equal(requests().length,1);
+  assert.equal(calls.filter(c=>c[0]==='InstallCorePreview').length,1);
+});
+
+test('startup marks each stage on the performance timeline with the WASM heap size',async()=>{
+  performance.clearMarks();
+  await start();
+  const marks=performance.getEntriesByType('mark').filter(m=>m.name.startsWith('slopweb '));
+  const names=marks.map(m=>m.name.slice('slopweb '.length));
+  assert.equal(names[0],'Starting the .NET runtime');
+  assert.ok(names.indexOf('Loading game assemblies')<names.indexOf('Entry frame 0'));
+  assert.deepEqual(names.filter(n=>n.startsWith('Entry frame')),[0,1,2,3,4].map(f=>'Entry frame '+f));
+  assert.equal(names.at(-1),'ready');
+  // The double exposes no heap view, so marks keep an explicit null.
+  assert.ok(marks.every(m=>m.detail.heap===null));
+  performance.clearMarks();
 });

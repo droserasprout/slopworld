@@ -92,15 +92,38 @@ platform installation resolves transport field types before Entry starts. A mani
 assembly failure ends startup before the Eco archive transfer.
 Startup selects its assembly loader through a staged mode module. AOT composition
 selects CLR identity loading in its private copy and skips raw DLL transfers.
-Host preparation raw-copies the Eco pack from installed ZIP members so Waylith can
-map it at `/Assets.zip` before its first synchronous read. Entry retains the baked
-catalogs, Core textures (including def icons), fonts, UI sounds and base menu art.
-The pack omits expansion menu backgrounds and non-UI audio except the placeholder.
-Core carries English fallback data and the folder names Verse uses to enumerate
-installed languages. Other translations are separate packs, fetched before Entry
-when selected. Native language controls reload the workspace with the selected
-folder so Entry also rebuilds its browser-only mod content and keybindings.
+Host preparation builds the startup Eco pack from installed ZIP members so Waylith can
+map it at `/Assets.zip` before its first synchronous read. The browser fills one
+decoded-length buffer and hands ownership to MEMFS after the final length check.
+The pack carries a catalog for loose terrain, weather, Things, large texture, font and sound
+payloads. Host preparation resolves the observed startup Things paths to installed content hashes. The browser prefetches those files alongside the Eco transfer and hands each buffer to the first native reader. Shared effects textures stay in the startup pack because Entry reads them
+synchronously. Waylith registers loose members' native lengths, codec and CRC before
+building aliases. The first payload read retrieves the compressed bytes, verifies
+their hash and pins them for borrowed spans. The host bakes the planet backdrop
+from the original installation. The browser uses prepared frames and skips the
+original full-resolution texture.
+During Entry’s private definition load, file-backed Core XML roots share the final
+document. Combining them follows the native asset order and records the original
+file and mod for every top-level node. Translation keys, patches, inheritance and
+definition conversion then consume the combined tree through their native loaders.
+The converter caches each concrete type’s selected delegate in its native field,
+list-item or definition parser cache, including delegates shared across types.
+Browser staging leaves texture-only static field initialization to the CLR. Initializers with other calls or writes retain the game’s eager startup behavior.
+The pack omits expansion menu backgrounds and all game audio except the placeholder.
+Entry skips colony-only startup work: ThingDef map graphics, sub-sound grains,
+one-shot sounds, solid bios, and eager world/pawn/debug-material initializers
+(`offline/BrowserEntryContent.cs`). Code reading those must not run in Entry;
+deferred initializers still run on first CLR use.
+Source-only shaders register their identities and scene-grab declarations at startup. The first layout or validation query runs Waylith’s native layout loader. Explicit layouts and precompiled stages retain their native initialization.
+The Core shader catalog supplies native paths and sizes. A synchronous first read fetches the loose shader and subsequent reads use its browser filesystem contents.
+The Core metadata preview is fetched as a loose PNG when its native getter is first used.
+Core carries only the English language folder; host staging drops other folders and tars.
+The offline language patch forces English before Verse reads metadata and makes native
+language selection a no-op, since Entry cannot reload play data in place.
+The mod's emoji and symbol atlases use identity textures in Verse. Canvas loads the original PNG on the first draw and invalidates retained targets when it arrives. Normalized glyph coordinates work independently of the managed texture dimensions.
 The workspace soundtrack and prepared background frames have separate delivery paths.
+Browser Jukebox pause state is origin-local and defaults to paused; the host import
+never carries `radioMute`, so no soundtrack request starts until the user plays it.
 Assembly loading, archive transfer, font installation and startup stages yield to
 browser painting between work batches; individual synchronous managed calls still
 own their uninterrupted cost.
@@ -138,19 +161,23 @@ edits on hide. Each field loads from its own storage key and uses its default
 when absent. Separate keys preserve concurrent edits to different fields.
 The Eco prefix weaver installs the mod’s options category and page prefixes.
 Offline UI hooks invoke the mod’s action-caption backdrop and translated settings-row
-filters; the browser does not duplicate their theme or visibility policy. Loading
-shows the clean first frame as a preview. A starter pack contains the one-time intro and
-one complete loop depth. Its decoded frames can play continuously while the remaining
-depths download in a second pack. The host background
-helper bakes a missing frame cache from installed CPU pixels and mod-owned pixel
-math; it does not require a prior desktop game launch. Background animation
-and quote scrolling start independently as their own presentation assets arrive;
-failed optional assets must not hold the other animation. A dedicated worker draws
-both animations directly to a transferred canvas during synchronous WASM startup.
-The page uses the same renderer locally when worker rendering is unavailable.
-Decoded background bitmaps transfer to the workspace at handoff.
-Workspace startup takes ownership of pending background downloads as well as ready
-frames; loading-screen teardown must not cancel a transferred load.
+filters; the browser does not duplicate their theme or visibility policy.
+The loading worker draws the SlopWorld logo, timed progress and a four-second hint
+on black using the console atlas. The page shares its renderer for fallback.
+Stage weights in loading-renderer.js come from interpreted Firefox startup timings.
+Startup records a `slopweb <stage>` performance mark with the WASM heap size at
+each browser stage. EntryReport `stages` lists the woven loader stage starts with
+elapsed milliseconds. Do not sample `GC.GetTotalMemory` per stage: on Mono SGen it
+walks every major block's free list and added about two seconds to Entry.
+For CPU sampling, build with `EnableDiagnostics=true`, `WasmPerformanceInstrumentation=all`,
+`WasmBuildNative=true` and `EmccLinkOptimizationFlag=-O2`, then call the runtime's
+`collectCpuSamples`. The Debug relink defaults to emscripten assertions, which abort
+when the sampling timer stops. Entry frames are synchronous, so a session cannot
+stop mid-frame. Instrumented samples over-weight call-heavy loops; confirm each win
+with the stage trace. `BrowserDefLoading` keeps the native definition copy and
+XmlInheritance field-name results while avoiding their interpreted reflection scans.
+The workspace gives its first live frame a paint opportunity before requesting
+the animated backdrop, and starts the download only when the backdrop is visible.
 Browser backdrop rendering consumes the native dimming preference;
 profile files stay read-only and browser changes remain local to its origin.
 Selecting server output or reconnecting observes shared playback. An orderly exit applies stop-on-exit only

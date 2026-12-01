@@ -5,7 +5,7 @@ import {backgroundAnimation,loadBackground} from '../../runtime/wwwroot/loading-
 test('workspace dimming shades the completed backdrop and leaves loading undimmed', async t => {
   const manifest = {
     cached: true, width: 100, height: 50, original:'frame', frames: ['frame'],
-    animation: {onsetSeconds: 1, onset: 1, depths: 1, phases: 1, offsetX: 2, offsetY: 3},
+    animation: {depths: 1, phases: 1, offsetX: 2, offsetY: 3},
   };
   let closed = 0, downloads = 0;
   t.mock.method(globalThis, 'fetch', async url => String(url).endsWith('manifest.json')
@@ -72,19 +72,49 @@ test('original background publishes before frame decoding and survives an unavai
   assert.equal(closed.length,1);
 });
 
-test('slow delivery plays the intro forward once and animates only decoded loop phases',()=>{
-  const tuning={onset:4,onsetSeconds:1,depths:3,phases:4,phaseSeconds:.1,step:.3,gapMax:8,pull:0,jitter:0};
+test('slow delivery starts on the loop and animates only decoded phases',()=>{
+  const tuning={depths:3,phases:4,phaseSeconds:.1,step:.3,gapMax:8,pull:0,jitter:0};
   const select=backgroundAnimation(tuning,()=>0);
   const frame=(time,count)=>select(time,count).current;
-  assert.deepEqual([0,.5,.8,1,2,3].map(t=>frame(t,2)),[0,1,1,1,1,1]);
-  assert.equal(frame(3.1,3),2);
-  assert.equal(frame(3.2,4),3);
-  assert.equal(frame(3.3,5),4);
-  const partial=[3.5,3.7,3.9,4.1].map(t=>frame(t,6));
-  assert.deepEqual([...new Set(partial)].sort(),[4,5]);
-  for(let count=7;count<=16;count++){
-    const index=frame(5+count,count);
-    assert.ok(index>=4 && index<count);
+  assert.deepEqual([0,.5,1].map(t=>frame(t,1)),[0,0,0]);
+  const partial=[1.1,1.3,1.5,1.7].map(t=>frame(t,2));
+  assert.deepEqual([...new Set(partial)].sort(),[0,1]);
+  for(let count=3;count<=12;count++){
+    const index=frame(2+count,count);
+    assert.ok(index>=0 && index<count);
   }
-  assert.ok(frame(25,16)>=8,'Full playback resumes the native selected depth');
+  assert.ok(frame(25,12)>=4,'Full playback resumes the native selected depth');
+});
+
+test('loop depths fetch only the selected JPEGs and release replaced bitmaps', async t => {
+  const {backgroundPlayer}=await import('../../runtime/wwwroot/loading-background.js');
+  const manifest={frames:['base','middle','deep'],animation:{
+    phases:1,depths:3,step:1,gapMax:10,pull:0,jitter:0,
+  }};
+  const fetched=[],closed=[];
+  const location=Object.getOwnPropertyDescriptor(globalThis,'location');
+  const bitmap=Object.getOwnPropertyDescriptor(globalThis,'createImageBitmap');
+  Object.defineProperty(globalThis,'location',{configurable:true,value:new URL('http://localhost/dev/')});
+  Object.defineProperty(globalThis,'createImageBitmap',{configurable:true,
+    value:async name=>({close:()=>closed.push(name)})});
+  t.after(()=>{
+    for(const [key,value] of [['location',location],['createImageBitmap',bitmap]])
+      if(value)Object.defineProperty(globalThis,key,value);else delete globalThis[key];
+  });
+  t.mock.method(globalThis,'fetch',async url=>{
+    fetched.push(url.pathname);
+    return {ok:true,blob:async()=>url.pathname};
+  });
+  const state={depth:.5,phase:0,walkAt:0,phaseAt:0,current:null,previous:null};
+  const player=backgroundPlayer(manifest,[{close(){}}],state);
+  player.advance(0);
+  player.advance(0);
+  await new Promise(setImmediate);
+  state.depth=1;
+  player.advance(1);
+  await new Promise(setImmediate);
+  assert.deepEqual(fetched,['/dev/assets/background/middle','/dev/assets/background/deep']);
+  assert.deepEqual(closed,[fetched[0]]);
+  player.dispose();
+  assert.deepEqual(closed,fetched);
 });

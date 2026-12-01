@@ -41,7 +41,7 @@ WEB_ASSETS = (
     'bootstrap.js',
     'browser-storage.js',
     'clipboard.js',
-    'core-language.js',
+    'core-shaders.js',
     'font-delivery.js',
     'glyph-storage.js',
     'glyph-worker.js',
@@ -98,10 +98,9 @@ CONTRACT_SOURCES = ('SlopWeb.Runtime.Contract.csproj', 'IWorkspaceRuntime.cs', '
 AOT_SOURCES = (
     'Program.cs',
     'BrowserInput.cs',
-    'BrowserLifecycle.cs',
     'BrowserMod.cs',
     'BrowserEntry.cs',
-    'CoreLanguagePacks.cs',
+    'BrowserEcoMembers.cs',
     'BrowserWorkspace.cs',
     'BrowserCursor.cs',
 )
@@ -209,7 +208,7 @@ def publish_bundle(bundle: Path, destination: Path) -> None:
 
 def build(destination: Path = OUTPUT) -> None:
     # Stage-only distribution containers consume this bundle without Pillow.
-    from tools.release.mod_content import pack_mod_content
+    from tools.release.mod_content import BROWSER_ATLASES, pack_mod_content
 
     runtime = ROOT / 'slopweb/runtime'
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -254,6 +253,11 @@ def build(destination: Path = OUTPUT) -> None:
         pack_mod_content(ROOT / 'mod', content)
         tracked = tracked_mod_files()
         validate_content(content, tracked)
+        for atlas in BROWSER_ATLASES:
+            source = f'Textures/SlopWorld/{atlas}.png'
+            if source not in tracked:
+                raise ValueError(f'Browser atlas is not a tracked mod asset: {source}')
+            copy_file(ROOT / 'mod' / source, bundle / 'mod' / f'{atlas}.png')
         # Only authored SlopWorld music is shipped; game audio stays in private runtime data.
         for track in track_ids(ROOT / 'mod'):
             name = f'Sounds/SlopWorld/OST/{track}.ogg'

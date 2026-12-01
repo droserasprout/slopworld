@@ -17,10 +17,9 @@
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.14" />
     <Compile Include="Program.cs" />
     <Compile Include="BrowserInput.cs" />
-    <Compile Include="BrowserLifecycle.cs" />
     <Compile Include="BrowserMod.cs" />
     <Compile Include="BrowserEntry.cs" />
-    <Compile Include="CoreLanguagePacks.cs" />
+    <Compile Include="BrowserEcoMembers.cs" />
     <Compile Include="BrowserWorkspace.cs" />
     <Compile Include="BrowserCursor.cs" />
     <SupportedPlatform Include="browser" />

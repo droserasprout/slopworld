@@ -8,19 +8,15 @@ namespace RimWorld
     }
 }
 
-namespace Verse
+namespace SlopWorld
 {
-    static class Messages
+    static class UiNotice
     {
         internal static string Last;
 
-        public static void Message(string text, RimWorld.MessageTypeDefOf type, bool historical) =>
-            Last = text;
+        internal static void Show(string text, RimWorld.MessageTypeDefOf type) => Last = text;
     }
-}
 
-namespace SlopWorld
-{
     internal sealed class JukeboxLikesEditor(string original)
     {
         internal string Original => original;

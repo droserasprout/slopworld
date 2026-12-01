@@ -169,7 +169,7 @@ namespace SlopWorld.Tests
             {
                 Radio.PickOst();
                 JukeboxActions.Like();
-                Assert.That(Verse.Messages.Last, Is.EqualTo("Jukebox: liked terry fail - pace"));
+                Assert.That(UiNotice.Last, Is.EqualTo("Jukebox: liked terry fail - pace"));
                 Announce();
                 Radio.SelectOutput(true);
                 Radio.ReceiveAudio(SharedTrack(true));

@@ -121,11 +121,7 @@ namespace SlopWorld
                     _error = null;
                     SessionHub.Instance.RefreshConfig();
                     SessionHub.Instance.SessionStore.Refresh();
-                    Messages.Message(
-                        "SlopWorld: config saved.",
-                        MessageTypeDefOf.TaskCompletion,
-                        false
-                    );
+                    UiNotice.Show("config saved.", MessageTypeDefOf.TaskCompletion);
                     Close();
                 },
                 msg => _error = msg

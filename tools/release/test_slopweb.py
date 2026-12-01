@@ -156,6 +156,8 @@ def test_distributable_build_never_reads_staged_game_root(
         'slopweb/runtime/bin/Debug/net10.0/wwwroot/_framework/dotnet.js',
         'docs/theme/favicon.png',
         'mod/Textures/SlopWorld/LoadingFont.png',
+        'mod/Textures/SlopWorld/TerminalEmoji.png',
+        'mod/Textures/SlopWorld/TerminalSymbols.png',
         'mod/Sounds/SlopWorld/OST/pace-20261012.ogg',
         'shared/loading-tips.txt',
     ]
@@ -190,6 +192,8 @@ def test_distributable_build_never_reads_staged_game_root(
         'tracked_mod_files',
         lambda: {
             'Textures/SlopWorld/LoadingFont.png',
+            'Textures/SlopWorld/TerminalEmoji.png',
+            'Textures/SlopWorld/TerminalSymbols.png',
             'Defs/KeyBindings.xml',
             'Defs/PlannerBench.xml',
             'Defs/Jukebox.xml',
@@ -250,6 +254,10 @@ def test_distributable_build_never_reads_staged_game_root(
     output = tmp_path / 'bundle'
     slopweb.build(output)
     assert (output / 'web/favicon.png').read_bytes() == (root / 'docs/theme/favicon.png').read_bytes()
+    with zipfile.ZipFile(output / 'mod/Content.zip') as content:
+        for atlas in ('TerminalEmoji', 'TerminalSymbols'):
+            assert (output / f'mod/{atlas}.png').is_file()
+            assert f'Textures/SlopWorld/{atlas}.rgba' not in content.namelist()
     assert (output / 'ost/pace-20261012.ogg').is_file()
     assert not (output / 'ost/private.ogg').exists()
     assert (output / 'BUILD_ID').is_file()

@@ -234,11 +234,7 @@ namespace SlopWorld
                 AfterSave();
                 saved?.Invoke();
                 if (!string.IsNullOrEmpty(SavedMessage))
-                    Messages.Message(
-                        "SlopWorld: " + SavedMessage,
-                        MessageTypeDefOf.TaskCompletion,
-                        false
-                    );
+                    UiNotice.Show(SavedMessage, MessageTypeDefOf.TaskCompletion);
             }
             // Theme-only saves never write or reload daemon configuration.
             if (_configState.Dirty)

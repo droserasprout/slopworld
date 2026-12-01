@@ -59,7 +59,7 @@ internal static class CoreBootstrap
             "Core-only bootstrap: custom CLR injection callbacks replaced with guards rejecting mod assemblies",
             BrowserTextLayoutPatch.Description
         );
-        PatchRuntimeServices(root, resolver);
+        PatchRuntimeServices(root, resolver, adapter);
         PatchCoreLoading(root, resolver, adapter);
         BrowserSteamPatch.Apply(root, resolver);
         BrowserVulkanPatch.Apply(root, resolver);
@@ -78,9 +78,19 @@ internal static class CoreBootstrap
             new ReaderParameters { InMemory = true, AssemblyResolver = resolver }
         );
         using var adapters = AssemblyDefinition.ReadAssembly(Path.Combine(root, "Adapters.dll"));
-        BrowserLanguagePatch.Apply(target, probe);
+        BrowserLanguagePatch.Apply(target);
+        BrowserXmlParserCache.Apply(target.MainModule);
+        BrowserDefLoading.Apply(target.MainModule, adapters.MainModule);
+        BrowserDefXmlPatch.Apply(
+            target.MainModule,
+            adapters.MainModule.GetType("BrowserAdapters.BrowserDefXml")
+        );
         DisableStaticAtlasBatching(target);
         DisablePawnAtlasCaching(target);
+        BrowserTextureStartup.DeferCorePreview(target.MainModule, probe);
+        BrowserTextureStartup.ReplacePlanetBackground(target.MainModule);
+        int lazyTextureTypes = BrowserTextureStartup.Defer(target.MainModule);
+        BrowserEntryContent.Apply(target.MainModule);
         var constructors = target
             .MainModule.Types.Single(t => t.FullName == "Verse.StaticConstructorOnStartupUtility")
             .Methods.Single(m => m.Name == "CallAll");
@@ -229,23 +239,48 @@ internal static class CoreBootstrap
         );
         il.Emit(OpCodes.Ret);
         // Coarse installed loader stages remain observable while a synchronous
-        // interpreter frame occupies the browser thread. Do not log XML nodes.
-        foreach (
-            var (type, method) in new[]
-            {
-                ("Verse.PlayDataLoader", "DoPlayLoad"),
-                ("Verse.LoadedModManager", "LoadAllActiveMods"),
-                ("RimWorld.Planet.WorldGenerator", "GenerateWorld"),
-                ("RimWorld.Planet.WorldGenerator", "GeneratePlanetLayer"),
-                ("Verse.MapGenerator", "GenerateMap"),
-                ("Verse.MapGenerator", "GenerateContentsIntoMap"),
-            }
-        )
+        // interpreter frame occupies the browser thread. Do not log XML nodes:
+        // ParseAndProcessXML starts a per-node stage for these labels.
+        var perNodeStages = new HashSet<string>
         {
-            var body = target
-                .MainModule.Types.Single(t => t.FullName == type)
-                .Methods.Single(m => m.Name == method)
-                .Body;
+            "assetlookup.TryGetValue",
+            "XmlInheritance.TryRegister",
+        };
+        var traced = new[]
+        {
+            ("Verse.PlayDataLoader", "DoPlayLoad"),
+            ("Verse.LoadedModManager", "LoadAllActiveMods"),
+            ("Verse.LoadedModManager", "ParseAndProcessXML"),
+            ("Verse.ModContentPack", "ReloadContentInt"),
+            ("RimWorld.Planet.WorldGenerator", "GenerateWorld"),
+            ("RimWorld.Planet.WorldGenerator", "GeneratePlanetLayer"),
+            ("Verse.MapGenerator", "GenerateMap"),
+            ("Verse.MapGenerator", "GenerateContentsIntoMap"),
+        }
+            .Select(entry =>
+                target
+                    .MainModule.Types.Single(t => t.FullName == entry.Item1)
+                    .Methods.Single(m => m.Name == entry.Item2)
+            )
+            // Later loader stages run as ExecuteWhenFinished closures.
+            .Concat(
+                new[]
+                {
+                    ("Verse.PlayDataLoader", "<DoPlayLoad>"),
+                    ("Verse.LoadedModManager", "<LoadModContent>"),
+                }.SelectMany(owner =>
+                    target
+                        .MainModule.Types.Single(t => t.FullName == owner.Item1)
+                        .NestedTypes.SelectMany(t => t.Methods)
+                        .Where(m =>
+                            m.HasBody && m.Name.StartsWith(owner.Item2, StringComparison.Ordinal)
+                        )
+                )
+            )
+            .ToArray();
+        foreach (var traceMethod in traced)
+        {
+            var body = traceMethod.Body;
             var processor = body.GetILProcessor();
             foreach (
                 var start in body
@@ -253,22 +288,16 @@ internal static class CoreBootstrap
                         i.Operand is MethodReference m
                         && m.DeclaringType.FullName == "Verse.DeepProfiler"
                         && m.Name == "Start"
+                        && !(
+                            i.Previous?.OpCode == OpCodes.Ldstr
+                            && perNodeStages.Contains((string)i.Previous.Operand)
+                        )
                     )
                     .ToArray()
             )
             {
                 processor.InsertBefore(start, processor.Create(OpCodes.Dup));
-                processor.InsertBefore(
-                    start,
-                    processor.Create(
-                        OpCodes.Call,
-                        target.MainModule.ImportReference(
-                            adapters
-                                .MainModule.Types.Single(t => t.Name == "RuntimeServices")
-                                .Methods.Single(m => m.Name == "TraceLoadingStage")
-                        )
-                    )
-                );
+                processor.InsertBefore(start, processor.Create(OpCodes.Call, traceStage));
             }
             ExpandBranches(body.Method);
         }
@@ -279,9 +308,12 @@ internal static class CoreBootstrap
             "Browser locale packs are installed before native language metadata selection; menu changes restart Entry",
             "GenThreading.ParallelForEach executes serially, retaining per-item exception logging and continuation",
             "GenThreading.ParallelFor dispatches original batches inline; world/map generation stages are traced",
+            $"Deferred eager initialization of {lazyTextureTypes} texture-only types until CLR use",
             "Static atlas admission disabled: original material/UV fallback avoids unbuilt native GPU atlas pages",
             "Pawn pre-render uses its existing disableCache argument, retaining direct body/apparel rendering without native offscreen atlases"
         );
+        StagedAssembly.RecordAdaptations(root, BrowserEntryContent.Descriptions);
+        StagedAssembly.RecordAdaptations(root, BrowserDefLoading.Descriptions);
     }
 
     private static void DisableStaticAtlasBatching(AssemblyDefinition target)
@@ -329,7 +361,7 @@ internal static class CoreBootstrap
         il.InsertBefore(first, il.Create(OpCodes.Starg, disableCache));
     }
 
-    private static void ExpandBranches(MethodDefinition method)
+    internal static void ExpandBranches(MethodDefinition method)
     {
         // Cecil preserves short branch encodings. Inserted tracing/callback IL
         // must not push a target beyond its signed-byte displacement.
@@ -370,14 +402,22 @@ internal static class CoreBootstrap
         ExpandBranches(method);
     }
 
-    private static void PatchRuntimeServices(string root, IAssemblyResolver resolver)
+    private static void PatchRuntimeServices(
+        string root,
+        IAssemblyResolver resolver,
+        TypeDefinition probe
+    )
     {
         var path = Path.Combine(root, "game", "Waylith.dll");
+        var engine = File.ReadAllBytes(path);
         using var target = AssemblyDefinition.ReadAssembly(
             path,
             new ReaderParameters { InMemory = true, AssemblyResolver = resolver }
         );
         using var adapters = AssemblyDefinition.ReadAssembly(Path.Combine(root, "Adapters.dll"));
+        BrowserEcoPackPatch.Apply(target.MainModule, probe);
+        BrowserBc7Tables.Apply(target.MainModule, engine, Path.Combine(root, "game"));
+        BrowserShaderLayouts.Apply(target.MainModule);
         var applyTexture = target
             .MainModule.Types.Single(t => t.FullName == "Waylith.Rendering.Texture2D")
             .Methods.Single(m => m.Name == "Apply");
@@ -445,7 +485,9 @@ internal static class CoreBootstrap
         StagedAssembly.RecordAdaptations(
             root,
             "Waylith uses the stopwatch clock and disables custom CLR profiling and injection splices",
+            BrowserBc7Tables.Description,
             "Cache writes execute serially using the installed atomic writer; zero cache worker threads",
+            "AssetPack registers loose Eco members before alias resolution and reads their compressed payloads on demand",
             "AssetPack retains its readable browser mapping without native OS resident-page advice",
             "Texture2D.Apply retains CPU pixels for WebGL capture instead of discarding them after headless native upload"
         );

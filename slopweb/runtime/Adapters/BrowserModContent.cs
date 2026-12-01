@@ -13,6 +13,11 @@ public static class BrowserModContent
 {
     static ModContentPack? content;
 
+    // TextAtlas samples normalized UVs. Canvas owns the original PNG and these
+    // identity textures let Verse retain its normal lookup and draw ordering.
+    internal static Texture2D? EmojiAtlas { get; private set; }
+    internal static Texture2D? SymbolAtlas { get; private set; }
+
     public static ModContentPack? Current() => content;
 
     public static int Install(byte[] archive)
@@ -55,6 +60,21 @@ public static class BrowserModContent
             .GetType()
             .GetField("contentListTrie", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(holder)!;
+        void Register(string key, Texture2D texture)
+        {
+            holder.contentList.Add(key, texture);
+            trie.GetType()
+                .GetMethod("Add", new[] { typeof(string) })!
+                .Invoke(trie, new object[] { key });
+        }
+        Texture2D Atlas(string key)
+        {
+            var texture = new Texture2D(1, 1, TextureFormat.RGBA32, false) { name = key };
+            Register(key, texture);
+            return texture;
+        }
+        EmojiAtlas = Atlas("SlopWorld/TerminalEmoji");
+        SymbolAtlas = Atlas("SlopWorld/TerminalSymbols");
         foreach (
             var entry in zip.Entries.Where(e =>
                 e.FullName.StartsWith("Textures/", StringComparison.Ordinal)
@@ -75,17 +95,13 @@ public static class BrowserModContent
                 || entry.Length != 8L + width * height * 4L
             )
                 throw new InvalidOperationException("Invalid mod texture dimensions");
-            var bytes = new byte[checked(width * height * 4)];
-            stream.ReadExactly(bytes);
-            var pixels = MemoryMarshal.Cast<byte, Color32>(bytes).ToArray();
+            var pixels = new Color32[checked(width * height)];
+            stream.ReadExactly(MemoryMarshal.AsBytes(pixels.AsSpan()));
             string key = entry.FullName["Textures/".Length..^".rgba".Length];
             var texture = new Texture2D(width, height, TextureFormat.RGBA32, false) { name = key };
             texture.SetPixels32(pixels);
             texture.Apply(false, false);
-            holder.contentList.Add(key, texture);
-            trie.GetType()
-                .GetMethod("Add", new[] { typeof(string) })!
-                .Invoke(trie, new object[] { key });
+            Register(key, texture);
         }
         LoadedModManager.RunningModsListForReading.Add(pack);
         content = pack;

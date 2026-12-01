@@ -15,7 +15,7 @@ even with an empty daemon. `PlayerPawn` owns the pawn reference while it is in
 transit; the initial waiting phase also holds automatic player placement so
 component update order cannot create the player before the scene starts.
 `PlannerBench` retains pending cargo identity across saves and delivers a missing bench
-to existing colonies. Its map click and the top-bar chessboard open Board.
+to existing colonies. Its map click and the top-bar chess table open Board.
 Settings opens from the top-bar gear and has no map object.
 `ArrivalDrops` owns workspace pod spacing and falls back to vanilla placement on
 constrained terrain.

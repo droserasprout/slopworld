@@ -1,135 +1,96 @@
-import {loadBackground} from './loading-background.js';
-import {tintPixels} from './gui-tint.js';
-import {loadingQuotes} from './loading-quotes.js';
+import {loadingHints} from './loading-quotes.js';
+import {publishedAssemblies} from './assembly-mode.js';
 
-// Shared by the worker and the main-thread fallback. The page owns DOM sizing
-// and accessibility. This renderer owns both animation clocks and their assets.
-export function renderLoading(canvas, viewport, referenceAppearance, createSurface, loadAtlas, report=()=>{}) {
-  canvas.width=viewport.width; canvas.height=viewport.height;
-  const context=canvas.getContext('2d');
-  const cancellation=new AbortController();
-  const backgroundCancellation=new AbortController();
-  let stopped=false, background=null, backgroundAt=null, animation=0, glyphs=null, quotes=null;
-  // Each presentation starts when its own assets are ready. A slow or failed
-  // optional asset must not stop the other loading animation.
-  let original=null, backgroundTransferred=false;
-  let previousGlyphs=null, latestGlyphs=null;
-  let scrolls=-1;
-  let fontSize=24, message='Loading SlopWorld...';
-  // Patch_LoadingTips: 32x64 cells, one-pixel gutters, 16 columns,
-  // 0.8 glyph scale, 16 logical pixels of panel padding.
-  const paint=() => {
-    if(stopped) return;
-    context.setTransform(1,0,0,1,0,0);
-    context.fillStyle='#000'; context.fillRect(0,0,canvas.width,canvas.height);
-    const scale=viewport.uiScale, width=canvas.width/scale;
-    context.setTransform(scale,0,0,scale,0,0);
-    (background ?? original)?.draw(context,width,canvas.height/scale);
-    if (!glyphs) return;
-    const panel=Math.min(540, Math.max(280,width*.45), Math.max(1,width-40));
-    const glyphWidth=fontSize*.8/2, glyphHeight=fontSize*.8;
-    context.setTransform(scale,0,0,scale,0,0);
-    let x=width-panel+16, y=16-(quotes?.halfStep ? .5 : 0)*fontSize*.8*60/64;
-    const left=x, right=width-16;
-    context.save();context.beginPath();context.rect(left,16,panel-32,canvas.height/scale-32);context.clip();
-    if(quotes && scrolls!==quotes.scrolls) {scrolls=quotes.scrolls;report('quoteScrolls',String(scrolls));}
-    const text=quotes?quotes.lines.join('\n'):message;
-    const words=quotes?[...text.matchAll(/\S+/g)]:[];
-    const latest=words.at(-1)?.index??Infinity, previous=words.at(-2)?.index??Infinity;
-    for (let index=0;index<text.length;index++) {
-      const char=text[index];
-      if (char==='\n' || (!quotes && x+glyphWidth>right)) {x=left; y+=fontSize*.8*60/64;}
-      if (char==='\n') continue;
-      const code=char.charCodeAt(0), slot=(code>=32 && code<=126 ? code : 63)-32;
-      context.drawImage(index>=latest?latestGlyphs:index>=previous?previousGlyphs:glyphs, (slot%16)*34+1, Math.floor(slot/16)*66+1,
-        32,64,x,y,glyphWidth,glyphHeight);
-      x+=glyphWidth;
-    }
-    context.restore();
-  };
-  loadAtlas(cancellation.signal).then(atlas=>{
-    if(stopped) {atlas.close?.();return;}
-    glyphs=createSurface(atlas.width,atlas.height);
-    const target=glyphs.getContext('2d');target.drawImage(atlas,0,0);
-    const pixels=target.getImageData(0,0,atlas.width,atlas.height);
-    target.putImageData(new ImageData(tintPixels(pixels.data,[.82,.88,.93,1]),atlas.width,atlas.height),0,0);
-    const variant=amount=>{
-      const surface=createSurface(atlas.width,atlas.height);
-      surface.getContext('2d').putImageData(new ImageData(tintPixels(pixels.data,[.82*amount,.88*amount,.93*amount,1]),atlas.width,atlas.height),0,0);
-      return surface;
-    };
-    previousGlyphs=variant(.75);latestGlyphs=variant(.55);
-    atlas.close?.();
-    report('atlas','ready');paint();
-  }).catch(()=>{});
-  const startPlayback=value=>{
-    if(stopped || backgroundTransferred || !value)return;
-    background=value;backgroundAt=performance.now();
-    report('background','native-cache');paint();
-  };
-  const backgroundReady=loadBackground(backgroundCancellation.signal,value=>{
-    if(stopped) {value.dispose();return;}
-    original=value;paint();
-  },startPlayback).then(value=>{
-    if(stopped && !backgroundTransferred){value?.dispose();return null;}
-    if(!background)startPlayback(value);
-    return value ? {animation:value,started:(backgroundAt??performance.now())/1000} : null;
-  }).catch(()=>{
-    background=null;
-    if(!stopped){report('background','unavailable');paint();}
-    return null;
-  });
-  const update=()=>{
-    if(stopped)return;
-    const now=performance.now()/1000;
-    const backgroundChanged=background?.advance(now-backgroundAt/1000);
-    const quotesChanged=glyphs && quotes?.advance(now);
-    if(backgroundChanged || quotesChanged)paint();
-    animation=requestAnimationFrame(update);
-  };
-  update();
-  paint();
-  // Presentation preferences are optional; the native default is 14 + 10.
-  const preferences=referenceAppearance
-    ? fetch('./assets/reference-appearance.json',{signal:cancellation.signal}).then(response=>response.ok?response.json():null)
-      .then(settings=>{
-        const size=settings?.fontSize;
-        if (!stopped && Number.isFinite(size)) {fontSize=Math.max(8,Math.min(32,size+10));paint();}
-        return settings;
-      }).catch(()=>null) : Promise.resolve(null);
-  Promise.all([preferences,fetch('./mod/loading-tips.txt',{signal:cancellation.signal}).then(response=>{
-    if(!response.ok)throw new Error('Loading quotes unavailable');return response.text();
-  })]).then(([settings,source])=>{
-    if(stopped)return;
-    const width=canvas.width/viewport.uiScale,height=canvas.height/viewport.uiScale;
-    const panel=Math.min(540,Math.max(280,width*.45),Math.max(1,width-40));
-    const columns=Math.max(1,Math.floor((panel-32)/(fontSize*.4)));
-    const lines=Math.max(1,Math.floor((height-32-fontSize*.8)/(fontSize*.8*60/64))+1);
-    quotes=loadingQuotes(source,columns,lines,viewport.uiScale,settings?.grandmaMode??false);
-    report('quotes','ready');paint();
-  }).catch(()=>{if(!stopped)report('quotes','unavailable');});
-  const finish=()=>{
-    stopped=true;cancellation.abort();
-    if(!backgroundTransferred)backgroundCancellation.abort();
-    cancelAnimationFrame(animation);
-    // A pending load closes partial bitmaps on abort. Dispose completed sets
-    // here only if this renderer still owns them.
-    if(!backgroundTransferred)backgroundReady.then(value=>value?.animation.dispose());
-    background=null;original?.dispose();
-  };
+// Milliseconds between successive startup markers, medians of measured demo loads.
+// Progress holds at each stage's budget, so a stale table jumps or stalls; remeasure
+// both builds after startup work moves between stages. The AOT runtime stage splits
+// the cold (6.1 s) and warm (2.1 s) downloads and compiles of dotnet.native.wasm.
+const stages=['Starting the .NET runtime','Loading game assemblies','Streaming assets/Eco.zip',
+  'Installing mod assemblies and platform','Installing assets/Core.zip',
+  'Starting the game entry point','Entry frame 0','Entry frame 1','Entry frame 2',
+  'Entry frame 3','Entry frame 4','Installing mod/Content.zip','Initializing the workspace',
+  'Rendering the first workspace frame'];
+const stageDurations={
+  interpreted:[240,550,200,240,350,755,142,920,8590,56,25,62,390,1384],
+  aot:[4000,20,190,45,160,218,55,415,3350,31,20,29,220,472],
+};
+export function progressClock(now,aot=publishedAssemblies) {
+  const durations=new Map(stages.map((stage,i)=>[stage,stageDurations[aot ? 'aot' : 'interpreted'][i]]));
+  const total=[...durations.values()].reduce((sum,value)=>sum+value,0);
+  let ready=false,start=0, duration=durations.values().next().value, since=now();
   return {
-    // Transfer in-flight downloads as well as completed frames. The workspace
-    // owns cancellation and disposal after this one-time handoff.
-    takeBackground() {
-      backgroundTransferred=true;
-      background=null;
-      return {ready:backgroundReady,
-        cancel:()=>backgroundCancellation.abort()};
+    stage(name) {
+      if(name==='ready'){ready=true;return;}
+      let offset=0;
+      for(const [stage,ms] of durations) {
+        if(stage===name) {
+          if(offset>start){start=offset;duration=ms;since=now();}
+          return;
+        }
+        offset+=ms;
+      }
     },
-    resize(next) {
-      viewport=next;canvas.width=next.width;canvas.height=next.height;paint();
-    },
-    status(text) {message=text;paint();},
-    finish,
+    percent:()=>ready ? 100 : Math.min(99,Math.floor(100*(start+Math.min(duration,Math.max(0,now()-since)))/total)),
   };
+}
+
+export function renderLoading(canvas,viewport,referenceAppearance,loadImage,report) {
+  const context=canvas.getContext('2d');
+  const cancel=new AbortController();
+  const clock=progressClock(()=>performance.now());
+  let atlas,logo,nextHint,hint='',nextHintAt=Infinity,last=-1;
+  function paint(force=false) {
+    const now=performance.now(),percent=clock.percent();
+    if(now>=nextHintAt){hint=nextHint();nextHintAt=now+4000;force=true;}
+    if(!force && percent===last)return;
+    if(percent!==last)report('progress',String(percent));
+    last=percent;
+    const scale=viewport.uiScale,width=canvas.width/scale,height=canvas.height/scale;
+    context.setTransform(scale,0,0,scale,0,0);
+    context.fillStyle='#000';context.fillRect(0,0,width,height);
+    const size=Math.min(64,width*.32,height*.30);
+    const font=Math.min(16,width/14,height/8),advance=font/2;
+    const gap=16,top=(height-size-gap-font)/2;
+    if(logo)context.drawImage(logo,(width-size)/2,top,size,size);
+    if(!atlas)return;
+    function line(text,x,y) {
+      for(const char of text) {
+        const code=char.charCodeAt(0),slot=(code>=32 && code<=126 ? code : 63)-32;
+        context.drawImage(atlas,(slot%16)*34+1,Math.floor(slot/16)*66+1,32,64,x,y,advance,font);
+        x+=advance;
+      }
+    }
+    const status='Loading '+percent+'%...';
+    line(status,(width-status.length*advance)/2,top+size+gap);
+    if(!hint)return;
+    const padding=Math.min(12,width*.04),columns=Math.max(1,Math.floor((width-2*padding)/advance));
+    const lines=[];
+    let row='';
+    for(const word of ('Hint: '+hint).split(/\s+/)) {
+      if(row && row.length+1+word.length>columns){lines.push(row);row='';}
+      row+=row ? ' '+word : word;
+      while(row.length>columns){lines.push(row.slice(0,columns));row=row.slice(columns);}
+    }
+    if(row)lines.push(row);
+    lines.forEach((text,i)=>line(text,padding,height-padding-(lines.length-i)*font));
+  }
+  const image=(path,install)=>loadImage(path,cancel.signal).then(value=>{
+    if(cancel.signal.aborted){value.close?.();return;}
+    install(value);paint(true);
+  }).catch(()=>{});
+  image('./mod/LoadingFont.png',value=>{atlas=value;});
+  image('./favicon.png',value=>{logo=value;});
+  const settings=referenceAppearance ? fetch('./assets/reference-appearance.json',{signal:cancel.signal})
+    .then(r=>r.ok?r.json():null).catch(()=>null) : null;
+  Promise.all([settings,fetch('./mod/loading-tips.txt',{signal:cancel.signal})
+    .then(r=>r.ok?r.text():'')]).then(([prefs,source])=>{
+    if(cancel.signal.aborted)return;
+    nextHint=loadingHints(source,prefs?.grandmaMode);
+    nextHintAt=0;paint(true);
+  }).catch(()=>{});
+  function resize(next){viewport=next;canvas.width=next.width;canvas.height=next.height;paint(true);}
+  resize(viewport);
+  const timer=setInterval(paint,100);
+  return {resize,status(name){clock.stage(name);paint();},
+    finish(){clearInterval(timer);cancel.abort();logo?.close?.();atlas?.close?.();}};
 }

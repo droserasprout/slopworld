@@ -197,10 +197,9 @@ namespace SlopWorld
                     if (current != null)
                         WorkspaceWindow.OpenOverPane(new EditSessionDialog(current));
                     else
-                        Messages.Message(
-                            $"SlopWorld: no session '{Session}' to edit.",
-                            MessageTypeDefOf.RejectInput,
-                            false
+                        UiNotice.Show(
+                            $"no session '{Session}' to edit.",
+                            MessageTypeDefOf.RejectInput
                         );
                 },
             };

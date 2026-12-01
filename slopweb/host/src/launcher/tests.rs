@@ -290,16 +290,29 @@ fn malicious_private_cache_pointer_and_symlink_inputs_are_rejected() {
     files::files(temp.path()).unwrap_err();
 }
 #[test]
-fn core_archive_contains_only_core_and_shaders_and_rejects_dlls() {
+fn core_stages_shaders_as_loose_files_and_rejects_dlls() {
     let temp = tempfile::tempdir().unwrap();
     let game = temp.path().join("game");
     let archive = temp.path().join("Core.zip");
     write(game.join("Data/Core/Defs/a.xml"), "core");
     write(game.join("Rendering/Shaders/a.shader"), "shader");
+    write(game.join("Data/Core/Languages/English.tar"), "english");
+    write(game.join("Data/Core/Languages/French.tar"), "french");
     write(game.join("Data/Expansion/private.xml"), "expansion");
     preparation::core_archive(&game, &archive).unwrap();
     let mut zip = zip::ZipArchive::new(File::open(&archive).unwrap()).unwrap();
     assert_eq!(zip.len(), 2);
+    assert_eq!(
+        fs::read(temp.path().join("shaders/Rendering/Shaders/a.shader")).unwrap(),
+        b"shader"
+    );
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(
+            &fs::read(temp.path().join("shaders.json")).unwrap()
+        )
+        .unwrap(),
+        serde_json::json!([["Rendering/Shaders/a.shader", 6]])
+    );
     zip.by_name("Data/Core/Defs/a.xml").unwrap();
     write(game.join("Data/Core/unsafe.DLL"), "dll");
     assert!(preparation::core_archive(&game, &archive).is_err());
@@ -828,13 +841,14 @@ fn assets_phase_stages_entry_and_workspace_members_without_full_pack() {
         "textures.info",
         "bake.manifest",
         "Resources/Fonts/ui.ttf",
-        "Resources/Textures/UI/HeroArt/BGPlanet.png.dds.split",
         "Resources/Textures/Things/icon.dds.split",
-        "Resources/Sounds/UI/click.ogg",
+        "Resources/Sounds/PlaceholderWav.ogg",
     ];
     let mut source = zip::ZipWriter::new(File::create(game.join("Assets.zip")).unwrap());
     for name in keep.into_iter().chain([
         "Resources/Sounds/Songs/theme.ogg",
+        "Resources/Sounds/UI/click.ogg",
+        "Resources/Textures/UI/HeroArt/BGPlanet.png.dds.split",
         "Resources/Textures/UI/HeroArt/MenuBG_Anomaly.jpg.dds.split",
     ]) {
         source
@@ -842,11 +856,58 @@ fn assets_phase_stages_entry_and_workspace_members_without_full_pack() {
             .unwrap();
         source.write_all(name.as_bytes()).unwrap();
     }
+    let terrain = "Resources/Textures/Terrain/soil.dds";
+    source
+        .start_file(
+            terrain,
+            zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored),
+        )
+        .unwrap();
+    source.write_all(b"soil").unwrap();
+    let startup = "Resources/Textures/Things/Building/BuildingFrame/Corner.psd.dds.split";
+    source
+        .start_file(
+            startup,
+            zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored),
+        )
+        .unwrap();
+    source.write_all(b"corner").unwrap();
     source.finish().unwrap();
     preparation::assets(&game, &root).unwrap();
     assert!(!root.join("assets/Assets.zip").exists());
     let mut eco = zip::ZipArchive::new(File::open(root.join("assets/Eco.zip")).unwrap()).unwrap();
-    assert_eq!(eco.len(), keep.len());
+    assert_eq!(eco.len(), keep.len() + 1);
+    assert!(eco.by_name(terrain).is_err());
+    let hash = files::digest_bytes(b"soil");
+    let catalog: serde_json::Value =
+        serde_json::from_reader(eco.by_name("slopweb.members").unwrap()).unwrap();
+    assert_eq!(
+        catalog,
+        serde_json::json!([
+            [terrain, hash, 4, 4, 0xeb7ea1ee_u32, 0],
+            [
+                startup,
+                files::digest_bytes(b"corner"),
+                6,
+                6,
+                0x13e3d04_u32,
+                0
+            ]
+        ])
+    );
+    assert_eq!(
+        serde_json::from_slice::<Vec<String>>(
+            &fs::read(root.join("assets/eco-startup.json")).unwrap()
+        )
+        .unwrap(),
+        vec![files::digest_bytes(b"corner")]
+    );
+    assert_eq!(
+        fs::read(root.join("assets/eco-members").join(hash)).unwrap(),
+        b"soil"
+    );
     for name in keep {
         let mut contents = String::new();
         eco.by_name(name)

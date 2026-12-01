@@ -420,7 +420,18 @@ public sealed partial class BrowserGui : IGuiBackend, IBrowserFontRegistration
         bool screenSpace
     ) => throw new NotSupportedException("Browser GUI primitives");
 
-    Vector2 Device(Vector2 point) => matrix.MultiplyPoint3x4(point + offset);
+    // MultiplyPoint3x4 with z = 0. The stub builds and transposes a numerics matrix on
+    // every call, and glyph clipping calls this twice per glyph. WASM has no fused
+    // multiply-add, so these unfused products match the stub bit for bit.
+    Vector2 Device(Vector2 point)
+    {
+        float x = point.x + offset.x,
+            y = point.y + offset.y;
+        return new Vector2(
+            matrix.m00 * x + matrix.m01 * y + matrix.m03,
+            matrix.m10 * x + matrix.m11 * y + matrix.m13
+        );
+    }
 
     Vector2 Local(Vector2 point) => (Vector2)matrix.inverse.MultiplyPoint3x4(point) - offset;
 

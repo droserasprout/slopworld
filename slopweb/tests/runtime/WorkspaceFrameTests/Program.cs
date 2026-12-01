@@ -39,7 +39,6 @@ static class Check
                     pass + ":tooltips",
                     pass + ":windows",
                     pass + ":deferred",
-                    pass + ":messages",
                 }
             );
             if (!Calls.SequenceEqual(expected))
@@ -169,13 +168,6 @@ namespace Verse
     public static class Find
     {
         public static WindowStack WindowStack = new();
-    }
-
-    public static class Messages
-    {
-        public static void Update() { }
-
-        public static void MessagesDoGUI() => Check.Record("messages");
     }
 
     public static class TooltipHandler

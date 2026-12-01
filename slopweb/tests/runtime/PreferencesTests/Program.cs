@@ -94,7 +94,7 @@ static class Check
         );
         Expect(restored.radioMute, "Paused soundtrack preference did not survive reload");
         BrowserPreferences.Apply(restored, "{\"radioMute\":false}");
-        Expect(!restored.radioMute, "Resumed soundtrack preference did not survive reload");
+        Expect(restored.radioMute, "Host import resumed the browser soundtrack");
         BrowserPreferences.ApplyLocal(restored, """{"visualEffects":"massive"}""");
         Expect(restored.visualEffects == VisualEffectsMode.Off, "Restored desktop-only effects");
         Settings.S = restored;
@@ -110,6 +110,7 @@ static class Check
         imported["radioHiddenSources"] = JsonSerializer.SerializeToElement("host-only");
         imported["radioOutput"] = JsonSerializer.SerializeToElement("local");
         imported["radioVolume"] = JsonSerializer.SerializeToElement(.7f);
+        imported["radioMute"] = JsonSerializer.SerializeToElement(false);
         new WorkspaceRuntime().WorkspaceAppearance(JsonSerializer.Serialize(imported));
         Expect(
             restored.radio == settings.radio
@@ -118,6 +119,7 @@ static class Check
                 && restored.radioHiddenSources == "ost\nfiltered",
             "Host appearance overrode a local audio preference"
         );
+        Expect(restored.radioMute, "Host appearance resumed the browser soundtrack");
         Expect(BrowserSidebar.HostHome == "/home/example", "Host display home was not imported");
         Expect(
             restored.uiScheme == settings.uiScheme

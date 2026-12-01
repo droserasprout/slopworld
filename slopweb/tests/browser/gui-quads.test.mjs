@@ -188,3 +188,26 @@ test('repeat batches tile the full rectangle at the Unity UV phase under the act
     ['drawImage', .25, tinted, -1, -1.25, 10, 3, 10, 20, 60, 24],
   ]);
 });
+
+test('atlas draws share a loose PNG and sample its native dimensions after it loads', t => {
+  const requests = [], draws = [];
+  const previous = globalThis.Image;
+  globalThis.Image = class {
+    width = 64; height = 32;
+    set src(url) { requests.push({url, image:this}); }
+  };
+  t.after(() => { globalThis.Image = previous; });
+  const ctx = {resetTransform(){}, save(){}, restore(){}, drawImage(...args){draws.push(args);}};
+  const screen = {getContext: () => ctx};
+  const id = 730, define = {kind:'emojiAtlas', value:id};
+  const draw = {kind:'imageTexture', value:{id, uv:[.5,0,.5,.5], rect:[0,0,8,8], color:[1,1,1,1]}};
+  renderGui(screen,[define]);
+  assert.equal(requests.length,0);
+  renderGui(screen,[draw,define,draw]);
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].url,'./mod/TerminalEmoji.png');
+  assert.equal(draws.length,0);
+  requests[0].image.onload();
+  renderGui(screen,[define,draw,{kind:'releaseImage',value:id}]);
+  assert.deepEqual(draws,[[requests[0].image,32,16,32,16,0,0,8,8]]);
+});

@@ -6,34 +6,27 @@ public partial class Probe
 {
     private static bool coreInstalled;
     private static bool entryStarted;
+    private const string CorePreview = "/Data/Core/About/Preview.png";
+    private static bool previewDeferred;
 
-    private const string Languages = "/Data/Core/Languages/";
-    private static readonly CoreLanguagePacks languagePacks = new(Languages);
-    private static Action<string>? switchLanguage;
+    [JSImport("request", "core-preview")]
+    internal static partial void RequestCorePreview();
 
-    [JSExport]
-    public static string ConfigureCoreLanguage(string folder)
+    public static bool PreviewAvailable(string path)
     {
-        return languagePacks.Choose(folder, Runtime.SystemLanguageFolder());
+        if (!previewDeferred || path != CorePreview)
+            return true;
+        RequestCorePreview();
+        return false;
     }
 
     [JSExport]
-    public static void EnableLanguageMenu(
-        [JSMarshalAs<JSType.Function<JSType.String>>] Action<string> select
-    ) => switchLanguage = select;
-
-    [JSExport]
-    public static void InstallCoreLanguage(byte[] archive) => languagePacks.Install(archive);
-
-    public static string StartupLanguage(string nativeDefault) =>
-        languagePacks.StartupLanguage(nativeDefault);
-
-    public static bool SwitchLanguage(string folder)
+    public static void InstallCorePreview(byte[] contents)
     {
-        if (switchLanguage == null)
-            return false;
-        switchLanguage(folder);
-        return true;
+        if (!previewDeferred)
+            return;
+        File.WriteAllBytes(CorePreview, contents);
+        previewDeferred = false;
     }
 
     [JSExport]
@@ -45,11 +38,6 @@ public partial class Probe
         foreach (var entry in zip.Entries)
         {
             var path = Path.GetFullPath("/" + entry.FullName);
-            if (entry.Name.Length == 0 && path.StartsWith(Languages, StringComparison.Ordinal))
-            {
-                languagePacks.Register(path[Languages.Length..].TrimEnd('/'));
-                continue;
-            }
             if (
                 !(
                     path.StartsWith("/Data/Core/", StringComparison.Ordinal)
@@ -58,6 +46,8 @@ public partial class Probe
             )
                 throw new InvalidOperationException("Only Core data files are supported");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (path == CorePreview && entry.Length == 0)
+                previewDeferred = true;
             using var input = entry.Open();
             using var output = File.Create(path);
             input.CopyTo(output);
@@ -111,7 +101,6 @@ public partial class Probe
     [JSExport]
     public static void StopEntry()
     {
-        switchLanguage = null;
         if (entryStarted)
             Runtime.Dispose();
     }

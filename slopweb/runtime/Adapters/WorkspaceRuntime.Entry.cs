@@ -12,8 +12,6 @@ public sealed partial class WorkspaceRuntime : IDisposable
 {
     EngineApplication? entry;
 
-    public string SystemLanguageFolder() => LanguageDatabase.SystemLanguageFolderName();
-
     public bool InitializeEco()
     {
         var mod = new ModEntry(
@@ -21,6 +19,9 @@ public sealed partial class WorkspaceRuntime : IDisposable
                 ?? throw new InvalidOperationException("Mount mod content before mod startup")
         );
         mod.settings.ecoMode = true;
+        // The browser stays silent and downloads no soundtrack until this origin
+        // saves an unpaused Jukebox; desktop playback state is never imported.
+        mod.settings.radioMute = true;
         return Eco.Resting;
     }
 
@@ -73,6 +74,8 @@ public sealed partial class WorkspaceRuntime : IDisposable
                 engineErrors = RuntimeServices.Errors,
                 engineErrorCount = RuntimeServices.ErrorCount,
                 omittedErrorCount = RuntimeServices.OmittedErrorCount,
+                stages = StartupTrace.Stages,
+                omittedStageCount = StartupTrace.OmittedCount,
                 unityFrame = runtime?.FrameCount,
                 loaded,
                 humanBody = loaded

@@ -68,6 +68,9 @@ request lifetime guard. Map components and Entry workspaces share this presenter
 bubble visibility never requires a map, core cell, or simulation update. The GUI
 post-window hook draws above opaque panes and below CRT effects. A fresh request
 replaces the sequence; expiry or a retired owner releases its callbacks.
+Vanilla message toasts stay hidden on desktop and in the browser. Mod confirmations and
+rejections go through `UiNotice`, which plays the message type's sound and shows the
+bubble at the pointer; do not call `Messages.Message` for them.
 
 `TooltipLayout` freezes wrapping because GUI transforms can change native line breaks.
 Invalidate for content or metrics, not pointer motion. `Window.Margin` translates the

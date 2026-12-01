@@ -44,7 +44,7 @@ namespace SlopWorld
                 request,
                 _ =>
                 {
-                    Messages.Message("SlopWorld: " + notice, MessageTypeDefOf.SilentInput, false);
+                    UiNotice.Show(notice, MessageTypeDefOf.SilentInput);
                     Fetch(repo.Project);
                     ok?.Invoke();
                 },
