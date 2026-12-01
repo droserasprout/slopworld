@@ -342,14 +342,20 @@ def main() -> None:
                     removed_index = next(
                         i for i, row in enumerate(initial) if 'let old' in ''.join(cell.text for cell in row)
                     )
-                    tmux('send-keys', '-t', 'moor-diff:', *(['Right'] * 30))
-                    deadline = time.monotonic() + 5
+                    deadline = time.monotonic() + 10
                     while True:
+                        # moor drops keys that arrive in one burst, so shift one column at a
+                        # time until the checked rows' text, including delta's word
+                        # emphasis, is hidden and only their padded backgrounds remain.
                         shifted = parse_capture(tmux('capture-pane', '-p', '-e', '-N', '-t', 'moor-diff:'))
-                        if 'let short' not in ''.join(cell.text for cell in shifted[short_index]):
+                        if not any(
+                            ''.join(cell.text for cell in shifted[index][1:]).strip()
+                            for index in (removed_index, short_index, short_index + 1)
+                        ):
                             break
                         assert time.monotonic() < deadline, 'moor did not scroll horizontally'
-                        time.sleep(0.05)
+                        tmux('send-keys', '-t', 'moor-diff:', 'Right')
+                        time.sleep(0.1)
                     for index, color in [
                         (removed_index, (63, 0, 1)),
                         (short_index, (0, 40, 0)),
