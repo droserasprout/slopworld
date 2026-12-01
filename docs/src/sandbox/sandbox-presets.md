@@ -82,8 +82,10 @@ variants, the default for new agents, add SlopWorld tuning:
 - **Codex** adds `--yolo`, keeps the transcript inline, and turns off decorative
   effects. The root keeps `--no-daemon` because SlopWorld owns the session lifecycle.
 - **Claude Code** passes `--settings` to select the classic renderer, reduced motion,
-  and no spinner tips. These flag settings override `/tui fullscreen` and the
-  private settings file.
+  and no spinner tips. It also turns off telemetry, error reporting, and session
+  quality surveys, and removes Claude attribution (`Co-Authored-By` trailers, PR
+  footers, and session links) from commits and pull requests. These flag settings
+  override `/tui fullscreen` and the shared and private settings files.
 
 Either way, the transcript stays in terminal scrollback, so SlopWorld scrolls,
 selects, and copies it. Agents and machine defaults saved by earlier versions with
