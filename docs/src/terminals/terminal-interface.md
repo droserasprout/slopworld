@@ -17,7 +17,7 @@ To save selected text in the Library, right-click and choose **Save as**, then
 dialog opens with the selection in its body. Enter a name and any required settings,
 then save.
 
-Pasting an image into a Codex agent uploads the local clipboard's PNG
+Pasting an image into a Codex or Claude agent uploads the local clipboard's PNG
 data to that session, including when the daemon is remote. Images must be at most
 20 MiB and 8192 pixels in each dimension. If the daemon reports a missing image
 mount, restart the agent to enable image attachments. Ordinary clipboard text

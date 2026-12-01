@@ -94,7 +94,7 @@ There are no daemon-host clipboard HTTP routes.
 
 `paste.text` is literal, including file URIs. `image_data` takes precedence over
 text and accepts PNG, JPEG, GIF, or WebP bytes up to 20 MiB and 8192 pixels per
-dimension. Uploads require root, a current `run_id`, and a Codex agent with its
+dimension. Uploads require root, a current `run_id`, and a Codex or Claude agent with its
 private image mount. The daemon stages the bytes and pastes their mounted path;
 this also works remotely and in sidecars. Failures appear in daemon logs.
 

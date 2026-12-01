@@ -7,7 +7,7 @@ interrupting an active gesture. Other Linux desktop transfers use wl-clipboard.
 Helper operations are serialized and callbacks run on the UI thread. Pane/run and
 field lifetime owners reject stale reads.
 
-Codex panes accept PNG offers and standalone local image file URIs. The client
+Codex and Claude panes accept PNG offers and standalone local image file URIs. The client
 resolves those paths on the game desktop and uploads the bytes. Other text stays
 literal. PRIMARY reads and host shell panes accept text only.
 
@@ -25,7 +25,7 @@ The daemon does not read or write its host desktop clipboard.
 ## Image transport
 
 WebSocket `paste.image_data` carries client image bytes with a required run ID.
-Only root clients may upload to a current Codex agent. The daemon validates size,
+Only root clients may upload to a current Codex or Claude agent. The daemon validates size,
 format and decoded dimensions before staging in the existing private image mount.
 Uploads work independently of desktop access, including remote daemons and sidecars.
 Clients reject PNG uploads larger than 20 MiB.
@@ -47,4 +47,8 @@ application-negotiated bracketed paste behavior. The checked contract is in Code
 handler](https://github.com/openai/codex/blob/rust-v0.162.0/codex-rs/tui/src/bottom_pane/chat_composer/paste_input.rs)
 and [image
 handler](https://github.com/openai/codex/blob/rust-v0.162.0/codex-rs/tui/src/bottom_pane/chat_composer.rs).
+Claude Code 2.1.332 likewise reads one bracketed paste holding only absolute image
+paths and attaches each image. An empty bracketed paste makes it read its own clipboard,
+which the sandbox does not provide. `accepts_image_paths` in `session/capture/images.rs`
+and the terminal panel's `AgentImagePaste` must list the same presets.
 [Terminal input](mod-terminal.md) owns client ordering and delayed run checks.

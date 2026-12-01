@@ -30,7 +30,7 @@ export function clipboardBridge(managed, selectPrimary) {
   async function read(request, complete) {
     if (!request.images) { complete(await navigator.clipboard.readText()); return; }
     const items = await navigator.clipboard.read();
-    // Match native policy: Codex tries text first, even when an image is offered.
+    // Match native policy: image agents try text first, even when an image is offered.
     for (const item of items) {
       if (!item.types.includes('text/plain')) continue;
       const text = await (await item.getType('text/plain')).text();

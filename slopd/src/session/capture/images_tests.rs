@@ -11,6 +11,10 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Self {
+        Self::with_command("codex").await
+    }
+
+    async fn with_command(command: &str) -> Self {
         let socket = crate::test_support::TmuxSocket::new();
         let manager =
             crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
@@ -28,7 +32,7 @@ impl Fixture {
             .unwrap();
         let session = SessionCfg {
             name: "image-target".into(),
-            command: "codex".into(),
+            command: command.into(),
             ..Default::default()
         };
         let mut live = Live::new(session.clone(), TitleCapture::default());
@@ -221,4 +225,36 @@ async fn mismatched_mount_identity_rejects_upload_before_staging() {
         .unwrap_err();
     assert!(fixture.rx.try_recv().is_err());
     assert!(!images::directory(&fixture.session).unwrap().exists());
+}
+
+#[tokio::test]
+async fn claude_accepts_uploaded_image_and_other_agents_reject_before_staging() {
+    let Some(_root) = crate::test_support::isolated() else {
+        return;
+    };
+    let mut claude = Fixture::with_command("claude").await;
+    claude.publish_mount().await;
+    claude
+        .manager
+        .paste_uploaded_image(&claude.session.name, claude.bytes.clone(), Some(7))
+        .await
+        .unwrap();
+    let Input::Paste { bytes } = claude.rx.try_recv().unwrap().command else {
+        panic!("expected image path paste");
+    };
+    assert!(String::from_utf8(bytes).unwrap().starts_with(images::GUEST));
+    drop(claude);
+
+    let mut pi = Fixture::with_command("pi").await;
+    pi.publish_mount().await;
+    assert!(
+        pi.manager
+            .paste_uploaded_image(&pi.session.name, pi.bytes.clone(), Some(7))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("Codex or Claude")
+    );
+    assert!(pi.rx.try_recv().is_err());
+    assert!(!images::directory(&pi.session).unwrap().exists());
 }

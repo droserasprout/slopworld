@@ -42,5 +42,11 @@ env = ["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"]
 name = "claude"
 kind = "agent"
 description = "Claude Code"
-cmd = "claude"
+# Flag settings outrank user, project, and local settings files.
+# The classic renderer keeps the transcript on the main screen. SlopWorld then
+# owns wheel scrolling, selection, PRIMARY, and copying, as it does for Codex.
+# The fullscreen renderer uses the alternate screen and captures the mouse.
+# Fresh private state would otherwise select fullscreen as a new installation.
+# Reduced motion stops spinner shimmer and flashes but keeps status updates.
+cmd = "claude --settings '{\"tui\":\"default\",\"prefersReducedMotion\":true,\"spinnerTipsEnabled\":false}'"
 sandbox = ["claude"]

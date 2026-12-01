@@ -46,14 +46,15 @@ impl SessionRuntime {
             (row.cfg.clone(), row.run_id, row.role.is_host())
         };
         self.ensure_paste_ready(name).await?;
-        let codex = !host
-            && self
-                .config_authority
-                .read_config()
-                .await
-                .command_name(&session)
-                == "codex";
-        anyhow::ensure!(codex, "image paste requires a Codex agent");
+        let accepts = !host
+            && accepts_image_paths(
+                &self
+                    .config_authority
+                    .read_config()
+                    .await
+                    .command_name(&session),
+            );
+        anyhow::ensure!(accepts, "image paste requires a Codex or Claude agent");
         anyhow::ensure!(
             self.tmux.option(name, images::MOUNT_STATE).await.as_deref()
                 == Some(session.state_id.as_str()),
@@ -77,12 +78,19 @@ impl SessionRuntime {
         );
         // tmux paste_bytes supplies bracketed-paste markers when the application enables
         // them. Codex 0.162.0 paste_input.rs calls handle_paste_image_path for this event,
-        // validates dimensions and attaches the local image. No desktop clipboard mutation.
+        // validates dimensions and attaches the local image. Claude Code reads an absolute
+        // image path pasted alone the same way. No desktop clipboard mutation.
         self.queue_paste(name, imported.guest().as_bytes().to_vec())
             .await;
         imported.commit();
         Ok(())
     }
+}
+
+/// Agent presets whose composer attaches a readable image path delivered as one paste.
+/// The client keeps its own list for choosing image fallback; this check authorizes upload.
+pub(crate) fn accepts_image_paths(command: &str) -> bool {
+    matches!(command, "codex" | "claude")
 }
 
 #[cfg(test)]

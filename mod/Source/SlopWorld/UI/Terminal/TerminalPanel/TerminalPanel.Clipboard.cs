@@ -215,11 +215,11 @@ namespace SlopWorld
         // a host shell.
         bool HostClipboardTextOnly => SessionHub.Instance.Get(_state.Name)?.Host != false;
 
-        // Codex accepts image attachments. Linux uploads binary clipboard data and
-        // pastes a staged path.
-        bool CodexImagePaste =>
+        // Codex and Claude Code attach a pasted image path. Linux uploads binary clipboard
+        // data and the daemon pastes a staged path; its image admission mirrors this list.
+        bool AgentImagePaste =>
             !HostClipboardTextOnly
-            && SessionHub.Instance.Get(_state.Name)?.CommandPreset == "codex";
+            && SessionHub.Instance.Get(_state.Name)?.CommandPreset is "codex" or "claude";
 
         internal void PasteClipboard()
         {
@@ -232,7 +232,7 @@ namespace SlopWorld
             int epoch = _pasteEpoch;
             if (DesktopClipboard.UsesLinuxSelections)
             {
-                bool images = CodexImagePaste;
+                bool images = AgentImagePaste;
                 DesktopClipboard.ReadLocalPaste(
                     text => Deliver(name, text, runId, epoch),
                     images

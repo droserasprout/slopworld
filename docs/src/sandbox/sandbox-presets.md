@@ -89,6 +89,12 @@ for state locations and [Backup and recovery](../maintenance/backup-and-recovery
 The `codex` preset seeds user prompts and skills into new private copies. Existing
 copies need the skills installed there or a private-state reset to pick them up.
 
+The `claude` command passes `--settings` to select the classic renderer, reduced
+motion, and no spinner tips. The transcript then stays in terminal scrollback, so
+SlopWorld scrolls, selects, and copies it as it does for Codex. These flag settings
+override `/tui fullscreen` and the private settings file. Restart running Claude
+agents to apply them.
+
 `shared` mounts existing host credential files read-write inside private directories.
 Host updates reach the sandboxes, and agents can overwrite those files in place.
 Treat them as writable host data; see the [Security model](security.md).
