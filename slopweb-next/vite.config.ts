@@ -1,0 +1,65 @@
+// Dev server and browser-mode daemon bridge.
+//
+// In a plain browser the page talks to same-origin `/api` and `/ws`; this proxy adds
+// the daemon token so it never reaches page code. The Tauri shell does not use the
+// proxy: its Rust side owns the credential and the daemon socket.
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { defineConfig } from "vitest/config";
+import solid from "@solidjs/vite-plugin";
+
+interface Endpoint {
+  url: string;
+  token: string;
+}
+
+function endpoint(): Endpoint | null {
+  const path =
+    process.env.SLOPWEB_NEXT_ENDPOINT ??
+    join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "slopworld/endpoints/local.toml");
+  try {
+    const text = readFileSync(path, "utf8");
+    const url = /^\s*url\s*=\s*"([^"]+)"/m.exec(text)?.[1];
+    const token = /^\s*token\s*=\s*"([^"]+)"/m.exec(text)?.[1];
+    return url && token ? { url: url.replace(/\/+$/, ""), token } : null;
+  } catch {
+    return null;
+  }
+}
+
+const daemon = endpoint();
+
+export default defineConfig({
+  plugins: [solid()],
+  clearScreen: false,
+  server: {
+    // Loopback by default. Binding elsewhere exposes a token-injecting proxy, so only
+    // bind to a trusted interface (e.g. the tailnet address) and name the allowed hosts.
+    host: process.env.SLOPWEB_NEXT_HOST ?? "127.0.0.1",
+    allowedHosts: process.env.SLOPWEB_NEXT_ALLOWED_HOSTS?.split(",") ?? [],
+    port: Number(process.env.SLOPWEB_NEXT_PORT ?? 1420),
+    strictPort: true,
+    // Behind an HTTPS front (e.g. `tailscale serve`), the HMR socket must use its port.
+    hmr: process.env.SLOPWEB_NEXT_HMR_CLIENT_PORT
+      ? { clientPort: Number(process.env.SLOPWEB_NEXT_HMR_CLIENT_PORT) }
+      : undefined,
+    proxy: daemon
+      ? {
+          "/api": {
+            target: daemon.url,
+            headers: { "x-slop-token": daemon.token },
+          },
+          "/ws": {
+            target: daemon.url.replace(/^http/, "ws"),
+            ws: true,
+            configure: (proxy) => {
+              proxy.on("proxyReqWs", (request) => request.setHeader("x-slop-token", daemon.token));
+            },
+          },
+        }
+      : undefined,
+  },
+  build: { target: "es2022" },
+  test: { environment: "node", include: ["tests/**/*.test.ts"] },
+});

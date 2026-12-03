@@ -1,0 +1,75 @@
+:root {
+  --bg: #14120e;
+  --panel: #1c1914;
+  --panel-2: #24201a;
+  --line: #332d24;
+  --fg: #d3cbb8;
+  --muted: #8a8170;
+  --accent: #e0b64a;
+  --working: #9bb066;
+  --idle: #7b9ebd;
+  --down: #5b5549;
+  --danger: #c86a50;
+  color-scheme: dark;
+  font-family: "Inter", "Noto Sans", "DejaVu Sans", system-ui, sans-serif;
+  font-size: 13px;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--fg); overflow: hidden; user-select: none; -webkit-user-select: none; }
+button { font: inherit; color: inherit; }
+
+.app { display: flex; flex-direction: column; height: 100%; }
+
+.topbar {
+  display: flex; align-items: center; gap: 12px;
+  height: 32px; padding: 0 12px;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+}
+.brand { font-weight: 600; color: var(--accent); letter-spacing: 0.02em; }
+.host { color: var(--muted); flex: 1; }
+.status { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--panel-2); }
+.status.connected { color: var(--working); }
+.status.connecting { color: var(--accent); }
+.status.offline { color: var(--danger); max-width: 50ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.workspace { flex: 1; display: flex; min-height: 0; }
+
+.sidebar { width: 260px; flex: none; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; }
+.sidebar-title { padding: 10px 12px 6px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; }
+.session-list { list-style: none; margin: 0; padding: 0 6px 8px; }
+.session-list .empty { padding: 8px; color: var(--muted); }
+.session {
+  display: flex; align-items: flex-start; gap: 8px; width: 100%;
+  padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; text-align: left; cursor: pointer;
+}
+.session:hover { background: var(--panel-2); }
+.session.selected { background: #2e2920; box-shadow: inset 2px 0 0 var(--accent); }
+.state-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex: none; background: var(--down); }
+.session.working .state-dot { background: var(--working); box-shadow: 0 0 6px var(--working); }
+.session.idle .state-dot { background: var(--idle); }
+.session-text { display: flex; flex-direction: column; min-width: 0; }
+.session-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.session-detail { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.session.down .session-name { color: var(--muted); }
+
+.main { flex: 1; min-width: 0; display: flex; }
+.placeholder { margin: auto; color: var(--muted); }
+
+.pane { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.pane-header {
+  display: flex; gap: 10px; align-items: center; height: 26px; padding: 0 10px;
+  background: var(--panel-2); border-bottom: 1px solid var(--line); font-size: 12px;
+}
+.pane.focused .pane-header { box-shadow: inset 0 -1px 0 var(--accent); }
+.pane-name { color: var(--accent); }
+.pane-title { color: var(--muted); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pane-badge { color: var(--bg); background: var(--accent); border-radius: 8px; padding: 0 6px; }
+.pane-body { position: relative; flex: 1; min-height: 0; padding: 8px; background: var(--bg); overflow: hidden; cursor: text; }
+.pane-canvas { display: block; }
+.pane-waiting { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
+.pane-input {
+  position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0;
+  border: 0; padding: 0; resize: none; overflow: hidden;
+}

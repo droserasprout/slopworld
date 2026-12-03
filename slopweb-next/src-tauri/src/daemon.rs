@@ -1,0 +1,336 @@
+//! Daemon bridge for the webview.
+//!
+//! Owns the endpoint descriptor, the credential, HTTP forwarding and daemon sockets.
+//! The webview sends and receives opaque Protobuf bytes; it never sees the token.
+//! Each request reads the descriptor afresh, so a failed read never reuses old
+//! credentials. The socket offers the deflate subprotocol and hands the webview
+//! complete, inflated `Event` payloads in wire order.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use futures_util::{SinkExt, StreamExt};
+use serde::{Deserialize, Serialize};
+use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request, Response};
+use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest, http::HeaderValue};
+use url::Url;
+
+#[allow(dead_code)]
+#[path = "../../../slopd/src/shared/socket_deflate.rs"]
+mod socket_deflate;
+use socket_deflate::{DEFLATE_PROTOCOL, MessageInflater, PROTOCOL};
+
+const PROTOBUF: &str = "application/x-protobuf";
+const MAX_MESSAGE: usize = 32 * 1024 * 1024;
+const HTTP_TIMEOUT: Duration = Duration::from_secs(15);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+// tungstenite 0.24 rejects offer lists that contain spaces.
+const OFFER: &str = "slopworld.protobuf.v2.deflate,slopworld.protobuf.v2";
+
+// ---- endpoint ----------------------------------------------------------------
+
+struct Endpoint {
+    /// Directory base: relative routes keep the daemon's mount path.
+    base: Url,
+    token: HeaderValue,
+}
+
+#[derive(Deserialize)]
+struct Descriptor {
+    url: String,
+    token: String,
+}
+
+/// `SLOPWEB_NEXT_ENDPOINT`, else the daemon's default `endpoints/local.toml`.
+fn descriptor_path() -> PathBuf {
+    if let Some(path) = std::env::var_os("SLOPWEB_NEXT_ENDPOINT") {
+        return PathBuf::from(path);
+    }
+    let config = std::env::var_os("SLOPD_CONFIG_ROOT")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("XDG_CONFIG_HOME").map(|base| PathBuf::from(base).join("slopworld")))
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config/slopworld")))
+        .unwrap_or_else(|| PathBuf::from("slopworld"));
+    config.join("endpoints/local.toml")
+}
+
+async fn endpoint() -> Result<Endpoint> {
+    let path = descriptor_path();
+    let text = tokio::fs::read_to_string(&path)
+        .await
+        .with_context(|| format!("read endpoint descriptor {}", path.display()))?;
+    let descriptor: Descriptor = toml::from_str(&text).context("parse endpoint descriptor")?;
+    let mut base = Url::parse(&descriptor.url).context("invalid daemon URL")?;
+    if !matches!(base.scheme(), "http" | "https")
+        || base.host_str().is_none()
+        || !base.username().is_empty()
+        || base.password().is_some()
+        || base.query().is_some()
+        || base.fragment().is_some()
+    {
+        bail!("expected an HTTP or HTTPS daemon URL without credentials, query, or fragment");
+    }
+    base.set_path(&format!("{}/", base.path().trim_end_matches('/')));
+    let token = HeaderValue::from_str(descriptor.token.trim()).context("invalid daemon token")?;
+    Ok(Endpoint { base, token })
+}
+
+/// Only daemon API routes, relative to the endpoint base.
+fn api_route(base: &Url, path: &str) -> Result<Url> {
+    let relative = path.strip_prefix('/').unwrap_or(path);
+    if !relative.starts_with("api/") || relative.contains("..") || relative.contains("://") {
+        bail!("not a daemon API route: {path}");
+    }
+    Ok(base.join(relative)?)
+}
+
+// ---- shared state ------------------------------------------------------------
+
+pub struct Bridge {
+    http: reqwest::Client,
+    sockets: Arc<Mutex<HashMap<u64, mpsc::UnboundedSender<Outbound>>>>,
+    next_socket: AtomicU64,
+}
+
+enum Outbound {
+    Message(Vec<u8>),
+    Close,
+}
+
+impl Default for Bridge {
+    fn default() -> Self {
+        Self {
+            // No proxies or redirects: credentials stay at the selected endpoint.
+            http: reqwest::Client::builder()
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(HTTP_TIMEOUT)
+                .build()
+                .expect("HTTP client"),
+            sockets: Arc::default(),
+            next_socket: AtomicU64::new(1),
+        }
+    }
+}
+
+fn header<'a>(request: &'a Request<'_>, name: &str) -> Result<&'a str, String> {
+    request
+        .headers()
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| format!("missing {name}"))
+}
+
+fn raw_body(request: &Request<'_>) -> Vec<u8> {
+    match request.body() {
+        InvokeBody::Raw(bytes) => bytes.clone(),
+        InvokeBody::Json(_) => Vec::new(),
+    }
+}
+
+// ---- HTTP --------------------------------------------------------------------
+
+#[derive(Serialize)]
+pub struct HttpFailure {
+    status: u16,
+    message: String,
+    body: Vec<u8>,
+}
+
+impl HttpFailure {
+    fn local(message: impl ToString) -> Self {
+        Self { status: 0, message: message.to_string(), body: Vec::new() }
+    }
+}
+
+/// Forward one Protobuf request. Raw body in, raw body out.
+#[tauri::command]
+pub async fn daemon_http(
+    request: Request<'_>,
+    bridge: tauri::State<'_, Bridge>,
+) -> Result<Response, HttpFailure> {
+    let method = header(&request, "x-method").map_err(HttpFailure::local)?;
+    let method = match method {
+        "GET" | "POST" | "PUT" | "DELETE" | "PATCH" => {
+            reqwest::Method::from_bytes(method.as_bytes()).map_err(HttpFailure::local)?
+        }
+        other => return Err(HttpFailure::local(format!("unsupported method {other}"))),
+    };
+    let path = header(&request, "x-path").map_err(HttpFailure::local)?.to_owned();
+    let body = raw_body(&request);
+
+    let endpoint = endpoint().await.map_err(|e| HttpFailure::local(format!("{e:#}")))?;
+    let url = api_route(&endpoint.base, &path).map_err(|e| HttpFailure::local(format!("{e:#}")))?;
+    let mut outgoing = bridge
+        .http
+        .request(method.clone(), url)
+        .header("x-slop-token", endpoint.token)
+        .header(reqwest::header::CONTENT_TYPE, PROTOBUF);
+    if method != reqwest::Method::GET {
+        outgoing = outgoing.body(body);
+    }
+    let reply = outgoing.send().await.map_err(|e| HttpFailure::local(format!("{path}: {e}")))?;
+    let status = reply.status();
+    let bytes = reply
+        .bytes()
+        .await
+        .map_err(|e| HttpFailure::local(format!("{path}: {e}")))?
+        .to_vec();
+    if !status.is_success() {
+        return Err(HttpFailure {
+            status: status.as_u16(),
+            message: format!("{method} {path}: HTTP {}", status.as_u16()),
+            body: bytes,
+        });
+    }
+    Ok(Response::new(bytes))
+}
+
+// ---- socket ------------------------------------------------------------------
+
+#[derive(Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SocketStatus {
+    Closed { reason: String },
+}
+
+/// Open a daemon socket. Resolves once connected; events then stream over `messages`
+/// and exactly one `Closed` arrives over `status`.
+#[tauri::command]
+pub async fn daemon_connect(
+    messages: Channel<InvokeResponseBody>,
+    status: Channel<SocketStatus>,
+    bridge: tauri::State<'_, Bridge>,
+) -> Result<u64, String> {
+    let endpoint = endpoint().await.map_err(|e| format!("{e:#}"))?;
+    let mut target = endpoint.base.join("ws").map_err(|e| e.to_string())?;
+    let scheme = if target.scheme() == "https" { "wss" } else { "ws" };
+    target.set_scheme(scheme).map_err(|()| "invalid socket scheme".to_owned())?;
+    let mut upstream = target.as_str().into_client_request().map_err(|e| e.to_string())?;
+    upstream.headers_mut().insert("x-slop-token", endpoint.token);
+    upstream
+        .headers_mut()
+        .insert("sec-websocket-protocol", HeaderValue::from_static(OFFER));
+
+    let limits = tungstenite::protocol::WebSocketConfig {
+        max_message_size: Some(MAX_MESSAGE),
+        max_frame_size: Some(MAX_MESSAGE),
+        ..Default::default()
+    };
+    let (socket, response) = tokio::time::timeout(
+        CONNECT_TIMEOUT,
+        tokio_tungstenite::connect_async_with_config(upstream, Some(limits), false),
+    )
+    .await
+    .map_err(|_| "daemon socket timed out".to_owned())?
+    .map_err(|e| format!("daemon socket: {e}"))?;
+
+    let selected = response
+        .headers()
+        .get("sec-websocket-protocol")
+        .and_then(|v| v.to_str().ok());
+    let inflater = match selected {
+        Some(PROTOCOL) => None,
+        Some(DEFLATE_PROTOCOL) => Some(MessageInflater::new(MAX_MESSAGE)),
+        other => return Err(format!("daemon selected unexpected protocol {other:?}")),
+    };
+
+    // Commit: register the outbound queue, then start the pumps.
+    let id = bridge.next_socket.fetch_add(1, Ordering::Relaxed);
+    let (tx, rx) = mpsc::unbounded_channel();
+    bridge.sockets.lock().expect("socket table").insert(id, tx);
+    let sockets = Arc::clone(&bridge.sockets);
+    tauri::async_runtime::spawn(async move {
+        let reason = pump(socket, inflater, rx, &messages).await;
+        sockets.lock().expect("socket table").remove(&id);
+        drop(status.send(SocketStatus::Closed { reason }));
+    });
+    Ok(id)
+}
+
+type Upstream = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// Full-duplex relay until either side ends. Returns the close reason.
+async fn pump(
+    socket: Upstream,
+    mut inflater: Option<MessageInflater>,
+    mut outbound: mpsc::UnboundedReceiver<Outbound>,
+    messages: &Channel<InvokeResponseBody>,
+) -> String {
+    let (mut sink, mut stream) = socket.split();
+    loop {
+        tokio::select! {
+            incoming = stream.next() => match incoming {
+                Some(Ok(tungstenite::Message::Binary(segment))) => {
+                    let payload = match inflater.as_mut() {
+                        Some(inflater) => match inflater.inflate(&segment) {
+                            Ok(payload) => payload,
+                            // The streams have diverged; only a new socket recovers.
+                            Err(error) => return format!("inflate failed: {error}"),
+                        },
+                        None => segment,
+                    };
+                    if messages.send(InvokeResponseBody::Raw(payload)).is_err() {
+                        return "webview channel closed".to_owned();
+                    }
+                }
+                Some(Ok(tungstenite::Message::Close(frame))) => {
+                    return frame.map_or_else(|| "daemon closed the socket".to_owned(), |f| f.reason.into_owned());
+                }
+                Some(Ok(_)) => {}
+                Some(Err(error)) => return format!("daemon socket: {error}"),
+                None => return "daemon socket ended".to_owned(),
+            },
+            command = outbound.recv() => match command {
+                Some(Outbound::Message(bytes)) => {
+                    if let Err(error) = sink.send(tungstenite::Message::Binary(bytes)).await {
+                        return format!("daemon socket: {error}");
+                    }
+                }
+                Some(Outbound::Close) | None => {
+                    drop(sink.send(tungstenite::Message::Close(None)).await);
+                    return "closed by client".to_owned();
+                }
+            },
+        }
+    }
+}
+
+/// Queue one client message. Order is preserved per socket.
+#[tauri::command]
+pub fn daemon_send(request: Request<'_>, bridge: tauri::State<'_, Bridge>) -> Result<(), String> {
+    let id: u64 = header(&request, "x-socket")?.parse().map_err(|_| "bad socket id")?;
+    let sockets = bridge.sockets.lock().expect("socket table");
+    let tx = sockets.get(&id).ok_or("socket closed")?;
+    tx.send(Outbound::Message(raw_body(&request)))
+        .map_err(|_| "socket closed".to_owned())
+}
+
+#[tauri::command]
+pub fn daemon_close(id: u64, bridge: tauri::State<'_, Bridge>) {
+    if let Some(tx) = bridge.sockets.lock().expect("socket table").get(&id) {
+        drop(tx.send(Outbound::Close));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn api_routes_stay_under_the_daemon_mount() {
+        let base = Url::parse("http://127.0.0.1:7717/prefix/").unwrap();
+        assert_eq!(
+            api_route(&base, "/api/sessions").unwrap().as_str(),
+            "http://127.0.0.1:7717/prefix/api/sessions"
+        );
+        assert!(api_route(&base, "/ws").is_err());
+        assert!(api_route(&base, "/api/../secret").is_err());
+        assert!(api_route(&base, "http://evil/api/x").is_err());
+    }
+}
