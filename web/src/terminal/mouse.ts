@@ -1,5 +1,5 @@
 //! Wheel routing. Preserve touchpad magnitudes while bounding a single app report.
-//! History moves by fractions of a line and eases each notch in (`SmoothScroll`).
+//! History moves by fractions of a line, applied once per frame (`SmoothScroll`).
 
 export type WheelAction =
   | { kind: "history"; lines: number }
@@ -45,35 +45,29 @@ export class TerminalWheel {
 }
 
 /**
- * Eases wheel travel into the history view over a few frames instead of jumping a
- * whole notch at once. A notch still travels its full distance.
+ * Wheel travel waiting for the next animation frame. Several wheel events in one
+ * frame move the view once, by their sum. Nothing is eased: like the mod's
+ * `SmoothScroll.SpendWheel`, a notch lands at once and smoothness comes from the
+ * fractional position, so the view never trails the hand.
  */
-export class HistoryGlide {
-  #remaining = 0;
-  #last = 0;
+export class PendingScroll {
+  #lines = 0;
 
   get active(): boolean {
-    return this.#remaining !== 0;
+    return this.#lines !== 0;
   }
 
   add(lines: number): void {
-    // A reversal drops what was left of the other direction.
-    if (Math.sign(lines) !== Math.sign(this.#remaining)) this.#remaining = 0;
-    this.#remaining += lines;
+    this.#lines += lines;
   }
 
   stop(): void {
-    this.#remaining = 0;
-    this.#last = 0;
+    this.#lines = 0;
   }
 
-  /** The part to apply at `now` (ms); about 90% of the rest within 100 ms. */
-  step(now: number): number {
-    const elapsed = this.#last ? Math.min(100, now - this.#last) : 16;
-    this.#last = now;
-    const part = Math.abs(this.#remaining) < 0.02 ? this.#remaining : this.#remaining * (1 - Math.exp(-elapsed / 43));
-    this.#remaining -= part;
-    if (!this.#remaining) this.#last = 0;
-    return part;
+  take(): number {
+    const lines = this.#lines;
+    this.#lines = 0;
+    return lines;
   }
 }

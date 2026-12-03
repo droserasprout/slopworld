@@ -10,7 +10,7 @@ import type { Frame } from "../../terminal/frames";
 import { mapKey } from "../../terminal/keys";
 import { terminalLatency } from "../../terminal/latency";
 import { openUrl, type LinkSpan } from "../../terminal/links";
-import { HistoryGlide, TerminalWheel } from "../../terminal/mouse";
+import { PendingScroll, TerminalWheel } from "../../terminal/mouse";
 import { scalarCount } from "../../terminal/sgr";
 import { TerminalRenderer } from "../../terminal/renderer";
 import { defaultTheme, tint } from "../../terminal/theme";
@@ -43,8 +43,8 @@ function TerminalView(props: ViewProps) {
   const preferences = app.services.preferences;
   const shared = () => preferences.layers.get().shared;
   const wheel = new TerminalWheel();
-  const glide = new HistoryGlide();
-  let glideFrame = 0;
+  const pendingScroll = new PendingScroll();
+  let scrollFrame = 0;
   const pasteQueue = new PasteQueue();
   let host!: HTMLDivElement;
   let canvas!: HTMLCanvasElement;
@@ -237,7 +237,7 @@ function TerminalView(props: ViewProps) {
       copyText: (text) => void writeClipboard(platform, "clipboard", text).catch(() => setFeedback("Clipboard write failed")),
       paste: () => deliverPaste(readSystemPaste("clipboard")),
       backToLive: () => {
-        glide.stop();
+        pendingScroll.stop();
         feed?.followLive();
         pointer.clear();
       },
@@ -258,15 +258,10 @@ function TerminalView(props: ViewProps) {
     }));
   }
 
-  function runGlide(now: number) {
-    glideFrame = 0;
-    if (!feed || !glide.active) return;
-    const before = feed.position;
-    const part = glide.step(now);
-    feed.scrollBy(part);
-    // Stopped at the top or at live: drop what is left of the gesture.
-    if (feed.position === before && part !== 0) glide.stop();
-    if (glide.active) glideFrame = requestAnimationFrame(runGlide);
+  function applyScroll() {
+    scrollFrame = 0;
+    if (!feed || !pendingScroll.active) return;
+    feed.scrollBy(pendingScroll.take());
   }
 
   const onWheel = (event: WheelEvent) => {
@@ -277,8 +272,8 @@ function TerminalView(props: ViewProps) {
     const action = wheel.route(event, frame, !!feed.historyOff, metrics.height, frame.rows);
     if (!action) return;
     if (action.kind === "history") {
-      glide.add(action.lines);
-      if (!glideFrame) glideFrame = requestAnimationFrame(runGlide);
+      pendingScroll.add(action.lines);
+      if (!scrollFrame) scrollFrame = requestAnimationFrame(applyScroll);
     } else if (action.kind === "keys") {
       sendKeys(Array<string>(action.count).fill(action.key));
     } else {
@@ -366,7 +361,7 @@ function TerminalView(props: ViewProps) {
       document.fonts.removeEventListener("loadingdone", measureFont);
       host.removeEventListener("wheel", onWheel);
       if (scheduled) cancelAnimationFrame(scheduled);
-      if (glideFrame) cancelAnimationFrame(glideFrame);
+      if (scrollFrame) cancelAnimationFrame(scrollFrame);
       offLibrary();
       window.clearTimeout(blinkTimer);
       pointer.cancel();
@@ -400,7 +395,7 @@ function TerminalView(props: ViewProps) {
         update();
       });
       const offReset = target.reset.subscribe(() => {
-        glide.stop();
+        pendingScroll.stop();
         pointer.cancel(false);
         pointer.clear();
         pasteQueue.reset();
@@ -420,7 +415,7 @@ function TerminalView(props: ViewProps) {
         offLive();
         offHistory();
         offReset();
-        glide.stop();
+        pendingScroll.stop();
         setHoverLink(null);
         handle.release();
         feed = null;
@@ -485,7 +480,7 @@ function TerminalView(props: ViewProps) {
     if (!live?.altScreen && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey &&
         (event.key === "PageUp" || event.key === "PageDown")) {
       event.preventDefault();
-      glide.stop();
+      pendingScroll.stop();
       // A page jump is not a gesture: no easing (`SmoothScroll.JumpTo`).
       feed.scrollTo(Math.round(feed.position) + Math.max(1, live?.rows ?? 1) * (event.key === "PageUp" ? 1 : -1));
       return;
@@ -575,7 +570,7 @@ function TerminalView(props: ViewProps) {
         </Show>
         <Show when={scrolled() > 0}>
           <button class="terminal-badge" type="button" title="Back to the live view" onClick={() => {
-            glide.stop();
+            pendingScroll.stop();
             feed?.followLive();
             pointer.clear();
           }}>
@@ -583,7 +578,7 @@ function TerminalView(props: ViewProps) {
           </button>
           <HistoryBar position={position} max={() => feed?.historyMax ?? 0} rows={() => feed?.live.get()?.rows ?? 1}
             scrollTo={(next) => {
-              glide.stop();
+              pendingScroll.stop();
               feed?.scrollTo(next);
             }} />
         </Show>

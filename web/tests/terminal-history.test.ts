@@ -122,17 +122,18 @@ describe("history view (TerminalPanel.Scrolling)", () => {
     expect(shown.below).toBe("l32");
   });
 
-  it("asks for the hole first, then prefetches ahead one capture at a time", () => {
+  it("asks for the hole first, then prefetches ahead with a few captures in flight", () => {
     const { feed, scrolls, reply } = setup();
     reply();
     feed.scrollBy(10);
-    expect(scrolls().at(-1)!.off).toBe(10);
-    reply();
+    // Lookahead on half-screen boundaries above the view, three requests at a time.
+    expect(scrolls().slice(1).map((request) => request.off)).toEqual([10, 12, 14]);
+    reply(scrolls()[1]);
     expect(feed.history.get()?.lines).toEqual(["l20", "l21", "l22", "l23"]);
-    // Lookahead on half-screen boundaries above the view.
-    expect(scrolls().at(-1)!.off).toBe(12);
-    reply();
-    expect(scrolls().at(-1)!.off).toBe(14);
+    // Each reply frees a slot for the next window ahead.
+    expect(scrolls().at(-1)!.off).toBe(16);
+    reply(scrolls()[2]);
+    expect(scrolls().at(-1)!.off).toBe(18);
   });
 
   it("keeps rows through repaints at a full scrollback and follows real scrolls", () => {
