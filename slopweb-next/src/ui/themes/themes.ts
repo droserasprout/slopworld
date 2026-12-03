@@ -1,0 +1,155 @@
+//! Load the mod's version-one palette format and adapt it to shell and canvas colors.
+
+import { object, type PreferenceLayer, type PreferencesService } from "../../app/services/preferences";
+import { defaultTheme, type Rgb, type Theme } from "../../terminal/theme";
+import builtins from "./builtins.json";
+
+const tokens: Readonly<Record<string, string>> = {
+  viewBg: "--bg", windowBg: "--surface-1", panel: "--surface-2", popoverBg: "--surface-3",
+  edge: "--line", lead: "--fg", dim: "--fg-muted", faint: "--fg-faint", accent: "--accent",
+  accentText: "--accent-fg", global: "--accent-2", edgeLit: "--focus-ring", rowOn: "--selection",
+  stateWorking: "--working", stateIdle: "--idle", stateDown: "--down", bad: "--danger", warn: "--warning",
+};
+const isColor = (value: unknown): value is string => typeof value === "string" && /^#(?:[\da-f]{6}|[\da-f]{8})$/i.test(value);
+
+export interface Palette {
+  readonly id: string;
+  readonly label: string;
+  readonly ui?: Readonly<Record<string, string>>;
+  readonly terminal?: Theme;
+  readonly selection?: string;
+  readonly light: boolean;
+}
+
+function rgb(color: string): Rgb {
+  const packed = Number.parseInt(color.slice(1, 7), 16);
+  return [(packed >> 16) & 255, (packed >> 8) & 255, packed & 255];
+}
+
+function palette(value: PreferenceLayer): Palette {
+  const { version, id, label, fg, bg, cursor, cursorText, selection, ansi } = value;
+  if (version !== 1 || typeof id !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id) || id === "default" || id === "match-ui" ||
+      typeof label !== "string" || !label.trim() || label.length > 100) {
+    throw new Error("The theme needs a version of 1, a stable ID, and a label.");
+  }
+  if (typeof value.accent !== "undefined") {
+    if (!isColor(value.accent) || !isColor(value.viewBg) || !isColor(value.lead)) {
+      throw new Error("The UI theme needs accent, viewBg, and lead colors.");
+    }
+    const ui: Record<string, string> = {};
+    for (const [field, token] of Object.entries(tokens)) {
+      const color = value[field];
+      if (color === undefined) continue;
+      if (!isColor(color)) throw new Error(`Invalid color for ${field}.`);
+      ui[token] = color;
+    }
+    return { id, label, ui, light: lightBackground(value.viewBg) };
+  }
+  if (!isColor(fg) || !isColor(bg) || !isColor(cursor) || !isColor(cursorText) ||
+      !Array.isArray(ansi) || ansi.length !== 16 || !ansi.every(isColor)) {
+    throw new Error("The terminal theme needs foreground, background, cursor, cursor text, and 16 ANSI colors.");
+  }
+  return {
+    id, label, light: lightBackground(bg),
+    terminal: { fg: rgb(fg), bg: rgb(bg), cursor: rgb(cursor), cursorText: rgb(cursorText), ansi: ansi.map(rgb) },
+    selection: isColor(selection) ? selection : undefined,
+  };
+}
+
+function lightBackground(color: string): boolean {
+  const [r, g, b] = rgb(color);
+  return (r * 0.2126 + g * 0.7152 + b * 0.0722) > 155;
+}
+
+/** Theme catalogs use a flat TOML record with string values and an ANSI array. */
+export function parseTheme(text: string): Palette {
+  const entries: Record<string, unknown> = Object.create(null);
+  let pending = "";
+  for (const raw of text.split(/\r?\n/)) {
+    // Preserve '#' within either TOML string delimiter.
+    const line = raw.match(/^(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^"'#])*/)?.[0]?.trim() ?? "";
+    if (!line) continue;
+    pending += line;
+    if (/^ansi\s*=\s*\[/.test(pending) && !pending.endsWith("]")) continue;
+    const match = /^(\w+)\s*=\s*(.+)$/.exec(pending);
+    if (!match) throw new Error("Invalid theme definition.");
+    const [, name = "", rawValue = ""] = match;
+    if (Object.hasOwn(entries, name)) throw new Error(`Duplicate theme field ${name}.`);
+    entries[name] = rawValue.startsWith("'") && rawValue.endsWith("'")
+      ? rawValue.slice(1, -1)
+      : JSON.parse(rawValue.replace(/,\s*\]$/, "]"));
+    pending = "";
+  }
+  if (pending) throw new Error("Incomplete theme definition.");
+  return palette(entries);
+}
+
+const bundled = builtins.map(palette);
+
+export function palettes(shared: PreferenceLayer, kind: "ui" | "terminal"): Palette[] {
+  const values = new Map(bundled.filter((entry) => entry[kind]).map((entry) => [entry.id, entry]));
+  for (const text of Object.values(object(shared[kind === "ui" ? "uiThemes" : "terminalThemes"]))) {
+    if (typeof text !== "string") continue;
+    try {
+      const entry = parseTheme(text);
+      if (entry[kind]) values.set(entry.id, entry);
+    } catch {
+      // Invalid manually edited palettes fall back to the built-in catalog.
+    }
+  }
+  return [...values.values()].sort((a, b) => a.label.localeCompare(b.label));
+}
+
+function choose(entries: readonly Palette[], id: unknown): Palette | undefined {
+  return entries.find((entry) => entry.id === id);
+}
+
+const lightTerminal: Theme = {
+  ...defaultTheme,
+  bg: rgb("#f7f4fa"),
+  fg: rgb("#231d2b"),
+  cursor: rgb("#1f9e6e"),
+  cursorText: rgb("#ffffff"),
+  ansi: ["#231d2b", "#a23532", "#3b6b3a", "#8c5f18", "#325bb2", "#804b99", "#176874", "#b4a9c3",
+    "#675e74", "#b13c42", "#3a753f", "#8f641c", "#375db0", "#85459d", "#146b75", "#ffffff"].map(rgb),
+};
+
+export function terminalPalette(shared: PreferenceLayer, deviceLight: boolean): { theme: Theme; selection?: string } {
+  const ui = choose(palettes(shared, "ui"), shared.uiTheme);
+  const id = shared.terminalTheme === undefined || shared.terminalTheme === "match-ui" ? ui?.id : shared.terminalTheme;
+  const entry = choose(palettes(shared, "terminal"), id);
+  const cursor = shared.terminalCursorColor;
+  const theme = entry?.terminal ?? (deviceLight ? lightTerminal : defaultTheme);
+  return { theme: isColor(cursor) ? { ...theme, cursor: rgb(cursor) } : theme, selection: entry?.selection };
+}
+
+export function applyAppearance(preferences: PreferencesService): void {
+  const system = matchMedia("(prefers-color-scheme: light)");
+  const root = document.documentElement;
+  const update = () => {
+    const { shared, device } = preferences.layers.get();
+    const light = shared.colorMode === "light" || (shared.colorMode === "system" && system.matches);
+    const selected = choose(palettes(shared, "ui"), shared.uiTheme);
+    root.dataset.theme = (selected?.light ?? light) ? "light" : "dark";
+    root.dataset.appearance = light ? "light" : "dark";
+    root.dataset.sidebarSide = device.sidebarSide === "right" ? "right" : "left";
+    root.dataset.density = device.uiDensity === "compact" ? "compact" : "default";
+    for (const token of Object.values(tokens)) {
+      const color = selected?.ui?.[token];
+      if (color) root.style.setProperty(token, color);
+      else root.style.removeProperty(token);
+    }
+    root.style.setProperty("--ui-scale", String(bounded(device.uiScale, 0.75, 1.75, 1)));
+    root.style.setProperty("--sidebar-w", `${bounded(device.sidebarWidth, 180, 520, 270)}px`);
+    const font = typeof device.uiFont === "string" ? device.uiFont.trim() : "";
+    if (font) root.style.setProperty("--font-ui", `${JSON.stringify(font)}, system-ui, sans-serif`);
+    else root.style.removeProperty("--font-ui");
+  };
+  system.addEventListener("change", update);
+  preferences.layers.subscribe(update);
+  update();
+}
+
+export function bounded(value: unknown, minimum: number, maximum: number, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(minimum, Math.min(maximum, value)) : fallback;
+}

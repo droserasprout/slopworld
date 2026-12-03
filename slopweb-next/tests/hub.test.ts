@@ -1,5 +1,5 @@
 import { create, toBinary } from "@bufbuild/protobuf";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Hub, type HubClock } from "../src/hub/hub";
 import { EventSchema, SessionsReplySchema, fromBinaryClient } from "./support";
 import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/types";
@@ -99,6 +99,48 @@ describe("Hub", () => {
     socket.handlers.message(screenEvent("agent", 3n, ["b"], 2n));
     expect(socket.closed).toBe(true);
     expect(hub.status.get().kind).toBe("offline");
+  });
+
+  it("writes an OSC clipboard event only for the open terminal's current run", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock());
+    const writeText = vi.fn(async (_text: string) => undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    try {
+      hub.start();
+      await tick();
+      const { handlers } = transport.sockets[0]!;
+      const push = (payload: Parameters<typeof create<typeof EventSchema>>[1]) => {
+        handlers.message(toBinary(EventSchema, create(EventSchema, payload)));
+      };
+      push({ payload: { case: "sessions", value: { sessions: [{ name: "agent", runtime: { runId: 2n } }] } } });
+      const terminal = hub.openTerminal("agent");
+      const clip = (runId: bigint, text: string) => push({ payload: { case: "clipboard", value: { name: "agent", runId, text } } });
+      clip(1n, "old");
+      clip(2n, "active");
+      terminal.release();
+      clip(2n, "closed");
+      expect(writeText.mock.calls).toEqual([["active"]]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("returns an open terminal to live when the library sends a paste prompt", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock());
+    hub.start();
+    await tick();
+    const socket = transport.sockets[0]!;
+    const { feed } = hub.openTerminal("agent");
+    socket.handlers.message(toBinary(EventSchema, create(EventSchema, {
+      payload: { case: "screen", value: { name: "agent", seq: 1n, lines: ["a"], history: 10 } },
+    })));
+    feed.scrollBy(2);
+    expect(feed.historyOff).toBe(2);
+    expect(hub.send({ case: "pastePrompt", value: { name: "agent", prompt: "stored" } })).toBe(true);
+    expect(feed.historyOff).toBe(0);
+    expect(fromBinaryClient(socket.sent.at(-1)!).payload.case).toBe("pastePrompt");
   });
 });
 

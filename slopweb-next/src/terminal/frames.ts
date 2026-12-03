@@ -5,7 +5,7 @@
 //! mismatch means the stream is desynchronized; the hub closes the socket so a
 //! reconnect restores complete frames.
 
-import type { ScreenView } from "../protocol/gen/slopworld_pb";
+import type { InputTiming, ScreenView } from "../protocol/gen/slopworld_pb";
 
 export interface Frame {
   readonly name: string;
@@ -17,6 +17,8 @@ export interface Frame {
   readonly cursorShape: number;
   readonly cursorBlink: boolean;
   readonly appMouse: boolean;
+  readonly appDrag: boolean;
+  readonly inputTimings: readonly InputTiming[];
   readonly altScreen: boolean;
   readonly title: string;
   /** Scrollback lines available above the live screen. */
@@ -88,6 +90,8 @@ export function toFrame(view: ScreenView, lines: readonly string[], previous?: F
     cursorShape: view.cursorShape,
     cursorBlink: view.cursorBlink ?? previous?.cursorBlink ?? false,
     appMouse: view.appMouse,
+    appDrag: view.appDrag,
+    inputTimings: view.inputTimings,
     altScreen: view.altScreen,
     title: view.title,
     history: view.history ?? previous?.history ?? 0,

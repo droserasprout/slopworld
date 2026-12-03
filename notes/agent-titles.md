@@ -18,6 +18,10 @@ The session list shows a non-blank label, then the summary, then the terminal ti
 when that listed title changes, so an animated terminal title behind a label or summary
 travels in screen events alone.
 
+The terminal mirror and tmux capture remove control strings before publishing a
+title. The mirror consumes APC payloads across read boundaries, including inside
+OSC and private tmux titles.
+
 The daemon reads the provider key. This does not isolate the key from agents: the Pi
 preset can also forward `OPENROUTER_API_KEY`. Settings and key handling belong to
 [Summaries](../docs/src/agents/usage-and-summaries.md#prompt-summaries).

@@ -1,0 +1,240 @@
+import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
+import { describe, expect, it, vi } from "vitest";
+import { Sessions } from "../src/app/services/sessions";
+import { Tasks } from "../src/app/services/tasks";
+import { createUsage, resetDeadline } from "../src/app/services/usage";
+import { Hub, type HubClock } from "../src/hub/hub";
+import {
+  AckSchema, ConfigResultSchema, EventSchema, SessionsReplySchema,
+  SessionViewSchema, TasksReplySchema, UsageSnapshotSchema,
+} from "../src/protocol/gen/slopworld_pb";
+import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
+
+function pending<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+class TestClock implements HubClock {
+  #id = 0;
+  readonly timers = new Map<number, () => void>();
+
+  setTimeout(callback: () => void) {
+    this.timers.set(++this.#id, callback);
+    return this.#id;
+  }
+
+  clearTimeout(handle: unknown) {
+    this.timers.delete(handle as number);
+  }
+
+  advance() {
+    const timers = [...this.timers.values()];
+    this.timers.clear();
+    for (const fire of timers) fire();
+  }
+}
+
+type SessionInit = MessageInitShape<typeof SessionViewSchema>;
+
+const nextTurn = () => new Promise((done) => setTimeout(done, 0));
+const ack = toBinary(AckSchema, create(AckSchema, { ok: true }));
+const catalogBytes = (sessions: SessionInit[]) => toBinary(SessionsReplySchema, create(SessionsReplySchema, { sessions }));
+const agent = (name: string, stateId: string, runId = 1n): SessionInit => ({
+  name, launch: { stateId }, runtime: { alive: true, runId },
+});
+
+class TestDaemon implements Transport {
+  readonly kind = "browser";
+  readonly sockets: SocketHandlers[] = [];
+  sessions: SessionInit[] = [];
+  nextCatalog?: Promise<Uint8Array>;
+  nextUpdate?: Promise<Uint8Array>;
+  workerFailure = false;
+  usage = create(UsageSnapshotSchema);
+  calls: string[] = [];
+
+  async http(method: HttpMethod, path: string): Promise<Uint8Array> {
+    this.calls.push(`${method} ${path}`);
+    if (path === "/api/sessions") {
+      if (method === "POST") return ack;
+      if (this.nextCatalog) {
+        const reply = this.nextCatalog;
+        this.nextCatalog = undefined;
+        return reply;
+      }
+      return catalogBytes(this.sessions);
+    }
+    if (method === "PUT" && path.startsWith("/api/sessions/")) return this.nextUpdate ?? ack;
+    if (path === "/api/config") {
+      return toBinary(ConfigResultSchema, create(ConfigResultSchema, {
+        values: { session: [{ name: "old", stateId: "original", sandbox: ["pinned"], autostart: false }] },
+      }));
+    }
+    if (path === "/api/workers") {
+      this.workerFailure = true;
+      throw new Error("worker failed to start");
+    }
+    if (path === "/api/tasks?all=true") {
+      const tasks = this.workerFailure ? [{ id: "recorded", status: "failed" }] : [];
+      return toBinary(TasksReplySchema, create(TasksReplySchema, { tasks }));
+    }
+    if (path === "/api/usage") return toBinary(UsageSnapshotSchema, this.usage);
+    return new Uint8Array();
+  }
+
+  async connect(handlers: SocketHandlers): Promise<DaemonSocket> {
+    this.sockets.push(handlers);
+    return { send() {}, close() {} };
+  }
+
+  invalidateSessions(...names: string[]) {
+    this.sockets.at(-1)!.message(toBinary(EventSchema, create(EventSchema, {
+      payload: { case: "sessions", value: { sessions: names.map((name) => ({ name })) } },
+    })));
+  }
+
+  invalidateUsage() {
+    this.sockets.at(-1)!.message(toBinary(EventSchema, create(EventSchema, {
+      payload: { case: "usage", value: { fetchedMs: 1n } },
+    })));
+  }
+}
+
+async function setup(initial: SessionInit[] = []) {
+  const daemon = new TestDaemon();
+  daemon.sessions = initial;
+  const clock = new TestClock();
+  const hub = new Hub(daemon, clock);
+  const sessions = new Sessions(hub);
+  hub.start();
+  await nextTurn();
+  return { daemon, hub, clock, sessions };
+}
+
+describe("session handoffs", () => {
+  it("waits for a fresh HTTP snapshot containing the launch and discards an older read", async () => {
+    const { daemon, sessions, clock } = await setup();
+    const older = pending<Uint8Array>();
+    daemon.nextCatalog = older.promise;
+    const handoff = vi.fn();
+    const launch = sessions.create({ name: "fresh" }).then(handoff);
+    await nextTurn();
+    daemon.invalidateSessions("fresh");
+    await nextTurn();
+    expect(handoff).not.toHaveBeenCalled();
+
+    daemon.sessions = [agent("fresh", "new")];
+    daemon.invalidateSessions("fresh");
+    await launch;
+    older.resolve(catalogBytes([]));
+    await nextTurn();
+
+    expect(handoff).toHaveBeenCalledOnce();
+    expect(handoff).toHaveBeenCalledWith(expect.objectContaining({ name: "fresh" }));
+    expect(sessions.catalog.value.get()?.[0]?.name).toBe("fresh");
+    expect(clock.timers.size).toBe(0);
+  });
+
+  it("uses the saved draft, waits for rename acknowledgement, and keeps the original identity", async () => {
+    const { daemon, sessions } = await setup([agent("old", "original")]);
+    const source = sessions.catalog.value.get()![0]!;
+    const draft = await sessions.loadDraft(source);
+    expect(draft).toMatchObject({ sandbox: ["pinned"], autostart: false, stateId: "original" });
+    expect(draft.network).toBeUndefined();
+
+    const update = pending<Uint8Array>();
+    daemon.nextUpdate = update.promise;
+    const handoff = vi.fn();
+    const rename = sessions.update(source, { ...draft, name: "new" }, handoff);
+
+    daemon.sessions = [agent("new", "other")];
+    daemon.invalidateSessions("new");
+    await nextTurn();
+    expect(handoff).not.toHaveBeenCalled();
+
+    update.resolve(ack);
+    await nextTurn();
+    expect(handoff).not.toHaveBeenCalled();
+
+    daemon.sessions = [agent("new", "original")];
+    daemon.invalidateSessions("new");
+    await rename;
+    expect(handoff).toHaveBeenCalledExactlyOnceWith("new");
+  });
+
+  it("leaves the terminal binding in place on rename failure and allows retry", async () => {
+    const { daemon, sessions } = await setup([agent("old", "original")]);
+    const source = sessions.catalog.value.get()![0]!;
+    const update = pending<Uint8Array>();
+    daemon.nextUpdate = update.promise;
+    const handoff = vi.fn();
+    const rename = sessions.update(source, { name: "new" }, handoff);
+    const error = expect(rename).rejects.toThrow("validation failed");
+    update.reject(new Error("validation failed"));
+    await error;
+    expect(handoff).not.toHaveBeenCalled();
+
+    daemon.nextUpdate = undefined;
+    daemon.sessions = [agent("new", "original")];
+    await sessions.update(source, { name: "new" }, handoff);
+    expect(handoff).toHaveBeenCalledExactlyOnceWith("new");
+  });
+
+  it("abandons an old launch handoff on reconnect and accepts the new generation's catalog", async () => {
+    const { daemon, sessions, clock } = await setup();
+    const older = pending<Uint8Array>();
+    daemon.nextCatalog = older.promise;
+    const launch = sessions.create({ name: "lost" });
+    const rejection = expect(launch).rejects.toThrow("Connection changed");
+    await nextTurn();
+    daemon.sockets[0]!.closed("network changed");
+    await rejection;
+
+    daemon.sessions = [agent("current", "new")];
+    clock.advance();
+    await nextTurn();
+    older.resolve(catalogBytes([agent("lost", "old")]));
+    await nextTurn();
+    expect(sessions.catalog.value.get()?.map(({ name }) => name)).toEqual(["current"]);
+  });
+
+  it("rejects lifecycle commands targeting a replaced run before sending the mutation", async () => {
+    const { daemon, sessions } = await setup([agent("stable", "original")]);
+    const source = sessions.catalog.value.get()![0]!;
+    daemon.sessions = [agent("stable", "original", 2n)];
+    await sessions.catalog.refresh();
+    await expect(sessions.action(source, "stop")).rejects.toThrow("session has changed");
+    expect(daemon.calls).not.toContain("POST /api/sessions/stable/stop");
+  });
+});
+
+describe("task and usage refresh", () => {
+  it("shows a recorded worker failure even if the spawn request fails", async () => {
+    const { hub } = await setup();
+    const tasks = new Tasks(hub);
+    const release = tasks.retain();
+    try {
+      await expect(tasks.spawn({ template: "codex" })).rejects.toThrow("failed to start");
+      expect(tasks.feed.value.get()).toEqual([expect.objectContaining({ id: "recorded", status: "failed" })]);
+    } finally {
+      release();
+    }
+  });
+
+  it("uses each provider's last-good poll as the countdown anchor", async () => {
+    const { daemon, hub } = await setup();
+    const usage = createUsage(hub);
+    const release = usage.retain();
+    const row = { key: "codex-5h", provider: "codex", poll: true, stale: true, window: { resetsIn: 30n } };
+    daemon.usage = create(UsageSnapshotSchema, { fetchedMs: 10_000n, sourceFetchedMs: { codex: 1000n }, rows: [row] });
+    daemon.invalidateUsage();
+    await nextTurn();
+    const snapshot = usage.value.get()!;
+    expect(snapshot.fetchedMs).toBe(10_000n);
+    expect(resetDeadline(snapshot, snapshot.rows[0]!)).toBe(31_000);
+    release();
+  });
+});

@@ -1,5 +1,5 @@
-//! Same-origin browser transport. A host proxy (the Vite dev server, later the
-//! slopweb host) adds the daemon credential, so page code never sees it.
+//! Same-origin browser transport. Production uses the HttpOnly session cookie.
+//! The trusted Vite preview can authenticate upstream with its daemon token.
 
 import { DaemonHttpError, type DaemonSocket, type HttpMethod, type SocketHandlers, type Transport } from "./types";
 
@@ -14,6 +14,7 @@ export class BrowserTransport implements Transport {
       method,
       headers: { "content-type": "application/x-protobuf" },
       body: body && method !== "GET" ? new Uint8Array(body) : undefined,
+      credentials: "same-origin",
       redirect: "error",
     });
     const bytes = new Uint8Array(await response.arrayBuffer());
@@ -21,7 +22,21 @@ export class BrowserTransport implements Transport {
     return bytes;
   }
 
-  connect(handlers: SocketHandlers): Promise<DaemonSocket> {
+  async connect(handlers: SocketHandlers): Promise<DaemonSocket> {
+    // Browsers hide the HTTP status of a failed WebSocket upgrade.
+    const health = await fetch("/api/health", {
+      cache: "no-store",
+      credentials: "same-origin",
+      redirect: "error",
+      signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS),
+    });
+    if (health.status === 401 && !import.meta.env.DEV) {
+      location.replace("/pair");
+    }
+    if (!health.ok) {
+      throw new Error(`Daemon authentication check failed (HTTP ${health.status})`);
+    }
+
     const url = new URL("/ws", location.href);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(url, PROTOCOL);
@@ -38,6 +53,10 @@ export class BrowserTransport implements Transport {
         else reject(new Error(reason));
       };
       socket.onopen = () => {
+        if (done) {
+          socket.close();
+          return;
+        }
         clearTimeout(timer);
         open = true;
         resolve({
@@ -48,7 +67,7 @@ export class BrowserTransport implements Transport {
         });
       };
       socket.onmessage = (event) => {
-        if (event.data instanceof ArrayBuffer) handlers.message(new Uint8Array(event.data));
+        if (!done && event.data instanceof ArrayBuffer) handlers.message(new Uint8Array(event.data));
       };
       socket.onerror = () => finish("socket error");
       socket.onclose = (event) => finish(event.reason || `socket closed (${event.code})`);

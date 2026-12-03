@@ -34,10 +34,11 @@ fn manager() -> Arc<SessionRuntime> {
 }
 
 fn app(manager: &Arc<SessionRuntime>) -> axum::Router {
-    let config_authority = manager.config_authority.clone();
-    api::router(application::Application::from_runtime(manager))
-        .layer(middleware::from_fn_with_state(config_authority, auth))
+    let app = application::Application::from_runtime(manager);
+    api::router(app.clone())
+        .layer(middleware::from_fn_with_state(app.clone(), auth))
         .layer(middleware::from_fn(api::protobuf::normalize_errors))
+        .merge(api::browser_auth::public_routes(app))
 }
 
 async fn get(app: &axum::Router, path: &str, token: Option<&str>) -> StatusCode {
@@ -754,3 +755,85 @@ async fn queued_root_mutation_rechecks_rotation_after_acquiring_boundary() {
 
 #[path = "radio_relay_tests.rs"]
 mod radio_relay;
+
+#[tokio::test]
+async fn pairing_authenticates_http_and_same_origin_sockets_until_revoked() {
+    use axum::http::header;
+    let manager = manager();
+    let owner = application::Application::from_runtime(&manager);
+    let generation = owner.config_authority.root_generation();
+    let browsers = &owner.services.browser_sessions;
+    let code = browsers.mint(generation).unwrap();
+    let app = app(&manager);
+    let address = serve(&manager).await;
+    let origin = format!("http://{address}");
+
+    let exchange = || {
+        Request::post("/pair/exchange")
+            .header(header::HOST, address.to_string())
+            .header(header::ORIGIN, &origin)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!("code={code}")))
+            .unwrap()
+    };
+    let paired = app.clone().oneshot(exchange()).await.unwrap();
+    assert_eq!(paired.status(), StatusCode::NO_CONTENT);
+    let set_cookie = paired.headers()[header::SET_COOKIE].to_str().unwrap();
+    assert!(set_cookie.contains("; HttpOnly; SameSite=Strict;"));
+    let cookie = set_cookie.split(';').next().unwrap().to_owned();
+    assert_eq!(
+        app.clone().oneshot(exchange()).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    let health = || {
+        Request::get("/api/health")
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap()
+    };
+    assert_eq!(
+        app.clone().oneshot(health()).await.unwrap().status(),
+        StatusCode::OK
+    );
+
+    let upgrade = |origin: &str| {
+        let mut request = format!("ws://{address}/ws").into_client_request().unwrap();
+        request
+            .headers_mut()
+            .insert(header::ORIGIN, origin.parse().unwrap());
+        request
+            .headers_mut()
+            .insert(header::COOKIE, cookie.parse().unwrap());
+        request.headers_mut().insert(
+            "sec-websocket-protocol",
+            "slopworld.protobuf.v2".parse().unwrap(),
+        );
+        request
+    };
+    let cross = tokio_tungstenite::connect_async(upgrade("https://example.invalid")).await;
+    assert!(
+        matches!(cross, Err(tokio_tungstenite::tungstenite::Error::Http(response))
+        if response.status() == StatusCode::FORBIDDEN)
+    );
+    let (mut socket, _) = tokio_tungstenite::connect_async(upgrade(&origin))
+        .await
+        .unwrap();
+    assert!(socket.next().await.unwrap().unwrap().is_binary());
+
+    let sessions = browsers.list(generation).unwrap();
+    assert!(browsers.revoke(generation, &sessions.first().unwrap().id));
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while let Some(Ok(message)) = socket.next().await {
+            if message.is_close() {
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        app.oneshot(health()).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+}

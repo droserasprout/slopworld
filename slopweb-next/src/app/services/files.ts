@@ -1,0 +1,185 @@
+//! Lazy file listings, bounded readers, and file actions over the daemon routes.
+
+import type { Hub } from "../../hub/hub";
+import { Resource } from "../../hub/resource";
+import { Value } from "../../hub/value";
+import type { BrowseResult, HighlightThemes } from "../../protocol/gen/slopworld_pb";
+import type { RequestOf } from "../../protocol/rpc";
+import type { BrowseScope, ProjectsService } from "./projects";
+
+export function checkoutPath(root: string, relative: string): string | undefined {
+  if (!root.startsWith("/") || relative.split("/").some((part) => part === "." || part === "..")) return;
+  if (relative && (relative.startsWith("/") || relative.includes("//") || relative.endsWith("/") || relative.includes("\0"))) return;
+  const directory = root.replace(/\/+$/, "") || "/";
+  return relative ? `${directory === "/" ? "" : directory}/${relative}` : directory;
+}
+
+export function baseName(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+export function isImage(path: string): boolean {
+  return /\.(?:png|jpe?g)$/i.test(path);
+}
+
+export function isMarkdown(path: string): boolean {
+  return /\.(?:md|markdown|mdown|mkd)$/i.test(path);
+}
+
+function quote(value: string): string {
+  return "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
+export function fileActionCommand(template: string, path: string, relative: string): string {
+  const pattern = /\{\{ (absolute_path|relative_path) \}\}/g;
+  const command = template.trim();
+  return pattern.test(command)
+    ? command.replace(pattern, (_, kind: string) => quote(kind === "absolute_path" ? path : relative || "."))
+    : `${command} ${quote(path)}`;
+}
+
+interface TreeListing {
+  resource: Resource<BrowseResult>;
+  users: number;
+}
+
+export interface FileTarget {
+  scope: BrowseScope;
+  path: string;
+}
+
+export class FilesService {
+  readonly listingOptions = new Value({ hidden: false, ignored: false });
+  readonly expanded = new Value<ReadonlySet<string>>(new Set());
+  readonly themes: Resource<HighlightThemes>;
+  readonly #listings = new Map<string, TreeListing>();
+
+  constructor(readonly hub: Hub, readonly projects: ProjectsService) {
+    this.themes = new Resource(hub, { load: (hub) => hub.call("highlightThemes", "GET") });
+    this.listingOptions.subscribe(() => this.refresh());
+    this.projects.scopes.subscribe(() => this.refresh());
+  }
+
+  #path(target: FileTarget): { current: BrowseScope; path: string } {
+    const current = this.projects.current(target.scope);
+    const path = checkoutPath(current.root, target.path);
+    if (!path) throw new Error("Invalid checkout path.");
+    return { current, path };
+  }
+
+  directoryKey({ scope, path }: FileTarget): string {
+    return JSON.stringify([scope.key, scope.root, path]);
+  }
+
+  setExpanded(target: FileTarget, open: boolean): void {
+    const expanded = new Set(this.expanded.get());
+    const key = this.directoryKey(target);
+    if (open) expanded.add(key);
+    else expanded.delete(key);
+    this.expanded.set(expanded);
+  }
+
+  listing(target: FileTarget): { resource: Resource<BrowseResult>; retain: () => () => void } {
+    const key = this.directoryKey(target);
+    let listing = this.#listings.get(key);
+    if (!listing) {
+      listing = {
+        users: 0,
+        resource: new Resource(this.hub, {
+          load: async (hub) => {
+            const { path } = this.#path(target);
+            const { hidden, ignored } = this.listingOptions.get();
+            const result = await hub.call("browse", "GET", { query: { path, files: true, hidden, gitignore: !ignored } });
+            if (result.path !== path) throw new Error("The daemon resolved this directory to a different path.");
+            this.#path(target);
+            return result;
+          },
+        }),
+      };
+      this.#listings.set(key, listing);
+    }
+    const entry = listing;
+    return {
+      resource: entry.resource,
+      retain: () => {
+        entry.users++;
+        const release = entry.resource.retain();
+        return () => { entry.users--; release(); };
+      },
+    };
+  }
+
+  refresh(): void {
+    for (const { resource, users } of this.#listings.values()) {
+      if (users) void resource.refresh();
+    }
+  }
+
+  async text(target: FileTarget): Promise<string> {
+    const { current, path } = this.#path(target);
+    return this.hub.call("read", "GET", { query: { path, root: current.root } }).then((reply) => reply.text);
+  }
+
+  async image(target: FileTarget): Promise<Uint8Array> {
+    const { current, path } = this.#path(target);
+    return this.hub.call("image", "GET", { query: { path, root: current.root } }).then((reply) => reply.data);
+  }
+
+  highlight(body: RequestOf<"highlight", "POST">): Promise<string> {
+    return this.hub.call("highlight", "POST", { body }).then((reply) => reply.text);
+  }
+
+  async mutate(target: FileTarget, method: "POST" | "PUT" | "DELETE", name?: string, kind?: "file" | "folder"): Promise<void> {
+    const { path } = this.#path(target);
+    if (!target.path && method !== "POST") throw new Error("Choose a file or folder inside the checkout.");
+    if (method !== "DELETE" && (!name || name === "." || name === ".." || /[/\0]/.test(name))) {
+      throw new Error("Enter a single file or folder name.");
+    }
+    await this.#write(() => this.hub.call("files", method, { body: { path, name, kind } }));
+  }
+
+  async runAction(target: FileTarget, template: string): Promise<string> {
+    const { current, path } = this.#path(target);
+    if (!template.trim()) throw new Error("This file action has no command.");
+    return this.#write(async () => {
+      const result = await this.hub.call("fileAction", "POST", {
+        body: {
+          project: current.project, worktree: current.worktree, path, host: true,
+          command: fileActionCommand(template, path, target.path),
+        },
+      });
+      if (!result.ok) throw new Error(result.output || "File action failed.");
+      return result.output;
+    });
+  }
+
+  async terminal(target: FileTarget, directory: boolean, template?: string): Promise<string> {
+    const { current, path } = this.#path(target);
+    const cwd = directory ? path : path.slice(0, path.lastIndexOf("/")) || "/";
+    const command = template
+      ? fileActionCommand(template, path, target.path)
+      : "bash -lc " + quote("cd -- " + quote(cwd) + ' && exec "${SHELL:-bash}"');
+    return this.#write(async () => {
+      const result = await this.hub.call("run", "POST", {
+        body: {
+          project: current.project, worktree: current.worktree, host: true, kind: "shell",
+          path: template ? path : cwd, command, hold: !!template,
+          label: template ? `fa-${baseName(path)}` : `shell-${baseName(cwd)}`,
+        },
+      });
+      if (!result.ok || !result.session) throw new Error("The daemon did not start a terminal.");
+      return result.session;
+    });
+  }
+
+  async #write<T>(run: () => Promise<T>): Promise<T> {
+    const generation = this.hub.generation;
+    try {
+      const result = await run();
+      if (this.hub.generation !== generation) throw new Error("The connection changed. Check the refreshed file listing.");
+      return result;
+    } finally {
+      if (this.hub.generation === generation) this.refresh();
+    }
+  }
+}

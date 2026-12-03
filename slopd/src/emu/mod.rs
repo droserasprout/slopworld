@@ -14,7 +14,7 @@ use alacritty_terminal::term::{
 use alacritty_terminal::vte::ansi::{Color, CursorShape, CursorStyle, Processor};
 
 mod text;
-pub(crate) use text::strip_sgr;
+pub(crate) use text::{clean_title, strip_sgr};
 mod handler;
 mod serialize;
 
@@ -131,6 +131,10 @@ enum TmuxTitleState {
     Escape,
     Body(Vec<u8>),
     BodyEscape(Vec<u8>),
+    ControlString {
+        title: Option<Vec<u8>>,
+        escape: bool,
+    },
 }
 
 impl EventListener for SideSink {
@@ -138,7 +142,7 @@ impl EventListener for SideSink {
         let Ok(mut s) = self.side.lock() else { return };
         match event {
             Event::ClipboardStore(ClipboardType::Clipboard, text) => s.clip = Some(text),
-            Event::Title(t) => s.title = Some(t),
+            Event::Title(t) => s.title = Some(clean_title(&t, TMUX_TITLE_MAX)),
             Event::ResetTitle => s.title = None,
             Event::Bell => s.bell = true,
             _ => {}
@@ -218,6 +222,12 @@ impl SessionEmu {
                     plain.clear();
                     TmuxTitleState::Body(Vec::new())
                 }
+                TmuxTitleState::Escape if matches!(byte, b'_' | b'^' | b'X') => {
+                    TmuxTitleState::ControlString {
+                        title: None,
+                        escape: false,
+                    }
+                }
                 TmuxTitleState::Escape if byte == 0x1b => {
                     plain.push(0x1b);
                     TmuxTitleState::Escape
@@ -241,6 +251,12 @@ impl SessionEmu {
                     self.finish_tmux_title(&title);
                     TmuxTitleState::Ground
                 }
+                TmuxTitleState::BodyEscape(title) if matches!(byte, b'_' | b'^' | b'X' | b'P') => {
+                    TmuxTitleState::ControlString {
+                        title: Some(title),
+                        escape: false,
+                    }
+                }
                 TmuxTitleState::BodyEscape(_) if matches!(byte, 0x18 | 0x1a) => {
                     TmuxTitleState::Ground
                 }
@@ -262,6 +278,15 @@ impl SessionEmu {
                         TmuxTitleState::Ground
                     }
                 }
+                TmuxTitleState::ControlString { title, escape }
+                    if (escape && byte == b'\\') || matches!(byte, 0x18 | 0x1a) =>
+                {
+                    title.map_or(TmuxTitleState::Ground, TmuxTitleState::Body)
+                }
+                TmuxTitleState::ControlString { title, .. } => TmuxTitleState::ControlString {
+                    title,
+                    escape: byte == 0x1b,
+                },
             };
         }
         self.feed_plain(&plain);
@@ -301,11 +326,7 @@ impl SessionEmu {
     }
 
     fn finish_tmux_title(&mut self, bytes: &[u8]) {
-        let title: String = String::from_utf8_lossy(bytes)
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(TMUX_TITLE_MAX)
-            .collect();
+        let title = clean_title(&String::from_utf8_lossy(bytes), TMUX_TITLE_MAX);
         if let Ok(mut side) = self.side.lock() {
             side.title = if title.is_empty() { None } else { Some(title) };
         }

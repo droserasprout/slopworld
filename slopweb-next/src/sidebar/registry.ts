@@ -1,0 +1,30 @@
+//! Sidebar tab registry. Tab IDs are persisted; unknown IDs fall back to the first tab.
+//!
+//! The six tabs match the mod's catalog (Agents, Files, Git, Search, Tasks, Library)
+//! with F1–F6 defaults. Register tabs in `sidebar/index.ts`.
+
+import type { JSX } from "@solidjs/web";
+
+export interface SidebarTab {
+  readonly id: string;
+  readonly title: string;
+  readonly icon: string;
+  /** Default chord for show/hide. */
+  readonly key?: string;
+  readonly order: number;
+  component(): JSX.Element;
+}
+
+const tabs = new Map<string, SidebarTab>();
+
+export function registerSidebarTabs(definitions: readonly SidebarTab[]): void {
+  for (const tab of definitions) tabs.set(tab.id, tab);
+}
+
+export function sidebarTabs(): SidebarTab[] {
+  return [...tabs.values()].sort((a, b) => a.order - b.order);
+}
+
+export function sidebarTab(id: string): SidebarTab {
+  return tabs.get(id) ?? sidebarTabs()[0]!;
+}

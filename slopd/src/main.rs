@@ -16,6 +16,7 @@ mod desktop;
 mod emu;
 mod endpoint;
 mod files;
+mod fonts;
 mod git;
 mod jukebox;
 mod latency;
@@ -158,11 +159,10 @@ async fn main() -> Result<()> {
 
     // Publish discovery information only after the listener is bound.
     let app = api::router(m.clone())
-        .layer(middleware::from_fn_with_state(
-            config_authority.clone(),
-            auth,
-        ))
-        .layer(middleware::from_fn(api::protobuf::normalize_errors));
+        .layer(middleware::from_fn_with_state(m.clone(), auth))
+        .layer(middleware::from_fn(api::protobuf::normalize_errors))
+        .merge(api::browser_auth::public_routes(m.clone()))
+        .merge(api::web_bundle::router());
 
     tracing::info!("listening on http://{bind}");
     endpoint::write(&bind, &m.config_authority.snapshot().await.daemon.token).await?;
@@ -215,16 +215,22 @@ async fn receive_signal(signal: &mut Option<tokio::signal::unix::Signal>) {
 
 /// Attach the token’s capability for handlers, or reject unauthorized requests.
 async fn auth(
-    State(config_authority): State<Arc<application::ConfigAuthority>>,
+    State(app): State<application::Application>,
     mut req: Request,
     next: Next,
 ) -> Result<impl IntoResponse, StatusCode> {
-    let root_generation = config_authority.root_generation();
+    let root_generation = app.config_authority.root_generation();
     let presented = api::presented_token(req.headers());
-    match config_authority.resolve_cap(presented.as_deref()).await {
+    let cap = if req.headers().contains_key(api::TOKEN_HEADER) {
+        app.config_authority.resolve_cap(presented.as_deref()).await
+    } else {
+        api::browser_auth::cookie_lease(&app, root_generation, req.headers(), req.method())
+            .map(credentials::Cap::Browser)
+    };
+    match cap.filter(credentials::Cap::is_valid) {
         Some(cap) => {
             if cap.may_create() {
-                if root_generation != config_authority.root_generation() {
+                if root_generation != app.config_authority.root_generation() {
                     return Err(StatusCode::UNAUTHORIZED);
                 }
                 req.extensions_mut()

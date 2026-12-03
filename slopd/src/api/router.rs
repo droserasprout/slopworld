@@ -7,6 +7,7 @@ use axum::routing::{delete, get, post, put};
 use axum::{Extension, Router};
 
 use crate::credentials::Cap;
+use crate::fonts::{Store as FontStore, font_catalog, font_object};
 use crate::shared::protocol::routes;
 
 use super::handlers::*;
@@ -92,6 +93,7 @@ fn shared_routes(m: App) -> Router<App> {
 
 fn root_routes(m: App) -> Router<App> {
     // Host controls and configuration default to root-only access.
+    let fonts = FontStore::system();
     Router::new()
         .route(routes::AGENT_PERMISSIONS, put(set_agent_permissions))
         .route(routes::SESSION_UPDATE, put(update))
@@ -131,6 +133,17 @@ fn root_routes(m: App) -> Router<App> {
         .route(routes::CONFIG, get(get_config))
         .route(routes::CONFIG, put(put_config))
         .route(routes::CONFIG_PATCH, put(put_config_patch))
+        .route(
+            routes::CLIENT_PREFERENCES,
+            get(get_client_preferences).put(put_client_preferences),
+        )
+        .route(
+            routes::CLIENT_PREFERENCES_IMPORT,
+            post(import_client_preferences),
+        )
+        .route(routes::WEB_PAIR, post(mint_browser_pairing))
+        .route(routes::WEB_SESSIONS, get(list_browser_sessions))
+        .route(routes::WEB_SESSION, delete(revoke_browser_session))
         .route(routes::USAGE, get(usage))
         .route(routes::RADIO_RELAY, get(radio))
         .route(routes::RADIO_RELAY_TITLE, get(radio_title))
@@ -158,6 +171,14 @@ fn root_routes(m: App) -> Router<App> {
         )
         .route(routes::SEARCH, get(search))
         .route(routes::GIT, get(git_status).post(git_mutation))
+        .route(
+            routes::FONT_CATALOG,
+            get(font_catalog).layer(Extension(fonts.clone())),
+        )
+        .route(
+            routes::FONT_OBJECT,
+            get(font_object).layer(Extension(fonts)),
+        )
         .layer(middleware::from_fn_with_state(m, require_root))
 }
 

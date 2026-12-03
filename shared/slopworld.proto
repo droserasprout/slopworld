@@ -1024,6 +1024,42 @@ message ClipboardWrite {
   string text = 3;
 }
 
+message ClientPreferences {
+  uint64 revision = 1;
+  string shared_json = 2;
+  string device_json = 3;
+  bool can_import_profile = 4;
+}
+
+message ClientPreferencesUpdate {
+  optional uint64 expected_revision = 1;
+  optional string shared_json = 2;
+  optional string device_json = 3;
+}
+
+message ClientPreferencesImport {
+  optional string profile_text = 1;
+}
+
+message ClientPreferencesChanged {
+  uint64 revision = 1;
+}
+
+message BrowserPairing {
+  string code = 1;
+  optional string origin = 2;
+}
+
+message BrowserSession {
+  string id = 1;
+  string label = 2;
+  uint64 created_ms = 3;
+}
+
+message BrowserSessions {
+  repeated BrowserSession sessions = 1;
+}
+
 message Event {
   oneof payload {
     Capabilities capabilities = 1;
@@ -1035,6 +1071,7 @@ message Event {
     AudioState audio = 7;
     JukeboxCatalog jukebox = 8;
     ClipboardWrite clipboard = 9;
+    ClientPreferencesChanged client_preferences_changed = 10;
   }
 }
 

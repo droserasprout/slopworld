@@ -1,0 +1,216 @@
+// Owns the daemon, Vite and private tmux server for the whole Playwright run.
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { execFile, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { createServer as createHttpServer } from "node:http";
+import { createServer as createTcpServer } from "node:net";
+import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
+import { ErrorSchema, ProjectSchema, RunReqSchema, SessionResultSchema } from "../src/protocol/gen/slopworld_pb";
+
+const run = promisify(execFile);
+const clientDir = resolve(import.meta.dirname, "..");
+const repoDir = resolve(clientDir, "..");
+const loopback = "127.0.0.1";
+
+async function freePort(): Promise<number> {
+  const server = createTcpServer();
+  await once(server.listen(0, loopback), "listening");
+  const address = server.address();
+  await promisify(server.close.bind(server))();
+  if (!address || typeof address === "string") throw new Error("Expected a TCP port");
+  return address.port;
+}
+
+function start(binary: string, args: string[], env: NodeJS.ProcessEnv) {
+  const child = spawn(binary, args, { cwd: clientDir, env, stdio: ["ignore", "pipe", "pipe"] });
+  let log = "";
+  for (const pipe of [child.stdout, child.stderr]) {
+    pipe.on("data", (chunk) => { log = (log + chunk).slice(-12_000); });
+  }
+  child.on("error", (error) => { log += String(error); });
+  const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
+  return { child, closed, log: () => log };
+}
+
+type Service = ReturnType<typeof start>;
+
+async function stop(service: Service | undefined) {
+  if (!service) return;
+  const { child, closed } = service;
+  // A daemon with active WebSockets may still be draining after SIGTERM.
+  if (child.kill("SIGTERM")) {
+    const force = setTimeout(() => child.kill("SIGKILL"), 1_500);
+    try {
+      await closed;
+    } finally {
+      clearTimeout(force);
+    }
+  } else {
+    await closed;
+  }
+}
+
+async function ready(service: Service, url: string, headers?: HeadersInit) {
+  const deadline = Date.now() + 15_000;
+  do {
+    const { child } = service;
+    if (!child.pid || child.exitCode !== null || child.signalCode !== null) break;
+    try {
+      const response = await fetch(url, { headers, signal: AbortSignal.timeout(500) });
+      await response.body?.cancel();
+      if (response.ok) return;
+    } catch {
+      // The children may still be starting.
+    }
+    await delay(50);
+  } while (Date.now() < deadline);
+  throw new Error(`Service never became ready at ${url}\n${service.log()}`);
+}
+
+export default async function setup() {
+  const suppliedBinary = process.env.SLOPWEB_E2E_SLOPD;
+  const binary = suppliedBinary
+    ? resolve(clientDir, suppliedBinary)
+    : resolve(repoDir, process.env.CARGO_TARGET_DIR ?? "target", "debug/slopd");
+  if (!suppliedBinary) {
+    const build = spawn("just", ["daemon-build"], { cwd: repoDir, stdio: "inherit" });
+    const [code] = await once(build, "exit");
+    if (code !== 0) throw new Error("just daemon-build failed");
+  }
+
+  const root = await mkdtemp("/tmp/slopweb-e2e-");
+  const endpoint = join(root, "endpoint.toml");
+  const socket = join(root, "control.sock");
+  const config = join(root, "config");
+  const token = randomBytes(32).toString("hex");
+  const headers = { "x-slop-token": token };
+  const env = {
+    PATH: process.env.PATH,
+    LANG: "C.UTF-8",
+    HOME: root,
+    XDG_CONFIG_HOME: join(root, "xdg-config"),
+    XDG_DATA_HOME: join(root, "xdg-data"),
+    XDG_CACHE_HOME: join(root, "xdg-cache"),
+    XDG_STATE_HOME: join(root, "xdg-state"),
+    SHELL: "/bin/sh",
+    SLOPD_CONFIG_ROOT: config,
+    SLOPD_DATA: join(root, "data"),
+    SLOPD_CACHE: join(root, "cache"),
+    SLOPD_ENDPOINT: endpoint,
+    SLOPD_TMUX_SOCKET: "e2e",
+    TMUX_TMPDIR: root,
+  };
+  const tmux = (...args: string[]) => run("tmux", ["-L", "e2e", ...args], { env, timeout: 5_000 });
+  let daemon: Service | undefined;
+  let vite: Service | undefined;
+  let daemonUrl: string;
+
+  async function startDaemon() {
+    daemon = start(binary, [], env);
+    await ready(daemon, `${daemonUrl}/api/health`, headers);
+  }
+
+  const control = createHttpServer(async (request, response) => {
+    try {
+      if (request.method === "POST" && request.url === "/stop") {
+        await stop(daemon);
+        daemon = undefined;
+      } else if (request.method === "POST" && request.url === "/start" && !daemon) {
+        await startDaemon();
+      } else {
+        response.writeHead(409).end();
+        return;
+      }
+      response.writeHead(204).end();
+    } catch (error) {
+      response.writeHead(500).end(String(error));
+    }
+  });
+
+  async function cleanup() {
+    try {
+      if (control.listening) await promisify(control.close.bind(control))();
+      await Promise.all([stop(vite), stop(daemon)]);
+      await tmux("kill-server");
+    } finally {
+      // Shells write history on SIGHUP after kill-server returns; retry until they exit.
+      await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    }
+  }
+
+  try {
+    await mkdir(config);
+    // Boot with an empty config on a private socket so slopd can adopt the server
+    // directly, including on systems with a running systemd user manager.
+    await tmux("-f", "/dev/null", "start-server", ";", "set-option", "-s", "exit-empty", "off");
+    const daemonPort = await freePort();
+    daemonUrl = `http://${loopback}:${daemonPort}`;
+    await writeFile(
+      join(config, "config.toml"),
+      `[daemon]\nbind = "${loopback}:${daemonPort}"\ntoken = "${token}"\n`,
+      { mode: 0o600 },
+    );
+    await startDaemon();
+    const checkout = join(root, "checkout");
+    await mkdir(checkout);
+    await run("git", ["init", "--quiet", checkout], { env, timeout: 5_000 });
+    const editFile = join(checkout, "editable.txt");
+    await writeFile(editFile, "original\nsecond line\n");
+    const project = await fetch(`${daemonUrl}/api/projects`, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/x-protobuf" },
+      body: Buffer.from(toBinary(ProjectSchema, create(ProjectSchema, { name: "E2E-Checkout", dir: checkout }))),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const projectReply = new Uint8Array(await project.arrayBuffer());
+    if (!project.ok) {
+      throw new Error(`Creating the checkout fixture failed: ${fromBinary(ErrorSchema, projectReply).error}`);
+    }
+    const sessionNames: string[] = [];
+    for (const [label, marker] of [["E2E-Shell", "fixture-ready"], ["E2E-Other-Shell", "other-ready"]]) {
+      const shell = create(RunReqSchema, {
+        host: true,
+        label,
+        command: `/bin/sh -c 'printf "%s\\n" ${marker}; PS1="e2e> "; export PS1; exec /bin/sh -i'`,
+      });
+      const response = await fetch(`${daemonUrl}/api/run`, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/x-protobuf" },
+        body: Buffer.from(toBinary(RunReqSchema, shell)),
+        signal: AbortSignal.timeout(10_000),
+      });
+      const body = new Uint8Array(await response.arrayBuffer());
+      if (!response.ok) {
+        const detail = fromBinary(ErrorSchema, body).error;
+        throw new Error(`Launching ${label} failed: HTTP ${response.status} ${detail}\n${daemon?.log()}`);
+      }
+      const reply = fromBinary(SessionResultSchema, body);
+      if (!reply.ok || !reply.session) throw new Error(`Launching ${label} returned no session`);
+      sessionNames.push(reply.session);
+    }
+
+    const vitePort = await freePort();
+    const url = `http://${loopback}:${vitePort}`;
+    // The daemon writes its descriptor before serving requests.
+    vite = start(process.execPath, ["node_modules/vite/bin/vite.js", "--config", "e2e/vite.config.ts"], {
+      ...env,
+      SLOPWEB_E2E_VITE_CACHE: join(root, "vite"),
+      SLOPWEB_NEXT_ENDPOINT: endpoint,
+      SLOPWEB_NEXT_PORT: String(vitePort),
+    });
+    await ready(vite, `${url}/api/health`);
+    await once(control.listen(socket), "listening");
+    process.env.SLOPWEB_E2E_URL = url;
+    process.env.SLOPWEB_E2E_CONTROL = socket;
+    process.env.SLOPWEB_E2E_SESSION = sessionNames[0];
+    process.env.SLOPWEB_E2E_EDIT_FILE = editFile;
+    return cleanup;
+  } catch (error) {
+    await cleanup().catch((cleanupError: unknown) => console.error("E2E cleanup:", cleanupError));
+    throw error;
+  }
+}

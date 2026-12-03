@@ -1,0 +1,28 @@
+const code = new URLSearchParams(location.hash.slice(1)).get("code");
+if (code && /^[a-f0-9]{32}$/.test(code)) {
+  document.querySelector("#code").value = code;
+}
+if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+
+const form = document.querySelector("form");
+const message = document.querySelector("#message");
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = form.querySelector("button");
+  button.disabled = true;
+  try {
+    const response = await fetch(form.action, {
+      method: "POST",
+      body: new URLSearchParams(new FormData(form)),
+      credentials: "same-origin",
+      redirect: "error",
+    });
+    if (response.ok) location.replace("/");
+    else message.textContent = "Pairing failed. Check the code or generate a new one.";
+  } catch {
+    message.textContent = "Could not reach the daemon. Try again.";
+  } finally {
+    button.disabled = false;
+  }
+});

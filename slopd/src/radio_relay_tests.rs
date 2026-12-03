@@ -168,3 +168,100 @@ async fn radio_relay_streams_independently_and_cancels_silent_station_through_ho
         "idle station socket should close promptly when the listener leaves or daemon shuts down",
     );
 }
+
+#[tokio::test]
+async fn radio_relay_accepts_browser_range_probes_and_closes_on_cookie_revocation() {
+    let Some(root) = crate::test_support::isolated_with_env(|command, root| {
+        command
+            .env("SLOPD_CONFIG_ROOT", root)
+            .env("SLOPD_RUNTIME", "slopcar");
+    }) else {
+        return;
+    };
+    let (upstream, closed) = station("Paired").await;
+    let directory = root.join("jukebox");
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(
+        directory.join("test.toml"),
+        format!("[[stream]]\nrate=128\nkey='main'\nurl='{upstream}'\n"),
+    )
+    .unwrap();
+    let manager = manager();
+    let owner = crate::application::Application::from_runtime(&manager);
+    let generation = owner.config_authority.root_generation();
+    let browsers = &owner.services.browser_sessions;
+    let code = browsers.mint(generation).unwrap();
+    let daemon = serve(bind().await, app(&manager)).await;
+    let client = Client::builder().no_proxy().build().unwrap();
+    timeout(WAIT, async {
+        let paired = client
+            .post(format!("{daemon}/pair/exchange"))
+            .header("origin", &daemon)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(format!("code={code}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(paired.status(), StatusCode::NO_CONTENT);
+        let cookie = paired.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap();
+        let id = uuid::Uuid::new_v4();
+        let url = format!("{daemon}/media/radio?station=test&stream=main&listener={id}");
+        let title = format!("{daemon}/media/radio/title?listener={id}");
+        for endpoint in [&url, &title] {
+            let reply = client.get(endpoint).send().await.unwrap();
+            assert_eq!(reply.status(), StatusCode::UNAUTHORIZED);
+        }
+        let mut response = client
+            .get(url)
+            .header("cookie", cookie)
+            .header("range", "bytes=0-")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["content-type"], "audio/aac");
+        assert_eq!(response.headers()["accept-ranges"], "none");
+        assert!(!response.headers().contains_key("content-range"));
+        assert!(!response.headers().contains_key("content-length"));
+        let mut received = Vec::new();
+        while received.len() < 8 {
+            received.extend_from_slice(&response.chunk().await.unwrap().unwrap());
+        }
+        assert_eq!(&received, b"\xffABCDEF\0");
+        let metadata = client
+            .get(&title)
+            .header("cookie", cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(metadata.status(), StatusCode::OK);
+        assert_eq!(metadata.headers()["cache-control"], "no-store");
+        assert_eq!(
+            metadata.json::<serde_json::Value>().await.unwrap(),
+            serde_json::json!({"title": "Paired"})
+        );
+
+        let sessions = browsers.list(generation).unwrap();
+        assert!(browsers.revoke(generation, &sessions[0].id));
+        // Keep the HTTP body open while waiting for the upstream disconnect.
+        closed.await.unwrap();
+        assert!(response.chunk().await.unwrap().is_none());
+        assert_eq!(
+            client
+                .get(title)
+                .header("cookie", cookie)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED,
+        );
+    })
+    .await
+    .expect("cookie revocation should close the active station socket promptly");
+}

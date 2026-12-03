@@ -7,6 +7,7 @@ Generated client bindings consume daemon policy through those read models.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import TYPE_CHECKING
 from typing import Any
@@ -157,7 +158,7 @@ def validate(data: dict[str, Any]) -> None:
         if (
             not isinstance(entry, dict)
             or not isinstance(entry.get('path'), str)
-            or not entry['path'].startswith('/media/')
+            or not entry['path'].startswith(('/media/', '/api/'))
             or not isinstance(entry.get('response'), str)
             or not entry['response']
         ):
@@ -352,12 +353,56 @@ def cs_constants(constants: dict[str, str | bool | int]) -> list[str]:
     return lines
 
 
+def camel(name: str) -> str:
+    head, *rest = name.split('_')
+    return head + ''.join(part.capitalize() for part in rest)
+
+
+def typescript(data: dict[str, Any]) -> str:
+    """Route table pairing each daemon route and method with its Protobuf schemas."""
+    schemas = sorted(
+        {schema for route in data['http']['routes'].values() for pair in route['protobuf'].values() for schema in pair}
+    )
+    lines = [
+        '// Generated from shared/protocol.yaml. Regenerate with `just generate-protocol`.',
+        '',
+        'import {',
+        *[f'  {schema}Schema,' for schema in schemas],
+        '} from "./slopworld_pb";',
+        '',
+        f'export const TOKEN_HEADER = {json.dumps(data["http"]["headers"]["token"])};',
+        f'export const SESSION_HEADER = {json.dumps(data["http"]["headers"]["session"])};',
+        f'export const WS_PATH = {json.dumps(data["http"]["websocket"]["path"])};',
+        '',
+        'export const routes = {',
+    ]
+    for name, route in data['http']['routes'].items():
+        lines.append(f'  {camel(name)}: {{')
+        lines.append(f'    path: {json.dumps(route["path"])},')
+        lines.append(f'    scope: {json.dumps(route["scope"])},')
+        for method, (request, reply) in route['protobuf'].items():
+            lines.append(f'    {method}: [{request}Schema, {reply}Schema],')
+        lines.append('  },')
+    lines += ['} as const;', '', 'export const media = {']
+    for name, route in data['http']['media'].items():
+        lines.append(f'  {camel(name)}: {json.dumps(route["path"])},')
+    lines += ['} as const;', '', 'export const enums = {']
+    for enum_name, values in data['enums'].items():
+        lines.append(f'  {camel(enum_name)}: {json.dumps(values)} as const,')
+    lines += ['};', '', 'export const constants = {']
+    for name, value in data['constants'].items():
+        lines.append(f'  {camel(name)}: {json.dumps(value)},')
+    lines += ['} as const;', '']
+    return '\n'.join(lines)
+
+
 def outputs(data: dict[str, Any]) -> dict[Path, str]:
     rust_dir = ROOT / 'slopd/src/shared'
     cs_dir = ROOT / 'mod/Source/SlopWorld/Client/Generated'
     return {
         rust_dir / 'protocol.rs': rust(data['protocol']),
         cs_dir / 'WireProtocol.cs': csharp(data['protocol']),
+        ROOT / 'slopweb-next/src/protocol/gen/routes.ts': typescript(data['protocol']),
     }
 
 

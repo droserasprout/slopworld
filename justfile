@@ -55,11 +55,11 @@ format: bench-format sidecar-format tools-format daemon-format mod-format web-fo
 
 # Check sources without rewriting them
 [group('Check and fix')]
-lint: bench-lint sidecar-lint tools-lint daemon-lint mod-lint web-lint
+lint: bench-lint sidecar-lint tools-lint daemon-lint mod-lint web-lint client-lint
 
 # Run regular game-free tests
 [group('Check and fix')]
-test: daemon-test sidecar-test mod-test web-host-build web-host-test test-tools web-test-runtime
+test: daemon-test sidecar-test mod-test web-host-build web-host-test test-tools web-test-runtime client-test
 
 # Run all game-free Python, pager and benchmark-helper tests
 [group('Check and fix')]
@@ -67,6 +67,7 @@ test-tools: tools-test tools-test-pager
 
 import 'just/daemon.just'
 import 'just/mod.just'
+import 'just/client.just'
 import 'just/tools.just'
 import 'just/generate.just'
 import 'just/coverage.just'

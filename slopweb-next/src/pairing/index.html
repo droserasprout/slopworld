@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Pair with SlopWorld</title>
+    <link rel="stylesheet" href="/pair/style.css">
+    <script defer src="/pair/pair.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Pair with SlopWorld</h1>
+      <p>Run <code>slopctl web pair</code> and enter the one-time code.</p>
+      <form method="post" action="/pair/exchange">
+        <label for="code">Pairing code</label>
+        <input id="code" name="code" required autocomplete="off" spellcheck="false" maxlength="32" pattern="[a-f0-9]{32}">
+        <button type="submit">Pair this browser</button>
+      </form>
+      <p role="status" id="message"></p>
+    </main>
+  </body>
+</html>

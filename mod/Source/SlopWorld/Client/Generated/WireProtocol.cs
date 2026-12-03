@@ -77,6 +77,13 @@ namespace SlopWorld
             public const string Files = "/api/files";
             public const string Search = "/api/search";
             public const string Git = "/api/git";
+            public const string ClientPreferencesImport = "/api/client/preferences/import";
+            public const string ClientPreferences = "/api/client/preferences/:device";
+            public const string WebPair = "/api/web/pair";
+            public const string WebSessions = "/api/web/sessions";
+            public const string WebSession = "/api/web/sessions/:id";
+            public const string FontCatalog = "/api/fonts";
+            public const string FontObject = "/api/fonts/:hash";
             public const string RadioRelay = "/media/radio";
             public const string RadioRelayTitle = "/media/radio/title";
         }
@@ -92,6 +99,7 @@ namespace SlopWorld
             public const string Audio = "audio";
             public const string Jukebox = "jukebox";
             public const string Clipboard = "clipboard";
+            public const string ClientPreferencesChanged = "client_preferences_changed";
         }
 
         internal static class Messages
