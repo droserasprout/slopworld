@@ -25,6 +25,8 @@ export interface SocketHandlers {
 
 export interface DaemonSocket {
   readonly endpointIdentity?: number;
+  /** The `/api/health` reply read while connecting, so the hub need not read it again. */
+  readonly health?: Uint8Array;
   send(bytes: Uint8Array): void;
   close(): void;
 }

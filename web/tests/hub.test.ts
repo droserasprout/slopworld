@@ -50,8 +50,11 @@ describe("Hub", () => {
     const hub = new Hub(transport, new FakeClock());
     hub.start();
     await tick();
+    // A connect reads nothing (the snapshot push carries the catalog); an explicit read can still lose.
+    expect(transport.pendingHttp.length).toBe(0);
+    void hub.refreshSessions();
     transport.sockets[0]!.handlers.message(pushSessions("pushed"));
-    transport.pendingHttp[0]!(sessionsBytes("stale"));
+    transport.pendingHttp.at(-1)!(sessionsBytes("stale"));
     await tick();
     expect(hub.sessions.get().map((s) => s.name)).toEqual(["pushed"]);
   });

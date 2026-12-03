@@ -45,8 +45,11 @@ export class ProjectsService {
   readonly selection = new Value<readonly string[] | null>(savedSelection());
 
   constructor(readonly hub: Hub) {
+    // The pushed list has no worktrees: a push still reads them, so the connect
+    // snapshot's push is the only read a connect needs.
     this.catalog = new Resource<ProjectEntry[]>(hub, {
       refreshOn: ["projects"],
+      snapshot: true,
       load: async (hub) => {
         const { projects } = await hub.call("projects", "GET");
         return Promise.all(projects.map(async (project) => {

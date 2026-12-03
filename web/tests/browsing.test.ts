@@ -6,11 +6,12 @@ import { SearchService } from "../src/app/services/search";
 import { Hub } from "../src/hub/hub";
 import {
   BrowseResultSchema,
+  EventSchema,
   ProjectsReplySchema,
   SearchResultSchema,
   WorktreesReplySchema,
 } from "../src/protocol/gen/slopworld_pb";
-import type { DaemonSocket, HttpMethod, Transport } from "../src/transport/types";
+import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
 import "../src/sidebar/index";
 import { sidebarTabs } from "../src/sidebar/registry";
 import "../src/views/index";
@@ -68,7 +69,11 @@ class BrowseTransport implements Transport {
     return new Uint8Array();
   }
 
-  async connect(): Promise<DaemonSocket> {
+  async connect(handlers: SocketHandlers): Promise<DaemonSocket> {
+    // Like `send_initial_snapshot`: the projects push follows the open socket.
+    setTimeout(() => handlers.message(toBinary(EventSchema, create(EventSchema, {
+      payload: { case: "projects", value: {} },
+    }))), 0);
     return { send() {}, close() {} };
   }
 }

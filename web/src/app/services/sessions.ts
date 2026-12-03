@@ -29,9 +29,12 @@ export class Sessions {
   readonly #editing = new Set<string>();
 
   constructor(readonly hub: Hub) {
+    // Launch handoffs wait for an authoritative read, so a push only triggers one.
+    // The connect snapshot's push is that read's trigger; no separate connect read.
     this.catalog = new Resource<SessionView[]>(hub, {
       load: async (hub) => (await hub.call("sessions", "GET")).sessions,
       refreshOn: ["sessions"],
+      snapshot: true,
     });
     this.storage = new Resource<StoredState[]>(hub, {
       load: async (hub) => (await hub.call("state", "GET", { query: { sizes: false } })).entries,

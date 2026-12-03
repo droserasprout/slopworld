@@ -9,17 +9,28 @@
 //! - Concurrent `refresh()` callers share the winning result.
 //! - Loading is lazy: the first `retain()` starts it, the last `release()` stops
 //!   following pushes and reconnects. The value stays cached.
+//! - A `snapshot` value arrives in the socket's first messages (the daemon's
+//!   `send_initial_snapshot`), so a connect reads nothing over HTTP, as the mod
+//!   applies those pushes directly. Only a missing push falls back to a read.
 
 import type { EventCase, EventValue, Hub } from "./hub";
 import { describeError } from "../protocol/wire";
 import { Value } from "./value";
+
+/** How long a `snapshot` resource waits for its push after a connect before reading. */
+const SNAPSHOT_GRACE_MS = 2000;
 
 export interface ResourceOptions<T, C extends EventCase = EventCase> {
   load(hub: Hub): Promise<T>;
   /** Socket events that make the current value stale. */
   refreshOn?: readonly C[];
   /** Publish a push directly instead of refreshing. Return undefined to refresh instead. */
-  applyPush?: (kind: C, value: EventValue<C>) => T | undefined;
+  applyPush?(kind: C, value: EventValue<C>): T | undefined;
+  /**
+   * The daemon pushes this value right after every connect (to clients allowed to
+   * read it): skip the HTTP read on connect unless no value arrives meanwhile.
+   */
+  snapshot?: boolean;
 }
 
 export class Resource<T, C extends EventCase = EventCase> {
@@ -28,7 +39,10 @@ export class Resource<T, C extends EventCase = EventCase> {
   readonly loading = new Value(false);
 
   #revision = 0;
+  /** Counts values published, by a read or a push. */
+  #published = 0;
   #refs = 0;
+  #snapshotTimer: unknown = null;
   #pending: Promise<void> | null = null;
   #detach: (() => void)[] = [];
 
@@ -63,6 +77,7 @@ export class Resource<T, C extends EventCase = EventCase> {
         const next = await this.options.load(this.hub);
         if (revision !== this.#revision || generation !== this.hub.generation) return;
         this.error.set(null);
+        this.#markPublished();
         this.value.set(next);
       } catch (error) {
         if (revision !== this.#revision || generation !== this.hub.generation) return;
@@ -78,6 +93,7 @@ export class Resource<T, C extends EventCase = EventCase> {
   /** Publish a locally known newer value (e.g. a mutation reply); stale reads lose. */
   publish(value: T): void {
     this.#revision++;
+    this.#markPublished();
     this.loading.set(false);
     this.error.set(null);
     this.value.set(value);
@@ -97,7 +113,10 @@ export class Resource<T, C extends EventCase = EventCase> {
   #attach(): void {
     const offEndpoint = this.hub.endpointIdentity?.subscribe(() => this.#resetEndpoint());
     if (offEndpoint) this.#detach.push(offEndpoint);
-    this.#detach.push(this.hub.onConnected(() => void this.refresh()));
+    this.#detach.push(this.hub.onConnected((generation) => {
+      if (this.options.snapshot) this.#awaitSnapshot(generation);
+      else void this.refresh();
+    }));
     for (const kind of this.options.refreshOn ?? []) {
       this.#detach.push(
         this.hub.on(kind, (pushed) => {
@@ -110,7 +129,28 @@ export class Resource<T, C extends EventCase = EventCase> {
     void this.refresh();
   }
 
+  #awaitSnapshot(generation: number): void {
+    this.#cancelSnapshotWait();
+    const published = this.#published;
+    this.#snapshotTimer = this.hub.clock.setTimeout(() => {
+      this.#snapshotTimer = null;
+      if (this.#refs && generation === this.hub.generation && published === this.#published) void this.refresh();
+    }, SNAPSHOT_GRACE_MS);
+  }
+
+  #markPublished(): void {
+    this.#published++;
+    this.#cancelSnapshotWait();
+  }
+
+  #cancelSnapshotWait(): void {
+    if (this.#snapshotTimer === null) return;
+    this.hub.clock.clearTimeout(this.#snapshotTimer);
+    this.#snapshotTimer = null;
+  }
+
   #detachAll(): void {
+    this.#cancelSnapshotWait();
     for (const off of this.#detach.splice(0)) off();
   }
 }

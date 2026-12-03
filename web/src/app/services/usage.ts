@@ -5,7 +5,12 @@ import { Resource } from "../../hub/resource";
 import type { UsageRow, UsageSnapshot } from "../../protocol/gen/slopworld_pb";
 
 export function createUsage(hub: Hub) {
-  return new Resource(hub, { load: (hub) => hub.call("usage", "GET"), refreshOn: ["usage"] });
+  return new Resource(hub, {
+    load: (hub) => hub.call("usage", "GET"),
+    refreshOn: ["usage"],
+    applyPush: (_, usage) => usage,
+    snapshot: true,
+  });
 }
 
 export function resetDeadline(snapshot: UsageSnapshot, row: UsageRow): number | undefined {

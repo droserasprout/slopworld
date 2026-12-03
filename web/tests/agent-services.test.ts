@@ -87,6 +87,13 @@ class TestDaemon implements Transport {
 
   async connect(handlers: SocketHandlers): Promise<DaemonSocket> {
     this.sockets.push(handlers);
+    // Like `send_initial_snapshot`: the catalog and usage follow the open socket.
+    setTimeout(() => {
+      handlers.message(toBinary(EventSchema, create(EventSchema, {
+        payload: { case: "sessions", value: { sessions: this.sessions } },
+      })));
+      handlers.message(toBinary(EventSchema, create(EventSchema, { payload: { case: "usage", value: this.usage } })));
+    }, 0);
     return { send() {}, close() {} };
   }
 
@@ -96,9 +103,10 @@ class TestDaemon implements Transport {
     })));
   }
 
-  invalidateUsage() {
+  /** The daemon pushes the whole snapshot; the client applies it as the mod does. */
+  pushUsage() {
     this.sockets.at(-1)!.message(toBinary(EventSchema, create(EventSchema, {
-      payload: { case: "usage", value: { fetchedMs: 1n } },
+      payload: { case: "usage", value: this.usage },
     })));
   }
 }
@@ -230,7 +238,7 @@ describe("task and usage refresh", () => {
     const release = usage.retain();
     const row = { key: "codex-5h", provider: "codex", poll: true, stale: true, window: { resetsIn: 30n } };
     daemon.usage = create(UsageSnapshotSchema, { fetchedMs: 10_000n, sourceFetchedMs: { codex: 1000n }, rows: [row] });
-    daemon.invalidateUsage();
+    daemon.pushUsage();
     await nextTurn();
     const snapshot = usage.value.get()!;
     expect(snapshot.fetchedMs).toBe(10_000n);
