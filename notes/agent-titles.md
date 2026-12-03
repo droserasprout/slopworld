@@ -13,6 +13,11 @@ The `once` policy consumes its attempt even on failure. Recovery may restore the
 current conversation's cached title; a new conversation or run clears it. The cache
 stores digests and summaries, not prompt text.
 
+The session list shows a non-blank label, then the summary, then the terminal title
+(`session/views.rs` `shown_title`). Frames re-announce sessions for a title move only
+when that listed title changes, so an animated terminal title behind a label or summary
+travels in screen events alone.
+
 The daemon reads the provider key. This does not isolate the key from agents: the Pi
 preset can also forward `OPENROUTER_API_KEY`. Settings and key handling belong to
 [Summaries](../docs/src/agents/usage-and-summaries.md#prompt-summaries).

@@ -389,6 +389,43 @@ async fn metadata_only_frame_updates_the_screen_and_emits_no_content_change() {
 }
 
 #[tokio::test]
+async fn title_animation_announces_sessions_only_when_the_listed_title_changes() {
+    for (label, announced) in [(None, true), (Some("Named"), false)] {
+        let manager = crate::session::test_manager(Config::default());
+        manager.live.write().await.insert(
+            "agent".into(),
+            Live::new(
+                SessionCfg {
+                    name: "agent".into(),
+                    label: label.map(str::to_owned),
+                    ..Default::default()
+                },
+                TitleCapture::default(),
+            ),
+        );
+        let mut events = manager.application.subscribe();
+        let frame = |title: &str| Frame {
+            title: title.into(),
+            ..test_frame("same", 7)
+        };
+        // Settle the activity transition first, so only the title moves afterwards.
+        manager.apply_frame("agent", frame("⠋ Working")).await;
+        manager.apply_frame("agent", frame("⠙ Working")).await;
+        while events.try_recv().is_ok() {}
+
+        manager.apply_frame("agent", frame("⠹ Working")).await;
+
+        assert!(
+            matches!(events.try_recv(), Ok(event) if matches!(event.event(), Event::Screen { .. }))
+        );
+        let sessions = std::iter::from_fn(|| events.try_recv().ok())
+            .filter(|event| matches!(event.event(), Event::Sessions { .. }))
+            .count();
+        assert_eq!(sessions > 0, announced, "label {label:?}");
+    }
+}
+
+#[tokio::test]
 async fn cursor_only_frame_does_not_keep_a_quiet_session_working() {
     let manager = crate::session::test_manager(Config::default());
     manager.live.write().await.insert(

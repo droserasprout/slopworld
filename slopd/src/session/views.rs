@@ -89,14 +89,7 @@ impl SessionRuntime {
                         process_running: l.process_running,
                         last_change: l.last_change,
                         state_since: l.state_since,
-                        title: l
-                            .cfg
-                            .label
-                            .clone()
-                            .filter(|label| !label.trim().is_empty())
-                            .or_else(|| l.title.title().map(str::to_owned))
-                            .or_else(|| l.screen.as_ref().map(|s| s.title.clone()))
-                            .unwrap_or_default(),
+                        title: shown_title(l).to_owned(),
                         bell: l.bell,
                         run_id: l.run_id,
                         seq: l.seq,
@@ -113,6 +106,17 @@ impl SessionRuntime {
             sessions: self.views().await,
         });
     }
+}
+
+/// The listed title: a non-blank label, then the summary, then the terminal's own title.
+pub(super) fn shown_title(l: &Live) -> &str {
+    l.cfg
+        .label
+        .as_deref()
+        .filter(|label| !label.trim().is_empty())
+        .or_else(|| l.title.title())
+        .or_else(|| l.screen.as_ref().map(|s| s.title.as_str()))
+        .unwrap_or_default()
 }
 
 /// Presentation follows stable identity too, so a reused name cannot acquire a sidebar child.

@@ -240,6 +240,10 @@ impl SessionRuntime {
         }
 
         let mut effects = FrameEffects::default();
+        // A label or summary hides terminal title animation from the session list.
+        let shown_before = delta
+            .title_moved
+            .then(|| super::super::views::shown_title(l).to_owned());
         if delta.screen_changed {
             effects.screen = Some(commit_screen(l, name, previous, frame, &delta, captured_at));
         }
@@ -250,8 +254,9 @@ impl SessionRuntime {
                 effects.activity = Some(ActivityRecord::from_live(l));
             }
         }
-        // Titles and newly latched bells must also reach inactive tabs.
-        effects.announce |= delta.title_moved;
+        // Listed titles and newly latched bells must also reach inactive tabs.
+        effects.announce |=
+            shown_before.is_some_and(|before| before != super::super::views::shown_title(l));
         if delta.bell && !l.bell {
             l.bell = true;
             effects.announce = true;
