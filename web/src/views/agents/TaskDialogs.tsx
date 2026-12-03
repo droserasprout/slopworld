@@ -8,17 +8,17 @@ import { useValue } from "../../ui/reactive";
 import { FormActions, ProjectField, useResource, useSubmission, WorktreeField } from "./forms";
 import { openTerminal, showActionError } from "./sessionUi";
 
-export function openWorkerDialog(): void {
-  openDialog("Spawn worker", (close) => <WorkerDialog close={close} />, { wide: true });
+export function openWorkerDialog(project = ""): void {
+  openDialog("Spawn worker", (close) => <WorkerDialog close={close} project={project} />, { wide: true });
 }
 
-function WorkerDialog(props: { close: () => void }) {
+function WorkerDialog(props: { close: () => void; project: string }) {
   const app = useApp();
   const { launchCatalog, tasks } = app.services;
   const templates = useResource(launchCatalog.templates);
   const templateError = useValue(launchCatalog.templates.error);
   const [name, setName] = createSignal("");
-  const [project, setProject] = createSignal("");
+  const [project, setProject] = createSignal(props.project);
   const [worktree, setWorktree] = createSignal("");
   const [worktreeName, setWorktreeName] = createSignal("");
   const [base, setBase] = createSignal("");

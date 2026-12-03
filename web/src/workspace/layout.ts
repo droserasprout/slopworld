@@ -179,6 +179,14 @@ export function updateProps(root: LayoutNode, paneId: string, props: Record<stri
   }))!;
 }
 
+/** Swap a pane's view and props in place, keeping its id, tab position and focus. */
+export function replacePane(root: LayoutNode, paneId: string, view: string, props: Record<string, string>): LayoutNode {
+  return mapGroups(root, (g) => ({
+    ...g,
+    panes: g.panes.map((p) => (p.id === paneId ? { ...p, view, props: { ...props } } : p)),
+  }))!;
+}
+
 /** Move a pane into another group as a tab, or beside it when `side` is given. */
 export function movePane(root: LayoutNode, paneId: string, targetGroupId: string, side?: Side): LayoutNode {
   const found = findPane(root, paneId);

@@ -39,7 +39,7 @@ export function TaskFeed(props: { sidebar?: boolean }) {
   return (
     <section class={props.sidebar ? "agent-sidebar" : "agent-workspace"} aria-label="Task feed">
       <div class="agent-toolbar">
-        <Button kind="primary" onClick={openWorkerDialog}>Spawn worker</Button>
+        <Button kind="primary" onClick={() => openWorkerDialog()}>Spawn worker</Button>
         <Button onClick={openAssignmentDialog}>Assign</Button>
         <Show when={props.sidebar}>
           <Button onClick={() => openTaskFeed(app)}>Open feed</Button>

@@ -1,4 +1,7 @@
-//! Renders the layout tree: splits with drag handles, tab groups, and pane views.
+//! Renders the layout tree: splits with drag handles, pane groups, and pane views.
+//! Groups have no tab strip or header: the sidebar tree lists every pane and the top
+//! bar names the focused one. Drop a tree row on a group to stack it there, or near
+//! an edge to split beside it.
 //!
 //! Nodes are keyed by ID so a layout edit keeps unaffected panes mounted. Hidden
 //! tabs stay mounted (terminals keep their subscription and scroll position).
@@ -8,9 +11,9 @@ import { Dynamic } from "@solidjs/web";
 import { useApp } from "../app/context";
 import { viewDefinition } from "../views/registry";
 import { type Group, type LayoutNode, type PaneRef, type Side, type Split } from "../workspace/layout";
+import { isPaneDrag, PANE_MIME, SESSION_MIME } from "../workspace/drag";
 import { useValue } from "./reactive";
 
-const DRAG_MIME = "application/x-slop-pane";
 
 export function WorkspaceView() {
   const app = useApp();
@@ -120,24 +123,24 @@ function GroupView(props: { group: Accessor<Group> }) {
 
   return (
     <section class={["group", { focused: groupFocused() }]}>
-      <div class="tabs" role="tablist" onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
-        const id = e.dataTransfer?.getData(DRAG_MIME);
-        if (id) app.workspace.move(id, props.group().id);
-      }}>
-        <For each={props.group().panes} keyed={(p) => p.id}>
-          {(pane) => <Tab pane={pane} active={() => props.group().active === pane().id} />}
-        </For>
-      </div>
       <div
         class="group-body"
         onDragOver={(e) => {
-          if (e.dataTransfer?.types.includes(DRAG_MIME)) e.preventDefault();
+          if (isPaneDrag(e)) e.preventDefault();
         }}
         onDrop={(e) => {
-          const id = e.dataTransfer?.getData(DRAG_MIME);
-          if (!id) return;
+          const id = e.dataTransfer?.getData(PANE_MIME);
+          const session = e.dataTransfer?.getData(SESSION_MIME);
+          if (!id && !session) return;
           e.preventDefault();
-          app.workspace.move(id, props.group().id, dropSide(e, e.currentTarget as HTMLElement));
+          const side = dropSide(e, e.currentTarget as HTMLElement);
+          if (id) {
+            app.workspace.move(id, props.group().id, side);
+          } else {
+            // Open the dropped session here: stacked in this group, or split beside it.
+            app.workspace.focus(props.group().active);
+            app.workspace.open("terminal", { session: session! }, side ? { side } : {});
+          }
         }}>
         <For each={props.group().panes} keyed={(p) => p.id}>
           {(pane) => (
@@ -150,37 +153,6 @@ function GroupView(props: { group: Accessor<Group> }) {
         </For>
       </div>
     </section>
-  );
-}
-
-function Tab(props: { pane: Accessor<PaneRef>; active: Accessor<boolean> }) {
-  const app = useApp();
-  const definition = () => viewDefinition(props.pane().view);
-  const dirty = useValue(app.workspace.dirtyPanes);
-  return (
-    <div
-      class={["tab", { active: props.active() }]}
-      role="tab"
-      draggable="true"
-      title={definition()?.tooltip?.(props.pane().props) ?? definition()?.title(props.pane().props)}
-      onDragStart={(e) => e.dataTransfer?.setData(DRAG_MIME, props.pane().id)}
-      onMouseDown={(e) => {
-        if (e.button === 0) app.workspace.focus(props.pane().id);
-      }}
-      onAuxClick={(e) => {
-        if (e.button === 1) app.workspace.close(props.pane().id);
-      }}>
-      <span class="tab-icon">{definition()?.icon ?? "•"}</span>
-      <span class="tab-title">{definition()?.title(props.pane().props) ?? props.pane().view}{dirty().has(props.pane().id) ? " *" : ""}</span>
-      <button
-        type="button"
-        class="tab-close"
-        aria-label="Close"
-        onMouseDown={(e) => e.stopPropagation()}
-        onClick={() => app.workspace.close(props.pane().id)}>
-        ×
-      </button>
-    </div>
   );
 }
 

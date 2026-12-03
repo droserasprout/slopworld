@@ -5,6 +5,7 @@
 
 import { createContext, useContext } from "solid-js";
 import type { Hub } from "../hub/hub";
+import type { SidebarModel } from "../sidebar/tree/model";
 import type { CommandRegistry } from "../workspace/commands";
 import type { Workspace } from "../workspace/workspace";
 import type { Services } from "./services";
@@ -14,6 +15,7 @@ export interface AppContext {
   readonly workspace: Workspace;
   readonly commands: CommandRegistry;
   readonly services: Services;
+  readonly sidebar: SidebarModel;
 }
 
 export const AppCtx = createContext<AppContext>();

@@ -1,8 +1,8 @@
 import type { AppContext } from "../../app/context";
-import { removeSession } from "../../sidebar/agents/AgentsTab";
 import type { Command } from "../../workspace/commands";
 import { openLabelDialog, openShellDialog, openTrashDialog } from "./SessionDialogs";
 import { openSessionEditor } from "./SessionEditor";
+import { removeSession } from "./sessionActions";
 import { canAct, runSessionAction } from "./sessionUi";
 import { openAssignmentDialog, openWorkerDialog } from "./TaskDialogs";
 import { openTaskFeed } from "./TaskViews";
@@ -20,7 +20,7 @@ export function agentCommands(app: AppContext): Command[] {
   };
   return [
     { id: "session.new.agent", title: "New agent", category: "Sessions", run: () => openSessionEditor() },
-    { id: "session.new.shell", title: "New host shell", category: "Sessions", run: openShellDialog },
+    { id: "session.new.shell", title: "New host shell", category: "Sessions", run: () => openShellDialog() },
     { id: "session.trash", title: "Open agent trash", category: "Sessions", run: openTrashDialog },
     { id: "session.edit", title: "Edit or rename focused agent", category: "Sessions", enabled: editable,
       run: () => { const session = focused(); if (session) openSessionEditor(session); } },
@@ -39,6 +39,6 @@ export function agentCommands(app: AppContext): Command[] {
     })),
     { id: "tasks.feed", title: "Open task feed", category: "Tasks", run: () => openTaskFeed(app) },
     { id: "tasks.assign", title: "Assign a task", category: "Tasks", run: openAssignmentDialog },
-    { id: "tasks.worker", title: "Spawn worker", category: "Tasks", run: openWorkerDialog },
+    { id: "tasks.worker", title: "Spawn worker", category: "Tasks", run: () => openWorkerDialog() },
   ];
 }

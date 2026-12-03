@@ -1,15 +1,24 @@
-//! Command palette: fuzzy search over registered commands and sessions.
+//! Command palette: fuzzy search over registered commands and sessions, plus the
+//! nested, filterable Add… levels from the creation tree.
 
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { useApp } from "../app/context";
-import { openSession } from "../sidebar/agents/AgentsTab";
+import { creationEntries, type CreationEntry } from "../app/creation";
+import { Value } from "../hub/value";
+import { openSession } from "../sidebar/agents/AgentsTree";
 import { useValue } from "./reactive";
+
+/** Set before opening the palette to start in the Add… levels. */
+export const paletteAddMode = new Value(false);
 
 interface Entry {
   readonly id: string;
   readonly title: string;
   readonly detail: string;
   readonly keys: string;
+  readonly disabled?: boolean;
+  /** Choosing descends into these entries instead of running. */
+  readonly children?: () => CreationEntry[];
   run(): void;
 }
 
@@ -47,6 +56,10 @@ function PaletteBody() {
   const [query, setQuery] = createSignal("");
   const [index, setIndex] = createSignal(0);
   const [revision, setRevision] = createSignal(0);
+  // Add… levels: each entry is the list shown at that depth, with its title.
+  const [levels, setLevels] = createSignal<{ title: string; entries: CreationEntry[] }[]>(
+    paletteAddMode.get() ? [{ title: "Add", entries: creationEntries(app) }] : []);
+  paletteAddMode.set(false);
   let input!: HTMLInputElement;
 
   onSettled(() => {
@@ -54,8 +67,28 @@ function PaletteBody() {
     return app.commands.subscribe(() => setRevision((r) => r + 1));
   });
 
+  const level = () => levels().at(-1);
+  const levelEntries = (list: readonly CreationEntry[]): Entry[] => list.map((entry, i) => ({
+    id: `add:${i}:${entry.label}`,
+    title: entry.label,
+    detail: entry.detail ?? "",
+    keys: entry.children ? "▸" : "",
+    disabled: entry.enabled ? !entry.enabled() : false,
+    children: entry.children,
+    run: () => entry.run?.(),
+  }));
+
   const entries = createMemo<Entry[]>(() => {
     revision();
+    const nested = level();
+    if (nested) {
+      const q = query().trim();
+      return levelEntries(nested.entries)
+        .map((e) => ({ e, score: fuzzyScore(q, `${e.title} ${e.detail}`) }))
+        .filter((x): x is { e: Entry; score: number } => x.score !== null)
+        .sort((a, b) => a.score - b.score)
+        .map((x) => x.e);
+    }
     const commands: Entry[] = app.commands
       .list()
       .filter((c) => !c.hidden && (!c.enabled || c.enabled()))
@@ -87,7 +120,14 @@ function PaletteBody() {
     app.workspace.requestFocus();
   };
   const choose = (entry: Entry | undefined) => {
-    if (!entry) return;
+    if (!entry || entry.disabled) return;
+    if (entry.children) {
+      setLevels((list) => [...list, { title: entry.title, entries: entry.children!() }]);
+      setQuery("");
+      input.value = "";
+      setIndex(0);
+      return;
+    }
     close();
     entry.run();
   };
@@ -98,6 +138,12 @@ function PaletteBody() {
       case "Escape":
         e.preventDefault();
         close();
+        break;
+      case "Backspace":
+        if (query() || !levels().length) return;
+        e.preventDefault();
+        setLevels((list) => list.slice(0, -1));
+        setIndex(0);
         break;
       case "ArrowDown":
         e.preventDefault();
@@ -117,10 +163,13 @@ function PaletteBody() {
   return (
     <div class="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div class="palette" role="dialog" aria-label="Command palette">
+        <Show when={levels().length}>
+          <div class="palette-crumbs">{levels().map(({ title }) => title).join(" › ")} <span>(Backspace goes up)</span></div>
+        </Show>
         <input
           ref={input}
           class="palette-input"
-          placeholder="Type a command or session…"
+          placeholder={levels().length ? "Filter…" : "Type a command or session…"}
           spellcheck={false}
           onInput={(e) => {
             setQuery(e.currentTarget.value);
@@ -132,7 +181,7 @@ function PaletteBody() {
           <For each={entries()} keyed={(e) => e.id} fallback={<li class="palette-empty">No matches</li>}>
             {(entry, i) => (
               <li
-                class={["palette-item", { selected: i() === index() }]}
+                class={["palette-item", { selected: i() === index(), disabled: entry().disabled }]}
                 onMouseEnter={() => setIndex(i())}
                 onMouseDown={(e) => {
                   e.preventDefault();

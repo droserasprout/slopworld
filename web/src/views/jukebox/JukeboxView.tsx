@@ -2,7 +2,7 @@
 
 import { For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
-import { openSession } from "../../sidebar/agents/AgentsTab";
+import { openSession } from "../../sidebar/agents/AgentsTree";
 import { Button, Checkbox, EmptyState, Field, Select, Status } from "../../ui/kit/Fields";
 import { useValue } from "../../ui/reactive";
 import type { ViewDefinition } from "../registry";

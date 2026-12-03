@@ -17,6 +17,7 @@ import {
   neighbor,
   pane,
   parseLayout,
+  replacePane,
   resizeSplit,
   splitBeside,
   updateProps,
@@ -41,13 +42,18 @@ interface DeviceLayout {
   focused: string | null;
   sidebarTab: string;
   sidebarVisible: boolean;
+  sidebarTabOpen: boolean;
 }
 
 export class Workspace {
   readonly layout = new Value<LayoutNode | null>(null);
   readonly focused = new Value<string | null>(null);
-  readonly sidebarTab = new Value<string>("agents");
+  /** Tab shown in the lower sidebar pane (Files, Git, Search, Tasks, Library). */
+  readonly sidebarTab = new Value<string>("files");
+  /** The whole sidebar column (tree and tab pane); Ctrl+B. */
   readonly sidebarVisible = new Value(true);
+  /** The lower tab pane below the always-on tree; F2–F6 toggle it. */
+  readonly sidebarTabOpen = new Value(true);
   /** Bumped when keyboard focus should move into the focused pane's content. */
   readonly focusRequest = new Value(0);
   /** The command palette is open; global chords other than its toggle are suspended. */
@@ -55,7 +61,7 @@ export class Workspace {
   readonly dirtyPanes = new Value<ReadonlySet<string>>(new Set());
   readonly #closeGuards = new Map<string, (close: () => void) => void>();
 
-  #overlay: DeviceLayout = { active: {}, focused: null, sidebarTab: "agents", sidebarVisible: true };
+  #overlay: DeviceLayout = { active: {}, focused: null, sidebarTab: "files", sidebarVisible: true, sidebarTabOpen: true };
 
   constructor(
     readonly knownView: (view: string) => boolean,
@@ -157,6 +163,14 @@ export class Workspace {
     this.focusRequest.set(this.focusRequest.get() + 1);
   }
 
+  /** Show another view in an existing pane (a preview slot), then focus it. */
+  replace(paneId: string, view: string, props: Record<string, string>, options: { background?: boolean } = {}): void {
+    const root = this.layout.get();
+    if (!root || !findPane(root, paneId)) return;
+    this.#set(activate(replacePane(root, paneId, view, props), paneId));
+    if (!options.background) this.focus(paneId);
+  }
+
   setProps(paneId: string, props: Record<string, string>): void {
     const root = this.layout.get();
     if (root) this.#set(updateProps(root, paneId, props));
@@ -212,13 +226,24 @@ export class Workspace {
 
   // ---- sidebar -----------------------------------------------------------------
 
+  /** Show a tab in the lower pane, or close the pane when that tab is already shown. */
   showSidebarTab(id: string): void {
-    if (this.sidebarTab.get() === id && this.sidebarVisible.get()) {
-      this.sidebarVisible.set(false);
+    if (this.sidebarTab.get() === id && this.sidebarTabOpen.get() && this.sidebarVisible.get()) {
+      this.sidebarTabOpen.set(false);
     } else {
       this.sidebarTab.set(id);
+      this.sidebarTabOpen.set(true);
       this.sidebarVisible.set(true);
     }
+    this.#persist();
+  }
+
+  /** Bumped when keyboard focus should move to the sidebar tree (F1). */
+  readonly treeFocusRequest = new Value(0);
+
+  focusTree(): void {
+    if (!this.sidebarVisible.get()) this.sidebarVisible.set(true);
+    this.treeFocusRequest.set(this.treeFocusRequest.get() + 1);
     this.#persist();
   }
 
@@ -249,13 +274,16 @@ export class Workspace {
         (entry): entry is [string, string] => typeof entry[1] === "string",
       )),
       focused: typeof saved.focused === "string" ? saved.focused : null,
-      sidebarTab: typeof saved.sidebarTab === "string" ? saved.sidebarTab : "agents",
+      // The Agents tree is no longer a tab; older layouts named it here.
+      sidebarTab: typeof saved.sidebarTab === "string" && saved.sidebarTab !== "agents" ? saved.sidebarTab : "files",
       sidebarVisible: typeof saved.sidebarVisible === "boolean" ? saved.sidebarVisible : true,
+      sidebarTabOpen: typeof saved.sidebarTabOpen === "boolean" ? saved.sidebarTabOpen : saved.sidebarTab !== "agents",
     };
     if (JSON.stringify(next) === JSON.stringify(this.#overlay)) return false;
     this.#overlay = next;
     this.sidebarTab.set(next.sidebarTab);
     this.sidebarVisible.set(next.sidebarVisible);
+    this.sidebarTabOpen.set(next.sidebarTabOpen);
     return true;
   }
 
@@ -284,6 +312,7 @@ export class Workspace {
       focused: this.focused.get(),
       sidebarTab: this.sidebarTab.get(),
       sidebarVisible: this.sidebarVisible.get(),
+      sidebarTabOpen: this.sidebarTabOpen.get(),
     };
     this.preferences?.set("device", "workspace", this.#overlay);
     this.#cache();
