@@ -3,6 +3,7 @@
 
 mod bind;
 pub(crate) mod cache;
+mod claude;
 mod codex;
 mod host;
 pub(crate) mod images;
@@ -66,6 +67,10 @@ pub(crate) async fn prepare_launch(
     let table = s.preset_table();
     let presets = presets_with_environment(cfg, s, p, &table, &environment)?;
     network::prepare(cfg, s, p, &presets)?;
+    // Before planning: read-write binds skip sources that do not exist yet.
+    if let Some(home) = dirs::home_dir() {
+        claude::prepare_state_file(&presets, &home)?;
+    }
     let plan = build_plan(cfg, s, p, &presets, &environment)?;
     prepare_preset_caches(&plan.cache_dirs)?;
     Ok(plan)
