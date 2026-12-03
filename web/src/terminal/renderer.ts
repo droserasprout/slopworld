@@ -250,28 +250,41 @@ export class TerminalRenderer {
     const runs = this.#runs(frame.lines[cy] ?? "");
     const under = runs.find((run) => cx >= run.col && cx < run.col + run.cells);
     const wide = under && !isNarrowRun(under);
-    const left = (wide ? under.col : cx) * cw;
-    const width = (wide ? under.cells : 1) * cw;
-    const top = cy * ch;
+    const col = wide ? under.col : cx;
+    const cells = wide ? under.cells : 1;
+    // The row's own device-pixel edges: an unsnapped edge at a fractional scale
+    // antialiases into the neighbouring row, which a blink does not repaint, and
+    // leaves a hairline there.
+    const y = cy * ch;
+    const top = this.#snap(y);
+    const bottom = this.#snap(y + ch);
+    const left = this.#snap(col * cw);
+    const right = this.#snap((col + cells) * cw);
+    const line = Math.max(1 / this.#dpr, this.#snap(2));
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, top, right - left, bottom - top);
+    ctx.clip();
     ctx.fillStyle = css(this.#theme.cursor);
     switch (frame.cursorShape) {
       case 1: // underline
-        ctx.fillRect(left, top + ch - 2, width, 2);
-        return;
+        ctx.fillRect(left, bottom - line, right - left, line);
+        break;
       case 2: // beam
-        ctx.fillRect(left, top, 2, ch);
-        return;
+        ctx.fillRect(left, top, line, bottom - top);
+        break;
       default: {
         // A block cursor is a reversed cell: put the glyph back over it.
-        ctx.fillRect(left, top, width, ch);
-        if (!under) return;
+        ctx.fillRect(left, top, right - left, bottom - top);
+        if (!under) break;
         const glyph = wide ? under.text : glyphAt(under, cx);
-        if (!glyph || glyph === " ") return;
+        if (!glyph || glyph === " ") break;
         ctx.fillStyle = css(this.#theme.cursorText);
         ctx.font = this.#fontString(under.bold);
-        this.#fillGlyph(glyph, left, top + baseline, width);
+        this.#fillGlyph(glyph, col * cw, y + baseline, cells * cw);
       }
     }
+    ctx.restore();
   }
 
   #fontString(bold: boolean): string {
