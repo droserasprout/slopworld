@@ -111,13 +111,17 @@ export class JukeboxService {
     this.catalog = new Resource(hub, {
       refreshOn: ["jukebox"],
       load: async (hub) => (await hub.call("jukebox", "GET")).stations,
+      applyPush: (_, catalog) => catalog.stations,
+      snapshot: true,
     });
     this.presets = new Resource(hub, {
       refreshOn: ["jukebox"],
       load: async (hub) => (await hub.call("jukeboxPresets", "GET")).stations,
     });
+    // Published from the "audio" push below, which the connect snapshot also sends.
     this.shared = new Resource<AudioState | null>(hub, {
       load: (hub) => hub.call("audio", "GET"),
+      snapshot: true,
     });
     this.catalog.value.subscribe((stations) => {
       const local = this.#local;

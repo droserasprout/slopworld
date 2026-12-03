@@ -6,10 +6,10 @@ import { LibraryService } from "../src/app/services/library";
 import type { BrowseScope, ProjectsService } from "../src/app/services/projects";
 import { Hub } from "../src/hub/hub";
 import {
-  BoardCatalogSchema, GitFileSchema, GitMutationReqSchema, GitResultSchema,
+  BoardCatalogSchema, EventSchema, GitFileSchema, GitMutationReqSchema, GitResultSchema,
   LibraryReplySchema, RunWhereSchema, SessionResultSchema, TimerPreviewSchema,
 } from "../src/protocol/gen/slopworld_pb";
-import type { DaemonSocket, HttpMethod, Transport } from "../src/transport/types";
+import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
 
 type Respond = (method: HttpMethod, url: string, body?: Uint8Array) => Promise<Uint8Array> | Uint8Array;
 
@@ -26,7 +26,11 @@ async function connect(respond: Respond) {
       if (url === "/api/health" || url === "/api/sessions") return new Uint8Array();
       return respond(method, url, body);
     },
-    async connect(): Promise<DaemonSocket> {
+    async connect(handlers: SocketHandlers): Promise<DaemonSocket> {
+      // Like `send_initial_snapshot`: the library push follows the open socket.
+      setTimeout(() => handlers.message(toBinary(EventSchema, create(EventSchema, {
+        payload: { case: "library", value: {} },
+      }))), 0);
       return { send() {}, close() {} };
     },
   };
@@ -141,6 +145,9 @@ describe("Library", () => {
     await Promise.resolve();
     pending.resolve(toBinary(TimerPreviewSchema, create(TimerPreviewSchema, { nextAt: [10n] })));
     await expect(result).rejects.toThrow(/connection changed/i);
+    // The new socket's library push triggers the reload.
+    await new Promise((done) => setTimeout(done, 0));
+    await Promise.resolve();
     expect(service.items.value.get()?.[0]?.name).toBe("2");
     release();
     hub.stop();

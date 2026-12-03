@@ -73,4 +73,46 @@ describe("Resource", () => {
     await tick();
     expect(resource.value.get()).toBeNull();
   });
+
+  describe("snapshot values", () => {
+    function setup() {
+      const timers: (() => void)[] = [];
+      const manual: HubClock = { setTimeout: (callback) => timers.push(callback), clearTimeout: () => {} };
+      const transport = new Socketed();
+      const hub = new Hub(transport, manual);
+      let loads = 0;
+      const resource = new Resource<string, "library">(hub, {
+        load: async () => `read ${++loads}`,
+        refreshOn: ["library"],
+        applyPush: (_, reply) => reply.library.map((item) => item.name).join(","),
+        snapshot: true,
+      });
+      resource.retain();
+      const push = (name: string) => transport.handlers!.message(toBinary(EventSchema, create(EventSchema, {
+        payload: { case: "library", value: { library: [{ name }] } },
+      })));
+      return { hub, resource, timers, push, loads: () => loads };
+    }
+
+    it("takes the connect push instead of reading over HTTP", async () => {
+      const { hub, resource, timers, push, loads } = setup();
+      hub.start();
+      await tick();
+      push("pushed");
+      for (const timer of timers) timer();
+      await tick();
+      expect(resource.value.get()).toBe("pushed");
+      expect(loads()).toBe(0);
+    });
+
+    it("reads when the connect push never comes", async () => {
+      const { hub, resource, timers, loads } = setup();
+      hub.start();
+      await tick();
+      for (const timer of timers) timer();
+      await tick();
+      expect(resource.value.get()).toBe("read 1");
+      expect(loads()).toBe(1);
+    });
+  });
 });

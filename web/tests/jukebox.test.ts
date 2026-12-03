@@ -1,4 +1,4 @@
-import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { expect, it } from "vitest";
 import { JukeboxService } from "../src/app/services/jukebox";
 import { Hub } from "../src/hub/hub";
@@ -34,6 +34,14 @@ class Daemon implements Transport {
 
   async connect(socket: SocketHandlers): Promise<DaemonSocket> {
     this.sockets.push(socket);
+    // Like `send_initial_snapshot`: the catalog and the shared audio state follow the open socket.
+    setTimeout(async () => {
+      const stations = fromBinary(JukeboxCatalogSchema, await (this.answers.get("/api/jukebox") ?? new Uint8Array()));
+      const audio = fromBinary(AudioStateSchema, await (this.answers.get("/api/audio") ?? new Uint8Array()));
+      if (this.sockets.at(-1) !== socket) return;
+      socket.message(toBinary(EventSchema, create(EventSchema, { payload: { case: "jukebox", value: stations } })));
+      socket.message(toBinary(EventSchema, create(EventSchema, { payload: { case: "audio", value: audio } })));
+    }, 0);
     return { send: (bytes) => this.sent.push(fromBinaryClient(bytes)), close() {} };
   }
 
@@ -67,19 +75,19 @@ async function fixture(radio?: RadioPlayback) {
   return { daemon, hub, jukebox };
 }
 
-it("refreshes catalog and presets on a jukebox push and drops superseded catalog reads", async () => {
+it("applies a jukebox push to the catalog, refreshes presets, and drops superseded catalog reads", async () => {
   const { daemon, hub, jukebox } = await fixture();
   const release = jukebox.presets.retain();
   const stale = deferred<Uint8Array>();
   daemon.answers.set("/api/jukebox", stale.promise);
   const oldRead = jukebox.catalog.refresh();
-  daemon.answers.set("/api/jukebox", Promise.resolve(catalog("current")));
   daemon.answers.set("/api/jukebox/presets", Promise.resolve(catalog("editable")));
-  daemon.push({ case: "jukebox", value: { stations: [{ id: "push-only" }] } });
+  // The push carries the whole catalog (`Radio.SetStations` in the mod).
+  daemon.push({ case: "jukebox", value: { stations: [{ id: "pushed" }] } });
   await settle();
   stale.resolve(catalog("stale"));
   await oldRead;
-  expect(jukebox.catalog.value.get()?.map(({ id }) => id)).toEqual(["current"]);
+  expect(jukebox.catalog.value.get()?.map(({ id }) => id)).toEqual(["pushed"]);
   expect(jukebox.presets.value.get()?.map(({ id }) => id)).toEqual(["editable"]);
   expect(daemon.reads.filter((path) => path === "/api/jukebox/presets")).toHaveLength(2);
   release();

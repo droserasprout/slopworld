@@ -10,8 +10,9 @@
 //! - A catalog push supersedes any HTTP read that started before it.
 //! - Row-delta baselines belong to one socket; a desynchronized delta closes it.
 
+import { fromBinary } from "@bufbuild/protobuf";
 import { writeClipboard } from "../platform/clipboard";
-import type { Capabilities, Event, Health, ScreenView, SessionView } from "../protocol/gen/slopworld_pb";
+import { HealthSchema, type Capabilities, type Event, type Health, type ScreenView, type SessionView } from "../protocol/gen/slopworld_pb";
 import { call, type CallOptions, type ReplyOf, type RouteMethod, type RouteName } from "../protocol/rpc";
 import { decodeEvent, describeError, encodeClient, type ClientPayload } from "../protocol/wire";
 import { DeltaError, LiveDeltas, toFrame, type Frame } from "../terminal/frames";
@@ -131,8 +132,8 @@ export class Hub {
       this.#send({ case: "sub", value: { name: feed.name, rowDelta: true } });
       feed.flushSize();
     }
-    void this.refreshSessions(generation);
-    void this.#refreshHealth(generation);
+    // The catalog needs no read: every socket's first messages carry it.
+    void this.#refreshHealth(generation, socket.health);
     for (const listener of [...this.#connectListeners]) listener(generation);
   }
 
@@ -271,9 +272,9 @@ export class Hub {
     }
   }
 
-  async #refreshHealth(generation: number): Promise<void> {
+  async #refreshHealth(generation: number, connectReply?: Uint8Array): Promise<void> {
     try {
-      const health = await this.call("health", "GET");
+      const health = connectReply ? fromBinary(HealthSchema, connectReply) : await this.call("health", "GET");
       if (generation === this.#generation) this.health.set(health);
     } catch (error) {
       if (generation === this.#generation) this.lastError.set(describeError(error));

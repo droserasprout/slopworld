@@ -30,6 +30,7 @@ export class BrowserTransport implements Transport {
     // Browsers hide the HTTP status of a failed WebSocket upgrade.
     const health = await fetch("/api/health", {
       cache: "no-store",
+      headers: { "content-type": "application/x-protobuf" },
       credentials: "same-origin",
       redirect: "error",
       signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS),
@@ -40,6 +41,7 @@ export class BrowserTransport implements Transport {
     if (!health.ok) {
       throw new Error(`Daemon authentication check failed (HTTP ${health.status})`);
     }
+    const healthReply = new Uint8Array(await health.arrayBuffer());
 
     const url = new URL("/ws", location.href);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -64,6 +66,7 @@ export class BrowserTransport implements Transport {
         clearTimeout(timer);
         open = true;
         resolve({
+          health: healthReply,
           send: (bytes) => {
             if (socket.readyState === WebSocket.OPEN) socket.send(bytes as Uint8Array<ArrayBuffer>);
           },
