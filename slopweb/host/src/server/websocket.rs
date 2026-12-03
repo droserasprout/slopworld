@@ -1,4 +1,5 @@
 //! Bounded WebSocket relay. Each direction waits for socket capacity before reading again.
+//! The daemon leg may negotiate compression; the loopback browser leg stays plain v2.
 use super::{
     Host,
     audio_exit::{Registration, Scope},
@@ -21,11 +22,24 @@ use tokio_tungstenite::{
     tungstenite::{self, client::IntoClientRequest},
 };
 
-const PROTOCOL: &str = "slopworld.protobuf.v2";
 // Canonical ClientMessage { audio { stop {} } } in the v2 wire schema.
 const AUDIO_STOP: [u8; 4] = [0x52, 2, 0x12, 0];
 const MAX_MESSAGE: usize = 32 * 1024 * 1024;
 type Upstream = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+#[path = "../../../../slopd/src/shared/socket_deflate.rs"]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the relay only inflates; tests act as a compressing daemon"
+    )
+)]
+pub(super) mod socket_deflate;
+use socket_deflate::{DEFLATE_PROTOCOL, MessageInflater, PROTOCOL};
+// tungstenite 0.24 validates the server's choice against untrimmed comma-separated
+// entries, so the offer must not contain spaces.
+pub(super) const UPSTREAM_OFFER: &str = "slopworld.protobuf.v2.deflate,slopworld.protobuf.v2";
 
 pub(super) async fn response(host: &Host, request: Request) -> Response {
     let headers = request.headers();
@@ -77,7 +91,7 @@ pub(super) async fn response(host: &Host, request: Request) -> Response {
         .insert("x-slop-token", connection.token);
     upstream_request.headers_mut().insert(
         "sec-websocket-protocol",
-        axum::http::HeaderValue::from_static(PROTOCOL),
+        axum::http::HeaderValue::from_static(UPSTREAM_OFFER),
     );
     let limits = tungstenite::protocol::WebSocketConfig {
         max_message_size: Some(MAX_MESSAGE),
@@ -93,9 +107,12 @@ pub(super) async fn response(host: &Host, request: Request) -> Response {
     let Ok(Ok((upstream, response))) = connected else {
         return reply(StatusCode::BAD_GATEWAY, "");
     };
-    if single(response.headers(), "sec-websocket-protocol") != Some(PROTOCOL) {
-        return reply(StatusCode::BAD_GATEWAY, "");
-    }
+    // Older daemons select plain v2; newer ones compress daemon-to-host messages.
+    let inflater = match single(response.headers(), "sec-websocket-protocol") {
+        Some(PROTOCOL) => None,
+        Some(DEFLATE_PROTOCOL) => Some(MessageInflater::new(MAX_MESSAGE)),
+        _ => return reply(StatusCode::BAD_GATEWAY, ""),
+    };
     let scoped = scope.is_some();
     let exit = scope.and_then(|scope| host.audio_exits.register(scope));
     if scoped && exit.is_none() {
@@ -106,7 +123,7 @@ pub(super) async fn response(host: &Host, request: Request) -> Response {
         .max_message_size(MAX_MESSAGE)
         .max_frame_size(MAX_MESSAGE)
         .max_write_buffer_size(MAX_MESSAGE + 1024 * 1024)
-        .on_upgrade(move |browser| relay(browser, upstream, exit))
+        .on_upgrade(move |browser| relay(browser, upstream, inflater, exit))
         .into_response()
 }
 
@@ -179,7 +196,12 @@ async fn drain_until_close(upstream: &mut futures::stream::SplitStream<Upstream>
     }
 }
 
-async fn relay(browser: WebSocket, upstream: Upstream, exit: Option<Registration>) {
+async fn relay(
+    browser: WebSocket,
+    upstream: Upstream,
+    mut inflater: Option<MessageInflater>,
+    exit: Option<Registration>,
+) {
     let (mut browser_out, browser_in) = browser.split();
     let (upstream_out, mut upstream_in) = upstream.split();
     // Separate pumps preserve full duplex progress under backpressure. After one
@@ -196,7 +218,15 @@ async fn relay(browser: WebSocket, upstream: Upstream, exit: Option<Registration
             let closing = matches!(message, tungstenite::Message::Close(_));
             let mapped = match message {
                 tungstenite::Message::Text(value) => Message::Text(value),
-                tungstenite::Message::Binary(value) => Message::Binary(value),
+                tungstenite::Message::Binary(value) => match &mut inflater {
+                    None => Message::Binary(value),
+                    Some(inflater) => match inflater.inflate(&value) {
+                        Ok(event) => Message::Binary(event),
+                        // The stream is unrecoverable. Ending the relay closes both
+                        // legs, and the browser's reconnect restores complete state.
+                        Err(_) => break,
+                    },
+                },
                 tungstenite::Message::Ping(_) | tungstenite::Message::Frame(_) => continue,
                 tungstenite::Message::Pong(value) => Message::Pong(value),
                 tungstenite::Message::Close(value) => {

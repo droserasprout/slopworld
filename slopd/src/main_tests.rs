@@ -72,24 +72,91 @@ type TestSocket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 async fn connect_socket(address: std::net::SocketAddr, token: &str) -> TestSocket {
+    connect_socket_offering(address, token, "slopworld.protobuf.v2")
+        .await
+        .0
+}
+
+async fn connect_socket_offering(
+    address: std::net::SocketAddr,
+    token: &str,
+    protocols: &str,
+) -> (TestSocket, Option<String>) {
     let mut request = format!("ws://{address}{}", shared::protocol::WS_PATH)
         .into_client_request()
         .unwrap();
     request
         .headers_mut()
         .insert(shared::protocol::TOKEN_HEADER, token.parse().unwrap());
-    request.headers_mut().insert(
-        "sec-websocket-protocol",
-        "slopworld.protobuf.v2".parse().unwrap(),
-    );
-    tokio::time::timeout(
+    request
+        .headers_mut()
+        .insert("sec-websocket-protocol", protocols.parse().unwrap());
+    let (socket, response) = tokio::time::timeout(
         std::time::Duration::from_secs(2),
         tokio_tungstenite::connect_async(request),
     )
     .await
     .expect("websocket connection timed out")
-    .unwrap()
-    .0
+    .unwrap();
+    let selected = response
+        .headers()
+        .get("sec-websocket-protocol")
+        .map(|value| value.to_str().unwrap().to_owned());
+    (socket, selected)
+}
+
+async fn serve(manager: &Arc<SessionRuntime>) -> std::net::SocketAddr {
+    let app = app(manager);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    address
+}
+
+#[tokio::test]
+async fn websocket_negotiates_deflate_and_its_snapshot_inflates_in_order() {
+    use crate::shared::socket_deflate::{DEFLATE_PROTOCOL, MessageInflater, PROTOCOL};
+    use tokio_tungstenite::tungstenite::Message as Ws;
+    let manager = manager();
+    manager.sync_from_config().await;
+    let address = serve(&manager).await;
+
+    let (_plain, selected) = connect_socket_offering(address, "root-secret", PROTOCOL).await;
+    assert_eq!(selected.as_deref(), Some(PROTOCOL));
+
+    // Client preference order does not matter; the daemon chooses deflate when offered.
+    let (mut socket, selected) = connect_socket_offering(
+        address,
+        "root-secret",
+        "slopworld.protobuf.v2,slopworld.protobuf.v2.deflate",
+    )
+    .await;
+    assert_eq!(selected.as_deref(), Some(DEFLATE_PROTOCOL));
+    let mut inflater = MessageInflater::new(32 * 1024 * 1024);
+    let (mut wire_bytes, mut event_bytes) = (0, 0);
+    loop {
+        let message = tokio::time::timeout(std::time::Duration::from_secs(2), socket.next())
+            .await
+            .expect("initial snapshot timed out")
+            .unwrap()
+            .unwrap();
+        let Ws::Binary(segment) = message else {
+            continue;
+        };
+        let event = inflater.inflate(&segment).expect("segment inflates");
+        wire_bytes += segment.len();
+        event_bytes += event.len();
+        // Audio ends the root snapshot; reaching it proves every earlier segment decoded.
+        if matches!(
+            wire::Event::decode(event.as_slice()).unwrap().payload,
+            Some(wire::event::Payload::Audio(_))
+        ) {
+            break;
+        }
+    }
+    assert!(wire_bytes < event_bytes, "{wire_bytes} >= {event_bytes}");
 }
 
 // A Pong confirms the server consumed earlier commands; drain their replies before revocation.

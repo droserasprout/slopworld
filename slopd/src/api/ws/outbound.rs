@@ -261,6 +261,9 @@ pub(super) async fn send_authorized(
             &scoped
         };
         let bytes = ev.socket_bytes().map_err(axum::Error::new)?;
+        crate::perf::count(ev.event().perf_bytes_lane(), bytes.len() as u64);
+        let bytes = tx.wire_bytes(bytes).map_err(axum::Error::new)?;
+        // Compare with the per-event lanes to measure negotiated compression.
         crate::perf::count("websocket-bytes", bytes.len() as u64);
         // Preserve authorization through publication, but evict a stalled peer
         // before its backpressure can indefinitely prevent lifecycle or revocation.
@@ -273,6 +276,9 @@ pub(super) async fn send_authorized(
                         "websocket send timed out",
                     ))
                 })?;
+        if result.is_ok() {
+            tx.segment_sent();
+        }
         if let Some(started) = started {
             tracing::debug!(
                 target: "slopd::perf",

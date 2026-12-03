@@ -43,6 +43,13 @@ namespace SlopWorld
         // Limit the combined message size as well as individual frame allocations.
         const long MaxFragmentedMessage = 32L * 1024 * 1024;
 
+        internal const string Protocol = "slopworld.protobuf.v2";
+        internal const string DeflateProtocol = "slopworld.protobuf.v2.deflate";
+
+        // Set when the daemon selects DeflateProtocol. Only the reader thread uses it.
+        MessageInflater _inflater;
+        public bool Compressed => _inflater != null;
+
         volatile bool _connected;
         public bool Connected => _connected;
         public string LastError { get; private set; }
@@ -141,7 +148,12 @@ namespace SlopWorld
                 req.Append("Connection: Upgrade\r\n");
                 req.Append("Sec-WebSocket-Key: ").Append(key).Append("\r\n");
                 req.Append("Sec-WebSocket-Version: 13\r\n");
-                req.Append("Sec-WebSocket-Protocol: slopworld.protobuf.v2\r\n");
+                // Older daemons select plain v2. Some peers reject spaces in this list.
+                req.Append("Sec-WebSocket-Protocol: ")
+                    .Append(DeflateProtocol)
+                    .Append(',')
+                    .Append(Protocol)
+                    .Append("\r\n");
                 if (!string.IsNullOrEmpty(token))
                     req.Append(WireProtocol.TokenHeader).Append(": ").Append(token).Append("\r\n");
                 req.Append("\r\n");
@@ -150,7 +162,7 @@ namespace SlopWorld
                 _net.Write(bytes, 0, bytes.Length);
 
                 string response = ReadHandshake();
-                if (!ValidHandshake(response, key, out string status))
+                if (!ValidHandshake(response, key, out string status, out bool compressed))
                 {
                     LastError =
                         status == null ? "no handshake response" : $"handshake refused: {status}";
@@ -162,6 +174,10 @@ namespace SlopWorld
                 // Let the background reader wait without reconnecting because of inactivity.
                 // Keep the socket send timeout for queued frames.
                 _net.ReadTimeout = Timeout.Infinite;
+                _inflater?.Dispose();
+                _inflater = compressed
+                    ? new MessageInflater(IncomingMessageQueue.MaxMessageBytes)
+                    : null;
                 _connected = true;
                 _writer = new Thread(WriteLoop)
                 {
@@ -206,9 +222,15 @@ namespace SlopWorld
             return consecutive == 2 ? sb.ToString() : null;
         }
 
-        static bool ValidHandshake(string response, string key, out string status)
+        static bool ValidHandshake(
+            string response,
+            string key,
+            out string status,
+            out bool compressed
+        )
         {
             status = null;
+            compressed = false;
             if (response == null)
                 return false;
 
@@ -262,7 +284,8 @@ namespace SlopWorld
 #pragma warning disable CA5350 // Do Not Use Weak Cryptographic Algorithms
             expected = Convert.ToBase64String(SHA1.HashData(challenge));
 #pragma warning restore CA5350
-            return protocol == "slopworld.protobuf.v2"
+            compressed = protocol == DeflateProtocol;
+            return (protocol == Protocol || compressed)
                 && string.Equals(accept, expected, StringComparison.Ordinal);
         }
 
@@ -412,6 +435,10 @@ namespace SlopWorld
 
         void EnqueueIncoming(byte[] text)
         {
+            // Inflate on the reader thread so the game frame only sees Protobuf events.
+            // A codec failure propagates and closes the socket.
+            if (_inflater != null)
+                text = _inflater.Inflate(text);
             switch (Incoming.Enqueue(text))
             {
                 case IncomingEnqueueResult.Accepted:

@@ -41,6 +41,21 @@ fn project<T: serde::de::DeserializeOwned>(value: impl serde::Serialize) -> anyh
     Ok(serde_json::from_value(serde_json::to_value(value)?)?)
 }
 impl Event {
+    /// Uncompressed socket bytes per event kind; `websocket-bytes` counts wire bytes.
+    pub(crate) fn perf_bytes_lane(&self) -> &'static str {
+        match self {
+            Self::Screen { .. } => "websocket-event-bytes-screen",
+            Self::Sessions { .. } => "websocket-event-bytes-sessions",
+            Self::Capabilities { .. }
+            | Self::Projects { .. }
+            | Self::Library { .. }
+            | Self::Clipboard { .. }
+            | Self::Usage { .. }
+            | Self::Audio { .. }
+            | Self::Jukebox { .. } => "websocket-event-bytes-other",
+        }
+    }
+
     pub(crate) fn to_protobuf(&self) -> anyhow::Result<wire::Event> {
         use wire::event::Payload;
         Ok(wire::Event {

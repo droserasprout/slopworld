@@ -24,6 +24,7 @@ use tokio::task::JoinHandle;
 use crate::application::AuthChange;
 use crate::application::{Event, EventMessage};
 use crate::session::{ScreenView, WatchGuard};
+use crate::shared::socket_deflate::{self, MessageDeflater};
 
 use super::types::{ClientMsg, ScrollReq};
 use super::{App, err, presented_token};
@@ -32,6 +33,8 @@ use super::{App, err, presented_token};
 #[derive(Clone)]
 struct WsTx {
     sink: Arc<Mutex<futures::stream::SplitSink<WebSocket, Message>>>,
+    /// Lock only while holding `sink`, so compression order is wire order.
+    deflate: Option<Arc<std::sync::Mutex<SocketDeflate>>>,
     authority: Arc<crate::application::ConfigAuthority>,
     sessions: Arc<crate::session::SessionRuntime>,
     root_generation: Option<u64>,
@@ -46,9 +49,33 @@ impl WsTx {
     ) -> Self {
         Self {
             sink: Arc::new(Mutex::new(sink)),
+            deflate: None,
             authority: m.config_authority.clone(),
             sessions: m.sessions.clone(),
             root_generation: cap.may_create().then_some(root_generation),
+        }
+    }
+
+    fn with_deflate(mut self) -> Self {
+        self.deflate = Some(Arc::new(std::sync::Mutex::new(SocketDeflate::new())));
+        self
+    }
+
+    /// Wire bytes for one message. Call only while holding the sink lock, then
+    /// report a completed send with `segment_sent`.
+    fn wire_bytes(&self, message: Vec<u8>) -> std::io::Result<Vec<u8>> {
+        match &self.deflate {
+            None => Ok(message),
+            Some(deflate) => deflate
+                .lock()
+                .map_err(|_poisoned| std::io::Error::other("deflate stream poisoned"))?
+                .compress(&message),
+        }
+    }
+
+    fn segment_sent(&self) {
+        if let Some(Ok(mut deflate)) = self.deflate.as_ref().map(|deflate| deflate.lock()) {
+            deflate.sent();
         }
     }
 
@@ -68,6 +95,37 @@ impl std::ops::Deref for WsTx {
     }
 }
 type WsSubs = Arc<Mutex<HashMap<String, WatchGuard>>>;
+
+/// Fails closed after a compressed segment misses the sink: a cancelled sender
+/// (scroll replies race socket intake) leaves a gap the peer cannot decode past.
+struct SocketDeflate {
+    deflater: MessageDeflater,
+    unsent: bool,
+}
+
+impl SocketDeflate {
+    fn new() -> Self {
+        Self {
+            deflater: MessageDeflater::new(),
+            unsent: false,
+        }
+    }
+
+    fn compress(&mut self, message: &[u8]) -> std::io::Result<Vec<u8>> {
+        if self.unsent {
+            return Err(std::io::Error::other(
+                "a compressed message was cancelled before it was sent",
+            ));
+        }
+        let segment = self.deflater.compress(message)?;
+        self.unsent = true;
+        Ok(segment)
+    }
+
+    fn sent(&mut self) {
+        self.unsent = false;
+    }
+}
 
 /// Owns bounded scroll captures and their ordered replies for one connection.
 struct ScrollReplies {
@@ -197,18 +255,19 @@ pub(super) async fn ws_upgrade(
         )
         .into_response();
     }
-    if !headers
+    let Some(protocol) = headers
         .get("sec-websocket-protocol")
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|p| p.trim() == "slopworld.protobuf.v2"))
-    {
+        .and_then(socket_deflate::select_protocol)
+    else {
         return err(
             StatusCode::BAD_REQUEST,
             "Use the slopworld.protobuf.v2 WebSocket subprotocol.",
         )
         .into_response();
-    }
-    ws.protocols(["slopworld.protobuf.v2"])
+    };
+    // Offering only the selected protocol makes the client's preference order irrelevant.
+    ws.protocols([protocol])
         // A client image is at most 20 MiB, plus its Protobuf envelope. The mod
         // sends one binary frame, so the frame limit must match the message limit.
         .max_frame_size(32 * 1024 * 1024)
@@ -218,8 +277,14 @@ pub(super) async fn ws_upgrade(
 }
 
 async fn ws_run(socket: WebSocket, m: App, cap: Cap, generation: u64, root_generation: u64) {
+    let compressed = socket
+        .protocol()
+        .is_some_and(|protocol| protocol == socket_deflate::DEFLATE_PROTOCOL);
     let (tx, rx) = socket.split();
-    let tx = WsTx::new(tx, &m, &cap, root_generation);
+    let mut tx = WsTx::new(tx, &m, &cap, root_generation);
+    if compressed {
+        tx = tx.with_deflate();
+    }
     let mut auth_changes = m.config_authority.auth_changes();
     if m.config_authority.auth_generation() != generation {
         return;

@@ -11,7 +11,8 @@ for fields. This page covers transport and behavior beyond the schema.
 Read the URL and token from the [endpoint file](paths.md#daemon-configuration).
 Send `x-slop-token` on HTTP requests and the WebSocket upgrade request.
 Use protocol version 2 and upgrade the daemon, mod, and CLI together.
-HTTP has no version negotiation; WebSocket requires `slopworld.protobuf.v2`.
+HTTP has no version negotiation; WebSocket requires `slopworld.protobuf.v2`
+or its compressed variant.
 
 ### Authorization {#authorization}
 
@@ -49,6 +50,13 @@ host supplies the daemon credential.
 Connect to `/ws` with subprotocol `slopworld.protobuf.v2`. Each binary message
 contains an `Event` from the server or a `ClientMessage` from the client, with a
 payload oneof. Text frames are rejected.
+
+For compressed server messages, offer
+`Sec-WebSocket-Protocol: slopworld.protobuf.v2.deflate,slopworld.protobuf.v2`
+(no spaces). If the daemon selects the deflate variant, each server message is the
+next segment of one raw-deflate stream per connection: append `00 00 FF FF` and
+inflate it with the decompressor used for earlier messages. Close the connection on
+any decoding error. Client messages stay uncompressed. Older daemons select plain v2.
 
 ### Server events
 

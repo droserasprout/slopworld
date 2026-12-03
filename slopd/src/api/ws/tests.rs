@@ -2262,3 +2262,13 @@ async fn measure_screen_send_allocations() {
         }
     }
 }
+
+#[test]
+fn cancelled_compressed_send_fails_later_sends_closed() {
+    let mut deflate = SocketDeflate::new();
+    deflate.compress(b"first").expect("first");
+    deflate.sent();
+    deflate.compress(b"second").expect("second");
+    // No `sent`: the sender was dropped after compressing, so the peer lacks this segment.
+    deflate.compress(b"third").unwrap_err();
+}

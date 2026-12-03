@@ -51,12 +51,14 @@ namespace SlopWorld.Tests
             stream.Write(body, offset, count);
         }
 
-        static void Upgrade(NetworkStream stream)
+        static void Upgrade(NetworkStream stream, string selected = MiniWebSocket.Protocol)
         {
             string request = Header(stream);
             AssertEx.True(
-                request.Contains("Sec-WebSocket-Protocol: slopworld.protobuf.v2"),
-                "version negotiation requested"
+                request.Contains(
+                    "Sec-WebSocket-Protocol: slopworld.protobuf.v2.deflate,slopworld.protobuf.v2\r\n"
+                ),
+                "compressed and plain protocols offered without spaces"
             );
             string key = null;
             foreach (string line in request.Split('\n'))
@@ -73,7 +75,9 @@ namespace SlopWorld.Tests
                 );
 #pragma warning restore CA5350
             byte[] header = Encoding.ASCII.GetBytes(
-                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Protocol: slopworld.protobuf.v2\r\nSec-WebSocket-Accept: "
+                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Protocol: "
+                    + selected
+                    + "\r\nSec-WebSocket-Accept: "
                     + accept
                     + "\r\n\r\n"
             );
@@ -181,6 +185,112 @@ namespace SlopWorld.Tests
             {
                 listener.Stop();
             }
+        }
+
+        // Mirrors slopd's sender: one raw-deflate stream, sync-flushed per message, tail stripped.
+        static byte[][] CompressedSegments(params byte[][] messages)
+        {
+            var output = new MemoryStream();
+            var segments = new byte[messages.Length][];
+            using var deflate = new System.IO.Compression.DeflateStream(
+                output,
+                System.IO.Compression.CompressionLevel.Optimal,
+                leaveOpen: true
+            );
+            for (int i = 0; i < messages.Length; i++)
+            {
+                deflate.Write(messages[i], 0, messages[i].Length);
+                deflate.Flush();
+                var flushed = output.ToArray();
+                AssertEx.True(
+                    flushed.Length >= 4 && flushed[^1] == 0xff && flushed[^2] == 0xff,
+                    "sync flush tail"
+                );
+                segments[i] = flushed[..^4];
+                output.SetLength(0);
+            }
+            return segments;
+        }
+
+        // Distinct names: the incoming queue coalesces live screens per session.
+        static byte[] ScreenEvent(string name, string line) =>
+            new Wire.Event
+            {
+                Screen = new Wire.ScreenView
+                {
+                    Name = name,
+                    Lines = { line, line, line, line, line, line, line, line },
+                },
+            }.ToByteArray();
+
+        public static void DeflateProtocolInflatesSegmentsInOrder()
+        {
+            var first = ScreenEvent(
+                "agent-1",
+                "\u001b[38;2;80;160;200mrow of a terminal screen\u001b[0m"
+            );
+            var second = ScreenEvent(
+                "agent-2",
+                "\u001b[38;2;80;160;200mrow of a terminal screen\u001b[0m!"
+            );
+            var segments = CompressedSegments(first, second);
+            // The repeat must lean on the first segment, or ordering would be untested.
+            AssertEx.True(segments[1].Length * 4 < second.Length, "second segment uses context");
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            var server = Task.Run(() =>
+            {
+                using var client = listener.AcceptTcpClient();
+                client.ReceiveTimeout = 3000;
+                client.SendTimeout = 3000;
+                using var stream = client.GetStream();
+                Upgrade(stream, MiniWebSocket.DeflateProtocol);
+                foreach (var segment in segments)
+                    Frame(stream, 0x82, segment, 0, segment.Length);
+                // Hold the connection until the client has read both messages.
+                ReadClientFrame(stream);
+            });
+            try
+            {
+                using var socket = new MiniWebSocket();
+                AssertEx.True(socket.Connect("127.0.0.1", port, "/ws", ""), "connected");
+                AssertEx.True(socket.Compressed, "deflate negotiated");
+                AssertEx.True(
+                    SpinWait.SpinUntil(() => socket.Incoming.Count >= 2, 3000),
+                    "both events arrived: " + socket.LastError
+                );
+                foreach (var expected in new[] { first, second })
+                {
+                    AssertEx.True(socket.Incoming.TryDequeue(out var received), "dequeue");
+                    var screen = Wire.Event.Parser.ParseFrom(expected).Screen;
+                    AssertEx.Equal(screen.Name, received.Value.Screen.Name, "inflated in order");
+                    AssertEx.Equal(
+                        screen.Lines[0],
+                        received.Value.Screen.Lines[0],
+                        "inflated event decoded"
+                    );
+                }
+                socket.SendBinary(new byte[] { 0 });
+                AssertEx.True(server.Wait(4000), "server finished");
+            }
+            finally
+            {
+                listener.Stop();
+            }
+        }
+
+        public static void InflaterRejectsCorruptAndOversizedSegments()
+        {
+            var big = new byte[4096];
+            var segment = CompressedSegments(big)[0];
+            using (var bounded = new MessageInflater(1024))
+                AssertEx.Throws<IOException>(() => bounded.Inflate(segment), "bounded output");
+            using var inflater = new MessageInflater(1 << 20);
+            AssertEx.Throws<InvalidDataException>(
+                () => inflater.Inflate(new byte[] { 0xff, 0xff, 0xff, 0xff }),
+                "corrupt segment"
+            );
         }
     }
 }

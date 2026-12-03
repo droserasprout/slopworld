@@ -9,7 +9,12 @@ access. Generators reject unresolved routes and inconsistent inventories.
 
 Never reuse field numbers. Preserve optional presence when omission selects a daemon
 default. Peers use the current v2 schema: HTTP has no version negotiation, while
-WebSockets negotiate `slopworld.protobuf.v2` and carry binary frames. Unknown Protobuf
+WebSockets negotiate `slopworld.protobuf.v2` and carry binary frames. The mod and the
+slopweb host's daemon leg also offer `slopworld.protobuf.v2.deflate`, which compresses
+daemon messages as one stream per socket (`shared/socket_deflate.rs`); the loopback
+browser leg stays plain. The daemon compresses under the writer lock so encode order is
+wire order. A lost segment or decode error desynchronizes the stream and closes the
+socket. tungstenite 0.24 rejects offer lists that contain spaces. Unknown Protobuf
 fields remain readable; unexpected internal Serde keys fail conversion. Storage-only
 recovery fields must not leak into responses.
 

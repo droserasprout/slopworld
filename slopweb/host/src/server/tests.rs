@@ -492,6 +492,88 @@ async fn echo_messages(mut socket: axum::extract::ws::WebSocket) {
     }
 }
 
+/// A daemon that selects deflate and answers each message with a compressed echo.
+async fn compressed_echo(mut socket: axum::extract::ws::WebSocket) {
+    let mut deflater = super::websocket::socket_deflate::MessageDeflater::new();
+    while let Some(Ok(message)) = socket.recv().await {
+        let axum::extract::ws::Message::Binary(bytes) = message else {
+            continue;
+        };
+        let segment = deflater.compress(&bytes).unwrap();
+        if socket
+            .send(axum::extract::ws::Message::Binary(segment))
+            .await
+            .is_err()
+        {
+            break;
+        }
+    }
+}
+
+#[tokio::test]
+async fn websocket_inflates_a_compressed_daemon_leg_for_the_plain_browser_leg() {
+    use super::websocket::{UPSTREAM_OFFER, socket_deflate};
+    assert_eq!(
+        socket_deflate::select_protocol(UPSTREAM_OFFER),
+        Some(socket_deflate::DEFLATE_PROTOCOL)
+    );
+    let (tx, mut seen) = mpsc::unbounded_channel();
+    let upstream = listen(Router::new().route(
+        "/ws",
+        any(
+            move |headers: HeaderMap, upgrade: axum::extract::ws::WebSocketUpgrade| {
+                tx.send(headers).unwrap();
+                async move {
+                    upgrade
+                        .protocols([socket_deflate::DEFLATE_PROTOCOL])
+                        .on_upgrade(compressed_echo)
+                }
+            },
+        ),
+    ))
+    .await;
+    let descriptor = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(
+        descriptor.path(),
+        format!("url = {:?}\ntoken = \"host-secret\"\n", upstream.url),
+    )
+    .unwrap();
+    let host = host(ConnectionSource::Descriptor(descriptor.path().into()), None).await;
+    let (mut socket, response) = tokio_tungstenite::connect_async(ws_request(&host, &host.url))
+        .await
+        .unwrap();
+    // The browser never sees the compressed protocol.
+    assert_eq!(
+        response.headers()["sec-websocket-protocol"],
+        "slopworld.protobuf.v2"
+    );
+    assert_eq!(
+        seen.recv().await.unwrap()["sec-websocket-protocol"],
+        UPSTREAM_OFFER
+    );
+    // Repeated payloads depend on stream context, so order and continuity are checked too.
+    for round in 0..3u8 {
+        let payload: Vec<u8> = b"terminal row "
+            .iter()
+            .copied()
+            .cycle()
+            .take(64 * 1024)
+            .chain([round])
+            .collect();
+        socket
+            .send(tungstenite::Message::Binary(payload.clone()))
+            .await
+            .unwrap();
+        let response = tokio::time::timeout(Duration::from_secs(5), socket.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(response, tungstenite::Message::Binary(payload));
+    }
+    socket.close(None).await.unwrap();
+}
+
 #[tokio::test]
 async fn websocket_authenticates_rotates_and_relays_large_binary_frames() {
     let (tx, mut seen) = mpsc::unbounded_channel();
