@@ -30,6 +30,7 @@ export interface FontSpec {
 }
 
 const PARSE_CACHE_LIMIT = 4096;
+const PRINTABLE_ASCII = /^[\x20-\x7e]*$/;
 
 type Layer = HTMLCanvasElement | OffscreenCanvas;
 type LayerContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -58,9 +59,14 @@ export class TerminalRenderer {
   #composedLift = -1;
   #full = true;
   readonly #parsed = new Map<string, Run[]>();
+  /** Per font string: whether printable ASCII advances exactly one cell (`#asciiFits`). */
+  readonly #asciiGrid = new Map<string, boolean>();
+  /** Copy of the layer while rows move: a canvas drawn onto itself is snapshotted whole per call. */
+  #scratch: Layer | null = null;
 
-  constructor(canvas: HTMLCanvasElement, theme: Theme, font: FontSpec, layer: Layer = createLayer()) {
+  constructor(canvas: HTMLCanvasElement, theme: Theme, font: FontSpec, private readonly makeLayer: () => Layer = createLayer) {
     this.#canvas = canvas;
+    const layer = makeLayer();
     const screen = canvas.getContext("2d", { alpha: false });
     const ctx = layer.getContext("2d", { alpha: false }) as LayerContext | null;
     if (!screen || !ctx) throw new Error("2D canvas unavailable");
@@ -87,6 +93,7 @@ export class TerminalRenderer {
     this.#font = font;
     this.#metrics = this.#measure();
     this.#advances.clear();
+    this.#asciiGrid.clear();
     this.#full = true;
   }
 
@@ -125,6 +132,10 @@ export class TerminalRenderer {
     const ctx = this.#ctx;
     ctx.setTransform(this.#dpr, 0, 0, this.#dpr, 0, 0);
     ctx.textBaseline = "alphabetic";
+    // No ligatures or kerning, so a run drawn in one call keeps one glyph per cell.
+    // Resizing the canvas resets this state, so set it on every paint.
+    if ("textRendering" in ctx) ctx.textRendering = "optimizeSpeed";
+    if ("fontKerning" in ctx) ctx.fontKerning = "none";
 
     const previous = this.#paintedFrame;
     const full = this.#full || !previous || previous.cols !== frame.cols || previous.rows !== frame.rows;
@@ -178,21 +189,20 @@ export class TerminalRenderer {
   #moveRows(by: number, total: number): void {
     const painted: (string | undefined)[] = new Array(total).fill(undefined);
     const selection = new Map<number, RowRange>();
-    if (Math.abs(by) < total) {
+    const scratch = Math.abs(by) < total ? this.#scratchCopy() : null;
+    if (scratch) {
       const ctx = this.#ctx;
       const width = this.#layer.width;
       const edge = (row: number) => Math.round(row * this.#metrics.height * this.#dpr);
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      // Copy in the order that reads each source row before it is overwritten.
-      for (let step = 0; step < total; step++) {
-        const row = by > 0 ? total - 1 - step : step;
+      for (let row = 0; row < total; row++) {
         const from = row - by;
         const line = this.#painted[from];
         if (from < 0 || from >= total || line === undefined) continue;
         const height = edge(row + 1) - edge(row);
         if (edge(from + 1) - edge(from) !== height) continue;
-        ctx.drawImage(this.#layer, 0, edge(from), width, height, 0, edge(row), width, height);
+        ctx.drawImage(scratch, 0, edge(from), width, height, 0, edge(row), width, height);
         painted[row] = line;
         const range = this.#paintedSelection.get(from);
         if (range) selection.set(row, range);
@@ -267,11 +277,49 @@ export class TerminalRenderer {
     ctx.restore();
   }
 
+  /** The layer copied into a same-sized scratch canvas, or null when unavailable. */
+  #scratchCopy(): Layer | null {
+    const { width, height } = this.#layer;
+    if (!width || !height) return null;
+    this.#scratch ??= this.makeLayer();
+    if (this.#scratch.width !== width || this.#scratch.height !== height) {
+      this.#scratch.width = width;
+      this.#scratch.height = height;
+    }
+    const ctx = this.#scratch.getContext("2d") as LayerContext | null;
+    if (!ctx) return null;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(this.#layer, 0, 0);
+    return this.#scratch;
+  }
+
+  /**
+   * Whether printable ASCII in the current font advances exactly one cell per
+   * character, with ligatures off: then a run in one `fillText` lands on the grid.
+   */
+  #asciiFits(font: string, cw: number): boolean {
+    const ctx = this.#ctx;
+    let fits = this.#asciiGrid.get(font);
+    if (fits === undefined) {
+      const sample = "The quick brown fox -> jumps over 0123456789 !=<>[]{}|~_";
+      fits = "textRendering" in ctx && Math.abs(ctx.measureText(sample).width - sample.length * cw) < 0.25;
+      this.#asciiGrid.set(font, fits);
+    }
+    return fits;
+  }
+
   #paintRunText(run: Run, y: number, color: Theme["fg"]): void {
     const ctx = this.#ctx;
     const { width: cw, baseline } = this.#metrics;
     ctx.fillStyle = css(color);
-    ctx.font = this.#fontString(run.bold);
+    // Reading `ctx.font` back serializes it; key caches by the string set here.
+    const font = this.#fontString(run.bold);
+    ctx.font = font;
+    if (isNarrowRun(run) && run.text.length === run.cells && PRINTABLE_ASCII.test(run.text) && this.#asciiFits(font, cw)) {
+      // One call per run: placing each glyph separately dominated scroll frames.
+      ctx.fillText(run.text, run.col * cw, y + baseline);
+      return;
+    }
     if (isNarrowRun(run)) {
       let col = run.col;
       for (let i = 0; i < run.text.length; ) {

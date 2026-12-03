@@ -1,6 +1,6 @@
 //! Terminal pane lifetime, canvas geometry and text input.
 
-import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, For, onSettled, Show, untrack } from "solid-js";
 import { useApp } from "../../app/context";
 import type { TerminalFeed } from "../../hub/terminal";
 import { PasteQueue, readClipboard, readClipboardPng, writeClipboard, type ClipboardSelection } from "../../platform/clipboard";
@@ -406,8 +406,11 @@ function TerminalView(props: ViewProps) {
         update();
       });
       renderer?.invalidate();
-      fit();
-      update();
+      // Snapshot reads: the name is this effect's source, and visibility has its own effect.
+      untrack(() => {
+        fit();
+        update();
+      });
       return () => {
         pointer.cancel();
         pointer.clear();
