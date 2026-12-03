@@ -17,7 +17,7 @@ from tools.utils import log
 from tools.utils import run
 from tools.utils import run_main
 
-CLIENT = ROOT / 'slopweb-next'
+CLIENT = ROOT / 'web'
 FORMATS = ('deb', 'rpm', 'arch')
 ARCH_DEPENDENCIES = ('webkit2gtk-4.1', 'gtk3', 'fontconfig', 'xdg-utils')
 

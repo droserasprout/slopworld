@@ -22,7 +22,7 @@ pub(crate) fn router() -> Router {
         .map(PathBuf::from)
         .or_else(|| {
             cfg!(debug_assertions)
-                .then(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../slopweb-next/dist"))
+                .then(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/dist"))
         });
     Router::new()
         .route("/", get(asset))

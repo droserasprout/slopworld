@@ -46,9 +46,9 @@ struct Descriptor {
     token: String,
 }
 
-/// `SLOPWEB_NEXT_ENDPOINT`, else the daemon's default `endpoints/local.toml`.
+/// `SLOPWORLD_ENDPOINT`, else the daemon's default `endpoints/local.toml`.
 fn descriptor_path() -> PathBuf {
-    if let Some(path) = std::env::var_os("SLOPWEB_NEXT_ENDPOINT") {
+    if let Some(path) = std::env::var_os("SLOPWORLD_ENDPOINT") {
         return PathBuf::from(path);
     }
     let config = std::env::var_os("SLOPD_CONFIG_ROOT")

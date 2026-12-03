@@ -9,9 +9,9 @@ pub(super) fn generate() -> io::Result<()> {
     let mut output = std::fs::File::create(PathBuf::from(out_dir).join("web_bundle.rs"))?;
     writeln!(output, "static EMBEDDED: &[(&str, &[u8])] = &[")?;
     if std::env::var("PROFILE").as_deref() == Ok("release") {
-        println!("cargo:rerun-if-env-changed=SLOPWEB_NEXT_DIST");
-        let bundle = std::env::var_os("SLOPWEB_NEXT_DIST")
-            .map_or_else(|| PathBuf::from("../slopweb-next/dist"), PathBuf::from);
+        println!("cargo:rerun-if-env-changed=SLOPWORLD_DIST");
+        let bundle = std::env::var_os("SLOPWORLD_DIST")
+            .map_or_else(|| PathBuf::from("../web/dist"), PathBuf::from);
         println!("cargo:rerun-if-changed={}", bundle.display());
         if bundle.join("index.html").is_file() {
             let bundle = bundle.canonicalize()?;

@@ -166,7 +166,7 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: slopweb-next/package-lock.json
+          cache-dependency-path: web/package-lock.json
 
       - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:

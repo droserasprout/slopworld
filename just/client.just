@@ -1,4 +1,4 @@
-client_dir := 'slopweb-next'
+client_dir := 'web'
 
 # Install the TypeScript client's pinned npm dependencies
 [group('client')]
@@ -11,7 +11,7 @@ client-generate:
     cd {{client_dir}} && npm run --silent generate
     uv run --locked python -m tools.protocol.wire_contract
 
-# Serve the client with a token-injecting daemon proxy (SLOPWEB_NEXT_* env selects the endpoint)
+# Serve the client with a token-injecting daemon proxy (SLOPWORLD_* env selects the endpoint)
 [group('client')]
 client-dev:
     cd {{client_dir}} && npm exec vite
@@ -36,7 +36,7 @@ client-e2e *args:
 client-e2e-browser *args:
     cd {{client_dir}} && npm exec --no -- playwright install chromium --only-shell {{args}}
 
-# Build the static client bundle into slopweb-next/dist
+# Build the static client bundle into web/dist
 [group('client')]
 client-build:
     cd {{client_dir}} && npm run --silent build

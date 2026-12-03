@@ -151,21 +151,21 @@ fn parse_origin(origin: &str) -> Option<Url> {
 async fn pair_page() -> Response {
     pair_asset(
         "text/html; charset=utf-8",
-        include_str!("../../../slopweb-next/src/pairing/index.html"),
+        include_str!("../../../web/src/pairing/index.html"),
     )
 }
 
 async fn pair_style() -> Response {
     pair_asset(
         "text/css; charset=utf-8",
-        include_str!("../../../slopweb-next/src/pairing/style.css"),
+        include_str!("../../../web/src/pairing/style.css"),
     )
 }
 
 async fn pair_script() -> Response {
     pair_asset(
         "text/javascript; charset=utf-8",
-        include_str!("../../../slopweb-next/src/pairing/pair.js"),
+        include_str!("../../../web/src/pairing/pair.js"),
     )
 }
 

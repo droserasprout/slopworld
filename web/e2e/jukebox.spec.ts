@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("station presets update the jukebox catalog in another client", async ({ page, context }) => {
-  const url = process.env.SLOPWEB_E2E_URL!;
+  const url = process.env.SLOPWORLD_E2E_URL!;
   const second = await context.newPage();
   for (const client of [page, second]) {
     await client.goto(url);

@@ -31,7 +31,7 @@ export function writeLocal(key: string, value: unknown): void {
   }
 }
 
-const CACHE = "slopweb-next.preferences.v1";
+const CACHE = "slopworld.preferences.v1";
 
 function deviceId(): string {
   const saved = readLocal(`${CACHE}.device`);

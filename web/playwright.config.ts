@@ -8,6 +8,6 @@ export default defineConfig({
   outputDir: "./e2e-results",
   use: {
     browserName: "chromium",
-    launchOptions: { executablePath: process.env.SLOPWEB_E2E_CHROMIUM },
+    launchOptions: { executablePath: process.env.SLOPWORLD_E2E_CHROMIUM },
   },
 });
