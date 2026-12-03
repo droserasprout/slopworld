@@ -67,7 +67,20 @@ export function showFileMenu(app: AppContext, target: FileTarget, directory: boo
     { label: "Rename", run: change("PUT") },
     { label: "Remove", danger: true, run: change("DELETE") },
   );
-  const actions = app.services.library.items.value.get()?.filter((item) => item.kind === "fa" && item.command) ?? [];
+  const actions = fileActionItems(app, target, directory);
+  if (actions.length) items.push({ label: "", separator: true }, ...actions);
+  openMenu(x, y, items);
+}
+
+/** Library file actions for a target (`FilesBrowser.Actions.AddFileActions`). */
+export function fileActionItems(app: AppContext, target: FileTarget, directory: boolean): MenuItem[] {
+  const files = app.services.files;
+  const invoke = (title: string, run: () => Promise<unknown>) =>
+    () => { void run().catch((error: unknown) => report(title, describeError(error))); };
+  const terminal = async (template?: string) => {
+    const session = await files.terminal(target, directory, template);
+    app.workspace.open("terminal", { session }, { reuseBy: ["session"] });
+  };
   const runAction = (item: LibraryItem) => {
     const title = item.name || "File action";
     const output = invoke(title, async () => {
@@ -84,11 +97,8 @@ export function showFileMenu(app: AppContext, target: FileTarget, directory: boo
     ));
     else output();
   };
-  if (actions.length) items.push(
-    { label: "", separator: true },
-    ...actions.map((item) => ({ label: item.name || "File action", run: () => runAction(item) })),
-  );
-  openMenu(x, y, items);
+  const actions = app.services.library.items.value.get()?.filter((item) => item.kind === "fa" && item.command) ?? [];
+  return actions.map((item) => ({ label: item.name || "File action", run: () => runAction(item) }));
 }
 
 function PathDialog(props: {

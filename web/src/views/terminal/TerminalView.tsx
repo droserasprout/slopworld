@@ -1,6 +1,6 @@
 //! Terminal pane lifetime, canvas geometry and text input.
 
-import { createEffect, createSignal, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import type { TerminalFeed } from "../../hub/terminal";
 import { PasteQueue, readClipboard, readClipboardPng, writeClipboard, type ClipboardSelection } from "../../platform/clipboard";
@@ -9,14 +9,19 @@ import { terminalTitle } from "../../terminal/commands";
 import type { Frame } from "../../terminal/frames";
 import { mapKey } from "../../terminal/keys";
 import { terminalLatency } from "../../terminal/latency";
-import { TerminalWheel } from "../../terminal/mouse";
+import { openUrl, type LinkSpan } from "../../terminal/links";
+import { HistoryGlide, TerminalWheel } from "../../terminal/mouse";
+import { scalarCount } from "../../terminal/sgr";
 import { TerminalRenderer } from "../../terminal/renderer";
-import { defaultTheme } from "../../terminal/theme";
+import { defaultTheme, tint } from "../../terminal/theme";
 import { bounded, terminalPalette } from "../../ui/themes/themes";
 import { useValue } from "../../ui/reactive";
 import { runSessionKey, sessionCommands } from "../agents/sessionActions";
 import type { ViewDefinition, ViewProps } from "../registry";
+import { openPathMenu } from "./pathMenu";
 import { TerminalPointer } from "./pointer";
+import { HistoryBar } from "./HistoryBar";
+import { terminalMenuItems } from "./terminalMenu";
 import "./terminal.css";
 
 export const terminalView: ViewDefinition = {
@@ -27,6 +32,7 @@ export const terminalView: ViewDefinition = {
 };
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+
 type Paste = string | Uint8Array;
 
 function TerminalView(props: ViewProps) {
@@ -37,6 +43,8 @@ function TerminalView(props: ViewProps) {
   const preferences = app.services.preferences;
   const shared = () => preferences.layers.get().shared;
   const wheel = new TerminalWheel();
+  const glide = new HistoryGlide();
+  let glideFrame = 0;
   const pasteQueue = new PasteQueue();
   let host!: HTMLDivElement;
   let canvas!: HTMLCanvasElement;
@@ -60,9 +68,16 @@ function TerminalView(props: ViewProps) {
   };
 
   const [scrolled, setScrolled] = createSignal(0);
+  const [position, setPosition] = createSignal(0);
   const [waiting, setWaiting] = createSignal(true);
   const [feedback, setFeedback] = createSignal("");
-  const shown = (): Frame | null => feed?.history.get() ?? feed?.live.get() ?? null;
+  // Keystrokes the hub could not send while the daemon was away (`DroppedKeys`).
+  const [dropped, setDropped] = createSignal(0);
+  const status = useValue(app.hub.status);
+  const [hoverLink, setHoverLink] = createSignal<{ href: string; boxes: { left: number; top: number; width: number; height: number }[] } | null>(null);
+  // A reopened terminal shows its last screen until the daemon sends a new one.
+  const shown = (): Frame | null => feed?.history.get() ?? feed?.live.get() ?? app.hub.lastFrame(name()) ?? null;
+  const autoResumePending = () => !!session()?.runtime?.autoResumePending;
 
   function paint() {
     scheduled = 0;
@@ -136,7 +151,11 @@ function TerminalView(props: ViewProps) {
     const generation = app.hub.generation;
     const run = target.runId;
     pasteQueue.perform(() => {
-      if (feed === target && generation === app.hub.generation && run === target.runId) target.keys(keys, literal);
+      if (feed !== target || run !== target.runId) return;
+      // The hub drops input while offline; count it for the banner, as the mod does.
+      if (generation !== app.hub.generation || !target.keys(keys, literal)) {
+        setDropped((count) => count + (literal ? keys.reduce((sum, key) => sum + scalarCount(key), 0) : keys.length));
+      }
     });
   }
 
@@ -205,8 +224,50 @@ function TerminalView(props: ViewProps) {
       setFeedback("");
       void writeClipboard(platform, selection, text).catch(() => setFeedback("Clipboard write failed"));
     },
-    linkFailed: () => setFeedback("Could not open terminal link"),
+    openUrl: (href) => void openUrl(platform, href).catch(() => setFeedback("Could not open terminal link")),
+    openPath: (request, x, y) => void openPathMenu(app, request, x, y),
+    hover: (link) => setHoverLink(link && document.activeElement === input ? { href: link.href, boxes: hoverBoxes(link.spans) } : null),
+    menu: (parts) => terminalMenuItems({
+      ...parts,
+      app,
+      paneId: props.pane.id,
+      session: name(),
+      scrolled: !!feed?.historyOff,
+      openUrl: (href) => void openUrl(platform, href).catch(() => setFeedback("Could not open terminal link")),
+      copyText: (text) => void writeClipboard(platform, "clipboard", text).catch(() => setFeedback("Clipboard write failed")),
+      paste: () => deliverPaste(readSystemPaste("clipboard")),
+      backToLive: () => {
+        glide.stop();
+        feed?.followLive();
+        pointer.clear();
+      },
+    }),
   });
+
+  /** Link spans in pane coordinates, drawn over the canvas (`DrawHover`). */
+  function hoverBoxes(spans: readonly LinkSpan[]) {
+    const metrics = renderer?.metrics;
+    const frame = shown();
+    if (!metrics || !frame) return [];
+    const lift = (frame.shift ?? 0) * metrics.height;
+    return spans.map((span) => ({
+      left: canvas.offsetLeft + span.start * metrics.width,
+      top: canvas.offsetTop + span.row * metrics.height - lift,
+      width: (span.end - span.start) * metrics.width,
+      height: metrics.height,
+    }));
+  }
+
+  function runGlide(now: number) {
+    glideFrame = 0;
+    if (!feed || !glide.active) return;
+    const before = feed.position;
+    const part = glide.step(now);
+    feed.scrollBy(part);
+    // Stopped at the top or at live: drop what is left of the gesture.
+    if (feed.position === before && part !== 0) glide.stop();
+    if (glide.active) glideFrame = requestAnimationFrame(runGlide);
+  }
 
   const onWheel = (event: WheelEvent) => {
     const frame = feed?.live.get();
@@ -216,7 +277,8 @@ function TerminalView(props: ViewProps) {
     const action = wheel.route(event, frame, !!feed.historyOff, metrics.height, frame.rows);
     if (!action) return;
     if (action.kind === "history") {
-      feed.scrollBy(action.lines);
+      glide.add(action.lines);
+      if (!glideFrame) glideFrame = requestAnimationFrame(runGlide);
     } else if (action.kind === "keys") {
       sendKeys(Array<string>(action.count).fill(action.key));
     } else {
@@ -255,7 +317,9 @@ function TerminalView(props: ViewProps) {
     };
     const updateTheme = () => {
       const palette = terminalPalette(shared(), document.documentElement.dataset.appearance === "light");
-      selectionColor = palette.selection ?? getComputedStyle(host).getPropertyValue("--selection").trim();
+      // Theme selections are opaque colours meant as a tint (`HexColor.Hex(selection, 0.35f)`).
+      selectionColor = palette.selection ? tint(palette.selection, 0.35)
+        : getComputedStyle(host).getPropertyValue("--selection").trim();
       renderer?.setTheme(palette.theme);
       renderer?.invalidate();
       canvas.style.backgroundColor = "rgb(" + palette.theme.bg.join(" ") + ")";
@@ -282,6 +346,8 @@ function TerminalView(props: ViewProps) {
       if (props.focused() && props.visible()) input.focus({ preventScroll: true });
     });
     document.fonts.addEventListener("loadingdone", measureFont);
+    // The Prompts submenu lists Library prompts.
+    const offLibrary = app.services.library.items.retain();
     host.addEventListener("wheel", onWheel, { passive: false });
     updateTheme();
     resolveFont();
@@ -300,6 +366,8 @@ function TerminalView(props: ViewProps) {
       document.fonts.removeEventListener("loadingdone", measureFont);
       host.removeEventListener("wheel", onWheel);
       if (scheduled) cancelAnimationFrame(scheduled);
+      if (glideFrame) cancelAnimationFrame(glideFrame);
+      offLibrary();
       window.clearTimeout(blinkTimer);
       pointer.cancel();
       renderer = null;
@@ -315,6 +383,7 @@ function TerminalView(props: ViewProps) {
       feed = target;
       const update = () => {
         setScrolled(target.history.get()?.off ?? 0);
+        setPosition(target.position);
         setWaiting(shown() === null);
         schedule();
       };
@@ -327,9 +396,11 @@ function TerminalView(props: ViewProps) {
       });
       const offHistory = target.history.subscribe((frame) => {
         pointer.historyChanged(frame);
+        pointer.leave();
         update();
       });
       const offReset = target.reset.subscribe(() => {
+        glide.stop();
         pointer.cancel(false);
         pointer.clear();
         pasteQueue.reset();
@@ -349,10 +420,17 @@ function TerminalView(props: ViewProps) {
         offLive();
         offHistory();
         offReset();
+        glide.stop();
+        setHoverLink(null);
         handle.release();
         feed = null;
       };
     },
+  );
+
+  createEffect(
+    () => status().kind === "connected",
+    (online) => { if (online) setDropped(0); },
   );
 
   createEffect(
@@ -380,6 +458,12 @@ function TerminalView(props: ViewProps) {
       if (!event.ctrlKey && !event.altKey && !event.metaKey && runSessionKey(app, down, event.key)) event.preventDefault();
       return;
     }
+    // Keep input out of the resume picker while the daemon resumes the agent.
+    // Workspace chords were already taken in the capture phase.
+    if (autoResumePending()) {
+      if (event.key !== "Shift" && event.key !== "Control" && event.key !== "Alt" && event.key !== "Meta") event.preventDefault();
+      return;
+    }
     if (!feed || event.isComposing || composing || event.keyCode === 229 || event.getModifierState("AltGraph")) return;
     if (compositionCommit !== undefined) sendText();
     const ctrl = event.ctrlKey && !event.altKey && !event.metaKey;
@@ -401,7 +485,9 @@ function TerminalView(props: ViewProps) {
     if (!live?.altScreen && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey &&
         (event.key === "PageUp" || event.key === "PageDown")) {
       event.preventDefault();
-      feed.scrollBy(Math.max(1, live?.rows ?? 1) * (event.key === "PageUp" ? 1 : -1));
+      glide.stop();
+      // A page jump is not a gesture: no easing (`SmoothScroll.JumpTo`).
+      feed.scrollTo(Math.round(feed.position) + Math.max(1, live?.rows ?? 1) * (event.key === "PageUp" ? 1 : -1));
       return;
     }
     const key = mapKey(event, live?.altScreen ?? false);
@@ -411,12 +497,17 @@ function TerminalView(props: ViewProps) {
   }
 
   function onInput(event: InputEvent) {
+    if (autoResumePending()) {
+      resetInput();
+      return;
+    }
     if (composing || event.isComposing) return;
     sendText();
   }
 
   function onPaste(event: ClipboardEvent) {
     event.preventDefault();
+    if (autoResumePending()) return;
     const data = event.clipboardData;
     const text = data?.getData("text/plain") ?? "";
     if (text) {
@@ -441,11 +532,28 @@ function TerminalView(props: ViewProps) {
         onPointerUp={(event) => pointer.up(event)}
         onPointerCancel={() => pointer.cancel()}
         onLostPointerCapture={() => pointer.cancel()}
+        onPointerLeave={() => pointer.leave()}
         onContextMenu={(event) => pointer.menu(event)}
         onAuxClick={(event) => event.preventDefault()}>
         <canvas ref={canvas} class="terminal-canvas" />
         <Show when={waiting() && !stopped()}>
-          <div class="terminal-waiting">Waiting for {name()}…</div>
+          <div class="terminal-waiting">{status().kind === "connected" ? "Waiting for output" : `Daemon ${status().kind}`}</div>
+        </Show>
+        <Show when={status().kind !== "connected" && !waiting()}>
+          <div class="terminal-offline" role="status">
+            daemon {status().kind} - reconnecting
+            {dropped() > 0 ? ` - ${dropped()} keystroke${dropped() === 1 ? "" : "s"} not delivered` : ""}
+          </div>
+        </Show>
+        <Show when={hoverLink()}>
+          {(link) => (
+            <For each={link().boxes}>
+              {(box) => (
+                <div class="terminal-link-hover" title={`${link().href}\n\nCtrl+click to open it on the host`}
+                  style={{ left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` }} />
+              )}
+            </For>
+          )}
         </Show>
         <Show when={stopped()} keyed>
           {(down) => (
@@ -466,9 +574,18 @@ function TerminalView(props: ViewProps) {
           )}
         </Show>
         <Show when={scrolled() > 0}>
-          <button class="terminal-badge" type="button" title="Scroll to bottom" onClick={() => feed?.followLive()}>
+          <button class="terminal-badge" type="button" title="Back to the live view" onClick={() => {
+            glide.stop();
+            feed?.followLive();
+            pointer.clear();
+          }}>
             history −{scrolled()}
           </button>
+          <HistoryBar position={position} max={() => feed?.historyMax ?? 0} rows={() => feed?.live.get()?.rows ?? 1}
+            scrollTo={(next) => {
+              glide.stop();
+              feed?.scrollTo(next);
+            }} />
         </Show>
         <Show when={feedback()}>
           <span class="terminal-feedback" role="status">{feedback()}</span>

@@ -27,6 +27,12 @@ export interface Frame {
   readonly off: number;
   readonly requestId: bigint;
   readonly lines: readonly string[];
+  /**
+   * A history view between whole lines: the rows are drawn this fraction of a line
+   * higher, and `below` fills the row that slides in under the last one.
+   */
+  readonly shift?: number;
+  readonly below?: string;
 }
 
 export class DeltaError extends Error {}

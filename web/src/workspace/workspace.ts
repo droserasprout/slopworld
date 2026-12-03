@@ -226,6 +226,15 @@ export class Workspace {
 
   // ---- sidebar -----------------------------------------------------------------
 
+  /** Show a tab in the lower pane, keeping it open if it already is. */
+  revealSidebarTab(id: string): void {
+    if (this.sidebarTab.get() === id && this.sidebarTabOpen.get() && this.sidebarVisible.get()) return;
+    this.sidebarTab.set(id);
+    this.sidebarTabOpen.set(true);
+    this.sidebarVisible.set(true);
+    this.#persist();
+  }
+
   /** Show a tab in the lower pane, or close the pane when that tab is already shown. */
   showSidebarTab(id: string): void {
     if (this.sidebarTab.get() === id && this.sidebarTabOpen.get() && this.sidebarVisible.get()) {

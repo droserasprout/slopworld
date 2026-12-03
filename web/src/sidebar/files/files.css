@@ -4,6 +4,7 @@
 .files-row { display: flex; align-items: stretch; min-width: 0; }
 .files-row.ignored { color: var(--fg-muted); }
 .files-row:hover, .files-row:focus-within { background: var(--surface-2); }
+.files-row.focused { background: var(--selection); }
 .files-node, .files-more {
   color: inherit;
   background: transparent;

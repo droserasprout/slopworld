@@ -3,6 +3,7 @@
 import { render } from "@solidjs/web";
 import { workspaceCommands } from "./app/commands";
 import { AppCtx, installApp, type AppContext } from "./app/context";
+import { watchLayoutRedraw } from "./app/layoutRedraw";
 import { createServices } from "./app/services";
 import { Hub } from "./hub/hub";
 import { bindWindow } from "./platform/window";
@@ -30,6 +31,7 @@ installApp(app);
 commands.registerAll(workspaceCommands(app));
 bindPreferences(app);
 bindWindow(app);
+watchLayoutRedraw(app);
 applyAppearance(services.preferences);
 hub.start();
 (globalThis as { slopApp?: AppContext }).slopApp = app;
