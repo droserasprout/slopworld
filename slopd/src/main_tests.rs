@@ -483,6 +483,7 @@ async fn revoking_a_grant_closes_an_existing_websocket_before_read_or_write() {
         .send(tokio_tungstenite::tungstenite::Message::Binary(
             wire::ClientMessage {
                 payload: Some(wire::client_message::Payload::Sub(wire::NameReq {
+                    row_delta: None,
                     name: Some("target".into()),
                 })),
             }
@@ -522,6 +523,7 @@ async fn revoking_a_grant_closes_an_existing_websocket_before_read_or_write() {
             .send(tokio_tungstenite::tungstenite::Message::Binary(
                 wire::ClientMessage {
                     payload: Some(wire::client_message::Payload::Sub(wire::NameReq {
+                        row_delta: None,
                         name: Some("target".into())
                     }))
                 }
@@ -586,6 +588,7 @@ async fn disappearing_identities_close_sockets_and_do_not_follow_reused_names() 
                     .send(tokio_tungstenite::tungstenite::Message::Binary(
                         wire::ClientMessage {
                             payload: Some(wire::client_message::Payload::Sub(wire::NameReq {
+                                row_delta: None,
                                 name: Some("target".into()),
                             })),
                         }

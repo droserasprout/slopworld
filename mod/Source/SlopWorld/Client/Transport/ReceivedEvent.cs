@@ -18,6 +18,11 @@ namespace SlopWorld
                 return _value;
             }
         }
+
+        // A validated complete live frame whose parse waits for dispatch. Read only
+        // on the producer thread before the event is queued.
+        internal bool IsDeferredLive => _payload != null;
+
         public readonly long ReceivedAt = TerminalLatency.Enabled ? TerminalLatency.Now() : 0;
         public readonly Exception Error;
         public readonly string LiveName;

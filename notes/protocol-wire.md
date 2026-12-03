@@ -14,7 +14,16 @@ slopweb host's daemon leg also offer `slopworld.protobuf.v2.deflate`, which comp
 daemon messages as one stream per socket (`shared/socket_deflate.rs`); the loopback
 browser leg stays plain. The daemon compresses under the writer lock so encode order is
 wire order. A lost segment or decode error desynchronizes the stream and closes the
-socket. tungstenite 0.24 rejects offer lists that contain spaces. Unknown Protobuf
+socket. tungstenite 0.24 rejects offer lists that contain spaces.
+
+A subscription with `row_delta` opts that pane into live row deltas on this socket.
+`api/ws/deltas.rs` keeps the last delivered live frame per pane and stages each
+projection under the writer lock, committing it only after the sink accepts the
+message. A delta carries `base_seq`, an upward `shift`, and the changed rows; history
+replies, geometry changes, and the first frame after (re)subscribing stay complete.
+The web host relays deltas unchanged, so a browser receives them too. Clients must apply
+deltas in arrival order before dropping superseded frames: the mod expands them in
+`LiveScreenDeltas` ahead of queue coalescing, and a base mismatch closes the socket. Unknown Protobuf
 fields remain readable; unexpected internal Serde keys fail conversion. Storage-only
 recovery fields must not leak into responses.
 

@@ -44,10 +44,11 @@ fn redraw_preserves_optional_dimensions_and_rejects_overflow() {
 #[test]
 fn subscriptions_require_names() {
     let name = wire::NameReq {
+        row_delta: None,
         name: Some("agent".into()),
     };
     assert!(matches!(command(Payload::Sub(name.clone())).unwrap(),
-        ClientMsg::Sub { name } if name == "agent"));
+        ClientMsg::Sub { name, .. } if name == "agent"));
     assert!(matches!(command(Payload::Unsub(name)).unwrap(),
         ClientMsg::Unsub { name } if name == "agent"));
     assert!(command(Payload::Sub(Default::default())).is_err());

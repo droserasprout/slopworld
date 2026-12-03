@@ -2,6 +2,7 @@
 //! commands owns dispatch; outbound owns snapshots, frame coalescing, and socket writes.
 
 mod commands;
+mod deltas;
 mod outbound;
 
 #[cfg(test)]
@@ -35,6 +36,8 @@ struct WsTx {
     sink: Arc<Mutex<futures::stream::SplitSink<WebSocket, Message>>>,
     /// Lock only while holding `sink`, so compression order is wire order.
     deflate: Option<Arc<std::sync::Mutex<SocketDeflate>>>,
+    /// Project and commit only while holding `sink`, so baselines follow wire order.
+    deltas: Arc<std::sync::Mutex<deltas::ScreenDeltas>>,
     authority: Arc<crate::application::ConfigAuthority>,
     sessions: Arc<crate::session::SessionRuntime>,
     root_generation: Option<u64>,
@@ -50,6 +53,7 @@ impl WsTx {
         Self {
             sink: Arc::new(Mutex::new(sink)),
             deflate: None,
+            deltas: Arc::default(),
             authority: m.config_authority.clone(),
             sessions: m.sessions.clone(),
             root_generation: cap.may_create().then_some(root_generation),
@@ -76,6 +80,25 @@ impl WsTx {
     fn segment_sent(&self) {
         if let Some(Ok(mut deflate)) = self.deflate.as_ref().map(|deflate| deflate.lock()) {
             deflate.sent();
+        }
+        if let Ok(mut deltas) = self.deltas.lock() {
+            deltas.commit();
+        }
+    }
+
+    /// Row delta for an opted-in live pane. Call only while holding the sink lock.
+    fn project_screen(&self, screen: &ScreenView) -> Option<crate::shared::wire::ScreenView> {
+        self.deltas.lock().ok()?.project(screen)
+    }
+
+    /// Subscriptions restart the pane's baseline; the next live frame is complete.
+    fn set_row_delta(&self, name: &str, enabled: bool) {
+        if let Ok(mut deltas) = self.deltas.lock() {
+            if enabled {
+                deltas.enable(name);
+            } else {
+                deltas.disable(name);
+            }
         }
     }
 

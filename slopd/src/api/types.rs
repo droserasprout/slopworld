@@ -327,6 +327,8 @@ pub(crate) enum ClientMsg {
     },
     Sub {
         name: String,
+        /// The client reconstructs live row deltas for this pane.
+        row_delta: bool,
     },
     Unsub {
         name: String,

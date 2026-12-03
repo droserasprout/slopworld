@@ -63,13 +63,15 @@ pub(super) async fn dispatch_client_msg(
     if !tx.is_valid(cap) {
         return false;
     }
-    if let ClientMsg::Sub { name } = cm {
+    if let ClientMsg::Sub { name, row_delta } = cm {
+        tx.set_row_delta(&name, row_delta);
         return handle_sub(name, m, cap, tx, subs, admitted).await;
     }
     // These commands only update connection state or schedule background work.
     // They must not block intake behind an unrelated lifecycle transaction.
     match cm {
         ClientMsg::Unsub { name } => {
+            tx.set_row_delta(&name, false);
             handle_unsub(name, subs).await;
             return true;
         }

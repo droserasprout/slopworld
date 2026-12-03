@@ -732,7 +732,10 @@ async fn subscriptions_filter_frames_and_flush_latest_frames_before_control_even
     for name in ["a", "b", "secret", "a"] {
         assert!(
             Box::pin(handle_client_msg(
-                ClientMsg::Sub { name: name.into() },
+                ClientMsg::Sub {
+                    name: name.into(),
+                    row_delta: false
+                },
                 &manager,
                 &cap,
                 &socket.tx,
@@ -1095,6 +1098,7 @@ async fn root_panel_subscription_and_history_continue_during_unrelated_lifecycle
     let subscribe = handle_client_msg(
         ClientMsg::Sub {
             name: "pager".into(),
+            row_delta: false,
         },
         &manager,
         &Cap::Root,
@@ -1200,12 +1204,15 @@ async fn panel_switch_and_unsubscribe_overtake_an_unfinished_history_capture() {
     });
     for command in [
         C::Sub(wire::NameReq {
+            row_delta: None,
             name: Some("pager".into()),
         }),
         C::Unsub(wire::NameReq {
+            row_delta: None,
             name: Some("pager".into()),
         }),
         C::Sub(wire::NameReq {
+            row_delta: None,
             name: Some("other".into()),
         }),
     ] {
@@ -1467,6 +1474,7 @@ async fn deleted_sessions_release_socket_subscriptions_without_unsubscribe() {
         .send(tokio_tungstenite::tungstenite::Message::Binary(
             wire::ClientMessage {
                 payload: Some(C::Sub(wire::NameReq {
+                    row_delta: None,
                     name: Some("retained".into()),
                 })),
             }
@@ -1751,6 +1759,7 @@ async fn root_revocation_finishes_admitted_subscription_without_blocking_on_publ
     let dispatch = handle_client_msg(
         ClientMsg::Sub {
             name: "target".into(),
+            row_delta: false,
         },
         &manager,
         &Cap::Root,
@@ -1801,6 +1810,7 @@ async fn root_revocation_retains_admitted_command_and_its_guard_until_completion
     let dispatch = handle_client_msg(
         ClientMsg::Sub {
             name: "target".into(),
+            row_delta: false,
         },
         &manager,
         &Cap::Root,
@@ -1897,6 +1907,7 @@ async fn malformed_frames_do_not_prevent_a_later_valid_socket_command() {
     send_wire_command(
         &mut client,
         C::Sub(wire::NameReq {
+            row_delta: None,
             name: Some("pager".into()),
         }),
     )
@@ -1917,6 +1928,7 @@ async fn scroll_overload_closes_the_socket_and_releases_its_subscription() {
     send_wire_command(
         &mut client,
         C::Sub(wire::NameReq {
+            row_delta: None,
             name: Some("pager".into()),
         }),
     )
@@ -2095,6 +2107,7 @@ async fn frame_pump_timeout_closes_socket_and_releases_subscription() {
     send_wire_command(
         &mut client,
         C::Sub(wire::NameReq {
+            row_delta: None,
             name: Some("pager".into()),
         }),
     )
@@ -2139,7 +2152,8 @@ async fn connection_shutdown_preserves_admitted_command_until_cleanup() {
         assert!(
             handle_client_msg_until(
                 ClientMsg::Sub {
-                    name: "target".into()
+                    name: "target".into(),
+                    row_delta: false,
                 },
                 &manager,
                 &Cap::Root,
@@ -2194,7 +2208,8 @@ async fn connection_shutdown_cancels_commands_still_waiting_for_admission() {
         assert!(
             !handle_client_msg_until(
                 ClientMsg::Sub {
-                    name: "target".into()
+                    name: "target".into(),
+                    row_delta: false,
                 },
                 &manager,
                 &Cap::Root,
@@ -2252,7 +2267,7 @@ async fn measure_screen_send_allocations() {
                         .await
                         .unwrap();
                 assert!(Arc::ptr_eq(&event, &scoped));
-                std::hint::black_box(scoped.socket_bytes().unwrap());
+                std::hint::black_box(scoped.socket_bytes(None).unwrap());
             }
             let (allocations, _, bytes) = crate::test_allocations::finish();
             if !timed {

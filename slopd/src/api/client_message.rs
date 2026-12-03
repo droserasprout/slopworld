@@ -18,6 +18,7 @@ pub(super) fn decode(bytes: &[u8]) -> anyhow::Result<ClientMsg> {
             },
             P::Sub(v) => ClientMsg::Sub {
                 name: v.name.ok_or_else(|| anyhow::anyhow!("missing name"))?,
+                row_delta: v.row_delta.unwrap_or(false),
             },
             P::Unsub(v) => ClientMsg::Unsub {
                 name: v.name.ok_or_else(|| anyhow::anyhow!("missing name"))?,

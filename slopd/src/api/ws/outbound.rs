@@ -260,7 +260,11 @@ pub(super) async fn send_authorized(
             scoped = filtered;
             &scoped
         };
-        let bytes = ev.socket_bytes().map_err(axum::Error::new)?;
+        let projected = match ev.event() {
+            Event::Screen { screen } => tx.project_screen(screen),
+            _ => None,
+        };
+        let bytes = ev.socket_bytes(projected).map_err(axum::Error::new)?;
         crate::perf::count(ev.event().perf_bytes_lane(), bytes.len() as u64);
         let bytes = tx.wire_bytes(bytes).map_err(axum::Error::new)?;
         // Compare with the per-event lanes to measure negotiated compression.

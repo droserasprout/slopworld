@@ -445,6 +445,8 @@ namespace SlopWorld
                     return;
                 case IncomingEnqueueResult.Closed:
                     throw new IOException("websocket incoming queue closed");
+                case IncomingEnqueueResult.Desynchronized:
+                    throw new IOException("websocket screen delta does not match its baseline");
                 case IncomingEnqueueResult.Oversized:
                     throw new IOException(
                         $"websocket message exceeds {IncomingMessageQueue.MaxMessageBytes} bytes"

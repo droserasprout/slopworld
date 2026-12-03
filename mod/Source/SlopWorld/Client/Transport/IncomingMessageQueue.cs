@@ -10,6 +10,9 @@ namespace SlopWorld
         Closed,
         Oversized,
         Full,
+
+        // A live row delta does not apply to this connection's frames.
+        Desynchronized,
     }
 
     // A bounded queue for socket events.
@@ -43,6 +46,7 @@ namespace SlopWorld
             string,
             LinkedListNode<Entry>
         >(StringComparer.Ordinal);
+        readonly LiveScreenDeltas _deltas = new LiveScreenDeltas();
         int _bytes;
         bool _closed;
 
@@ -84,6 +88,15 @@ namespace SlopWorld
             // Ambiguous or malformed messages never replace queued messages.
             var text = new ReceivedEvent(payload, deferLive: true);
             var liveName = text.LiveName;
+            // Expand deltas in arrival order, before any live frame can be replaced.
+            try
+            {
+                _deltas.Observe(text, payload);
+            }
+            catch (FormatException)
+            {
+                return IncomingEnqueueResult.Desynchronized;
+            }
             lock (_gate)
             {
                 while (!_closed)

@@ -6,15 +6,25 @@ use prost::Message;
 use std::sync::Arc;
 
 impl EventMessage {
-    /// The socket owns its binary message. Only traced frames need a private wire projection.
-    pub(crate) fn socket_bytes(&self) -> anyhow::Result<Vec<u8>> {
-        if let Event::Screen { screen } = self.event()
-            && !screen.input_timings.is_empty()
-        {
-            let mut screen = wire::ScreenView::from(screen);
-            let at = crate::latency::now();
-            for timing in &mut screen.input_timings {
-                timing.send_us = at;
+    /// The socket owns its binary message. A socket-local screen projection (a row
+    /// delta) or a traced frame needs a private encoding; others share one.
+    pub(crate) fn socket_bytes(
+        &self,
+        projected: Option<wire::ScreenView>,
+    ) -> anyhow::Result<Vec<u8>> {
+        let screen = match (projected, self.event()) {
+            (Some(screen), _) => Some(screen),
+            (None, Event::Screen { screen }) if !screen.input_timings.is_empty() => {
+                Some(wire::ScreenView::from(screen))
+            }
+            _ => None,
+        };
+        if let Some(mut screen) = screen {
+            if !screen.input_timings.is_empty() {
+                let at = crate::latency::now();
+                for timing in &mut screen.input_timings {
+                    timing.send_us = at;
+                }
             }
             return Ok(wire::Event {
                 payload: Some(wire::event::Payload::Screen(screen)),
@@ -112,6 +122,9 @@ impl From<&ScreenView> for wire::ScreenView {
             title: s.title.clone(),
             request_id: s.request_id,
             lines: s.lines.iter().map(|s| s.to_string()).collect(),
+            base_seq: None,
+            shift: 0,
+            delta_rows: Vec::new(),
         }
     }
 }

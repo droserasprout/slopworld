@@ -33,7 +33,13 @@ namespace SlopWorld
         }
 
         void Sub(string name) =>
-            _send(new Wire.ClientMessage { Sub = new Wire.NameReq { Name = name } });
+            _send(
+                new Wire.ClientMessage
+                {
+                    // The incoming queue expands row deltas before coalescing.
+                    Sub = new Wire.NameReq { Name = name, RowDelta = true },
+                }
+            );
 
         void Unsub(string name) =>
             _send(new Wire.ClientMessage { Unsub = new Wire.NameReq { Name = name } });

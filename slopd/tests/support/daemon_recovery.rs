@@ -107,6 +107,7 @@ impl Daemon {
         send(
             &mut socket,
             wire::client_message::Payload::Sub(wire::NameReq {
+                row_delta: None,
                 name: Some(WORKER.into()),
             }),
         )

@@ -282,6 +282,12 @@ message ScreenView {
   uint64 request_id = 15;
   repeated string lines = 16;
   repeated InputTiming input_timings = 17;
+  // Live row delta against the previous live frame of this pane sent on this socket,
+  // whose seq is base_seq. Shift the retained rows up by `shift` (vacated rows are
+  // empty), then replace row delta_rows[i] with lines[i]. Absent: lines is complete.
+  optional uint64 base_seq = 18;
+  uint32 shift = 19;
+  repeated uint32 delta_rows = 20;
 }
 
 message SandboxPreset {
@@ -627,6 +633,8 @@ message FileReq {
 
 message NameReq {
   optional string name = 1;
+  // Subscriptions only: the client accepts live ScreenView row deltas for this pane.
+  optional bool row_delta = 2;
 }
 
 message RedrawReq {
