@@ -26,7 +26,7 @@ export function scopeKey(projectId: string, worktree: string): string {
   return JSON.stringify([projectId, worktree]);
 }
 
-const selectionStorage = "slopweb-next.browse-scopes.v1";
+const selectionStorage = "slopworld.browse-scopes.v1";
 function savedSelection(): readonly string[] | null {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(selectionStorage) ?? "null");

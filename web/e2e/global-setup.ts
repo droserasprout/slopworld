@@ -72,7 +72,7 @@ async function ready(service: Service, url: string, headers?: HeadersInit) {
 }
 
 export default async function setup() {
-  const suppliedBinary = process.env.SLOPWEB_E2E_SLOPD;
+  const suppliedBinary = process.env.SLOPWORLD_E2E_SLOPD;
   const binary = suppliedBinary
     ? resolve(clientDir, suppliedBinary)
     : resolve(repoDir, process.env.CARGO_TARGET_DIR ?? "target", "debug/slopd");
@@ -198,16 +198,16 @@ export default async function setup() {
     // The daemon writes its descriptor before serving requests.
     vite = start(process.execPath, ["node_modules/vite/bin/vite.js", "--config", "e2e/vite.config.ts"], {
       ...env,
-      SLOPWEB_E2E_VITE_CACHE: join(root, "vite"),
-      SLOPWEB_NEXT_ENDPOINT: endpoint,
-      SLOPWEB_NEXT_PORT: String(vitePort),
+      SLOPWORLD_E2E_VITE_CACHE: join(root, "vite"),
+      SLOPWORLD_ENDPOINT: endpoint,
+      SLOPWORLD_PORT: String(vitePort),
     });
     await ready(vite, `${url}/api/health`);
     await once(control.listen(socket), "listening");
-    process.env.SLOPWEB_E2E_URL = url;
-    process.env.SLOPWEB_E2E_CONTROL = socket;
-    process.env.SLOPWEB_E2E_SESSION = sessionNames[0];
-    process.env.SLOPWEB_E2E_EDIT_FILE = editFile;
+    process.env.SLOPWORLD_E2E_URL = url;
+    process.env.SLOPWORLD_E2E_CONTROL = socket;
+    process.env.SLOPWORLD_E2E_SESSION = sessionNames[0];
+    process.env.SLOPWORLD_E2E_EDIT_FILE = editFile;
     return cleanup;
   } catch (error) {
     await cleanup().catch((cleanupError: unknown) => console.error("E2E cleanup:", cleanupError));

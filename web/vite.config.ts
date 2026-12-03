@@ -16,7 +16,7 @@ interface Endpoint {
 
 function endpoint(): Endpoint | null {
   const path =
-    process.env.SLOPWEB_NEXT_ENDPOINT ??
+    process.env.SLOPWORLD_ENDPOINT ??
     join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "slopworld/endpoints/local.toml");
   try {
     const text = readFileSync(path, "utf8");
@@ -36,13 +36,13 @@ export default defineConfig({
   server: {
     // Loopback by default. Binding elsewhere exposes a token-injecting proxy, so only
     // bind to a trusted interface (e.g. the tailnet address) and name the allowed hosts.
-    host: process.env.SLOPWEB_NEXT_HOST ?? "127.0.0.1",
-    allowedHosts: process.env.SLOPWEB_NEXT_ALLOWED_HOSTS?.split(",") ?? [],
-    port: Number(process.env.SLOPWEB_NEXT_PORT ?? 1420),
+    host: process.env.SLOPWORLD_HOST ?? "127.0.0.1",
+    allowedHosts: process.env.SLOPWORLD_ALLOWED_HOSTS?.split(",") ?? [],
+    port: Number(process.env.SLOPWORLD_PORT ?? 1420),
     strictPort: true,
     // Behind an HTTPS front (e.g. `tailscale serve`), the HMR socket must use its port.
-    hmr: process.env.SLOPWEB_NEXT_HMR_CLIENT_PORT
-      ? { clientPort: Number(process.env.SLOPWEB_NEXT_HMR_CLIENT_PORT) }
+    hmr: process.env.SLOPWORLD_HMR_CLIENT_PORT
+      ? { clientPort: Number(process.env.SLOPWORLD_HMR_CLIENT_PORT) }
       : undefined,
     proxy: daemon
       ? {

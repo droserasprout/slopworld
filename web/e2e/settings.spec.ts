@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("Settings changes reach a second device while the layout and sidebar stay local", async ({ browser, page }) => {
-  const url = process.env.SLOPWEB_E2E_URL!;
+  const url = process.env.SLOPWORLD_E2E_URL!;
   const second = await browser.newContext();
   try {
     await page.goto(url);

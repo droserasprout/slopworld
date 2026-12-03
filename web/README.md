@@ -1,4 +1,4 @@
-# slopweb-next
+# SlopWorld web client
 
 The SlopWorld client, without RimWorld: Solid 2 and TypeScript in a Tauri 2 shell,
 also served to plain browsers. It replaces the mod and the
@@ -80,7 +80,7 @@ just client-dev        # browser mode; Vite proxies /api and /ws with the token
 just client-tauri      # desktop shell (needs webkit2gtk-4.1)
 ```
 
-`client-dev` reads `$SLOPWEB_NEXT_ENDPOINT`, else
+`client-dev` reads `$SLOPWORLD_ENDPOINT`, else
 `~/.config/slopworld/endpoints/local.toml`. The shared preview at
 https://tank.tail86ccc.ts.net:1443/ is this worktree's dev server with HMR,
 backed by the demo VM daemon.
@@ -90,11 +90,11 @@ backed by the demo VM daemon.
 Run `just client-e2e` with the daemon build dependencies and tmux installed.
 The suite builds slopd incrementally, starts a private tmux server and two
 shells, and serves Vite on loopback for the duration of the suite. Set
-`SLOPWEB_E2E_SLOPD` to the absolute path of an existing, compatible daemon
+`SLOPWORLD_E2E_SLOPD` to the absolute path of an existing, compatible daemon
 binary to skip the build.
 
 For a compatible system Chromium, set
-`SLOPWEB_E2E_CHROMIUM=/usr/bin/chromium` when running the suite. Otherwise,
+`SLOPWORLD_E2E_CHROMIUM=/usr/bin/chromium` when running the suite. Otherwise,
 `just client-e2e-browser` downloads Playwright's pinned headless Chromium to
 its user cache outside the checkout. Pass `--with-deps` to that recipe on
 CI or a Linux host that needs Chromium's system libraries. Playwright's

@@ -25,7 +25,7 @@ import {
   type Side,
 } from "./layout";
 
-const STORAGE_KEY = "slopweb-next.workspace.v1";
+const STORAGE_KEY = "slopworld.workspace.v1";
 
 export interface OpenOptions {
   /** Reuse an existing pane with the same view and these identifying props. */

@@ -43,7 +43,7 @@ test.beforeEach(async ({ page }) => {
       else canvasRows.set(baseline, (canvasRows.get(baseline) ?? "") + text);
     };
   });
-  await page.goto(process.env.SLOPWEB_E2E_URL!);
+  await page.goto(process.env.SLOPWORLD_E2E_URL!);
   await expect(page.locator(".status")).toHaveText("connected");
 });
 
@@ -62,7 +62,7 @@ function sessionButton(page: Page, label: string) {
 }
 
 function terminalInput(page: Page) {
-  return page.getByRole("textbox", { name: `Terminal input for ${process.env.SLOPWEB_E2E_SESSION}` });
+  return page.getByRole("textbox", { name: `Terminal input for ${process.env.SLOPWORLD_E2E_SESSION}` });
 }
 
 async function openShell(page: Page): Promise<string> {
@@ -95,7 +95,7 @@ async function paletteCommand(page: Page, command: string) {
 async function controlDaemon(action: "start" | "stop") {
   return new Promise<void>((resolve, reject) => {
     const req = request({
-      socketPath: process.env.SLOPWEB_E2E_CONTROL!,
+      socketPath: process.env.SLOPWORLD_E2E_CONTROL!,
       method: "POST",
       path: `/${action}`,
     }, (response) => {

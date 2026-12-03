@@ -402,7 +402,7 @@ def outputs(data: dict[str, Any]) -> dict[Path, str]:
     return {
         rust_dir / 'protocol.rs': rust(data['protocol']),
         cs_dir / 'WireProtocol.cs': csharp(data['protocol']),
-        ROOT / 'slopweb-next/src/protocol/gen/routes.ts': typescript(data['protocol']),
+        ROOT / 'web/src/protocol/gen/routes.ts': typescript(data['protocol']),
     }
 
 

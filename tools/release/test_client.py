@@ -26,7 +26,7 @@ def test_version_rejects_metadata_injection() -> None:
 @pytest.mark.skipif(shutil.which('bsdtar') is None, reason='bsdtar is required for Arch archives')
 def test_archive_keeps_executable_and_has_arch_metadata(tmp_path: Path) -> None:
     payload = tmp_path / 'staged'
-    binary = payload / 'usr/bin/slopweb-next'
+    binary = payload / 'usr/bin/slopworld'
     binary.parent.mkdir(parents=True)
     binary.write_text('#!/bin/sh\n')
     binary.chmod(0o755)
@@ -36,7 +36,7 @@ def test_archive_keeps_executable_and_has_arch_metadata(tmp_path: Path) -> None:
     listing = subprocess.check_output(['bsdtar', '-tf', str(archive)], text=True).splitlines()
     assert '.MTREE' in listing
     assert '.PKGINFO' in listing
-    assert 'usr/bin/slopweb-next' in listing
+    assert 'usr/bin/slopworld' in listing
     metadata = subprocess.check_output(['bsdtar', '-xOf', str(archive), '.PKGINFO'], text=True)
     assert 'depend = webkit2gtk-4.1' in metadata
     assert 'builddate = 1' in metadata
@@ -44,5 +44,5 @@ def test_archive_keeps_executable_and_has_arch_metadata(tmp_path: Path) -> None:
     unpacked = tmp_path / 'unpacked'
     unpacked.mkdir()
     subprocess.run(['bsdtar', '-xf', str(archive)], cwd=unpacked, check=True)
-    assert (unpacked / 'usr/bin/slopweb-next').stat().st_mode & 0o111 == 0o111
+    assert (unpacked / 'usr/bin/slopworld').stat().st_mode & 0o111 == 0o111
     assert (unpacked / 'usr/share/licenses/slopworld-client/LICENSE').is_file()
