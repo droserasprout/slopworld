@@ -2,9 +2,9 @@
 //! (mod `CreationActions`). Each surface adapts entries to its own navigation.
 
 import { openShellDialog, openHostShell } from "../views/agents/SessionDialogs";
-import { openSessionEditor } from "../views/agents/SessionEditor";
+import { openAgentFromTemplate, openSessionEditor, openTemplateEditor } from "../views/agents/SessionEditor";
 import { openAssignmentDialog, openWorkerDialog } from "../views/agents/TaskDialogs";
-import { editLibraryItem } from "../views/library/LibraryEditor";
+import { editLibraryItem, libraryKinds } from "../views/library/LibraryEditor";
 import { editProject } from "../views/projects/ProjectsView";
 import type { MenuItem } from "../ui/kit/overlay";
 import type { AppContext } from "./context";
@@ -25,7 +25,14 @@ export function creationEntries(app: AppContext): CreationEntry[] {
   const sessions = () => app.services.sessions.catalog.value.get() ?? [];
   return [
     { label: "Project", run: () => editProject() },
-    { label: "Agent", run: () => openSessionEditor() },
+    {
+      label: "Agent", children: () => [
+        ...[...(app.services.launchCatalog.templates.value.get() ?? [])]
+          .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
+          .map((template) => ({ label: template.name, detail: template.description, run: () => openAgentFromTemplate(template) })),
+        { label: "Custom", run: () => openSessionEditor() },
+      ],
+    },
     {
       label: "Worker",
       children: () => {
@@ -38,10 +45,10 @@ export function creationEntries(app: AppContext): CreationEntry[] {
     },
     {
       label: "Task",
-      enabled: () => sessions().some((s) => !s.host && !s.ephemeral && !!s.runtime?.alive),
+      enabled: () => sessions().some((s) => !s.host && !s.ephemeral),
       run: () => openAssignmentDialog(),
     },
-    { label: "Library item", run: () => editLibraryItem() },
+    { label: "Library item", children: libraryCreationEntries },
     {
       label: "Host shell",
       children: () => [
@@ -52,6 +59,13 @@ export function creationEntries(app: AppContext): CreationEntry[] {
         { label: "In a worktree…", run: () => openShellDialog() },
       ],
     },
+  ];
+}
+
+export function libraryCreationEntries(): CreationEntry[] {
+  return [
+    { label: "Agent template", run: () => openTemplateEditor() },
+    ...libraryKinds.map(({ label, value }) => ({ label, run: () => editLibraryItem(undefined, false, undefined, value) })),
   ];
 }
 

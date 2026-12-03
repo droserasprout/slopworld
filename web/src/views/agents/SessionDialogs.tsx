@@ -4,7 +4,8 @@ import type { SessionView, StoredState } from "../../protocol/gen/slopworld_pb";
 import { Button, Field, Status, TextInput } from "../../ui/kit/Fields";
 import { confirmAction, openDialog } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
-import { FormActions, ProjectField, useResource, useSubmission, WorktreeField } from "./forms";
+import { FormActions, useSubmission } from "../../ui/kit/submission";
+import { ProjectField, useResource, WorktreeField } from "./forms";
 import { openTerminal, showActionError } from "./sessionUi";
 import "./agents.css";
 

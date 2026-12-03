@@ -44,8 +44,8 @@ export class Tasks {
     await this.#change(() => this.hub.call("tasks", "POST", { body: { to, body } }));
   }
 
-  spawn(body: RequestOf<"workers", "POST">) {
-    return this.#change(() => this.hub.call("workers", "POST", { body }));
+  spawn(body: RequestOf<"workers", "POST">, caller?: string) {
+    return this.#change(() => this.hub.call("workers", "POST", { body, caller }));
   }
 
   async update(id: string, status: string, note: string): Promise<void> {

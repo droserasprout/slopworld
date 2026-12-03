@@ -10,6 +10,7 @@ import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import { confirmAction, type MenuItem } from "../../ui/kit/overlay";
 import { openLabelDialog } from "./SessionDialogs";
 import { openSessionEditor } from "./SessionEditor";
+import { openAssignmentDialog, openWorkerDialog } from "./TaskDialogs";
 import { canAct, openTerminal, runSessionAction, showActionError } from "./sessionUi";
 import { openTaskConversation } from "./TaskViews";
 
@@ -73,7 +74,7 @@ export function sessionCommands(app: AppContext, session: SessionView): SessionC
   if (session.host) {
     if (alive) commands.push(label);
   } else {
-    if (isEditable(session)) {
+    if (isEditable(session) || session.worker?.enabled) {
       commands.push({ id: "edit", label: "Edit", key: "e", description: `Edit ${session.name}: name, project, command, or sandbox.`,
         run: () => openSessionEditor(session) });
     }
@@ -110,6 +111,12 @@ export function sessionMenuItems(app: AppContext, session: SessionView): MenuIte
   ];
   if (canAct(session, "restart")) items.push({ label: "Restart", run: () => runSessionAction(app, session, "restart") });
   items.push({ separator: true, label: "" }, ...commands.filter(({ id }) => !lifecycle.has(id)).map(toItem));
+  if (!session.host && !session.ephemeral) {
+    items.push({ label: "Delegate task", run: () => openAssignmentDialog(session.name) });
+  }
+  if (!session.host && session.project) {
+    items.push({ label: "Spawn worker", run: () => openWorkerDialog(session.project, session.name) });
+  }
   const taskId = session.worker?.taskId;
   if (taskId) items.push({ separator: true, label: "" }, { label: "Open assignment", run: () => openTaskConversation(app, taskId) });
   return items;

@@ -10,6 +10,7 @@ import { describeError } from "../../protocol/wire";
 import { Button, Checkbox, Status, TextInput } from "./Fields";
 import { fileNameError } from "./fileNames";
 import { openDialog } from "./overlay";
+import { FormActions, useSubmission } from "./submission";
 
 export interface AlertOptions {
   title?: string;
@@ -67,6 +68,22 @@ export function confirmDialog(message: string, confirmed: () => void, destructiv
   return showAlert({ title: "Confirm", message, primary: "Confirm", onPrimary: confirmed, secondary: "Cancel", danger: destructive });
 }
 
+/** Confirmation whose action may fail and be retried from the same dialog. */
+export function confirmSubmission(title: string, message: string, run: () => Promise<void>): void {
+  openDialog(title, (close) => {
+    const submit = useSubmission();
+    return (
+      <form class="text-form" aria-busy={submit.busy() ? "true" : "false"} onSubmit={(event) => {
+        event.preventDefault();
+        void submit.run(run, close);
+      }}>
+        <p class="dialog-message">{message}</p>
+        <FormActions close={close} busy={submit.busy()} error={submit.error()} submit={title} danger />
+      </form>
+    );
+  });
+}
+
 export interface TextPromptOptions {
   title: string;
   /** A dim note above the field. */
@@ -91,33 +108,18 @@ export function promptText(options: TextPromptOptions): () => void {
 }
 
 function TextForm(props: { options: TextPromptOptions; close: () => void }) {
-  const [value, setValue] = createSignal(props.options.initial ?? "");
   const [error, setError] = createSignal<string | null>(null);
-  const [busy, setBusy] = createSignal(false);
+  const submit = useSubmission();
   let current = props.options.initial ?? "";
-  const accept = async () => {
-    if (busy()) return;
+  const accept = () => {
     const text = current;
     const problem = props.options.validate?.(text) ?? null;
     setError(problem);
     if (problem !== null) return;
-    const result = props.options.submit(text);
-    if (!(result instanceof Promise)) {
-      props.close();
-      return;
-    }
-    setBusy(true);
-    try {
-      await result;
-      props.close();
-    } catch (failure) {
-      setError(describeError(failure));
-    } finally {
-      setBusy(false);
-    }
+    void submit.run(async () => props.options.submit(text), props.close);
   };
   return (
-    <form class="text-form" onSubmit={(e) => {
+    <form class="text-form" aria-busy={submit.busy() ? "true" : "false"} onSubmit={(e) => {
       e.preventDefault();
       void accept();
     }}>
@@ -125,21 +127,21 @@ function TextForm(props: { options: TextPromptOptions; close: () => void }) {
         <p class="dialog-note">{props.options.note}</p>
       </Show>
       <TextInput
-        initial={value()}
+        initial={props.options.initial}
         placeholder={props.options.placeholder}
         monospace={props.options.monospace}
+        disabled={submit.busy()}
         autofocus
         onInput={(text) => {
           current = text;
-          setValue(text);
           if (error()) setError(null);
         }}
       />
-      <Status busy={busy()} error={error()} />
+      <Status busy={submit.busy()} error={error() ?? submit.error()} />
       <footer class="dialog-actions">
-        <Button onClick={props.close}>Cancel</Button>
+        <Button onClick={props.close} disabled={submit.busy()}>Cancel</Button>
         <span class="dialog-actions-gap" />
-        <Button kind="primary" type="submit" disabled={busy()}>{props.options.action ?? "Save"}</Button>
+        <Button kind="primary" type="submit" disabled={submit.busy()}>{props.options.action ?? "Save"}</Button>
       </footer>
     </form>
   );
@@ -214,25 +216,35 @@ function BrowseForm(props: { hub: Hub; start: string; close: () => void; pick?: 
     return () => void generation++;
   });
   const join = (base: string, name: string) => `${base.replace(/\/+$/, "")}/${name}`;
+  const filterCurrent = () => {
+    const path = listing()?.path;
+    if (path && !pending()) void load(path, true);
+  };
+  const useCurrent = () => {
+    const path = listing()?.path;
+    if (!path || pending() || props.hub.endpointIdentity.get() !== endpoint) return;
+    props.close();
+    props.pick?.(path);
+  };
 
   return (
     <div class="browse-dialog">
       <div class="browse-path mono" title={listing()?.path}>{listing()?.path ?? (pending() ? "Loading" : error() ?? "No directory selected")}</div>
       <form class="browse-filter" onSubmit={(e) => {
         e.preventDefault();
-        const path = listing()?.path;
-        if (path && !pending()) void load(path, true);
+        if (props.pick) useCurrent();
+        else filterCurrent();
       }}>
         <input ref={filterInput} class="input" placeholder="Filter" spellcheck={false} autocomplete="off" autofocus
           onInput={(e) => (filter = e.currentTarget.value)} />
-        <Button type="submit" disabled={pending() || !listing()}>Filter</Button>
+        <Button onClick={filterCurrent} disabled={pending() || !listing()}>Filter</Button>
       </form>
       <p class={["dialog-note", { error: !!error() }]}>
         {error() ?? (listing()?.truncated
           ? "More directories exist. Filter by name to find omitted entries."
           : "Filter by directory name (case-sensitive). Clear it to show all names.")}
       </p>
-      <div class="browse-list" role="listbox">
+      <div class="browse-list" role="group" aria-label="Directories" aria-busy={pending() ? "true" : "false"}>
         <Show when={!pending()}>
           <Show when={listing()?.parent}>
             {(parent) => <button type="button" class="browse-row" onClick={() => void load(parent())}>..</button>}
@@ -248,12 +260,7 @@ function BrowseForm(props: { hub: Hub; start: string; close: () => void; pick?: 
       <footer class="dialog-actions">
         <Button onClick={props.close}>{props.pick ? "Cancel" : "Close"}</Button>
         <span class="dialog-actions-gap" />
-        <Show when={props.pick}><Button kind="primary" disabled={pending() || !listing()} onClick={() => {
-          const path = listing()?.path;
-          if (!path || pending() || props.hub.endpointIdentity.get() !== endpoint) return;
-          props.close();
-          props.pick?.(path);
-        }}>Use this directory</Button></Show>
+        <Show when={props.pick}><Button kind="primary" disabled={pending() || !listing()} onClick={useCurrent}>Use this directory</Button></Show>
       </footer>
     </div>
   );

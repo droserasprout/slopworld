@@ -120,6 +120,19 @@ export class Sessions {
     await this.storage.refresh();
   }
 
+  async resetState(session: SessionView): Promise<void> {
+    await this.#change(session, () =>
+      this.hub.call("sessionStateReset", "POST", { params: { name: session.name } }),
+    );
+    void this.storage.refresh();
+  }
+
+  async savePermissions(session: SessionView, body: RequestOf<"agentPermissions", "PUT">): Promise<void> {
+    await this.#change(session, () =>
+      this.hub.call("agentPermissions", "PUT", { params: { name: session.name }, body }),
+    );
+  }
+
   async shell(project: string, worktree: string): Promise<SessionView> {
     const generation = requireConnection(this.hub);
     const { session } = await this.hub.call("run", "POST", {

@@ -108,7 +108,7 @@ export interface MultiChoice {
  * Several independent toggles behind one control (`UiSelector.MultiSelectRow`). The
  * summary lists the checked labels, or "None"; Space toggles without closing.
  */
-export function MultiSelect(props: { choices: () => readonly MultiChoice[]; summary?: () => string; disabled?: boolean; label?: string }) {
+export function MultiSelect(props: { choices: () => readonly MultiChoice[]; summary?: () => string | undefined; disabled?: boolean; label?: string }) {
   const [open, setOpen] = createSignal<number | null>(null);
   const [version, setVersion] = createSignal(0);
   const summary = () => {
@@ -287,7 +287,8 @@ export function TabbedForm<K extends string>(props: {
         if (e.key === "ArrowDown" || e.key === "ArrowUp") {
           e.preventDefault();
           move(e.key === "ArrowDown" ? 1 : -1);
-          queueMicrotask(() => (e.currentTarget.querySelector(".tabbed-tab.active") as HTMLElement | null)?.focus());
+          const rail = e.currentTarget;
+          queueMicrotask(() => rail.querySelector<HTMLElement>(".tabbed-tab.active")?.focus());
         }
       }}>
         <For each={props.tabs}>
