@@ -127,8 +127,9 @@ for state locations and [Backup and recovery](../maintenance/backup-and-recovery
 The `claude` and `codex` presets mount `~/.claude`, `~/.claude.json`, and `~/.codex`
 read-write from the host. Logins, settings, skills, plugins, prompts, and MCP servers
 are shared by the host and every agent: renew a login once, on the host or in any
-agent, and edits made in one agent apply to the others. The directories are created
-on first launch.
+agent, and edits made in one agent apply to the others. The directories, and an
+empty `~/.claude.json`, are created on first launch, so setup completed inside an
+agent is kept.
 
 Conversations stay private per agent, so resume picks the agent's own conversation:
 `~/.claude/projects` for Claude, and `~/.codex/sessions`, `~/.codex/archived_sessions`
