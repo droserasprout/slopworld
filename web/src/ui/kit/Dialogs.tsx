@@ -120,7 +120,9 @@ function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
     };
   };
   return (
-    <div class="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && props.overlay.closable && dismiss()}>
+    // A press outside does not close the dialog (`UiWindow.closeOnClickedOutside = false`);
+    // the backdrop only absorbs input around it.
+    <div class="dialog-backdrop">
       <div
         ref={el}
         class={["dialog", { wide: props.overlay.wide, sized: !!props.overlay.resizable && rect() !== null }]}

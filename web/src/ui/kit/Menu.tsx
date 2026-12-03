@@ -70,17 +70,19 @@ export function MenuFrame(props: { overlay: MenuOverlay }) {
   onSettled(() => {
     const unsubscribe = version.subscribe(() => requestAnimationFrame(layout));
     requestAnimationFrame(layout);
-    const away = (e: MouseEvent) => {
+    // Pointer events, not mouse events: views that cancel `pointerdown` (the terminal)
+    // suppress the compatibility `mousedown`, so a press there would leave the menu open.
+    const away = (e: PointerEvent) => {
       if (root.contains(e.target as Node) || overlay.source?.contains(e.target as Node)) return;
       tree.closeTree();
     };
     const resize = () => tree.closeTree();
-    window.addEventListener("mousedown", away, true);
+    window.addEventListener("pointerdown", away, true);
     window.addEventListener("resize", resize);
     return () => {
       clearTimeout(hoverTimer);
       unsubscribe();
-      window.removeEventListener("mousedown", away, true);
+      window.removeEventListener("pointerdown", away, true);
       window.removeEventListener("resize", resize);
     };
   });
