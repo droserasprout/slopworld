@@ -4,11 +4,6 @@
 
 !Cargo.toml
 !Cargo.lock
-!slopweb/
-slopweb/*
-!slopweb/host/
-slopweb/host/*
-!slopweb/host/Cargo.toml
 !bench/
 bench/*
 !bench/ipc/
@@ -21,6 +16,8 @@ bench/ipc/rust/*
 slopd/*
 !slopd/Cargo.toml
 !slopd/build.rs
+!slopd/build/
+!slopd/build/**
 !slopd/src/
 !slopd/src/**
 !slopd/presets/

@@ -22,7 +22,6 @@ and does not identify which crates are included in a particular binary.
 | anstyle-query | 1.1.5 | MIT OR Apache-2.0 |
 | anstyle-wincon | 3.0.11 | MIT OR Apache-2.0 |
 | anyhow | 1.0.105 | MIT OR Apache-2.0 |
-| arbitrary | 1.5.0 | MIT OR Apache-2.0 |
 | arrayvec | 0.7.9 | MIT OR Apache-2.0 |
 | async-trait | 0.1.92 | MIT OR Apache-2.0 |
 | atomic-waker | 1.1.2 | Apache-2.0 OR MIT |
@@ -46,8 +45,6 @@ and does not identify which crates are included in a particular binary.
 | cesu8 | 1.1.0 | Apache-2.0/MIT |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
 | cfg_aliases | 0.1.1 | MIT |
-| cfg_aliases | 0.2.2 | MIT |
-| chacha20 | 0.10.2 | MIT OR Apache-2.0 |
 | clap | 4.6.10 | MIT OR Apache-2.0 |
 | clap_builder | 4.6.10 | MIT OR Apache-2.0 |
 | clap_complete | 4.6.12 | MIT OR Apache-2.0 |
@@ -59,13 +56,10 @@ and does not identify which crates are included in a particular binary.
 | concurrent-queue | 2.5.0 | Apache-2.0 OR MIT |
 | cookie | 0.18.3 | MIT OR Apache-2.0 |
 | cookie_store | 0.22.1 | MIT OR Apache-2.0 |
-| core-foundation | 0.10.1 | MIT OR Apache-2.0 |
-| core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 |
 | core_detect | 1.0.0 | MIT/Apache-2.0 |
 | coreaudio-rs | 0.14.2 | MIT/Apache-2.0 |
 | cpal | 0.17.3 | Apache-2.0 |
 | cpufeatures | 0.2.17 | MIT OR Apache-2.0 |
-| cpufeatures | 0.3.1 | MIT OR Apache-2.0 |
 | crc32fast | 1.5.6 | MIT OR Apache-2.0 |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
 | crypto-common | 0.1.7 | MIT OR Apache-2.0 |
@@ -74,7 +68,6 @@ and does not identify which crates are included in a particular binary.
 | data-encoding | 2.11.1 | MIT |
 | dbus | 0.6.5 | Apache-2.0/MIT |
 | deranged | 0.5.9 | MIT OR Apache-2.0 |
-| derive_arbitrary | 1.5.0 | MIT OR Apache-2.0 |
 | digest | 0.10.7 | MIT OR Apache-2.0 |
 | dirs | 5.0.1 | MIT OR Apache-2.0 |
 | dirs-sys | 0.4.1 | MIT OR Apache-2.0 |
@@ -123,7 +116,6 @@ and does not identify which crates are included in a particular binary.
 | httparse | 1.10.1 | MIT OR Apache-2.0 |
 | httpdate | 1.0.3 | MIT OR Apache-2.0 |
 | hyper | 1.13.0 | MIT |
-| hyper-rustls | 0.27.10 | Apache-2.0 OR ISC OR MIT |
 | hyper-util | 0.1.21 | MIT |
 | icu_collections | 2.4.0 | Unicode-3.0 |
 | icu_locale_core | 2.4.0 | Unicode-3.0 |
@@ -162,7 +154,6 @@ and does not identify which crates are included in a particular binary.
 | litrs | 1.1.0 | MIT OR Apache-2.0 |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 |
 | log | 0.4.35 | MIT OR Apache-2.0 |
-| lru-slab | 0.1.3 | MIT OR Apache-2.0 OR Zlib |
 | mach2 | 0.4.3 | BSD-2-Clause OR MIT OR Apache-2.0 |
 | mach2 | 0.5.0 | BSD-2-Clause OR MIT OR Apache-2.0 |
 | matchers | 0.2.0 | MIT |
@@ -199,7 +190,6 @@ and does not identify which crates are included in a particular binary.
 | objc2-foundation | 0.3.2 | MIT |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |
 | once_cell_polyfill | 1.70.2 | MIT OR Apache-2.0 |
-| openssl-probe | 0.2.2 | MIT OR Apache-2.0 |
 | option-ext | 0.2.0 | MPL-2.0 |
 | parking_lot | 0.12.5 | MIT OR Apache-2.0 |
 | parking_lot_core | 0.9.12 | MIT OR Apache-2.0 |
@@ -224,17 +214,11 @@ and does not identify which crates are included in a particular binary.
 | prost-types | 0.14.6 | Apache-2.0 |
 | pxfm | 0.1.30 | BSD-3-Clause OR Apache-2.0 |
 | quick-error | 2.0.1 | MIT/Apache-2.0 |
-| quinn | 0.11.12 | MIT OR Apache-2.0 |
-| quinn-proto | 0.11.19 | MIT OR Apache-2.0 |
-| quinn-udp | 0.5.16 | MIT OR Apache-2.0 |
 | quote | 1.0.47 | MIT OR Apache-2.0 |
 | r-efi | 6.0.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
-| rand | 0.10.4 | MIT OR Apache-2.0 |
 | rand | 0.8.8 | MIT OR Apache-2.0 |
 | rand_chacha | 0.3.1 | MIT OR Apache-2.0 |
-| rand_core | 0.10.1 | MIT OR Apache-2.0 |
 | rand_core | 0.6.4 | MIT OR Apache-2.0 |
-| rand_pcg | 0.10.3 | MIT OR Apache-2.0 |
 | redox_syscall | 0.5.18 | MIT |
 | redox_users | 0.4.6 | MIT |
 | regex | 1.13.2 | MIT OR Apache-2.0 |
@@ -244,20 +228,15 @@ and does not identify which crates are included in a particular binary.
 | ring | 0.17.14 | Apache-2.0 AND ISC |
 | rodio | 0.22.2 | MIT OR Apache-2.0 |
 | rusqlite | 0.37.0 | MIT |
-| rustc-hash | 2.1.3 | Apache-2.0 OR MIT |
 | rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | rustix-openpty | 0.2.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | rustls | 0.23.46 | Apache-2.0 OR ISC OR MIT |
-| rustls-native-certs | 0.8.5 | Apache-2.0 OR ISC OR MIT |
 | rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 |
 | rustls-webpki | 0.103.17 | ISC |
 | rustversion | 1.0.23 | MIT OR Apache-2.0 |
 | ryu | 1.0.23 | Apache-2.0 OR BSL-1.0 |
 | same-file | 1.0.6 | Unlicense/MIT |
-| schannel | 0.1.30 | MIT |
 | scopeguard | 1.2.0 | MIT OR Apache-2.0 |
-| security-framework | 3.7.0 | MIT OR Apache-2.0 |
-| security-framework-sys | 2.17.0 | MIT OR Apache-2.0 |
 | serde | 1.0.229 | MIT OR Apache-2.0 |
 | serde_core | 1.0.229 | MIT OR Apache-2.0 |
 | serde_derive | 1.0.229 | MIT OR Apache-2.0 |
@@ -300,10 +279,8 @@ and does not identify which crates are included in a particular binary.
 | time-core | 0.1.9 | MIT OR Apache-2.0 |
 | time-macros | 0.2.32 | MIT OR Apache-2.0 |
 | tinystr | 0.8.5 | Unicode-3.0 |
-| tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT |
 | tokio | 1.54.1 | MIT |
 | tokio-macros | 2.7.2 | MIT |
-| tokio-rustls | 0.26.6 | MIT OR Apache-2.0 |
 | tokio-tungstenite | 0.24.0 | MIT |
 | tokio-util | 0.7.20 | MIT |
 | toml | 0.8.23 | MIT OR Apache-2.0 |
@@ -353,7 +330,6 @@ and does not identify which crates are included in a particular binary.
 | wasm-bindgen-shared | 0.2.130 | MIT OR Apache-2.0 |
 | wasm-streams | 0.4.2 | MIT OR Apache-2.0 |
 | web-sys | 0.3.107 | MIT OR Apache-2.0 |
-| web-time | 1.1.0 | MIT OR Apache-2.0 |
 | webpki-roots | 1.0.12 | CDLA-Permissive-2.0 |
 | weezl | 0.1.12 | MIT OR Apache-2.0 |
 | winapi | 0.3.9 | MIT/Apache-2.0 |
@@ -405,7 +381,6 @@ and does not identify which crates are included in a particular binary.
 | winnow | 1.0.5 | MIT |
 | writeable | 0.6.4 | Unicode-3.0 |
 | xml-rs | 0.8.29 | MIT |
-| xmltree | 0.11.0 | MIT |
 | yoke | 0.8.4 | Unicode-3.0 |
 | yoke-derive | 0.8.4 | Unicode-3.0 |
 | zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
@@ -416,9 +391,7 @@ and does not identify which crates are included in a particular binary.
 | zerotrie | 0.2.5 | Unicode-3.0 |
 | zerovec | 0.11.9 | Unicode-3.0 |
 | zerovec-derive | 0.11.7 | Unicode-3.0 |
-| zip | 2.6.1 | MIT |
 | zlib-rs | 0.6.9 | Zlib |
 | zmij | 1.0.23 | MIT |
-| zopfli | 0.8.4 | Apache-2.0 |
 | zune-core | 0.5.4 | MIT OR Apache-2.0 OR Zlib |
 | zune-jpeg | 0.5.15 | MIT OR Apache-2.0 OR Zlib |

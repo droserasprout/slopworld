@@ -21,11 +21,10 @@ help:
         'test'         'Run regular game-free tests' \
         'ci'           'Run all game-free CI checks' \
         'docs-serve'   'Serve the book locally' \
-        'web-run'      'Build and run the browser host' \
-        'web-test'     'Run the browser product tests' \
+        'client-dev'   'Serve the web client against a daemon' \
         'deps-restore' 'Restore locked dependencies' \
         'generate-all' 'Regenerate outputs from reviewed inputs'
-    @printf '\n%s\n' 'All recipes: just --list   |   Groups: just --groups   |   One group: just --list --group web'
+    @printf '\n%s\n' 'All recipes: just --list   |   Groups: just --groups   |   One group: just --list --group client'
 
 # Build the daemon, launcher and mod
 [group('Build and run')]
@@ -38,11 +37,11 @@ install: daemon-install install-mod
 # Install Bash, Zsh and Fish completions for all clients into user data directories
 [group('Build and run')]
 install-completions:
-    uv run --locked python -m tools.cli_completions install slopctl slopworld slopcar slopweb
+    uv run --locked python -m tools.cli_completions install slopctl slopworld slopcar
 
 # Remove ordinary build and coverage output
 [group('Build and run')]
-clean: mod-clean web-clean clean-coverage
+clean: mod-clean clean-coverage
     cargo clean
 
 # Remove installed files; preserve config and saves
@@ -51,15 +50,15 @@ uninstall: daemon-uninstall cli-uninstall uninstall-mod
 
 # Format Python, Rust and C# sources
 [group('Check and fix')]
-format: bench-format sidecar-format tools-format daemon-format mod-format web-format
+format: bench-format sidecar-format tools-format daemon-format mod-format
 
 # Check sources without rewriting them
 [group('Check and fix')]
-lint: bench-lint sidecar-lint tools-lint daemon-lint mod-lint web-lint client-lint
+lint: bench-lint sidecar-lint tools-lint daemon-lint mod-lint client-lint
 
 # Run regular game-free tests
 [group('Check and fix')]
-test: daemon-test sidecar-test mod-test web-host-build web-host-test test-tools web-test-runtime client-test
+test: daemon-test sidecar-test mod-test test-tools client-test
 
 # Run all game-free Python, pager and benchmark-helper tests
 [group('Check and fix')]
@@ -102,7 +101,6 @@ import 'just/bench.just'
 import 'just/trace.just'
 import 'just/sidecar.just'
 import 'just/game.just'
-import 'just/web.just'
 
 # Install the mod and its launcher
 [group('Build and run')]
@@ -122,11 +120,11 @@ uninstall-mod mods=MODS: daemon-build
 
 # Restore reviewed Python, runtime and .NET tool locks
 [group('Maintain')]
-deps-restore: tools-restore mod-restore mod-restore-tools web-restore
+deps-restore: tools-restore mod-restore mod-restore-tools
 
 # Update every dependency graph, then regenerate and stage notices
 [group('Maintain')]
-deps-update: deps-update-tools deps-update-rust deps-update-mod deps-update-web generate-daemon-licenses generate-sidecar-licenses generate-web-licenses generate-licenses
+deps-update: deps-update-tools deps-update-rust deps-update-mod generate-daemon-licenses generate-sidecar-licenses generate-licenses
 
 # Launch against an already running sidecar
 [group('Specialist commands')]

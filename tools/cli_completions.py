@@ -9,7 +9,7 @@ from tools import ROOT
 from tools.utils import run
 from tools.utils import run_main
 
-CLIENTS = ('slopctl', 'slopworld', 'slopcar', 'slopweb')
+CLIENTS = ('slopctl', 'slopworld', 'slopcar')
 SHELLS = ('bash', 'zsh', 'fish')
 
 
@@ -38,13 +38,8 @@ def main() -> None:
     source = ROOT / 'packaging/completions'
     if args.action == 'generate':
         for binary in args.binaries:
-            if binary == 'slopweb':
-                command = [str(ROOT / 'target/release/slopweb')]
-            else:
-                executable = (
-                    ROOT / os.environ['SLOPCAR'] if binary == 'slopcar' else ROOT / os.environ['TARGET'] / binary
-                )
-                command = [str(executable)]
+            executable = ROOT / os.environ['SLOPCAR'] if binary == 'slopcar' else ROOT / os.environ['TARGET'] / binary
+            command = [str(executable)]
             for shell in SHELLS:
                 text = run([*command, 'completions', shell], capture_output=True, text=True).stdout
                 target = source / relative_path(shell, binary)
