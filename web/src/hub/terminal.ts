@@ -23,6 +23,12 @@ export interface TerminalSize {
 export type MouseAction = "press" | "release" | "drag" | "wheelup" | "wheeldown";
 
 const HISTORY_TIMEOUT_MS = 1500;
+/**
+ * History captures in flight per terminal. One reply brings half a screen of new rows,
+ * so a single request per round trip falls behind a fast wheel. The daemon queues
+ * four per connection and drops the rest; leave one for other panes.
+ */
+const HISTORY_IN_FLIGHT = 3;
 let nextRequestId = 0n;
 
 // Match the mod's TerminalLimits.ClientMaxScrollbackLines.
@@ -51,7 +57,7 @@ export class TerminalFeed {
   readonly #scrolledAt = new Map<bigint, number>();
   #warmed = false;
   #lastShift = 0;
-  #pending: { id: bigint; epoch: number; timer: unknown } | null = null;
+  readonly #pending = new Map<bigint, { off: number; epoch: number; timer: unknown }>();
   #runId: bigint | undefined;
   #freshScreen = false;
 
@@ -98,9 +104,10 @@ export class TerminalFeed {
       this.#receiveLive(frame);
       return;
     }
-    const pending = this.#pending;
-    if (!pending || pending.id !== frame.requestId) return;
-    this.#cancelScroll();
+    const pending = this.#pending.get(frame.requestId);
+    if (!pending) return;
+    this.clock.clearTimeout(pending.timer);
+    this.#pending.delete(frame.requestId);
     const live = this.live.get();
     if (pending.epoch !== this.#epoch || !live) {
       this.#pump();
@@ -257,41 +264,47 @@ export class TerminalFeed {
   /** What the view lacks first, then lookahead; a live pane warms one window once. */
   #pump(): void {
     const live = this.live.get();
-    if (this.#pending || !live || live.altScreen || !this.#freshScreen) return;
+    if (!live || live.altScreen || !this.#freshScreen) return;
     const max = Math.min(live.history, this.#maxHistory());
     if (!max) return;
     if (!this.#pos) {
-      if (this.#warmed || live.appMouse || live.rows < 2) return;
+      if (this.#pending.size || this.#warmed || live.appMouse || live.rows < 2) return;
       this.#warmed = true;
       const offset = this.#rows.prefetchOffset(0, live.rows, true, max);
       if (offset !== undefined) this.#request(offset);
       return;
     }
-    const off = Math.ceil(this.#pos - 1e-6);
-    // A capture at `off` holds global rows [-off, -off + rows): ask from the first hole.
-    const gap = this.#rows.firstMissing(-off, -off + live.rows + (off > this.#pos ? 1 : 0));
-    if (gap !== undefined) {
-      this.#request(Math.max(1, Math.min(max, -gap)));
-      return;
+    while (this.#pending.size < HISTORY_IN_FLIGHT) {
+      const offset = this.#nextCapture(live.rows, max);
+      if (offset === undefined || !this.#request(offset)) return;
     }
-    const ahead = this.#rows.prefetchOffset(off, live.rows, this.#direction > 0, max);
-    if (ahead !== undefined) this.#request(ahead);
   }
 
-  #request(off: number): void {
+  #nextCapture(rows: number, max: number): number | undefined {
+    // Rows already asked for in this epoch count as coming.
+    const asked = [...this.#pending.values()].filter((pending) => pending.epoch === this.#epoch);
+    const coming = (global: number) => asked.some((pending) => global >= -pending.off && global < -pending.off + rows);
+    const off = Math.ceil(this.#pos - 1e-6);
+    // A capture at `off` holds global rows [-off, -off + rows): ask from the first hole.
+    const gap = this.#rows.firstMissing(-off, -off + rows + (off > this.#pos ? 1 : 0), coming);
+    if (gap !== undefined) return Math.max(1, Math.min(max, -gap));
+    return this.#rows.prefetchOffset(off, rows, this.#direction > 0, max, coming);
+  }
+
+  #request(off: number): boolean {
     const requestId = ++nextRequestId;
-    if (!this.send({ case: "scroll", value: { name: this.name, off, requestId } })) return;
+    if (!this.send({ case: "scroll", value: { name: this.name, off, requestId } })) return false;
     const timer = this.clock.setTimeout(() => {
-      if (this.#pending?.id !== requestId) return;
-      this.#pending = null;
+      if (!this.#pending.delete(requestId)) return;
       this.#pump();
     }, HISTORY_TIMEOUT_MS);
-    this.#pending = { id: requestId, epoch: this.#epoch, timer };
+    this.#pending.set(requestId, { off, epoch: this.#epoch, timer });
+    return true;
   }
 
   #cancelScroll(): void {
-    if (this.#pending) this.clock.clearTimeout(this.#pending.timer);
-    this.#pending = null;
+    for (const pending of this.#pending.values()) this.clock.clearTimeout(pending.timer);
+    this.#pending.clear();
   }
 
   #forgetRows(): void {

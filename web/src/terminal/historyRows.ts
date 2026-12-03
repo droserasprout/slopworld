@@ -132,15 +132,18 @@ export class HistoryRows {
     });
   }
 
-  /** Whether the rows of a view at `off` (plus the row below it) are all known. */
-  covers(off: number, rows: number, extraRow: boolean): boolean {
-    return this.firstMissing(-off, -off + rows + (extraRow ? 1 : 0)) === undefined;
+  /**
+   * Whether the rows of a view at `off` (plus the row below it) are all known, or
+   * `coming`: already asked for.
+   */
+  covers(off: number, rows: number, extraRow: boolean, coming?: (global: number) => boolean): boolean {
+    return this.firstMissing(-off, -off + rows + (extraRow ? 1 : 0), coming) === undefined;
   }
 
   /** First unknown global row in [from, to); live rows are always known. */
-  firstMissing(from: number, to: number): number | undefined {
+  firstMissing(from: number, to: number, coming?: (global: number) => boolean): number | undefined {
     for (let global = from; global < Math.min(to, 0); global++) {
-      if (!this.#lines.has(this.#key(global))) return global;
+      if (!this.#lines.has(this.#key(global)) && !coming?.(global)) return global;
     }
   }
 
@@ -149,7 +152,8 @@ export class HistoryRows {
    * windows on stable boundaries, up to sixteen of them, about eight screens. Stable
    * boundaries keep a touchpad from asking for nearly identical captures every row.
    */
-  prefetchOffset(target: number, rows: number, up: boolean, max: number): number | undefined {
+  prefetchOffset(target: number, rows: number, up: boolean, max: number,
+    coming?: (global: number) => boolean): number | undefined {
     max = Math.max(0, Math.min(this.maxHistory(), max));
     if (!max) return;
     const span = Math.max(1, Math.floor(rows / 2));
@@ -157,7 +161,7 @@ export class HistoryRows {
     const boundary = up ? Math.floor(target / span) * span : Math.ceil(target / span) * span;
     for (let step = 1; step <= 16; step++) {
       const offset = up ? Math.min(max, boundary + step * span) : Math.max(1, boundary - step * span);
-      if (!this.covers(offset, rows, false)) return offset;
+      if (!this.covers(offset, rows, false, coming)) return offset;
       if (up ? offset === max : offset === 1) break;
     }
   }

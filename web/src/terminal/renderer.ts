@@ -2,7 +2,13 @@
 //!
 //! Glyphs are placed individually on the cell grid so font advances cannot drift.
 //! Only rows whose text changed, plus the old and new cursor rows, are repainted.
-//! Geometry, font, theme or view changes repaint everything.
+//! Geometry, font or theme changes repaint everything.
+//!
+//! Rows are painted into an offscreen layer one row taller than the screen (the row
+//! below a history view between lines) and composited with one copy. A fractional
+//! history scroll only moves that copy; crossing whole rows moves painted rows inside
+//! the layer and paints the new ones. Glyph painting is the expensive part, and a
+//! scroll that repainted every glyph each frame could not keep up with a wheel.
 
 import type { Frame } from "./frames";
 import type { RowRange } from "./selection";
@@ -25,26 +31,41 @@ export interface FontSpec {
 
 const PARSE_CACHE_LIMIT = 4096;
 
+type Layer = HTMLCanvasElement | OffscreenCanvas;
+type LayerContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+function createLayer(): Layer {
+  return typeof OffscreenCanvas === "function" ? new OffscreenCanvas(1, 1) : document.createElement("canvas");
+}
+
 export class TerminalRenderer {
   readonly #canvas: HTMLCanvasElement;
-  readonly #ctx: CanvasRenderingContext2D;
+  readonly #screen: CanvasRenderingContext2D;
+  readonly #layer: Layer;
+  /** Paints rows into the layer. */
+  readonly #ctx: LayerContext;
   #theme: Theme;
   #font: FontSpec;
   #metrics: CellMetrics;
   #dpr = 1;
-  #painted: readonly string[] = [];
+  /** Text painted in each layer row; undefined where nothing current is painted. */
+  #painted: readonly (string | undefined)[] = [];
   #paintedCursor: { x: number; y: number; shape: number } | null = null;
   #paintedSelection: ReadonlyMap<number, RowRange> = new Map();
   readonly #advances = new Map<string, number>();
   #paintedFrame: Frame | null = null;
-  #paintedShift = 0;
+  /** Device-pixel offset of the last composite, or -1 to composite again. */
+  #composedLift = -1;
   #full = true;
   readonly #parsed = new Map<string, Run[]>();
 
-  constructor(canvas: HTMLCanvasElement, theme: Theme, font: FontSpec) {
+  constructor(canvas: HTMLCanvasElement, theme: Theme, font: FontSpec, layer: Layer = createLayer()) {
     this.#canvas = canvas;
-    const ctx = canvas.getContext("2d", { alpha: false });
-    if (!ctx) throw new Error("2D canvas unavailable");
+    const screen = canvas.getContext("2d", { alpha: false });
+    const ctx = layer.getContext("2d", { alpha: false }) as LayerContext | null;
+    if (!screen || !ctx) throw new Error("2D canvas unavailable");
+    this.#screen = screen;
+    this.#layer = layer;
     this.#ctx = ctx;
     this.#theme = theme;
     this.#font = font;
@@ -85,6 +106,8 @@ export class TerminalRenderer {
     if (this.#canvas.width !== width || this.#canvas.height !== height || this.#dpr !== dpr) {
       this.#canvas.width = width;
       this.#canvas.height = height;
+      this.#layer.width = width;
+      this.#layer.height = Math.ceil((rows + 1) * this.#metrics.height * dpr);
       this.#canvas.style.width = `${width / dpr}px`;
       this.#canvas.style.height = `${height / dpr}px`;
       this.#dpr = dpr;
@@ -104,22 +127,23 @@ export class TerminalRenderer {
     ctx.textBaseline = "alphabetic";
 
     const previous = this.#paintedFrame;
-    // A history view between lines moves every row by the same fraction.
-    const shift = frame.shift ?? 0;
-    const full = this.#full || !previous || previous.cols !== frame.cols || previous.rows !== frame.rows ||
-      shift !== this.#paintedShift || (shift > 0 && previous.below !== frame.below);
-    const lift = shift * this.#metrics.height;
+    const full = this.#full || !previous || previous.cols !== frame.cols || previous.rows !== frame.rows;
     const cursor = showCursor && frame.off === 0 && frame.cx < frame.cols && frame.cy < frame.rows
       ? { x: frame.cx, y: frame.cy, shape: frame.cursorShape }
       : null;
+    // A history move by whole rows: keep what is already painted, at its new row.
+    if (previous && !full && previous.off !== frame.off) this.#moveRows(frame.off - previous.off, frame.rows + 1);
     const oldCursor = this.#paintedCursor;
+    // The layer's last row is the one below a view between lines.
+    const lines = Array.from({ length: frame.rows + 1 }, (_, row) =>
+      row < frame.rows ? frame.lines[row] ?? "" : frame.below ?? "");
     const dirty = new Set<number>();
     const ranges = new Map<number, RowRange>();
-    for (let row = 0; row < frame.rows; row++) {
-      const range = selected?.(row - frame.off);
+    for (let row = 0; row < lines.length; row++) {
+      const range = selectionColor ? selected?.(row - frame.off) : undefined;
       if (range) ranges.set(row, range);
       const old = this.#paintedSelection.get(row);
-      if (full || this.#painted[row] !== frame.lines[row] || old?.start !== range?.start || old?.end !== range?.end) {
+      if (full || this.#painted[row] !== lines[row] || old?.start !== range?.start || old?.end !== range?.end) {
         dirty.add(row);
       }
     }
@@ -128,32 +152,73 @@ export class TerminalRenderer {
       if (cursor) dirty.add(cursor.y);
     }
 
-    for (const row of dirty) {
-      if (row >= frame.rows) continue;
-      this.#paintRow(row, frame.lines[row] ?? "", frame.cols, lift, selectionColor ? ranges.get(row) : undefined, selectionColor);
-    }
-    if (shift > 0) {
-      const range = selectionColor ? selected?.(frame.rows - frame.off) : undefined;
-      this.#paintRow(frame.rows, frame.below ?? "", frame.cols, lift, range, selectionColor);
-    }
+    for (const row of dirty) this.#paintRow(row, lines[row]!, frame.cols, ranges.get(row), selectionColor);
     if (cursor && dirty.has(cursor.y)) this.#paintCursor(frame, cursor.x, cursor.y);
 
-    this.#painted = frame.lines;
+    // Whole device pixels: a fractional source offset would resample every glyph.
+    const lift = Math.round((frame.shift ?? 0) * this.#metrics.height * this.#dpr);
+    if (dirty.size || lift !== this.#composedLift) {
+      const { width, height } = this.#canvas;
+      this.#screen.setTransform(1, 0, 0, 1, 0, 0);
+      this.#screen.drawImage(this.#layer, 0, lift, width, height, 0, 0, width, height);
+      this.#composedLift = lift;
+    }
+
+    this.#painted = lines;
     this.#paintedCursor = cursor;
     this.#paintedSelection = ranges;
     this.#paintedFrame = frame;
-    this.#paintedShift = shift;
     this.#full = false;
+  }
+
+  /**
+   * Move painted rows down by `by` (up when negative) inside the layer. Only rows of
+   * the same device height are copied; the rest stay unpainted and are drawn fresh.
+   */
+  #moveRows(by: number, total: number): void {
+    const painted: (string | undefined)[] = new Array(total).fill(undefined);
+    const selection = new Map<number, RowRange>();
+    if (Math.abs(by) < total) {
+      const ctx = this.#ctx;
+      const width = this.#layer.width;
+      const edge = (row: number) => Math.round(row * this.#metrics.height * this.#dpr);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      // Copy in the order that reads each source row before it is overwritten.
+      for (let step = 0; step < total; step++) {
+        const row = by > 0 ? total - 1 - step : step;
+        const from = row - by;
+        const line = this.#painted[from];
+        if (from < 0 || from >= total || line === undefined) continue;
+        const height = edge(row + 1) - edge(row);
+        if (edge(from + 1) - edge(from) !== height) continue;
+        ctx.drawImage(this.#layer, 0, edge(from), width, height, 0, edge(row), width, height);
+        painted[row] = line;
+        const range = this.#paintedSelection.get(from);
+        if (range) selection.set(row, range);
+      }
+      ctx.restore();
+    }
+    // The cursor moved with its row; paint that row again without it.
+    const cursor = this.#paintedCursor;
+    if (cursor && cursor.y + by >= 0 && cursor.y + by < total) painted[cursor.y + by] = undefined;
+    this.#painted = painted;
+    this.#paintedSelection = selection;
+    this.#paintedCursor = null;
   }
 
   clear(): void {
     this.#canvas.width = 0;
     this.#canvas.height = 0;
+    this.#layer.width = 0;
+    this.#layer.height = 0;
     this.#full = true;
+    this.#composedLift = -1;
   }
 
   invalidate(): void {
     this.#full = true;
+    this.#composedLift = -1;
   }
 
   #runs(line: string): Run[] {
@@ -175,10 +240,10 @@ export class TerminalRenderer {
    * One row: background, run backgrounds, the selection over them, then the glyphs, so
    * selected text stays readable (`DrawSelection` tints rather than covers).
    */
-  #paintRow(row: number, line: string, cols: number, lift = 0, range?: RowRange, selectionColor = ""): void {
+  #paintRow(row: number, line: string, cols: number, range?: RowRange, selectionColor = ""): void {
     const ctx = this.#ctx;
     const { width: cw, height: ch } = this.#metrics;
-    const y = row * ch - lift;
+    const y = row * ch;
     const top = this.#snap(y);
     const bottom = this.#snap(y + ch);
     const left = (col: number) => this.#snap(col * cw);

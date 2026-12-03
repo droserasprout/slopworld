@@ -8,7 +8,7 @@ import type { ClientPayload } from "../src/protocol/wire";
 import { toFrame } from "../src/terminal/frames";
 import { TerminalLatency } from "../src/terminal/latency";
 import { linkAt, urlAt } from "../src/terminal/links";
-import { HistoryGlide, TerminalWheel } from "../src/terminal/mouse";
+import { PendingScroll, TerminalWheel } from "../src/terminal/mouse";
 import { TerminalRenderer } from "../src/terminal/renderer";
 import { Selection } from "../src/terminal/selection";
 import { defaultTheme } from "../src/terminal/theme";
@@ -96,22 +96,15 @@ describe("wheel routing", () => {
     expect(wheel.route(event(-10, 0, 0), app, false, 16, 24)).toEqual({ kind: "mouse", action: "wheelup", count: 1 });
   });
 
-  it("eases a notch in over several frames and travels all of it", () => {
-    const glide = new HistoryGlide();
-    glide.add(3);
-    let travelled = 0;
-    const steps: number[] = [];
-    for (let now = 16; glide.active && now < 2000; now += 16) {
-      const part = glide.step(now);
-      steps.push(part);
-      travelled += part;
-    }
-    expect(steps.length).toBeGreaterThan(3);
-    expect(steps[0]).toBeLessThan(3);
-    expect(travelled).toBeCloseTo(3, 6);
-    glide.add(2);
-    glide.add(-1);
-    expect(glide.step(16)).toBeLessThan(0);
+  it("moves history once per frame by the whole wheel travel, without easing", () => {
+    const pending = new PendingScroll();
+    pending.add(3);
+    pending.add(-1);
+    expect(pending.take()).toBe(2);
+    expect(pending.active).toBe(false);
+    pending.add(1);
+    pending.stop();
+    expect(pending.take()).toBe(0);
   });
 });
 
@@ -133,19 +126,21 @@ describe("history feed", () => {
 
   afterEach(() => vi.useRealTimers());
 
-  it("coalesces pending scrolls and defers a resize until returning live", () => {
+  it("keeps a few captures in flight and defers a resize until returning live", () => {
     vi.useFakeTimers();
-    const { feed, sent, lastScroll } = setup();
+    const { feed, sent } = setup();
+    const scrolls = () => sent.flatMap((message) => message?.case === "scroll" ? [message.value!] : []);
+    const at = (off: number) => scrolls().find((request) => request.off === off)!;
     feed.scrollBy(2);
-    const first = lastScroll();
+    // The hole under the view, then lookahead, up to the in-flight limit.
+    expect(scrolls().map((request) => request.off)).toEqual([2, 3, 4]);
     feed.scrollBy(1);
     feed.resize({ cols: 30, rows: 12 });
-    expect(sent).toHaveLength(1);
-    feed.receive(frame(["obsolete"], { off: 2, requestId: first.requestId }));
+    // Row 3 is already asked for, and the resize waits for live.
+    expect(sent).toHaveLength(3);
+    feed.receive(frame(["obsolete"], { off: 2, requestId: at(2).requestId }));
     expect(feed.history.get()).toBeNull();
-    const second = lastScroll();
-    expect(second.off).toBe(3);
-    feed.receive(frame(["history"], { off: 3, requestId: second.requestId }));
+    feed.receive(frame(["history"], { off: 3, requestId: at(3).requestId }));
     expect(feed.history.get()?.lines).toEqual(["history"]);
     feed.receive(frame(["more"], { seq: 2n, history: 11 }));
     expect(feed.history.get()?.off).toBe(4);
@@ -224,19 +219,40 @@ describe("clipboard", () => {
 });
 
 describe("renderer and latency", () => {
-  it("repaints only changed text or cursor rows", () => {
+  function mockRenderer() {
     const ctx = {
-      fillRect: vi.fn(), fillText: vi.fn(), measureText: vi.fn(() => ({ width: 8 })),
+      fillRect: vi.fn(), fillText: vi.fn(), measureText: vi.fn(() => ({ width: 8 })), drawImage: vi.fn(),
       setTransform: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
     };
-    const canvas = { getContext: () => ctx, style: {}, width: 0, height: 0 } as unknown as HTMLCanvasElement;
-    const renderer = new TerminalRenderer(canvas, defaultTheme, { family: "monospace", size: 14 });
+    const canvas = () => ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
+    const renderer = new TerminalRenderer(canvas(), defaultTheme, { family: "monospace", size: 14 }, canvas());
+    return { ctx, renderer };
+  }
+
+  it("repaints only changed text or cursor rows", () => {
+    const { ctx, renderer } = mockRenderer();
     renderer.paint(frame(["top", "bottom"]), true);
     ctx.fillRect.mockClear();
     renderer.paint(frame(["top", "bottom"]), true);
     expect(ctx.fillRect).not.toHaveBeenCalled();
     renderer.paint(frame(["top", "edited"]), true);
     expect(ctx.fillRect).toHaveBeenCalledTimes(1);
+  });
+
+  it("scrolls history by moving painted rows, and between lines without painting", () => {
+    const { ctx, renderer } = mockRenderer();
+    const lines = ["a", "b", "c", "d"];
+    const view = (rows: string[], off: number, shift = 0, below?: string) => ({ ...frame(rows, { off }), shift, below });
+    renderer.paint(view(lines, 2), false);
+    ctx.fillText.mockClear();
+    // Half a line further: the same rows, composited lower.
+    renderer.paint(view(lines, 2, 0.5, "e"), false);
+    expect(ctx.fillText).toHaveBeenCalledTimes(1);
+    expect(ctx.fillText).toHaveBeenCalledWith("e", expect.any(Number), expect.any(Number));
+    ctx.fillText.mockClear();
+    // One whole line up: three rows move, only the new top row is painted.
+    renderer.paint(view(["z", "a", "b", "c"], 3, 0.5, "d"), false);
+    expect(ctx.fillText.mock.calls.map((call) => call[0])).toEqual(["z"]);
   });
 
   it("joins a coalesced paint and reports client and daemon timings in their own clock domains", () => {
