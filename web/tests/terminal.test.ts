@@ -7,8 +7,8 @@ import { InputTimingSchema, ScreenViewSchema } from "../src/protocol/gen/slopwor
 import type { ClientPayload } from "../src/protocol/wire";
 import { toFrame } from "../src/terminal/frames";
 import { TerminalLatency } from "../src/terminal/latency";
-import { linkAt, openTerminalLink, terminalLinkHandlers } from "../src/terminal/links";
-import { TerminalWheel } from "../src/terminal/mouse";
+import { linkAt, urlAt } from "../src/terminal/links";
+import { HistoryGlide, TerminalWheel } from "../src/terminal/mouse";
 import { TerminalRenderer } from "../src/terminal/renderer";
 import { Selection } from "../src/terminal/selection";
 import { defaultTheme } from "../src/terminal/theme";
@@ -47,9 +47,9 @@ describe("selection and links", () => {
 
   it("recognizes explicit links, strips plain URL punctuation and rejects unsafe schemes", () => {
     const osc = frame(["\x1b]8;;https://example.org/guide\x07界\x1b[3G\x1b]8;;\x07 !"]);
-    expect(linkAt(osc, { col: 1, row: 0 })).toEqual({ href: "https://example.org/guide" });
+    expect(linkAt(osc, { col: 1, row: 0 })).toMatchObject({ href: "https://example.org/guide" });
     const plain = frame(["(https://example.org/a)."], { cols: 30 });
-    expect(linkAt(plain, { col: 12, row: 0 })).toEqual({ href: "https://example.org/a" });
+    expect(linkAt(plain, { col: 12, row: 0 })).toMatchObject({ href: "https://example.org/a" });
     expect(linkAt(plain, { col: 22, row: 0 })).toBeUndefined();
     expect(linkAt(frame(["\x1b]8;;javascript:alert(1)\x07link"]), { col: 0, row: 0 })).toBeUndefined();
   });
@@ -57,21 +57,19 @@ describe("selection and links", () => {
   it("joins both sides of a plain URL crossing a full-width row boundary", () => {
     const wrapped = frame(["https://exam", "ple.org/path", ""], { cols: 12 });
     const href = { href: "https://example.org/path" };
-    expect(linkAt(wrapped, { col: 5, row: 0 })).toEqual(href);
-    expect(linkAt(wrapped, { col: 7, row: 1 })).toEqual(href);
+    expect(linkAt(wrapped, { col: 5, row: 0 })).toMatchObject(href);
+    expect(linkAt(wrapped, { col: 7, row: 1 })).toMatchObject({ ...href, spans: [{ row: 0, start: 0, end: 12 }, { row: 1, start: 0, end: 12 }] });
   });
 
-  it("dispatches a path in session scope with its line number", async () => {
-    const handler = vi.fn();
-    const unregister = terminalLinkHandlers.register(handler);
-    try {
-      const link = linkAt(frame(["src/main.ts:17"]), { col: 4, row: 0 });
-      expect(link).toBeDefined();
-      await openTerminalLink("browser", link!);
-      expect(handler).toHaveBeenCalledWith({ session: "agent", path: "src/main.ts", line: 17 });
-    } finally {
-      unregister();
-    }
+  it("recognizes a path with its line number and prefers a URL on the same cell", () => {
+    expect(linkAt(frame(["src/main.ts:17:4"]), { col: 4, row: 0 })).toEqual({
+      file: { session: "agent", path: "src/main.ts", line: 17 },
+    });
+    expect(linkAt(frame(["see README.md."]), { col: 6, row: 0 })).toEqual({
+      file: { session: "agent", path: "README.md", line: undefined },
+    });
+    expect(linkAt(frame(["plain words"]), { col: 2, row: 0 })).toBeUndefined();
+    expect(urlAt(frame(["go https://example.org/x now"], { cols: 40 }), { col: 5, row: 0 })?.spans).toEqual([{ row: 0, start: 3, end: 24 }]);
   });
 });
 
@@ -88,12 +86,32 @@ describe("wheel routing", () => {
     });
   });
 
-  it("accumulates fractional pixel events and caps a single report", () => {
+  it("keeps fractional history travel, bounded per event, and accumulates app reports", () => {
     const wheel = new TerminalWheel();
     const normal = { appMouse: false, altScreen: false };
-    expect(wheel.route(event(-6, 0, 0), normal, false, 16, 24)).toBeUndefined();
-    expect(wheel.route(event(-10, 0, 0), normal, false, 16, 24)).toEqual({ kind: "history", lines: 1 });
-    expect(wheel.route(event(-400), normal, false, 16, 24)).toEqual({ kind: "history", lines: 32 });
+    expect(wheel.route(event(-6, 0, 0), normal, false, 16, 24)).toEqual({ kind: "history", lines: 0.375 });
+    expect(wheel.route(event(-400), normal, false, 16, 24)).toEqual({ kind: "history", lines: 72 });
+    const app = { appMouse: true, altScreen: true };
+    expect(wheel.route(event(-6, 0, 0), app, false, 16, 24)).toBeUndefined();
+    expect(wheel.route(event(-10, 0, 0), app, false, 16, 24)).toEqual({ kind: "mouse", action: "wheelup", count: 1 });
+  });
+
+  it("eases a notch in over several frames and travels all of it", () => {
+    const glide = new HistoryGlide();
+    glide.add(3);
+    let travelled = 0;
+    const steps: number[] = [];
+    for (let now = 16; glide.active && now < 2000; now += 16) {
+      const part = glide.step(now);
+      steps.push(part);
+      travelled += part;
+    }
+    expect(steps.length).toBeGreaterThan(3);
+    expect(steps[0]).toBeLessThan(3);
+    expect(travelled).toBeCloseTo(3, 6);
+    glide.add(2);
+    glide.add(-1);
+    expect(glide.step(16)).toBeLessThan(0);
   });
 });
 

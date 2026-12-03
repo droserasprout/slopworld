@@ -21,13 +21,14 @@ export const libraryKinds = [
   { value: "timer", label: "Timer" },
 ] as const;
 
+/** `prefill` seeds a new item, as terminal "Save as" does with the selection. */
 export function editLibraryItem(item?: LibraryItem, copy = false, renamed?: (name: string) => void,
-  kind: (typeof libraryKinds)[number]["value"] = "prompt"): void {
+  kind: (typeof libraryKinds)[number]["value"] = "prompt", prefill?: Pick<LibraryDraft, "text" | "command">): void {
   const noun = libraryKinds.find(({ value }) => value === kind)?.label.toLowerCase();
   const taken = currentApp().services.library.items.value.get()?.map(({ name }) => name ?? "") ?? [];
   const name = copy ? copyName(item?.name ?? "", taken, "library") : item?.name;
   openDialog(copy ? `Copy of '${item?.name}'` : item ? `Edit '${item.name}'` : `New ${noun}`,
-    (close) => <LibraryEditor {...{ item, copy, close, renamed, kind, name }} />, { resizable: true, minSize: "initial" });
+    (close) => <LibraryEditor {...{ item, copy, close, renamed, kind, name, prefill }} />, { resizable: true, minSize: "initial" });
 }
 
 export function timerDate(at: bigint): string {
@@ -40,6 +41,7 @@ const optional = (items: { value: string; label: string }[], label = "Choose…"
 
 function LibraryEditor(props: {
   item?: LibraryItem; copy: boolean; kind: string; name?: string; close: () => void; renamed?: (name: string) => void;
+  prefill?: Pick<LibraryDraft, "text" | "command">;
 }) {
   const app = useApp();
   const service = app.services.library;
@@ -48,7 +50,7 @@ function LibraryEditor(props: {
   const previous = untrack(() => props.copy ? undefined : existing?.name);
   const [draft, setDraft] = createSignal<LibraryDraft>({
     kind: props.kind, link: props.kind === "prompt" ? "ask" : "project", mode: "ask",
-    ...existing, name: props.name,
+    ...existing, ...untrack(() => props.prefill), name: props.name,
   });
   const preferredZone = () => {
     const zone = app.services.preferences.layers.get().device.timeZone;

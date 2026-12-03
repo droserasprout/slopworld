@@ -51,6 +51,8 @@ export interface FileTarget {
 export class FilesService {
   readonly listingOptions = new Value({ hidden: false, ignored: false });
   readonly expanded = new Value<ReadonlySet<string>>(new Set());
+  /** The row Files should show and highlight (`FilesView.FocusPath`). */
+  readonly focus = new Value<{ readonly scope: string; readonly path: string } | null>(null);
   readonly themes: Resource<HighlightThemes>;
   readonly #listings = new Map<string, TreeListing>();
 
@@ -77,6 +79,19 @@ export class FilesService {
     if (open) expanded.add(key);
     else expanded.delete(key);
     this.expanded.set(expanded);
+  }
+
+  /** Open the folders down to `target` in Files and mark it focused. */
+  reveal(target: FileTarget): void {
+    const { scope, path } = target;
+    this.projects.includeCheckout(scope.project, scope.worktree);
+    const expanded = new Set(this.expanded.get());
+    const parts = path ? path.split("/") : [];
+    for (let depth = 0; depth < parts.length; depth++) {
+      expanded.add(this.directoryKey({ scope, path: parts.slice(0, depth).join("/") }));
+    }
+    this.expanded.set(expanded);
+    this.focus.set({ scope: scope.key, path });
   }
 
   listing(target: FileTarget): { resource: Resource<BrowseResult>; retain: () => () => void } {

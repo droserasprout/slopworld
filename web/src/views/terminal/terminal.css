@@ -38,3 +38,30 @@
 .terminal-action:disabled { opacity: 0.45; cursor: default; }
 .terminal-action.danger span { color: var(--danger); }
 .terminal-action kbd { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg-faint); }
+
+/* Daemon away: one line over the top of the pane (`DrawOfflineBanner`). */
+.terminal-offline {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 2;
+  padding: 2px 8px; text-align: center; font-size: var(--text-xs);
+  color: var(--fg); background: var(--surface-2); border-bottom: 1px solid var(--line);
+  pointer-events: none;
+}
+
+/* Link under the pointer: a wash and an underline over the text (`DrawHover`). */
+.terminal-link-hover {
+  position: absolute; pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-bottom: 2px solid var(--accent);
+  box-sizing: border-box;
+}
+
+/* History scrollbar: a narrow chip with a wider grab area at the right edge. */
+.terminal-history-bar {
+  position: absolute; top: 8px; bottom: 8px; right: 0; width: 14px; z-index: 1; cursor: default;
+}
+.terminal-history-thumb {
+  position: absolute; right: 3px; width: 5px; border-radius: 3px;
+  background: var(--fg-faint); opacity: 0.7;
+}
+.terminal-history-bar:hover .terminal-history-thumb,
+.terminal-history-bar.dragging .terminal-history-thumb { width: 7px; opacity: 1; }

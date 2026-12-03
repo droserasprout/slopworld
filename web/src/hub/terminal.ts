@@ -1,8 +1,16 @@
 //! One terminal subscription: live frames, a pinned history view, and ordered
 //! terminal input. The hub owns socket and session identity.
+//!
+//! History follows the mod's `TerminalPanel.Scrolling`: the reading position is local
+//! and fractional, and the view is assembled from rows already received
+//! (`HistoryRows`), so a touchpad moves without waiting for the daemon. One capture is
+//! in flight at a time: first what the view lacks, then up to eight screens of
+//! lookahead in the direction of travel. A live pane warms the first window once so
+//! the first scroll is already local.
 
 import type { ClientPayload } from "../protocol/wire";
 import type { Frame } from "../terminal/frames";
+import { HistoryRows, liveShift } from "../terminal/historyRows";
 import { terminalLatency } from "../terminal/latency";
 import type { HubClock } from "./hub";
 import { Value } from "./value";
@@ -19,18 +27,31 @@ let nextRequestId = 0n;
 
 // Match the mod's TerminalLimits.ClientMaxScrollbackLines.
 const MAX_HISTORY = 10_000;
+/** Live frames remembered for translating a capture taken a few frames ago. */
+const SHIFT_MEMORY = 512;
 
 export class TerminalFeed {
   readonly live = new Value<Frame | null>(null);
+  /** The history view, or null on the live screen. */
   readonly history = new Value<Frame | null>(null);
   readonly reset = new Value(0);
 
   #refs = 0;
   #size: TerminalSize | null = null;
   #sentSize: TerminalSize | null = null;
-  #historyOff = 0;
-  #historyRevision = 0;
-  #pending: { id: bigint; off: number; revision: number; timer: unknown } | null = null;
+  /** Lines above the live bottom, fractional; 0 is the live screen. */
+  #pos = 0;
+  /** +1 when the last move went back into history, -1 towards live. */
+  #direction = 1;
+  readonly #rows = new HistoryRows(() => this.#maxHistory());
+  /** Changes whenever indexed rows are dropped, so a reply for older rows is ignored. */
+  #epoch = 0;
+  /** Running total of rows scrolled, by live sequence: how far a capture moved since. */
+  #scrolled = 0;
+  readonly #scrolledAt = new Map<bigint, number>();
+  #warmed = false;
+  #lastShift = 0;
+  #pending: { id: bigint; epoch: number; timer: unknown } | null = null;
   #runId: bigint | undefined;
   #freshScreen = false;
 
@@ -62,10 +83,11 @@ export class TerminalFeed {
 
   connectionReset(keepLive = true): void {
     this.#cancelScroll();
+    this.#forgetRows();
     this.#freshScreen = false;
     terminalLatency.reset(this.name);
     this.#sentSize = null;
-    this.#historyOff = 0;
+    this.#pos = 0;
     this.reset.set(this.reset.get() + 1);
     this.history.set(null);
     if (!keepLive) this.live.set(null);
@@ -76,51 +98,62 @@ export class TerminalFeed {
       this.#receiveLive(frame);
       return;
     }
-
     const pending = this.#pending;
-    const live = this.live.get();
-    if (!pending || pending.id !== frame.requestId || !live) return;
+    if (!pending || pending.id !== frame.requestId) return;
     this.#cancelScroll();
-    if (!this.#historyOff) return;
-    if (pending.revision !== this.#historyRevision || pending.off !== this.#historyOff) {
-      this.#requestHistory();
+    const live = this.live.get();
+    if (pending.epoch !== this.#epoch || !live) {
+      this.#pump();
       return;
     }
-    if (!frame.off || live.altScreen || frame.cols !== live.cols || frame.rows !== live.rows) {
+    if (live.altScreen || frame.cols !== live.cols || frame.rows !== live.rows) return;
+    if (!frame.off) {
+      // The daemon has no history here (cleared or too short): back to live.
       this.followLive();
       return;
     }
-    // An earlier capture can be translated only while the extent still counts
-    // growth. Once history wraps, equal extents cannot locate an older snapshot.
-    const growth = Math.max(0, live.history - frame.history);
-    const limit = this.scrollbackLimit();
-    const wrapped = limit !== undefined && frame.history >= limit && frame.seq < live.seq;
-    if (!wrapped) {
-      this.#historyOff = Math.min(live.history, frame.off + growth);
-      if (this.#historyOff > MAX_HISTORY) this.scrollBy(MAX_HISTORY - this.#historyOff);
-      else this.history.set({ ...frame, off: this.#historyOff });
-      return;
+    const current = frame.seq === live.seq;
+    const then = this.#scrolledAt.get(frame.seq);
+    let shift: number | undefined = current ? 0 : then === undefined ? undefined : this.#scrolled - then;
+    // Unknown capture time: below the limit the extent still measures the distance.
+    if (shift === undefined && !this.#atLimit(live)) shift = Math.max(0, live.history - frame.history);
+    if (shift !== undefined) {
+      this.#rows.add(frame, current, shift);
+      this.#compose();
     }
-    this.#requestHistory();
+    this.#pump();
+  }
+
+  #maxHistory(): number {
+    return Math.max(1, Math.min(MAX_HISTORY, this.scrollbackLimit() ?? MAX_HISTORY));
+  }
+
+  #atLimit(frame: Frame): boolean {
+    const limit = this.scrollbackLimit();
+    return limit !== undefined && frame.history >= limit;
   }
 
   #receiveLive(frame: Frame): void {
     const previous = this.live.get();
-    const pinned = this.history.get();
-    const resetHistory = previous && (
-      frame.history < previous.history || frame.altScreen !== previous.altScreen ||
-      frame.cols !== previous.cols || frame.rows !== previous.rows
-    );
-    if (resetHistory) this.followLive();
+    const shift = liveShift(previous, frame, this.scrollbackLimit());
+    const kept = this.#rows.updateLive(frame, previous, shift);
+    if (!kept) {
+      this.#epoch++;
+      this.#warmed = false;
+      this.#scrolledAt.clear();
+      if (previous) this.followLive();
+    }
+    this.#lastShift = kept ? shift : 0;
+    this.#scrolled += shift;
+    this.#scrolledAt.set(frame.seq, this.#scrolled);
+    if (this.#scrolledAt.size > SHIFT_MEMORY) this.#scrolledAt.delete(this.#scrolledAt.keys().next().value!);
     terminalLatency.receive(frame);
     this.#freshScreen = true;
     this.live.set(frame);
-    if (!resetHistory && pinned && previous && frame.history > previous.history) {
-      const growth = frame.history - previous.history;
-      this.#historyOff = Math.min(frame.history, this.#historyOff + growth);
-      if (this.#historyOff > MAX_HISTORY) this.scrollBy(MAX_HISTORY - this.#historyOff);
-      else this.history.set({ ...pinned, off: Math.min(frame.history, pinned.off + growth) });
-    }
+    // The reader stays on the same lines while new output scrolls in below.
+    if (kept && this.#pos && shift > 0) this.#pos = Math.min(frame.history, this.#maxHistory(), this.#pos + shift);
+    if (this.#pos) this.#compose();
+    this.#pump();
   }
 
   resize(size: TerminalSize): void {
@@ -128,19 +161,22 @@ export class TerminalFeed {
     this.flushSize();
   }
 
+  /** History offsets count physical rows at the daemon's width: no reflow while reading. */
   flushSize(): void {
     const size = this.#size;
-    if (!size || this.#historyOff || (size.cols === this.#sentSize?.cols && size.rows === this.#sentSize.rows)) return;
+    if (!size || this.#pos || (size.cols === this.#sentSize?.cols && size.rows === this.#sentSize.rows)) return;
     if (this.send({ case: "resize", value: { name: this.name, ...size } })) this.#sentSize = size;
   }
 
-  keys(keys: string[], literal: boolean): void {
-    if (!keys.length) return;
+  keys(keys: string[], literal: boolean): boolean {
+    if (!keys.length) return true;
     this.followLive();
     const traceId = terminalLatency.start(this.name);
     if (!this.send({ case: "keys", value: { name: this.name, keys, literal, traceId, runId: this.#runId } })) {
       terminalLatency.cancel(traceId);
+      return false;
     }
+    return true;
   }
 
   paste(text: string): void {
@@ -162,39 +198,95 @@ export class TerminalFeed {
     return this.#freshScreen && this.send({ case: "mouse", value: { name: this.name, action, button, col, row, count } });
   }
 
-  /** Positive values scroll back. Only one request is in flight per feed. */
-  scrollBy(delta: number): void {
+  /** Lines that can be scrolled back: the daemon's history within the client cap. */
+  get historyMax(): number {
     const live = this.live.get();
-    if (!this.#freshScreen || !live || live.altScreen) return;
-    const off = Math.max(0, Math.min(live.history, MAX_HISTORY, this.#historyOff + delta));
-    if (off === this.#historyOff) return;
-    if (off === 0) {
-      this.followLive();
-      return;
-    }
-    this.#historyOff = off;
-    this.#requestHistory();
+    return !this.#freshScreen || !live || live.altScreen ? 0 : Math.min(live.history, this.#maxHistory());
   }
 
-  #requestHistory(): void {
-    if (this.#pending || !this.#historyOff) return;
-    const requestId = ++nextRequestId;
-    const off = this.#historyOff;
-    const revision = this.#historyRevision;
-    if (!this.send({ case: "scroll", value: { name: this.name, off, requestId } })) {
+  /** Rows the last live frame scrolled by; a selection moves with them. */
+  get lastShift(): number {
+    return this.#lastShift;
+  }
+
+  /** Positive values scroll back; fractions move part of a line. */
+  scrollBy(delta: number): void {
+    this.scrollTo(this.#pos + delta);
+  }
+
+  /** Put the view `position` lines above the live bottom. */
+  scrollTo(position: number): void {
+    const max = this.historyMax;
+    if (!max && position > 0) return;
+    const pos = Math.max(0, Math.min(max, position));
+    if (pos === this.#pos) return;
+    if (pos <= 0.001) {
       this.followLive();
       return;
     }
+    this.#direction = pos > this.#pos ? 1 : -1;
+    this.#pos = pos;
+    this.#compose();
+    this.#pump();
+  }
+
+  /** The view assembled from known rows; while rows are missing the last view stays. */
+  #compose(): void {
+    const live = this.live.get();
+    if (!live || !this.#pos) return;
+    const off = Math.ceil(this.#pos - 1e-6);
+    const shift = off - this.#pos;
+    const rows = shift > 0 ? live.rows + 1 : live.rows;
+    const lines: string[] = [];
+    for (let i = 0; i < rows; i++) {
+      const global = i - off;
+      const line = global >= 0 ? (live.lines[global] ?? "") : this.#rows.line(global);
+      if (line === undefined) return;
+      lines.push(line);
+    }
+    this.history.set({
+      ...live,
+      off,
+      requestId: 0n,
+      lines: lines.slice(0, live.rows),
+      shift: shift > 0 ? shift : undefined,
+      below: shift > 0 ? lines[live.rows] : undefined,
+    });
+  }
+
+  /** What the view lacks first, then lookahead; a live pane warms one window once. */
+  #pump(): void {
+    const live = this.live.get();
+    if (this.#pending || !live || live.altScreen || !this.#freshScreen) return;
+    const max = Math.min(live.history, this.#maxHistory());
+    if (!max) return;
+    if (!this.#pos) {
+      if (this.#warmed || live.appMouse || live.rows < 2) return;
+      this.#warmed = true;
+      const offset = this.#rows.prefetchOffset(0, live.rows, true, max);
+      if (offset !== undefined) this.#request(offset);
+      return;
+    }
+    const off = Math.ceil(this.#pos - 1e-6);
+    // A capture at `off` holds global rows [-off, -off + rows): ask from the first hole.
+    const gap = this.#rows.firstMissing(-off, -off + live.rows + (off > this.#pos ? 1 : 0));
+    if (gap !== undefined) {
+      this.#request(Math.max(1, Math.min(max, -gap)));
+      return;
+    }
+    const ahead = this.#rows.prefetchOffset(off, live.rows, this.#direction > 0, max);
+    if (ahead !== undefined) this.#request(ahead);
+  }
+
+  #request(off: number): void {
+    const requestId = ++nextRequestId;
+    if (!this.send({ case: "scroll", value: { name: this.name, off, requestId } })) return;
     const timer = this.clock.setTimeout(() => {
       if (this.#pending?.id !== requestId) return;
       this.#pending = null;
-      if (this.#historyOff && (this.#historyOff !== off || revision !== this.#historyRevision)) this.#requestHistory();
-      else {
-        this.#historyOff = this.history.get()?.off ?? 0;
-        if (!this.#historyOff) this.flushSize();
-      }
+      this.#pump();
     }, HISTORY_TIMEOUT_MS);
-    this.#pending = { id: requestId, off, revision, timer };
+    this.#pending = { id: requestId, epoch: this.#epoch, timer };
   }
 
   #cancelScroll(): void {
@@ -202,15 +294,27 @@ export class TerminalFeed {
     this.#pending = null;
   }
 
+  #forgetRows(): void {
+    this.#rows.reset();
+    this.#epoch++;
+    this.#warmed = false;
+    this.#scrolledAt.clear();
+  }
+
   followLive(): void {
-    if (!this.#historyOff) return;
-    this.#historyRevision++;
-    this.#historyOff = 0;
+    if (!this.#pos) return;
+    this.#pos = 0;
     this.history.set(null);
     this.flushSize();
   }
 
+  /** Whole lines above live of the reading position; 0 on the live screen. */
   get historyOff(): number {
-    return this.#historyOff;
+    return this.#pos ? Math.ceil(this.#pos - 1e-6) : 0;
+  }
+
+  /** The exact reading position, in lines above live. */
+  get position(): number {
+    return this.#pos;
   }
 }

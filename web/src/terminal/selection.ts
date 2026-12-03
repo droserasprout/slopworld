@@ -42,9 +42,14 @@ export function rowGlyphs(line: string, cols: number): (Glyph | undefined)[] {
   return cells;
 }
 
-function wordClass(text: string): string {
-  if (/^\s+$/u.test(text)) return "space";
-  return /^[\p{L}\p{N}\p{M}_]/u.test(text) ? "word" : "symbol";
+const isWordGlyph = (text: string) => /^[\p{L}\p{N}\p{M}_]/u.test(text);
+
+/** Columns up to the last non-blank glyph (`TerminalColumns.ContentColumns`). */
+export function contentColumns(line: string, cols: number): number {
+  const cells = rowGlyphs(line, cols);
+  let n = cells.length;
+  while (n > 0 && (cells[n - 1]?.text ?? " ") === " ") n--;
+  return n;
 }
 
 function bounds(line: string, col: number, cols: number, mode: SelectionMode): RowRange {
@@ -54,10 +59,16 @@ function bounds(line: string, col: number, cols: number, mode: SelectionMode): R
   let start = glyph?.col ?? col;
   let end = glyph?.end ?? col + 1;
   if (mode === "word") {
-    const kind = wordClass(glyph?.text ?? " ");
-    const same = (at: number) => wordClass(cells[at]?.text ?? " ") === kind;
+    // A word, or the run of identical characters a non-word cell sits in (`WordRange`).
+    const anchor = glyph?.text ?? " ";
+    const word = isWordGlyph(anchor);
+    const same = (at: number) => {
+      const text = cells[at]?.text ?? " ";
+      return word ? isWordGlyph(text) : text === anchor;
+    };
+    const length = contentColumns(line, cols);
     while (start > 0 && same(start - 1)) start = cells[start - 1]?.col ?? start - 1;
-    while (end < cols && same(end)) end = cells[end]?.end ?? end + 1;
+    while (end < length && same(end)) end = cells[end]?.end ?? end + 1;
   }
   return { start, end };
 }

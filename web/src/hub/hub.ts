@@ -14,7 +14,7 @@ import { writeClipboard } from "../platform/clipboard";
 import type { Capabilities, Event, Health, ScreenView, SessionView } from "../protocol/gen/slopworld_pb";
 import { call, type CallOptions, type ReplyOf, type RouteMethod, type RouteName } from "../protocol/rpc";
 import { decodeEvent, describeError, encodeClient, type ClientPayload } from "../protocol/wire";
-import { DeltaError, LiveDeltas, toFrame } from "../terminal/frames";
+import { DeltaError, LiveDeltas, toFrame, type Frame } from "../terminal/frames";
 import type { DaemonSocket, Transport } from "../transport/types";
 import { TerminalFeed } from "./terminal";
 import { Value } from "./value";
@@ -40,6 +40,8 @@ const browserClock: HubClock = {
 
 const RETRY_MIN_MS = 500;
 const RETRY_MAX_MS = 5000;
+/** Closed terminals whose last screen is kept for reopening. */
+const LAST_FRAMES = 32;
 
 interface Live {
   readonly generation: number;
@@ -62,6 +64,7 @@ export class Hub {
   #retry: unknown = null;
   #catalogRevision = 0;
   readonly #feeds = new Map<string, TerminalFeed>();
+  readonly #lastFrames = new Map<string, Frame>();
   readonly #eventListeners = new Map<EventCase, Set<(value: never) => void>>();
   readonly #connectListeners = new Set<(generation: number) => void>();
 
@@ -303,6 +306,22 @@ export class Hub {
   }
 
   /** Reference-counted terminal feed. Release it when the pane closes. */
+  /**
+   * The last screen of a terminal no pane holds, kept so reopening it shows that screen
+   * until the daemon sends a new one (`TerminalSessionCaches`).
+   */
+  lastFrame(name: string): Frame | undefined {
+    return this.#lastFrames.get(name);
+  }
+
+  /**
+   * Ask the daemon to repaint every pane (`RedrawReq`); after a layout change the
+   * daemon nudges alternate-screen applications to redraw at their current size.
+   */
+  redraw(): boolean {
+    return this.#send({ case: "redraw", value: {} });
+  }
+
   openTerminal(name: string): { feed: TerminalFeed; release: () => void } {
     let feed = this.#feeds.get(name);
     if (!feed) {
@@ -326,6 +345,12 @@ export class Hub {
         released = true;
         if (owned.release() > 0) return;
         this.#feeds.delete(name);
+        const last = owned.live.get();
+        if (last) {
+          this.#lastFrames.delete(name);
+          this.#lastFrames.set(name, last);
+          if (this.#lastFrames.size > LAST_FRAMES) this.#lastFrames.delete(this.#lastFrames.keys().next().value!);
+        }
         this.#terminalTitle(name, "");
         owned.connectionReset(false);
         this.#live?.deltas.forget(name);

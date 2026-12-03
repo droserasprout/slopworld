@@ -37,6 +37,7 @@ export class TerminalRenderer {
   #paintedSelection: ReadonlyMap<number, RowRange> = new Map();
   readonly #advances = new Map<string, number>();
   #paintedFrame: Frame | null = null;
+  #paintedShift = 0;
   #full = true;
   readonly #parsed = new Map<string, Run[]>();
 
@@ -103,7 +104,11 @@ export class TerminalRenderer {
     ctx.textBaseline = "alphabetic";
 
     const previous = this.#paintedFrame;
-    const full = this.#full || !previous || previous.cols !== frame.cols || previous.rows !== frame.rows;
+    // A history view between lines moves every row by the same fraction.
+    const shift = frame.shift ?? 0;
+    const full = this.#full || !previous || previous.cols !== frame.cols || previous.rows !== frame.rows ||
+      shift !== this.#paintedShift || (shift > 0 && previous.below !== frame.below);
+    const lift = shift * this.#metrics.height;
     const cursor = showCursor && frame.off === 0 && frame.cx < frame.cols && frame.cy < frame.rows
       ? { x: frame.cx, y: frame.cy, shape: frame.cursorShape }
       : null;
@@ -125,13 +130,11 @@ export class TerminalRenderer {
 
     for (const row of dirty) {
       if (row >= frame.rows) continue;
-      this.#paintRow(row, frame.lines[row] ?? "", frame.cols);
-      const range = ranges.get(row);
-      if (range && selectionColor) {
-        const { width, height } = this.#metrics;
-        ctx.fillStyle = selectionColor;
-        ctx.fillRect(range.start * width, row * height, (range.end - range.start) * width, height);
-      }
+      this.#paintRow(row, frame.lines[row] ?? "", frame.cols, lift, selectionColor ? ranges.get(row) : undefined, selectionColor);
+    }
+    if (shift > 0) {
+      const range = selectionColor ? selected?.(frame.rows - frame.off) : undefined;
+      this.#paintRow(frame.rows, frame.below ?? "", frame.cols, lift, range, selectionColor);
     }
     if (cursor && dirty.has(cursor.y)) this.#paintCursor(frame, cursor.x, cursor.y);
 
@@ -139,6 +142,7 @@ export class TerminalRenderer {
     this.#paintedCursor = cursor;
     this.#paintedSelection = ranges;
     this.#paintedFrame = frame;
+    this.#paintedShift = shift;
     this.#full = false;
   }
 
@@ -162,21 +166,37 @@ export class TerminalRenderer {
     return runs;
   }
 
-  #paintRow(row: number, line: string, cols: number): void {
+  /** A CSS-pixel coordinate on the nearest device pixel, so rows meet without seams. */
+  #snap(value: number): number {
+    return Math.round(value * this.#dpr) / this.#dpr;
+  }
+
+  /**
+   * One row: background, run backgrounds, the selection over them, then the glyphs, so
+   * selected text stays readable (`DrawSelection` tints rather than covers).
+   */
+  #paintRow(row: number, line: string, cols: number, lift = 0, range?: RowRange, selectionColor = ""): void {
     const ctx = this.#ctx;
     const { width: cw, height: ch } = this.#metrics;
-    const y = row * ch;
+    const y = row * ch - lift;
+    const top = this.#snap(y);
+    const bottom = this.#snap(y + ch);
+    const left = (col: number) => this.#snap(col * cw);
     ctx.fillStyle = css(this.#theme.bg);
-    ctx.fillRect(0, y, cols * cw, ch);
+    ctx.fillRect(0, top, left(cols), bottom - top);
     const runs = this.#runs(line);
     for (const run of runs) {
       if (!run.bg) continue;
       ctx.fillStyle = css(run.bg);
-      ctx.fillRect(run.col * cw, y, run.cells * cw, ch);
+      ctx.fillRect(left(run.col), top, left(run.col + run.cells) - left(run.col), bottom - top);
+    }
+    if (range && selectionColor) {
+      ctx.fillStyle = selectionColor;
+      ctx.fillRect(left(range.start), top, left(range.end) - left(range.start), bottom - top);
     }
     ctx.save();
     ctx.beginPath();
-    ctx.rect(0, y, cols * cw, ch);
+    ctx.rect(0, top, left(cols), bottom - top);
     ctx.clip();
     for (const run of runs) this.#paintRunText(run, y, run.fg);
     ctx.restore();

@@ -1,6 +1,6 @@
 //! Files sidebar. Folder components retain listings only while expanded.
 
-import { For, onSettled, Show } from "solid-js";
+import { createEffect, For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import { baseName, type FileTarget } from "../../app/services/files";
 import { Button, Checkbox, EmptyState, Status } from "../../ui/kit/Fields";
@@ -50,6 +50,10 @@ function FileRow(props: { target: FileTarget; name: string; directory?: boolean;
   const files = app.services.files;
   const expanded = useValue(files.expanded);
   const isOpen = () => expanded().has(files.directoryKey(props.target));
+  const focus = useValue(files.focus);
+  const focused = () => focus()?.scope === props.target.scope.key && focus()?.path === props.target.path;
+  let row!: HTMLDivElement;
+  createEffect(focused, (on) => { if (on) row.scrollIntoView({ block: "nearest" }); });
   const menu = (event: MouseEvent, fromButton = false) => {
     event.preventDefault();
     event.stopPropagation();
@@ -59,7 +63,7 @@ function FileRow(props: { target: FileTarget; name: string; directory?: boolean;
 
   return (
     <li onContextMenu={(event) => menu(event)}>
-      <div class={["files-row", { ignored: props.ignored }]}>
+      <div ref={row} class={["files-row", { ignored: props.ignored, focused: focused() }]}>
         <button type="button" class="files-node" title={props.name} aria-expanded={props.directory ? isOpen() ? "true" : "false" : undefined}
           onClick={() => {
             if (props.directory) files.setExpanded(props.target, !isOpen());
