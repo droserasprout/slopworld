@@ -1,6 +1,6 @@
 # Regenerate all outputs from reviewed inputs; stage notices last
 [group('generate')]
-generate-all: generate-clown-nose generate-completions generate-ost generate-protocol generate-api-docs generate-loading-font generate-icons generate-emojis generate-emoji-atlas generate-symbol-atlas generate-fileicons generate-appicon generate-favicon generate-daemon-licenses generate-sidecar-licenses generate-licenses
+generate-all: generate-clown-nose generate-completions generate-ost generate-protocol generate-api-docs generate-loading-font generate-icons generate-emojis generate-emoji-atlas generate-symbol-atlas generate-fileicons generate-appicon generate-favicon generate-daemon-licenses generate-client-attributions generate-sidecar-licenses generate-licenses
 
 # Generate protocol
 [group('generate')]
@@ -36,6 +36,11 @@ generate-favicon:
 [group('generate')]
 generate-daemon-licenses:
     uv run --locked python -m tools.licenses.rust_licenses
+
+# Generate third-party attributions for the desktop and web About page
+[group('generate')]
+generate-client-attributions:
+    uv run --locked python -m tools.licenses.client_attributions
 
 # Generate sidecar licenses
 [group('generate')]

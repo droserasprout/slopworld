@@ -17,6 +17,9 @@ export type MouseAction = "press" | "release" | "drag" | "wheelup" | "wheeldown"
 const HISTORY_TIMEOUT_MS = 1500;
 let nextRequestId = 0n;
 
+// Match the mod's TerminalLimits.ClientMaxScrollbackLines.
+const MAX_HISTORY = 10_000;
+
 export class TerminalFeed {
   readonly live = new Value<Frame | null>(null);
   readonly history = new Value<Frame | null>(null);
@@ -26,7 +29,6 @@ export class TerminalFeed {
   #size: TerminalSize | null = null;
   #sentSize: TerminalSize | null = null;
   #historyOff = 0;
-  #clientLimit = 0;
   #historyRevision = 0;
   #pending: { id: bigint; off: number; revision: number; timer: unknown } | null = null;
   #runId: bigint | undefined;
@@ -95,11 +97,8 @@ export class TerminalFeed {
     const wrapped = limit !== undefined && frame.history >= limit && frame.seq < live.seq;
     if (!wrapped) {
       this.#historyOff = Math.min(live.history, frame.off + growth);
-      if (this.#clientLimit && this.#historyOff > this.#clientLimit) {
-        this.scrollBy(this.#clientLimit - this.#historyOff);
-      } else {
-        this.history.set({ ...frame, off: this.#historyOff });
-      }
+      if (this.#historyOff > MAX_HISTORY) this.scrollBy(MAX_HISTORY - this.#historyOff);
+      else this.history.set({ ...frame, off: this.#historyOff });
       return;
     }
     this.#requestHistory();
@@ -119,11 +118,8 @@ export class TerminalFeed {
     if (!resetHistory && pinned && previous && frame.history > previous.history) {
       const growth = frame.history - previous.history;
       this.#historyOff = Math.min(frame.history, this.#historyOff + growth);
-      if (this.#clientLimit && this.#historyOff > this.#clientLimit) {
-        this.scrollBy(this.#clientLimit - this.#historyOff);
-      } else {
-        this.history.set({ ...pinned, off: Math.min(frame.history, pinned.off + growth) });
-      }
+      if (this.#historyOff > MAX_HISTORY) this.scrollBy(MAX_HISTORY - this.#historyOff);
+      else this.history.set({ ...pinned, off: Math.min(frame.history, pinned.off + growth) });
     }
   }
 
@@ -166,17 +162,11 @@ export class TerminalFeed {
     return this.#freshScreen && this.send({ case: "mouse", value: { name: this.name, action, button, col, row, count } });
   }
 
-  setClientScrollbackLimit(lines: number): void {
-    this.#clientLimit = lines;
-    if (lines > 0 && this.#historyOff > lines) this.scrollBy(lines - this.#historyOff);
-  }
-
   /** Positive values scroll back. Only one request is in flight per feed. */
   scrollBy(delta: number): void {
     const live = this.live.get();
     if (!this.#freshScreen || !live || live.altScreen) return;
-    const limit = this.#clientLimit ? Math.min(live.history, this.#clientLimit) : live.history;
-    const off = Math.max(0, Math.min(limit, this.#historyOff + delta));
+    const off = Math.max(0, Math.min(live.history, MAX_HISTORY, this.#historyOff + delta));
     if (off === this.#historyOff) return;
     if (off === 0) {
       this.followLive();

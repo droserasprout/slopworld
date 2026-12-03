@@ -74,6 +74,17 @@ export function chordOf(e: KeyboardEvent): string | null {
   return [...mods, key].join("+");
 }
 
+/**
+ * A chord as people read it on buttons, menus and the key-binding page
+ * (`ShortcutLabels`): compact names, not DOM key names.
+ */
+export function shortcutLabel(chord: string): string {
+  const short: Record<string, string> = { Escape: "Esc", PageUp: "PgUp", PageDown: "PgDn", Backquote: "`" };
+  const parts = normalizeChord(chord).split("+");
+  const key = parts.pop() ?? "";
+  return [...parts, short[key] ?? key].join("+");
+}
+
 /** Canonical modifier order and key case so user-typed chords compare equal. */
 export function normalizeChord(chord: string): string {
   const parts = chord.split("+").map((p) => p.trim()).filter(Boolean);

@@ -12,6 +12,7 @@ import { sidebarTab, sidebarTabs } from "../sidebar/registry";
 import { clampFraction, setTreeFraction, treeFraction } from "../sidebar/tree/folds";
 import { openMenu } from "./kit/overlay";
 import { useValue } from "./reactive";
+import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarWidth } from "./themes/themes";
 
 export function Sidebar() {
   const app = useApp();
@@ -21,6 +22,40 @@ export function Sidebar() {
   const fraction = createMemo(() => treeFraction(layers().device));
   const [dragging, setDragging] = createSignal(false);
   let column!: HTMLElement;
+  const [previewWidth, setPreviewWidth] = createSignal<number>();
+  const onRight = () => layers().device.sidebarSide === "right";
+  const width = () => previewWidth() ?? sidebarWidth(layers().device.sidebarWidth);
+  const saveWidth = (next: number) => app.services.preferences.set("device", "sidebarWidth", next);
+  let resize: { id: number; x: number; width: number; direction: number } | undefined;
+
+  const startResize = (event: PointerEvent & { currentTarget: HTMLElement }) => {
+    if (event.button !== 0 || resize) return;
+    event.preventDefault();
+    event.currentTarget.focus();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    resize = { id: event.pointerId, x: event.clientX, width: width(), direction: onRight() ? -1 : 1 };
+    setPreviewWidth(width());
+  };
+  const widthAt = (x: number) => sidebarWidth(resize!.width + (x - resize!.x) * resize!.direction);
+  const stopResize = (event: PointerEvent, commit: boolean) => {
+    if (!resize || event.pointerId !== resize.id) return;
+    const next = widthAt(event.clientX);
+    if (commit && next !== resize.width) saveWidth(next);
+    resize = undefined;
+    setPreviewWidth(undefined);
+  };
+  const resizeByKey = (event: KeyboardEvent) => {
+    const sign = onRight() ? -1 : 1;
+    const delta = event.key === "ArrowLeft" ? -10 : event.key === "ArrowRight" ? 10 : 0;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      app.services.preferences.reset("device", "sidebarWidth");
+      return;
+    }
+    if (!delta && event.key !== "Home" && event.key !== "End") return;
+    event.preventDefault();
+    saveWidth(event.key === "Home" ? SIDEBAR_MIN_WIDTH : event.key === "End" ? SIDEBAR_MAX_WIDTH : sidebarWidth(width() + delta * sign));
+  };
 
   const startDrag = (event: PointerEvent) => {
     event.preventDefault();
@@ -47,7 +82,16 @@ export function Sidebar() {
   };
 
   return (
-    <aside class="sidebar" ref={column}>
+    <aside class="sidebar" ref={column} style={previewWidth() === undefined ? undefined : { width: `${width()}px` }}>
+      <div class={["sidebar-width-handle", { dragging: previewWidth() !== undefined }]} role="separator" tabindex="0"
+        aria-orientation="vertical" aria-label="Resize sidebar" aria-valuemin={SIDEBAR_MIN_WIDTH}
+        aria-valuemax={SIDEBAR_MAX_WIDTH} aria-valuenow={width()} title="Resize sidebar · double-click or press Enter to reset"
+        onDblClick={() => app.services.preferences.reset("device", "sidebarWidth")}
+        onPointerDown={startResize} onPointerMove={(event) => {
+          if (event.pointerId === resize?.id) setPreviewWidth(widthAt(event.clientX));
+        }}
+        onPointerUp={(event) => stopResize(event, true)} onPointerCancel={(event) => stopResize(event, false)}
+        onLostPointerCapture={(event) => stopResize(event, false)} onKeyDown={resizeByKey} />
       <section class="sidebar-tree" aria-label="Workspace tree"
         style={tabOpen() ? { flex: `0 0 ${fraction() * 100}%` } : { flex: "1 1 0" }}>
         <AgentsTree />

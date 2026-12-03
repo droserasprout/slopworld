@@ -6,6 +6,7 @@ import { taskIsClosed } from "../../app/services/tasks";
 import type { Task } from "../../protocol/gen/slopworld_pb";
 import { Button, Field, Select, Status } from "../../ui/kit/Fields";
 import { confirmAction } from "../../ui/kit/overlay";
+import { formatLocal } from "../../platform/locale";
 import { useValue } from "../../ui/reactive";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { openAssignmentDialog, openTaskReply, openWorkerDialog } from "./TaskDialogs";
@@ -147,12 +148,13 @@ function TaskConversation(props: ViewProps) {
 }
 
 function TaskMessage(props: { sender: string; timestamp: bigint; text?: string; status?: string }) {
+  const layers = useValue(useApp().services.preferences.layers);
   return (
     <article>
       <header class="agent-toolbar">
         <strong>{props.sender}</strong>
         <span class="agent-meta">{props.status}</span>
-        <time class="agent-meta">{new Date(Number(props.timestamp)).toLocaleString()}</time>
+        <time class="agent-meta">{formatLocal(new Date(Number(props.timestamp)), layers().device)}</time>
       </header>
       <Show when={props.text}><p>{props.text}</p></Show>
     </article>

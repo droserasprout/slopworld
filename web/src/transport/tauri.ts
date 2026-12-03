@@ -21,11 +21,15 @@ function bytesOf(value: unknown): Uint8Array {
 
 export class TauriTransport implements Transport {
   readonly kind = "tauri";
+  #active: number | undefined;
+  #attempt = 0;
 
   async http(method: HttpMethod, path: string, body?: Uint8Array): Promise<Uint8Array> {
+    const id = this.#active;
+    if (id === undefined) throw new Error("Waiting for the daemon connection.");
     try {
       const reply = await invoke("daemon_http", body ?? new Uint8Array(), {
-        headers: { "x-method": method, "x-path": path },
+        headers: { "x-method": method, "x-path": path, "x-socket": String(id) },
       });
       return bytesOf(reply);
     } catch (error) {
@@ -37,6 +41,8 @@ export class TauriTransport implements Transport {
   }
 
   async connect(handlers: SocketHandlers): Promise<DaemonSocket> {
+    const attempt = ++this.#attempt;
+    let id: number | undefined;
     let closed = false;
     const messages = new Channel<ArrayBuffer>();
     messages.onmessage = (payload) => {
@@ -46,15 +52,24 @@ export class TauriTransport implements Transport {
     status.onmessage = (event) => {
       if (closed) return;
       closed = true;
+      if (id !== undefined && this.#active === id) this.#active = undefined;
       handlers.closed(event.reason);
     };
-    const id = await invoke<number>("daemon_connect", { messages, status });
+    const connection = await invoke<{ id: number; endpointIdentity: number }>("daemon_connect", { messages, status });
+    id = connection.id;
+    if (closed || attempt !== this.#attempt) {
+      void invoke("daemon_close", { id }).catch(() => undefined);
+      throw new Error("Daemon socket was replaced while connecting.");
+    }
+    this.#active = id;
     return {
+      endpointIdentity: connection.endpointIdentity,
       send: (bytes) => {
         if (closed) return;
         invoke("daemon_send", bytes, { headers: { "x-socket": String(id) } }).catch(() => undefined);
       },
       close: () => {
+        if (this.#active === id) this.#active = undefined;
         invoke("daemon_close", { id }).catch(() => undefined);
       },
     };

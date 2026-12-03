@@ -36,7 +36,6 @@ function TerminalView(props: ViewProps) {
   const session = () => app.hub.sessions.get().find((session) => session.name === name());
   const preferences = app.services.preferences;
   const shared = () => preferences.layers.get().shared;
-  const historyLimit = () => Math.floor(bounded(shared().scrollback, 0, 100_000, 0));
   const wheel = new TerminalWheel();
   const pasteQueue = new PasteQueue();
   let host!: HTMLDivElement;
@@ -63,14 +62,6 @@ function TerminalView(props: ViewProps) {
   const [scrolled, setScrolled] = createSignal(0);
   const [waiting, setWaiting] = createSignal(true);
   const [feedback, setFeedback] = createSignal("");
-  const [pastePrompt, setPastePrompt] = createSignal("");
-  let confirmPaste: ((accepted: boolean) => void) | undefined;
-  function settlePaste(accepted: boolean) {
-    confirmPaste?.(accepted);
-    confirmPaste = undefined;
-    setPastePrompt("");
-  }
-
   const shown = (): Frame | null => feed?.history.get() ?? feed?.live.get() ?? null;
 
   function paint() {
@@ -190,11 +181,6 @@ function TerminalView(props: ViewProps) {
       async (paste) => {
         setFeedback("");
         if (!paste.length) return;
-        if (shared().confirmPaste === true && (typeof paste !== "string" || /[\r\n]/.test(paste))) {
-          setPastePrompt(typeof paste === "string" ? "Paste multiple lines into this terminal?" : "Paste an image into this terminal?");
-          const accepted = await new Promise<boolean>((resolve) => { confirmPaste = resolve; });
-          if (!accepted || !current()) return;
-        }
         pointer.clear();
         resetBlink();
         if (typeof paste === "string") target.paste(paste);
@@ -219,7 +205,6 @@ function TerminalView(props: ViewProps) {
       setFeedback("");
       void writeClipboard(platform, selection, text).catch(() => setFeedback("Clipboard write failed"));
     },
-    copyOnSelect: () => shared().copyOnSelect === true,
     linkFailed: () => setFeedback("Could not open terminal link"),
   });
 
@@ -283,7 +268,6 @@ function TerminalView(props: ViewProps) {
     themeObserver.observe(document.documentElement, { attributes: true });
     let lineHeight = preferences.layers.get().device.terminalLineHeight;
     const offPreferences = preferences.layers.subscribe(({ device }) => {
-      feed?.setClientScrollbackLimit(historyLimit());
       if (lineHeight !== device.terminalLineHeight) {
         lineHeight = device.terminalLineHeight;
         measureFont();
@@ -309,7 +293,6 @@ function TerminalView(props: ViewProps) {
       offDpr();
       offFont();
       offPreferences();
-      settlePaste(false);
       offReconnect();
       offCaps();
       observer.disconnect();
@@ -330,7 +313,6 @@ function TerminalView(props: ViewProps) {
       const handle = app.hub.openTerminal(name);
       const target = handle.feed;
       feed = target;
-      target.setClientScrollbackLimit(historyLimit());
       const update = () => {
         setScrolled(target.history.get()?.off ?? 0);
         setWaiting(shown() === null);
@@ -350,7 +332,6 @@ function TerminalView(props: ViewProps) {
       const offReset = target.reset.subscribe(() => {
         pointer.cancel(false);
         pointer.clear();
-        settlePaste(false);
         pasteQueue.reset();
         window.clearTimeout(compositionTimer);
         compositionCommit = undefined;
@@ -377,7 +358,6 @@ function TerminalView(props: ViewProps) {
   createEffect(
     () => ({ focused: props.focused(), visible: props.visible() }),
     ({ focused, visible }) => {
-      if (!focused || !visible) settlePaste(false);
       if (!visible) {
         pointer.cancel();
         focusRevision++;
@@ -401,11 +381,6 @@ function TerminalView(props: ViewProps) {
       return;
     }
     if (!feed || event.isComposing || composing || event.keyCode === 229 || event.getModifierState("AltGraph")) return;
-    if (confirmPaste && (event.key === "Enter" || event.key === "Escape")) {
-      event.preventDefault();
-      settlePaste(event.key === "Enter");
-      return;
-    }
     if (compositionCommit !== undefined) sendText();
     const ctrl = event.ctrlKey && !event.altKey && !event.metaKey;
     if (ctrl && event.code === "KeyC") {
@@ -498,13 +473,6 @@ function TerminalView(props: ViewProps) {
         <Show when={feedback()}>
           <span class="terminal-feedback" role="status">{feedback()}</span>
         </Show>
-        <Show when={pastePrompt()}>
-          <div class="terminal-paste-confirm" role="group" aria-label="Confirm paste">
-            <span role="status">{pastePrompt()}</span>
-            <button class="btn" type="button" onClick={() => { settlePaste(false); restoreFocus(); }}>Cancel</button>
-            <button class="btn primary" type="button" onClick={() => { settlePaste(true); restoreFocus(); }}>Paste</button>
-          </div>
-        </Show>
         <textarea
           ref={input}
           class="terminal-input"
@@ -535,9 +503,7 @@ function TerminalView(props: ViewProps) {
             if (!input.value) resetInput();
             resetBlink();
           }}
-          onBlur={(event) => {
-            if (confirmPaste && event.relatedTarget instanceof HTMLElement && event.relatedTarget.closest(".terminal-paste-confirm")) return;
-            settlePaste(false);
+          onBlur={() => {
             focusRevision++;
             pasteQueue.reset();
             if (!composing) sendText();

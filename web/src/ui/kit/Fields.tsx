@@ -2,8 +2,9 @@
 //! owning form holds the draft (Solid 2: never bind `value` to a committed value
 //! while the user is typing — seed once, read on input).
 
-import { For, Show, type Accessor } from "solid-js";
+import { Show, type Accessor } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import { Selector } from "./Selector";
 
 export function Button(props: {
   kind?: "primary" | "danger" | "plain";
@@ -41,7 +42,9 @@ export function Field(props: { label: string; hint?: string; error?: string | nu
 }
 
 export function TextInput(props: {
+  label?: string;
   initial?: string;
+  value?: string;
   placeholder?: string;
   monospace?: boolean;
   type?: "text" | "password" | "number" | "search";
@@ -53,7 +56,8 @@ export function TextInput(props: {
     <input
       class={["input", { mono: props.monospace }]}
       type={props.type ?? "text"}
-      value={props.initial ?? ""}
+      aria-label={props.label}
+      value={props.value ?? props.initial ?? ""}
       placeholder={props.placeholder}
       spellcheck={false}
       autocomplete="off"
@@ -71,42 +75,35 @@ export function TextInput(props: {
   );
 }
 
-export function TextArea(props: { initial?: string; rows?: number; monospace?: boolean; placeholder?: string; onInput: (value: string) => void }) {
+export function TextArea(props: { label?: string; initial?: string; value?: string; rows?: number; monospace?: boolean; placeholder?: string; onInput: (value: string) => void }) {
   return (
     <textarea
       class={["input", "textarea", { mono: props.monospace }]}
+      aria-label={props.label}
+      value={props.value ?? props.initial ?? ""}
       rows={props.rows ?? 4}
       placeholder={props.placeholder}
       spellcheck={false}
-      onInput={(e) => props.onInput(e.currentTarget.value)}>
-      {props.initial ?? ""}
-    </textarea>
+      onInput={(e) => props.onInput(e.currentTarget.value)} />
   );
 }
 
+/** A single-value choice; drawn as the kit's menu selector (`UiSelector`). */
 export function Select<T extends string>(props: {
   value: Accessor<T>;
   options: readonly { value: T; label: string }[];
   onChange: (value: T) => void;
+  disabled?: boolean;
+  placeholder?: string;
 }) {
-  return (
-    <select class="input select" onChange={(e) => props.onChange(e.currentTarget.value as T)}>
-      <For each={props.options}>
-        {(option) => (
-          <option value={option.value} selected={option.value === props.value()}>
-            {option.label}
-          </option>
-        )}
-      </For>
-    </select>
-  );
+  return <Selector value={props.value} options={props.options} onChange={props.onChange} disabled={props.disabled} placeholder={props.placeholder} />;
 }
 
-export function Checkbox(props: { checked: Accessor<boolean>; label: string; onChange: (value: boolean) => void }) {
+export function Checkbox(props: { checked: Accessor<boolean>; label: string; bare?: boolean; onChange: (value: boolean) => void }) {
   return (
     <label class="checkbox">
-      <input type="checkbox" checked={props.checked()} onChange={(e) => props.onChange(e.currentTarget.checked)} />
-      <span>{props.label}</span>
+      <input type="checkbox" aria-label={props.bare ? props.label : undefined} checked={props.checked()} onChange={(e) => props.onChange(e.currentTarget.checked)} />
+      <Show when={!props.bare}><span>{props.label}</span></Show>
     </label>
   );
 }

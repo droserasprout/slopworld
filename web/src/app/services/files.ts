@@ -125,6 +125,10 @@ export class FilesService {
     return this.hub.call("image", "GET", { query: { path, root: current.root } }).then((reply) => reply.data);
   }
 
+  highlightThemes(command: string): Promise<HighlightThemes> {
+    return this.hub.call("highlightThemes", "GET", { query: { command } });
+  }
+
   highlight(body: RequestOf<"highlight", "POST">): Promise<string> {
     return this.hub.call("highlight", "POST", { body }).then((reply) => reply.text);
   }

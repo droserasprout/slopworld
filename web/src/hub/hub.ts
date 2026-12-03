@@ -52,6 +52,7 @@ export class Hub {
   readonly sessions = new Value<readonly SessionView[]>([]);
   readonly capabilities = new Value<Capabilities | null>(null);
   readonly health = new Value<Health | null>(null);
+  readonly endpointIdentity = new Value<number | undefined>(undefined);
   readonly terminalTitles = new Value<ReadonlyMap<string, string>>(new Map());
   readonly lastError = new Value<string | null>(null);
 
@@ -117,6 +118,10 @@ export class Hub {
 
     // Commit the connection, then restore everything that belongs to a socket.
     this.#live = { generation, socket, deltas: new LiveDeltas() };
+    if (this.endpointIdentity.get() !== socket.endpointIdentity) {
+      this.health.set(null);
+      this.endpointIdentity.set(socket.endpointIdentity);
+    }
     this.#attempt = 0;
     this.status.set({ kind: "connected" });
     for (const feed of this.#feeds.values()) {

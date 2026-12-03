@@ -20,7 +20,6 @@ interface Pane {
   sendText(): void;
   paste(selection: ClipboardSelection): void;
   copy(text: string, selection: ClipboardSelection): void;
-  copyOnSelect?(): boolean;
   linkFailed(): void;
   readonly platform: ClipboardHost;
 }
@@ -80,7 +79,6 @@ export class TerminalPointer {
     const text = this.#selection?.copy();
     if (!text) return;
     this.pane.copy(text, "primary");
-    if (this.pane.copyOnSelect?.()) this.pane.copy(text, "clipboard");
   }
 
   down(event: PointerEvent): void {

@@ -60,6 +60,15 @@ export class PreferencesService {
     const cached = object(readLocal(CACHE));
     this.#accepted = { shared: object(cached.shared), device: object(cached.device) };
     this.layers = new Value(this.#accepted);
+    let endpoint = hub.endpointIdentity?.get();
+    hub.endpointIdentity?.subscribe((next) => {
+      if (endpoint !== undefined && next !== endpoint) {
+        this.#pending = { shared: {}, device: {} };
+        this.#accepted = { shared: {}, device: {} };
+        this.#publish();
+      }
+      endpoint = next;
+    });
     hub.onConnected(() => {
       this.#busy = false;
       this.#refresh = true;
@@ -95,11 +104,20 @@ export class PreferencesService {
     this.#timer = setTimeout(() => void this.#sync(), 200);
   }
 
+  reset(scope: Scope, key: string): void {
+    this.set(scope, key, undefined);
+  }
+
   #publish(): void {
-    const layers = {
-      shared: { ...this.#accepted.shared, ...this.#pending.shared },
-      device: { ...this.#accepted.device, ...this.#pending.device },
+    const layer = (scope: Scope) => {
+      const next = { ...this.#accepted[scope] };
+      for (const [key, value] of Object.entries(this.#pending[scope])) {
+        if (value === undefined) delete next[key];
+        else next[key] = value;
+      }
+      return next;
     };
+    const layers = { shared: layer("shared"), device: layer("device") };
     this.layers.set(layers);
     writeLocal(CACHE, layers);
   }

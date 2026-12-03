@@ -8,8 +8,8 @@ communicate through HTTP and WebSocket. `slopcar/` packages the Linux daemon for
 ## Working rules
 
 - Use just recipes. Run `just` for common commands or `just --list` for all recipes. Follow the [house rules](notes/core-house-rules.md).
-- Do not run the game, drive a browser (including headless browser automation), take
-  screenshots, or inspect images unless the user asks.
+- Do not run the game unless the user asks. Browser automation (headless or not),
+  e2e runs, screenshots and inspecting images are allowed.
 - Keep notes to high-level guides, ownership boundaries, and non-obvious traps. Update the
   focused note when an ownership rule or behavior changes. See the [note policy](notes/README.md).
 

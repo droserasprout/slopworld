@@ -7,6 +7,7 @@ import { RadioPlayback } from "../../platform/audio";
 import type { AudioState, Station } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { describeError, type ClientPayload } from "../../protocol/wire";
+import { readLocal, writeLocal } from "./preferences";
 import { requireConnection } from "./connection";
 
 type Output = "host" | "local";
@@ -56,6 +57,12 @@ function trackLabel(track: string): string {
   return track.replace(/-\d{8}$/, "").replaceAll(/[-_]/g, " ");
 }
 
+export interface LikedTrack {
+  readonly title: string;
+  readonly source: string;
+  readonly at: number;
+}
+
 export interface Playback {
   phase: "idle" | "starting" | "gesture" | "playing" | "error";
   label: string;
@@ -70,6 +77,10 @@ export class JukeboxService {
   readonly shared: Resource<AudioState | null>;
   readonly output: Value<Output>;
   readonly notices: Value<boolean>;
+  readonly hidden = new Value<readonly string[]>([]);
+  readonly muted = new Value(false);
+  readonly likes = new Value<readonly LikedTrack[]>([]);
+  readonly selection = new Value<StationSelection | undefined>(undefined);
   readonly notice = new Value("");
   readonly error = new Value("");
   readonly openingSpotify = new Value(false);
@@ -88,6 +99,9 @@ export class JukeboxService {
     private readonly storage = browserStorage(),
   ) {
     const preferences = readPreferences(storage);
+    const likes = readLocal(`${PREFERENCES}.likes`);
+    if (Array.isArray(likes)) this.likes.set(likes.filter((track): track is LikedTrack =>
+      typeof track?.title === "string" && typeof track.source === "string" && Number.isFinite(track.at)));
     // The desktop IPC transport does not expose a streaming media origin.
     this.output = new Value(hub.transport.kind === "browser" ? preferences.output : "host");
     this.notices = new Value(preferences.notices);
@@ -107,7 +121,7 @@ export class JukeboxService {
     });
     this.catalog.value.subscribe((stations) => {
       const local = this.#local;
-      if (local && !stations?.some((station) => station.id === local.station
+      if (local && stations && !stations.some((station) => station.id === local.station
         && station.streams.some((stream) => stream.key === local.stream))) {
         this.#local = undefined;
         this.radio.stop();
@@ -139,6 +153,69 @@ export class JukeboxService {
     this.radio.stop();
   }
 
+  stopForExit(): Promise<void> {
+    this.closeLocal();
+    if (this.output.get() !== "host" || !this.hub.connected || !this.shared.value.get()?.active) return Promise.resolve();
+    const generation = this.hub.generation;
+    const stopToken = Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4))).join("-");
+    return new Promise((resolve) => {
+      const finish = () => { clearTimeout(timeout); offAudio(); offStatus(); resolve(); };
+      const offAudio = this.hub.on("audio", ({ stopAck }) => {
+        if (this.hub.generation === generation && stopAck === stopToken) finish();
+      });
+      const offStatus = this.hub.status.subscribe((status) => { if (status.kind !== "connected") finish(); });
+      const timeout = setTimeout(finish, 1500);
+      if (!this.hub.send({ case: "audio", value: { stopToken, change: { case: "stop", value: {} } } })) finish();
+    });
+  }
+
+  applyDevicePreferences(device: Readonly<Record<string, unknown>>): void {
+    const hidden = Array.isArray(device.radioHiddenSources)
+      ? device.radioHiddenSources.filter((source): source is string => typeof source === "string") : [];
+    this.hidden.set(hidden);
+    if (device.radioOutput === "local" || device.radioOutput === "host") this.setOutput(device.radioOutput);
+    if (typeof device.radioVolume === "number" && device.radioVolume !== this.#volume) {
+      this.#volume = Math.max(0, Math.min(1, device.radioVolume));
+      this.radio.setVolume(this.#volume);
+      this.#publish();
+    }
+    if (typeof device.radio === "string") {
+      const colon = device.radio.indexOf(":");
+      if (colon > 0 && this.output.get() === "local" && !this.#local) {
+        this.#local = { station: device.radio.slice(0, colon), stream: device.radio.slice(colon + 1) };
+        this.selection.set(this.#local);
+      }
+    }
+    if (typeof device.radioMute === "boolean") this.muted.set(device.radioMute);
+  }
+
+  mute(value: boolean): void {
+    if (value === this.muted.get()) return;
+    this.muted.set(value);
+    if (value) this.pause();
+    else this.play();
+  }
+
+  random(): void {
+    const hidden = this.hidden.get();
+    if (this.output.get() === "host") {
+      this.#send({ change: { case: "transport", value: "shuffle" }, hiddenSources: [...hidden] });
+      return;
+    }
+    const choices = this.catalog.value.get()?.filter((station) =>
+      !hidden.includes(station.id) && station.id !== this.#local?.station && station.streams.length) ?? [];
+    const station = choices[Math.floor(Math.random() * choices.length)];
+    if (station) this.playStation(station.id, nearestStream(station)[0]!.key);
+  }
+
+  like(): void {
+    const { phase, title, label } = this.playback.get();
+    if (phase !== "playing" || !(title || label)) return;
+    const next = [{ title: title || label, source: label, at: Date.now() }, ...this.likes.get()];
+    this.likes.set(next);
+    writeLocal(`${PREFERENCES}.likes`, next);
+  }
+
   setOutput(output: Output): void {
     if (this.output.get() === output || (output === "local" && this.hub.transport.kind !== "browser")) return;
     this.#supersede();
@@ -157,6 +234,7 @@ export class JukeboxService {
   }
 
   playStation(station: string, stream: string): void {
+    this.muted.set(false);
     if (this.output.get() === "host") {
       this.#send({ change: { case: "selection", value: { station, stream } }, keepVolume: true });
       return;
@@ -173,6 +251,7 @@ export class JukeboxService {
     }
     this.#supersede();
     this.#local = { station, stream };
+    this.selection.set(this.#local);
     this.#save();
     this.radio.play(station, [stream, ...nearestStream(selected, requested.rate)
       .filter((entry) => entry.key !== stream).map((entry) => entry.key)]);
@@ -184,6 +263,7 @@ export class JukeboxService {
   }
 
   play(): void {
+    this.muted.set(false);
     if (this.output.get() === "host") this.#transport("play");
     else this.#playLocalSelection();
   }
@@ -198,7 +278,7 @@ export class JukeboxService {
       this.#transport("next");
       return;
     }
-    const stations = this.catalog.value.get()?.filter((station) => station.streams.length);
+    const stations = this.catalog.value.get()?.filter((station) => station.streams.length && !this.hidden.get().includes(station.id));
     if (!stations?.length) return;
     const index = stations.findIndex((station) => station.id === this.#local?.station);
     const rate = stations[index]?.streams.find((stream) => stream.key === this.#local?.stream)?.rate;
@@ -207,6 +287,7 @@ export class JukeboxService {
   }
 
   soundtrack(): void {
+    this.muted.set(false);
     this.#transport("ost");
   }
 
@@ -268,7 +349,7 @@ export class JukeboxService {
   }
 
   #transport(action: "play" | "pause" | "next" | "ost"): void {
-    this.#send({ change: { case: "transport", value: action } });
+    this.#send({ change: { case: "transport", value: action }, hiddenSources: [...this.hidden.get()] });
   }
 
   #send(value: AudioCommand): void {

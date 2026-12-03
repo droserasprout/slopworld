@@ -2,6 +2,7 @@
 
 import { createSignal, For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
+import { usageStyle } from "../../app/services/usageAppearance";
 import { resetDeadline } from "../../app/services/usage";
 import type { UsageWindow } from "../../protocol/gen/slopworld_pb";
 import { useValue } from "../reactive";
@@ -56,16 +57,17 @@ export function UsageStatusbar() {
               return value ? resetDeadline(value, row()) : undefined;
             };
             const stale = () => row().stale || !!error() || status().kind !== "connected";
+            const appearance = () => usageStyle(layers().device, row().key);
             return <div class={["usage-window", { stale: stale() }]} title={row().provider}>
-              <span>{row().label}</span>
-              <strong>{windowValue(layers().device.usageSpent !== false, row().window)}</strong>
+              <span><Show when={appearance().icon}><span aria-hidden="true">{appearance().icon} </span></Show>{appearance().name || row().label}</span>
+              <strong>{windowValue(layers().device.usageSpent === true, row().window)}</strong>
               <Show when={reset()}>{(deadline) => <span class="usage-detail">{remaining(deadline(), now())}</span>}</Show>
               <Show when={stale()}><span class="usage-detail">Stale</span></Show>
             </div>;
           }}
         </For>
       </div>
-      <Show when={layers().device.statusbarBoard === true}>
+      <Show when={layers().device.statusbarBoard !== false}>
         <button class="topbar-button" type="button" onClick={() => app.commands.run("board.toggle")}>Board</button>
       </Show>
       <Show when={layers().device.statusbarJukebox !== false}><JukeboxStatus /></Show>

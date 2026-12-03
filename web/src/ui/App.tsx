@@ -5,7 +5,7 @@ import { useApp } from "../app/context";
 import { openSettings } from "../views/settings/SettingsView";
 import { Sidebar } from "./Sidebar";
 import { TopBarContext } from "./TopBarContext";
-import { WorkspaceAlerts, WorkspaceClock } from "../views/settings/WorkspacePreferences";
+import { WorkspaceClock } from "../views/settings/WorkspacePreferences";
 import { chordOf, normalizeChord } from "../workspace/commands";
 import { CommandPalette } from "./CommandPalette";
 import { Overlays } from "./kit/Dialogs";
@@ -73,7 +73,6 @@ export function App() {
         </main>
       </div>
       <UsageStatusbar />
-      <WorkspaceAlerts />
       <CommandPalette />
       <Overlays />
     </div>

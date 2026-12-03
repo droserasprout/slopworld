@@ -5,6 +5,7 @@ import type { BoardCard, ProjectBoard } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { Button, EmptyState, Field, Select, Status, TextArea, TextInput } from "../../ui/kit/Fields";
 import { confirmAction, openDialog } from "../../ui/kit/overlay";
+import { formatLocal } from "../../platform/locale";
 import { useValue } from "../../ui/reactive";
 import { requireConnection } from "../../app/services/connection";
 import { findView } from "../../workspace/layout";
@@ -217,7 +218,8 @@ function CardDetails(props: {
   cardLabel: (target: string) => string | undefined;
   sessionNames: string[];
 }) {
-  const { hub } = useApp();
+  const { hub, services: { preferences } } = useApp();
+  const layers = useValue(preferences.layers);
   const [confirmError, setConfirmError] = createSignal<string | null>(null);
   const remove = (title: string, message: string, body: BoardChange) => {
     const generation = hub.generation;
@@ -305,7 +307,7 @@ function CardDetails(props: {
             <li>
               <strong>{item().entry.author}</strong>
               <Show when={item().entry.timestampMs > 0n}>
-                <time>{new Date(Number(item().entry.timestampMs)).toLocaleString()}</time>
+                <time>{formatLocal(new Date(Number(item().entry.timestampMs)), layers().device)}</time>
               </Show>
               <p>{item().entry.text}</p>
               <Show when={props.writable && props.admin && item().comment}>

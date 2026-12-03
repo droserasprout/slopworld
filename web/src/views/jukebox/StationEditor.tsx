@@ -1,6 +1,6 @@
 //! Edits the daemon-owned station preset, including private stream URLs.
 
-import { createSignal, For } from "solid-js";
+import { createSignal, For, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { JukeboxService } from "../../app/services/jukebox";
 import type { Station } from "../../protocol/gen/slopworld_pb";
@@ -15,7 +15,7 @@ export function editStation(jukebox: JukeboxService, station?: Station): void {
 
 export function removeStation(jukebox: JukeboxService, station: Station): void {
   openDialog("Remove station", (close) =>
-    <StationMutation close={close} label="Remove station" danger run={() => jukebox.deletePreset(station.id)}>
+    <StationMutation jukebox={jukebox} close={close} label="Remove station" danger run={() => jukebox.deletePreset(station.id)}>
       <p>Remove {station.metadata?.name || station.id} from the daemon catalog?</p>
     </StationMutation>);
 }
@@ -29,7 +29,7 @@ function StationEditor(props: { jukebox: JukeboxService; station?: Station; clos
   const read = (fields: FormData, key: string) => String(fields.get(key) ?? "").trim();
 
   return (
-    <StationMutation close={props.close} label="Save station" run={(fields) => {
+    <StationMutation jukebox={props.jukebox} close={props.close} label="Save station" run={(fields) => {
       const original = props.station;
       return props.jukebox.savePreset({
         id: read(fields, "id"),
@@ -37,7 +37,7 @@ function StationEditor(props: { jukebox: JukeboxService; station?: Station; clos
         metadata: {
           name: read(fields, "name"),
           donate: original?.metadata?.donate,
-          titleRegex: original?.metadata?.titleRegex,
+          titleRegex: read(fields, "title-regex"),
         },
         streams: rows().map(({ id }) => ({
           rate: Number(read(fields, `rate-${id}`)),
@@ -51,6 +51,7 @@ function StationEditor(props: { jukebox: JukeboxService; station?: Station; clos
           <input class="input" name="id" value={props.station?.id ?? ""} readonly={!!props.station} required />
         </Field>
         <Field label="Name"><input class="input" name="name" value={props.station?.metadata?.name ?? ""} required /></Field>
+        <Field label="Title regex"><input class="input" name="title-regex" value={props.station?.metadata?.titleRegex ?? ""} /></Field>
         <Field label="Default bitrate (kbps)" hint="0 uses the first stream.">
           <input class="input" type="number" name="default-rate" min="0" max="4294967295" value={props.station?.defaultRate ?? 0} required />
         </Field>
@@ -80,6 +81,7 @@ function StationEditor(props: { jukebox: JukeboxService; station?: Station; clos
 }
 
 function StationMutation(props: {
+  jukebox: JukeboxService;
   close: () => void;
   label: string;
   danger?: boolean;
@@ -88,23 +90,33 @@ function StationMutation(props: {
 }) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
+  const endpoint = props.jukebox.hub.endpointIdentity.get();
   let sending = false;
+  let revision = 0;
+  onCleanup(() => { revision++; });
   return (
     <form class="jukebox-editor" onSubmit={async (event) => {
       event.preventDefault();
       if (sending) return;
+      if (props.jukebox.hub.endpointIdentity.get() !== endpoint) {
+        setError("The daemon endpoint changed. Reopen the station dialog.");
+        return;
+      }
       sending = true;
+      const request = ++revision;
+      const generation = props.jukebox.hub.generation;
+      const current = () => request === revision && generation === props.jukebox.hub.generation;
       const fields = new FormData(event.currentTarget);
       setError("");
       setBusy(true);
       try {
         await props.run(fields);
-        props.close();
+        if (current()) props.close();
       } catch (error) {
-        setError(describeError(error));
+        if (current()) setError(describeError(error));
       } finally {
         sending = false;
-        setBusy(false);
+        if (request === revision) setBusy(false);
       }
     }}>
       <fieldset class="jukebox-inputs" disabled={busy()}>{props.children}</fieldset>

@@ -35,6 +35,7 @@ function JukeboxView() {
   const output = useValue(jukebox.output);
   const playback = useValue(jukebox.playback);
   const error = useValue(jukebox.error);
+  const hidden = useValue(jukebox.hidden);
   const notices = useValue(jukebox.notices);
   const openingSpotify = useValue(jukebox.openingSpotify);
   const caps = useValue(app.hub.capabilities);
@@ -70,7 +71,11 @@ function JukeboxView() {
           <label class="jukebox-volume">
             <span>Volume</span>
             <input type="range" min="0" max="100" value={Math.round(playback().volume * 100)} disabled={!canPlay()}
-              onChange={(event) => jukebox.setVolume(event.currentTarget.valueAsNumber / 100)} />
+              onChange={(event) => {
+                const volume = event.currentTarget.valueAsNumber / 100;
+                jukebox.setVolume(volume);
+                if (!isHost()) app.services.preferences.set("device", "radioVolume", volume);
+              }} />
           </label>
           <Checkbox checked={notices} label="Track notices" onChange={(value) => jukebox.setNotices(value)} />
         </div>
@@ -84,8 +89,10 @@ function JukeboxView() {
         <section class="jukebox-section" aria-label="Music">
           <h2>Music</h2>
           <div class="jukebox-toolbar">
-            <Button disabled={!canPlay()} onClick={() => jukebox.soundtrack()}>Play soundtrack</Button>
-            <Show when={caps()?.ncspot}>
+            <Show when={!hidden().includes("ost")}>
+              <Button disabled={!canPlay()} onClick={() => jukebox.soundtrack()}>Play soundtrack</Button>
+            </Show>
+            <Show when={caps()?.ncspot && !hidden().includes("spotify")}>
               <Button disabled={!canPlay() || openingSpotify()} onClick={() => {
                 void jukebox.openSpotify((session) => openSession(session, true));
               }}>{openingSpotify() ? "Opening ncspot…" : "Open Spotify"}</Button>
@@ -101,7 +108,7 @@ function JukeboxView() {
         </header>
         <Status busy={catalogLoading() || presetsLoading()} error={catalogError() || presetsError()} />
         <Show when={catalog()?.length === 0}><EmptyState>No stations are configured.</EmptyState></Show>
-        <For each={catalog()} keyed={(station) => station.id}>
+        <For each={catalog()?.filter(({ id }) => !hidden().includes(id))} keyed={(station) => station.id}>
           {(station) => {
             const preset = () => presets()?.find(({ id }) => id === station().id);
             const name = () => station().metadata?.name || station().id;

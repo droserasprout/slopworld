@@ -1,6 +1,6 @@
 //! Accepted client preferences and atomic persistence for their shared and device layers.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -23,6 +23,10 @@ struct Preferences {
     #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
     device_defaults: serde_json::Map<String, serde_json::Value>,
     devices: BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
+    // Old stores retained sparse device overrides. A written device document is
+    // now a full snapshot, so removing an imported key stays removed.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    device_snapshots: BTreeSet<String>,
 }
 
 pub(crate) struct Store {
@@ -89,6 +93,7 @@ impl Store {
             next.profile_imported = true;
             next.shared = shared;
             next.device_defaults = device_defaults;
+            next.device_snapshots.clear();
             if let Some(workspace) = next
                 .device_defaults
                 .get("workspace")
@@ -139,16 +144,23 @@ impl Store {
                 next.shared = shared;
             }
             if let Some(overlay) = overlay {
-                if overlay.is_empty() {
+                if overlay.is_empty() && next.device_defaults.is_empty() {
                     next.devices.remove(device);
+                    next.device_snapshots.remove(device);
                 } else {
                     next.devices.insert(device.to_owned(), overlay);
+                    if !next.device_defaults.is_empty() {
+                        next.device_snapshots.insert(device.to_owned());
+                    }
                 }
             }
             if next.devices.len() > DEVICE_LIMIT {
                 return Err(SaveError::Invalid);
             }
-            if next.shared == accepted.shared && next.devices == accepted.devices {
+            if next.shared == accepted.shared
+                && next.devices == accepted.devices
+                && next.device_snapshots == accepted.device_snapshots
+            {
                 return Ok(accepted.view(device));
             }
             next.revision = next_revision(accepted.revision)?;
@@ -177,7 +189,11 @@ impl Preferences {
     }
 
     fn view(&self, device: &str) -> wire::ClientPreferences {
-        let mut overlay = self.device_defaults.clone();
+        let mut overlay = if self.device_snapshots.contains(device) {
+            serde_json::Map::new()
+        } else {
+            self.device_defaults.clone()
+        };
         if let Some(device) = self.devices.get(device) {
             overlay.extend(device.clone());
         }

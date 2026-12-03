@@ -80,6 +80,12 @@ fn device_layer(raw: &Layer) -> Layer {
         ("statusbarJukebox", "statusbarJukebox"),
         ("statusbarPlanner", "statusbarBoard"),
         ("usageSpent", "usageSpent"),
+        ("fullscreen", "fullscreen"),
+        ("inhibitScreensaver", "inhibitScreensaver"),
+        ("radioMute", "radioMute"),
+        ("radioStopOnExit", "radioStopOnExit"),
+        ("askOnExit", "askOnExit"),
+        ("stopSessionsOnExit", "stopSessionsOnExit"),
     ] {
         if let Some(value) = boolean(raw, old) {
             device.insert(new.into(), json!(value));
@@ -89,23 +95,64 @@ fn device_layer(raw: &Layer) -> Layer {
         ("fontName", "terminalFont"),
         ("uiFontName", "uiFont"),
         ("timeZone", "timeZone"),
+        ("radio", "radio"),
     ] {
         if let Some(value) = string(raw, old) {
             device.insert(new.into(), json!(value));
         }
     }
+    if let Some(value) = string(raw, "radioOutput").and_then(|value| match value {
+        "local" => Some("local"),
+        "server" => Some("host"),
+        _ => None,
+    }) {
+        device.insert("radioOutput".into(), json!(value));
+    }
     if let Some(value) = number(raw, "fontSize") {
         device.insert("terminalSize".into(), json!(value.round().clamp(8.0, 40.0)));
     }
     if let Some(value) = number(raw, "uiFontSize") {
-        device.insert("uiScale".into(), json!((value / 14.0).clamp(0.75, 1.75)));
+        device.insert("uiFontSize".into(), json!(value.round().clamp(0.0, 24.0)));
     }
     if let Some(value) = number(raw, "sidebarWidth") {
-        device.insert("sidebarWidth".into(), json!(value.clamp(180.0, 520.0)));
+        device.insert("sidebarWidth".into(), json!(value.clamp(150.0, 460.0)));
+    }
+    if let Some(value) = number(raw, "radioVolume") {
+        device.insert("radioVolume".into(), json!(value.clamp(0.0, 1.0)));
+    }
+    if let Some(value) = string(raw, "radioHiddenSources") {
+        device.insert(
+            "radioHiddenSources".into(),
+            json!(profile_lines(value).collect::<Vec<_>>()),
+        );
+    }
+    if let Some(value) = string(raw, "usageIcons") {
+        let icons: Map<String, Value> = profile_lines(value)
+            .filter_map(|line| line.split_once('='))
+            .filter(|(key, id)| !key.is_empty() && !id.is_empty())
+            .map(|(key, id)| (key.to_owned(), json!(id)))
+            .collect();
+        device.insert("usageIcons".into(), json!(icons));
+    }
+    if raw.contains_key("foldedProjects") || raw.contains_key("sidebarOpenFilesVisible") {
+        let mut folds: Vec<_> = profile_lines(string(raw, "foldedProjects").unwrap_or_default())
+            .map(|project| format!("project:{project}"))
+            .collect();
+        if boolean(raw, "sidebarOpenFilesVisible") == Some(false) {
+            folds.push("section:open".into());
+        }
+        device.insert("sidebarFolds".into(), json!(folds));
     }
     for (key, choices) in [
-        ("sidebarSide", ["left", "right"]),
-        ("uiDensity", ["default", "compact"]),
+        ("sidebarSide", &["left", "right"][..]),
+        ("uiDensity", &["default", "compact"][..]),
+        ("statusbarSummaryPosition", &["left", "center"][..]),
+        ("statusbarClockPosition", &["right", "center", "hidden"][..]),
+        ("timeFormat", &["24-hour", "12-hour"][..]),
+        (
+            "dateFormat",
+            &["yyyy-MM-dd", "dd/MM/yyyy", "MM/dd/yyyy"][..],
+        ),
     ] {
         if let Some(value) = string(raw, key).filter(|value| choices.contains(value)) {
             device.insert(key.into(), json!(value));
@@ -182,24 +229,17 @@ fn shared_layer(raw: &Layer) -> Layer {
 }
 
 fn theme_id(id: &str) -> bool {
-    matches!(
-        id,
-        "dracula"
-            | "gnome-dark"
-            | "gnome-light"
-            | "gruvbox"
-            | "monokai"
-            | "nord"
-            | "onedark"
-            | "slopworld-calm"
-            | "slopworld-cold"
-            | "slopworld-warm"
-            | "solarized-dark"
-            | "solarized-light"
-            | "tango-dark"
-            | "tango-light"
-            | "vscode-dark"
-    )
+    let mut bytes = id.bytes();
+    !matches!(id, "default" | "match-ui")
+        && id.len() <= 64
+        && bytes
+            .next()
+            .is_some_and(|ch| matches!(ch, b'a'..=b'z' | b'0'..=b'9'))
+        && bytes.all(|ch| matches!(ch, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_'))
+}
+
+fn profile_lines(value: &str) -> impl Iterator<Item = &str> {
+    value.lines().map(str::trim).filter(|line| !line.is_empty())
 }
 
 fn string<'a>(fields: &'a Layer, key: &str) -> Option<&'a str> {
