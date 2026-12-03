@@ -63,8 +63,21 @@ export type Overlay =
       readonly wide?: boolean;
       /** Whether the title carries a close cross (`UiWindow.Closable`). */
       readonly closable?: boolean;
+      /** A corner grip resizes it (`Window.resizeable`); every dialog moves by its title. */
+      readonly resizable?: boolean;
+      /** Smallest size the grip allows: `"initial"` keeps the opening size (`MinimumSize => InitialSize`). */
+      readonly minSize?: DialogMinSize;
       render(close: () => void): JSX.Element;
     };
+
+export type DialogMinSize = "initial" | { readonly width: number; readonly height: number };
+
+export interface DialogOptions {
+  readonly wide?: boolean;
+  readonly closable?: boolean;
+  readonly resizable?: boolean;
+  readonly minSize?: DialogMinSize;
+}
 
 export const overlays = new Value<readonly Overlay[]>([]);
 let nextId = 1;
@@ -103,12 +116,12 @@ function openMenuAt(at: { x: number; y: number } | Box, items: MenuItems, option
 export function openDialog(
   title: string,
   render: (close: () => void) => JSX.Element,
-  options: { wide?: boolean; closable?: boolean } = {},
+  options: DialogOptions = {},
 ): () => void {
   // A dialog takes the keyboard; a menu left open behind it would keep stale actions.
   closeMenus();
   const id = nextId++;
-  overlays.set([...overlays.get(), { kind: "dialog", id, title, wide: options.wide, closable: options.closable ?? true, render }]);
+  overlays.set([...overlays.get(), { kind: "dialog", id, title, ...options, closable: options.closable ?? true, render }]);
   return () => closeOverlay(id);
 }
 

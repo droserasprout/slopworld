@@ -249,6 +249,22 @@ input, textarea, select { font: inherit; color: inherit; }
 .dialog-title-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dialog-close { border: 0; background: transparent; color: var(--fg-muted); cursor: pointer; font-size: 18px; line-height: 1; padding: 0 4px; }
 .dialog-close:hover { color: var(--fg); }
+/* Moving and resizing (`UiWindow.draggable`, `Window.resizeable`) */
+.dialog { position: relative; }
+.dialog-title { cursor: move; user-select: none; -webkit-user-select: none; touch-action: none; }
+.dialog-close { cursor: pointer; }
+.dialog-grip {
+  position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; touch-action: none;
+  background: linear-gradient(135deg, transparent 0 55%, var(--line) 55% 62%, transparent 62% 75%, var(--line) 75% 82%, transparent 82%);
+}
+/* Once sized, the body fills the frame and the main block (tabs, list, message) takes the extra room. */
+.dialog.sized .dialog-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.dialog.sized .dialog-body > * { flex: 1 0 auto; }
+.dialog.sized .dialog-body > form:has(> .tabbed-form) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.dialog.sized .dialog-body .tabbed-form { flex: 1 1 0; height: auto; }
+.dialog.sized .browse-dialog { flex: 1 1 0; height: auto; min-height: 0; }
+.dialog.sized .alert { display: flex; flex-direction: column; }
+.dialog.sized .alert-message { flex: 1 1 auto; max-height: none; }
 .dialog-actions-gap { flex: 1; }
 .dialog-note { margin: 0 0 8px; font-size: var(--text-sm); color: var(--fg-muted); white-space: pre-wrap; }
 .dialog-note.error { color: var(--danger); }

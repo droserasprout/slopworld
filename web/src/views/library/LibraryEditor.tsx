@@ -27,7 +27,7 @@ export function editLibraryItem(item?: LibraryItem, copy = false, renamed?: (nam
   const taken = currentApp().services.library.items.value.get()?.map(({ name }) => name ?? "") ?? [];
   const name = copy ? copyName(item?.name ?? "", taken, "library") : item?.name;
   openDialog(copy ? `Copy of '${item?.name}'` : item ? `Edit '${item.name}'` : `New ${noun}`,
-    (close) => <LibraryEditor {...{ item, copy, close, renamed, kind, name }} />);
+    (close) => <LibraryEditor {...{ item, copy, close, renamed, kind, name }} />, { resizable: true, minSize: "initial" });
 }
 
 export function timerDate(at: bigint): string {

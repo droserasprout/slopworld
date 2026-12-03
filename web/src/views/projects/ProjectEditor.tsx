@@ -34,7 +34,7 @@ export function editProject(project?: Project, onSaved?: (name: string) => void,
   const title = project ? (copy ? `Copy of '${project.name}'` : `Edit '${project.name}'`) : "New project";
   const taken = currentApp().services.projects.catalog.value.get()?.map(({ project }) => project.name ?? "") ?? [];
   const name = copy ? copyName(project?.name ?? "", taken, "project") : project?.name ?? "";
-  openDialog(title, (close) => <ProjectEditor initial={project} {...{ name, tab, copy, close, onSaved }} />, { wide: true });
+  openDialog(title, (close) => <ProjectEditor initial={project} {...{ name, tab, copy, close, onSaved }} />, { wide: true, resizable: true });
 }
 
 function ProjectEditor(props: {

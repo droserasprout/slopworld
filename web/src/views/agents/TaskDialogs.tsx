@@ -14,7 +14,7 @@ import { workerRequest } from "./workerDraft";
 const lastWorktree = new Map<string, string>();
 
 export function openWorkerDialog(project = "", caller?: string): void {
-  openDialog("Spawn worker", (close) => <WorkerDialog {...{ project, caller, close }} />, { wide: true });
+  openDialog("Spawn worker", (close) => <WorkerDialog {...{ project, caller, close }} />, { wide: true, resizable: true, minSize: "initial" });
 }
 
 function WorkerDialog(props: { close: () => void; project: string; caller?: string }) {
@@ -178,7 +178,7 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
 
 export function openAssignmentDialog(recipient = ""): void {
   openDialog(recipient ? `Delegate task to '${recipient}'` : "Delegate task",
-    (close) => <AssignmentDialog {...{ recipient, close }} />);
+    (close) => <AssignmentDialog {...{ recipient, close }} />, { resizable: true, minSize: "initial" });
 }
 
 function eligibleRecipient(session: SessionView): boolean {
