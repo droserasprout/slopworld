@@ -1,0 +1,205 @@
+import { create, toBinary } from "@bufbuild/protobuf";
+import { describe, expect, it } from "vitest";
+import { checkoutPath, fileActionCommand, FilesService } from "../src/app/services/files";
+import { ProjectsService } from "../src/app/services/projects";
+import { SearchService } from "../src/app/services/search";
+import { Hub } from "../src/hub/hub";
+import {
+  BrowseResultSchema,
+  ProjectsReplySchema,
+  SearchResultSchema,
+  WorktreesReplySchema,
+} from "../src/protocol/gen/slopworld_pb";
+import type { DaemonSocket, HttpMethod, Transport } from "../src/transport/types";
+import "../src/sidebar/index";
+import { sidebarTabs } from "../src/sidebar/registry";
+import "../src/views/index";
+import { viewDefinition } from "../src/views/registry";
+import { parseMarkdown } from "../src/views/markdown/markdown";
+import { parseLineTarget, resolveRelative } from "../src/views/readers/targets";
+
+function deferred<T>() {
+  let resolve!: (result: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+function matches(path: string, text: string): Uint8Array {
+  return toBinary(SearchResultSchema, create(SearchResultSchema, {
+    path, matches: [{ path: "src/main.rs", line: 4n, column: 1n, text }],
+  }));
+}
+
+class BrowseTransport implements Transport {
+  readonly kind = "browser";
+  readonly searchRequests: URLSearchParams[] = [];
+  readonly directories: string[] = [];
+  projectList = () => Promise.resolve(toBinary(ProjectsReplySchema, create(ProjectsReplySchema, {
+    projects: [{ id: "project-id", name: "repo", dir: this.root }],
+  })));
+  root = "/repo";
+  worktrees = ["main"];
+  failMutation = false;
+  failWorktreeList = false;
+  search = (query: URLSearchParams) => Promise.resolve(matches(query.get("path")!, query.get("q")!));
+
+  async http(method: HttpMethod, target: string): Promise<Uint8Array> {
+    const url = new URL(target, "http://example.test");
+    switch (url.pathname) {
+      case "/api/projects": return this.projectList();
+      case "/api/worktrees":
+        if (this.failWorktreeList) throw new Error("worktrees unavailable");
+        return toBinary(WorktreesReplySchema, create(WorktreesReplySchema, {
+          worktrees: this.worktrees.map((id) => ({
+            id, projectId: "project-id", name: id, path: id === "main" ? this.root : this.root + "-" + id, phase: "ready",
+          })),
+        }));
+      case "/api/search":
+        this.searchRequests.push(url.searchParams);
+        return this.search(url.searchParams);
+      case "/api/browse": {
+        const path = url.searchParams.get("path")!;
+        this.directories.push(path);
+        return toBinary(BrowseResultSchema, create(BrowseResultSchema, { path, files: ["main.rs"] }));
+      }
+      case "/api/files":
+        if (this.failMutation && method !== "GET") throw new Error("permission denied");
+    }
+    return new Uint8Array();
+  }
+
+  async connect(): Promise<DaemonSocket> {
+    return { send() {}, close() {} };
+  }
+}
+
+const tick = () => new Promise<void>((done) => setTimeout(done, 0));
+
+async function setup() {
+  const transport = new BrowseTransport();
+  const hub = new Hub(transport);
+  const projects = new ProjectsService(hub);
+  const search = new SearchService(hub, projects);
+  const files = new FilesService(hub, projects);
+  hub.start();
+  await tick();
+  return { transport, hub, projects, search, files };
+}
+
+describe("shared checkout browsing", () => {
+  it("registers the Files and Search shortcuts and both pane views", () => {
+    const tabs = sidebarTabs();
+    expect(tabs.find((tab) => tab.id === "files")?.key).toBe("F2");
+    expect(tabs.find((tab) => tab.id === "search")?.key).toBe("F4");
+    expect(viewDefinition("projects")).toBeDefined();
+    expect(viewDefinition("reader")).toBeDefined();
+  });
+
+  it("keeps explicit empty selection distinct from all and includes future worktrees in all", async () => {
+    const { transport, projects } = await setup();
+    expect(projects.selected.get().map(({ worktree }) => worktree)).toEqual(["main"]);
+    projects.setSelection([]);
+    transport.worktrees.push("topic");
+    await projects.catalog.refresh();
+    expect(projects.selected.get()).toEqual([]);
+    projects.setSelection(null);
+    expect(projects.selected.get().map(({ worktree }) => worktree)).toEqual(["main", "topic"]);
+  });
+
+  it("rejects late search replies and reruns the submitted options when the scope changes", async () => {
+    const { transport, projects, search } = await setup();
+    const old = deferred<Uint8Array>();
+    transport.search = (query) => query.get("q") === "old"
+      ? old.promise : Promise.resolve(matches(query.get("path")!, "new result"));
+    search.update({ q: "old" });
+    search.submit();
+    search.update({ q: "new", include: "src", useInclude: true });
+    search.submit();
+    search.update({ q: "unsubmitted draft", useInclude: false });
+    await tick();
+    old.resolve(matches("/repo", "stale result"));
+    await tick();
+    expect(search.results.value.get()?.[0]?.files[0]?.matches[0]?.text).toBe("new result");
+    transport.worktrees.push("topic");
+    await projects.catalog.refresh();
+    await tick();
+    expect(transport.searchRequests.at(-1)?.get("q")).toBe("new");
+    expect(transport.searchRequests.at(-1)?.get("include")).toBe("src");
+    expect(search.draft.get().q).toBe("unsubmitted draft");
+  });
+
+  it("waits for the new catalog before searching again after reconnect", async () => {
+    const { transport, hub, projects, search } = await setup();
+    const old = deferred<Uint8Array>();
+    transport.search = () => old.promise;
+    search.update({ q: "needle" });
+    search.submit();
+    hub.stop();
+    transport.root = "/moved";
+    transport.search = (query) => Promise.resolve(matches(query.get("path")!, "new checkout"));
+    hub.start();
+    await tick();
+    old.resolve(matches("/repo", "old checkout"));
+    await tick();
+    expect(projects.selected.get()[0]?.root).toBe("/moved");
+    expect(transport.searchRequests.map((query) => query.get("path"))).toEqual(["/repo", "/moved"]);
+    expect(search.results.value.get()?.[0]?.files[0]?.matches[0]?.text).toBe("new checkout");
+  });
+
+  it("surfaces an unavailable checkout list and recovers on retry", async () => {
+    const { transport, projects } = await setup();
+    transport.failWorktreeList = true;
+    await projects.catalog.refresh();
+    expect(projects.catalog.value.get()?.[0]?.error).toBe("worktrees unavailable");
+    expect(projects.selected.get()).toEqual([]);
+    transport.failWorktreeList = false;
+    await projects.catalog.refresh();
+    expect(projects.selected.get()).toHaveLength(1);
+  });
+
+  it("loads only retained directories and refreshes after a failed write", async () => {
+    const { transport, projects, files } = await setup();
+    const scope = projects.selected.get()[0]!;
+    const listing = files.listing({ scope, path: "" });
+    expect(transport.directories).toEqual([]);
+    const release = listing.retain();
+    await tick();
+    expect(listing.resource.value.get()?.files).toEqual(["main.rs"]);
+    transport.failMutation = true;
+    await expect(files.mutate({ scope, path: "main.rs" }, "PUT", "next.rs")).rejects.toThrow("permission denied");
+    await tick();
+    expect(transport.directories).toEqual(["/repo", "/repo"]);
+    expect(listing.resource.value.get()?.files).toEqual(["main.rs"]);
+    release();
+    files.refresh();
+    expect(transport.directories).toHaveLength(2);
+  });
+});
+
+describe("file coordinates", () => {
+  it("preserves literal filenames and rejects paths outside the checkout", () => {
+    expect(checkoutPath("/repo/", " odd # name ")).toBe("/repo/ odd # name ");
+    expect(checkoutPath("/", "src/a.rs")).toBe("/src/a.rs");
+    expect(checkoutPath("/repo", "../host")).toBeUndefined();
+    expect(checkoutPath("/repo", "/host")).toBeUndefined();
+    expect(resolveRelative("src/docs", "../../README.md")).toBe("README.md");
+    expect(resolveRelative("src", "../../host")).toBeUndefined();
+    expect(parseLineTarget("27")).toBe(27);
+    expect(parseLineTarget("1e6")).toBeUndefined();
+  });
+
+  it("substitutes original file-action tokens once and quotes apostrophes", () => {
+    expect(fileActionCommand("inspect {{ absolute_path }} {{ relative_path }}",
+      "/repo/{{ relative_path }}", "it's here"))
+      .toBe("inspect '/repo/{{ relative_path }}' 'it'\\''s here'");
+  });
+
+  it("keeps fenced code whitespace and treats raw HTML as display text", () => {
+    expect(parseMarkdown("# File\n\n\x60\x60\x60ts\n  const value = 1;\n\x60\x60\x60\n\n<script>example</script>"))
+      .toEqual([
+        { kind: "heading", level: 1, text: "File" },
+        { kind: "code", language: "ts", text: "  const value = 1;" },
+        { kind: "paragraph", text: "<script>example</script>" },
+      ]);
+  });
+});

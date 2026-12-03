@@ -774,6 +774,21 @@ fn takes_the_title_the_app_states() {
 }
 
 #[test]
+fn kitty_payloads_never_enter_osc_or_tmux_titles() {
+    let mut e = SessionEmu::new(40, 2);
+    e.feed(b"\x1b]0;opus\x1b_Gi=31;");
+    e.feed(b"image\x1b");
+    e.feed(b"\\ ready\x07");
+    assert_eq!(e.render().title, "opus ready");
+
+    e.feed(b"\x1bkbuild\x1b_Gjunk\x1b\\ ready\x1b\\visible");
+    let frame = e.render();
+    assert_eq!(frame.title, "build ready");
+    assert!(frame.lines.iter().any(|line| line.contains("visible")));
+    assert!(frame.lines.iter().all(|line| !line.contains("junk")));
+}
+
+#[test]
 fn takes_tmux_titles_without_printing_them() {
     let mut e = SessionEmu::new(40, 2);
     e.feed(b"\x1bkec");

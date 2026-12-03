@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "SlopWorld",
+  "productName": "SlopWorld Client",
   "version": "0.0.0",
   "identifier": "io.slopworld.next",
   "build": {
@@ -25,7 +25,31 @@
     }
   },
   "bundle": {
-    "active": false,
-    "icon": ["icons/icon.png"]
+    "active": true,
+    "icon": [
+      "icons/icon.png"
+    ],
+    "targets": [
+      "deb",
+      "rpm"
+    ],
+    "category": "DeveloperTool",
+    "shortDescription": "SlopWorld desktop client",
+    "license": "MIT",
+    "linux": {
+      "deb": {
+        "section": "devel",
+        "depends": [
+          "fontconfig",
+          "xdg-utils"
+        ]
+      },
+      "rpm": {
+        "depends": [
+          "fontconfig",
+          "xdg-utils"
+        ]
+      }
+    }
   }
 }

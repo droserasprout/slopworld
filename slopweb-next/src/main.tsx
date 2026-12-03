@@ -1,13 +1,40 @@
-//! Entry point: pick the shell transport, start the hub, render the app.
+//! Entry point: pick the shell transport, build the long-lived owners, render.
 
 import { render } from "@solidjs/web";
+import { workspaceCommands } from "./app/commands";
+import { AppCtx, installApp, type AppContext } from "./app/context";
+import { createServices } from "./app/services";
 import { Hub } from "./hub/hub";
+import "./sidebar/index";
 import { selectTransport } from "./transport";
 import { App } from "./ui/App";
+import { applyAppearance } from "./ui/themes/themes";
+import "./views/index";
+import { bindPreferences } from "./views/settings/bindings";
+import { isKnownView } from "./views/registry";
+import { CommandRegistry } from "./workspace/commands";
+import { Workspace } from "./workspace/workspace";
+import "./ui/theme.css";
 import "./styles.css";
 
 const hub = new Hub(selectTransport());
+const services = createServices(hub);
+const workspace = new Workspace(isKnownView, services.preferences);
+workspace.restore();
+const commands = new CommandRegistry();
+const app: AppContext = { hub, workspace, commands, services };
+installApp(app);
+commands.registerAll(workspaceCommands(app));
+bindPreferences(app);
+applyAppearance(services.preferences);
 hub.start();
-(globalThis as { slopHub?: Hub }).slopHub = hub;
+(globalThis as { slopApp?: AppContext }).slopApp = app;
 
-render(() => <App hub={hub} />, document.getElementById("root")!);
+render(
+  () => (
+    <AppCtx value={app}>
+      <App />
+    </AppCtx>
+  ),
+  document.getElementById("root")!,
+);

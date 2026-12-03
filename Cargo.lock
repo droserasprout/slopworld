@@ -2624,6 +2624,7 @@ dependencies = [
  "cpal",
  "dirs",
  "flate2",
+ "fs2",
  "futures",
  "globset",
  "httpdate",
@@ -2641,8 +2642,10 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
  "shlex",
  "slopweb",
+ "tempfile",
  "time",
  "tokio",
  "tokio-tungstenite",
@@ -2652,10 +2655,12 @@ dependencies = [
  "tower-http 0.5.2",
  "tracing",
  "tracing-subscriber",
+ "ttf-parser",
  "unicode-width",
  "ureq",
  "url",
  "uuid",
+ "xml-rs",
 ]
 
 [[package]]

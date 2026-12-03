@@ -1,38 +1,107 @@
 # slopweb-next
 
-RimWorld-free SlopWorld client prototype: Solid 2 + TypeScript in a Tauri 2 shell.
-It talks to `slopd` over the existing Protobuf HTTP/WebSocket contract and needs no
-game install.
+The SlopWorld client, without RimWorld: Solid 2 and TypeScript in a Tauri 2 shell,
+also served to plain browsers. It replaces the mod and the
+C#+WASM slopweb product. The migration plan is
+`priv/notes/plan-ts-client-migration.md`.
 
-Scope of this prototype: session list with live state, one terminal pane (render,
-keys, paste, resize, history scroll), automatic reconnect. No world, no splits, no
-settings yet.
-
-## Layout
+## Ownership
 
 | Path | Owns |
 | --- | --- |
-| `src/protocol/` | `gen/` is generated from `shared/slopworld.proto` (`npm run generate`); `wire.ts` pairs routes with schemas. |
-| `src/transport/` | Byte transport. `tauri.ts` (IPC to Rust) or `browser.ts` (same-origin proxy). Credentials never reach page code. |
-| `src/hub/` | Framework-free connection coordinator: generations, catalog freshness, terminal feeds. |
-| `src/terminal/` | Row parser (`sgr.ts`, port of the mod's `Sgr.cs`), row deltas, key mapping, canvas renderer. |
-| `src/ui/` | Solid views. `reactive.ts` adapts hub values to signals. |
-| `src-tauri/` | Shell. `daemon.rs` reads the endpoint descriptor, holds the token, forwards HTTP, relays the socket and reuses `slopd/src/shared/socket_deflate.rs`. |
+| `src/protocol/` | `gen/` is generated: `slopworld_pb.ts` from `shared/slopworld.proto`, `routes.ts` from `shared/protocol.yaml` (`just client-generate`). `rpc.ts` is the typed `call()`; `wire.ts` frames socket messages. |
+| `src/transport/` | Byte transports. The browser uses same-origin HTTP and WebSocket with a daemon session cookie or the trusted Vite proxy. Tauri uses IPC with credentials held in Rust. |
+| `src/pairing/` | Standalone browser pairing page served by slopd. Use `slopctl web pair` to mint a code, `slopctl web list` to list sessions, and `slopctl web revoke ID` to disconnect one. |
+| `../slopd/src/api/web_bundle.rs` | Browser bundle delivery. `SLOPD_WEB_DIR` selects a served directory. Debug builds default to `dist`. Release builds embed the output when built after `just client-build`. Set `SLOPD_WEB_ORIGIN` to the HTTPS origin when serving behind a reverse proxy. |
+| `../slopd/src/fonts/` | Authenticated `/api/fonts` discovery, ordered fallback coverage, and immutable OpenType objects cached by content hash. |
+| `../slopd/src/application/client_preferences.rs` | Shared preferences and per-device overlays. `GET /api/client/preferences/{device}` returns both layers and their revision. PUT replaces each supplied JSON object at the expected revision. `clientPreferencesChanged` tells clients to refetch. |
+| `src/app/services/preferences.ts`, `src/views/settings/` | Preference synchronization, Settings pages and isolated daemon configuration drafts. `slopctl prefs import [PATH]` or the first-run Settings prompt imports mod profile TOML or XML once. |
+| `src/ui/themes/` | Built-in and imported version-one UI and terminal themes, shell tokens, and the system color-mode adapter. |
+| `src/hub/` | Framework-free connection coordinator. `hub.ts` owns generations, reconnect, socket events (`hub.on(kind)`), typed calls (`hub.call(route, method, {params, query, body})`) and terminal feeds. `resource.ts` is the reusable stale-safe daemon value. |
+| `src/app/` | Long-lived owners: `context.ts` (`useApp()`, `currentApp()`), `services.ts` (one service per daemon area), `commands.ts` (workspace commands). |
+| `src/app/services/{sessions,catalog,tasks,usage}.ts` | Session and trash operations, authoritative launch and rename handoffs, template and preset reads, the task mailbox, and provider usage. Session and usage pushes invalidate reads. The task mailbox polls while a feed or conversation is open. |
+| `src/app/services/projects.ts`, `src/views/projects/` | Accepted project/worktree catalog, project and mount edits, and the shared checkout filter. |
+| `src/app/services/files.ts`, `src/sidebar/files/`, `src/views/files/` | Lazy checkout listings, vendored file icons, file mutations, and Library file actions. |
+| `src/app/services/search.ts`, `src/sidebar/search/` | Search drafts, submitted queries, and results grouped by checkout. |
+| `src/app/services/git.ts`, `src/sidebar/git/`, `src/views/git/` | Git status and mutations for the shared checkout selection, with a bounded unified diff and a terminal for the full patch. |
+| `src/app/services/jukebox.ts`, `src/views/jukebox/` | Station catalog and presets, daemon player controls, and per-client output, volume, and notice preferences. Browser radio uses the same-origin media relay. |
+| `src/app/services/boards.ts`, `src/views/board/` | Board snapshots, updates, and archives. Visible boards poll. Links use card IDs and open the shared task conversation. |
+| `src/app/services/library.ts`, `src/sidebar/library/`, `src/views/library/` | Saved prompts, shell commands, file actions, and timers. The daemon owns errand launches, schedule previews, and timer execution. |
+| `src/views/readers/`, `src/views/markdown/` | Scoped source, image, and Markdown panes, line navigation, and terminal file links. |
+| `src/workspace/` | Pure layout tree (`layout.ts`), workspace store (`workspace.ts`: pane structure cached in this browser, with per-device focus and sidebar), command and keybinding registry (`commands.ts`). |
+| `src/views/` | Pane content. Each view is a `ViewDefinition` registered in `views/index.ts`; props are strings persisted with the layout. |
+| `src/sidebar/` | Sidebar tabs registered in `sidebar/index.ts` (Agents F1, Files F2, Git F3, Search F4, Tasks F5, Library F6). |
+| `src/sidebar/{agents,tasks}/`, `src/views/agents/` | Session actions, launch dialogs, task feed and task conversations. Project and worktree choices come from the shared project catalog. |
+| `src/terminal/` | Row parsing, live deltas, cell selection, link recognition and path request hooks, input mapping, Canvas2D damage, and daemon-correlated input latency. |
+| `src/views/terminal/`, `src/hub/terminal.ts` | Pane focus, drawing, pointer selection and text input. A touch opens the soft keyboard. The session feed owns the current frame, pinned scrollback, resize deferral, and socket input. |
+| `src/platform/{clipboard,fonts}.ts` | Clipboard and PRIMARY selection by host, terminal font preferences, browser FontFace registration, local desktop fallback lookup, and device-scale changes. |
+| `src/platform/audio.ts` | Browser radio decoder and ICY title polling. Each attempt owns its listener, polling, and release. |
+| `src/ui/` | Shell (`App.tsx`, `WorkspaceView.tsx`, `CommandPalette.tsx`), `kit/` primitives (buttons, fields, menus, dialogs, `confirmAction`), `reactive.ts` (`useValue`), `theme.css` tokens, `styles.css`. |
+| `src/ui/statusbar/` | Provider windows and reset countdowns, plus jukebox playback controls and track notices. Each reset uses its provider's last successful poll. |
+| `src-tauri/` | Desktop shell with credential-backed HTTP and socket relay, native GTK clipboard and PRIMARY access, Fontconfig fallback lookup, and desktop URL opening. |
+| `../tools/release/client.py` | Debian 13 desktop packaging. `just client-package` builds deb, rpm, and Arch packages from one native build. |
+| `e2e/` | Playwright smoke tests and the isolated slopd, tmux, and Vite fixture. |
+
+## Rules that carry over from the mod
+
+- **Stale replies never publish.** Async work captures the hub generation and its
+  own request revision, and rechecks both before writing state. Use `Resource`
+  for daemon values; it already does this.
+- **Pushes invalidate, HTTP is authoritative.** List push kinds in
+  `refreshOn`; use `applyPush` only when the push carries the full value.
+- **Services own state, views present it.** A view never calls a route for state
+  that a service owns; mutations go through the service, which republishes.
+- **Persist stable IDs,** never labels or positions (views, tabs, themes, commands).
+- **Default chords stay out of the terminal's way:** F-keys, `Alt+`, `Ctrl+\``,
+  `Alt+Shift+…`. Everything unbound reaches the focused terminal.
+
+## Writing code
+
+- Solid 2 is not Solid 1 or React. Read `node_modules/solid-js/CHEATSHEET.md` first.
+  Traps: two-argument `createEffect(compute, apply)`; no signal writes in component
+  bodies; `onSettled` for setup/teardown; don't destructure props; `<For>` items are
+  plain values by default and accessors with `keyed={fn}` or `keyed={false}`;
+  `JSX` types come from `@solidjs/web`.
+- Style only with `theme.css` tokens. Put feature CSS in a `.css` file next to the
+  feature, imported by it.
+- Shared registries (`views/index.ts`, `sidebar/index.ts`, `app/services.ts`,
+  `styles.css`) are edited by several people. Make small, targeted edits; never
+  rewrite them wholesale.
+- Tests go in `tests/` (Vitest, node environment). Cover stale replies,
+  reconnects and failure paths, not just the happy path.
 
 ## Run
 
 ```sh
-npm install
-npm test                 # parser, deltas, keys, hub ordering
-npm run dev              # browser mode; Vite proxies /api and /ws with the token
-npm run tauri dev        # desktop shell (needs webkit2gtk-4.1)
+just client-install
+just client-test       # unit tests
+just client-lint       # typecheck
+just client-dev        # browser mode; Vite proxies /api and /ws with the token
+just client-tauri      # desktop shell (needs webkit2gtk-4.1)
 ```
 
-Both modes read `$SLOPWEB_NEXT_ENDPOINT`, else `~/.config/slopworld/endpoints/local.toml`.
+`client-dev` reads `$SLOPWEB_NEXT_ENDPOINT`, else
+`~/.config/slopworld/endpoints/local.toml`. The shared preview at
+https://tank.tail86ccc.ts.net:1443/ is this worktree's dev server with HMR,
+backed by the demo VM daemon.
 
-## Solid 2 notes
+### Browser and desktop smoke checks
 
-Solid 2 is not Solid 1 and not React. Before editing views, read
-`node_modules/solid-js/CHEATSHEET.md`. Key traps: two-argument `createEffect`, no
-signal writes in component bodies or computations, `onSettled` for setup/teardown,
-don't destructure props, `<For>` callback shapes depend on keying.
+Run `just client-e2e` with the daemon build dependencies and tmux installed.
+The suite builds slopd incrementally, starts a private tmux server and two
+shells, and serves Vite on loopback for the duration of the suite. Set
+`SLOPWEB_E2E_SLOPD` to the absolute path of an existing, compatible daemon
+binary to skip the build.
+
+For a compatible system Chromium, set
+`SLOPWEB_E2E_CHROMIUM=/usr/bin/chromium` when running the suite. Otherwise,
+`just client-e2e-browser` downloads Playwright's pinned headless Chromium to
+its user cache outside the checkout. Pass `--with-deps` to that recipe on
+CI or a Linux host that needs Chromium's system libraries. Playwright's
+Firefox driver requires a patched Firefox build. See the
+[Playwright browser docs](https://playwright.dev/docs/browsers).
+
+Run `just client-tauri --debug --no-bundle` to compile the Linux desktop
+shell locally with the Tauri system dependencies, including the
+`webkit2gtk-4.1` development package. The client CI job runs the browser
+suite and leaves the WebKitGTK build to Linux development machines.

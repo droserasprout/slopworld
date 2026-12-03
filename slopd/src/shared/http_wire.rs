@@ -24,6 +24,8 @@ enum RequestKind {
     AgentPermissionsReq,
     AgentTemplate,
     BoardEdit,
+    ClientPreferencesImport,
+    ClientPreferencesUpdate,
     ConfigPatch,
     CopyPresetReq,
     CreateAgentTemplateReq,
@@ -62,7 +64,10 @@ enum ResponseKind {
     AudioState,
     BoardCatalog,
     BrowseResult,
+    BrowserPairing,
+    BrowserSessions,
     Capabilities,
+    ClientPreferences,
     ConfigResult,
     FileStatResult,
     GitResult,
@@ -200,6 +205,13 @@ const ROUTES: &[Route] = &[
     ("GET /api/search", Req::Empty, Resp::SearchResult),
     ("GET /api/git", Req::Empty, Resp::GitResult),
     ("POST /api/git", Req::GitMutationReq, Resp::Ack),
+    (
+        "POST /api/client/preferences/import",
+        Req::ClientPreferencesImport,
+        Resp::Ack,
+    ),
+    ("POST /api/web/pair", Req::Empty, Resp::BrowserPairing),
+    ("GET /api/web/sessions", Req::Empty, Resp::BrowserSessions),
     ("GET /api/sessions/:name", Req::Empty, Resp::SessionView),
     ("DELETE /api/sessions/:name", Req::Empty, Resp::Ack),
     ("PUT /api/sessions/:name", Req::SessionConfig, Resp::Ack),
@@ -272,6 +284,17 @@ const ROUTES: &[Route] = &[
     ),
     ("PUT /api/jukebox/presets/:id", Req::Station, Resp::Ack),
     ("DELETE /api/jukebox/presets/:id", Req::Empty, Resp::Ack),
+    (
+        "GET /api/client/preferences/:device",
+        Req::Empty,
+        Resp::ClientPreferences,
+    ),
+    (
+        "PUT /api/client/preferences/:device",
+        Req::ClientPreferencesUpdate,
+        Resp::ClientPreferences,
+    ),
+    ("DELETE /api/web/sessions/:id", Req::Empty, Resp::Ack),
     ("DELETE /api/state/:kind/:key", Req::Empty, Resp::Ack),
     (
         "PUT /api/presets/:kind/:name",
@@ -300,6 +323,8 @@ pub(crate) fn encode_request(method: &str, path: &str, value: Value) -> anyhow::
         RequestKind::AgentPermissionsReq => encode_wire::<wire::AgentPermissionsReq>(value),
         RequestKind::AgentTemplate => encode_wire::<wire::AgentTemplate>(value),
         RequestKind::BoardEdit => encode_wire::<wire::BoardEdit>(value),
+        RequestKind::ClientPreferencesImport => encode_wire::<wire::ClientPreferencesImport>(value),
+        RequestKind::ClientPreferencesUpdate => encode_wire::<wire::ClientPreferencesUpdate>(value),
         RequestKind::ConfigPatch => encode_wire::<wire::ConfigPatch>(value),
         RequestKind::CopyPresetReq => encode_wire::<wire::CopyPresetReq>(value),
         RequestKind::CreateAgentTemplateReq => encode_wire::<wire::CreateAgentTemplateReq>(value),
@@ -340,7 +365,16 @@ pub(crate) fn decode_response(method: &str, path: &str, value: &[u8]) -> anyhow:
         ResponseKind::AudioState => Ok(serde_json::to_value(wire::AudioState::decode(value)?)?),
         ResponseKind::BoardCatalog => Ok(serde_json::to_value(wire::BoardCatalog::decode(value)?)?),
         ResponseKind::BrowseResult => Ok(serde_json::to_value(wire::BrowseResult::decode(value)?)?),
+        ResponseKind::BrowserPairing => {
+            Ok(serde_json::to_value(wire::BrowserPairing::decode(value)?)?)
+        }
+        ResponseKind::BrowserSessions => {
+            Ok(serde_json::to_value(wire::BrowserSessions::decode(value)?)?)
+        }
         ResponseKind::Capabilities => Ok(serde_json::to_value(wire::Capabilities::decode(value)?)?),
+        ResponseKind::ClientPreferences => Ok(serde_json::to_value(
+            wire::ClientPreferences::decode(value)?,
+        )?),
         ResponseKind::ConfigResult => Ok(serde_json::to_value(wire::ConfigResult::decode(value)?)?),
         ResponseKind::FileStatResult => {
             Ok(serde_json::to_value(wire::FileStatResult::decode(value)?)?)
@@ -416,6 +450,12 @@ pub(crate) fn decode_request(method: &str, path: &str, value: &[u8]) -> anyhow::
             Ok(serde_json::to_value(wire::AgentTemplate::decode(value)?)?)
         }
         RequestKind::BoardEdit => Ok(serde_json::to_value(wire::BoardEdit::decode(value)?)?),
+        RequestKind::ClientPreferencesImport => Ok(serde_json::to_value(
+            wire::ClientPreferencesImport::decode(value)?,
+        )?),
+        RequestKind::ClientPreferencesUpdate => Ok(serde_json::to_value(
+            wire::ClientPreferencesUpdate::decode(value)?,
+        )?),
         RequestKind::ConfigPatch => Ok(serde_json::to_value(wire::ConfigPatch::decode(value)?)?),
         RequestKind::CopyPresetReq => {
             Ok(serde_json::to_value(wire::CopyPresetReq::decode(value)?)?)
@@ -491,7 +531,10 @@ pub(crate) fn encode_response(method: &str, path: &str, value: Value) -> anyhow:
         ResponseKind::AudioState => encode_wire::<wire::AudioState>(value),
         ResponseKind::BoardCatalog => encode_wire::<wire::BoardCatalog>(value),
         ResponseKind::BrowseResult => encode_wire::<wire::BrowseResult>(value),
+        ResponseKind::BrowserPairing => encode_wire::<wire::BrowserPairing>(value),
+        ResponseKind::BrowserSessions => encode_wire::<wire::BrowserSessions>(value),
         ResponseKind::Capabilities => encode_wire::<wire::Capabilities>(value),
+        ResponseKind::ClientPreferences => encode_wire::<wire::ClientPreferences>(value),
         ResponseKind::ConfigResult => encode_wire::<wire::ConfigResult>(value),
         ResponseKind::FileStatResult => encode_wire::<wire::FileStatResult>(value),
         ResponseKind::GitResult => encode_wire::<wire::GitResult>(value),

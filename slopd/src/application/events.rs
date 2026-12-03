@@ -54,6 +54,9 @@ pub enum Event {
     Jukebox {
         jukebox: crate::jukebox::Catalog,
     },
+    ClientPreferencesChanged {
+        revision: u64,
+    },
 }
 
 /// Shared event with lazy wire encoding. Keep the payload available for per-client filtering.

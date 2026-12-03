@@ -1,20 +1,16 @@
 //! Protobuf framing for daemon HTTP routes and socket messages.
 //!
 //! Generated types live in `gen/` (`npm run generate`). This module is the only
-//! place that pairs routes with message schemas until a protocol.yaml generator exists.
+//! place that frames socket messages; HTTP routes go through `rpc.ts`.
 
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import {
   ClientMessageSchema,
   ErrorSchema,
   EventSchema,
-  HealthSchema,
-  SessionsReplySchema,
   type Event,
-  type Health,
-  type SessionsReply,
 } from "./gen/slopworld_pb";
-import { DaemonHttpError, type Transport } from "../transport/types";
+import { DaemonHttpError } from "../transport/types";
 
 export type ClientPayload = MessageInitShape<typeof ClientMessageSchema>["payload"];
 
@@ -38,12 +34,3 @@ export function describeError(error: unknown): string {
   }
   return error instanceof Error ? error.message : String(error);
 }
-
-export const api = {
-  async health(transport: Transport): Promise<Health> {
-    return fromBinary(HealthSchema, await transport.http("GET", "/api/health"));
-  },
-  async sessions(transport: Transport): Promise<SessionsReply> {
-    return fromBinary(SessionsReplySchema, await transport.http("GET", "/api/sessions"));
-  },
-};

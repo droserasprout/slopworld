@@ -50,6 +50,11 @@ export default defineConfig({
             target: daemon.url,
             headers: { "x-slop-token": daemon.token },
           },
+          // The radio relay the browser plays directly (jukebox local output).
+          "/media": {
+            target: daemon.url,
+            headers: { "x-slop-token": daemon.token },
+          },
           "/ws": {
             target: daemon.url.replace(/^http/, "ws"),
             ws: true,

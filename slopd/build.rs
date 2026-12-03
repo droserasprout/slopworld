@@ -1,11 +1,15 @@
 #[path = "src/version.rs"]
 mod version;
 
+#[path = "build/web_bundle.rs"]
+mod web_bundle;
+
 use std::env;
 use std::process::Command;
 
 fn main() -> std::io::Result<()> {
     protobuf()?;
+    web_bundle::generate()?;
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/version.rs");
     watch_git();

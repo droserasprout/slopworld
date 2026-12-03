@@ -49,6 +49,7 @@ pub struct AgentCredential {
 #[derive(Debug, Clone)]
 pub enum Cap {
     Root,
+    Browser(crate::application::browser_sessions::BrowserLease),
     Scoped(AgentCredential),
 }
 
@@ -56,13 +57,14 @@ impl Cap {
     pub fn is_valid(&self) -> bool {
         match self {
             Cap::Root => true,
+            Cap::Browser(lease) => lease.is_valid(),
             Cap::Scoped(g) => !g.revoked.load(Ordering::Acquire),
         }
     }
 
     pub fn principal(&self) -> Option<&str> {
         match self {
-            Cap::Root => None,
+            Cap::Root | Cap::Browser(_) => None,
             Cap::Scoped(g) => Some(&g.grantor),
         }
     }
@@ -71,14 +73,14 @@ impl Cap {
     /// The credential supplies self-access only. Other targets require current policy.
     pub fn allows(&self, session: &str, is_host: bool, _need: Level) -> bool {
         match self {
-            Cap::Root => true,
+            Cap::Root | Cap::Browser(_) => self.is_valid(),
             Cap::Scoped(g) => self.is_valid() && !is_host && g.grantor == session,
         }
     }
 
     /// Only root can create sessions directly.
     pub fn may_create(&self) -> bool {
-        matches!(self, Cap::Root)
+        matches!(self, Cap::Root | Cap::Browser(_))
     }
 }
 

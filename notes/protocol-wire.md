@@ -82,3 +82,10 @@ Root-token rotation retires opening and active relay listeners.
 The host forwards the station media type and supplies its daemon credential.
 A response owns its upstream read and listener-scoped ICY title through disconnect.
 [HTTP contract](../docs/src/reference/api.md#radio-relay) covers the query fields.
+
+Browser pairing exchanges a one-time code on the same origin for an HttpOnly
+cookie. Cookie sessions belong to the daemon process and its current root token
+generation. The WebSocket checks Origin on browser upgrades and closes live
+sockets when their session expires or is revoked. Native clients continue to
+present the daemon token header. Browser session administration requires that
+root token header.

@@ -5,6 +5,7 @@
 //! Geometry, font, theme or view changes repaint everything.
 
 import type { Frame } from "./frames";
+import type { RowRange } from "./selection";
 import { isNarrowRun, parseLine, scalarUnits, type Run } from "./sgr";
 import { css, type Theme } from "./theme";
 
@@ -19,6 +20,7 @@ export interface FontSpec {
   readonly family: string;
   /** CSS pixels. */
   readonly size: number;
+  readonly lineHeight?: number;
 }
 
 const PARSE_CACHE_LIMIT = 4096;
@@ -31,7 +33,9 @@ export class TerminalRenderer {
   #metrics: CellMetrics;
   #dpr = 1;
   #painted: readonly string[] = [];
-  #paintedCursor: { x: number; y: number } | null = null;
+  #paintedCursor: { x: number; y: number; shape: number } | null = null;
+  #paintedSelection: ReadonlyMap<number, RowRange> = new Map();
+  readonly #advances = new Map<string, number>();
   #paintedFrame: Frame | null = null;
   #full = true;
   readonly #parsed = new Map<string, Run[]>();
@@ -50,9 +54,17 @@ export class TerminalRenderer {
     return this.#metrics;
   }
 
+  setTheme(theme: Theme): void {
+    if (this.#theme === theme) return;
+    this.#theme = theme;
+    this.#parsed.clear();
+    this.#full = true;
+  }
+
   setFont(font: FontSpec): void {
     this.#font = font;
     this.#metrics = this.#measure();
+    this.#advances.clear();
     this.#full = true;
   }
 
@@ -79,7 +91,12 @@ export class TerminalRenderer {
     }
   }
 
-  paint(frame: Frame, showCursor: boolean): void {
+  paint(
+    frame: Frame,
+    showCursor: boolean,
+    selected?: (row: number) => RowRange | undefined,
+    selectionColor = "",
+  ): void {
     this.#ensureSize(frame.cols, frame.rows);
     const ctx = this.#ctx;
     ctx.setTransform(this.#dpr, 0, 0, this.#dpr, 0, 0);
@@ -87,24 +104,48 @@ export class TerminalRenderer {
 
     const previous = this.#paintedFrame;
     const full = this.#full || !previous || previous.cols !== frame.cols || previous.rows !== frame.rows;
-    const cursor = showCursor && frame.off === 0 ? { x: frame.cx, y: frame.cy } : null;
+    const cursor = showCursor && frame.off === 0 && frame.cx < frame.cols && frame.cy < frame.rows
+      ? { x: frame.cx, y: frame.cy, shape: frame.cursorShape }
+      : null;
+    const oldCursor = this.#paintedCursor;
     const dirty = new Set<number>();
+    const ranges = new Map<number, RowRange>();
     for (let row = 0; row < frame.rows; row++) {
-      if (full || this.#painted[row] !== frame.lines[row]) dirty.add(row);
+      const range = selected?.(row - frame.off);
+      if (range) ranges.set(row, range);
+      const old = this.#paintedSelection.get(row);
+      if (full || this.#painted[row] !== frame.lines[row] || old?.start !== range?.start || old?.end !== range?.end) {
+        dirty.add(row);
+      }
     }
-    if (this.#paintedCursor) dirty.add(this.#paintedCursor.y);
-    if (cursor) dirty.add(cursor.y);
+    if (oldCursor?.x !== cursor?.x || oldCursor?.y !== cursor?.y || oldCursor?.shape !== cursor?.shape) {
+      if (oldCursor) dirty.add(oldCursor.y);
+      if (cursor) dirty.add(cursor.y);
+    }
 
     for (const row of dirty) {
-      if (row < 0 || row >= frame.rows) continue;
+      if (row >= frame.rows) continue;
       this.#paintRow(row, frame.lines[row] ?? "", frame.cols);
+      const range = ranges.get(row);
+      if (range && selectionColor) {
+        const { width, height } = this.#metrics;
+        ctx.fillStyle = selectionColor;
+        ctx.fillRect(range.start * width, row * height, (range.end - range.start) * width, height);
+      }
     }
-    if (cursor && cursor.y < frame.rows) this.#paintCursor(frame, cursor.x, cursor.y);
+    if (cursor && dirty.has(cursor.y)) this.#paintCursor(frame, cursor.x, cursor.y);
 
     this.#painted = frame.lines;
     this.#paintedCursor = cursor;
+    this.#paintedSelection = ranges;
     this.#paintedFrame = frame;
     this.#full = false;
+  }
+
+  clear(): void {
+    this.#canvas.width = 0;
+    this.#canvas.height = 0;
+    this.#full = true;
   }
 
   invalidate(): void {
@@ -164,7 +205,13 @@ export class TerminalRenderer {
   /** Draw within `room` pixels, shrinking uniformly when the font's advance is wider. */
   #fillGlyph(glyph: string, x: number, y: number, room: number): void {
     const ctx = this.#ctx;
-    const advance = ctx.measureText(glyph).width;
+    const key = ctx.font + "\0" + glyph;
+    let advance = this.#advances.get(key);
+    if (advance === undefined) {
+      advance = ctx.measureText(glyph).width;
+      if (this.#advances.size >= PARSE_CACHE_LIMIT) this.#advances.delete(this.#advances.keys().next().value!);
+      this.#advances.set(key, advance);
+    }
     if (advance <= room + 0.5) {
       ctx.fillText(glyph, x, y);
       return;
@@ -218,7 +265,7 @@ export class TerminalRenderer {
     const width = Math.max(1, sample.width);
     const ascent = sample.fontBoundingBoxAscent || this.#font.size * 0.8;
     const descent = sample.fontBoundingBoxDescent || this.#font.size * 0.2;
-    const height = Math.ceil((ascent + descent) * 1.1);
+    const height = Math.ceil((ascent + descent) * (this.#font.lineHeight ?? 1.1));
     const baseline = Math.round((height - (ascent + descent)) / 2 + ascent);
     return { width, height, baseline };
   }

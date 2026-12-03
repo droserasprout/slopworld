@@ -40,6 +40,9 @@ _slopctl() {
             slopctl,peers)
                 cmd="slopctl__subcmd__peers"
                 ;;
+            slopctl,prefs)
+                cmd="slopctl__subcmd__prefs"
+                ;;
             slopctl,project)
                 cmd="slopctl__subcmd__project"
                 ;;
@@ -54,6 +57,9 @@ _slopctl() {
                 ;;
             slopctl,template)
                 cmd="slopctl__subcmd__template"
+                ;;
+            slopctl,web)
+                cmd="slopctl__subcmd__web"
                 ;;
             slopctl,worker)
                 cmd="slopctl__subcmd__worker"
@@ -277,6 +283,9 @@ _slopctl() {
             slopctl__subcmd__help,peers)
                 cmd="slopctl__subcmd__help__subcmd__peers"
                 ;;
+            slopctl__subcmd__help,prefs)
+                cmd="slopctl__subcmd__help__subcmd__prefs"
+                ;;
             slopctl__subcmd__help,project)
                 cmd="slopctl__subcmd__help__subcmd__project"
                 ;;
@@ -291,6 +300,9 @@ _slopctl() {
                 ;;
             slopctl__subcmd__help,template)
                 cmd="slopctl__subcmd__help__subcmd__template"
+                ;;
+            slopctl__subcmd__help,web)
+                cmd="slopctl__subcmd__help__subcmd__web"
                 ;;
             slopctl__subcmd__help,worker)
                 cmd="slopctl__subcmd__help__subcmd__worker"
@@ -385,6 +397,9 @@ _slopctl() {
             slopctl__subcmd__help__subcmd__config,set)
                 cmd="slopctl__subcmd__help__subcmd__config__subcmd__set"
                 ;;
+            slopctl__subcmd__help__subcmd__prefs,import)
+                cmd="slopctl__subcmd__help__subcmd__prefs__subcmd__import"
+                ;;
             slopctl__subcmd__help__subcmd__project,list)
                 cmd="slopctl__subcmd__help__subcmd__project__subcmd__list"
                 ;;
@@ -436,6 +451,15 @@ _slopctl() {
             slopctl__subcmd__help__subcmd__template,show)
                 cmd="slopctl__subcmd__help__subcmd__template__subcmd__show"
                 ;;
+            slopctl__subcmd__help__subcmd__web,list)
+                cmd="slopctl__subcmd__help__subcmd__web__subcmd__list"
+                ;;
+            slopctl__subcmd__help__subcmd__web,pair)
+                cmd="slopctl__subcmd__help__subcmd__web__subcmd__pair"
+                ;;
+            slopctl__subcmd__help__subcmd__web,revoke)
+                cmd="slopctl__subcmd__help__subcmd__web__subcmd__revoke"
+                ;;
             slopctl__subcmd__help__subcmd__worker,spawn)
                 cmd="slopctl__subcmd__help__subcmd__worker__subcmd__spawn"
                 ;;
@@ -450,6 +474,18 @@ _slopctl() {
                 ;;
             slopctl__subcmd__help__subcmd__worktree,rename)
                 cmd="slopctl__subcmd__help__subcmd__worktree__subcmd__rename"
+                ;;
+            slopctl__subcmd__prefs,help)
+                cmd="slopctl__subcmd__prefs__subcmd__help"
+                ;;
+            slopctl__subcmd__prefs,import)
+                cmd="slopctl__subcmd__prefs__subcmd__import"
+                ;;
+            slopctl__subcmd__prefs__subcmd__help,help)
+                cmd="slopctl__subcmd__prefs__subcmd__help__subcmd__help"
+                ;;
+            slopctl__subcmd__prefs__subcmd__help,import)
+                cmd="slopctl__subcmd__prefs__subcmd__help__subcmd__import"
                 ;;
             slopctl__subcmd__project,help)
                 cmd="slopctl__subcmd__project__subcmd__help"
@@ -577,6 +613,30 @@ _slopctl() {
             slopctl__subcmd__template__subcmd__help,show)
                 cmd="slopctl__subcmd__template__subcmd__help__subcmd__show"
                 ;;
+            slopctl__subcmd__web,help)
+                cmd="slopctl__subcmd__web__subcmd__help"
+                ;;
+            slopctl__subcmd__web,list)
+                cmd="slopctl__subcmd__web__subcmd__list"
+                ;;
+            slopctl__subcmd__web,pair)
+                cmd="slopctl__subcmd__web__subcmd__pair"
+                ;;
+            slopctl__subcmd__web,revoke)
+                cmd="slopctl__subcmd__web__subcmd__revoke"
+                ;;
+            slopctl__subcmd__web__subcmd__help,help)
+                cmd="slopctl__subcmd__web__subcmd__help__subcmd__help"
+                ;;
+            slopctl__subcmd__web__subcmd__help,list)
+                cmd="slopctl__subcmd__web__subcmd__help__subcmd__list"
+                ;;
+            slopctl__subcmd__web__subcmd__help,pair)
+                cmd="slopctl__subcmd__web__subcmd__help__subcmd__pair"
+                ;;
+            slopctl__subcmd__web__subcmd__help,revoke)
+                cmd="slopctl__subcmd__web__subcmd__help__subcmd__revoke"
+                ;;
             slopctl__subcmd__worker,help)
                 cmd="slopctl__subcmd__worker__subcmd__help"
                 ;;
@@ -626,7 +686,7 @@ _slopctl() {
 
     case "${cmd}" in
         slopctl)
-            opts="-h -V --json --sidecar --endpoint --help --version completions worker agent project board template worktree task peers status sandbox config logs paths help"
+            opts="-h -V --json --sidecar --endpoint --help --version completions worker agent project board template worktree task peers status sandbox config web prefs logs paths help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1752,7 +1812,7 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__help)
-            opts="completions worker agent project board template worktree task peers status sandbox config logs paths help"
+            opts="completions worker agent project board template worktree task peers status sandbox config web prefs logs paths help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2283,6 +2343,34 @@ _slopctl() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        slopctl__subcmd__help__subcmd__prefs)
+            opts="import"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__help__subcmd__prefs__subcmd__import)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         slopctl__subcmd__help__subcmd__project)
             opts="list show"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -2591,6 +2679,62 @@ _slopctl() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        slopctl__subcmd__help__subcmd__web)
+            opts="pair list revoke"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__help__subcmd__web__subcmd__list)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__help__subcmd__web__subcmd__pair)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__help__subcmd__web__subcmd__revoke)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         slopctl__subcmd__help__subcmd__worker)
             opts="spawn"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -2736,6 +2880,84 @@ _slopctl() {
         slopctl__subcmd__peers)
             opts="-h --json --sidecar --endpoint --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --endpoint)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__prefs)
+            opts="-h --json --sidecar --endpoint --help import help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --endpoint)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__prefs__subcmd__help)
+            opts="import help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__prefs__subcmd__help__subcmd__help)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__prefs__subcmd__help__subcmd__import)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__prefs__subcmd__import)
+            opts="-h --json --sidecar --endpoint --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
@@ -3522,6 +3744,148 @@ _slopctl() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --endpoint)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__web)
+            opts="-h --json --sidecar --endpoint --help pair list revoke help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --endpoint)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__web__subcmd__help)
+            opts="pair list revoke help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__web__subcmd__help__subcmd__help)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__web__subcmd__help__subcmd__list)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__web__subcmd__help__subcmd__pair)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__web__subcmd__help__subcmd__revoke)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__web__subcmd__list)
+            opts="-h --json --sidecar --endpoint --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --endpoint)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__web__subcmd__pair)
+            opts="-h --json --sidecar --endpoint --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --endpoint)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__web__subcmd__revoke)
+            opts="-h --json --sidecar --endpoint --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
                 --endpoint)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0

@@ -189,6 +189,40 @@ jobs:
       - name: Build redistributable browser bundle without installed game files
         run: just web-build
 
+  client:
+    name: TypeScript client
+    needs: revision
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.revision.outputs.commit }}
+
+      - name: Install daemon build and fixture dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libdbus-1-dev tmux
+
+      - uses: ./.github/actions/setup-build-tools
+        with:
+          protoc: 'true'
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: slopweb-next/package-lock.json
+
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          cache-workspaces: . -> target
+
+      - name: Install, typecheck and unit test the client
+        run: just client-install client-lint client-test
+
+      - name: Run browser smoke tests against a private daemon
+        run: just client-e2e-browser --with-deps && just client-e2e
+
   mod:
     name: C#
     needs: revision

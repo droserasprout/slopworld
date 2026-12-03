@@ -1,0 +1,184 @@
+import { expect, test, type Page } from "@playwright/test";
+import { request } from "node:http";
+
+declare global {
+  interface Window {
+    terminalRows: WeakMap<HTMLCanvasElement, Map<number, string>>;
+  }
+}
+
+const shellName = "E2E-Shell";
+const otherShellName = "E2E-Other-Shell";
+
+test.beforeEach(async ({ page }) => {
+  page.on("pageerror", (error) => console.error(error));
+  page.on("websocket", (socket) => {
+    if (new URL(socket.url()).pathname === "/ws") {
+      socket.on("socketerror", (error) => console.error(error));
+    }
+  });
+  page.on("response", async (response) => {
+    if (response.status() < 500 || response.request().resourceType() !== "script") return;
+    const detail = await response.text().catch(() => "");
+    console.error(`HTTP ${response.status()} ${response.url()}\n${detail.slice(0, 1200)}`);
+  });
+  await page.addInitScript(() => {
+    const rows = new WeakMap<HTMLCanvasElement, Map<number, string>>();
+    window.terminalRows = rows;
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+      fillText.call(this, text, x, y, maxWidth);
+      if (!this.canvas.matches(".terminal-canvas")) return;
+      const transform = this.getTransform();
+      const col = transform.a * x + transform.e;
+      const baseline = Math.round(transform.d * y + transform.f);
+      let canvasRows = rows.get(this.canvas);
+      if (!canvasRows) {
+        canvasRows = new Map();
+        rows.set(this.canvas, canvasRows);
+      }
+      // The renderer paints one glyph at a time. Track text drawn from the
+      // left edge so a prompt containing "echo hi" cannot satisfy "hi".
+      if (col === 0) canvasRows.set(baseline, text);
+      else canvasRows.set(baseline, (canvasRows.get(baseline) ?? "") + text);
+    };
+  });
+  await page.goto(process.env.SLOPWEB_E2E_URL!);
+  await expect(page.locator(".status")).toHaveText("connected");
+});
+
+async function expectTerminalLine(page: Page, text: string) {
+  const canvas = page.locator(".pane-host:not(.hidden) canvas.terminal-canvas");
+  await expect(canvas).toBeVisible();
+  await expect.poll(() => canvas.evaluate((element) => [
+    ...(window.terminalRows.get(element as HTMLCanvasElement)?.values() ?? []),
+  ])).toContain(text);
+}
+
+function sessionButton(page: Page, label: string) {
+  return page.locator("aside").getByRole("button").filter({
+    has: page.getByText(label, { exact: true }),
+  });
+}
+
+function terminalInput(page: Page) {
+  return page.getByRole("textbox", { name: `Terminal input for ${process.env.SLOPWEB_E2E_SESSION}` });
+}
+
+async function openShell(page: Page): Promise<string> {
+  await sessionButton(page, shellName).click();
+  await expect(terminalInput(page)).toBeFocused();
+  return expectShellResponds(page);
+}
+
+// Tests share the fixture shells, so earlier output may have scrolled any fixed line away.
+async function expectShellResponds(page: Page): Promise<string> {
+  const marker = `ready-${Date.now().toString(36)}`;
+  const input = terminalInput(page);
+  await input.pressSequentially(`echo ${marker}`);
+  await input.press("Enter");
+  await expectTerminalLine(page, marker);
+  return marker;
+}
+
+async function paletteCommand(page: Page, command: string) {
+  await page.keyboard.press("Control+Backquote");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const query = palette.getByRole("textbox");
+  await expect(query).toBeFocused();
+  await query.fill(command);
+  await expect(palette.getByText(command, { exact: true })).toBeVisible();
+  await query.press("Enter");
+  await expect(palette).toBeHidden();
+}
+
+async function controlDaemon(action: "start" | "stop") {
+  return new Promise<void>((resolve, reject) => {
+    const req = request({
+      socketPath: process.env.SLOPWEB_E2E_CONTROL!,
+      method: "POST",
+      path: `/${action}`,
+    }, (response) => {
+      response.setEncoding("utf8");
+      let detail = "";
+      response.on("data", (text: string) => { detail += text; });
+      response.on("error", reject);
+      response.on("end", () => {
+        if (response.statusCode === 204) resolve();
+        else reject(new Error(`Daemon ${action} failed: HTTP ${response.statusCode} ${detail}`));
+      });
+    });
+    req.on("error", reject);
+    req.setTimeout(20_000, () => req.destroy(new Error(`Daemon ${action} timed out`)));
+    req.end();
+  });
+}
+
+test("the shell lists sessions and types into a live terminal", async ({ page }) => {
+  await expect(page.getByText("SlopWorld", { exact: true })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Sidebar tabs" })).toBeVisible();
+  await expect(sessionButton(page, otherShellName)).toBeVisible();
+  await openShell(page);
+
+  const input = terminalInput(page);
+  await input.pressSequentially("echo hi");
+  await input.press("Enter");
+  await expectTerminalLine(page, "hi");
+});
+
+test("the command palette splits a terminal right and closes the new pane", async ({ page }) => {
+  await openShell(page);
+  await paletteCommand(page, "Pane: Split right");
+
+  const groups = page.locator(".split.row > .split-cell > .group");
+  await expect(groups).toHaveCount(2);
+  const first = await groups.nth(0).boundingBox();
+  const second = await groups.nth(1).boundingBox();
+  expect(second!.x).toBeGreaterThan(first!.x);
+
+  await groups.nth(1).getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByRole("tablist")).toHaveCount(1);
+  await expectTerminalLine(page, "fixture-ready");
+});
+
+test("an open terminal resumes after the daemon restarts", async ({ page }) => {
+  await openShell(page);
+  await controlDaemon("stop");
+  try {
+    await expect(page.locator(".status")).toHaveClass(/\boffline\b/);
+  } finally {
+    await controlDaemon("start");
+  }
+  await expect(page.locator(".status")).toHaveText("connected");
+  const input = terminalInput(page);
+  await input.pressSequentially("echo reconnected");
+  await input.press("Enter");
+  await expectTerminalLine(page, "reconnected");
+});
+
+test("a terminal copies a selection and returns to live output from history", async ({ page }) => {
+  const marker = await openShell(page);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (text: string) => sessionStorage.setItem("terminal-copy", text) },
+    });
+  });
+
+  const canvas = page.locator(".terminal-canvas");
+  await canvas.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Select all" }).click();
+  const input = terminalInput(page);
+  await input.press("Control+Shift+C");
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("terminal-copy"))).toContain(marker);
+
+  await input.pressSequentially("seq 200");
+  await input.press("Enter");
+  await expectTerminalLine(page, "200");
+  await input.press("Shift+PageUp");
+  await expect(page.getByRole("button", { name: /history/ })).toBeVisible();
+
+  await canvas.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Scroll to bottom" }).click();
+  await expect(page.getByRole("button", { name: /history/ })).toBeHidden();
+});

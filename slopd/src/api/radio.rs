@@ -2,6 +2,7 @@
 
 use super::App;
 use crate::audio::relay::OpenError;
+use crate::credentials::Cap;
 use axum::{
     Extension, Json,
     body::Body,
@@ -34,6 +35,7 @@ pub(super) struct Metadata {
 pub(super) async fn radio(
     State(app): State<App>,
     Extension(super::RootGeneration(epoch)): Extension<super::RootGeneration>,
+    Extension(cap): Extension<Cap>,
     Query(query): Query<StreamQuery>,
 ) -> Result<Response, StatusCode> {
     let listener =
@@ -42,11 +44,21 @@ pub(super) async fn radio(
         .map_err(|_missing_stream| StatusCode::NOT_FOUND)?;
     let authority = app.config_authority.clone();
     let mut changes = authority.auth_changes();
-    let revoked = async move {
+    let root_revoked = async move {
         while authority.root_generation() == epoch {
             if let Err(tokio::sync::broadcast::error::RecvError::Closed) = changes.recv().await {
                 break;
             }
+        }
+    };
+    let revoked = async move {
+        if let Cap::Browser(lease) = cap {
+            tokio::select! {
+                () = root_revoked => {},
+                () = lease.invalidated() => {},
+            }
+        } else {
+            root_revoked.await;
         }
     };
     let (content_type, chunks) = app
@@ -84,6 +96,9 @@ pub(super) async fn radio(
         [
             (header::CONTENT_TYPE, mime),
             (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+            // A live relay always starts at the current station position. Encoded
+            // bytes have no stable offsets after ICY metadata is removed.
+            (header::ACCEPT_RANGES, HeaderValue::from_static("none")),
             (
                 header::X_CONTENT_TYPE_OPTIONS,
                 HeaderValue::from_static("nosniff"),

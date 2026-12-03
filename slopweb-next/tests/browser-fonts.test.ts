@@ -1,0 +1,58 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { browserFontFallbacks, terminalFontSpec } from "../src/platform/fonts";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const primary = { hash: "a".repeat(64), coverage: [[0x20, 0x7e]] };
+const fallback = { hash: "b".repeat(64), coverage: [[0x1f600, 0x1f600]] };
+const alias = (font: typeof primary) => `slop-${font.hash}`;
+
+it("registers the daemon's ordered coverage and eagerly loads only the primary font", async () => {
+  const add = vi.fn();
+  const load = vi.fn();
+  class Face {
+    status = "unloaded";
+    constructor(public family: string, public source: string, public descriptors: FontFaceDescriptors) {}
+    async load() {
+      load(this.family);
+      this.status = "loaded";
+      return this;
+    }
+  }
+  const get = vi.fn().mockResolvedValue(Response.json({ faces: [primary, fallback] }));
+  vi.stubGlobal("FontFace", Face);
+  vi.stubGlobal("document", { fonts: { add } });
+  vi.stubGlobal("fetch", get);
+
+  const chain = await browserFontFallbacks("Selected Font", 1);
+  expect(get).toHaveBeenCalledWith("/api/fonts?family=Selected+Font", {
+    credentials: "same-origin", redirect: "error",
+  });
+  expect(chain).toEqual([alias(primary), alias(fallback)]);
+  expect(load.mock.calls).toEqual([[alias(primary)]]);
+  expect(add.mock.calls[1]?.[0]).toMatchObject({
+    source: `url("/api/fonts/${fallback.hash}")`,
+    descriptors: { unicodeRange: "U+1f600" },
+  });
+  expect(terminalFontSpec({ family: "Selected Font", size: 14 }, chain, "browser").family)
+    .toMatch(new RegExp(`^"${alias(primary)}", "${alias(fallback)}", "Selected Font"`));
+});
+
+it("drops a stale catalog and retries an unavailable catalog after reconnect", async () => {
+  const add = vi.fn();
+  vi.stubGlobal("document", { fonts: { add } });
+  let complete!: (reply: Response) => void;
+  const get = vi.fn()
+    .mockImplementationOnce(() => new Promise<Response>((resolve) => { complete = resolve; }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ faces: [] }));
+  vi.stubGlobal("fetch", get);
+
+  const stale = browserFontFallbacks("Old family", 2);
+  expect(await browserFontFallbacks("New family", 3)).toEqual([]);
+  complete(Response.json({ faces: [primary] }));
+  expect(await stale).toEqual([]);
+  expect(await browserFontFallbacks("New family", 3)).toEqual([]);
+  expect(get).toHaveBeenCalledTimes(3);
+  expect(add).not.toHaveBeenCalled();
+});

@@ -1,0 +1,68 @@
+.settings-view {
+  display: grid;
+  grid-template-columns: minmax(140px, 205px) minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+}
+.settings-nav {
+  padding: var(--space-4);
+  border-inline-end: 1px solid var(--line);
+  overflow: auto;
+  background: var(--surface-1);
+}
+.settings-nav button {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-muted);
+  padding: var(--space-3) var(--space-4);
+  text-align: start;
+  cursor: pointer;
+}
+.settings-nav button:hover, .settings-nav button[aria-current] {
+  background: var(--surface-3);
+  color: var(--fg);
+}
+.settings-page {
+  padding: var(--space-5);
+  overflow: auto;
+}
+.settings-page > * { max-width: 680px; }
+.settings-page h2 { margin: 0 0 var(--space-5); }
+.settings-group, .settings-import {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+  padding: var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+.settings-group h3, .settings-import h3 { margin: 0; font-size: var(--text-lg); }
+.settings-scope { margin: 0 0 var(--space-2); color: var(--fg-muted); font-size: var(--text-sm); }
+.settings-key { display: grid; grid-template-columns: 1fr auto; gap: var(--space-3); align-items: end; }
+.settings-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.settings-actions span { flex: 1; color: var(--fg-muted); }
+.settings-results { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--space-3); margin: 0; }
+.settings-results dt, .settings-results dd { min-width: 0; overflow-wrap: anywhere; margin: 0; }
+.settings-results dd { color: var(--fg-muted); }
+.app .activity-button.settings-button { margin-block-start: auto; }
+.workspace-alert {
+  position: absolute;
+  inset-inline-end: var(--space-4);
+  inset-block-start: var(--topbar-h);
+  z-index: 14;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+  box-shadow: var(--shadow);
+}
+@media (max-width: 660px) {
+  .settings-view { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .settings-nav { display: flex; gap: var(--space-2); border-inline-end: 0; border-block-end: 1px solid var(--line); padding: var(--space-2); }
+  .settings-nav button { width: max-content; white-space: nowrap; }
+}

@@ -430,8 +430,45 @@ http:
       path: "/api/git"
       methods: [GET, POST]
       scope: root
-  # Root-authenticated GET endpoints with listener-scoped, non-Protobuf responses.
+    client_preferences_import:
+      protobuf:
+        POST: [ClientPreferencesImport, Ack]
+      path: "/api/client/preferences/import"
+      methods: [POST]
+      scope: root
+    client_preferences:
+      protobuf:
+        GET: [Empty, ClientPreferences]
+        PUT: [ClientPreferencesUpdate, ClientPreferences]
+      path: "/api/client/preferences/:device"
+      methods: [GET, PUT]
+      scope: root
+    web_pair:
+      protobuf:
+        POST: [Empty, BrowserPairing]
+      path: "/api/web/pair"
+      methods: [POST]
+      scope: root
+    web_sessions:
+      protobuf:
+        GET: [Empty, BrowserSessions]
+      path: "/api/web/sessions"
+      methods: [GET]
+      scope: root
+    web_session:
+      protobuf:
+        DELETE: [Empty, Ack]
+      path: "/api/web/sessions/:id"
+      methods: [DELETE]
+      scope: root
+  # Root-authenticated GET endpoints with non-Protobuf responses.
   media:
+    font_catalog:
+      path: "/api/fonts"
+      response: JSON installed font families, ordered fallbacks and Unicode coverage
+    font_object:
+      path: "/api/fonts/:hash"
+      response: Content-addressed OpenType font bytes
     radio_relay:
       path: "/media/radio"
       response: Encoded station audio
@@ -454,6 +491,7 @@ websocket:
     - audio
     - jukebox
     - clipboard
+    - client_preferences_changed
   messages:
     - redraw
     - sub

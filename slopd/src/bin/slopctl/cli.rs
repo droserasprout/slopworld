@@ -2,8 +2,8 @@
 //! Command and log modules own reusable argument schemas and execution.
 
 use super::commands::{
-    AgentAction, BoardArgs, ConfigArgs, InboxFilter, ProjectArgs, RemoteCommand, SpawnArgs,
-    UpdateAction, WorktreeArgs,
+    AgentAction, BoardArgs, ConfigArgs, InboxFilter, PrefsCommand, ProjectArgs, RemoteCommand,
+    SpawnArgs, UpdateAction, WebCommand, WorktreeArgs,
 };
 use super::logs::{LogsArgs, LogsOptions};
 use super::shared::application_paths::{self, Mode};
@@ -82,6 +82,12 @@ enum CliCommand {
         after_help = "KEY uses dotted paths; escape dots in map keys as ~1 and tildes as ~0.\nString settings take literal text; other types take JSON.\nOnly individual values under daemon, defaults and commands can be set.\nToken reads are redacted. Changing daemon.token invalidates the old token; reconnect saved peers.\nChanging daemon.bind takes effect after restarting the daemon."
     )]
     Config(ConfigArgs),
+    /// Pair browsers and manage browser sessions (requires the root token)
+    #[command(subcommand)]
+    Web(WebCommand),
+    /// Import SlopWorld profile preferences
+    #[command(subcommand)]
+    Prefs(PrefsCommand),
     /// Read local game and daemon logs, even while the daemon is down
     Logs(LogsArgs),
     /// Print an absolute application path without contacting the daemon
@@ -368,6 +374,8 @@ impl CliCommand {
             }
             Self::Worktree(args) => RemoteCommand::Worktree(args),
             Self::Config(args) => RemoteCommand::Config(args),
+            Self::Web(command) => RemoteCommand::Web(command),
+            Self::Prefs(command) => RemoteCommand::Prefs(command),
             Self::Peers => RemoteCommand::Peers,
             Self::Status => RemoteCommand::Status,
             Self::Paths { name } => {

@@ -1,0 +1,34 @@
+.file-reader { width: 100%; height: 100%; display: flex; flex-direction: column; }
+.reader-toolbar { padding: var(--space-3); border-bottom: 1px solid var(--line); }
+.reader-path {
+  flex: 1 1 10em;
+  overflow-wrap: anywhere;
+  color: var(--fg-muted);
+  font: var(--text-sm) var(--font-mono);
+}
+.reader-theme { display: flex; align-items: center; gap: var(--space-2); }
+.reader-line-input { width: 7em; }
+.reader-body { flex: 1; min-height: 0; overflow: auto; }
+.reader-source {
+  min-width: max-content;
+  margin: 0;
+  padding: var(--space-3) 0;
+  font: var(--text-md)/1.6 var(--font-mono);
+  tab-size: 4;
+}
+.reader-line { display: flex; }
+.reader-current-line { background: var(--selection); }
+.reader-number {
+  flex: 0 0 5ch;
+  text-align: right;
+  padding-inline-end: var(--space-4);
+  color: var(--fg-muted);
+  user-select: none;
+}
+.reader-image {
+  display: block;
+  margin: var(--space-4) auto;
+  max-width: 100%;
+  object-fit: contain;
+}
+.reader-notice { padding: var(--space-3); font-size: var(--text-sm); color: var(--fg-muted); }

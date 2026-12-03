@@ -1,0 +1,277 @@
+//! Read the mod's current profile TOML and older XML by their persisted field IDs.
+
+use std::io::Read;
+
+use serde_json::{Map, Value, json};
+use xml::reader::{EventReader, XmlEvent};
+
+use super::{DOCUMENT_LIMIT, SaveError};
+use crate::shared::application_paths::Mode;
+
+type Layer = Map<String, Value>;
+
+#[derive(Debug)]
+pub(crate) enum ImportError {
+    Missing,
+    Invalid,
+    Save(SaveError),
+}
+
+pub(super) fn read(text: Option<&str>) -> Result<(Layer, Layer), ImportError> {
+    if let Some(text) = text {
+        return convert(text);
+    }
+    let directory = Mode::Native
+        .profile_path_for(None)
+        .map_err(|_no_profile| ImportError::Missing)?
+        .join("Config");
+    for filename in [
+        "SlopWorld.toml",
+        "Mod_SlopWorld_SlopWorld.xml",
+        "SlopWorld.xml",
+    ] {
+        match std::fs::File::open(directory.join(filename)) {
+            Ok(file) => {
+                let mut text = String::new();
+                file.take(DOCUMENT_LIMIT as u64 + 1)
+                    .read_to_string(&mut text)
+                    .map_err(|_unreadable| ImportError::Invalid)?;
+                return convert(&text);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return Err(ImportError::Invalid),
+        }
+    }
+    Err(ImportError::Missing)
+}
+
+fn convert(text: &str) -> Result<(Layer, Layer), ImportError> {
+    if text.len() > DOCUMENT_LIMIT {
+        return Err(ImportError::Invalid);
+    }
+    let text = text.trim_start_matches('\u{feff}').trim_start();
+    let raw: Layer = if text.starts_with('<') {
+        xml_fields(text)?
+    } else {
+        let table: toml::Table = toml::from_str(text).map_err(|_malformed| ImportError::Invalid)?;
+        serde_json::to_value(table)
+            .map_err(|_unrepresentable| ImportError::Invalid)?
+            .as_object()
+            .cloned()
+            .ok_or(ImportError::Invalid)?
+    };
+
+    let shared = shared_layer(&raw);
+    let device = device_layer(&raw);
+    if shared.is_empty() && device.is_empty() {
+        return Err(ImportError::Invalid);
+    }
+    Ok((shared, device))
+}
+
+/// Per-device values: fonts, sizes, sidebar and statusbar choices.
+fn device_layer(raw: &Layer) -> Layer {
+    let mut device = Layer::new();
+    for (old, new) in [
+        ("sidebarShowHidden", "sidebarHiddenFiles"),
+        ("sidebarShowGitignored", "sidebarIgnoredFiles"),
+        ("statusbarUsage", "statusbarUsage"),
+        ("statusbarAgentIndicators", "agentIndicators"),
+        ("statusbarJukebox", "statusbarJukebox"),
+        ("statusbarPlanner", "statusbarBoard"),
+        ("usageSpent", "usageSpent"),
+    ] {
+        if let Some(value) = boolean(raw, old) {
+            device.insert(new.into(), json!(value));
+        }
+    }
+    for (old, new) in [
+        ("fontName", "terminalFont"),
+        ("uiFontName", "uiFont"),
+        ("timeZone", "timeZone"),
+    ] {
+        if let Some(value) = string(raw, old) {
+            device.insert(new.into(), json!(value));
+        }
+    }
+    if let Some(value) = number(raw, "fontSize") {
+        device.insert("terminalSize".into(), json!(value.round().clamp(8.0, 40.0)));
+    }
+    if let Some(value) = number(raw, "uiFontSize") {
+        device.insert("uiScale".into(), json!((value / 14.0).clamp(0.75, 1.75)));
+    }
+    if let Some(value) = number(raw, "sidebarWidth") {
+        device.insert("sidebarWidth".into(), json!(value.clamp(180.0, 520.0)));
+    }
+    for (key, choices) in [
+        ("sidebarSide", ["left", "right"]),
+        ("uiDensity", ["default", "compact"]),
+    ] {
+        if let Some(value) = string(raw, key).filter(|value| choices.contains(value)) {
+            device.insert(key.into(), json!(value));
+        }
+    }
+    if let Some(filter) = string(raw, "sidebarAgentStatus") {
+        let states: Vec<_> = filter
+            .split(',')
+            .map(str::trim)
+            .filter(|value| matches!(*value, "active" | "working" | "idle" | "down"))
+            .collect();
+        if !states.is_empty() {
+            device.insert("sidebarAgentStatus".into(), json!(states));
+        }
+    }
+    if string(raw, "statusbarClockPosition").is_some() {
+        let clock = match (
+            string(raw, "statusbarClockPosition"),
+            string(raw, "timeFormat"),
+        ) {
+            (Some("center" | "right"), Some("12-hour")) => "12h",
+            (Some("center" | "right"), _) => "24h",
+            _ => "off",
+        };
+        device.insert("statusbarClock".into(), json!(clock));
+    }
+    if raw.contains_key("sidebarTab") || raw.contains_key("sidebarHidden") {
+        let tab = string(raw, "sidebarTab")
+            .filter(|value| {
+                ["agents", "files", "git", "search", "tasks", "library"].contains(value)
+            })
+            .unwrap_or("agents");
+        device.insert(
+            "workspace".into(),
+            json!({
+                "sidebarTab": tab,
+                "sidebarVisible": !boolean(raw, "sidebarHidden").unwrap_or(false)
+            }),
+        );
+    }
+    device
+}
+
+/// Values shared by every client: themes and code display.
+fn shared_layer(raw: &Layer) -> Layer {
+    let mut shared = Layer::new();
+    for (source, target) in [("uiScheme", "uiTheme"), ("theme", "terminalTheme")] {
+        if let Some(id) = string(raw, source)
+            .filter(|id| theme_id(id) || (source == "theme" && *id == "match-ui"))
+        {
+            shared.insert(target.into(), json!(id));
+        }
+    }
+    if let Some(value) = string(raw, "cursorColor").filter(|value| {
+        value.len() == 7
+            && value.starts_with('#')
+            && value.bytes().skip(1).all(|b| b.is_ascii_hexdigit())
+    }) {
+        shared.insert("terminalCursorColor".into(), json!(value));
+    }
+    if let Some(value) = boolean(raw, "codeLineNumbers") {
+        shared.insert("codeLineNumbers".into(), json!(value));
+    }
+    for (key, engine) in [
+        ("codeHighlightTheme", "highlight"),
+        ("codePygmentsTheme", "pygments"),
+        ("codeBatTheme", "bat"),
+    ] {
+        if let Some(theme) = string(raw, key).filter(|value| !value.is_empty()) {
+            shared.insert(format!("codeTheme/{engine}"), json!(theme));
+        }
+    }
+    shared
+}
+
+fn theme_id(id: &str) -> bool {
+    matches!(
+        id,
+        "dracula"
+            | "gnome-dark"
+            | "gnome-light"
+            | "gruvbox"
+            | "monokai"
+            | "nord"
+            | "onedark"
+            | "slopworld-calm"
+            | "slopworld-cold"
+            | "slopworld-warm"
+            | "solarized-dark"
+            | "solarized-light"
+            | "tango-dark"
+            | "tango-light"
+            | "vscode-dark"
+    )
+}
+
+fn string<'a>(fields: &'a Layer, key: &str) -> Option<&'a str> {
+    fields.get(key)?.as_str()
+}
+
+fn boolean(fields: &Layer, key: &str) -> Option<bool> {
+    fields
+        .get(key)?
+        .as_bool()
+        .or_else(|| match string(fields, key)? {
+            "True" | "true" => Some(true),
+            "False" | "false" => Some(false),
+            _ => None,
+        })
+}
+
+fn number(fields: &Layer, key: &str) -> Option<f64> {
+    fields
+        .get(key)?
+        .as_f64()
+        .or_else(|| string(fields, key)?.parse().ok())
+        .filter(|n| n.is_finite())
+}
+
+fn xml_fields(text: &str) -> Result<Layer, ImportError> {
+    let mut fields = Layer::new();
+    let mut depth = 0usize;
+    let mut settings_depth = None;
+    let mut field = None;
+    let mut data = String::new();
+    for event in EventReader::from_str(text) {
+        match event.map_err(|_malformed| ImportError::Invalid)? {
+            XmlEvent::StartElement { name, .. } => {
+                depth += 1;
+                if depth > 32 {
+                    return Err(ImportError::Invalid);
+                }
+                if name.local_name == "settings"
+                    || (settings_depth.is_none() && name.local_name == "ModSettings")
+                {
+                    settings_depth = Some(depth);
+                } else if settings_depth == Some(depth - 1) {
+                    field = Some(name.local_name);
+                    data.clear();
+                }
+            }
+            XmlEvent::Characters(chars) | XmlEvent::CData(chars)
+                if settings_depth == depth.checked_sub(1) =>
+            {
+                data.push_str(&chars);
+                if data.len() > DOCUMENT_LIMIT {
+                    return Err(ImportError::Invalid);
+                }
+            }
+            XmlEvent::EndElement { .. } => {
+                if settings_depth == depth.checked_sub(1)
+                    && let Some(key) = field.take()
+                {
+                    fields.insert(key, json!(data.trim()));
+                }
+                if settings_depth == Some(depth) {
+                    settings_depth = None;
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    Ok(fields)
+}
+
+#[cfg(test)]
+#[path = "import_tests.rs"]
+mod tests;

@@ -77,6 +77,13 @@ pub(crate) mod routes {
     pub(crate) const FILES: &str = "/api/files";
     pub(crate) const SEARCH: &str = "/api/search";
     pub(crate) const GIT: &str = "/api/git";
+    pub(crate) const CLIENT_PREFERENCES_IMPORT: &str = "/api/client/preferences/import";
+    pub(crate) const CLIENT_PREFERENCES: &str = "/api/client/preferences/:device";
+    pub(crate) const WEB_PAIR: &str = "/api/web/pair";
+    pub(crate) const WEB_SESSIONS: &str = "/api/web/sessions";
+    pub(crate) const WEB_SESSION: &str = "/api/web/sessions/:id";
+    pub(crate) const FONT_CATALOG: &str = "/api/fonts";
+    pub(crate) const FONT_OBJECT: &str = "/api/fonts/:hash";
     pub(crate) const RADIO_RELAY: &str = "/media/radio";
     pub(crate) const RADIO_RELAY_TITLE: &str = "/media/radio/title";
 }
@@ -91,6 +98,7 @@ pub(crate) mod events {
     pub(crate) const AUDIO: &str = "audio";
     pub(crate) const JUKEBOX: &str = "jukebox";
     pub(crate) const CLIPBOARD: &str = "clipboard";
+    pub(crate) const CLIENT_PREFERENCES_CHANGED: &str = "client_preferences_changed";
 }
 
 pub(crate) mod messages {

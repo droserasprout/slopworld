@@ -27,6 +27,11 @@ describe("mapKey", () => {
     expect(mapKey(chord("v", "KeyV", { ctrlKey: true }), false)).toBeNull();
   });
 
+  it("uses Shift as a workspace bypass for function keys and Alt digits", () => {
+    expect(mapKey(chord("F12", "F12", { shiftKey: true, ctrlKey: true, altKey: true }), true)).toBe("C-M-F12");
+    expect(mapKey(chord("!", "Digit1", { shiftKey: true, altKey: true }), false)).toBe("M-1");
+  });
+
   it("encodes Shift+Tab and Shift+Enter", () => {
     expect(mapKey(chord("Tab", "Tab", { shiftKey: true }), false)).toBe("BTab");
     expect(mapKey(chord("Enter", "Enter", { shiftKey: true }), false)).toBe("S-Enter");

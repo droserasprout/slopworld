@@ -1051,7 +1051,7 @@ impl CaptureMetadata {
 
 /// Strip controls so restored titles cannot inject escape sequences.
 fn clean_title(s: &str) -> String {
-    s.chars().filter(|c| !c.is_control()).take(512).collect()
+    crate::emu::clean_title(s, 512)
 }
 
 fn parse_host_metadata_rows(mut output: &str) -> Option<HashMap<String, HostMetadata>> {

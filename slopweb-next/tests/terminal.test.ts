@@ -1,0 +1,246 @@
+import { create } from "@bufbuild/protobuf";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { TerminalFeed } from "../src/hub/terminal";
+import { PasteQueue, readClipboard, writeClipboard } from "../src/platform/clipboard";
+import { terminalFontSpec } from "../src/platform/fonts";
+import { InputTimingSchema, ScreenViewSchema } from "../src/protocol/gen/slopworld_pb";
+import type { ClientPayload } from "../src/protocol/wire";
+import { toFrame } from "../src/terminal/frames";
+import { TerminalLatency } from "../src/terminal/latency";
+import { linkAt, openTerminalLink, terminalLinkHandlers } from "../src/terminal/links";
+import { TerminalWheel } from "../src/terminal/mouse";
+import { TerminalRenderer } from "../src/terminal/renderer";
+import { Selection } from "../src/terminal/selection";
+import { defaultTheme } from "../src/terminal/theme";
+
+const frame = (lines: string[], props = {}) => toFrame(create(ScreenViewSchema, {
+  name: "agent", seq: 1n, cols: 20, rows: lines.length, history: 10, lines, ...props,
+}), lines);
+
+describe("selection and links", () => {
+  it("includes an entire wide/cluster glyph when hit on its continuation cell", () => {
+    const page = frame(["ab界\x1b[5G! \x1b[2;2ze\u0301"]);
+    const select = new Selection(page, { row: 0, col: 3 }, "cell");
+    select.extend(page, { row: 0, col: 7 });
+    expect(select.range(0)).toEqual({ start: 2, end: 8 });
+    expect(select.copy()).toBe("界! e\u0301");
+  });
+
+  it("takes whole words and lines in history, including backward drags", () => {
+    const page = frame(["first word ", "second word "], { off: 10 });
+    const word = new Selection(page, { row: 1, col: 8 }, "word");
+    expect(word.copy()).toBe("word");
+    const line = new Selection(page, { row: 1, col: 8 }, "line");
+    line.extend(page, { row: 0, col: 1 });
+    expect(line.copy()).toBe("first word\nsecond word");
+    line.shift(2);
+    expect(line.range(-12)).toEqual({ start: 0, end: page.cols });
+  });
+
+  it("leaves clipboard alone when a drag crosses a missing historical row", () => {
+    const later = frame(["live"]);
+    const earlier = frame(["old"], { off: 3 });
+    const select = new Selection(later, { row: 0, col: 2 }, "line");
+    select.extend(earlier, { row: 0, col: 0 });
+    expect(select.copy()).toBeNull();
+  });
+
+  it("recognizes explicit links, strips plain URL punctuation and rejects unsafe schemes", () => {
+    const osc = frame(["\x1b]8;;https://example.org/guide\x07界\x1b[3G\x1b]8;;\x07 !"]);
+    expect(linkAt(osc, { col: 1, row: 0 })).toEqual({ href: "https://example.org/guide" });
+    const plain = frame(["(https://example.org/a)."], { cols: 30 });
+    expect(linkAt(plain, { col: 12, row: 0 })).toEqual({ href: "https://example.org/a" });
+    expect(linkAt(plain, { col: 22, row: 0 })).toBeUndefined();
+    expect(linkAt(frame(["\x1b]8;;javascript:alert(1)\x07link"]), { col: 0, row: 0 })).toBeUndefined();
+  });
+
+  it("joins both sides of a plain URL crossing a full-width row boundary", () => {
+    const wrapped = frame(["https://exam", "ple.org/path", ""], { cols: 12 });
+    const href = { href: "https://example.org/path" };
+    expect(linkAt(wrapped, { col: 5, row: 0 })).toEqual(href);
+    expect(linkAt(wrapped, { col: 7, row: 1 })).toEqual(href);
+  });
+
+  it("dispatches a path in session scope with its line number", async () => {
+    const handler = vi.fn();
+    const unregister = terminalLinkHandlers.register(handler);
+    try {
+      const link = linkAt(frame(["src/main.ts:17"]), { col: 4, row: 0 });
+      expect(link).toBeDefined();
+      await openTerminalLink("browser", link!);
+      expect(handler).toHaveBeenCalledWith({ session: "agent", path: "src/main.ts", line: 17 });
+    } finally {
+      unregister();
+    }
+  });
+});
+
+describe("wheel routing", () => {
+  const event = (deltaY: number, deltaX = 0, deltaMode = 1) => ({ deltaY, deltaX, deltaMode });
+
+  it("keeps a pinned page in history and routes live application reports by magnitude", () => {
+    const wheel = new TerminalWheel();
+    const app = { appMouse: true, altScreen: true };
+    expect(wheel.route(event(3), app, true, 16, 24)).toEqual({ kind: "history", lines: -3 });
+    expect(wheel.route(event(-3), app, false, 16, 24)).toEqual({ kind: "mouse", action: "wheelup", count: 3 });
+    expect(wheel.route(event(4, -6), { ...app, appMouse: false }, false, 16, 24)).toEqual({
+      kind: "keys", key: "Left", count: 6,
+    });
+  });
+
+  it("accumulates fractional pixel events and caps a single report", () => {
+    const wheel = new TerminalWheel();
+    const normal = { appMouse: false, altScreen: false };
+    expect(wheel.route(event(-6, 0, 0), normal, false, 16, 24)).toBeUndefined();
+    expect(wheel.route(event(-10, 0, 0), normal, false, 16, 24)).toEqual({ kind: "history", lines: 1 });
+    expect(wheel.route(event(-400), normal, false, 16, 24)).toEqual({ kind: "history", lines: 32 });
+  });
+});
+
+describe("history feed", () => {
+  function setup() {
+    const sent: ClientPayload[] = [];
+    const feed = new TerminalFeed("agent", (message) => { sent.push(message); return true; }, {
+      setTimeout: (callback, ms) => setTimeout(callback, ms),
+      clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+    }, () => 100);
+    feed.receive(frame(["live"]));
+    const lastScroll = () => {
+      const request = sent.at(-1);
+      if (request?.case !== "scroll") throw new Error("Expected a scroll request");
+      return request.value!;
+    };
+    return { feed, sent, lastScroll };
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  it("coalesces pending scrolls and defers a resize until returning live", () => {
+    vi.useFakeTimers();
+    const { feed, sent, lastScroll } = setup();
+    feed.scrollBy(2);
+    const first = lastScroll();
+    feed.scrollBy(1);
+    feed.resize({ cols: 30, rows: 12 });
+    expect(sent).toHaveLength(1);
+    feed.receive(frame(["obsolete"], { off: 2, requestId: first.requestId }));
+    expect(feed.history.get()).toBeNull();
+    const second = lastScroll();
+    expect(second.off).toBe(3);
+    feed.receive(frame(["history"], { off: 3, requestId: second.requestId }));
+    expect(feed.history.get()?.lines).toEqual(["history"]);
+    feed.receive(frame(["more"], { seq: 2n, history: 11 }));
+    expect(feed.history.get()?.off).toBe(4);
+    feed.followLive();
+    expect(sent.at(-1)).toMatchObject({ case: "resize", value: { cols: 30, rows: 12 } });
+  });
+
+  it("drops pre-reconnect and pre-run history replies even when offsets match", () => {
+    vi.useFakeTimers();
+    const { feed, lastScroll } = setup();
+    feed.setRun(1n);
+    feed.scrollBy(3);
+    const first = lastScroll();
+    feed.connectionReset();
+    expect(feed.mouse("press", 1, 0)).toBe(false);
+    feed.receive(frame(["new connection"]));
+    feed.scrollBy(3);
+    const second = lastScroll();
+    feed.receive(frame(["stale"], { off: 3, requestId: first.requestId }));
+    expect(feed.history.get()).toBeNull();
+    feed.setRun(2n);
+    feed.receive(frame(["running"], { seq: 2n }));
+    feed.receive(frame(["old run"], { off: 3, requestId: second.requestId }));
+    expect(feed.history.get()).toBeNull();
+    expect(feed.live.get()?.lines).toEqual(["running"]);
+  });
+
+  it("reissues the newer target after a timeout and handles a live fallback", () => {
+    vi.useFakeTimers();
+    const { feed, lastScroll } = setup();
+    feed.scrollBy(3);
+    const first = lastScroll();
+    feed.followLive();
+    feed.scrollBy(3);
+    vi.advanceTimersByTime(1500);
+    const second = lastScroll();
+    expect(second.requestId).not.toBe(first.requestId);
+    feed.receive(frame(["live"], { requestId: second.requestId, history: 0 }));
+    expect(feed.historyOff).toBe(0);
+    expect(feed.history.get()).toBeNull();
+  });
+
+  it("forwards run-tagged input, daemon-side paste and complete mouse reports", () => {
+    const { feed, sent } = setup();
+    feed.setRun(7n);
+    feed.keys(["S-Enter"], false);
+    feed.paste("literal\ntext");
+    feed.mouse("wheeldown", 6, 3, 0, 2);
+    expect(sent).toMatchObject([
+      { case: "keys", value: { keys: ["S-Enter"], runId: 7n } },
+      { case: "paste", value: { text: "literal\ntext", runId: 7n } },
+      { case: "mouse", value: { action: "wheeldown", col: 6, row: 3, count: 2 } },
+    ]);
+  });
+});
+
+describe("clipboard", () => {
+  it("keeps browser PRIMARY available through a separate text store", async () => {
+    await writeClipboard("browser", "primary", "selected");
+    expect(await readClipboard("browser", "primary")).toBe("selected");
+  });
+
+  it("orders input behind a pending paste and drops stale or failed reads", async () => {
+    const queue = new PasteQueue();
+    const log: string[] = [];
+    const push = (text: string) => log.push(text);
+    let release!: (text: string) => void;
+    queue.submit(new Promise<string>((resolve) => { release = resolve; }), () => true, push, () => push("error"));
+    queue.perform(() => push("keypress"));
+    queue.submit(Promise.resolve("old run"), () => false, push, () => push("error"));
+    queue.submit(Promise.reject(new Error()), () => true, push, () => push("error"));
+    release("clipboard");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(log).toEqual(["clipboard", "keypress", "error"]);
+  });
+});
+
+describe("renderer and latency", () => {
+  it("repaints only changed text or cursor rows", () => {
+    const ctx = {
+      fillRect: vi.fn(), fillText: vi.fn(), measureText: vi.fn(() => ({ width: 8 })),
+      setTransform: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
+    };
+    const canvas = { getContext: () => ctx, style: {}, width: 0, height: 0 } as unknown as HTMLCanvasElement;
+    const renderer = new TerminalRenderer(canvas, defaultTheme, { family: "monospace", size: 14 });
+    renderer.paint(frame(["top", "bottom"]), true);
+    ctx.fillRect.mockClear();
+    renderer.paint(frame(["top", "bottom"]), true);
+    expect(ctx.fillRect).not.toHaveBeenCalled();
+    renderer.paint(frame(["top", "edited"]), true);
+    expect(ctx.fillRect).toHaveBeenCalledTimes(1);
+  });
+
+  it("joins a coalesced paint and reports client and daemon timings in their own clock domains", () => {
+    const latency = new TerminalLatency();
+    latency.enabled = true;
+    const id = latency.start("agent", 200)!;
+    expect(id).toMatch(/^[0-9a-f]{32}$/);
+    latency.receive(frame(["a"], { seq: 2n, inputTimings: [create(InputTimingSchema, {
+      id, receivedUs: 300_000n, tmuxUs: 301_000n, tmuxDoneUs: 304_000n, sendUs: 307_000n,
+    })] }));
+    latency.paint(frame(["ab"], { seq: 3n }), 218);
+    expect(latency.report(218)).toMatchObject({
+      samples: 1, clientMs: { p95: 18 }, daemonMs: { p95: 7 }, tmuxMs: { p95: 3 },
+    });
+    latency.start("agent", 219);
+    latency.reset("agent");
+    expect(latency.report(219)).toMatchObject({ pending: 0, expired: 1 });
+  });
+
+  it("quotes and deduplicates selected and fallback font names", () => {
+    const font = terminalFontSpec({ family: 'Space "Mono"', size: 16 }, ["Noto Sans Mono", "Noto Sans Mono"]);
+    expect(font.family).toContain('"Space \\22 Mono\\22 "');
+    expect(font.family.match(/"Noto Sans Mono"/g)).toHaveLength(1);
+  });
+});

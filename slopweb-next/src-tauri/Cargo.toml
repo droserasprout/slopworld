@@ -18,6 +18,7 @@ tauri-build = { version = "=2.7.5", features = [] }
 anyhow = "1"
 flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+gtk = "=0.18.2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 serde = { version = "1", features = ["derive"] }
 tauri = { version = "=2.12.6", features = [] }

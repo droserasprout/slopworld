@@ -10,8 +10,10 @@
 //! - A catalog push supersedes any HTTP read that started before it.
 //! - Row-delta baselines belong to one socket; a desynchronized delta closes it.
 
+import { writeClipboard } from "../platform/clipboard";
 import type { Capabilities, Event, Health, ScreenView, SessionView } from "../protocol/gen/slopworld_pb";
-import { api, decodeEvent, describeError, encodeClient, type ClientPayload } from "../protocol/wire";
+import { call, type CallOptions, type ReplyOf, type RouteMethod, type RouteName } from "../protocol/rpc";
+import { decodeEvent, describeError, encodeClient, type ClientPayload } from "../protocol/wire";
 import { DeltaError, LiveDeltas, toFrame } from "../terminal/frames";
 import type { DaemonSocket, Transport } from "../transport/types";
 import { TerminalFeed } from "./terminal";
@@ -22,6 +24,9 @@ export type ConnectionStatus =
   | { kind: "connected" }
   | { kind: "offline"; reason: string; retryInMs: number }
   | { kind: "stopped" };
+
+export type EventCase = Exclude<Event["payload"]["case"], undefined>;
+export type EventValue<C extends EventCase> = Extract<Event["payload"], { case: C }>["value"];
 
 export interface HubClock {
   setTimeout(callback: () => void, ms: number): unknown;
@@ -47,6 +52,7 @@ export class Hub {
   readonly sessions = new Value<readonly SessionView[]>([]);
   readonly capabilities = new Value<Capabilities | null>(null);
   readonly health = new Value<Health | null>(null);
+  readonly terminalTitles = new Value<ReadonlyMap<string, string>>(new Map());
   readonly lastError = new Value<string | null>(null);
 
   #generation = 0;
@@ -55,6 +61,8 @@ export class Hub {
   #retry: unknown = null;
   #catalogRevision = 0;
   readonly #feeds = new Map<string, TerminalFeed>();
+  readonly #eventListeners = new Map<EventCase, Set<(value: never) => void>>();
+  readonly #connectListeners = new Set<(generation: number) => void>();
 
   constructor(
     readonly transport: Transport,
@@ -73,6 +81,7 @@ export class Hub {
     this.#cancelRetry();
     this.#live?.socket.close();
     this.#live = null;
+    for (const feed of this.#feeds.values()) feed.connectionReset();
     this.status.set({ kind: "stopped" });
   }
 
@@ -111,13 +120,53 @@ export class Hub {
     this.#attempt = 0;
     this.status.set({ kind: "connected" });
     for (const feed of this.#feeds.values()) {
-      feed.connectionReset();
       this.#send({ case: "sub", value: { name: feed.name, rowDelta: true } });
-      const size = feed.requestedSize;
-      if (size) this.#send({ case: "resize", value: { name: feed.name, cols: size.cols, rows: size.rows } });
+      feed.flushSize();
     }
     void this.refreshSessions(generation);
     void this.#refreshHealth(generation);
+    for (const listener of [...this.#connectListeners]) listener(generation);
+  }
+
+  /** Current connection generation; async work compares it before publishing. */
+  get generation(): number {
+    return this.#generation;
+  }
+
+  get connected(): boolean {
+    return this.#live !== null;
+  }
+
+  /** Called after every successful (re)connect with that connection's generation. */
+  onConnected(listener: (generation: number) => void): () => void {
+    this.#connectListeners.add(listener);
+    return () => this.#connectListeners.delete(listener);
+  }
+
+  /** Subscribe to one socket event kind. Listeners only see the current connection. */
+  on<C extends EventCase>(kind: C, listener: (value: EventValue<C>) => void): () => void {
+    let set = this.#eventListeners.get(kind);
+    if (!set) this.#eventListeners.set(kind, (set = new Set()));
+    set.add(listener as (value: never) => void);
+    return () => set.delete(listener as (value: never) => void);
+  }
+
+  /** Typed daemon HTTP call through the shell transport. */
+  call<R extends RouteName, M extends RouteMethod<R>>(
+    route: R,
+    method: M,
+    ...options: keyof CallOptions<R, M> extends never ? [] : [options?: CallOptions<R, M>]
+  ): Promise<ReplyOf<R, M>> {
+    return (call as (...args: unknown[]) => Promise<ReplyOf<R, M>>)(this.transport, route, method, ...options);
+  }
+
+  /** Send a raw socket message; false when offline (the message is dropped). */
+  send(payload: ClientPayload): boolean {
+    const sent = this.#send(payload);
+    if (sent && payload?.case === "pastePrompt" && payload.value?.name) {
+      this.#feeds.get(payload.value.name)?.followLive();
+    }
+    return sent;
   }
 
   #lost(generation: number, reason: string, delayOverride?: number): void {
@@ -125,6 +174,7 @@ export class Hub {
     this.#generation++;
     this.#live = null;
     this.capabilities.set(null);
+    for (const feed of this.#feeds.values()) feed.connectionReset();
     const retryInMs = delayOverride ?? Math.min(RETRY_MAX_MS, RETRY_MIN_MS * 2 ** Math.max(0, this.#attempt - 1));
     this.status.set({ kind: "offline", reason, retryInMs });
     this.#retry = this.clock.setTimeout(() => {
@@ -158,18 +208,33 @@ export class Hub {
       case "sessions":
         // A push is newer than any HTTP read already in flight.
         this.#catalogRevision++;
-        this.sessions.set(payload.value.sessions);
+        this.#publishSessions(payload.value.sessions);
         break;
       case "screen":
         this.#screen(live, payload.value);
         break;
-      default:
-        // Projects, library, usage, audio, jukebox and clipboard arrive later in the plan.
+      case "clipboard": {
+        const { name, runId, text } = payload.value;
+        const subscription = this.#feeds.get(name);
+        const current = () => this.#live === live && this.#feeds.get(name) === subscription && subscription?.runId === runId;
+        if (!runId || !current()) return;
+        void writeClipboard(this.transport.kind, "clipboard", text, current).catch(() => {
+          if (current()) this.lastError.set("Clipboard write failed");
+        });
         break;
+      }
+      default:
+        break;
+    }
+    if (payload.case) {
+      const listeners = this.#eventListeners.get(payload.case);
+      if (listeners) for (const listener of [...listeners]) (listener as (value: unknown) => void)(payload.value);
     }
   }
 
   #screen(live: Live, view: ScreenView): void {
+    const feed = this.#feeds.get(view.name);
+    if (!feed) return;
     let lines: readonly string[];
     try {
       lines = live.deltas.expand(view);
@@ -180,19 +245,19 @@ export class Hub {
       }
       throw error;
     }
-    const feed = this.#feeds.get(view.name);
-    if (!feed) return;
-    feed.receive(toFrame(view, lines, feed.live.get() ?? undefined));
+    const frame = toFrame(view, lines, feed.live.get() ?? undefined);
+    feed.receive(frame);
+    if (!frame.off && !frame.requestId) this.#terminalTitle(view.name, frame.title);
   }
 
   /** Authoritative catalog read. A push that lands meanwhile wins. */
   async refreshSessions(generation = this.#generation): Promise<void> {
     const revision = this.#catalogRevision;
     try {
-      const reply = await api.sessions(this.transport);
+      const reply = await this.call("sessions", "GET");
       if (generation !== this.#generation || revision !== this.#catalogRevision) return;
       this.#catalogRevision++;
-      this.sessions.set(reply.sessions);
+      this.#publishSessions(reply.sessions);
     } catch (error) {
       if (generation === this.#generation) this.lastError.set(describeError(error));
     }
@@ -200,7 +265,7 @@ export class Hub {
 
   async #refreshHealth(generation: number): Promise<void> {
     try {
-      const health = await api.health(this.transport);
+      const health = await this.call("health", "GET");
       if (generation === this.#generation) this.health.set(health);
     } catch (error) {
       if (generation === this.#generation) this.lastError.set(describeError(error));
@@ -209,11 +274,40 @@ export class Hub {
 
   // ---- terminals -------------------------------------------------------------
 
+  #terminalTitle(name: string, title: string): void {
+    const previous = this.terminalTitles.get();
+    if ((previous.get(name) ?? "") === title) return;
+    const next = new Map(previous);
+    if (title) next.set(name, title);
+    else next.delete(name);
+    this.terminalTitles.set(next);
+  }
+
+  #publishSessions(sessions: readonly SessionView[]): void {
+    const runs = new Map(sessions.map((session) => [session.name, session.runtime?.runId || undefined]));
+    for (const feed of this.#feeds.values()) {
+      const run = runs.get(feed.name);
+      const changed = feed.runId !== undefined && feed.runId !== run;
+      feed.setRun(run);
+      if (changed) {
+        this.#terminalTitle(feed.name, "");
+        feed.flushSize();
+      }
+    }
+    this.sessions.set(sessions);
+  }
+
   /** Reference-counted terminal feed. Release it when the pane closes. */
   openTerminal(name: string): { feed: TerminalFeed; release: () => void } {
     let feed = this.#feeds.get(name);
     if (!feed) {
-      feed = new TerminalFeed(name, (payload) => this.#send(payload));
+      feed = new TerminalFeed(
+        name,
+        (payload) => this.#send(payload),
+        this.clock,
+        () => this.capabilities.get()?.terminal?.scrollbackLines,
+      );
+      feed.setRun(this.sessions.get().find((session) => session.name === name)?.runtime?.runId || undefined);
       this.#feeds.set(name, feed);
       this.#send({ case: "sub", value: { name, rowDelta: true } });
     }
@@ -227,6 +321,8 @@ export class Hub {
         released = true;
         if (owned.release() > 0) return;
         this.#feeds.delete(name);
+        this.#terminalTitle(name, "");
+        owned.connectionReset(false);
         this.#live?.deltas.forget(name);
         this.#send({ case: "unsub", value: { name } });
       },
