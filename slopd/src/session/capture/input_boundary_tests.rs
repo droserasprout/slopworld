@@ -520,9 +520,13 @@ async fn resizing_one_terminal_does_not_wait_for_another_terminals_redraw() {
     drop(background);
 }
 
-#[tokio::test]
-async fn redraw_restores_the_latest_size_before_a_same_terminal_resize() {
+/// Spawn a 120x34 tmux pane running a `sh` script as a live working session.
+/// The script builder gets the socket's scratch directory, which is removed with the socket.
+async fn nudge_target(
+    script: impl FnOnce(&std::path::Path) -> String,
+) -> (crate::test_support::TmuxSocket, Arc<SessionRuntime>) {
     let socket = crate::test_support::TmuxSocket::new();
+    let script = script(std::path::Path::new(&socket.path).parent().unwrap());
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
     let mut row = Live::new(
         SessionCfg {
@@ -540,11 +544,24 @@ async fn redraw_restores_the_latest_size_before_a_same_terminal_resize() {
             "/tmp",
             120,
             34,
-            &["sleep".into(), "60".into()],
+            &["sh".into(), "-c".into(), script],
             true,
         )
         .await
         .unwrap();
+    (socket, manager)
+}
+
+#[tokio::test]
+async fn redraw_restores_the_latest_size_before_a_same_terminal_resize() {
+    let (_socket, manager) = nudge_target(|_| "printf '\\033[?1049h'; sleep 60".into()).await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while manager.tmux.alternate_on("target").await != Some(true) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("pane never entered the alternate screen");
     let nudge = manager.nudge_redraw("target");
     tokio::pin!(nudge);
     tokio::time::timeout(Duration::from_secs(2), async {
@@ -564,6 +581,36 @@ async fn redraw_restores_the_latest_size_before_a_same_terminal_resize() {
     assert_eq!(manager.tmux.size("target").await, Some((120, 34)));
     resize.await.unwrap();
     assert_eq!(manager.tmux.size("target").await, Some((100, 30)));
+}
+
+#[tokio::test]
+async fn redraw_leaves_inline_panes_unresized() {
+    // Inline apps reprint on SIGWINCH and tmux keeps every old copy in scrollback.
+    let (socket, manager) = nudge_target(|dir| {
+        format!(
+            "trap 'touch {}' WINCH; touch {}; while :; do sleep 0.02; done",
+            dir.join("winched").display(),
+            dir.join("ready").display()
+        )
+    })
+    .await;
+    let dir = std::path::Path::new(&socket.path).parent().unwrap();
+    let (ready, winched) = (dir.join("ready"), dir.join("winched"));
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !ready.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("pane script never started");
+    assert_eq!(manager.tmux.alternate_on("target").await, Some(false));
+    manager.nudge_redraw("target").await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(
+        !winched.exists(),
+        "inline pane received SIGWINCH from a redraw nudge"
+    );
+    assert_eq!(manager.tmux.size("target").await, Some((120, 34)));
 }
 
 #[tokio::test]

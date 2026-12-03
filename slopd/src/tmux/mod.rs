@@ -863,6 +863,16 @@ impl Tmux {
         Some((cols, rows))
     }
 
+    /// Report whether the pane's application is on the alternate screen.
+    pub async fn alternate_on(&self, name: &str) -> Option<bool> {
+        let target = format!("{name}:.0");
+        let out = self
+            .run(&["display-message", "-p", "-t", &target, "#{alternate_on}"])
+            .await
+            .ok()?;
+        Some(out.trim() == "1")
+    }
+
     /// `keys` are tmux key names (Enter, C-c, Up) or literal text when `literal`.
     pub async fn send_keys(&self, name: &str, keys: &[String], literal: bool) -> Result<()> {
         if literal {

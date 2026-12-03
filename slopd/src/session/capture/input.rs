@@ -369,6 +369,11 @@ impl SessionRuntime {
         if cols < 2 {
             return;
         }
+        // Inline apps (shells, Codex without a fullscreen transcript) reprint on every resize,
+        // and tmux keeps each old copy in scrollback. Only alternate-screen apps need the nudge.
+        if self.tmux.alternate_on(name).await != Some(true) {
+            return;
+        }
         if let Err(e) = self.tmux.resize(name, cols - 1, rows).await {
             tracing::debug!("redraw nudge {name}: {e:#}");
             return;
