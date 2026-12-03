@@ -252,6 +252,12 @@ export class Workspace {
     this.#persist();
   }
 
+  resetSidebarVisibility(): void {
+    const { sidebarVisible: _, ...overlay } = object(this.preferences?.layers.get().device.workspace);
+    if (this.preferences) this.preferences.set("device", "workspace", overlay);
+    else if (!this.sidebarVisible.get()) this.toggleSidebar();
+  }
+
   // ---- internals ---------------------------------------------------------------
 
   #firstPane(): string | null {

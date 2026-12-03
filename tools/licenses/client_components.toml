@@ -1,0 +1,90 @@
+# Distributed artwork and runtime tools. Package licenses are generated from the locks.
+[[assets]]
+name = "Material Icon Theme"
+license = "MIT"
+url = "https://github.com/material-extensions/vscode-material-icon-theme/blob/main/LICENSE"
+
+[[assets]]
+name = "Noto Color Emoji"
+license = "SIL OFL 1.1 (font) and Apache-2.0 (artwork)"
+url = "https://github.com/googlefonts/noto-emoji#license"
+
+[[tools]]
+name = "bubblewrap"
+license = "LGPL-2.0-or-later / LGPL-2.1-or-later, depending on version"
+url = "https://github.com/containers/bubblewrap/blob/main/NEWS.md"
+
+[[tools]]
+name = "Git"
+license = "GPL-2.0-only"
+url = "https://github.com/git/git/blob/master/COPYING"
+
+[[tools]]
+name = "Highlight"
+license = "GPL-3.0-or-later"
+url = "https://packages.debian.org/forky/highlight/copyright"
+
+[[tools]]
+name = "less"
+license = "GPL-3.0-or-later OR BSD-2-Clause"
+url = "https://packages.debian.org/forky/less/copyright"
+
+[[tools]]
+name = "Micro"
+license = "MIT"
+url = "https://github.com/zyedidia/micro/blob/master/LICENSE"
+
+[[tools]]
+name = "OpenSSH"
+license = "BSD, ISC and other licenses"
+url = "https://github.com/openssh/openssh-portable/blob/master/LICENCE"
+
+[[tools]]
+name = "passt and pasta"
+license = "GPL-2.0-or-later AND BSD-3-Clause"
+url = "https://passt.top/passt/tree/LICENSES"
+
+[[tools]]
+name = "procps"
+license = "GPL-2.0-or-later and LGPL-2.0-or-later / LGPL-2.1-or-later"
+url = "https://packages.debian.org/forky/procps/copyright"
+
+[[tools]]
+name = "Python"
+license = "PSF-2.0 and bundled module licenses"
+url = "https://docs.python.org/3/license.html"
+
+[[tools]]
+name = "ripgrep"
+license = "Unlicense OR MIT"
+url = "https://github.com/BurntSushi/ripgrep#license"
+
+[[tools]]
+name = "systemd sysusers and tmpfiles"
+license = "LGPL-2.1-or-later and other licenses"
+url = "https://github.com/systemd/systemd/blob/main/LICENSES/README.md"
+
+[[tools]]
+name = "tmux"
+license = "ISC"
+url = "https://github.com/tmux/tmux/blob/master/COPYING"
+
+[[tools]]
+name = "util-linux"
+license = "GPL-2.0-or-later, LGPL, BSD and public domain"
+url = "https://github.com/util-linux/util-linux/blob/master/README.licensing"
+
+[[tools]]
+name = "GNU Bash"
+license = "GPL-3.0-or-later"
+url = "https://www.gnu.org/software/bash/"
+
+[[tools]]
+name = "dash"
+license = "BSD-3-Clause and GPL-2.0-or-later"
+url = "https://packages.debian.org/forky/dash/copyright"
+
+[[tools]]
+name = "GNU Coreutils"
+license = "GPL-3.0-or-later"
+url = "https://www.gnu.org/software/coreutils/"

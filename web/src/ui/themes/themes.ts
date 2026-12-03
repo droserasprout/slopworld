@@ -1,6 +1,7 @@
 //! Load the mod's version-one palette format and adapt it to shell and canvas colors.
 
 import { object, type PreferenceLayer, type PreferencesService } from "../../app/services/preferences";
+import { browserFontFallbacks } from "../../platform/fonts";
 import { defaultTheme, type Rgb, type Theme } from "../../terminal/theme";
 import builtins from "./builtins.json";
 
@@ -97,7 +98,22 @@ export function palettes(shared: PreferenceLayer, kind: "ui" | "terminal"): Pale
       // Invalid manually edited palettes fall back to the built-in catalog.
     }
   }
-  return [...values.values()].sort((a, b) => a.label.localeCompare(b.label));
+  // SlopWorld's own schemes lead the list, as in the mod (`ThemeCatalog` pins them).
+  const pinned = (entry: Palette) => (entry.id.startsWith("slopworld-") ? 0 : 1);
+  return [...values.values()].sort((a, b) => pinned(a) - pinned(b) || a.label.localeCompare(b.label));
+}
+
+/** The scheme used until someone picks one, for the UI and the terminal alike. */
+export const DEFAULT_THEME = "slopworld-calm";
+
+/** The UI scheme id in effect: the stored choice, else the default. */
+export function uiThemeId(shared: PreferenceLayer): unknown {
+  return shared.uiTheme ?? DEFAULT_THEME;
+}
+
+/** The terminal scheme id in effect: the stored choice, the UI's for "match-ui", else the default. */
+export function terminalThemeId(shared: PreferenceLayer): unknown {
+  return shared.terminalTheme === "match-ui" ? uiThemeId(shared) : shared.terminalTheme ?? DEFAULT_THEME;
 }
 
 function choose(entries: readonly Palette[], id: unknown): Palette | undefined {
@@ -115,9 +131,7 @@ const lightTerminal: Theme = {
 };
 
 export function terminalPalette(shared: PreferenceLayer, deviceLight: boolean): { theme: Theme; selection?: string } {
-  const ui = choose(palettes(shared, "ui"), shared.uiTheme);
-  const id = shared.terminalTheme === undefined || shared.terminalTheme === "match-ui" ? ui?.id : shared.terminalTheme;
-  const entry = choose(palettes(shared, "terminal"), id);
+  const entry = choose(palettes(shared, "terminal"), terminalThemeId(shared));
   const cursor = shared.terminalCursorColor;
   const theme = entry?.terminal ?? (deviceLight ? lightTerminal : defaultTheme);
   return { theme: isColor(cursor) ? { ...theme, cursor: rgb(cursor) } : theme, selection: entry?.selection };
@@ -126,10 +140,12 @@ export function terminalPalette(shared: PreferenceLayer, deviceLight: boolean): 
 export function applyAppearance(preferences: PreferencesService): void {
   const system = matchMedia("(prefers-color-scheme: light)");
   const root = document.documentElement;
+  let fontRevision = 0;
+  let fontIdentity = "";
   const update = () => {
     const { shared, device } = preferences.layers.get();
     const light = shared.colorMode === "light" || (shared.colorMode === "system" && system.matches);
-    const selected = choose(palettes(shared, "ui"), shared.uiTheme);
+    const selected = choose(palettes(shared, "ui"), uiThemeId(shared));
     root.dataset.theme = (selected?.light ?? light) ? "light" : "dark";
     root.dataset.appearance = light ? "light" : "dark";
     root.dataset.sidebarSide = device.sidebarSide === "right" ? "right" : "left";
@@ -139,17 +155,41 @@ export function applyAppearance(preferences: PreferencesService): void {
       if (color) root.style.setProperty(token, color);
       else root.style.removeProperty(token);
     }
+    const uiSize = bounded(device.uiFontSize, 0, 24, 14) || 14;
+    root.style.setProperty("--ui-font-scale", String(uiSize / 14));
     root.style.setProperty("--ui-scale", String(bounded(device.uiScale, 0.75, 1.75, 1)));
-    root.style.setProperty("--sidebar-w", `${bounded(device.sidebarWidth, 180, 520, 270)}px`);
+    root.style.setProperty("--sidebar-w", `${sidebarWidth(device.sidebarWidth)}px`);
     const font = typeof device.uiFont === "string" ? device.uiFont.trim() : "";
-    if (font) root.style.setProperty("--font-ui", `${JSON.stringify(font)}, system-ui, sans-serif`);
-    else root.style.removeProperty("--font-ui");
+    const generation = preferences.hub.generation;
+    const identity = JSON.stringify([font, generation, preferences.hub.connected]);
+    if (identity === fontIdentity) return;
+    fontIdentity = identity;
+    const request = ++fontRevision;
+    const apply = (names: readonly string[]) => {
+      if (names.length) root.style.setProperty("--font-ui", `${names.map((name) => JSON.stringify(name)).join(", ")}, system-ui, sans-serif`);
+      else root.style.removeProperty("--font-ui");
+    };
+    apply(font ? [font] : []);
+    if (font && preferences.hub.transport.kind === "browser" && preferences.hub.connected) {
+      void browserFontFallbacks(font, generation).then((families) => {
+        if (request === fontRevision && generation === preferences.hub.generation) apply([...families, font]);
+      });
+    }
   };
   system.addEventListener("change", update);
   preferences.layers.subscribe(update);
+  preferences.hub.status.subscribe(update);
   update();
 }
 
 export function bounded(value: unknown, minimum: number, maximum: number, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.max(minimum, Math.min(maximum, value)) : fallback;
+}
+
+
+export const SIDEBAR_MIN_WIDTH = 150;
+export const SIDEBAR_MAX_WIDTH = 460;
+
+export function sidebarWidth(value: unknown): number {
+  return Math.round(bounded(value, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH, 270));
 }

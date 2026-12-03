@@ -137,3 +137,16 @@ export function browserFontFallbacks(family: string, generation: number): Promis
   browserCatalogs.set(family, loading);
   return loading;
 }
+
+export interface InstalledFont {
+  readonly family: string;
+  readonly monospace: boolean;
+}
+
+export async function installedFonts(hub: import("../hub/hub").Hub): Promise<readonly InstalledFont[]> {
+  if (hub.transport.kind === "tauri") return invoke<InstalledFont[]>("window_installed_fonts");
+  const response = await fetch(media.fontCatalog, { credentials: "same-origin", redirect: "error", cache: "no-store" });
+  if (!response.ok) throw new Error(`Font catalog HTTP ${response.status}`);
+  const catalog = await response.json() as { families: InstalledFont[] };
+  return catalog.families;
+}

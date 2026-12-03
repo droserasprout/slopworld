@@ -18,16 +18,32 @@ test("Settings changes reach a second device while the layout and sidebar stay l
     });
     await expect(upload).toHaveCount(0);
 
-    await page.getByLabel("Color mode").selectOption("light");
+    // SlopWorld Calm is the default and always dark; color mode switches the
+    // built-in SlopWorld palette.
+    await expect(other.locator("html")).toHaveAttribute("data-theme", "dark");
+    await page.getByRole("button", { name: "UI theme", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: "SlopWorld", exact: true }).click();
+    await page.getByRole("button", { name: "Color mode", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Light" }).click();
     await expect(other.locator("html")).toHaveAttribute("data-theme", "light");
 
-    await page.getByRole("button", { name: "Sidebar and status bar" }).click();
+    await page.getByRole("button", { name: "Workspace", exact: true }).click();
+    const sidebar = page.locator("aside.sidebar");
+    const handle = sidebar.getByRole("separator", { name: "Resize sidebar", exact: true });
+    const edge = (await handle.boundingBox())!;
+    const original = (await sidebar.boundingBox())!.width;
+    await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(edge.x + edge.width / 2 + 40, edge.y + edge.height / 2);
+    await page.mouse.up();
+    await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(original + 40);
+    await expect.poll(async () => (await other.locator("aside.sidebar").boundingBox())?.width).toBe(original);
     await page.getByRole("checkbox", { name: "Show sidebar", exact: true }).uncheck();
     await expect(page.locator("aside.sidebar")).toHaveCount(0);
     await expect(other.locator("aside.sidebar")).toBeVisible();
 
-    await page.getByRole("button", { name: "Appearance", exact: true }).click();
-    await page.getByLabel("Color mode").selectOption("dark");
+    await page.getByRole("button", { name: "Interface", exact: true }).click();
+    await page.getByRole("button", { name: "Reset Color mode to default", exact: true }).click();
     await expect(other.locator("html")).toHaveAttribute("data-theme", "dark");
   } finally {
     await second.close();

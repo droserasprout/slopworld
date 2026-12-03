@@ -1,0 +1,245 @@
+//! Popup menu rendering: one fixed panel per open level of a `MenuTree`.
+//!
+//! The model owns selection and the open chain; this file owns DOM measurement,
+//! placement, the submenu hover delay, pointer input and focus return.
+
+import { For, onSettled, Show, untrack } from "solid-js";
+import { useApp } from "../../app/context";
+import { Value } from "../../hub/value";
+import { useValue } from "../reactive";
+import { isChecked, MenuTree, placeRoot, placeSubmenu, selectable, SUBMENU_DELAY_MS, type Box, type MenuLevel } from "./menuModel";
+import { closeOverlay, type MenuItem, type Overlay } from "./overlay";
+
+type MenuOverlay = Extract<Overlay, { kind: "menu" }>;
+
+export function MenuFrame(props: { overlay: MenuOverlay }) {
+  const app = useApp();
+  const version = new Value(0);
+  const tick = useValue(version);
+  const panels: HTMLDivElement[] = [];
+  let root!: HTMLDivElement;
+  let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  let focused = false;
+  // Focus goes back where it was (a selector in a form, a terminal) when the menu closes.
+  const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+  // The overlay is fixed for this menu's lifetime; read it once, outside tracking.
+  const overlay = untrack(() => props.overlay);
+  // Item lists are built from live state, but only when a level opens or refreshes;
+  // the tree is not a tracking scope.
+  const tree = untrack(() => new MenuTree(overlay.items, {
+    close: () => {
+      clearTimeout(hoverTimer);
+      closeOverlay(overlay.id);
+      if (previousFocus?.isConnected && previousFocus !== document.body) previousFocus.focus();
+      else app.workspace.requestFocus();
+    },
+    changed: () => version.set(version.get() + 1),
+  }));
+
+  const rowTop = (depth: number, index: number): number =>
+    panels[depth]?.querySelector<HTMLElement>(`[data-index="${index}"]`)?.getBoundingClientRect().top ?? 0;
+
+  // Place every level after each change: the root at its point or anchor, each
+  // submenu beside its parent row, clear of the levels above it.
+  const layout = () => {
+    const screen = { width: innerWidth, height: innerHeight };
+    const boxes: Box[] = [];
+    tree.levels.forEach((level, depth) => {
+      const panel = panels[depth];
+      if (!panel) return;
+      const size = { width: panel.offsetWidth, height: panel.offsetHeight };
+      const box = depth === 0
+        ? placeRoot(size, overlay.at, screen)
+        : placeSubmenu(boxes[depth - 1]!, boxes.slice(0, depth - 1), size, level.anchorY, screen);
+      boxes.push(box);
+      Object.assign(panel.style, { left: `${box.x}px`, top: `${box.y}px`, minWidth: `${box.width}px`, visibility: "visible" });
+    });
+    // A panel stays hidden until placed, and hidden elements can't take focus, so
+    // the root takes the keyboard on its first placement.
+    if (!focused && panels[0]) {
+      focused = true;
+      panels[0].focus();
+    }
+    if (tree.keyboard) {
+      const level = tree.active;
+      panels[tree.levels.length - 1]?.querySelector(`[data-index="${level.selected}"]`)?.scrollIntoView({ block: "nearest" });
+    }
+  };
+
+  onSettled(() => {
+    const unsubscribe = version.subscribe(() => requestAnimationFrame(layout));
+    requestAnimationFrame(layout);
+    const away = (e: MouseEvent) => {
+      if (root.contains(e.target as Node) || overlay.source?.contains(e.target as Node)) return;
+      tree.closeTree();
+    };
+    const resize = () => tree.closeTree();
+    window.addEventListener("mousedown", away, true);
+    window.addEventListener("resize", resize);
+    return () => {
+      clearTimeout(hoverTimer);
+      unsubscribe();
+      window.removeEventListener("mousedown", away, true);
+      window.removeEventListener("resize", resize);
+    };
+  });
+
+  const enter = (depth: number, index: number, item: MenuItem) => {
+    tree.hover(depth, index);
+    clearTimeout(hoverTimer);
+    const level = tree.levels[depth]!;
+    if (!item.children || item.disabled) {
+      tree.closeBelow(depth);
+      return;
+    }
+    if (level.open === index) return;
+    // During the delay the last submenu stays open, so brief pointer movement across
+    // rows does not flicker it.
+    hoverTimer = setTimeout(() => {
+      if (!tree.closed && tree.levels[depth]?.selected === index) tree.openChild(depth, index, rowTop(depth, index));
+    }, SUBMENU_DELAY_MS);
+  };
+
+  const press = (e: MouseEvent, depth: number, index: number, item: MenuItem) => {
+    if (!selectable(item) || item.input) return;
+    clearTimeout(hoverTimer);
+    // Toggle submenu rows: the label runs the toggle, the arrow opens the list.
+    const onArrow = (e.target as HTMLElement).closest(".menu-arrow") !== null;
+    if (item.children && (!item.toggle || onArrow)) {
+      tree.levels[depth]!.selected = index;
+      tree.openChild(depth, index, rowTop(depth, index));
+      return;
+    }
+    tree.activate(depth, index);
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    const inputFocused = (e.target as HTMLElement).matches?.("input");
+    const depth = tree.levels.length - 1;
+    const pageRow = panels[depth]?.querySelector<HTMLElement>(".menu-item");
+    const pageSize = Math.floor((panels[depth]?.clientHeight ?? 0) / Math.max(1, pageRow?.offsetHeight ?? 24));
+    const outcome = tree.key(e, pageSize, !!inputFocused, rowTop);
+    if (outcome === "handled") {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+
+  const levels = () => (tick(), [...tree.levels]);
+  return (
+    <div ref={root} class="menu-root" onKeyDown={onKeyDown}>
+      <For each={levels()}>
+        {(level, depth) => (
+          <MenuPanel
+            level={level}
+            depth={depth()}
+            tick={tick}
+            tree={tree}
+            ref={(el) => (panels[untrack(depth)] = el)}
+            enter={enter}
+            press={press}
+          />
+        )}
+      </For>
+    </div>
+  );
+}
+
+function MenuPanel(props: {
+  level: MenuLevel;
+  depth: number;
+  tick: () => number;
+  tree: MenuTree;
+  ref: (el: HTMLDivElement) => void;
+  enter: (depth: number, index: number, item: MenuItem) => void;
+  press: (e: MouseEvent, depth: number, index: number, item: MenuItem) => void;
+}) {
+  const items = () => (props.tick(), props.level.items);
+  const ticks = () => items().some((item) => item.checked !== undefined);
+  return (
+    <div
+      ref={props.ref}
+      class={["menu", { submenu: props.depth > 0 }]}
+      role="menu"
+      tabindex="-1"
+      style={{ visibility: "hidden" }}>
+      <Show when={items().length > 0} fallback={<div class="menu-empty">Nothing here</div>}>
+        <For each={items()}>
+          {(item, index) => (
+            <Show when={!item.separator} fallback={<div class="menu-separator" role="separator" />}>
+              <Show when={!item.input} fallback={<MenuInput item={item} index={index()} />}>
+                <div
+                  data-index={index()}
+                  role={item.checked !== undefined ? "menuitemcheckbox" : "menuitem"}
+                  aria-checked={item.checked !== undefined ? String(!!isChecked(item)) as "true" | "false" : undefined}
+                  aria-disabled={item.disabled ? "true" : undefined}
+                  aria-haspopup={item.children ? "menu" : undefined}
+                  title={item.tip}
+                  data-tone={item.tone}
+                  class={[
+                    "menu-item",
+                    {
+                      danger: item.danger,
+                      disabled: item.disabled,
+                      active: (props.tick(), props.level.selected === index()),
+                      keyboard: (props.tick(), props.tree.keyboard),
+                      open: (props.tick(), props.level.open === index()),
+                    },
+                  ]}
+                  onMouseEnter={() => props.enter(props.depth, index(), item)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => props.press(e, props.depth, index(), item)}>
+                  <Show when={ticks()}>
+                    <span class="menu-tick" aria-hidden="true">{(props.tick(), isChecked(item)) ? "✓" : ""}</span>
+                  </Show>
+                  <span class="menu-label">{item.label}</span>
+                  <Show when={item.detail}>
+                    <span class="menu-detail">{item.detail}</span>
+                  </Show>
+                  <Show when={item.children}>
+                    <span class={["menu-arrow", { split: !!item.toggle }]} aria-hidden="true">▸</span>
+                  </Show>
+                </div>
+              </Show>
+            </Show>
+          )}
+        </For>
+      </Show>
+    </div>
+  );
+}
+
+/** An editable row: the row owns its text, the feature validates and submits. */
+function MenuInput(props: { item: MenuItem; index: number }) {
+  const input = props.item.input!;
+  const error = new Value<string | null>(null);
+  const message = useValue(error);
+  let field!: HTMLInputElement;
+  const submit = () => {
+    const value = field.value.trim();
+    const problem = input.validate?.(value) ?? null;
+    error.set(problem);
+    if (problem !== null) return;
+    input.submit(value);
+    field.value = "";
+  };
+  return (
+    <div class="menu-input" data-index={props.index}>
+      <input
+        ref={field}
+        class={["input", { invalid: !!message() }]}
+        placeholder={input.placeholder}
+        title={message() ?? undefined}
+        spellcheck={false}
+        autocomplete="off"
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          e.stopPropagation();
+          submit();
+        }}
+      />
+    </div>
+  );
+}

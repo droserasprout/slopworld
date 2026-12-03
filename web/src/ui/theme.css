@@ -5,17 +5,17 @@
 :root {
   --font-ui: "Inter", "Noto Sans", "DejaVu Sans", system-ui, sans-serif;
   --font-mono: "JetBrainsMono Nerd Font Mono", "JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono", monospace;
-  --text-xs: calc(11px * var(--ui-scale, 1));
-  --text-sm: calc(12px * var(--ui-scale, 1));
-  --text-md: calc(13px * var(--ui-scale, 1));
-  --text-lg: calc(15px * var(--ui-scale, 1));
+  --text-xs: calc(11px * var(--ui-scale, 1) * var(--ui-font-scale, 1));
+  --text-sm: calc(12px * var(--ui-scale, 1) * var(--ui-font-scale, 1));
+  --text-md: calc(13px * var(--ui-scale, 1) * var(--ui-font-scale, 1));
+  --text-lg: calc(15px * var(--ui-scale, 1) * var(--ui-font-scale, 1));
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 10px;
   --space-1: calc(2px * var(--ui-scale, 1));
   --space-2: calc(4px * var(--ui-scale, 1));
   --space-3: calc(8px * var(--ui-scale, 1));
-  --space-4: calc(12px * var(--ui-scale, 1));
+  --space-4: calc(12px * var(--ui-scale, 1) * var(--ui-font-scale, 1));
   --space-5: calc(16px * var(--ui-scale, 1));
   --topbar-h: calc(34px * var(--ui-scale, 1));
   --tab-h: calc(28px * var(--ui-scale, 1));
@@ -41,6 +41,7 @@
   --down: #5a5266;
   --danger: #ff7a7a;
   --warning: #ffcc66;
+  --host-control: #ff9380;
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
   color-scheme: dark;
 }
@@ -64,6 +65,7 @@
   --down: #a79db5;
   --danger: #c93a3a;
   --warning: #b07800;
+  --host-control: #a8372c;
   --shadow: 0 8px 28px rgba(40, 20, 60, 0.18);
   color-scheme: light;
 }

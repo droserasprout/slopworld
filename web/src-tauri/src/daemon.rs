@@ -8,8 +8,8 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -34,6 +34,7 @@ const OFFER: &str = "slopworld.protobuf.v2.deflate,slopworld.protobuf.v2";
 
 // ---- endpoint ----------------------------------------------------------------
 
+#[derive(Clone, PartialEq, Eq)]
 struct Endpoint {
     /// Directory base: relative routes keep the daemon's mount path.
     base: Url,
@@ -53,8 +54,12 @@ fn descriptor_path() -> PathBuf {
     }
     let config = std::env::var_os("SLOPD_CONFIG_ROOT")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("XDG_CONFIG_HOME").map(|base| PathBuf::from(base).join("slopworld")))
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config/slopworld")))
+        .or_else(|| {
+            std::env::var_os("XDG_CONFIG_HOME").map(|base| PathBuf::from(base).join("slopworld"))
+        })
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config/slopworld"))
+        })
         .unwrap_or_else(|| PathBuf::from("slopworld"));
     config.join("endpoints/local.toml")
 }
@@ -93,8 +98,21 @@ fn api_route(base: &Url, path: &str) -> Result<Url> {
 
 pub struct Bridge {
     http: reqwest::Client,
-    sockets: Arc<Mutex<HashMap<u64, mpsc::UnboundedSender<Outbound>>>>,
+    sockets: Arc<Mutex<HashMap<u64, SocketRoute>>>,
+    endpoint_identity: Mutex<Option<(Endpoint, u64)>>,
     next_socket: AtomicU64,
+}
+
+struct SocketRoute {
+    endpoint: Endpoint,
+    outbound: mpsc::UnboundedSender<Outbound>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SocketConnect {
+    id: u64,
+    endpoint_identity: u64,
 }
 
 enum Outbound {
@@ -113,6 +131,7 @@ impl Default for Bridge {
                 .build()
                 .expect("HTTP client"),
             sockets: Arc::default(),
+            endpoint_identity: Mutex::default(),
             next_socket: AtomicU64::new(1),
         }
     }
@@ -144,7 +163,11 @@ pub struct HttpFailure {
 
 impl HttpFailure {
     fn local(message: impl ToString) -> Self {
-        Self { status: 0, message: message.to_string(), body: Vec::new() }
+        Self {
+            status: 0,
+            message: message.to_string(),
+            body: Vec::new(),
+        }
     }
 }
 
@@ -161,10 +184,27 @@ pub async fn daemon_http(
         }
         other => return Err(HttpFailure::local(format!("unsupported method {other}"))),
     };
-    let path = header(&request, "x-path").map_err(HttpFailure::local)?.to_owned();
+    let path = header(&request, "x-path")
+        .map_err(HttpFailure::local)?
+        .to_owned();
     let body = raw_body(&request);
+    let id = header(&request, "x-socket")
+        .and_then(|id| id.parse::<u64>().map_err(|_| "bad socket id".into()))
+        .map_err(HttpFailure::local)?;
+    let (accepted, outbound) = {
+        let sockets = bridge.sockets.lock().expect("socket table");
+        let route = sockets
+            .get(&id)
+            .ok_or_else(|| HttpFailure::local("socket closed"))?;
+        (route.endpoint.clone(), route.outbound.clone())
+    };
 
-    let endpoint = endpoint().await.map_err(|e| HttpFailure::local(format!("{e:#}")))?;
+    let current = endpoint().await;
+    if current.as_ref().ok() != Some(&accepted) {
+        drop(outbound.send(Outbound::Close));
+        return Err(HttpFailure::local("Daemon endpoint changed. Reconnecting."));
+    }
+    let endpoint = accepted;
     let url = api_route(&endpoint.base, &path).map_err(|e| HttpFailure::local(format!("{e:#}")))?;
     let mut outgoing = bridge
         .http
@@ -174,7 +214,10 @@ pub async fn daemon_http(
     if method != reqwest::Method::GET {
         outgoing = outgoing.body(body);
     }
-    let reply = outgoing.send().await.map_err(|e| HttpFailure::local(format!("{path}: {e}")))?;
+    let reply = outgoing
+        .send()
+        .await
+        .map_err(|e| HttpFailure::local(format!("{path}: {e}")))?;
     let status = reply.status();
     let bytes = reply
         .bytes()
@@ -206,13 +249,24 @@ pub async fn daemon_connect(
     messages: Channel<InvokeResponseBody>,
     status: Channel<SocketStatus>,
     bridge: tauri::State<'_, Bridge>,
-) -> Result<u64, String> {
+) -> Result<SocketConnect, String> {
     let endpoint = endpoint().await.map_err(|e| format!("{e:#}"))?;
     let mut target = endpoint.base.join("ws").map_err(|e| e.to_string())?;
-    let scheme = if target.scheme() == "https" { "wss" } else { "ws" };
-    target.set_scheme(scheme).map_err(|()| "invalid socket scheme".to_owned())?;
-    let mut upstream = target.as_str().into_client_request().map_err(|e| e.to_string())?;
-    upstream.headers_mut().insert("x-slop-token", endpoint.token);
+    let scheme = if target.scheme() == "https" {
+        "wss"
+    } else {
+        "ws"
+    };
+    target
+        .set_scheme(scheme)
+        .map_err(|()| "invalid socket scheme".to_owned())?;
+    let mut upstream = target
+        .as_str()
+        .into_client_request()
+        .map_err(|e| e.to_string())?;
+    upstream
+        .headers_mut()
+        .insert("x-slop-token", endpoint.token.clone());
     upstream
         .headers_mut()
         .insert("sec-websocket-protocol", HeaderValue::from_static(OFFER));
@@ -243,17 +297,37 @@ pub async fn daemon_connect(
     // Commit: register the outbound queue, then start the pumps.
     let id = bridge.next_socket.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = mpsc::unbounded_channel();
-    bridge.sockets.lock().expect("socket table").insert(id, tx);
+    let endpoint_identity = {
+        let mut identity = bridge.endpoint_identity.lock().expect("endpoint identity");
+        match identity.as_ref() {
+            Some((previous, identity)) if previous == &endpoint => *identity,
+            _ => {
+                *identity = Some((endpoint.clone(), id));
+                id
+            }
+        }
+    };
+    bridge.sockets.lock().expect("socket table").insert(
+        id,
+        SocketRoute {
+            endpoint,
+            outbound: tx,
+        },
+    );
     let sockets = Arc::clone(&bridge.sockets);
     tauri::async_runtime::spawn(async move {
         let reason = pump(socket, inflater, rx, &messages).await;
         sockets.lock().expect("socket table").remove(&id);
         drop(status.send(SocketStatus::Closed { reason }));
     });
-    Ok(id)
+    Ok(SocketConnect {
+        id,
+        endpoint_identity,
+    })
 }
 
-type Upstream = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+type Upstream =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 /// Full-duplex relay until either side ends. Returns the close reason.
 async fn pump(
@@ -304,17 +378,21 @@ async fn pump(
 /// Queue one client message. Order is preserved per socket.
 #[tauri::command]
 pub fn daemon_send(request: Request<'_>, bridge: tauri::State<'_, Bridge>) -> Result<(), String> {
-    let id: u64 = header(&request, "x-socket")?.parse().map_err(|_| "bad socket id")?;
+    let id: u64 = header(&request, "x-socket")?
+        .parse()
+        .map_err(|_| "bad socket id")?;
     let sockets = bridge.sockets.lock().expect("socket table");
-    let tx = sockets.get(&id).ok_or("socket closed")?;
-    tx.send(Outbound::Message(raw_body(&request)))
+    let route = sockets.get(&id).ok_or("socket closed")?;
+    route
+        .outbound
+        .send(Outbound::Message(raw_body(&request)))
         .map_err(|_| "socket closed".to_owned())
 }
 
 #[tauri::command]
 pub fn daemon_close(id: u64, bridge: tauri::State<'_, Bridge>) {
-    if let Some(tx) = bridge.sockets.lock().expect("socket table").get(&id) {
-        drop(tx.send(Outbound::Close));
+    if let Some(route) = bridge.sockets.lock().expect("socket table").get(&id) {
+        drop(route.outbound.send(Outbound::Close));
     }
 }
 

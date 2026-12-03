@@ -9,6 +9,7 @@ import { useValue } from "./reactive";
 
 export function TopBarContext() {
   const app = useApp();
+  const preferences = useValue(app.services.preferences.layers);
   const sessions = useValue(app.hub.sessions);
   const status = useValue(app.hub.status);
   const layout = useValue(app.workspace.layout);
@@ -26,7 +27,8 @@ export function TopBarContext() {
   const agents = () => sessions().filter((s) => !s.host && !s.ephemeral && !s.worker?.enabled).length;
 
   return (
-    <span class="topbar-context" aria-live="polite">
+    <span class={["topbar-context", { centered: preferences().device.statusbarSummaryPosition === "center",
+      "clock-centered": preferences().device.statusbarClockPosition === "center" }]} aria-live="polite">
       <Switch>
         <Match when={session()}>
           {(current) => {

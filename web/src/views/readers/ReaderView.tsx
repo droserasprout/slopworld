@@ -10,6 +10,7 @@ import { Button, Select, Status } from "../../ui/kit/Fields";
 import { useValue } from "../../ui/reactive";
 import { MarkdownPreview } from "../markdown/MarkdownPreview";
 import type { ViewDefinition, ViewProps } from "../registry";
+import { codeTheme } from "./codeTheme";
 import { parseLineTarget } from "./targets";
 import { ReaderImage } from "./ReaderImage";
 import "./reader.css";
@@ -93,8 +94,8 @@ function ReaderView(props: ViewProps) {
   const readerLine = () => parseLineTarget(props.pane.props.line ?? "");
   const markdown = () => isMarkdown(path()) && !source() && !readerLine();
   createEffect(
-    () => [text(), theme(), identity(), connection().kind, markdown()] as const,
-    ([text, theme, , , markdown]) => {
+    () => [text(), theme(), themes()?.engine ?? "", identity(), connection().kind, markdown()] as const,
+    ([text, theme, engine, , , markdown]) => {
       setHighlighted(undefined);
       setHighlightError("");
       if (!text || markdown || !hub.connected) return;
@@ -102,7 +103,7 @@ function ReaderView(props: ViewProps) {
       const generation = hub.generation;
       const name = baseName(props.pane.props.path ?? "");
       const language = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : name.toLowerCase();
-      void files.highlight({ text, language, theme }).then((value) => {
+      void files.highlight({ text, language, engine, theme: codeTheme(engine, theme) }).then((value) => {
         if (current && generation === hub.generation && value) setHighlighted(value);
       }, (failure: unknown) => {
         if (current && generation === hub.generation) setHighlightError(describeError(failure));
@@ -192,7 +193,7 @@ function ReaderView(props: ViewProps) {
   );
 }
 
-function SourceText(props: { text: string; highlighted?: string; line?: number; numbers: boolean }) {
+export function SourceText(props: { text: string; highlighted?: string; line?: number; numbers: boolean }) {
   const raw = createMemo(() => props.text.split(/\r?\n/));
   const colored = createMemo(() => props.highlighted?.split(/\r?\n/).map((line) => parseLine(line, defaultTheme)));
   return (

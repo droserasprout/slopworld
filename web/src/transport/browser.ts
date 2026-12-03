@@ -9,9 +9,10 @@ const CONNECT_TIMEOUT_MS = 5000;
 export class BrowserTransport implements Transport {
   readonly kind = "browser";
 
-  async http(method: HttpMethod, path: string, body?: Uint8Array): Promise<Uint8Array> {
+  async http(method: HttpMethod, path: string, body?: Uint8Array, keepalive?: boolean): Promise<Uint8Array> {
     const response = await fetch(path, {
       method,
+      keepalive,
       headers: { "content-type": "application/x-protobuf" },
       body: body && method !== "GET" ? new Uint8Array(body) : undefined,
       credentials: "same-origin",

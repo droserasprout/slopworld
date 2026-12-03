@@ -32,10 +32,14 @@ export class Resource<T, C extends EventCase = EventCase> {
   #pending: Promise<void> | null = null;
   #detach: (() => void)[] = [];
 
+  #endpoint: number | undefined;
+
   constructor(
     readonly hub: Hub,
     readonly options: ResourceOptions<T, C>,
-  ) {}
+  ) {
+    this.#endpoint = hub.endpointIdentity?.get();
+  }
 
   retain(): () => void {
     if (this.#refs++ === 0) this.#attach();
@@ -49,6 +53,7 @@ export class Resource<T, C extends EventCase = EventCase> {
 
   /** Authoritative read. Resolves once the newest outstanding read settles. */
   refresh(): Promise<void> {
+    this.#resetEndpoint();
     const revision = ++this.#revision;
     const generation = this.hub.generation;
     if (!this.hub.connected) return Promise.resolve();
@@ -78,7 +83,20 @@ export class Resource<T, C extends EventCase = EventCase> {
     this.value.set(value);
   }
 
+  #resetEndpoint(): void {
+    const endpoint = this.hub.endpointIdentity?.get();
+    if (endpoint === this.#endpoint) return;
+    this.#endpoint = endpoint;
+    this.#revision++;
+    this.#pending = null;
+    this.loading.set(false);
+    this.error.set(null);
+    this.value.set(null);
+  }
+
   #attach(): void {
+    const offEndpoint = this.hub.endpointIdentity?.subscribe(() => this.#resetEndpoint());
+    if (offEndpoint) this.#detach.push(offEndpoint);
     this.#detach.push(this.hub.onConnected(() => void this.refresh()));
     for (const kind of this.options.refreshOn ?? []) {
       this.#detach.push(

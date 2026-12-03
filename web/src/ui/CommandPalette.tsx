@@ -7,6 +7,7 @@ import { creationEntries, type CreationEntry } from "../app/creation";
 import { Value } from "../hub/value";
 import { openSession } from "../sidebar/agents/AgentsTree";
 import { useValue } from "./reactive";
+import { shortcutLabel } from "../workspace/commands";
 
 /** Set before opening the palette to start in the Add… levels. */
 export const paletteAddMode = new Value(false);
@@ -96,7 +97,7 @@ function PaletteBody() {
         id: c.id,
         title: c.category ? `${c.category}: ${c.title}` : c.title,
         detail: "",
-        keys: app.commands.keysFor(c.id).join(", "),
+        keys: app.commands.keysFor(c.id).map(shortcutLabel).join(", "),
         run: () => app.commands.run(c.id),
       }));
     const sessionEntries: Entry[] = sessions().map((s) => ({

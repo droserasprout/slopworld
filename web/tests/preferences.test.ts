@@ -63,6 +63,21 @@ describe("daemon preferences", () => {
     });
     expect(preferences.layers.get().shared).toEqual({ uiTheme: "dracula", colorMode: "light" });
   });
+  it("removes an override and rebases the deletion across a server conflict", async () => {
+    const daemon = new Daemon();
+    daemon.readPreferences = async () => preference(1n, {}, { uiFont: "Example Mono", sidebarWidth: 300 });
+    const { preferences } = setup(daemon);
+    await wait();
+    daemon.savePreferences.mockImplementationOnce(async () => {
+      daemon.readPreferences = async () => preference(2n, {}, { uiFont: "Updated Mono", sidebarWidth: 340 });
+      throw new DaemonHttpError(409, new Uint8Array(), "conflict");
+    }).mockImplementationOnce(async () => preference(3n, {}, { sidebarWidth: 340 }));
+    preferences.reset("device", "uiFont");
+    expect(preferences.layers.get().device).toEqual({ sidebarWidth: 300 });
+    await wait(450);
+    expect(daemon.savePreferences.mock.calls[1]?.[0].deviceJson).toBe('{"sidebarWidth":340}');
+    expect(preferences.layers.get().device).toEqual({ sidebarWidth: 340 });
+  });
 });
 
 it("preserves edits and identifies conflicts when daemon drafts are reloaded", () => {

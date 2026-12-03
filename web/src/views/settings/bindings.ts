@@ -2,12 +2,15 @@
 
 import type { AppContext } from "../../app/context";
 import { object } from "../../app/services/preferences";
-import { setTerminalFont, terminalFontPreference } from "../../platform/fonts";
+import { DEFAULT_TERMINAL_FONT, setTerminalFont, terminalFontPreference } from "../../platform/fonts";
 
 export function bindPreferences(app: AppContext): void {
-  const { preferences, files } = app.services;
+  const { preferences, files, jukebox } = app.services;
   let shortcuts: unknown;
   let updatingFont = false;
+  const legacyFont = terminalFontPreference.get();
+  let hasFamily = false;
+  let hasSize = false;
   const update = () => {
     const { shared, device } = preferences.layers.get();
     if (shortcuts !== shared.keybindings) {
@@ -17,19 +20,32 @@ export function bindPreferences(app: AppContext): void {
       )));
     }
     const font = terminalFontPreference.get();
-    const family = typeof device.terminalFont === "string" ? device.terminalFont : font.family;
-    const size = typeof device.terminalSize === "number" ? device.terminalSize : font.size;
+    hasFamily ||= typeof device.terminalFont === "string";
+    hasSize ||= typeof device.terminalSize === "number";
+    const family = typeof device.terminalFont === "string" ? device.terminalFont
+      : hasFamily ? DEFAULT_TERMINAL_FONT.family : legacyFont.family;
+    const size = typeof device.terminalSize === "number" ? device.terminalSize
+      : hasSize ? DEFAULT_TERMINAL_FONT.size : legacyFont.size;
     if (family !== font.family || size !== font.size) {
       updatingFont = true;
       setTerminalFont({ family, size });
       updatingFont = false;
     }
+    jukebox.applyDevicePreferences(device);
     const hidden = device.sidebarHiddenFiles === true;
     const ignored = device.sidebarIgnoredFiles === true;
     const options = files.listingOptions.get();
     if (hidden !== options.hidden || ignored !== options.ignored) files.listingOptions.set({ hidden, ignored });
   };
   preferences.layers.subscribe(update);
+  jukebox.muted.subscribe((muted) => preferences.set("device", "radioMute", muted));
+  jukebox.output.subscribe((output) => {
+    // Desktop only offers the daemon output; leave an imported browser output untouched.
+    if (app.hub.transport.kind === "browser") preferences.set("device", "radioOutput", output);
+  });
+  jukebox.selection.subscribe((selection) => {
+    if (selection) preferences.set("device", "radio", `${selection.station}:${selection.stream}`);
+  });
   terminalFontPreference.subscribe(({ size, family }) => {
     if (updatingFont) return;
     preferences.set("device", "terminalSize", size);

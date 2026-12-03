@@ -259,7 +259,6 @@ export function AgentsTree() {
                 selected={current() === (row().node as SessionNode).name}
                 cursor={target()?.node.id === row().node.id}
                 indicators={layers().device.agentIndicators !== false}
-                bell={layers().shared.terminalBell !== false}
                 onPick={() => setCursor(row().node.id)} />
             </Match>
           </Switch>
@@ -294,7 +293,7 @@ function ProjectHead(props: { row: FlatRow; node: ProjectNode; cursor: boolean; 
 
 function SessionRow(props: {
   row: FlatRow; node: SessionNode; now: number; open: boolean; selected: boolean; cursor: boolean;
-  indicators: boolean; bell: boolean; onPick: () => void;
+  indicators: boolean; onPick: () => void;
 }) {
   const app = useApp();
   const session = () => props.node.session;
@@ -332,7 +331,7 @@ function SessionRow(props: {
           <span class="tree-text">
             <span class="tree-line">
               <span class="tree-name">{name()}</span>
-              <Show when={props.bell && session().runtime?.bell}>
+              <Show when={session().runtime?.bell}>
                 <span class="agent-attention" title="Terminal bell" aria-label="Terminal bell">●</span>
               </Show>
               <Show when={age()}>
@@ -365,7 +364,7 @@ function SessionRow(props: {
             <Show when={summary(session()) && summary(session()) !== session().name}>
               <span class="tree-context">{session().name}</span>
             </Show>
-            <Show when={props.bell && session().runtime?.bell}>
+            <Show when={session().runtime?.bell}>
               <span class="agent-attention" title="Terminal bell" aria-label="Terminal bell">●</span>
             </Show>
           </span>

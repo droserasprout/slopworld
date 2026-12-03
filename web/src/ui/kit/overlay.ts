@@ -1,29 +1,68 @@
 //! Overlay host: one stack of modal dialogs and popup menus above the workspace.
 //!
-//! Features open overlays imperatively (`openDialog`, `openMenu`); the host in
-//! `Overlays.tsx` renders them. Closing returns keyboard focus to the workspace.
+//! Features open overlays imperatively (`openMenu`, `openDialog` and the helpers in
+//! `prompts.tsx`); the host in `Dialogs.tsx` renders them. Closing returns keyboard
+//! focus to the workspace unless another overlay is still open.
 
 import type { JSX } from "@solidjs/web";
 import { Value } from "../../hub/value";
+import type { Box } from "./menuModel";
+
+export type MenuTone = "warn" | "danger" | "host-control";
 
 export interface MenuItem {
   readonly label: string;
+  /** Right-hand text: a shortcut label or a short value. */
   readonly detail?: string;
+  /** Hover text. */
+  readonly tip?: string;
   readonly disabled?: boolean;
   readonly danger?: boolean;
+  readonly tone?: MenuTone;
   readonly separator?: boolean;
-  /** A submenu; choosing the item replaces the menu with these items in place. */
+  /**
+   * A tick column (`UiLayout.ToggleOption`). Space flips it and keeps the menu open;
+   * a click flips it and closes. An accessor reads live state after each flip.
+   */
+  readonly checked?: boolean | (() => boolean);
+  /**
+   * A submenu, asked for when it opens rather than when the parent is built, so it
+   * shows live state. Any click on the row opens it at once; hover opens it after a delay.
+   */
   readonly children?: () => readonly MenuItem[];
+  /** On a submenu row: the label part runs this and the arrow opens the submenu. */
+  readonly toggle?: () => void;
+  /** An editable row (`UiMenuInput`). The feature validates and submits; Enter submits. */
+  readonly input?: {
+    readonly placeholder: string;
+    /** An error message, or null when the value is acceptable. */
+    validate?(value: string): string | null;
+    submit(value: string): void;
+  };
   run?(): void;
 }
 
+export type MenuItems = readonly MenuItem[] | (() => readonly MenuItem[]);
+
 export type Overlay =
-  | { readonly kind: "menu"; readonly id: number; readonly x: number; readonly y: number; readonly items: readonly MenuItem[] }
+  | {
+      readonly kind: "menu";
+      readonly id: number;
+      /** A point (pointer menus) or a control's screen box (selectors hang under it). */
+      readonly at: { readonly x: number; readonly y: number } | Box;
+      readonly items: MenuItems;
+      /** Called once when the menu closes for any reason. */
+      readonly onClose?: () => void;
+      /** The control that opened it; a press there is the control's to handle (it closes). */
+      readonly source?: Element;
+    }
   | {
       readonly kind: "dialog";
       readonly id: number;
       readonly title: string;
       readonly wide?: boolean;
+      /** Whether the title carries a close cross (`UiWindow.Closable`). */
+      readonly closable?: boolean;
       render(close: () => void): JSX.Element;
     };
 
@@ -31,24 +70,51 @@ export const overlays = new Value<readonly Overlay[]>([]);
 let nextId = 1;
 
 export function closeOverlay(id: number): void {
+  const closing = overlays.get().find((o) => o.id === id);
+  if (!closing) return;
   overlays.set(overlays.get().filter((o) => o.id !== id));
+  if (closing.kind === "menu") closing.onClose?.();
 }
 
-export function openMenu(x: number, y: number, items: readonly MenuItem[]): void {
-  const menu: Overlay = { kind: "menu", id: nextId++, x, y, items };
-  overlays.set([...overlays.get().filter((o) => o.kind !== "menu"), menu]);
+/** Close every menu, e.g. before the screen they belong to is replaced (`UiMenu.CloseAll`). */
+export function closeMenus(): void {
+  for (const overlay of overlays.get()) if (overlay.kind === "menu") closeOverlay(overlay.id);
+}
+
+/** Open a menu at a point. A new menu replaces any open one. Returns its id. */
+export function openMenu(x: number, y: number, items: MenuItems, options: { onClose?: () => void } = {}): number {
+  return openMenuAt({ x, y }, items, options);
+}
+
+/** Open a menu under a control (`UiSelector.Menu`), at least as wide as the control. */
+export function openMenuUnder(element: Element, items: MenuItems, options: { onClose?: () => void } = {}): number {
+  const box = element.getBoundingClientRect();
+  return openMenuAt({ x: box.left, y: box.top, width: box.width, height: box.height }, items, { ...options, source: element });
+}
+
+function openMenuAt(at: { x: number; y: number } | Box, items: MenuItems, options: { onClose?: () => void; source?: Element }): number {
+  closeMenus();
+  const menu: Overlay = { kind: "menu", id: nextId++, at, items, onClose: options.onClose, source: options.source };
+  overlays.set([...overlays.get(), menu]);
+  return menu.id;
 }
 
 /** Open a modal dialog; `render` receives `close`. Returns `close`. */
-export function openDialog(title: string, render: (close: () => void) => JSX.Element, options: { wide?: boolean } = {}): () => void {
+export function openDialog(
+  title: string,
+  render: (close: () => void) => JSX.Element,
+  options: { wide?: boolean; closable?: boolean } = {},
+): () => void {
+  // A dialog takes the keyboard; a menu left open behind it would keep stale actions.
+  closeMenus();
   const id = nextId++;
-  overlays.set([...overlays.get(), { kind: "dialog", id, title, wide: options.wide, render }]);
+  overlays.set([...overlays.get(), { kind: "dialog", id, title, wide: options.wide, closable: options.closable ?? true, render }]);
   return () => closeOverlay(id);
 }
 
 /** Yes/no confirmation built into the page (the viewer has no native confirm()). */
 export function confirmAction(title: string, message: string, action: string, run: () => void, danger = false): void {
-  void import("./Dialogs").then(({ ConfirmBody }) =>
-    openDialog(title, (close) => ConfirmBody({ message, action, danger, close, run })),
+  void import("./prompts").then(({ showAlert }) =>
+    showAlert({ title, message, primary: action, onPrimary: run, secondary: "Cancel", danger }),
   );
 }
