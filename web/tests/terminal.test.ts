@@ -225,7 +225,7 @@ describe("renderer and latency", () => {
       setTransform: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
     };
     const canvas = () => ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
-    const renderer = new TerminalRenderer(canvas(), defaultTheme, { family: "monospace", size: 14 }, canvas());
+    const renderer = new TerminalRenderer(canvas(), defaultTheme, { family: "monospace", size: 14 }, canvas);
     return { ctx, renderer };
   }
 
@@ -237,6 +237,21 @@ describe("renderer and latency", () => {
     expect(ctx.fillRect).not.toHaveBeenCalled();
     renderer.paint(frame(["top", "edited"]), true);
     expect(ctx.fillRect).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws a plain ASCII run in one call only when the font keeps it on the grid", () => {
+    const grid = (advance: number) => {
+      const ctx = {
+        fillRect: vi.fn(), fillText: vi.fn(), drawImage: vi.fn(), textRendering: "auto", font: "",
+        measureText: vi.fn((text: string) => ({ width: text.length * advance })),
+        setTransform: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
+      };
+      const canvas = () => ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
+      new TerminalRenderer(canvas(), defaultTheme, { family: "monospace", size: 14 }, canvas).paint(frame(["ab->cd", "日本"]), false);
+      return ctx.fillText.mock.calls.map((call) => call[0]);
+    };
+    // Monospace: the ASCII row is one call; the wide glyphs stay one call each.
+    expect(grid(8)).toEqual(["ab->cd", "日", "本"]);
   });
 
   it("scrolls history by moving painted rows, and between lines without painting", () => {
