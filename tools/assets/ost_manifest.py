@@ -31,11 +31,6 @@ def outputs(root: Path) -> dict[Path, str]:
         + 'pub(super) const TRACKS: &[(&str, &[u8])] = &[\n'
         + ''.join(f'    track!("{track}"),\n' for track in tracks)
         + '];\n',
-        root / 'slopweb/runtime/Adapters/BrowserOstManifest.cs': header
-        + 'namespace BrowserAdapters;\n\ninternal static class BrowserOstManifest\n{\n'
-        + '    internal static readonly string[] Tracks =\n    [\n'
-        + ''.join(f'        "{track}",\n' for track in tracks)
-        + '    ];\n}\n',
     }
 
 

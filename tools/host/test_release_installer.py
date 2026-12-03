@@ -283,7 +283,7 @@ def test_unknown_hosts_require_unambiguous_manager_and_query_tool(commands: list
     'keys,expected',
     [
         (['down', 'space', 'down', 'space', 'enter'], ['slopd', 'slopctl']),
-        (['up', 'space', 'enter'], ['slopweb']),
+        (['up', 'space', 'enter'], ['slopcar']),
         (['space', 'space', 'enter'], []),
         (['space', 'escape'], None),
     ],
@@ -475,12 +475,12 @@ def test_cli_install_never_prompts_for_sudo_or_package_input() -> None:
 
 @pytest.mark.parametrize('distribution', ['arch', 'debian', 'fedora'])
 @pytest.mark.parametrize('action', ['--install', '--remove'])
-def test_slopweb_cli_changes_leave_native_components_unchanged(distribution: str, action: str) -> None:
+def test_slopcar_cli_changes_leave_native_components_unchanged(distribution: str, action: str) -> None:
     host = installer.Host(distribution, 'amd64', 'Host')
     with (
-        patch('tools.host.release_installer.sys.argv', ['install.py', action, 'slopweb', '--version', '1.2.3']),
+        patch('tools.host.release_installer.sys.argv', ['install.py', action, 'slopcar', '--version', '1.2.3']),
         patch.object(installer, 'detect_host', return_value=host),
-        patch.object(installer, 'installed_versions', return_value={'slopweb': '1.0.0', 'slopworld': '1.0.0'}),
+        patch.object(installer, 'installed_versions', return_value={'slopcar': '1.0.0', 'slopworld': '1.0.0'}),
         patch.object(installer, 'fetch_packages', return_value=[]) as fetch,
         patch.object(installer, 'install_packages'),
         patch.object(installer, 'remove_packages') as remove,
@@ -489,8 +489,8 @@ def test_slopweb_cli_changes_leave_native_components_unchanged(distribution: str
         installer.main()
     menu.assert_not_called()
     if action == '--install':
-        assert fetch.call_args.args[:3] == (host, '1.2.3', ['slopweb'])
+        assert fetch.call_args.args[:3] == (host, '1.2.3', ['slopcar'])
         assert remove.call_args.args[1] == []
     else:
         fetch.assert_not_called()
-        assert remove.call_args.args[1] == ['slopweb']
+        assert remove.call_args.args[1] == ['slopcar']

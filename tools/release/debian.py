@@ -46,8 +46,6 @@ def package(
         staging = workspace / product
         if product == 'slopcar':
             shared.stage_sidecar(staging, binary_dir or ROOT / 'target/release', revision, version)
-        elif product == 'slopweb':
-            shared.stage_slopweb(staging, revision, version, binary_dir)
         else:
             shared.stage_system(staging, binary_dir or ROOT / 'target/release', product)
             if product == 'slopworld':
@@ -59,7 +57,7 @@ def package(
         source_control = workspace / 'debian/control'
         source_control.parent.mkdir()
         source_control.write_text(f'Source: {product}\n\nPackage: {product}\nArchitecture: any\n')
-        binary = staging / ('usr/share/slopweb/slopweb-host' if product == 'slopweb' else f'usr/bin/{product}')
+        binary = staging / f'usr/bin/{product}'
         result = run(
             ['dpkg-shlibdeps', '-O', str(binary)],
             cwd=workspace,

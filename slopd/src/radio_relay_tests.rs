@@ -1,10 +1,9 @@
-//! Exercise both production HTTP routers and real station sockets without starting a game.
+//! Exercise the daemon's radio relay against real station sockets without starting a game.
 
 use super::{app, manager};
 use axum::Router;
 use reqwest::{Client, Response, StatusCode};
-use slopweb::server::{ConnectionSource, ServerConfig};
-use std::{path::Path, time::Duration};
+use std::time::Duration;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::TcpListener,
@@ -53,38 +52,16 @@ async fn station(title: &'static str) -> (String, JoinHandle<()>) {
     (format!("http://{address}"), closed)
 }
 
-async fn host(root: &Path, daemon: &str) -> String {
-    let listener = bind().await;
-    let port = listener.local_addr().unwrap().port();
-    let config = ServerConfig {
-        root: root.to_owned(),
-        port,
-        public_origin: None,
-        connection: ConnectionSource::Direct {
-            url: daemon.to_owned(),
-            token: Some("root-secret".into()),
-            token_file: None,
-        },
-    };
-    let router = slopweb::server::router(config, port, None).await.unwrap();
-    serve(listener, router).await
-}
-
 struct LocalPlayback {
     url: String,
     title_url: String,
     body: Response,
 }
 
-async fn playback(client: &Client, host: &str, stream: &str) -> LocalPlayback {
+async fn playback(client: &Client, daemon: &str, stream: &str) -> LocalPlayback {
     let id = uuid::Uuid::new_v4();
-    let url = format!("{host}/host/media/radio?station=test&stream={stream}&listener={id}");
-    let mut body = client
-        .get(&url)
-        .header("sec-fetch-site", "same-origin")
-        .send()
-        .await
-        .unwrap();
+    let url = format!("{daemon}/media/radio?station=test&stream={stream}&listener={id}");
+    let mut body = media_get(client, &url).await;
     assert_eq!(body.status(), StatusCode::OK);
     assert_eq!(body.headers()["content-type"], "audio/aac");
     assert_eq!(body.headers()["cache-control"], "no-store");
@@ -95,7 +72,7 @@ async fn playback(client: &Client, host: &str, stream: &str) -> LocalPlayback {
     assert_eq!(&received, b"\xffABCDEF\0");
     LocalPlayback {
         url,
-        title_url: format!("{host}/host/media/radio/title?listener={id}"),
+        title_url: format!("{daemon}/media/radio/title?listener={id}"),
         body,
     }
 }
@@ -103,14 +80,14 @@ async fn playback(client: &Client, host: &str, stream: &str) -> LocalPlayback {
 async fn media_get(client: &Client, url: &str) -> Response {
     client
         .get(url)
-        .header("sec-fetch-site", "same-origin")
+        .header(crate::shared::protocol::TOKEN_HEADER, "root-secret")
         .send()
         .await
         .unwrap()
 }
 
 #[tokio::test]
-async fn radio_relay_streams_independently_and_cancels_silent_station_through_host() {
+async fn radio_relay_streams_independently_and_cancels_silent_station() {
     let Some(root) = crate::test_support::isolated_with_env(|command, root| {
         command
             .env("SLOPD_CONFIG_ROOT", root)
@@ -129,11 +106,10 @@ async fn radio_relay_streams_independently_and_cancels_silent_station_through_ho
     let player = &manager.application.music;
     let shared = player.state().await;
     let daemon = serve(bind().await, app(&manager)).await;
-    let host = host(&root, &daemon).await;
     let client = Client::builder().no_proxy().build().unwrap();
     timeout(WAIT, async {
-        let one = playback(&client, &host, "low").await;
-        let two = playback(&client, &host, "high").await;
+        let one = playback(&client, &daemon, "low").await;
+        let two = playback(&client, &daemon, "high").await;
         assert_eq!(media_get(&client, &one.url).await.status(), 409);
         let title = media_get(&client, &one.title_url)
             .await
