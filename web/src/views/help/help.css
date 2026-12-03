@@ -1,0 +1,9 @@
+.help-view { height: 100%; overflow: auto; padding: var(--space-5); }
+.help-view h1 { margin: 0 0 var(--space-2); font-size: var(--text-lg); }
+.help-note { margin: 0 0 var(--space-4); color: var(--fg-muted); font-size: var(--text-sm); }
+.help-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: var(--space-4); }
+.help-group h2 { margin: 0 0 var(--space-2); font-size: var(--text-md); color: var(--fg-muted); }
+.help-group dl { display: grid; grid-template-columns: minmax(104px, max-content) 1fr; gap: var(--space-1) var(--space-3); margin: 0; }
+.help-group dt { text-align: right; }
+.help-group dd { margin: 0; }
+.help-group kbd { font-family: var(--font-mono); font-size: var(--text-xs); padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); }

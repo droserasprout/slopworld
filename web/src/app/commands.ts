@@ -1,34 +1,52 @@
 //! Workspace-level commands and their default chords.
 //!
-//! Defaults follow the mod where it had one (F1–F6 sidebar tabs, Ctrl+` palette,
-//! Alt+Z/X sessions, Alt+1..0 session by position, Shift+Escape close pane). Feature
-//! commands live with their features and register through `CommandRegistry`.
+//! Defaults follow the mod (docs/src/reference/keyboard-shortcuts.md): F1 the
+//! workspace tree, F2–F6 sidebar tabs, F9 the Open section, F10 board, F12 terminal, ? help, Ctrl+` palette, Alt+Z/X
+//! sessions, Alt+A/S open files, Alt+1..0 session by tree position, Shift+Escape
+//! close pane. Feature commands live with their features and register through
+//! `CommandRegistry`.
 
-import { openSession } from "../sidebar/agents/AgentsTab";
 import { visibleAgentState } from "./services/sessions";
 import { sidebarTabs } from "../sidebar/registry";
+import { foldedIds, setFolded } from "../sidebar/tree/folds";
+import { OPEN_SECTION, sessionOrder } from "../sidebar/tree/nodes";
 import { terminalCommands } from "../terminal/commands";
+import { paletteAddMode } from "../ui/CommandPalette";
 import { agentCommands } from "../views/agents/agentCommands";
 import { toggleBoard } from "../views/board/BoardView";
+import { toggleHelp } from "../views/help/ShortcutHelpView";
 import { openSettings } from "../views/settings/SettingsView";
 import type { Command } from "../workspace/commands";
 import type { AppContext } from "./context";
 
+/** Focus is somewhere keys are text: a field, an editor, or a terminal's input. */
+export function typingTarget(element: Element | null = document.activeElement): boolean {
+  if (!(element instanceof HTMLElement)) return false;
+  return element.isContentEditable || element.matches("input, textarea, select");
+}
+
+/**
+ * F12 (mod `WorkspaceHotkeys.Toggle`): leave a focused terminal by closing its pane;
+ * otherwise show the sidebar's session, the last visited one, or any live one.
+ */
+export function toggleTerminal(app: AppContext): void {
+  const { workspace, sidebar } = app;
+  const pane = workspace.focusedPane();
+  if (pane?.view === "terminal") {
+    workspace.close(pane.id);
+    return;
+  }
+  const sessions = app.services.sessions.catalog.value.get() ?? [];
+  const live = new Set(sessions.filter((s) => s.runtime?.alive).map((s) => s.name));
+  const name = [sidebar.navigation.last(false), ...sessionOrder(sidebar.agentRows()), ...live]
+    .find((candidate) => candidate !== undefined && live.has(candidate));
+  if (name) workspace.open("terminal", { session: name }, { reuseBy: ["session"] });
+}
+
 export function workspaceCommands(app: AppContext): Command[] {
-  const { workspace, hub } = app;
-  const sessions = () => app.services.sessions.catalog.value.get() ?? [];
-  const sessionNames = () => sessions().map((s) => s.name);
-  const currentSession = () => {
-    const pane = workspace.focusedPane();
-    return pane?.view === "terminal" ? pane.props.session : undefined;
-  };
-  const stepSession = (step: 1 | -1) => {
-    const names = sessionNames();
-    if (names.length === 0) return;
-    const index = names.indexOf(currentSession() ?? "");
-    const next = index < 0 ? (step > 0 ? 0 : names.length - 1) : (index + step + names.length) % names.length;
-    openSession(names[next]!, false);
-  };
+  const { workspace, hub, sidebar, services } = app;
+  const sessions = () => services.sessions.catalog.value.get() ?? [];
+  const currentSession = () => sidebar.focusedSession();
 
   const commands: Command[] = [
     { id: "workspace.settings", title: "Settings", category: "Workspace", run: () => openSettings(app) },
@@ -42,11 +60,48 @@ export function workspaceCommands(app: AppContext): Command[] {
       run: () => app.workspace.paletteOpen.set(!app.workspace.paletteOpen.get()),
     },
     {
+      id: "workspace.add",
+      title: "Add…",
+      category: "Workspace",
+      run: () => {
+        paletteAddMode.set(true);
+        app.workspace.paletteOpen.set(true);
+      },
+    },
+    {
+      id: "workspace.help",
+      title: "Keyboard shortcuts",
+      category: "Workspace",
+      keys: ["Shift+/"],
+      // Like the mod, `?` never competes with a terminal or a text field.
+      enabled: () => !typingTarget() || workspace.focusedPane()?.view === "help",
+      run: () => toggleHelp(app),
+    },
+    { id: "workspace.terminal", title: "Open/close terminal", category: "Workspace", keys: ["F12"], run: () => toggleTerminal(app) },
+    {
       id: "workspace.sidebar.toggle",
       title: "Toggle sidebar",
       category: "Workspace",
       keys: ["Ctrl+B"],
       run: () => workspace.toggleSidebar(),
+    },
+    {
+      id: "sidebar.tree.focus",
+      title: "Focus the workspace tree",
+      category: "Sidebar",
+      keys: ["F1"],
+      run: () => workspace.focusTree(),
+    },
+    {
+      id: "sidebar.files.toggle",
+      title: "Fold/unfold open panes",
+      category: "Sidebar",
+      keys: ["F9"],
+      run: () => {
+        const preferences = services.preferences;
+        setFolded(preferences, [OPEN_SECTION], !foldedIds(preferences.layers.get().device).has(OPEN_SECTION));
+        if (!workspace.sidebarVisible.get()) workspace.toggleSidebar();
+      },
     },
     {
       id: "pane.close",
@@ -64,15 +119,17 @@ export function workspaceCommands(app: AppContext): Command[] {
     { id: "pane.focus.down", title: "Focus pane down", category: "Pane", keys: ["Alt+Shift+Down"], run: () => workspace.focusDirection("down") },
     { id: "pane.tab.next", title: "Next tab", category: "Pane", keys: ["Ctrl+PageDown"], run: () => workspace.cycleTab(1) },
     { id: "pane.tab.previous", title: "Previous tab", category: "Pane", keys: ["Ctrl+PageUp"], run: () => workspace.cycleTab(-1) },
-    { id: "session.next", title: "Next session", category: "Sessions", keys: ["Alt+X"], run: () => stepSession(1) },
-    { id: "session.previous", title: "Previous session", category: "Sessions", keys: ["Alt+Z"], run: () => stepSession(-1) },
+    { id: "session.next", title: "Next session", category: "Sessions", keys: ["Alt+X"], run: () => sidebar.stepSession(1) },
+    { id: "session.previous", title: "Previous session", category: "Sessions", keys: ["Alt+Z"], run: () => sidebar.stepSession(-1) },
+    { id: "file.next", title: "Next open file", category: "Sessions", keys: ["Alt+S"], run: () => sidebar.stepFile(1) },
+    { id: "file.previous", title: "Previous open file", category: "Sessions", keys: ["Alt+A"], run: () => sidebar.stepFile(-1) },
     {
       id: "session.next.working",
       title: "Next working session",
       category: "Sessions",
       run: () => {
         const working = sessions().find((s) => visibleAgentState(s) === "working");
-        if (working) openSession(working.name, false);
+        if (working) workspace.show("terminal", { session: working.name });
       },
     },
   ];
@@ -85,10 +142,7 @@ export function workspaceCommands(app: AppContext): Command[] {
       category: "Sessions",
       hidden: true,
       keys: [`Alt+${digit}`],
-      run: () => {
-        const name = sessionNames()[i - 1];
-        if (name) openSession(name, false);
-      },
+      run: () => sidebar.selectPosition(i),
     });
   }
 

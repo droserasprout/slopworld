@@ -4,7 +4,7 @@ import { For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import { useValue } from "../reactive";
 import { Button } from "./Fields";
-import { closeOverlay, overlays, type MenuItem, type Overlay } from "./overlay";
+import { closeOverlay, openMenu, overlays, type MenuItem, type Overlay } from "./overlay";
 
 export function Overlays() {
   const list = useValue(overlays);
@@ -37,6 +37,11 @@ function MenuFrame(props: { overlay: Extract<Overlay, { kind: "menu" }> }) {
   });
   const choose = (item: MenuItem) => {
     if (item.disabled || item.separator) return;
+    if (item.children) {
+      const box = el.getBoundingClientRect();
+      openMenu(box.left, box.top, item.children());
+      return;
+    }
     close();
     item.run?.();
     app.workspace.requestFocus();
@@ -65,8 +70,8 @@ function MenuFrame(props: { overlay: Extract<Overlay, { kind: "menu" }> }) {
               disabled={item.disabled}
               onClick={() => choose(item)}>
               <span>{item.label}</span>
-              <Show when={item.detail}>
-                <span class="menu-detail">{item.detail}</span>
+              <Show when={item.detail || item.children}>
+                <span class="menu-detail">{item.children ? "▸" : item.detail}</span>
               </Show>
             </button>
           </Show>

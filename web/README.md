@@ -27,11 +27,14 @@ C#+WASM slopweb product. The migration plan is
 | `src/app/services/jukebox.ts`, `src/views/jukebox/` | Station catalog and presets, daemon player controls, and per-client output, volume, and notice preferences. Browser radio uses the same-origin media relay. |
 | `src/app/services/boards.ts`, `src/views/board/` | Board snapshots, updates, and archives. Visible boards poll. Links use card IDs and open the shared task conversation. |
 | `src/app/services/library.ts`, `src/sidebar/library/`, `src/views/library/` | Saved prompts, shell commands, file actions, and timers. The daemon owns errand launches, schedule previews, and timer execution. |
-| `src/views/readers/`, `src/views/markdown/` | Scoped source, image, and Markdown panes, line navigation, and terminal file links. |
+| `src/views/readers/`, `src/views/markdown/` | Scoped source, image, and Markdown panes, line navigation, and terminal file links. `targets.ts` owns preview slots: one unpinned preview per collection (Files and Git share one, Search has its own), pinned with `pinned=1`. |
+| `src/ui/WorkspaceView.tsx`, `src/workspace/drag.ts` | Splits and pane groups, with no tab strips or pane headers: the tree lists every pane (terminals as session rows, others in the Open section) and the top bar names the focused one. Drop a tree row on a group to stack it or near an edge to split. The focused group in a split gets an accent edge. |
 | `src/workspace/` | Pure layout tree (`layout.ts`), workspace store (`workspace.ts`: pane structure cached in this browser, with per-device focus and sidebar), command and keybinding registry (`commands.ts`). |
 | `src/views/` | Pane content. Each view is a `ViewDefinition` registered in `views/index.ts`; props are strings persisted with the layout. |
-| `src/sidebar/` | Sidebar tabs registered in `sidebar/index.ts` (Agents F1, Files F2, Git F3, Search F4, Tasks F5, Library F6). |
-| `src/sidebar/{agents,tasks}/`, `src/views/agents/` | Session actions, launch dialogs, task feed and task conversations. Project and worktree choices come from the shared project catalog. |
+| `src/sidebar/`, `src/ui/Sidebar.tsx` | The sidebar column: the always-on workspace tree (`agents/AgentsTree.tsx`, F1 focuses it) above a draggable divider and the tab pane, whose horizontal buttons show tabs registered in `sidebar/index.ts` (Files F2, Git F3, Search F4, Tasks F5, Library F6). Ctrl+B hides the column. |
+| `src/sidebar/tree/` | Sidebar node model. `nodes.ts` types projects, sessions and open views; `policy.ts` is the mod's default grouping and order plus the Open section of non-terminal panes (pure, tested); `folds.ts` keeps folds by node id and the tree/tab split in the device layer; `model.ts` (`app.sidebar`) binds them to live catalogs and owns Alt+Z/X, Alt+A/S and Alt+1..0 navigation. Renderers never group or sort. |
+| `src/sidebar/{agents,tasks}/`, `src/views/agents/` | Session actions, launch dialogs, task feed and task conversations. Project and worktree choices come from the shared project catalog. `views/agents/sessionActions.tsx` is the one per-session action set (mod gizmos and their T/S/R/E/D/L/Delete keys) behind the sidebar menu, sidebar keys and the stopped-pane grid. |
+| `src/app/creation.ts` | The creation tree behind the sidebar + menu and the palette's Add… levels. |
 | `src/terminal/` | Row parsing, live deltas, cell selection, link recognition and path request hooks, input mapping, Canvas2D damage, and daemon-correlated input latency. |
 | `src/views/terminal/`, `src/hub/terminal.ts` | Pane focus, drawing, pointer selection and text input. A touch opens the soft keyboard. The session feed owns the current frame, pinned scrollback, resize deferral, and socket input. |
 | `src/platform/{clipboard,fonts}.ts` | Clipboard and PRIMARY selection by host, terminal font preferences, browser FontFace registration, local desktop fallback lookup, and device-scale changes. |
@@ -53,7 +56,9 @@ C#+WASM slopweb product. The migration plan is
   that a service owns; mutations go through the service, which republishes.
 - **Persist stable IDs,** never labels or positions (views, tabs, themes, commands).
 - **Default chords stay out of the terminal's way:** F-keys, `Alt+`, `Ctrl+\``,
-  `Alt+Shift+…`. Everything unbound reaches the focused terminal.
+  `Alt+Shift+…`. Everything unbound reaches the focused terminal. The only plain
+  keys are `?` (disabled while a text field or terminal has focus) and the session
+  keys, which only the focused Agents tree or a stopped pane handles.
 
 ## Writing code
 

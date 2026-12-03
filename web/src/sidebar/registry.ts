@@ -1,7 +1,7 @@
 //! Sidebar tab registry. Tab IDs are persisted; unknown IDs fall back to the first tab.
 //!
-//! The six tabs match the mod's catalog (Agents, Files, Git, Search, Tasks, Library)
-//! with F1–F6 defaults. Register tabs in `sidebar/index.ts`.
+//! Tabs fill the lower sidebar pane below the always-on tree: Files, Git, Search,
+//! Tasks and Library with the mod's F2–F6 defaults. Register tabs in `sidebar/index.ts`.
 
 import type { JSX } from "@solidjs/web";
 

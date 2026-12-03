@@ -56,7 +56,7 @@ async function expectTerminalLine(page: Page, text: string) {
 }
 
 function sessionButton(page: Page, label: string) {
-  return page.locator("aside").getByRole("button").filter({
+  return page.getByRole("tree", { name: "Agents" }).locator("[data-session]").filter({
     has: page.getByText(label, { exact: true }),
   });
 }
@@ -136,8 +136,9 @@ test("the command palette splits a terminal right and closes the new pane", asyn
   const second = await groups.nth(1).boundingBox();
   expect(second!.x).toBeGreaterThan(first!.x);
 
-  await groups.nth(1).getByRole("button", { name: "Close", exact: true }).click();
-  await expect(page.getByRole("tablist")).toHaveCount(1);
+  // The split's new pane is focused; Shift+Escape closes it.
+  await page.keyboard.press("Shift+Escape");
+  await expect(page.locator(".group")).toHaveCount(1);
   await expectTerminalLine(page, "fixture-ready");
 });
 

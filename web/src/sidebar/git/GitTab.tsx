@@ -9,6 +9,7 @@ import { Button, EmptyState, Field, Select, Status, TextArea } from "../../ui/ki
 import { confirmAction, openDialog } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import { ScopePicker } from "../../views/projects/ScopePicker";
+import { openFileView } from "../../views/readers/targets";
 import type { SidebarTab } from "../registry";
 import "../../views/git/git.css";
 
@@ -43,7 +44,8 @@ function GitTab() {
 }
 
 function GitCheckout(props: { scope: BrowseScope }) {
-  const { services, workspace, hub } = useApp();
+  const app = useApp();
+  const { services, hub } = app;
   const scope = untrack(() => props.scope);
   const status = services.git.status(scope);
   const snapshot = useValue(status.value);
@@ -84,10 +86,10 @@ function GitCheckout(props: { scope: BrowseScope }) {
   const openDiff = (side: "staged" | "unstaged", file?: GitFile) => {
     const root = snapshot()?.root;
     if (!root) return;
-    const pane = workspace.open("git-diff", {
+    const pane = openFileView(app, "git-diff", {
       ...scope, repoRoot: root, side,
       file: file?.path ?? "", status: file?.status ?? "", source: file?.source ?? "",
-    }, { reuseBy: ["key", "project", "root", "repoRoot", "side", "file", "status", "source"] });
+    }, ["key", "project", "root", "repoRoot", "side", "file", "status", "source"]);
     services.git.requestDiff(pane);
   };
 

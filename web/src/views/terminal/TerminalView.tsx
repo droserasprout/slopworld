@@ -13,6 +13,8 @@ import { TerminalWheel } from "../../terminal/mouse";
 import { TerminalRenderer } from "../../terminal/renderer";
 import { defaultTheme } from "../../terminal/theme";
 import { bounded, terminalPalette } from "../../ui/themes/themes";
+import { useValue } from "../../ui/reactive";
+import { runSessionKey, sessionCommands } from "../agents/sessionActions";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { TerminalPointer } from "./pointer";
 import "./terminal.css";
@@ -50,6 +52,13 @@ function TerminalView(props: ViewProps) {
   let selectionColor = "";
   let focusRevision = 0;
   let compositionTimer = 0;
+
+  // A stopped session shows the mod's session actions instead of a dead screen.
+  const sessionList = useValue(app.hub.sessions);
+  const stopped = () => {
+    const current = sessionList().find((item) => item.name === name());
+    return current && !current.runtime?.alive ? current : undefined;
+  };
 
   const [scrolled, setScrolled] = createSignal(0);
   const [waiting, setWaiting] = createSignal(true);
@@ -386,6 +395,11 @@ function TerminalView(props: ViewProps) {
   );
 
   function onKeyDown(event: KeyboardEvent) {
+    const down = stopped();
+    if (down) {
+      if (!event.ctrlKey && !event.altKey && !event.metaKey && runSessionKey(app, down, event.key)) event.preventDefault();
+      return;
+    }
     if (!feed || event.isComposing || composing || event.keyCode === 229 || event.getModifierState("AltGraph")) return;
     if (confirmPaste && (event.key === "Enter" || event.key === "Escape")) {
       event.preventDefault();
@@ -455,8 +469,26 @@ function TerminalView(props: ViewProps) {
         onContextMenu={(event) => pointer.menu(event)}
         onAuxClick={(event) => event.preventDefault()}>
         <canvas ref={canvas} class="terminal-canvas" />
-        <Show when={waiting()}>
+        <Show when={waiting() && !stopped()}>
           <div class="terminal-waiting">Waiting for {name()}…</div>
+        </Show>
+        <Show when={stopped()} keyed>
+          {(down) => (
+            <div class="terminal-stopped" role="group" aria-label={`${down.name} is stopped`}>
+              <p>{down.host ? "Shell is stopped" : "Agent is stopped"}</p>
+              <div class="terminal-actions">
+                {sessionCommands(app, down).map((command) => (
+                  <button type="button" class={["terminal-action", { danger: command.danger }]}
+                    disabled={command.disabled} title={command.description}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={() => command.run()}>
+                    <span>{command.label}</span>
+                    <kbd>{command.key === "Delete" ? "Del" : command.key?.toUpperCase()}</kbd>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </Show>
         <Show when={scrolled() > 0}>
           <button class="terminal-badge" type="button" title="Scroll to bottom" onClick={() => feed?.followLive()}>

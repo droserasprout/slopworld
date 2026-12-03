@@ -12,6 +12,8 @@ export interface MenuItem {
   readonly disabled?: boolean;
   readonly danger?: boolean;
   readonly separator?: boolean;
+  /** A submenu; choosing the item replaces the menu with these items in place. */
+  readonly children?: () => readonly MenuItem[];
   run?(): void;
 }
 

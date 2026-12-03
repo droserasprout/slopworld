@@ -2,7 +2,7 @@
 
 import { createEffect, createSignal, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useApp } from "../../app/context";
+import { currentApp, useApp } from "../../app/context";
 import type { Mount, Project, Worktree } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { Button, Checkbox, EmptyState, Field, Select, Status } from "../../ui/kit/Fields";
@@ -41,10 +41,7 @@ function ProjectsView() {
             <header class="browse-toolbar">
               <h2>{entry().project.name}</h2>
               <Button onClick={() => editProject(entry().project)}>Edit</Button>
-              <Button onClick={() => {
-                const project = entry().project;
-                removeDialog("Delete project", `Delete the project settings for ${project.name}?`, () => projects.remove(project));
-              }}>Delete</Button>
+              <Button onClick={() => deleteProjectDialog(entry().project)}>Delete</Button>
             </header>
             <div class="browse-secondary">{entry().project.expandedDir || entry().project.dir}</div>
             <h3>Worktrees</h3>
@@ -86,9 +83,14 @@ function ProjectsView() {
   );
 }
 
-function editProject(project?: Project): void {
+export function editProject(project?: Project): void {
   openDialog(project ? `Edit ${project.name}` : "New project",
     (close) => <ProjectEditor project={project} close={close} />, { wide: true });
+}
+
+export function deleteProjectDialog(project: Project): void {
+  const { services: { projects } } = currentApp();
+  removeDialog("Delete project", `Delete the project settings for ${project.name}?`, () => projects.remove(project));
 }
 
 function removeDialog(title: string, message: string, run: () => Promise<void>): void {

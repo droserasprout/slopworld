@@ -92,6 +92,7 @@ function SearchTab() {
                         return (
                           <button class="search-hit" type="button" title={hit.text}
                             onClick={() => openReader(app, target(), Number(hit.line), "search")}
+                            onDblClick={() => openReader(app, target(), Number(hit.line), "search", true)}
                             onContextMenu={(e) => {
                               e.preventDefault();
                               showFileMenu(app, target(), false, e.clientX, e.clientY, Number(hit.line));

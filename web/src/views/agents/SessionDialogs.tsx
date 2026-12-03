@@ -1,20 +1,26 @@
 import { createSignal, For, Show } from "solid-js";
-import { useApp } from "../../app/context";
+import { useApp, type AppContext } from "../../app/context";
 import type { SessionView, StoredState } from "../../protocol/gen/slopworld_pb";
 import { Button, Field, Status, TextInput } from "../../ui/kit/Fields";
 import { confirmAction, openDialog } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import { FormActions, ProjectField, useResource, useSubmission, WorktreeField } from "./forms";
-import { openTerminal } from "./sessionUi";
+import { openTerminal, showActionError } from "./sessionUi";
 import "./agents.css";
 
-export function openShellDialog(): void {
-  openDialog("New host shell", (close) => <ShellDialog close={close} />);
+export function openShellDialog(project = ""): void {
+  openDialog("New host shell", (close) => <ShellDialog close={close} project={project} />);
 }
 
-function ShellDialog(props: { close: () => void }) {
+/** Open a host shell in a project's main checkout (or home) without a dialog. */
+export function openHostShell(app: AppContext, project: string): void {
+  void app.services.sessions.shell(project, "").then((session) => openTerminal(app, session.name))
+    .catch((error) => showActionError("Could not open a host shell", error));
+}
+
+function ShellDialog(props: { close: () => void; project: string }) {
   const app = useApp();
-  const [project, setProject] = createSignal("");
+  const [project, setProject] = createSignal(props.project);
   const [worktree, setWorktree] = createSignal("");
   const submit = useSubmission();
   return (

@@ -64,7 +64,8 @@ function FileRow(props: { target: FileTarget; name: string; directory?: boolean;
           onClick={() => {
             if (props.directory) files.setExpanded(props.target, !isOpen());
             else openReader(app, props.target);
-          }}>
+          }}
+          onDblClick={() => { if (!props.directory) openReader(app, props.target, undefined, "files", true); }}>
           <span class="files-chevron" aria-hidden="true">{props.directory ? isOpen() ? "▾" : "▸" : ""}</span>
           <Show when={fileIcon(props.name, !!props.directory)}>
             <img class="files-icon" src={fileIcon(props.name, !!props.directory)} alt="" />

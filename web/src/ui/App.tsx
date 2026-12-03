@@ -1,10 +1,10 @@
-//! Application shell: top bar, sidebar, workspace and global key routing.
+//! Application shell: top bar, sidebar column, workspace and global key routing.
 
-import { For, Match, onSettled, Show, Switch } from "solid-js";
-import { Dynamic } from "@solidjs/web";
+import { Match, onSettled, Show, Switch } from "solid-js";
 import { useApp } from "../app/context";
-import { sidebarTab, sidebarTabs } from "../sidebar/registry";
 import { openSettings } from "../views/settings/SettingsView";
+import { Sidebar } from "./Sidebar";
+import { TopBarContext } from "./TopBarContext";
 import { WorkspaceAlerts, WorkspaceClock } from "../views/settings/WorkspacePreferences";
 import { chordOf, normalizeChord } from "../workspace/commands";
 import { CommandPalette } from "./CommandPalette";
@@ -17,10 +17,7 @@ export function App() {
   const app = useApp();
   const status = useValue(app.hub.status);
   const health = useValue(app.hub.health);
-  const tab = useValue(app.workspace.sidebarTab);
   const sidebarVisible = useValue(app.workspace.sidebarVisible);
-
-  const sidebarOpen = () => sidebarVisible();
 
   // Global chords run in the capture phase so they win over focused inputs and
   // terminals. Everything unbound reaches the focused element untouched.
@@ -49,9 +46,14 @@ export function App() {
           {health()?.hostname ?? ""}
           <Show when={health()?.version}>{(version) => <span class="version"> · slopd {version()}</span>}</Show>
         </span>
+        <TopBarContext />
         <button type="button" class="topbar-button" onClick={() => app.workspace.paletteOpen.set(true)} title="Command palette (Ctrl+`)">
           ⌘
         </button>
+        <button type="button" class="topbar-button" aria-label="Jukebox" title="Jukebox"
+          onClick={() => app.commands.run("jukebox.open")}>♫</button>
+        <button type="button" class="topbar-button" aria-label="Settings" title="Settings"
+          onClick={() => openSettings(app)}>⚙</button>
         <WorkspaceClock />
         <span class={["status", status().kind]}>
           <Switch>
@@ -63,32 +65,8 @@ export function App() {
         </span>
       </header>
       <div class="body">
-        <nav class="activity" aria-label="Sidebar tabs">
-          <For each={sidebarTabs()} keyed={(t) => t.id}>
-            {(t) => (
-              <button
-                type="button"
-                class={["activity-button", { active: sidebarOpen() && tab() === t().id }]}
-                title={t().key ? `${t().title} (${t().key})` : t().title}
-                aria-label={t().title}
-                aria-expanded={sidebarOpen() && tab() === t().id ? "true" : "false"}
-                onClick={() => app.workspace.showSidebarTab(t().id)}>
-                {t().icon}
-              </button>
-            )}
-          </For>
-          <button type="button" class="activity-button settings-button" title="Settings" aria-label="Settings"
-            onClick={() => openSettings(app)}>⚙</button>
-        </nav>
-        <Show when={sidebarOpen()}>
-          <aside class="sidebar">
-            <header class="sidebar-title">
-              {sidebarTab(tab()).title}
-            </header>
-            <div class="sidebar-content">
-              <Dynamic component={sidebarTab(tab()).component} />
-            </div>
-          </aside>
+        <Show when={sidebarVisible()}>
+          <Sidebar />
         </Show>
         <main class={["main", { offline: status().kind !== "connected" }]}>
           <WorkspaceView />
