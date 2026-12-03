@@ -2,6 +2,7 @@
 //! The trusted Vite preview can authenticate upstream with its daemon token.
 
 import { DaemonHttpError, type DaemonSocket, type HttpMethod, type SocketHandlers, type Transport } from "./types";
+import { SESSION_HEADER } from "../protocol/gen/routes";
 
 const PROTOCOL = "slopworld.protobuf.v2";
 const CONNECT_TIMEOUT_MS = 5000;
@@ -9,11 +10,13 @@ const CONNECT_TIMEOUT_MS = 5000;
 export class BrowserTransport implements Transport {
   readonly kind = "browser";
 
-  async http(method: HttpMethod, path: string, body?: Uint8Array, keepalive?: boolean): Promise<Uint8Array> {
+  async http(method: HttpMethod, path: string, body?: Uint8Array, keepalive?: boolean, caller?: string): Promise<Uint8Array> {
+    const headers = new Headers({ "content-type": "application/x-protobuf" });
+    if (caller) headers.set(SESSION_HEADER, caller);
     const response = await fetch(path, {
       method,
       keepalive,
-      headers: { "content-type": "application/x-protobuf" },
+      headers,
       body: body && method !== "GET" ? new Uint8Array(body) : undefined,
       credentials: "same-origin",
       redirect: "error",

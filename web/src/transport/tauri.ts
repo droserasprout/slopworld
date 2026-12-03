@@ -2,6 +2,7 @@
 //! speaks the deflate subprotocol and hands the webview complete Event payloads.
 
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { SESSION_HEADER } from "../protocol/gen/routes";
 import { DaemonHttpError, type DaemonSocket, type HttpMethod, type SocketHandlers, type Transport } from "./types";
 
 interface HttpFailure {
@@ -24,12 +25,14 @@ export class TauriTransport implements Transport {
   #active: number | undefined;
   #attempt = 0;
 
-  async http(method: HttpMethod, path: string, body?: Uint8Array): Promise<Uint8Array> {
+  async http(method: HttpMethod, path: string, body?: Uint8Array, _keepalive?: boolean, caller?: string): Promise<Uint8Array> {
     const id = this.#active;
     if (id === undefined) throw new Error("Waiting for the daemon connection.");
     try {
+      const headers: Record<string, string> = { "x-method": method, "x-path": path, "x-socket": String(id) };
+      if (caller) headers[SESSION_HEADER] = caller;
       const reply = await invoke("daemon_http", body ?? new Uint8Array(), {
-        headers: { "x-method": method, "x-path": path, "x-socket": String(id) },
+        headers,
       });
       return bytesOf(reply);
     } catch (error) {

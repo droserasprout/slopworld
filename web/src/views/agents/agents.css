@@ -15,8 +15,7 @@
 .agent-form textarea { resize: vertical; }
 .agent-mounts, .agent-preview { padding: var(--space-3); background: var(--surface-2); border-radius: var(--radius-sm); }
 .agent-mounts ul { padding-inline-start: var(--space-5); }
-.agent-preview dl { display: grid; grid-template-columns: auto 1fr; gap: var(--space-2) var(--space-3); }
-.agent-preview dd { margin: 0; overflow-wrap: anywhere; }
+.agent-preview ul { padding-inline-start: var(--space-5); overflow-wrap: anywhere; white-space: pre-wrap; }
 .agent-grow { flex: 1; min-width: 0; }
 .agent-group { margin: var(--space-2) var(--space-3); font-size: var(--text-sm); color: var(--fg-muted); }
 .agent-empty { padding: var(--space-3); color: var(--fg-muted); }

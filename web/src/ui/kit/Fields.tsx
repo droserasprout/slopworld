@@ -11,7 +11,7 @@ export function Button(props: {
   type?: "button" | "submit";
   disabled?: boolean;
   title?: string;
-  onClick?: (e: MouseEvent) => void;
+  onClick?: (e: MouseEvent & { currentTarget: HTMLButtonElement }) => void;
   children: JSX.Element;
 }) {
   return (
@@ -51,6 +51,7 @@ export function TextInput(props: {
   onInput: (value: string) => void;
   onEnter?: () => void;
   autofocus?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <input
@@ -61,6 +62,7 @@ export function TextInput(props: {
       placeholder={props.placeholder}
       spellcheck={false}
       autocomplete="off"
+      disabled={props.disabled}
       ref={(el) => {
         if (props.autofocus) queueMicrotask(() => el.focus());
       }}

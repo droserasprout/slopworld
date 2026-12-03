@@ -1,262 +1,436 @@
-//! Session settings drafts are loaded from saved configuration and edited locally.
+//! Tabbed agent and template forms, with saved configuration as the edit baseline.
 
-import { createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
+import { useApp } from "../../app/context";
 import { requireConnection } from "../../app/services/connection";
 import type { SessionDraft } from "../../app/services/sessions";
-import { useApp } from "../../app/context";
-import type { AgentTemplate, SessionView, SettingsPreview } from "../../protocol/gen/slopworld_pb";
-import { Button, Checkbox, Field, Select, Status, TextInput } from "../../ui/kit/Fields";
+import type { AgentTemplate, CommandPreset, SessionView, SettingsPreview } from "../../protocol/gen/slopworld_pb";
+import type { RequestOf } from "../../protocol/rpc";
+import { describeError } from "../../protocol/wire";
+import { Button, Checkbox, Field, Select, Status, TextArea, TextInput } from "../../ui/kit/Fields";
+import { ChoiceList, Selector, TabbedForm, type Choice, type SelectorOption } from "../../ui/kit/Selector";
+import { copyName } from "../../ui/kit/copyName";
 import { openDialog } from "../../ui/kit/overlay";
+import { confirmSubmission, promptText } from "../../ui/kit/prompts";
 import { useValue } from "../../ui/reactive";
-import { FormActions, ProjectField, ProjectMounts, useResource, useSubmission, WorktreeField } from "./forms";
-import { openTerminal, retargetTerminals, runSessionAction, showActionError } from "./sessionUi";
+import { editProject } from "../projects/ProjectEditor";
+import { presetWarning } from "../settings/presetWarnings";
+import { AgentPermissionsForm } from "./AgentPermissionsForm";
+import { useSubmission } from "../../ui/kit/submission";
+import { ProjectField, ProjectMounts, useResource, WorktreeField } from "./forms";
+import { limitFields, limitKeys, limitText, parseDns, parseLimits, resolveVariant, sandboxDependencies, templateRequest, templateSettings } from "./sessionDraft";
+import { retargetTerminals } from "./sessionUi";
 import "./agents.css";
 
 export type EditorMode = "edit" | "duplicate";
 
+const tabs = [
+  { key: "general", label: "General" },
+  { key: "sandbox", label: "Sandbox" },
+  { key: "limits", label: "Resource limits" },
+  { key: "permissions", label: "Permissions" },
+  { key: "preview", label: "Preview" },
+] as const;
+
+const flags = [
+  { key: "autostart", label: "Start with the daemon" },
+  { key: "autoResume", label: "Auto-resume last conversation" },
+  { key: "persistentTmp", label: "Persistent /tmp" },
+] as const;
+
+type FormOptions = {
+  source?: SessionView;
+  mode?: EditorMode;
+  template?: AgentTemplate;
+  recipe?: boolean;
+  copy?: boolean;
+};
+
 export function openSessionEditor(source?: SessionView, mode: EditorMode = "edit"): void {
-  const title = source ? (mode === "duplicate" ? "Duplicate agent" : "Edit or rename agent") : "New agent";
-  openDialog(title, (close) => <SessionEditor source={source} mode={mode} close={close} />, { wide: true });
+  openEditor(source ? (mode === "duplicate" ? `Copy of '${source.name}'` : `Edit '${source.name}'`) : "New agent", { source, mode });
 }
 
-function templateSettings(template?: AgentTemplate): SessionDraft {
-  const defaults = template?.defaults;
-  return {
-    command: defaults?.command?.name,
-    cmd: defaults?.cmd,
-    args: defaults?.args,
-    sandbox: defaults?.sandbox ?? [],
-    sandboxSnapshots: defaults?.sandboxPresets,
-    commandSnapshot: defaults?.command,
-    network: defaults?.network,
-    dns: defaults?.dns,
-    limits: defaults?.limits,
-    workers: defaults?.workers,
-    permissions: defaults?.permissions,
-    autostart: defaults?.autostart,
-    autoResume: defaults?.autoResume,
-    persistentTmp: defaults?.persistentTmp,
-    initialPrompt: defaults?.initialPrompt,
-  };
+export function openAgentFromTemplate(template: AgentTemplate): void {
+  openEditor("New agent", { template });
 }
 
-function SessionEditor(props: { source?: SessionView; mode: EditorMode; close: () => void }) {
+export function openTemplateEditor(template?: AgentTemplate, copy = false): void {
+  openEditor(template?.version && !copy ? "Edit template" : "New template", { template, recipe: true, copy });
+}
+
+function openEditor(title: string, options: FormOptions): void {
+  openDialog(title, (close) => <SessionEditor {...options} close={close} />, { wide: true });
+}
+
+function SessionEditor(props: FormOptions & { close: () => void }) {
   const app = useApp();
   const loader = useSubmission();
-  const [initial, setInitial] = createSignal<SessionDraft | null>(props.source ? null : {});
+  const source = props.source;
+  const worker = source?.worker?.enabled && props.mode !== "duplicate";
+  const template = props.template;
+  const initialName = props.copy && template
+    ? copyName(template.name, app.services.launchCatalog.templates.value.get()?.map(({ name }) => name) ?? [], "template")
+    : template?.name;
+  const [initial, setInitial] = createSignal<SessionDraft | null>(!source ? {
+    ...templateSettings(template), name: props.recipe ? initialName : "",
+  } : worker ? { workers: source.launch?.workers, permissions: source.launch?.permissions } : null);
   onSettled(() => {
-    const source = props.source;
-    if (!source) return;
+    if (!source || worker) return;
     void loader.run(() => app.services.sessions.loadDraft(source), (saved) => {
       setInitial(props.mode === "duplicate" ? {
-        ...saved, name: "", label: undefined, stateId: undefined,
+        ...saved,
+        name: copyName(source.name, app.services.sessions.catalog.value.get()?.map(({ name }) => name) ?? [], "agent"),
+        label: undefined, stateId: undefined, worker: undefined, parent: undefined, taskId: undefined,
         commandSnapshot: undefined, sandboxSnapshots: undefined,
       } : saved);
     });
   });
   return (
     <Show when={initial()} fallback={<Status busy={loader.busy()} error={loader.error()} />}>
-      {(draft) => <SessionForm initial={draft()} source={props.source} mode={props.mode} close={props.close} />}
+      {(draft) => <SessionForm {...props} initial={draft()} worker={!!worker} />}
     </Show>
   );
 }
 
-function SessionForm(props: { initial: SessionDraft; source?: SessionView; mode: EditorMode; close: () => void }) {
+function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boolean; close: () => void }) {
   const app = useApp();
-  const catalog = app.services.launchCatalog;
-  const templates = useResource(catalog.templates);
-  const presets = useResource(catalog.presets);
-  const templatesError = useValue(catalog.templates.error);
-  const presetsError = useValue(catalog.presets.error);
-  const [draft, setDraft] = createSignal<SessionDraft>(props.initial);
+  const { launchCatalog, library, boards, sessions } = app.services;
+  const templates = useResource(launchCatalog.templates);
+  const presets = useResource(launchCatalog.presets);
+  const prompts = useResource(library.items);
+  const boardCatalog = useResource(boards.catalog);
+  const boardError = useValue(boards.catalog.error);
+  const presetsError = useValue(launchCatalog.presets.error);
+  const capabilities = useValue(app.hub.capabilities);
+  const connection = useValue(app.hub.status);
+  const generation = app.hub.generation;
+  const [tab, setTab] = createSignal<(typeof tabs)[number]["key"]>(props.worker ? "permissions" : "general");
+  const [draft, setDraft] = createSignal(props.initial);
   const [dnsText, setDnsText] = createSignal(props.initial.dns?.servers?.join(", ") ?? "");
-  const [templateName, setTemplateName] = createSignal("");
-  const [launch, setLaunch] = createSignal(true);
-  const [preview, setPreview] = createSignal<SettingsPreview | null>(null);
-  const previewRequest = useSubmission();
+  const [limits, setLimits] = createSignal(limitText(props.initial.limits));
+  const [description, setDescription] = createSignal(props.template?.description ?? "");
+  const [version, setVersion] = createSignal(props.copy ? 0n : props.template?.version ?? 0n);
   const save = useSubmission();
   const editing = props.source && props.mode === "edit";
-  let revision = 0;
+  const canSave = () => !save.busy() && (!props.worker || !!props.source?.worker?.parentBound);
 
-  const patch = (update: Partial<SessionDraft>) => {
-    revision++;
-    setPreview(null);
-    setDraft((current) => ({ ...current, ...update }));
+  const patch = (update: Partial<SessionDraft>) => setDraft((current) => ({ ...current, ...update }));
+  const capturedCommand = () => draft().commandSnapshot as CommandPreset | undefined;
+  const sandboxCatalog = () => {
+    const captured = (draft().sandboxSnapshots ?? []) as NonNullable<AgentTemplate["defaults"]>["sandboxPresets"];
+    return [...captured, ...(presets()?.presets ?? []).filter((item) => !captured.some(({ name }) => name === item.name))];
   };
-  const selectTemplate = (name: string) => {
-    const settings = templateSettings(templates()?.find((item) => item.name === name));
-    setTemplateName(name);
-    setDnsText(settings.dns?.servers?.join(", ") ?? "");
-    patch(settings);
-  };
-  const dnsServers = (value: string) => value.split(/[,\s]+/).filter(Boolean);
-  const commands = () => {
-    const available = (presets()?.commands ?? []).flatMap((command) => {
-      if (!command.name) return [];
-      const name = command.name;
-      return [
-        { value: name, label: name },
-        ...command.variants.map((variant) => ({ value: `${name}/${variant.name}`, label: `${name}/${variant.name}` })),
-      ];
-    });
-    const current = draft().command;
-    if (current && !available.some((option) => option.value === current)) {
-      available.push({ value: current, label: current });
+  const commands = () => presets()?.commands ?? [];
+  const selectedCommand = () => {
+    const name = draft().command;
+    const captured = capturedCommand();
+    if (captured && captured.name === name) return captured;
+    for (const command of commands()) {
+      if (command.name === name) return command;
+      const variant = command.variants.find((variant) => `${command.name}/${variant.name}` === name);
+      if (variant) return resolveVariant(command, variant);
     }
-    return [{ value: "", label: "Daemon default" }, ...available];
   };
-  const sandboxOptions = () => {
-    const available = (presets()?.presets ?? []).flatMap((preset) =>
-      preset.name ? [{ name: preset.name, warning: preset.warningLevel }] : [],
-    );
+  const commandOptions = (): SelectorOption<string>[] => {
+    const captured = capturedCommand();
+    const option = (command: CommandPreset, label = command.name ?? "") => ({
+      value: command.name ?? "", label, tip: command.cmd,
+    });
     return [
-      ...available,
-      ...(draft().sandbox ?? []).filter((name) => !available.some((preset) => preset.name === name))
-        .map((name) => ({ name, warning: undefined })),
+      { value: "", label: "Daemon default" },
+      ...(captured?.name ? [option(captured)] : []),
+      ...commands().filter((command) => command.name && command.name !== captured?.name).map((command) => {
+        if (!command.variants.length) return option(command, `${command.name} · ${command.cmd}`);
+        const variants = [...command.variants].sort((a, b) =>
+          Number(b.name === "recommended") - Number(a.name === "recommended") || a.name.localeCompare(b.name));
+        return { label: command.name!, children: () => [
+          ...variants.map((variant) => option(resolveVariant(command, variant), variant.name)),
+          option(command, "vanilla"),
+        ] };
+      }),
+      { value: "@custom", label: "Custom command" },
     ];
   };
-  const body = () => ({ ...draft(), name: draft().name?.trim() });
-
-  const loadPreview = () => {
-    const requested = revision;
-    void previewRequest.run(async () => {
-      const generation = requireConnection(app.hub);
-      try {
-        const result = await app.hub.call("settingsPreview", "POST", { body: {
-          session: body(),
-          existing: editing ? props.source?.name : undefined,
-          template: templates()?.find((template) => template.name === templateName()),
-        } });
-        requireConnection(app.hub, generation);
-        return result;
-      } catch (error) {
-        if (revision === requested) throw error;
+  const sandboxChoices = () => {
+    const selected = draft().sandbox ?? [];
+    const inherited = selectedCommand()?.sandbox ?? [];
+    const catalog = sandboxCatalog();
+    const required = sandboxDependencies([...inherited, ...selected], catalog);
+    const definitions = new Map(catalog.map((preset) => [preset.name, preset]));
+    const names = [...new Set([...inherited, ...selected, ...required, ...definitions.keys()])]
+      .filter((name): name is string => !!name && name !== "global")
+      .sort((a, b) => Number(definitions.get(b)?.source === "system") - Number(definitions.get(a)?.source === "system") ||
+        a.localeCompare(b, undefined, { sensitivity: "base" }));
+    const fromCommand: Choice[] = [];
+    const dependencies: Choice[] = [];
+    const additions: Choice[] = [];
+    const available: Choice[] = [];
+    for (const name of names) {
+      const definition = definitions.get(name);
+      const warning = definition && presetWarning(definition, catalog);
+      const base = {
+        key: name, label: definition ? name : `${name} (missing)`,
+        tip: [warning?.details, definition?.description].filter(Boolean).join("\n"),
+        warn: !definition || !!warning?.tone,
+      };
+      if (inherited.includes(name)) fromCommand.push({ ...base, group: "From command", locked: true, on: true });
+      else if (required.has(name) && !selected.includes(name)) {
+        dependencies.push({ ...base, group: "Required by selected presets", locked: true, on: true });
       }
-    }, (result) => {
-      if (result && revision === requested) setPreview(result);
-    });
+      if (selected.includes(name)) additions.push({
+        ...base, group: props.recipe ? "Added by template" : "Added by this agent", on: true,
+      });
+      else if (!inherited.includes(name) && !required.has(name)) available.push({ ...base, group: "Available additions", on: false });
+    }
+    const warnings = [...new Set([...inherited, ...selected, "global"].flatMap((name) => {
+      const definition = definitions.get(name);
+      return definition ? presetWarning(definition, catalog).details.split("\n").filter(Boolean) : [];
+    }))];
+    return { choices: [...fromCommand, ...dependencies, ...additions, ...available], warnings };
   };
+  const body = (): SessionDraft => ({
+    ...draft(),
+    name: draft().name?.trim(),
+    limits: parseLimits(limits()),
+    dns: draft().dns?.mode === "servers" ? { mode: "servers", servers: parseDns(dnsText()) } : draft().dns,
+  });
+  const recipe = () => templateRequest(body(), description(), version(), selectedCommand(), sandboxCatalog());
+  const previewBody = (): RequestOf<"settingsPreview", "POST"> => props.recipe
+    ? { recipe: true, template: recipe() }
+    : { existing: editing ? props.source?.name : undefined, session: body(), template: props.template };
+
+  const reload = () => void save.run(async () => {
+    requireConnection(app.hub, generation);
+    await launchCatalog.templates.refresh();
+    requireConnection(app.hub, generation);
+    const error = launchCatalog.templates.error.get();
+    if (error) throw new Error(error);
+    const current = launchCatalog.templates.value.get()?.find(({ name }) => name === props.template?.name);
+    if (!current) throw new Error("Template no longer exists. Your draft has been kept.");
+    return current;
+  }, (current) => {
+    const settings = templateSettings(current);
+    setDraft({ ...settings, name: current.name });
+    setDescription(current.description);
+    setVersion(current.version);
+    setLimits(limitText(settings.limits));
+    setDnsText(settings.dns?.servers?.join(", ") ?? "");
+  });
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
-    const saved = body();
-    const shouldLaunch = launch();
-    const template = templateName();
+    if (!canSave()) return;
     void save.run(async () => {
-      if (!saved.name || !saved.project) throw new Error("Enter a name and choose a project.");
+      requireConnection(app.hub, generation);
       const source = props.source;
-      if (source && editing) {
-        await app.services.sessions.update(source, saved, (next) => retargetTerminals(app, source.name, next));
-        return;
+      if (props.worker && source) {
+        await sessions.savePermissions(source, {
+          taskId: source.worker?.taskId, permissions: draft().permissions ?? {}, workers: draft().workers ?? {},
+        });
+      } else if (props.recipe) {
+        if (!draft().name?.trim()) throw new Error("Enter a template name.");
+        await launchCatalog.saveTemplate(recipe(), version() ? props.template?.name : undefined);
+      } else {
+        const saved = body();
+        if (!saved.name || !saved.project) throw new Error("Enter an agent name and project.");
+        if (source && editing) {
+          await sessions.update(source, saved, (next) => retargetTerminals(app, source.name, next));
+        } else {
+          await sessions.create(saved, props.template?.name);
+        }
       }
-      return app.services.sessions.create(saved, template || undefined);
-    }, (session) => {
-      props.close();
-      if (!session) return;
-      const start = () => {
-        if (!shouldLaunch) return;
-        if (session.runtime?.alive) openTerminal(app, session.name);
-        else runSessionAction(app, session, "start");
-      };
-      // The template API only copies portable settings. The label belongs to
-      // the resulting session and can be applied once its identity is known.
-      if (template && saved.label) {
-        void app.services.sessions.label(session, saved.label).catch((error) =>
-          showActionError("Agent created, but the label could not be saved", error),
-        ).finally(start);
-      } else start();
-    });
+    }, props.close);
   };
 
+  const chooseProject = (project: string) => patch({ project, worktree: undefined });
+  const reset = (source: SessionView) => confirmSubmission("Reset private state",
+    `Reset private state for '${source.name}'? This stops the agent. The old state stays recoverable for 14 days.`,
+    async () => {
+      requireConnection(app.hub, generation);
+      await sessions.resetState(source);
+    },
+  );
+  const saveAs = (source: SessionView) => promptText({
+    title: "Save agent as template", initial: source.name,
+    note: `Save agent-owned settings from the saved agent '${source.name}'. Project mounts stay contextual.`,
+    validate: (name) => name.trim() ? null : "Enter a template name.",
+    submit: async (name) => {
+      requireConnection(app.hub, generation);
+      await launchCatalog.captureTemplate(source.name, name.trim());
+    },
+  });
+
   return (
-    <form class="agent-form" onSubmit={submit}>
-      <fieldset class="agent-fields" disabled={save.busy()}>
-        <div class="agent-grid">
-          <Field label="Name"><TextInput initial={props.initial.name} onInput={(name) => patch({ name })} /></Field>
-          <Field label="Label"><TextInput initial={props.initial.label} onInput={(label) => patch({ label })} /></Field>
-          <ProjectField value={draft().project} onChange={(project) => patch({ project, worktree: undefined })} />
-          <Show when={draft().project} keyed>
-            {(project) => <WorktreeField project={project} value={draft().worktree ?? ""}
-              onChange={(worktree) => patch({ worktree })} />}
+    <form class="agent-form" aria-busy={save.busy() ? "true" : "false"} onSubmit={submit}>
+      <TabbedForm tabs={props.worker ? [tabs[3]] : tabs} active={tab} onSelect={setTab} footer={
+        <>
+          <Show when={props.recipe && version() !== 0n}><Button disabled={save.busy()} onClick={reload}>Reload</Button></Show>
+          <Show when={editing && !props.worker && props.source}>
+            {(source) => <>
+              <Button kind="danger" disabled={save.busy()} onClick={() => reset(source())}>Reset private state</Button>
+              <Button disabled={save.busy()} onClick={() => saveAs(source())}>Save as template</Button>
+            </>}
           </Show>
-          <Show when={!props.source}>
-            <Field label="Agent template" error={templatesError()}>
-              <Select value={templateName} onChange={selectTemplate} options={[
-                { value: "", label: "None" },
-                ...(templates() ?? []).map(({ name }) => ({ value: name, label: name })),
-              ]} />
-            </Field>
-          </Show>
-          <Field label="Command preset" error={presetsError()}>
-            <Select value={() => draft().command ?? ""} onChange={(command) => patch({ command })} options={commands()} />
-          </Field>
-          <Field label="Command override">
-            <TextInput initial={draft().cmd} onInput={(cmd) => patch({ cmd: cmd || undefined })} monospace />
-          </Field>
-          <Field label="Arguments">
-            <TextInput initial={draft().args} onInput={(args) => patch({ args: args || undefined })} monospace />
-          </Field>
-          <Field label="Network">
-            <Select value={() => draft().network ?? ""} onChange={(network) => patch({ network: network || undefined })}
-              options={[
-                { value: "", label: "Inherit" },
-                { value: "private", label: "Private" },
-                { value: "none", label: "Disabled" },
-                { value: "host", label: "Host" },
-              ]} />
-          </Field>
-          <Field label="DNS">
-            <Select value={() => draft().dns?.mode ?? ""} onChange={(mode) => patch({
-              dns: mode ? { mode, servers: mode === "servers" ? dnsServers(dnsText()) : [] } : undefined,
-            })} options={[
-              { value: "", label: "Inherit" },
-              { value: "resolved", label: "Daemon resolver" },
-              { value: "servers", label: "Custom IPv4 servers" },
-            ]} />
-          </Field>
-          <Show when={draft().dns?.mode === "servers"}>
-            <Field label="DNS server addresses" hint="Separate IPv4 addresses with commas">
-              <TextInput initial={dnsText()} onInput={(value) => {
-                setDnsText(value);
-                patch({ dns: { mode: "servers", servers: dnsServers(value) } });
-              }}
-              />
-            </Field>
-          </Show>
-        </div>
-        <ProjectMounts project={draft().project ?? ""} />
-        <fieldset class="agent-fields">
-          <legend>Sandbox presets</legend>
-          <div class="agent-checks">
-            <For each={sandboxOptions()} keyed={(preset) => preset.name}>
-              {(preset) => <Checkbox label={preset().warning && preset().warning !== "none"
-                ? `${preset().name} (${preset().warning === "host_control" ? "host control" : "sensitive"})` : preset().name}
-                checked={() => draft().sandbox?.includes(preset().name) === true}
-                onChange={(checked) => patch({ sandbox: checked
-                  ? [...(draft().sandbox ?? []), preset().name]
-                  : draft().sandbox?.filter((name) => name !== preset().name) })}
-              />}
-            </For>
-          </div>
+          <Button onClick={props.close} disabled={save.busy()}>Cancel</Button>
+          <Button type="submit" kind="primary" disabled={!canSave()}>Save</Button>
+        </>
+      }>
+        <fieldset class="agent-fields" disabled={save.busy()}>
+          <Switch>
+            <Match when={tab() === "general"}>
+              <Show when={props.template && !props.recipe}>
+                <Status>Template: {props.template?.name}. This agent copies its settings once.</Status>
+              </Show>
+              <Field label={props.recipe ? "Template name" : "Name"}>
+                <TextInput value={draft().name} onInput={(name) => patch({ name })} />
+              </Field>
+              <Show when={props.recipe} fallback={
+                <>
+                  <ProjectField value={draft().project} onChange={chooseProject} onCreate={() => editProject(undefined, chooseProject)} />
+                  <Show when={draft().project}>
+                    {(project) => <>
+                      <WorktreeField project={project()} value={draft().worktree ?? ""} onChange={(worktree) => patch({ worktree })} />
+                      <ProjectMounts project={project()} />
+                    </>}
+                  </Show>
+                </>
+              }>
+                <Field label="Description"><TextArea value={description()} onInput={setDescription} /></Field>
+              </Show>
+              <Field label="Command" error={presetsError()}>
+                <Selector value={() => draft().command || (draft().cmd?.trim() ? "@custom" : "")}
+                  options={commandOptions} placeholder={`${draft().command} (unknown here)`}
+                  onChange={(command) => patch(command === "" ? { command, cmd: undefined } :
+                    { command: command === "@custom" ? "" : command })} />
+              </Field>
+              <Field label="Command line override" hint={selectedCommand()?.cmd && `If blank, the daemon runs '${selectedCommand()?.cmd}'.`}>
+                <TextInput value={draft().cmd} onInput={(cmd) => patch({ cmd })} monospace />
+              </Field>
+              <Field label="Arguments" hint="Appended to the command line. Quote values containing spaces.">
+                <TextInput value={draft().args} onInput={(args) => patch({ args })} monospace />
+              </Field>
+              <For each={flags}>{({ key, label }) =>
+                <Show when={props.recipe} fallback={<Checkbox label={label} checked={() => draft()[key] === true}
+                  onChange={(value) => patch({ [key]: value })} />}>
+                  <Field label={label}>
+                    <Select value={() => draft()[key] === undefined ? "" : String(draft()[key])}
+                      options={[{ value: "", label: "Session default" }, { value: "true", label: "Enabled" }, { value: "false", label: "Disabled" }]}
+                      onChange={(value) => patch({ [key]: value ? value === "true" : undefined })} />
+                  </Field>
+                </Show>
+              }</For>
+              <Field label="Initial Library Prompt">
+                <Select value={() => draft().initialPrompt ?? ""} onChange={(initialPrompt) => patch({ initialPrompt })}
+                  options={[
+                    { value: "", label: "None" },
+                    ...(prompts() ?? []).flatMap(({ name, kind }) => kind === "prompt" && name ? [{ value: name, label: name }] : []),
+                  ]} />
+              </Field>
+            </Match>
+            <Match when={tab() === "sandbox"}>
+              <Field label="Network" hint="This setting stays with the agent when its project changes.">
+                <Selector value={() => draft().network ?? ""} placeholder="Private network" onChange={(network) => patch({ network })}
+                  options={[
+                    { value: "none", label: "No network" },
+                    { value: "private", label: "Private network (Internet, no host loopback)" },
+                    { value: "host", label: "Host network (daemon’s local network)" },
+                  ]} />
+              </Field>
+              <Field label="DNS">
+                <Select value={() => draft().dns?.mode ?? "resolved"} onChange={(mode) => patch({ dns: { mode, servers: [] } })}
+                  options={[{ value: "resolved", label: "System resolver" }, { value: "servers", label: "Custom DNS servers" }]} />
+              </Field>
+              <Show when={draft().dns?.mode === "servers"}>
+                <Field label="DNS servers" hint="Enter one or two IPv4 addresses, separated by commas or spaces.">
+                  <TextInput value={dnsText()} onInput={setDnsText} monospace />
+                </Field>
+              </Show>
+              <h3>Additional sandbox presets</h3>
+              <For each={sandboxChoices().warnings}>{(warning) => <Status error={warning} />}</For>
+              <ChoiceList choices={sandboxChoices().choices} empty="No optional presets are available." onChange={(name, checked) => patch({
+                sandbox: checked ? [...(draft().sandbox ?? []), name] : draft().sandbox?.filter((selected) => selected !== name),
+              })} />
+            </Match>
+            <Match when={tab() === "limits"}>
+              <Show when={props.recipe || capabilities()?.perSessionLimits} fallback={
+                <Status>This runtime does not support per-agent limits. Slopcar applies limits to the whole daemon.</Status>
+              }>
+                <Status>Leave a field blank for no cap.</Status>
+                <For each={limitKeys}>{(key) =>
+                  <Field label={limitFields[key]}>
+                    <TextInput value={limits()[key]} onInput={(value) => setLimits((previous) => ({ ...previous, [key]: value }))} />
+                  </Field>
+                }</For>
+              </Show>
+            </Match>
+            <Match when={tab() === "permissions"}>
+              <AgentPermissionsForm draft={draft()} patch={patch} boards={boardCatalog()?.boards ?? []}
+                boardError={boardError()} templates={templates() ?? []} recipe={!!props.recipe} />
+            </Match>
+            <Match when={tab() === "preview"}>
+              <Show when={connection().kind === "connected"} fallback={<Status>Connect to the daemon to preview settings.</Status>}>
+                <SettingsPreviewPane request={previewBody} generation={generation} />
+              </Show>
+            </Match>
+          </Switch>
         </fieldset>
-        <div class="agent-checks">
-          <Checkbox checked={() => draft().autostart === true} onChange={(autostart) => patch({ autostart })} label="Autostart" />
-          <Checkbox checked={() => draft().autoResume === true} onChange={(autoResume) => patch({ autoResume })} label="Auto-resume" />
-          <Checkbox checked={() => draft().persistentTmp === true} onChange={(persistentTmp) => patch({ persistentTmp })} label="Persistent /tmp" />
-          <Show when={!editing}><Checkbox checked={launch} onChange={setLaunch} label="Open and start after creation" /></Show>
-        </div>
-        <Button onClick={loadPreview} disabled={previewRequest.busy()}>Preview settings</Button>
-        <Status busy={previewRequest.busy()} error={previewRequest.error()} />
-        <Show when={preview()}>
-          {(result) => <div class="agent-preview">
-            <strong>{result().subtitle || result().title}</strong>
-            <For each={result().notes}>{(note) => <p>{note}</p>}</For>
-            <dl><For each={result().fields}>{(field) => <><dt>{field.label}</dt><dd>{field.values.join(", ")}</dd></>}</For></dl>
-          </div>}
-        </Show>
-      </fieldset>
-      <FormActions close={props.close} busy={save.busy()} error={save.error()}
-        submit={editing ? "Save changes" : props.mode === "duplicate" ? "Duplicate agent" : "Create agent"} />
+      </TabbedForm>
+      <div role="status"><Status busy={save.busy()} error={save.error()} /></div>
     </form>
+  );
+}
+
+function SettingsPreviewPane(props: { request: () => RequestOf<"settingsPreview", "POST">; generation: number }) {
+  const { hub } = useApp();
+  const [preview, setPreview] = createSignal<SettingsPreview | null>(null);
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal<string | null>(null);
+  const [refresh, setRefresh] = createSignal(0);
+  createEffect(() => {
+    refresh();
+    try {
+      return { body: props.request() };
+    } catch (error) {
+      return { error: describeError(error) };
+    }
+  }, (request) => {
+    setPreview(null);
+    setError(request.error ?? null);
+    setBusy(false);
+    if (!request.body) return;
+    let current = true;
+    setBusy(true);
+    void (async () => {
+      try {
+        requireConnection(hub, props.generation);
+        const result = await hub.call("settingsPreview", "POST", { body: request.body });
+        requireConnection(hub, props.generation);
+        if (current) setPreview(result);
+      } catch (error) {
+        if (current) setError(describeError(error));
+      } finally {
+        if (current) setBusy(false);
+      }
+    })();
+    return () => { current = false; };
+  });
+  return (
+    <>
+      <Status busy={busy()} error={error()} />
+      <Show when={preview()}>
+        {(result) => <div class="agent-preview">
+          <strong>{result().title}</strong>
+          <Show when={result().subtitle}><p>{result().subtitle}</p></Show>
+          <For each={result().notes}>{(note) => <p>{note}</p>}</For>
+          <For each={result().fields}>{(field) => <>
+            <h3>{field.label}</h3>
+            <Show when={field.values.length} fallback={<p>None</p>}>
+              <ul><For each={field.values}>{(value) => <li>{value}</li>}</For></ul>
+            </Show>
+          </>}</For>
+        </div>}
+      </Show>
+      <Button onClick={() => setRefresh((revision) => revision + 1)} disabled={busy()}>Refresh preview</Button>
+    </>
   );
 }

@@ -101,6 +101,8 @@ function projectMenu(app: AppContext, node: ProjectNode, x: number, y: number): 
   ].filter(Boolean);
   const items: MenuItem[] = [
     { label: "Edit", run: () => editProject(entry.project) },
+    { label: "Worktrees", run: () => editProject(entry.project, undefined, "worktrees") },
+    { label: "Duplicate", run: () => editProject(entry.project, undefined, "general", true) },
     { label: "Terminal (host)", run: () => openHostShell(app, node.project) },
     { label: "Spawn worker", run: () => openWorkerDialog(node.project) },
     { separator: true, label: "" },

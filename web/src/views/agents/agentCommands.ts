@@ -38,7 +38,7 @@ export function agentCommands(app: AppContext): Command[] {
       run: () => { const session = focused(); if (session) runSessionAction(app, session, action); },
     })),
     { id: "tasks.feed", title: "Open task feed", category: "Tasks", run: () => openTaskFeed(app) },
-    { id: "tasks.assign", title: "Assign a task", category: "Tasks", run: openAssignmentDialog },
+    { id: "tasks.assign", title: "Delegate task", category: "Tasks", run: () => openAssignmentDialog() },
     { id: "tasks.worker", title: "Spawn worker", category: "Tasks", run: () => openWorkerDialog() },
   ];
 }

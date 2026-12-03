@@ -38,6 +38,9 @@ function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
     } else if (previousFocus?.isConnected && previousFocus !== document.body) previousFocus.focus();
     else app.workspace.requestFocus();
   };
+  const dismiss = () => {
+    if (!el.querySelector('form[aria-busy="true"]')) close();
+  };
   onSettled(() => {
     const first =
       el.querySelector<HTMLElement>("[autofocus], .dialog-body input, .dialog-body textarea, .dialog-body select") ??
@@ -56,7 +59,7 @@ function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
     }
   };
   return (
-    <div class="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && props.overlay.closable && close()}>
+    <div class="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && props.overlay.closable && dismiss()}>
       <div
         ref={el}
         class={["dialog", { wide: props.overlay.wide }]}
@@ -68,13 +71,13 @@ function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
           if (e.key === "Escape" && !e.defaultPrevented) {
             e.preventDefault();
             e.stopPropagation();
-            close();
+            dismiss();
           }
         }}>
         <header class="dialog-title">
           <span class="dialog-title-text">{props.overlay.title}</span>
           <Show when={props.overlay.closable}>
-            <button type="button" class="dialog-close" aria-label="Close" title="Close" tabindex="-1" onClick={close}>×</button>
+            <button type="button" class="dialog-close" aria-label="Close" title="Close" tabindex="-1" onClick={dismiss}>×</button>
           </Show>
         </header>
         <div class="dialog-body">{props.overlay.render(close)}</div>

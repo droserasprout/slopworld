@@ -33,6 +33,8 @@ export type QueryValue = string | number | boolean | null | undefined;
 export type CallOptions<R extends RouteName, M extends RouteMethod<R>> = {
   body?: RequestOf<R, M>;
   keepalive?: boolean;
+  /** Root client identity selection for worker spawning and its base preview. */
+  caller?: R extends "workers" | "worktreePreview" ? string : never;
   query?: Record<string, QueryValue>;
 } & (keyof PathParams<Routes[R]["path"]> extends never
   ? { params?: undefined }
@@ -67,6 +69,9 @@ export async function call<R extends RouteName, M extends RouteMethod<R>>(
   const url = routeUrl(entry.path, options?.params as Record<string, string> | undefined, options?.query);
   const hasBody = method !== "GET" && requestSchema.typeName !== "slopworld.Empty";
   const body = hasBody ? toBinary(requestSchema, create(requestSchema, (options?.body ?? {}) as never)) : undefined;
-  const reply = await transport.http(method as HttpMethod, url, body, options?.keepalive);
+  const caller = options?.caller;
+  const reply = caller
+    ? await transport.http(method as HttpMethod, url, body, options?.keepalive, caller)
+    : await transport.http(method as HttpMethod, url, body, options?.keepalive);
   return fromBinary(replySchema, reply) as ReplyOf<R, M>;
 }

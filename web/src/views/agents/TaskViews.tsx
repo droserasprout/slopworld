@@ -41,7 +41,7 @@ export function TaskFeed(props: { sidebar?: boolean }) {
     <section class={props.sidebar ? "agent-sidebar" : "agent-workspace"} aria-label="Task feed">
       <div class="agent-toolbar">
         <Button kind="primary" onClick={() => openWorkerDialog()}>Spawn worker</Button>
-        <Button onClick={openAssignmentDialog}>Assign</Button>
+        <Button onClick={() => openAssignmentDialog()}>Delegate task</Button>
         <Show when={props.sidebar}>
           <Button onClick={() => openTaskFeed(app)}>Open feed</Button>
         </Show>

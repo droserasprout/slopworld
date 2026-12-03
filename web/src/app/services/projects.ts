@@ -89,6 +89,12 @@ export class ProjectsService {
     }
   }
 
+  includeCheckout(project: string, worktree: string): void {
+    const keys = this.selection.get();
+    const scope = this.scopes.get().find((entry) => entry.project === project && entry.worktree === worktree);
+    if (keys && scope && !keys.includes(scope.key)) this.setSelection([...keys, scope.key]);
+  }
+
   #selectScopes(): void {
     const keys = this.selection.get();
     this.selected.set(this.scopes.get().filter(({ key }) => keys === null || keys.includes(key)));
@@ -104,18 +110,18 @@ export class ProjectsService {
   }
 
   async save(previous: Project | undefined, body: RequestOf<"projects", "POST">): Promise<void> {
-    const name = previous ? this.#projectName(previous) : undefined;
+    const name = previous ? this.currentProjectName(previous) : undefined;
     await this.#mutate(() => name
       ? this.hub.call("project", "PUT", { params: { name }, body })
       : this.hub.call("projects", "POST", { body }));
   }
 
   async remove(project: Project): Promise<void> {
-    const name = this.#projectName(project);
+    const name = this.currentProjectName(project);
     await this.#mutate(() => this.hub.call("project", "DELETE", { params: { name } }));
   }
 
-  #projectName(project: Project): string {
+  currentProjectName(project: Project): string {
     const current = this.catalog.value.get()?.find((entry) => entry.project.id === project.id);
     if (this.acceptedGeneration.get() !== this.hub.generation || !current?.project.name ||
       current.project.name !== project.name) throw new Error("The project changed. Open it again from Projects.");
@@ -130,24 +136,27 @@ export class ProjectsService {
   }
 
   async saveWorktree(body: RequestOf<"worktrees", "POST">, id?: string): Promise<void> {
-    await this.#mutate(() => id
+    const tree = await this.#mutate(() => id
       ? this.hub.call("worktree", "PUT", { params: { id }, query: { project: body.project }, body })
       : this.hub.call("worktrees", "POST", { body }));
+    if (!id && body.project) this.includeCheckout(body.project, tree.id);
   }
 
   async removeWorktree(project: string, id: string): Promise<void> {
     await this.#mutate(() => this.hub.call("worktree", "DELETE", { params: { id }, query: { project } }));
   }
 
-  async #mutate(run: () => Promise<unknown>): Promise<void> {
+  async #mutate<T>(run: () => Promise<T>): Promise<T> {
     if (!this.hub.connected) throw new Error("Waiting for the daemon connection.");
     const generation = this.hub.generation;
+    let result: T;
     try {
-      await run();
-      this.#checkGeneration(generation);
+      result = await run();
     } finally {
       if (this.hub.generation === generation) await this.catalog.refresh();
     }
+    this.#checkGeneration(generation);
+    return result;
   }
 
   #checkGeneration(generation: number): void {

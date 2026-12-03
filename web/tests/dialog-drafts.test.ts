@@ -1,0 +1,134 @@
+import { create } from "@bufbuild/protobuf";
+import { describe, expect, it, vi } from "vitest";
+import { AgentTemplateSchema, CommandPresetSchema, SandboxPresetSchema } from "../src/protocol/gen/slopworld_pb";
+import { call } from "../src/protocol/rpc";
+import { copyName } from "../src/ui/kit/copyName";
+import {
+  limitText, parseDns, parseLimits, resolveVariant, sandboxDependencies, templateRequest, templateSettings,
+} from "../src/views/agents/sessionDraft";
+import { workerRequest } from "../src/views/agents/workerDraft";
+import { calendarFields, libraryRequest } from "../src/views/library/libraryDraft";
+import { isPrimaryMount, projectRequest, temporaryPath } from "../src/views/projects/projectDraft";
+
+describe("agent and template drafts", () => {
+  it("accepts absent limits and rejects malformed or out-of-range input", () => {
+    const empty = limitText(undefined);
+    expect(parseLimits(empty)).toBeUndefined();
+    expect(parseLimits({ ...empty, cpuPct: " 100 ", pids: "4294967295" })).toEqual({ cpuPct: 100, pids: 4294967295 });
+    for (const pids of ["0", "1.5", "2e4", "-1", "4294967296"]) {
+      expect(() => parseLimits({ ...empty, pids })).toThrow("positive whole numbers");
+    }
+  });
+
+  it("validates and normalizes the editable DNS list", () => {
+    expect(parseDns(" 1.1.1.1; 8.8.8.8 ")).toEqual(["1.1.1.1", "8.8.8.8"]);
+    expect(() => parseDns("")).toThrow("at least one");
+    expect(() => parseDns("1.1.1.1, 8.8.8.8, 9.9.9.9")).toThrow("at most two");
+    expect(() => parseDns("1.2.3.256")).toThrow("IPv4 address");
+    expect(() => parseDns("224.0.0.1")).toThrow("unicast");
+    expect(() => parseDns("1.1.1.1 1.1.1.1")).toThrow("unique");
+  });
+
+  it("preserves explicit false and inherited flags in the portable request", () => {
+    const template = create(AgentTemplateSchema, {
+      name: "port", version: 6n, defaults: { autostart: false, persistentTmp: true },
+    });
+    const settings = templateSettings(template);
+    expect(settings).toMatchObject({ autostart: false, persistentTmp: true, autoResume: undefined });
+    const body = templateRequest({ ...settings, name: " port ", project: "local", worktree: "checkout" },
+      "description", template.version, undefined, []);
+    expect(body).toMatchObject({ name: "port", version: 6n, description: "description" });
+    expect(body.defaults).toMatchObject({ autostart: false, persistentTmp: true, autoResume: undefined });
+    expect(body.defaults).not.toHaveProperty("project");
+    expect(body.defaults).not.toHaveProperty("worktree");
+  });
+
+  it("captures each dependency once, including dependencies of the resolved command variant", () => {
+    const command = create(CommandPresetSchema, {
+      name: "agent", cmd: "agent-cli", sandbox: ["command"], variants: [{ name: "recommended", args: "--fast" }],
+    });
+    const variant = resolveVariant(command, command.variants[0]!);
+    const definitions = [
+      create(SandboxPresetSchema, { name: "extra", requires: ["shared"] }),
+      create(SandboxPresetSchema, { name: "command", requires: ["shared"] }),
+      create(SandboxPresetSchema, { name: "shared", requires: ["extra"] }),
+    ];
+    expect([...sandboxDependencies(["extra", "command"], definitions)]).toEqual(["shared", "extra"]);
+    const request = templateRequest({ command: variant.name, sandbox: ["extra"] }, "", 0n, variant, definitions);
+    expect(request.defaults?.command).toMatchObject({ name: "agent/recommended", cmd: "agent-cli --fast", variants: [] });
+    expect(request.defaults?.sandbox).toEqual(["extra", "command", "shared"]);
+    expect(request.defaults?.sandboxPresets?.map(({ name }) => name)).toEqual(["extra", "command", "shared"]);
+    expect(() => templateRequest({ sandbox: ["extra"] }, "", 0n, undefined, definitions.slice(0, 2)))
+      .toThrow("Unknown sandbox preset: shared");
+  });
+});
+
+describe("project drafts", () => {
+  it("keeps the primary mount attached to the directory, including existing aliases", () => {
+    const alias = { from: "/home/agent/work//", to: "./", mode: "ro" };
+    expect(isPrimaryMount({ dir: "~/work", expandedDir: "/home/agent/work" }, alias)).toBe(true);
+    const fields = { name: " work ", dir: "/home/agent/new", temp: false, worktreeRoot: "/checkouts" };
+    const primary = { from: fields.dir, to: fields.dir, mode: "ro" };
+    const cache = { from: "", to: ".cache", mode: "cache" };
+    expect(projectRequest(fields, primary, [cache])).toEqual({
+      ...fields, name: "work", mounts: [primary, cache],
+    });
+    expect(projectRequest(fields, { ...primary, mode: "rw" }, [cache]).mounts).toEqual([cache]);
+  });
+
+  it("rejects stale temporary paths and validates mounts even when General is selected", () => {
+    const preview = { name: "old", dir: "/tmp/old" };
+    expect(temporaryPath(" old ", preview)).toBe("/tmp/old");
+    const fields = { name: "new", dir: temporaryPath("new", preview), temp: true, worktreeRoot: "" };
+    expect(() => projectRequest(fields, undefined, [])).toThrow("temporary directory");
+    expect(() => projectRequest({ ...fields, dir: "/tmp/new" }, undefined, [{ from: "/repo", to: "", mode: "ro" }]))
+      .toThrow("destination");
+  });
+});
+
+describe("Library drafts", () => {
+  it("keeps the workspace of a temporary errand and drops stale execution options from reusable text", () => {
+    const prompt = { name: " review ", kind: "prompt", link: "temp", project: "context", text: "Review this." };
+    const errand = libraryRequest({ ...prompt, agentTemplate: "reviewer" }, {});
+    expect(errand).toMatchObject({ name: "review", project: "context", link: "temp", agentTemplate: "reviewer" });
+    expect(libraryRequest({ ...prompt, command: "unused" }, {})).toEqual({
+      name: "review", kind: "prompt", link: "ask", text: "Review this.",
+    });
+    expect(() => libraryRequest({ name: "file", kind: "fa", command: " " }, {})).toThrow("file action command");
+  });
+
+  it("opens calendar schedules in separate editable fields", () => {
+    expect(calendarFields({ trigger: "calendar", schedule: "Mon..Fri 09:30" })).toEqual({ days: "Mon..Fri", time: "09:30" });
+    expect(calendarFields({ trigger: "calendar", schedule: "18:30" })).toEqual({ days: "*", time: "18:30" });
+    expect(calendarFields({ trigger: "interval", schedule: "2h" })).toEqual({ days: "Mon..Fri", time: "09:00" });
+  });
+});
+
+it("suggests the first free sequential copy name", () => {
+  expect(copyName("agent-2", ["agent", "agent-2", "agent-3"], "agent")).toBe("agent-4");
+  expect(copyName("agent2", [], "agent")).toBe("agent2-2");
+});
+
+it("passes the selected caller to both worker launch and base preview through the existing transport", async () => {
+  const http = vi.fn(async () => new Uint8Array());
+  const transport = { kind: "browser" as const, http, connect: vi.fn() };
+  await call(transport, "worktreePreview", "POST", { caller: "reviewer", body: { project: "source" } });
+  await call(transport, "workers", "POST", { caller: "reviewer", body: { project: "source", base: "resolved" } });
+  expect(http).toHaveBeenNthCalledWith(1, "POST", "/api/worktrees/preview", expect.any(Uint8Array), undefined, "reviewer");
+  expect(http).toHaveBeenNthCalledWith(2, "POST", "/api/workers", expect.any(Uint8Array), undefined, "reviewer");
+});
+
+it("uses the resolved commit only when a new worker checkout is selected", () => {
+  const draft = {
+    name: " helper ", project: "source", worktree: "@new", worktreeName: " branch ",
+    commit: "resolved-commit", template: "reviewer", body: " review ", durable: false,
+  };
+  expect(workerRequest(draft)).toEqual({
+    name: "helper", project: "source", worktree: undefined, newWorktree: true, worktreeName: "branch",
+    base: "resolved-commit", template: "reviewer", body: "review", durable: false,
+  });
+  expect(workerRequest({ ...draft, worktree: "existing" })).toMatchObject({
+    worktree: "existing", newWorktree: false, worktreeName: undefined, base: undefined,
+  });
+  expect(() => workerRequest({ ...draft, commit: "" })).toThrow("Resolve");
+});

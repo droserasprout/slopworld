@@ -211,6 +211,12 @@ pub async fn daemon_http(
         .request(method.clone(), url)
         .header("x-slop-token", endpoint.token)
         .header(reqwest::header::CONTENT_TYPE, PROTOBUF);
+    if method == reqwest::Method::POST
+        && matches!(path.as_str(), "/api/workers" | "/api/worktrees/preview")
+        && let Some(caller) = request.headers().get("x-slop-session")
+    {
+        outgoing = outgoing.header("x-slop-session", caller);
+    }
     if method != reqwest::Method::GET {
         outgoing = outgoing.body(body);
     }

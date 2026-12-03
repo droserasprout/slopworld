@@ -38,15 +38,16 @@
   margin-top: var(--space-4);
 }
 .project-card h3 { font-size: var(--text-md); margin-top: var(--space-3); }
-.worktree-row { border-top: 1px solid var(--line); padding-top: var(--space-3); }
-.worktree-info { flex: 1 1 160px; overflow-wrap: anywhere; }
+.worktree-info { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .worktree-info > span { margin-inline-start: var(--space-3); }
 .project-form { display: grid; gap: var(--space-3); }
-.project-mounts {
+.project-fields {
   min-width: 0;
   display: grid;
   gap: var(--space-3);
-  border: 1px solid var(--line);
+  border: 0;
+  padding: 0;
+  margin: 0;
 }
 .mount-row {
   display: flex;
