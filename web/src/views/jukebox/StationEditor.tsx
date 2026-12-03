@@ -10,7 +10,7 @@ import { openDialog } from "../../ui/kit/overlay";
 
 export function editStation(jukebox: JukeboxService, station?: Station): void {
   openDialog(station ? "Edit station" : "Add station", (close) =>
-    <StationEditor jukebox={jukebox} station={station} close={close} />, { wide: true });
+    <StationEditor jukebox={jukebox} station={station} close={close} />, { wide: true, resizable: true });
 }
 
 export function removeStation(jukebox: JukeboxService, station: Station): void {

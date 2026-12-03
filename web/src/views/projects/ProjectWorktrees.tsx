@@ -26,7 +26,7 @@ export function ProjectWorktrees(props: { project: Project }) {
 
   const edit = (mode: WorktreeMode, tree?: Worktree) => {
     const title = mode === "create" ? "Create worktree" : mode === "register" ? "Add existing worktree" : "Rename worktree";
-    openDialog(title, (close) => <WorktreeEditor {...{ mode, tree, close, project: props.project }} />);
+    openDialog(title, (close) => <WorktreeEditor {...{ mode, tree, close, project: props.project }} />, { resizable: true });
   };
 
   const remove = (tree: Worktree) => {

@@ -60,7 +60,7 @@ export function showAlert(options: AlertOptions): () => void {
         </footer>
       </div>
     );
-  }, { closable: false });
+  }, { closable: false, resizable: true, minSize: { width: 360, height: 180 } });
 }
 
 /** Confirm / Cancel (`ConfirmDialog`). Destructive actions get the danger button. */
@@ -157,12 +157,12 @@ export function promptFileName(title: string, initial: string, done: (name: stri
  * host filesystem, so the daemon lists it. Filter is case-sensitive and server-side.
  */
 export function browseDirectory(hub: Hub, start: string, pick: (path: string) => void): () => void {
-  return openDialog("Choose a directory", (close) => <BrowseForm hub={hub} start={start} close={close} pick={pick} />);
+  return openDialog("Choose a directory", (close) => <BrowseForm hub={hub} start={start} close={close} pick={pick} />, { resizable: true });
 }
 
 /** Read-only daemon directory explorer. */
 export function exploreDirectory(hub: Hub, start: string): () => void {
-  return openDialog("Explore directory", (close) => <BrowseForm hub={hub} start={start} close={close} />);
+  return openDialog("Explore directory", (close) => <BrowseForm hub={hub} start={start} close={close} />, { resizable: true });
 }
 
 interface Listing {

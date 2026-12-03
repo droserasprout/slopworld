@@ -59,7 +59,7 @@ export function openTemplateEditor(template?: AgentTemplate, copy = false): void
 }
 
 function openEditor(title: string, options: FormOptions): void {
-  openDialog(title, (close) => <SessionEditor {...options} close={close} />, { wide: true });
+  openDialog(title, (close) => <SessionEditor {...options} close={close} />, { wide: true, resizable: true });
 }
 
 function SessionEditor(props: FormOptions & { close: () => void }) {
