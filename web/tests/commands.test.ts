@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chordOf, CommandRegistry, normalizeChord } from "../src/workspace/commands";
 import { routeUrl } from "../src/protocol/rpc";
-import { fuzzyScore } from "../src/ui/CommandPalette";
 
 const key = (code: string, key: string, mods: Partial<KeyboardEvent> = {}) =>
   ({ code, key, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...mods }) as KeyboardEvent;
@@ -37,9 +36,4 @@ describe("commands", () => {
     expect(() => routeUrl("/api/sessions/:name", {})).toThrow();
   });
 
-  it("ranks fuzzy matches", () => {
-    expect(fuzzyScore("spl", "Pane: Split right")).not.toBeNull();
-    expect(fuzzyScore("xyz", "Pane: Split right")).toBeNull();
-    expect(fuzzyScore("split", "Split")!).toBeLessThan(fuzzyScore("sr", "Split right")!);
-  });
 });

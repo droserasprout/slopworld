@@ -165,7 +165,10 @@ test("Resume lists supported agents and reports missing conversation history", a
   await expect(page.locator(".status")).toHaveText("connected");
   const empty = await palette(page, "Agent: Resume");
   await expect(empty.locator(".palette-item.disabled")).toHaveText("(no agents available to resume)");
+  // Escape leaves the level for the command list, then closes the palette.
   await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(empty).toBeHidden();
   try {
     for (const provider of providers) {
       const session = "history-" + provider;

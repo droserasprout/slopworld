@@ -30,7 +30,7 @@ export function agentCommands(app: AppContext): Command[] {
       return rows.length ? rows : [{ label: empty, enabled: () => false }];
     };
     return { id: `agent.${id}`, title, category: "Agent", children,
-      run: () => openPaletteAt(app, { title: `Agent: ${title}`, entries: children }) };
+      run: () => openPaletteAt(app, { title: `Agent: ${title}`, command: `agent.${id}`, entries: children }) };
   };
   // CommandPalette.AgentsSub: by visible state, temporary sessions excluded.
   const live = (s: SessionView) => !s.ephemeral && visibleAgentState(s) !== "down";
@@ -54,7 +54,7 @@ export function agentCommands(app: AppContext): Command[] {
     picker("reset-state", "Reset private state", savedAgent, "(no agents)", (s) => resetPrivateState(app, s)),
     picker("storage", "Open Storage", savedAgent, "(no agents)", (s) => openAgentStorage(app, s.name)),
     ...sessionKeys(app),
-    { id: "agents.refresh", category: "Agents", title: "Refresh", run: () => void catalog.refresh() },
+    { id: "agents.refresh", category: "Agents", title: "Refresh", group: "Refresh", run: () => void catalog.refresh() },
     { id: "view.agent-status", category: "View", title: "Filter Agents by Status", children: statuses,
       run: () => openPaletteAt(app, { title: "View: Filter Agents by Status", entries: statuses }) },
     { id: "tasks.assign", title: "Delegate task", category: "Tasks", run: () => openAssignmentDialog() },

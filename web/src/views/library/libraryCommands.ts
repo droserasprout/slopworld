@@ -23,7 +23,7 @@ export function libraryCommands(app: AppContext): Command[] {
   };
   const picker = (id: string, title: string, entries: () => CommandChoice[]): Command => ({
     id, title, category: "Library", children: entries,
-    run: () => openPaletteAt(app, { title: `Library: ${title}`, entries }),
+    run: () => openPaletteAt(app, { title: `Library: ${title}`, command: id, entries }),
   });
   const editable = (item: LibraryItem) => !item.builtin;
   return [
@@ -31,7 +31,7 @@ export function libraryCommands(app: AppContext): Command[] {
     picker("library.edit", "Edit", pick(editable, "(no editable library entries)", (item) => editLibraryItem(item))),
     picker("library.delete", "Delete", pick(editable, "(no editable library entries)", (item) => removeItem(app, item))),
     picker("library.duplicate", "Duplicate", pick(editable, "(no editable library entries)", (item) => editLibraryItem(item, true))),
-    { id: "library.refresh", title: "Refresh", category: "Library",
+    { id: "library.refresh", title: "Refresh", category: "Library", group: "Refresh",
       run: () => void refreshLibrary(app).catch((error) => fail("Refresh the Library", error)) },
   ];
 }

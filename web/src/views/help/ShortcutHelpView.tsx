@@ -91,7 +91,7 @@ function ShortcutHelpView() {
     }
     const positions = app.commands.keysFor("session.position.1");
     if (positions.length) {
-      grouped.set("Sessions", [...grouped.get("Sessions") ?? [], ["Alt+1..9, Alt+0", "Select a session by its position in the workspace tree"]]);
+      grouped.set("Navigation", [...grouped.get("Navigation") ?? [], ["Alt+1..9, Alt+0", "Select a session by its position in the workspace tree"]]);
     }
     return [...grouped].sort(([a], [b]) => a.localeCompare(b))
       .map(([category, rows]) => [`Configurable · ${category}`, rows.sort(([, a], [, b]) => a.localeCompare(b))] as const);
