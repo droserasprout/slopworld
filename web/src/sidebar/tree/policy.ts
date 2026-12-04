@@ -200,13 +200,13 @@ export function openViewNodes(layout: LayoutNode | null, filesOnly = true): View
 }
 
 /** The Open section: every non-terminal pane, shown above the sessions. */
-export function openSection(layout: LayoutNode | null, filesOnly = false): SectionNode | null {
-  const children = openViewNodes(layout, filesOnly);
+export function openSection(layout: LayoutNode | null): SectionNode | null {
+  const children = openViewNodes(layout, false);
   return children.length ? { kind: "section", id: OPEN_SECTION, label: "Open", children } : null;
 }
 
 /** The whole workspace tree: open panes, then sessions and projects. */
-export function workspaceTree(layout: LayoutNode | null, agents: AgentTreeInput, filesOnly = false): TreeNode[] {
-  const open = openSection(layout, filesOnly);
+export function workspaceTree(layout: LayoutNode | null, agents: AgentTreeInput): TreeNode[] {
+  const open = openSection(layout);
   return [...(open ? [open] : []), ...agentTree(agents)];
 }
