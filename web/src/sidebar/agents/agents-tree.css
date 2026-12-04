@@ -30,7 +30,8 @@
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .tree-name { flex: 1; }
-.tree-sub { font-size: var(--text-xs); }
+/* The summary line keeps its height when empty so the name stays on the top line (mod `DrawAgentText`). */
+.tree-sub { font-size: var(--text-xs); min-height: 1lh; }
 .tree-summary { flex: 1; color: var(--fg-muted); }
 .tree-context { flex: none; max-width: 42%; color: var(--fg-faint); font-size: var(--text-xs); }
 .tree-age { flex: none; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
