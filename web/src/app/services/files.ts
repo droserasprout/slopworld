@@ -5,6 +5,7 @@ import { Resource } from "../../hub/resource";
 import { Value } from "../../hub/value";
 import type { BrowseResult, HighlightThemes } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
+import { FoldState } from "../../sidebar/browse/checkouts";
 import type { BrowseScope, ProjectsService } from "./projects";
 
 export function checkoutPath(root: string, relative: string): string | undefined {
@@ -30,14 +31,6 @@ function quote(value: string): string {
   return "'" + value.replaceAll("'", "'\\''") + "'";
 }
 
-export function fileActionCommand(template: string, path: string, relative: string): string {
-  const pattern = /\{\{ (absolute_path|relative_path) \}\}/g;
-  const command = template.trim();
-  return pattern.test(command)
-    ? command.replace(pattern, (_, kind: string) => quote(kind === "absolute_path" ? path : relative || "."))
-    : `${command} ${quote(path)}`;
-}
-
 interface TreeListing {
   resource: Resource<BrowseResult>;
   users: number;
@@ -51,6 +44,8 @@ export interface FileTarget {
 export class FilesService {
   readonly listingOptions = new Value({ hidden: false, ignored: false });
   readonly expanded = new Value<ReadonlySet<string>>(new Set());
+  /** Folded checkout and project headings. */
+  readonly folds = new FoldState();
   /** The row Files should show and highlight (`FilesView.FocusPath`). */
   readonly focus = new Value<{ readonly scope: string; readonly path: string } | null>(null);
   readonly themes: Resource<HighlightThemes>;
@@ -157,33 +152,49 @@ export class FilesService {
     await this.#write(() => this.hub.call("files", method, { body: { path, name, kind } }));
   }
 
-  async runAction(target: FileTarget, template: string): Promise<string> {
+  /**
+   * Run a prepared file-action command and return its output. A project's actions run
+   * in its scope; only paths outside any project run on the host (`FilesActions.ScopeAction`).
+   */
+  async runAction(target: FileTarget, command: string): Promise<string> {
     const { current, path } = this.#path(target);
-    if (!template.trim()) throw new Error("This file action has no command.");
+    if (!command.trim()) throw new Error("This file action has no command.");
     return this.#write(async () => {
       const result = await this.hub.call("fileAction", "POST", {
-        body: {
-          project: current.project, worktree: current.worktree, path, host: true,
-          command: fileActionCommand(template, path, target.path),
-        },
+        body: { project: current.project, worktree: current.worktree, path, host: !current.project, command },
       });
       if (!result.ok) throw new Error(result.output || "File action failed.");
       return result.output;
     });
   }
 
-  async terminal(target: FileTarget, directory: boolean, template?: string): Promise<string> {
+  /** A file action in a held terminal (`FilesActions.OpenFileActionTerminal`). */
+  async actionTerminal(target: FileTarget, command: string): Promise<string> {
     const { current, path } = this.#path(target);
-    const cwd = directory ? path : path.slice(0, path.lastIndexOf("/")) || "/";
-    const command = template
-      ? fileActionCommand(template, path, target.path)
-      : "bash -lc " + quote("cd -- " + quote(cwd) + ' && exec "${SHELL:-bash}"');
+    const host = !current.project;
     return this.#write(async () => {
       const result = await this.hub.call("run", "POST", {
         body: {
-          project: current.project, worktree: current.worktree, host: true, kind: "shell",
-          path: template ? path : cwd, command, hold: !!template,
-          label: template ? `fa-${baseName(path)}` : `shell-${baseName(cwd)}`,
+          project: current.project, worktree: current.worktree, host, temp: host, kind: "shell",
+          path, command, hold: true, label: `fa-${baseName(path)}`,
+        },
+      });
+      if (!result.ok || !result.session) throw new Error("The daemon did not start a terminal.");
+      return result.session;
+    });
+  }
+
+  /** "Shell here": a host shell in the folder, even for a sandboxed project (`ShellHere`). */
+  async terminal(target: FileTarget, directory: boolean): Promise<string> {
+    const { current, path } = this.#path(target);
+    const cwd = directory ? path : path.slice(0, path.lastIndexOf("/")) || "/";
+    // Host errands take argv: quote once for bash and again for the daemon splitter.
+    const command = "bash -lc " + quote("cd -- " + quote(cwd) + ' && exec "${SHELL:-bash}"');
+    return this.#write(async () => {
+      const result = await this.hub.call("run", "POST", {
+        body: {
+          project: current.project, worktree: current.worktree, host: true, temp: !current.project, kind: "shell",
+          path: cwd, command, label: `shell-${baseName(cwd)}`,
         },
       });
       if (!result.ok || !result.session) throw new Error("The daemon did not start a terminal.");

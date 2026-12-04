@@ -8,6 +8,7 @@ import { Dynamic } from "@solidjs/web";
 import { useApp } from "../app/context";
 import { creationEntries, creationMenu } from "../app/creation";
 import { AgentsTree } from "../sidebar/agents/AgentsTree";
+import { openProjectFilter } from "../sidebar/projectFilter";
 import { sidebarTab, sidebarTabs } from "../sidebar/registry";
 import { clampFraction, setTreeFraction, treeFraction } from "../sidebar/tree/folds";
 import { openMenu } from "./kit/overlay";
@@ -16,6 +17,10 @@ import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarWidth } from "./themes/the
 
 export function Sidebar() {
   const app = useApp();
+  const projectFilter = useValue(app.services.projects.projectFilter);
+  const catalogGeneration = useValue(app.services.projects.acceptedGeneration);
+  const status = useValue(app.hub.status);
+  const filterReady = () => status().kind === "connected" && catalogGeneration() === app.hub.generation;
   const tab = useValue(app.workspace.sidebarTab);
   const tabOpen = useValue(app.workspace.sidebarTabOpen);
   const layers = useValue(app.services.preferences.layers);
@@ -62,9 +67,11 @@ export function Sidebar() {
     const handle = event.currentTarget as HTMLElement;
     handle.setPointerCapture(event.pointerId);
     setDragging(true);
-    const rect = column.getBoundingClientRect();
+    const height = Math.max(1, column.getBoundingClientRect().height);
+    const startFraction = fraction();
+    const startY = event.clientY;
     const onMove = (move: PointerEvent) =>
-      setTreeFraction(app.services.preferences, clampFraction((move.clientY - rect.top) / Math.max(1, rect.height)));
+      setTreeFraction(app.services.preferences, clampFraction(startFraction + (move.clientY - startY) / height));
     const onUp = () => {
       setDragging(false);
       handle.removeEventListener("pointermove", onMove);
@@ -92,6 +99,12 @@ export function Sidebar() {
         }}
         onPointerUp={(event) => stopResize(event, true)} onPointerCancel={(event) => stopResize(event, false)}
         onLostPointerCapture={(event) => stopResize(event, false)} onKeyDown={resizeByKey} />
+      <button type="button" class={["sidebar-tab", "sidebar-project-filter", { active: projectFilter() !== null }]}
+        aria-label="Filter projects" aria-haspopup="menu" id="sidebar-project-filter"
+        disabled={!filterReady()} title={filterReady() ? undefined : "Waiting for the project catalog"}
+        onClick={(event) => openProjectFilter(app.services.projects, event.currentTarget)}>
+        {projectFilter() === null ? "All projects" : projectFilter()?.length ? "Filtered projects" : "No projects"}
+      </button>
       <section class="sidebar-tree" aria-label="Workspace tree"
         style={tabOpen() ? { flex: `0 0 ${fraction() * 100}%` } : { flex: "1 1 0" }}>
         <AgentsTree />
@@ -123,7 +136,7 @@ export function Sidebar() {
           </div>
         </section>
       </Show>
-      <button type="button" class="sidebar-add" aria-label="Add" title="Add a project, agent, worker, task, library item or host shell"
+      <button type="button" class="sidebar-add" aria-label="Add" aria-haspopup="menu"
         onClick={addMenu}>+ Add</button>
     </aside>
   );

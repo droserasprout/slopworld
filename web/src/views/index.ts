@@ -2,7 +2,6 @@
 
 import { taskConversationView, taskFeedView } from "./agents/TaskViews";
 import { boardView } from "./board/BoardView";
-import { gitDiffView } from "./git/GitDiffView";
 import { helpView } from "./help/ShortcutHelpView";
 import { jukeboxView } from "./jukebox/JukeboxView";
 import { libraryView } from "./library/LibraryView";
@@ -16,7 +15,6 @@ registerViews([
   terminalView,
   settingsView,
   boardView,
-  gitDiffView,
   helpView,
   jukeboxView,
   libraryView,

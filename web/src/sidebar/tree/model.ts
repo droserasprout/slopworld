@@ -64,6 +64,7 @@ export class SidebarModel {
     return {
       sessions: this.services.sessions.catalog.value.get() ?? [],
       projects: (this.services.projects.catalog.value.get() ?? []).map(({ project }) => project.name ?? ""),
+      projectVisible: this.services.projects.projectVisibility(),
       visible: statusFilter(this.services.preferences.layers.get().device),
     };
   }

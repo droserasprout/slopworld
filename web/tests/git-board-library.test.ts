@@ -1,10 +1,12 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { BoardsService } from "../src/app/services/boards";
-import { diffCommand, GitService, inStaged, inUnstaged } from "../src/app/services/git";
+import { changeTree, diffPaths, GitService, type GitRepo } from "../src/app/services/git";
 import { LibraryService } from "../src/app/services/library";
 import type { BrowseScope, ProjectsService } from "../src/app/services/projects";
 import { Hub } from "../src/hub/hub";
+import { Value } from "../src/hub/value";
+import { gitSectionDiff, gitUntrackedDiff } from "../src/views/readers/pagerCommands";
 import {
   BoardCatalogSchema, EventSchema, GitFileSchema, GitMutationReqSchema, GitResultSchema,
   LibraryReplySchema, RunWhereSchema, SessionResultSchema, TimerPreviewSchema,
@@ -42,28 +44,43 @@ async function connect(respond: Respond) {
 
 const scope: BrowseScope = {
   project: "demo", projectId: "project-id", worktree: "tree-id", root: "/demo", label: "Demo", key: "tree",
+  name: "tree", branch: "",
 };
+
+const settle = () => new Promise<void>((done) => setTimeout(done, 0));
 
 describe("Git changes", () => {
   it("keeps partial staging and an untracked replacement visible on their respective sides", () => {
-    const files = ["MM", "D ", "??", "UU"].map((status) => create(GitFileSchema, { path: "same", status }));
-    expect(files.filter(inStaged).map(({ status }) => status)).toEqual(["MM", "D "]);
-    expect(files.filter(inUnstaged).map(({ status }) => status)).toEqual(["MM", "??", "UU"]);
+    const files = ["MM", "D ", "??", "UU"].map((status, index) => create(GitFileSchema, { path: `f${index}`, status }));
+    const [staged, unstaged] = changeTree(files);
+    expect(staged!.name).toBe("Staged");
+    expect(staged!.kids.map(({ status }) => status.pair)).toEqual(["MM", "D "]);
+    expect(unstaged!.kids.map(({ status }) => status.pair)).toEqual(["MM", "??", "UU"]);
+    expect(unstaged!.kids.map(({ status }) => status.mark)).toEqual(["M", "?", "U"]);
+  });
+
+  it("nests sorted changes under their directories", () => {
+    const files = ["b/z.txt", "a.txt", "b/c/d.txt"].map((path) => create(GitFileSchema, { path, status: " M" }));
+    const [unstaged] = changeTree(files);
+    expect(unstaged!.kids.map(({ name, directory }) => [name, directory])).toEqual([["a.txt", false], ["b", true]]);
+    expect(unstaged!.kids[1]!.kids.map(({ rel }) => rel)).toEqual(["b/c", "b/z.txt"]);
   });
 
   it("includes literal rename sources only for the selected rename side", () => {
-    const target = { scope, root: "/demo", path: "a[1]*", status: "RM", source: "old/name" };
-    const staged = diffCommand({ ...target, side: "staged" }, false);
-    expect(staged).toContain("--cached -- ':(literal)a[1]*' ':(literal)old/name'");
-    expect(diffCommand({ ...target, side: "unstaged" }, false)).not.toContain("old/name");
-    expect(diffCommand({ ...target, status: "??", side: "unstaged" }, false)).toContain("--no-index -- /dev/null");
+    const repo = {
+      changes: new Map([[" a[1]*", create(GitFileSchema, { path: "a[1]*", status: "RM", source: "old/name" })]]),
+    } as unknown as GitRepo;
+    expect(gitSectionDiff("/demo", diffPaths(repo, "a[1]*", true), true))
+      .toContain("--cached -- ':(literal)a[1]*' ':(literal)old/name'");
+    expect(diffPaths(repo, "a[1]*", false)).toEqual(["a[1]*"]);
+    expect(gitUntrackedDiff("/demo", "new file")).toContain("--no-index -- /dev/null 'new file'");
   });
 
-  it("refreshes status after a rejected mutation and preserves the expected checkout identity", async () => {
+  it("refreshes status after a rejected mutation and sends the snapshot's repository root", async () => {
     let reads = 0;
     const hub = await connect((method, url, body) => {
       if (method === "GET") {
-        expect(url).toBe("/api/git?path=%2Fdemo");
+        expect(url.startsWith("/api/git?path=%2Fdemo")).toBe(true);
         return toBinary(GitResultSchema, create(GitResultSchema, { repo: true, root: "/demo", branch: String(++reads) }));
       }
       const request = fromBinary(GitMutationReqSchema, body!);
@@ -73,14 +90,16 @@ describe("Git changes", () => {
       });
       throw new Error("working changes moved");
     });
-    const projects = { current: (current: BrowseScope) => current } as ProjectsService;
+    const projects = {
+      current: (current: BrowseScope) => current, scopes: new Value([scope]), selected: new Value([scope]),
+    } as unknown as ProjectsService;
     const service = new GitService(hub, projects);
-    const status = service.status(scope);
-    await status.refresh();
-    await expect(service.mutate(scope, status, "/demo", {
-      case: "discard", value: { path: "same", status: "??" },
-    })).rejects.toThrow("working changes moved");
-    expect(status.value.get()?.branch).toBe("2");
+    await service.fetch(scope);
+    expect(service.branch(scope)).toBe("1");
+    await expect(service.mutate(scope, { case: "discard", value: { path: "same", status: "??" } }))
+      .rejects.toThrow("working changes moved");
+    await settle();
+    expect(service.branch(scope)).toBe("2");
     expect(service.busy.get()).toBe(false);
     hub.stop();
   });

@@ -86,6 +86,18 @@ export function workspaceCommands(app: AppContext): Command[] {
       run: () => workspace.toggleSidebar(),
     },
     {
+      id: "sidebar.projects.filter",
+      title: "Filter projects",
+      category: "View",
+      enabled: () => services.projects.hasCurrentCatalog(),
+      run: () => {
+        if (!workspace.sidebarVisible.get()) workspace.toggleSidebar();
+        requestAnimationFrame(() => {
+          document.getElementById("sidebar-project-filter")?.click();
+        });
+      },
+    },
+    {
       id: "sidebar.tree.focus",
       title: "Focus the workspace tree",
       category: "Sidebar",

@@ -89,12 +89,13 @@ export interface AgentTreeInput {
   readonly sessions: readonly SessionView[];
   /** Known project names; each gets a header even when empty. */
   readonly projects: readonly string[];
-  /** Row filter (status, scope). Hidden sessions keep their header counts. */
+  readonly projectVisible?: (project: string, ephemeral?: boolean) => boolean;
+  /** Row status filter. Hidden sessions keep their header counts. */
   readonly visible?: (session: SessionView) => boolean;
 }
 
-export function agentTree({ sessions, projects, visible = () => true }: AgentTreeInput): TreeNode[] {
-  const rows = sessions.filter((session) => !isReaderSession(session));
+export function agentTree({ sessions, projects, visible = () => true, projectVisible = () => true }: AgentTreeInput): TreeNode[] {
+  const rows = sessions.filter((session) => projectVisible(session.project, session.ephemeral) && !isReaderSession(session));
   const byName = new Map(rows.map((session) => [session.name, session]));
   const shown = new Set(rows.filter((s) => s.worker?.enabled !== true && visible(s)).map((s) => s.name));
 
@@ -144,7 +145,7 @@ export function agentTree({ sessions, projects, visible = () => true }: AgentTre
   }
 
   // Orphan workers without a project get the mod's trailing "no project" header.
-  const keys = new Set<string>([...projects, ...sessionsByProject.keys(), ...workersByProject.keys()]);
+  const keys = new Set<string>([...projects.filter((name) => projectVisible(name)), ...sessionsByProject.keys(), ...workersByProject.keys()]);
   keys.delete("");
   const ordered = [...keys].sort(ordinal);
   if (workersByProject.has("")) ordered.push("");
@@ -166,18 +167,20 @@ export function agentTree({ sessions, projects, visible = () => true }: AgentTre
 /** Views that appear as open-file rows, and their preview collection. */
 export function viewCollection(view: string, props: Readonly<Record<string, string>>): string | null {
   if (view === "reader") return props.source === "search" ? "search" : "files";
-  if (view === "git-diff") return "files";
+  // Host pager, editor and diff terminals (`views/readers/hostReaders.ts`).
+  if (view === "terminal" && props.reader) return props.reader === "search" ? "search" : "files";
   return null;
 }
 
 /** Pane nodes in workspace order: groups left to right, panes in order. Terminals
- *  are session rows, so they are left out. `filesOnly` keeps preview-slot views. */
+ *  are session rows, so they are left out unless they hold a host reader.
+ *  `filesOnly` keeps preview-slot views. */
 export function openViewNodes(layout: LayoutNode | null, filesOnly = true): ViewNode[] {
   if (!layout) return [];
   const nodes: ViewNode[] = [];
   for (const group of groups(layout)) {
     for (const pane of group.panes) {
-      if (pane.view === "terminal") continue;
+      if (pane.view === "terminal" && !pane.props.reader) continue;
       const collection = viewCollection(pane.view, pane.props);
       if (filesOnly && !collection) continue;
       nodes.push({

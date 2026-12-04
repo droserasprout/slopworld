@@ -22,9 +22,11 @@ export interface MenuItem {
   readonly separator?: boolean;
   /**
    * A tick column (`UiLayout.ToggleOption`). Space flips it and keeps the menu open;
-   * a click flips it and closes. An accessor reads live state after each flip.
+   * a click flips it and normally closes. An accessor reads live state after each flip.
    */
   readonly checked?: boolean | (() => boolean);
+  /** Leave a multi-selection menu open for pointer and Enter activation too. */
+  readonly keepOpen?: boolean;
   /**
    * A submenu, asked for when it opens rather than when the parent is built, so it
    * shows live state. Any click on the row opens it at once; hover opens it after a delay.

@@ -131,8 +131,9 @@ export class MenuTree {
       this.openChild(depth, index, rowTop);
       return;
     }
-    this.closeTree();
+    if (!item!.keepOpen) this.closeTree();
     (item!.toggle ?? item!.run)?.();
+    if (item!.keepOpen) this.refresh();
   }
 
   /**

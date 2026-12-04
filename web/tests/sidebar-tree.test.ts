@@ -132,10 +132,11 @@ describe("sidebar tree policy", () => {
 });
 
 describe("open views", () => {
-  it("lists file readers and diffs in pane order with collections and pins", () => {
+  it("lists file readers and host reader terminals in pane order with collections and pins", () => {
     const reader = pane("reader", { scope: "s", path: "a.ts", source: "files", pinned: "1" });
     const search = pane("reader", { scope: "s", path: "b.ts", source: "search" });
-    const diff = pane("git-diff", { side: "unstaged" });
+    // Pager, editor and diff sessions are terminals that name their collection.
+    const diff = pane("terminal", { session: "diff-a", reader: "files", intent: "diff", scope: "s", path: "a.ts" });
     const terminal = pane("terminal", { session: "x" });
     let layout: LayoutNode = group([terminal, reader]);
     layout = splitBeside(layout, terminal.id, search, "right");
@@ -201,10 +202,10 @@ describe("preview slots", () => {
     expect(read("b.ts")).toBe(first);
     expect(files()).toEqual(["files:b.ts"]);
 
-    // A diff shares the Files collection and takes over the same slot.
-    openFileView(app, "git-diff", { file: "c.ts", side: "unstaged" }, ["file", "side"]);
+    // A pager diff shares the Files collection and takes over the same slot.
+    openFileView(app, "terminal", { session: "diff-c", reader: "files", intent: "diff", scope: "s", path: "c.ts" }, ["session"]);
     expect(files()).toEqual(["files:c.ts"]);
-    expect(workspace.focusedPane()?.view).toBe("git-diff");
+    expect(workspace.focusedPane()?.view).toBe("terminal");
 
     // Search keeps its own preview.
     read("d.ts", "search");

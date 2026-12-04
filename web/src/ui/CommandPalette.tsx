@@ -65,11 +65,23 @@ function PaletteBody() {
 
   onSettled(() => {
     input.focus();
-    return app.commands.subscribe(() => setRevision((r) => r + 1));
+    const commands = app.commands.subscribe(() => setRevision((r) => r + 1));
+    // Add… chosen from an open palette closes and reopens it in one tick, so the body
+    // stays mounted: enter the Add level here instead.
+    const addMode = paletteAddMode.subscribe((on) => {
+      if (!on) return;
+      paletteAddMode.set(false);
+      setLevels([{ title: "Add", entries: creationEntries(app) }]);
+      setQuery("");
+      input.value = "";
+      setIndex(0);
+      input.focus();
+    });
+    return () => { commands(); addMode(); };
   });
 
   const level = () => levels().at(-1);
-  const levelEntries = (list: readonly CreationEntry[]): Entry[] => list.map((entry, i) => ({
+  const levelEntries = (list: readonly CreationEntry[]): Entry[] => list.filter((entry) => !entry.separator).map((entry, i) => ({
     id: `add:${i}:${entry.label}`,
     title: entry.label,
     detail: entry.detail ?? "",

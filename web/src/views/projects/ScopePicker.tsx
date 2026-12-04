@@ -8,7 +8,9 @@ import "./projects.css";
 
 export function ScopePicker() {
   const { services: { projects }, workspace } = useApp();
-  const scopes = useValue(projects.scopes);
+  const allScopes = useValue(projects.scopes);
+  const projectFilter = useValue(projects.projectFilter);
+  const scopes = () => allScopes().filter(({ projectId }) => projectFilter()?.includes(projectId) ?? true);
   const selection = useValue(projects.selection);
   const selected = useValue(projects.selected);
   const catalog = useValue(projects.catalog.value);
@@ -40,7 +42,7 @@ export function ScopePicker() {
         <Button onClick={() => workspace.open("projects", {}, { reuseBy: [] })}>Projects</Button>
       </div>
       <Status busy={loading() && !catalog()} error={error()} />
-      <For each={catalog()?.filter((entry) => entry.error)}>
+      <For each={catalog()?.filter(({ project, error }) => error && (projectFilter()?.includes(project.id ?? "") ?? true))}>
         {(entry) => <Status error={`${entry.project.name}: ${entry.error}`} />}
       </For>
     </div>

@@ -247,10 +247,10 @@ function BrowseForm(props: { hub: Hub; start: string; close: () => void; pick?: 
       <div class="browse-list" role="group" aria-label="Directories" aria-busy={pending() ? "true" : "false"}>
         <Show when={!pending()}>
           <Show when={listing()?.parent}>
-            {(parent) => <button type="button" class="browse-row" onClick={() => void load(parent())}>..</button>}
+            {(parent) => <button type="button" class="browse-entry" onClick={() => void load(parent())}>..</button>}
           </Show>
           <For each={listing()?.dirs ?? []}>
-            {(dir) => <button type="button" class="browse-row" onClick={() => void load(join(listing()!.path, dir))}>{dir}</button>}
+            {(dir) => <button type="button" class="browse-entry" onClick={() => void load(join(listing()!.path, dir))}>{dir}</button>}
           </For>
         </Show>
       </div>

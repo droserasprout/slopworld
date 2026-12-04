@@ -1,18 +1,24 @@
 import { create, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
-import { checkoutPath, fileActionCommand, FilesService } from "../src/app/services/files";
-import { ProjectsService } from "../src/app/services/projects";
+import { checkoutPath, FilesService } from "../src/app/services/files";
+import { fileActionCommand } from "../src/views/readers/pagerCommands";
+import type { PreferenceLayer } from "../src/app/services/preferences";
+import { NO_PROJECT, ProjectsService } from "../src/app/services/projects";
 import { SearchService } from "../src/app/services/search";
 import { Hub } from "../src/hub/hub";
+import { Value } from "../src/hub/value";
 import {
   BrowseResultSchema,
   EventSchema,
   ProjectsReplySchema,
   SearchResultSchema,
+  SessionViewSchema,
   WorktreesReplySchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
 import "../src/sidebar/index";
+import { flatten, sessionOrder } from "../src/sidebar/tree/nodes";
+import { agentTree } from "../src/sidebar/tree/policy";
 import { sidebarTabs } from "../src/sidebar/registry";
 import "../src/views/index";
 import { viewDefinition } from "../src/views/registry";
@@ -35,7 +41,7 @@ class BrowseTransport implements Transport {
   readonly kind = "browser";
   readonly searchRequests: URLSearchParams[] = [];
   readonly directories: string[] = [];
-  projectList = () => Promise.resolve(toBinary(ProjectsReplySchema, create(ProjectsReplySchema, {
+  projectList = (): Promise<Uint8Array> => Promise.resolve(toBinary(ProjectsReplySchema, create(ProjectsReplySchema, {
     projects: [{ id: "project-id", name: "repo", dir: this.root }],
   })));
   root = "/repo";
@@ -80,12 +86,18 @@ class BrowseTransport implements Transport {
 
 const tick = () => new Promise<void>((done) => setTimeout(done, 0));
 
-async function setup() {
-  const transport = new BrowseTransport();
+async function setup(transport = new BrowseTransport()) {
   const hub = new Hub(transport);
-  const projects = new ProjectsService(hub);
-  const search = new SearchService(hub, projects);
+  const layers = new Value<{ device: PreferenceLayer; shared: PreferenceLayer }>({ device: {}, shared: {} });
+  const projects = new ProjectsService(hub, {
+    layers,
+    set(scope, key, value) {
+      const current = layers.get();
+      layers.set({ ...current, [scope]: { ...current[scope], [key]: value } });
+    },
+  });
   const files = new FilesService(hub, projects);
+  const search = new SearchService(hub, projects, files);
   hub.start();
   await tick();
   return { transport, hub, projects, search, files };
@@ -111,6 +123,75 @@ describe("shared checkout browsing", () => {
     expect(projects.selected.get().map(({ worktree }) => worktree)).toEqual(["main", "topic"]);
   });
 
+  it("filters projects independently of checkout choices and restores a hidden checkout on reveal", async () => {
+    const { projects, transport, search, files } = await setup();
+    transport.worktrees.push("topic");
+    await projects.catalog.refresh();
+    const [main, topic] = projects.scopes.get();
+    projects.setSelection([main!.key]);
+    search.update({ q: "needle" });
+    search.submit();
+    await tick();
+
+    projects.toggleProject("project-id");
+    expect(projects.projectVisibility()("repo")).toBe(false);
+    expect(projects.projectVisibility()("")).toBe(true);
+    expect(projects.selected.get()).toEqual([]);
+    expect(search.results.value.get()).toEqual([]);
+    projects.toggleProject("project-id");
+    expect(projects.selected.get()).toEqual([main]);
+
+    projects.setProjectFilter([]);
+    expect(projects.projectVisibility()("")).toBe(false);
+    files.reveal({ scope: topic!, path: "src/main.rs" });
+    expect(projects.projectFilter.get()).toEqual(["project-id"]);
+    expect(projects.selected.get()).toEqual([main, topic]);
+  });
+
+  it("keeps temporary Library agents with loose sessions in the tree and its keyboard order", async () => {
+    const { projects } = await setup();
+    const sessions = [
+      create(SessionViewSchema, { name: "loose", host: true, ephemeral: true }),
+      create(SessionViewSchema, { name: "temporary", project: "generated", ephemeral: true }),
+      create(SessionViewSchema, { name: "scoped", project: "repo", ephemeral: true }),
+    ];
+    const order = () => sessionOrder(flatten(agentTree({
+      sessions, projects: ["repo"], projectVisible: projects.projectVisibility(),
+    }), new Set()));
+
+    projects.toggleProject("project-id");
+    expect(order()).toEqual(["loose", "temporary"]);
+    projects.toggleProject(NO_PROJECT);
+    expect(order()).toEqual([]);
+    projects.toggleProject("project-id");
+    expect(order()).toEqual(["scoped"]);
+  });
+
+  it("requires a current catalog before expanding All into individual project IDs", async () => {
+    const transport = new BrowseTransport();
+    const reply = await transport.projectList();
+    let pending = deferred<Uint8Array>();
+    transport.projectList = () => pending.promise;
+    const { projects, hub } = await setup(transport);
+    for (const reconnect of [false, true]) {
+      if (reconnect) {
+        hub.stop();
+        pending = deferred<Uint8Array>();
+        hub.start();
+        await tick();
+      }
+      expect(projects.hasCurrentCatalog()).toBe(false);
+      projects.toggleProject(NO_PROJECT);
+      expect(projects.projectFilter.get()).toBeNull();
+      pending.resolve(reply);
+      await tick();
+      expect(projects.hasCurrentCatalog()).toBe(true);
+      projects.toggleProject(NO_PROJECT);
+      expect(projects.projectFilter.get()).toEqual(["project-id"]);
+      projects.setProjectFilter(null);
+    }
+  });
+
   it("rejects late search replies and reruns the submitted options when the scope changes", async () => {
     const { transport, projects, search } = await setup();
     const old = deferred<Uint8Array>();
@@ -124,7 +205,7 @@ describe("shared checkout browsing", () => {
     await tick();
     old.resolve(matches("/repo", "stale result"));
     await tick();
-    expect(search.results.value.get()?.[0]?.files[0]?.matches[0]?.text).toBe("new result");
+    expect(search.results.value.get()?.[0]?.matches[0]?.text).toBe("new result");
     transport.worktrees.push("topic");
     await projects.catalog.refresh();
     await tick();
@@ -148,7 +229,7 @@ describe("shared checkout browsing", () => {
     await tick();
     expect(projects.selected.get()[0]?.root).toBe("/moved");
     expect(transport.searchRequests.map((query) => query.get("path"))).toEqual(["/repo", "/moved"]);
-    expect(search.results.value.get()?.[0]?.files[0]?.matches[0]?.text).toBe("new checkout");
+    expect(search.results.value.get()?.[0]?.matches[0]?.text).toBe("new checkout");
   });
 
   it("surfaces an unavailable checkout list and recovers on retry", async () => {

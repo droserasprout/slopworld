@@ -1,5 +1,6 @@
 //! Sandbox preset fields. PresetEditor owns persistence, selection and drafts.
 
+import type { Value } from "../../../hub/value";
 import type { SandboxPreset } from "../../../protocol/gen/slopworld_pb";
 import { options } from "../controls";
 import { lines, PresetEditor } from "../PresetEditor";
@@ -36,8 +37,8 @@ function fieldsOf(entry?: SandboxPreset) {
   };
 }
 
-export function SandboxSettings() {
-  return <PresetEditor kind="sandbox_presets" entries={(catalog) => catalog.presets} fields={fields}
+export function SandboxSettings(newPreset: Value<boolean>) {
+  return <PresetEditor newPreset={newPreset} kind="sandbox_presets" entries={(catalog) => catalog.presets} fields={fields}
     fieldsOf={fieldsOf} definition={(_, fields) => ({ case: "sandbox", value: {
       ...Object.fromEntries(lists.map(([key]) => [key, lines(fields[key] ?? "")])),
       description: fields.description, warningLevel: fields.warningLevel || undefined, escapes: fields.escapes,

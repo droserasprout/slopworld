@@ -6,28 +6,14 @@
 //! not decide what a terminal link can open.
 
 import type { AppContext } from "../../app/context";
-import { isImage, type FileTarget } from "../../app/services/files";
+import type { FileTarget } from "../../app/services/files";
 import { writeClipboard } from "../../platform/clipboard";
 import type { TerminalPathRequest } from "../../terminal/links";
 import { beforeProseDash, resolveProjectPath } from "../../terminal/pathScan";
 import { openMenu, type MenuItem } from "../../ui/kit/overlay";
 import { showActionError } from "../agents/sessionUi";
-import { fileActionItems } from "../files/FileMenu";
-import { openReader } from "../readers/targets";
-
-// Known binary formats; anything else, extensionless files included, reads as text
-// (`FileTypes.BinaryExt`).
-const BINARY = new Set([
-  ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".tga", ".mp3", ".wav", ".ogg", ".flac", ".aac",
-  ".m4a", ".opus", ".mp4", ".mkv", ".avi", ".mov", ".webm", ".wmv", ".flv", ".pdf", ".ps", ".zip", ".gz", ".tar",
-  ".7z", ".rar", ".xz", ".bz2", ".ttf", ".otf", ".woff", ".woff2", ".eot", ".db", ".sqlite", ".sqlite3", ".dll",
-  ".so", ".dylib", ".exe", ".bin", ".o", ".a", ".class", ".pyc", ".pyo", ".jar", ".iso", ".img",
-]);
-
-export function isTextFile(name: string): boolean {
-  const dot = name.lastIndexOf(".");
-  return dot < 0 || !BINARY.has(name.slice(dot).toLowerCase());
-}
+import { editInEditor, fileActionItems, focusInFiles, openInItems, viewFile } from "../files/FileMenu";
+import { isImage, isText } from "../files/fileTypes";
 
 const leaf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
@@ -80,17 +66,12 @@ export async function openPathMenu(app: AppContext, request: TerminalPathRequest
 function showPathMenu(app: AppContext, target: FileTarget, absolute: string, line: number | undefined, isFile: boolean,
   x: number, y: number): void {
   const name = leaf(absolute);
-  const items: MenuItem[] = [{
-    label: "Focus",
-    run: () => {
-      app.services.files.reveal(target);
-      app.workspace.revealSidebarTab("files");
-    },
-  }];
-  if (isFile && (isTextFile(name) || isImage(name))) {
-    items.push({ label: "View", run: () => openReader(app, target, isImage(name) ? undefined : line, "terminal") });
+  const items: MenuItem[] = [{ label: "Focus", run: () => focusInFiles(app, target) }];
+  if (isFile && (isText(name) || isImage(name))) {
+    items.push({ label: "View", run: () => viewFile(app, target, line ?? 0) });
+    if (isText(name)) items.push({ label: "Edit", run: () => editInEditor(app, target, line ?? 0) });
   }
-  items.push(...fileActionItems(app, target, !isFile));
+  items.push(...openInItems(app, target), ...fileActionItems(app, target));
   items.push({
     label: "Copy path",
     run: () => void writeClipboard(app.hub.transport.kind, "clipboard", absolute)

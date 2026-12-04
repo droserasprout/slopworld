@@ -160,6 +160,8 @@ export default async function setup() {
     await run("git", ["init", "--quiet", checkout], { env, timeout: 5_000 });
     const editFile = join(checkout, "editable.txt");
     await writeFile(editFile, "original\nsecond line\n");
+    // Markdown opens in the native reader; text files open in the host pager.
+    await writeFile(join(checkout, "notes.md"), "# Notes\n\nE2E reader.\n");
     const project = await fetch(`${daemonUrl}/api/projects`, {
       method: "POST",
       headers: { ...headers, "content-type": "application/x-protobuf" },
