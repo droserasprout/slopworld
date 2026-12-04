@@ -1,5 +1,8 @@
 //! Pointer ownership for one terminal pane. Local selection retains mouse
 //! capture and forwarded presses always pair with a release or a stream reset.
+//! A touch drags the view like a wheel instead of selecting; a tap focuses and clicks.
+//! Holding a finger still raises a bubble that offers selection or the pane menu; in
+//! selection, a drag extends the selection instead of scrolling.
 
 import type { TerminalFeed } from "../../hub/terminal";
 import type { ClipboardHost, ClipboardSelection } from "../../platform/clipboard";
@@ -17,6 +20,8 @@ interface Pane {
   shown(): Frame | null;
   schedule(): void;
   focus(): void;
+  /** Scroll as a wheel would by `deltaY` pixels (positive moves toward live output). */
+  swipe(position: Position, deltaY: number): void;
   sendText(): void;
   paste(selection: ClipboardSelection): void;
   copy(text: string, selection: ClipboardSelection): void;
@@ -25,6 +30,8 @@ interface Pane {
   /** Hover moved onto, along or off a URL (`TerminalLinkService` hover). */
   hover(link: { href: string; spans: readonly LinkSpan[] } | null): void;
   menu(parts: MenuParts): readonly MenuItem[];
+  /** Show the touch bubble at a client position, or hide it. */
+  bubble(bubble: TouchBubble | null): void;
   readonly platform: ClipboardHost;
 }
 
@@ -51,9 +58,40 @@ interface Gesture {
   forwarded: boolean;
 }
 
+/** Finger travel before a touch counts as a swipe rather than a tap. */
+const TOUCH_SLOP = 8;
+/** How long a still finger waits before the bubble appears. */
+const TOUCH_HOLD_MS = 450;
+/** The browser's own long-press menu can follow a lifted finger by this much. */
+const TOUCH_MENU_GRACE_MS = 1000;
+
+/** The touch bubble: `hold` offers Select and Menu, `selected` offers Copy and Menu. */
+export interface TouchBubble {
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly kind: "hold" | "selected";
+}
+
+interface Touch {
+  readonly id: number;
+  readonly startX: number;
+  readonly startY: number;
+  lastY: number;
+  /** Moved past the slop: scrolling, or extending the selection. */
+  moved: boolean;
+  /** The bubble came up while this finger was down. */
+  held: boolean;
+  timer: number;
+}
+
 export class TerminalPointer {
   #selection: Selection | null = null;
   #gesture: Gesture | null = null;
+  #touch: Touch | null = null;
+  /** Touch drags extend the selection until a tap ends selection. */
+  #touchSelecting = false;
+  #touchEnded = -Infinity;
+  #bubble: TouchBubble | null = null;
   #click: { time: number; cell: Cell; count: number } | null = null;
   #edgeTimer = 0;
 
@@ -78,6 +116,8 @@ export class TerminalPointer {
   }
 
   clear(): void {
+    this.#touchSelecting = false;
+    if (this.#bubble?.kind === "selected") this.#showBubble(null);
     if (!this.#selection) return;
     this.#selection = null;
     this.pane.schedule();
@@ -97,7 +137,30 @@ export class TerminalPointer {
   }
 
   down(event: PointerEvent): void {
-    if (event.target instanceof HTMLButtonElement || this.#gesture) return;
+    if (event.target instanceof HTMLButtonElement || this.#gesture || this.#touch) return;
+    if (event.pointerType === "touch") {
+      // Focus waits for the tap: focusing on every swipe would raise the soft keyboard.
+      if (event.button !== 0) return;
+      // Cancelling the press stops the emulated mouse events, whose mousedown would blur the input.
+      event.preventDefault();
+      if (this.#bubble?.kind === "hold") this.#showBubble(null);
+      const touch: Touch = {
+        id: event.pointerId, startX: event.clientX, startY: event.clientY, lastY: event.clientY,
+        moved: false, held: false, timer: 0,
+      };
+      if (!this.#touchSelecting) {
+        touch.timer = window.setTimeout(() => {
+          if (this.#touch !== touch || touch.moved) return;
+          touch.held = true;
+          navigator.vibrate?.(10);
+          this.#showBubble({ clientX: touch.startX, clientY: touch.startY, kind: "hold" });
+        }, TOUCH_HOLD_MS);
+      }
+      this.#touch = touch;
+      this.pane.host().setPointerCapture(event.pointerId);
+      return;
+    }
+    this.#showBubble(null);
     if (event.button !== 2) event.preventDefault();
     this.pane.focus();
     const frame = this.pane.shown();
@@ -143,6 +206,25 @@ export class TerminalPointer {
   }
 
   move(event: PointerEvent): void {
+    const touch = this.#touch;
+    if (touch) {
+      if (event.pointerId !== touch.id || touch.held) return;
+      if (!touch.moved && Math.hypot(event.clientX - touch.startX, event.clientY - touch.startY) < TOUCH_SLOP) return;
+      touch.moved = true;
+      window.clearTimeout(touch.timer);
+      if (this.#touchSelecting) {
+        const frame = this.pane.shown();
+        if (frame) this.#selection?.extend(frame, this.cellAt(event, frame));
+        if (this.#bubble) this.#showBubble(null);
+        this.pane.schedule();
+        return;
+      }
+      // The content follows the finger: dragging up reveals newer rows, as wheeling down does.
+      const deltaY = touch.lastY - event.clientY;
+      touch.lastY = event.clientY;
+      if (deltaY) this.pane.swipe(event, deltaY);
+      return;
+    }
     const gesture = this.#gesture;
     const frame = this.pane.shown();
     if (!gesture) this.#trackHover(event, frame);
@@ -168,6 +250,19 @@ export class TerminalPointer {
   }
 
   up(event: PointerEvent): void {
+    const touch = this.#touch;
+    if (touch?.id === event.pointerId) {
+      this.cancel();
+      this.#touchEnded = event.timeStamp;
+      if (touch.held) return;
+      if (this.#touchSelecting && touch.moved) {
+        this.#publishPrimary();
+        this.#showBubble({ clientX: event.clientX, clientY: event.clientY, kind: "selected" });
+      } else if (!touch.moved) {
+        this.#tap(event);
+      }
+      return;
+    }
     if (this.#gesture?.id !== event.pointerId || event.button !== 0) return;
     const frame = this.pane.shown();
     if (frame) {
@@ -181,7 +276,23 @@ export class TerminalPointer {
     this.pane.schedule();
   }
 
+  /** A touch that did not travel: focus, and click a TUI that reads the mouse. */
+  #tap(event: PointerEvent): void {
+    this.pane.focus();
+    this.pane.sendText();
+    this.clear();
+    const frame = this.pane.shown();
+    const feed = this.pane.feed();
+    if (!frame || !feed || feed.historyOff || !frame.appMouse) return;
+    const cell = this.cellAt(event, frame);
+    if (feed.mouse("press", cell.col, cell.row)) feed.mouse("release", cell.col, cell.row);
+  }
+
   cancel(sendRelease = true): void {
+    const touch = this.#touch;
+    this.#touch = null;
+    if (touch) window.clearTimeout(touch.timer);
+    if (touch && this.pane.host().hasPointerCapture(touch.id)) this.pane.host().releasePointerCapture(touch.id);
     const gesture = this.#gesture;
     this.#gesture = null;
     window.clearInterval(this.#edgeTimer);
@@ -268,8 +379,54 @@ export class TerminalPointer {
     this.pane.schedule();
   }
 
+  #showBubble(bubble: TouchBubble | null): void {
+    if (bubble === this.#bubble) return;
+    this.#bubble = bubble;
+    this.pane.bubble(bubble);
+  }
+
+  /** Bubble action: select the word under the held finger; drags then extend it. */
+  touchSelect(): void {
+    const bubble = this.#bubble;
+    const frame = this.pane.shown();
+    if (!bubble || !frame) return;
+    this.clear();
+    const cell = this.cellAt(bubble, frame);
+    const blank = cell.col >= contentColumns(frame.lines[cell.row] ?? "", frame.cols);
+    this.#selection = new Selection(frame, cell, blank ? "cell" : "word");
+    this.#selection.extend(frame, cell);
+    this.#touchSelecting = true;
+    this.#publishPrimary();
+    this.#showBubble({ ...bubble, kind: "selected" });
+    this.pane.schedule();
+  }
+
+  /** Bubble action: copy the selection and leave selection. */
+  touchCopy(): void {
+    this.copy();
+    this.#touchSelecting = false;
+    this.#showBubble(null);
+  }
+
+  /** Bubble action: the pane menu where the bubble stands. */
+  touchMenu(): void {
+    const bubble = this.#bubble;
+    if (!bubble) return;
+    this.#touchSelecting = false;
+    this.#showBubble(null);
+    this.#openMenu(bubble.clientX, bubble.clientY);
+  }
+
   menu(event: MouseEvent): void {
     event.preventDefault();
+    // A long press is the bubble's: drop the browser's own long-press menu.
+    const touch = (event as PointerEvent).pointerType === "touch" || this.#touch ||
+      event.timeStamp - this.#touchEnded < TOUCH_MENU_GRACE_MS;
+    if (touch) return;
+    this.#openMenu(event.clientX, event.clientY);
+  }
+
+  #openMenu(clientX: number, clientY: number): void {
     this.pane.focus();
     const frame = this.pane.shown();
     const feed = this.pane.feed();
@@ -280,12 +437,12 @@ export class TerminalPointer {
       run();
     };
     const items = this.pane.menu({
-      url: frame ? urlAt(frame, this.cellAt(event, frame))?.href : undefined,
+      url: frame ? urlAt(frame, this.cellAt({ clientX, clientY }, frame))?.href : undefined,
       selection: this.#selection?.copy() ?? null,
       current,
       copySelection: () => { this.copy(); },
       selectAll: () => this.selectAll(),
     });
-    openMenu(event.clientX, event.clientY, items);
+    openMenu(clientX, clientY, items);
   }
 }

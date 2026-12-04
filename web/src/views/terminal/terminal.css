@@ -65,3 +65,17 @@
 }
 .terminal-history-bar:hover .terminal-history-thumb,
 .terminal-history-bar.dragging .terminal-history-thumb { width: 7px; opacity: 1; }
+
+/* Touch bubble: long-press actions above the finger. */
+.terminal-bubble {
+  position: absolute; z-index: 2; display: flex; gap: 2px; padding: 3px;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-md);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
+}
+.terminal-bubble button {
+  display: grid; place-items: center; width: 44px; height: 40px; padding: 0;
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--fg); cursor: pointer;
+}
+.terminal-bubble button:active { background: var(--surface-1); }
+.terminal-bubble svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.terminal-bubble circle { fill: currentColor; stroke: none; }

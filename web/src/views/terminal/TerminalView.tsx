@@ -19,7 +19,7 @@ import { useValue } from "../../ui/reactive";
 import { runSessionKey, sessionCommands } from "../agents/sessionActions";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { openPathMenu } from "./pathMenu";
-import { TerminalPointer } from "./pointer";
+import { TerminalPointer, type TouchBubble } from "./pointer";
 import { HistoryBar } from "./HistoryBar";
 import { terminalMenuItems } from "./terminalMenu";
 import "./terminal.css";
@@ -209,6 +209,7 @@ function TerminalView(props: ViewProps) {
     );
   }
 
+  const [bubble, setBubble] = createSignal<TouchBubble | null>(null);
   const pointer = new TerminalPointer({
     host: () => host,
     canvas: () => canvas,
@@ -217,6 +218,8 @@ function TerminalView(props: ViewProps) {
     shown,
     schedule,
     focus: restoreFocus,
+    bubble: setBubble,
+    swipe: (position, deltaY) => scrollAt(position, { deltaMode: 0, deltaX: 0, deltaY }),
     platform,
     sendText: () => { if (!composing) sendText(); },
     paste: (selection: ClipboardSelection) => deliverPaste(readSystemPaste(selection)),
@@ -265,11 +268,17 @@ function TerminalView(props: ViewProps) {
   }
 
   const onWheel = (event: WheelEvent) => {
+    if (!feed?.live.get() || !renderer?.metrics) return;
+    event.preventDefault();
+    scrollAt(event, event);
+  };
+
+  /** Route wheel travel, or a touch swipe expressed as one, at a pointer position. */
+  function scrollAt(position: { clientX: number; clientY: number }, delta: Pick<WheelEvent, "deltaMode" | "deltaX" | "deltaY">) {
     const frame = feed?.live.get();
     const metrics = renderer?.metrics;
     if (!feed || !frame || !metrics) return;
-    event.preventDefault();
-    const action = wheel.route(event, frame, !!feed.historyOff, metrics.height, frame.rows);
+    const action = wheel.route(delta, frame, !!feed.historyOff, metrics.height, frame.rows);
     if (!action) return;
     if (action.kind === "history") {
       pendingScroll.add(action.lines);
@@ -277,11 +286,11 @@ function TerminalView(props: ViewProps) {
     } else if (action.kind === "keys") {
       sendKeys(Array<string>(action.count).fill(action.key));
     } else {
-      const cell = pointer.cellAt(event, frame);
+      const cell = pointer.cellAt(position, frame);
       pointer.clear();
       feed.mouse(action.action, cell.col, cell.row, 0, action.count);
     }
-  };
+  }
 
   onSettled(() => {
     renderer = new TerminalRenderer(canvas, defaultTheme, terminalFontSpec(terminalFontPreference.get()));
@@ -584,6 +593,33 @@ function TerminalView(props: ViewProps) {
               pendingScroll.stop();
               feed?.scrollTo(next);
             }} />
+        </Show>
+        <Show when={bubble()} keyed>
+          {(shown) => {
+            const box = host.getBoundingClientRect();
+            // Above the finger, which would hide it, and inside the pane.
+            const left = Math.max(4, Math.min(box.width - 100, shown.clientX - box.left - 48));
+            const top = shown.clientY - box.top > 64 ? shown.clientY - box.top - 60 : shown.clientY - box.top + 24;
+            const act = (run: () => void) => (event: MouseEvent) => {
+              event.preventDefault();
+              run();
+            };
+            return (
+              <div class="terminal-bubble" role="toolbar" aria-label="Touch actions" style={{ left: `${left}px`, top: `${top}px` }}
+                onPointerDown={(event) => event.stopPropagation()} onContextMenu={(event) => event.preventDefault()}>
+                {shown.kind === "hold"
+                  ? <button type="button" title="Select" aria-label="Select" onClick={act(() => pointer.touchSelect())}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6M9 20h6M12 4v16M5 9v6M19 9v6" /></svg>
+                    </button>
+                  : <button type="button" title="Copy" aria-label="Copy" onClick={act(() => pointer.touchCopy())}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg>
+                    </button>}
+                <button type="button" title="Menu" aria-label="Menu" onClick={act(() => pointer.touchMenu())}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="19" cy="12" r="1.5" /></svg>
+                </button>
+              </div>
+            );
+          }}
         </Show>
         <Show when={feedback()}>
           <span class="terminal-feedback" role="status">{feedback()}</span>
