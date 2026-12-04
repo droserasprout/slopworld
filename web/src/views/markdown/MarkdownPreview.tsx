@@ -1,8 +1,7 @@
 //! Native Markdown reader (mod `MarkdownPreview`). markdown-it builds the HTML and
 //! DOMPurify keeps the display subset: no scripts, forms, styles or page classes.
-//! Nothing in the document reaches the network: checkout images load through the
-//! daemon as the reader scrolls to them, data images show as they are, remote images
-//! stay as their alt text. Links open checkout files in the reader, external pages
+//! Checkout images load through the daemon as the reader scrolls to them, data
+//! images show as they are, and web images load lazily without a referrer. Links open checkout files in the reader, external pages
 //! in the browser, and `#section` scrolls within the document.
 
 import { createEffect, onCleanup } from "solid-js";
@@ -169,8 +168,13 @@ function loadImages(app: AppContext, root: HTMLElement, target: FileTarget): () 
       image.classList.add("markdown-image-pending");
       image.addEventListener("load", () => image.classList.remove("markdown-image-pending"), { once: true });
       observer.observe(image);
-    } else if (/^(?:https?:)?\/\//i.test(source)) unavailable(image, `Remote images are not loaded: ${source}`);
-    else unavailable(image, `Not an image in this checkout: ${source}`);
+    } else if (reference.kind === "external") {
+      // Web images load as the browser's own lazy images, without telling the host which page asked.
+      image.loading = "lazy";
+      image.referrerPolicy = "no-referrer";
+      image.onerror = () => unavailable(image, `Could not load ${source}`);
+      image.src = reference.url;
+    } else unavailable(image, `Not an image in this checkout: ${source}`);
   }
   return () => {
     live = false;

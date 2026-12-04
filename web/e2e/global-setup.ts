@@ -171,6 +171,7 @@ export default async function setup() {
       "<details><summary>More</summary>", "", "Hidden body", "</details>", "",
       "<script>window.__pwned = 1</script>", "",
       '<img src="https://example.com/remote.png" alt="remote badge">', "",
+      "![missing badge](https://example.com/missing.png)", "",
       "![pixel](pixel.png) [Notes](../notes.md) [Top](#guide)", "",
       "```ts", "const x = 1;", "```", "",
     ].join("\n"));
