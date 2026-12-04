@@ -23,25 +23,41 @@ test.beforeEach(async ({ page }) => {
     console.error(`HTTP ${response.status()} ${response.url()}\n${detail.slice(0, 1200)}`);
   });
   await page.addInitScript(() => {
-    const rows = new WeakMap<HTMLCanvasElement, Map<number, string>>();
-    window.terminalRows = rows;
-    const fillText = CanvasRenderingContext2D.prototype.fillText;
-    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
-      fillText.call(this, text, x, y, maxWidth);
-      if (!this.canvas.matches(".terminal-canvas")) return;
-      const transform = this.getTransform();
-      const col = transform.a * x + transform.e;
-      const baseline = Math.round(transform.d * y + transform.f);
-      let canvasRows = rows.get(this.canvas);
-      if (!canvasRows) {
-        canvasRows = new Map();
-        rows.set(this.canvas, canvasRows);
-      }
-      // The renderer paints one glyph at a time. Track text drawn from the
-      // left edge so a prompt containing "echo hi" cannot satisfy "hi".
-      if (col === 0) canvasRows.set(baseline, text);
-      else canvasRows.set(baseline, (canvasRows.get(baseline) ?? "") + text);
-    };
+    // The renderer paints text into a layer canvas (offscreen when available) and copies
+    // that layer onto the visible `.terminal-canvas`. Record text per painted canvas and
+    // link each visible canvas to the layer last drawn onto it.
+    type AnyCanvas = HTMLCanvasElement | OffscreenCanvas;
+    const painted = new WeakMap<AnyCanvas, Map<number, string>>();
+    const shown = new WeakMap<HTMLCanvasElement, AnyCanvas>();
+    window.terminalRows = {
+      get: (canvas: HTMLCanvasElement) => painted.get(shown.get(canvas) ?? canvas),
+    } as WeakMap<HTMLCanvasElement, Map<number, string>>;
+    const contexts = [CanvasRenderingContext2D, globalThis.OffscreenCanvasRenderingContext2D].filter(Boolean);
+    for (const Context of contexts) {
+      const proto = Context.prototype as CanvasRenderingContext2D;
+      const fillText = proto.fillText;
+      proto.fillText = function (text, x, y, maxWidth) {
+        fillText.call(this, text, x, y, maxWidth);
+        const transform = this.getTransform();
+        const col = transform.a * x + transform.e;
+        const baseline = Math.round(transform.d * y + transform.f);
+        let rows = painted.get(this.canvas);
+        if (!rows) {
+          rows = new Map();
+          painted.set(this.canvas, rows);
+        }
+        // The renderer paints runs or single glyphs. Track text drawn from the
+        // left edge so a prompt containing "echo hi" cannot satisfy "hi".
+        if (col === 0) rows.set(baseline, text);
+        else rows.set(baseline, (rows.get(baseline) ?? "") + text);
+      };
+    }
+    const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage = function (this: CanvasRenderingContext2D, ...args: unknown[]) {
+      (drawImage as (...a: unknown[]) => void).apply(this, args);
+      const source = args[0] as AnyCanvas;
+      if (this.canvas.matches(".terminal-canvas") && painted.has(source)) shown.set(this.canvas, source);
+    } as typeof drawImage;
   });
   await page.goto(process.env.SLOPWORLD_E2E_URL!);
   await expect(page.locator(".status")).toHaveText("connected");
@@ -179,7 +195,7 @@ test("a terminal copies a selection and returns to live output from history", as
   await input.press("Shift+PageUp");
   await expect(page.getByRole("button", { name: /history/ })).toBeVisible();
 
-  await canvas.click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Scroll to bottom" }).click();
+  // The history badge returns to live output (the mod's menu has no scroll item).
+  await page.getByRole("button", { name: /history/ }).click();
   await expect(page.getByRole("button", { name: /history/ })).toBeHidden();
 });

@@ -1,0 +1,168 @@
+//! Host reader sessions: the pager, editor and diff terminals the mod opens for files
+//! (mod `Pager`, `PagerTabs`, `FilesViewerController.EditFile`, `GitView.OpenDiff`).
+//!
+//! A reader is a host shell session with an `intent` and reader metadata, shown in a
+//! terminal pane whose props name its preview collection. Pager and diff readers
+//! belong to their pane: replacing or closing it stops the session (`Pager.StopIf`).
+//! Editors are pinned and outlive their pane, as editor tabs do in the mod.
+
+import type { AppContext } from "../../app/context";
+import { requireConnection } from "../../app/services/connection";
+import { baseName, checkoutPath, type FileTarget } from "../../app/services/files";
+import type { BrowseScope } from "../../app/services/projects";
+import { groups, type LayoutNode } from "../../workspace/layout";
+import { openFileView } from "./targets";
+
+export type ReaderCollection = "files" | "search";
+export type ReaderIntent = "view" | "search" | "edit" | "diff";
+
+/** Readers whose pane owns the session's lifetime. */
+const OWNED = new Set<string>(["view", "search", "diff"]);
+
+interface Launch {
+  readonly scope: BrowseScope;
+  readonly intent: ReaderIntent;
+  readonly command: string;
+  /** The pane and session title, without the checkout (the row shows it). */
+  readonly label: string;
+  /** Absolute host path the reader shows (a file, or the repository for a diff). */
+  readonly readerPath: string;
+  /** Identity inside the collection: a relative path, or a diff key. */
+  readonly key: string;
+  /** Relative path for the file menu; empty for a whole-repository diff. */
+  readonly path: string;
+  readonly line?: number;
+  readonly collection: ReaderCollection;
+  readonly pinned?: boolean;
+}
+
+/** An already open reader pane for this identity, with a live session. */
+function findReader(app: AppContext, scope: string, key: string, intent: ReaderIntent): { paneId: string; session: string } | undefined {
+  const layout = app.workspace.layout.get();
+  if (!layout) return;
+  for (const { panes } of groups(layout)) {
+    for (const pane of panes) {
+      const props = pane.props;
+      if (pane.view !== "terminal" || !props.reader || props.scope !== scope || props.key !== key || props.intent !== intent) continue;
+      const session = app.hub.sessions.get().find((entry) => entry.name === props.session);
+      if (session?.runtime?.alive) return { paneId: pane.id, session: session.name };
+    }
+  }
+}
+
+async function launch(app: AppContext, spec: Launch): Promise<string> {
+  const { hub, services: { projects, sessions } } = app;
+  const generation = requireConnection(hub);
+  const current = projects.current(spec.scope);
+  const reply = await hub.call("run", "POST", {
+    body: {
+      kind: "shell", host: true, project: current.project, worktree: current.worktree,
+      path: spec.readerPath, command: spec.command, label: spec.label, intent: spec.intent,
+      reader: {
+        path: spec.readerPath, key: spec.key, scope: current.key,
+        line: spec.line && spec.line > 0 ? spec.line : undefined, pinned: !!spec.pinned,
+      },
+    },
+  });
+  requireConnection(hub, generation);
+  if (!reply.ok || !reply.session) throw new Error("The daemon did not start the reader.");
+  // A terminal pane for a session the catalog doesn't list yet would close itself.
+  await sessions.catalog.refresh();
+  requireConnection(hub, generation);
+  if (!sessions.catalog.value.get()?.some((entry) => entry.name === reply.session)) {
+    throw new Error("The reader session is unavailable.");
+  }
+  return openFileView(app, "terminal", {
+    session: reply.session, reader: spec.collection, intent: spec.intent, scope: current.key,
+    key: spec.key, path: spec.path, line: spec.line ? String(spec.line) : "", label: spec.label,
+  }, ["session"], spec.pinned);
+}
+
+function filePath(target: FileTarget): string {
+  const path = checkoutPath(target.scope.root, target.path);
+  if (!path || !target.path) throw new Error("Choose a file inside the checkout.");
+  return path;
+}
+
+/**
+ * View a file in the configured pager (mod `Pager.ViewFile` / `ViewFileAt`). An open
+ * reader for the same file is shown instead; a line jump reuses it with `<line>g`.
+ */
+export async function viewInPager(
+  app: AppContext, target: FileTarget, options: { line?: number; collection?: ReaderCollection; pinned?: boolean } = {},
+): Promise<void> {
+  const collection = options.collection ?? "files";
+  const intent: ReaderIntent = collection === "search" ? "search" : "view";
+  const path = filePath(target);
+  const open = findReader(app, target.scope.key, target.path, intent);
+  if (open) {
+    app.workspace.focus(open.paneId);
+    if (options.line) app.hub.send({ case: "keys", value: { name: open.session, keys: [`${options.line}g`], literal: true } });
+    return;
+  }
+  const readers = app.services.readers;
+  const tools = await readers.tools();
+  await launch(app, {
+    scope: target.scope, intent, collection, pinned: options.pinned, line: options.line,
+    command: readers.pagerCommand(tools, path, options.line ?? 0),
+    label: `${intent === "search" ? "search" : "view"}-${baseName(target.path)}`,
+    readerPath: path, key: target.path, path: target.path,
+  });
+}
+
+/** Edit a file in the configured editor on the host (mod `FilesViewerController.EditFile`). */
+export async function editFile(app: AppContext, target: FileTarget, line = 0): Promise<void> {
+  const path = filePath(target);
+  const readers = app.services.readers;
+  const tools = await readers.tools();
+  await launch(app, {
+    scope: target.scope, intent: "edit", collection: "files", pinned: true, line,
+    command: readers.editorCommand(tools, path, line),
+    label: `edit-${baseName(target.path)}`, readerPath: path, key: target.path, path: target.path,
+  });
+}
+
+/** Open a Git diff in the delta pager. A diff always starts fresh (mod `OpenFresh`). */
+export async function openPagerDiff(app: AppContext, diff: {
+  scope: BrowseScope; command: string; label: string; key: string; readerPath: string; path: string; pinned?: boolean;
+}): Promise<void> {
+  const readers = app.services.readers;
+  const tools = await readers.tools();
+  await launch(app, {
+    scope: diff.scope, intent: "diff", collection: "files", pinned: diff.pinned,
+    command: readers.diffCommand(tools, diff.command), label: diff.label,
+    readerPath: diff.readerPath, key: diff.key, path: diff.path,
+  });
+}
+
+function ownedSessions(layout: LayoutNode | null): Set<string> {
+  const owned = new Set<string>();
+  if (!layout) return owned;
+  for (const { panes } of groups(layout)) {
+    for (const pane of panes) {
+      if (pane.view === "terminal" && pane.props.reader && OWNED.has(pane.props.intent ?? "") && pane.props.session) {
+        owned.add(pane.props.session);
+      }
+    }
+  }
+  return owned;
+}
+
+/** Stop a pager or diff session once no pane shows it (mod `Pager.StopIf`). */
+export function watchReaderPanes(app: AppContext): () => void {
+  let previous = ownedSessions(app.workspace.layout.get());
+  return app.workspace.layout.subscribe((layout) => {
+    const next = ownedSessions(layout);
+    // A restored or cleared layout is not the user closing a reader.
+    if (layout) {
+      for (const session of previous) {
+        if (next.has(session)) continue;
+        const alive = app.hub.sessions.get().find((entry) => entry.name === session)?.runtime?.alive;
+        if (alive && app.hub.connected) {
+          void app.hub.call("sessionStop", "POST", { params: { name: session } }).catch(() => {});
+        }
+      }
+    }
+    previous = next;
+  });
+}

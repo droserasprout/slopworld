@@ -1,123 +1,350 @@
+//! Git status per checkout (mod `GitStore`, `GitStatus`, `GitView.Actions`): snapshots,
+//! the Staged/Unstaged trees, a five-second poll, and typed mutations. Folding and
+//! drawing belong to the Git tab; diffs open through `views/git/gitDiffs.ts`.
+
 import type { Hub } from "../../hub/hub";
-import { Resource } from "../../hub/resource";
 import { Value } from "../../hub/value";
-import { requireConnection } from "./connection";
-import type { BrowseScope, ProjectsService } from "./projects";
 import type { GitFile, GitResult } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
+import { describeError } from "../../protocol/wire";
+import { FoldState } from "../../sidebar/browse/checkouts";
+import { requireConnection } from "./connection";
+import { checkoutPath, type FileTarget } from "./files";
+import type { BrowseScope, ProjectsService } from "./projects";
 
 export type GitOperation = NonNullable<RequestOf<"git", "POST">["operation"]>;
 
-export interface GitDiffTarget {
-  scope: BrowseScope;
-  root: string;
-  side: "staged" | "unstaged";
-  path?: string;
-  status?: string;
-  source?: string;
-}
-
-const unmerged = new Set(["AA", "DD", "AU", "UD", "UA", "DU", "UU"]);
-export const isConflict = (file: GitFile) => unmerged.has(file.status);
-export const inStaged = (file: GitFile) =>
-  !!file.status && file.status !== "??" && !isConflict(file) && file.status[0] !== " ";
-export const inUnstaged = (file: GitFile) =>
-  !file.status || file.status === "??" || file.status[1] !== " ";
-
-// The command is prepared client-side, so quote shell arguments and Git pathspecs
-// independently. No external diff drivers or text converters should run.
-function quote(value: string): string {
-  return "'" + value.replaceAll("'", "'\"'\"'") + "'";
-}
-
-export function diffCommand(target: GitDiffTarget, color: boolean): string {
-  const git = `git --no-pager -C ${quote(target.root)} diff --no-ext-diff --no-textconv --color=${color ? "always" : "never"}`;
-  if (target.status === "??" && target.path) {
-    return `bash -c ${quote(`${git} --no-index -- /dev/null ${quote("./" + target.path)} || test "$?" -eq 1`)}`;
+/** One porcelain pair: actions, presence, labels and conflict styling (mod `GitStatus`). */
+export class GitStatus {
+  readonly staged: string;
+  readonly worktree: string;
+  constructor(readonly pair = "") {
+    this.staged = pair[0] ?? " ";
+    this.worktree = pair[1] ?? " ";
   }
-  const index = target.side === "staged" ? " --cached" : "";
-  if (!target.path) return git + index;
-  const rename = target.status?.[target.side === "staged" ? 0 : 1] === "R";
-  const paths = rename && target.source ? [target.path, target.source] : [target.path];
-  return `${git}${index} -- ${paths.map((path) => quote(":(literal)" + path)).join(" ")}`;
+  get untracked(): boolean { return this.pair === "??"; }
+  get unknown(): boolean { return !this.pair; }
+  get unmerged(): boolean { return ["AA", "DD", "AU", "UD", "UA", "DU", "UU"].includes(this.pair); }
+  get needsStage(): boolean { return this.unknown || this.untracked || this.worktree !== " "; }
+  get isStaged(): boolean { return !this.unknown && !this.untracked && !this.unmerged && this.staged !== " "; }
+  get present(): boolean {
+    return this.unknown || this.untracked || (this.worktree !== "D" && !(this.staged === "D" && this.worktree === " "));
+  }
+  get mark(): string {
+    return this.unknown || this.untracked ? "?" : this.staged !== " " && this.staged !== "?" ? this.staged : this.worktree;
+  }
 }
+
+const WORDS: Record<string, string> = {
+  M: "modified", A: "added", D: "deleted", R: "renamed", C: "copied", T: "type changed", U: "unmerged",
+};
+
+/** The row tooltip's description of a status (mod `GitView.Says`). */
+export function describeStatus(status: GitStatus): string {
+  if (status.untracked) return "untracked";
+  if (status.unmerged) return "unmerged";
+  const parts: string[] = [];
+  if (status.staged !== " ") parts.push(`${WORDS[status.staged] ?? status.staged}, staged`);
+  if (status.worktree !== " ") parts.push(`${WORDS[status.worktree] ?? status.worktree} since`);
+  return parts.length ? parts.join("; ") : status.pair;
+}
+
+/** A section, directory or file in a checkout's change tree (mod `GitStore.Node`). */
+export interface GitNode {
+  readonly name: string;
+  /** Relative to the repository root, which is what Git takes back. */
+  readonly rel: string;
+  readonly staged: boolean;
+  readonly section: boolean;
+  readonly directory: boolean;
+  readonly depth: number;
+  readonly status: GitStatus;
+  readonly source?: string;
+  /** -1 where Git counted nothing (binary, or a capped reply). */
+  added: number;
+  deleted: number;
+  readonly kids: GitNode[];
+}
+
+/** Section and directory keys stay apart from file keys in fold state. */
+export function nodeKey(node: GitNode): string {
+  return node.section ? (node.staged ? "§staged" : "§unstaged") : `${node.staged ? "s" : "u"}:${node.rel}`;
+}
+
+export interface GitRepo {
+  readonly scope: BrowseScope;
+  readonly asked: boolean;
+  readonly loading: boolean;
+  readonly error?: string;
+  readonly isRepo: boolean;
+  readonly root: string;
+  readonly branch: string;
+  readonly changed: number;
+  readonly truncated: boolean;
+  readonly added: number;
+  readonly deleted: number;
+  readonly countsComplete: boolean;
+  /** Daemon rows by (path, untracked). */
+  readonly changes: ReadonlyMap<string, GitFile>;
+  /** Staged first, then Unstaged; empty sections are left out. */
+  readonly sections: readonly GitNode[];
+  readonly nextRefresh: number;
+}
+
+const recordKey = (path: string, untracked: boolean) => `${untracked ? "?" : " "}${path}`;
+const fileKey = (file: GitFile) => recordKey(file.path, file.status === "??");
+
+/** Build a section tree from sorted paths (mod `GitStore.SectionTree`). */
+function section(files: readonly GitFile[], staged: boolean): GitNode {
+  const root: GitNode = {
+    name: staged ? "Staged" : "Unstaged", rel: "", staged, section: true, directory: false, depth: -1,
+    status: new GitStatus(), added: -1, deleted: -1, kids: [],
+  };
+  for (const file of files) {
+    if (!file.path) continue;
+    const status = new GitStatus(file.status);
+    if (!(staged ? status.isStaged : status.needsStage)) continue;
+    const parts = file.path.split("/");
+    let at = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      // Paths are sorted, so only the last child can still grow.
+      let last = at.kids[at.kids.length - 1];
+      if (!last || !last.directory || last.name !== parts[i]) {
+        last = {
+          name: parts[i]!, rel: at.rel ? `${at.rel}/${parts[i]}` : parts[i]!, staged, section: false, directory: true,
+          depth: at.depth + 1, status: new GitStatus(), added: -1, deleted: -1, kids: [],
+        };
+        at.kids.push(last);
+      }
+      at = last;
+    }
+    at.kids.push({
+      name: parts[parts.length - 1]!, rel: file.path, staged, section: false, directory: false, depth: at.depth + 1,
+      status, source: file.source, added: file.added === undefined ? -1 : Number(file.added),
+      deleted: file.deleted === undefined ? -1 : Number(file.deleted), kids: [],
+    });
+  }
+  return root;
+}
+
+export function changeTree(files: readonly GitFile[]): GitNode[] {
+  const sorted = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return [section(sorted, true), section(sorted, false)].filter((node) => node.kids.length > 0);
+}
+
+/** A rename needs both sides, including sources outside a selected directory (mod `DiffPaths`). */
+export function diffPaths(repo: GitRepo, relative: string, staged?: boolean): string[] {
+  const paths = new Set([relative]);
+  const prefix = relative.replace(/\/+$/, "") + "/";
+  for (const change of repo.changes.values()) {
+    if (change.path !== relative && !change.path.startsWith(prefix)) continue;
+    const status = new GitStatus(change.status);
+    const renamed = (staged !== false && status.staged === "R") || (staged !== true && status.worktree === "R");
+    if (renamed && change.source) paths.add(change.source);
+  }
+  return [...paths];
+}
+
+/** The daemon row for a path; `staged` limits it to one section (mod `Repo.File`). */
+export function repoFile(repo: GitRepo, path: string, staged?: boolean): GitFile | undefined {
+  if (staged !== true) {
+    const untracked = repo.changes.get(recordKey(path, true));
+    if (untracked) return untracked;
+  }
+  const tracked = repo.changes.get(recordKey(path, false));
+  if (!tracked) return;
+  const status = new GitStatus(tracked.status);
+  return staged === undefined || (staged ? status.isStaged : status.needsStage) ? tracked : undefined;
+}
+
+/** A path relative to the repository root, or undefined outside it. */
+export function relOf(repo: GitRepo, abs: string): string | undefined {
+  const root = repo.root;
+  if (!root || !abs) return;
+  if (root === "/") return abs.startsWith("/") && abs.length > 1 ? abs.slice(1) : undefined;
+  const prefix = root.replace(/\/+$/, "") + "/";
+  return abs.startsWith(prefix) ? abs.slice(prefix.length) : undefined;
+}
+
+export function hasStaged(repo: GitRepo): boolean {
+  return [...repo.changes.values()].some((file) => new GitStatus(file.status).isStaged);
+}
+
+function emptyRepo(scope: BrowseScope): GitRepo {
+  return {
+    scope, asked: false, loading: false, isRepo: false, root: "", branch: "", changed: 0, truncated: false,
+    added: 0, deleted: 0, countsComplete: false, changes: new Map(), sections: [], nextRefresh: 0,
+  };
+}
+
+/** The status poll keeps visible counts when the path/status snapshot is unchanged. */
+function sameStatus(repo: GitRepo, result: GitResult): boolean {
+  if (!repo.isRepo) return false;
+  let paths = 0;
+  for (const file of result.files) {
+    if (!file.path) continue;
+    paths++;
+    const current = repo.changes.get(fileKey(file));
+    if (!current || current.status !== file.status || current.source !== file.source) return false;
+  }
+  return paths === repo.changes.size;
+}
+
+const POLL_MS = 5000;
 
 export class GitService {
+  readonly repos = new Value<ReadonlyMap<string, GitRepo>>(new Map());
+  /** Checkout headings, then sections and directories keyed `${scope}\n${nodeKey}`. */
+  readonly headings = new FoldState();
+  readonly nodes = new FoldState();
   readonly busy = new Value(false);
-  readonly requestedDiff = new Value<{ pane: string; generation: number } | null>(null);
+  readonly #generation = new Map<string, number>();
 
-  constructor(readonly hub: Hub, readonly projects: ProjectsService) {}
-
-  status(scope: BrowseScope): Resource<GitResult> {
-    return new Resource(this.hub, {
-      load: () => this.hub.call("git", "GET", { query: { path: scope.root } }),
+  constructor(readonly hub: Hub, readonly projects: ProjectsService) {
+    projects.scopes.subscribe((scopes) => {
+      // Forget checkouts that left the catalog or moved; a moved root reads fresh.
+      const keep = new Map<string, GitRepo>();
+      for (const [key, repo] of this.repos.get()) {
+        const scope = scopes.find((entry) => entry.key === key);
+        if (scope && scope.root === repo.scope.root) keep.set(key, { ...repo, scope });
+      }
+      this.repos.set(keep);
     });
   }
 
-  async mutate(scope: BrowseScope, status: Resource<GitResult>, expectedRoot: string, operation: GitOperation): Promise<void> {
-    if (this.busy.get()) throw new Error("A Git operation is already running.");
+  get(scope: BrowseScope): GitRepo {
+    return this.repos.get().get(scope.key) ?? emptyRepo(scope);
+  }
+
+  /** A readable repository snapshot for this checkout, else undefined (mod `Known`). */
+  known(scopeKey: string): GitRepo | undefined {
+    const repo = this.repos.get().get(scopeKey);
+    return repo?.isRepo && !repo.error && repo.root ? repo : undefined;
+  }
+
+  branch(scope: BrowseScope): string | undefined {
+    return this.known(scope.key)?.branch || undefined;
+  }
+
+  /** The cached status of a checkout file, without fetching (mod `GitView.Changed`). */
+  changedFile(target: FileTarget): { repo: GitRepo; rel: string; file: GitFile } | undefined {
+    const repo = this.known(target.scope.key);
+    const abs = checkoutPath(target.scope.root, target.path);
+    const rel = repo && abs ? relOf(repo, abs) : undefined;
+    const file = repo && rel ? repoFile(repo, rel) : undefined;
+    return repo && rel && file ? { repo, rel, file } : undefined;
+  }
+
+  #set(scope: BrowseScope, patch: Partial<GitRepo>): GitRepo {
+    const next = { ...this.get(scope), ...patch, scope };
+    const repos = new Map(this.repos.get());
+    repos.set(scope.key, next);
+    this.repos.set(repos);
+    return next;
+  }
+
+  #current(scope: BrowseScope, generation: number): boolean {
+    const repo = this.repos.get().get(scope.key);
+    return this.#generation.get(scope.key) === generation && !!repo && repo.scope.root === scope.root;
+  }
+
+  /** Read status, then line counts when the snapshot is complete (mod `GitStore.Fetch`). */
+  async fetch(scope: BrowseScope): Promise<void> {
+    if (!this.hub.connected) return;
+    const generation = (this.#generation.get(scope.key) ?? 0) + 1;
+    this.#generation.set(scope.key, generation);
+    this.#set(scope, { loading: true, error: undefined });
+    let result: GitResult;
+    try {
+      result = await this.hub.call("git", "GET", { query: { path: scope.root, counts: false } });
+    } catch (error) {
+      if (!this.#current(scope, generation)) return;
+      // Clear stale status too, so Files cannot offer diffs from a failed read.
+      this.#set(scope, { ...emptyRepo(scope), asked: true, error: describeError(error), nextRefresh: Date.now() + POLL_MS });
+      return;
+    }
+    if (!this.#current(scope, generation)) return;
+    if (!result.repo) {
+      this.#set(scope, { ...emptyRepo(scope), asked: true, nextRefresh: Date.now() + POLL_MS });
+      return;
+    }
+    const previous = this.get(scope);
+    const sameTree = sameStatus(previous, result) && previous.root === result.root
+      && previous.changed === Number(result.changed) && previous.truncated === result.truncated;
+    const repo = this.#set(scope, {
+      asked: true, loading: false, isRepo: true, root: result.root, branch: result.branch,
+      changed: Number(result.changed), truncated: result.truncated, nextRefresh: Date.now() + POLL_MS,
+      ...(sameTree ? {} : {
+        changes: new Map(result.files.filter((file) => file.path).map((file) => [fileKey(file), file])),
+        sections: changeTree(result.files), added: 0, deleted: 0, countsComplete: false,
+      }),
+    });
+    if (!repo.truncated && repo.changed > 0) void this.#counts(scope, generation);
+  }
+
+  /** Keep the usable tree if counting fails or the status moved on. */
+  async #counts(scope: BrowseScope, generation: number): Promise<void> {
+    let result: GitResult;
+    try {
+      result = await this.hub.call("git", "GET", { query: { path: scope.root } });
+    } catch {
+      return;
+    }
+    const repo = this.get(scope);
+    if (!this.#current(scope, generation) || !result.countsComplete || !sameStatus(repo, result)) return;
+    const files = new Map(result.files.map((file) => [fileKey(file), file]));
+    const apply = (node: GitNode) => {
+      node.kids.forEach(apply);
+      if (node.directory || node.section) return;
+      const file = files.get(recordKey(node.rel, node.status.untracked));
+      if (!file) return;
+      node.added = file.added === undefined ? -1 : Number(file.added);
+      node.deleted = file.deleted === undefined ? -1 : Number(file.deleted);
+    };
+    const sections = repo.sections.map((node) => structuredCloneNode(node));
+    sections.forEach(apply);
+    this.#set(scope, {
+      sections, added: Number(result.added ?? 0), deleted: Number(result.deleted ?? 0), countsComplete: true,
+    });
+  }
+
+  /** Fetch every shown checkout whose snapshot is due (mod `RefreshIfDue`). */
+  refreshIfDue(scopes: readonly BrowseScope[]): void {
+    const now = Date.now();
+    for (const scope of scopes) {
+      const repo = this.get(scope);
+      // A confirmed non-repository stays cached until an explicit refresh.
+      if (repo.asked && !repo.isRepo && !repo.error) continue;
+      if (!repo.loading && now >= repo.nextRefresh) void this.fetch(scope);
+    }
+  }
+
+  /** Read every shown checkout again: file actions and agents change working trees. */
+  requestRefresh(): void {
+    for (const scope of this.projects.selected.get()) {
+      if (this.repos.get().has(scope.key)) void this.fetch(scope);
+    }
+  }
+
+  /** A typed mutation against the snapshot's repository root (mod `GitView.GitAction`). */
+  async mutate(scope: BrowseScope, operation: GitOperation): Promise<void> {
+    const repo = this.known(scope.key);
+    if (!repo) throw new Error("repository is not available");
     const generation = requireConnection(this.hub);
     const current = this.projects.current(scope);
-    if (!expectedRoot || status.value.get()?.root !== expectedRoot || status.error.get()) {
-      throw new Error("Git status changed. Refresh and review the checkout before retrying.");
-    }
     this.busy.set(true);
     try {
       await this.hub.call("git", "POST", {
-        body: { project: current.project, worktree: current.worktree, expectedRoot, operation },
+        body: { project: current.project, worktree: current.worktree, expectedRoot: repo.root, operation },
       });
       requireConnection(this.hub, generation);
     } finally {
-      try {
-        if (generation === this.hub.generation) await status.refresh();
-      } finally {
-        this.busy.set(false);
-      }
+      this.busy.set(false);
+      if (this.hub.generation === generation) void this.fetch(scope);
     }
-    requireConnection(this.hub, generation);
-  }
-
-  requestDiff(pane: string): void {
-    // A host command is a user action. Restoring a pane or reconnecting does not replay it.
-    this.requestedDiff.set({ pane, generation: requireConnection(this.hub) });
-  }
-
-  diff(target: GitDiffTarget): Resource<string> {
-    return new Resource(this.hub, {
-      load: async () => {
-        const scope = await this.#diffScope(target);
-        const result = await this.hub.call("fileAction", "POST", {
-          body: { project: scope.project, worktree: scope.worktree, path: scope.root, command: diffCommand(target, false), host: true },
-        });
-        return result.output;
-      },
-    });
-  }
-
-  async openFullDiff(target: GitDiffTarget): Promise<string> {
-    const generation = requireConnection(this.hub);
-    const scope = await this.#diffScope(target);
-    const reply = await this.hub.call("run", "POST", {
-      body: {
-        kind: "shell", project: scope.project, worktree: scope.worktree,
-        path: scope.root, command: diffCommand(target, true), host: true, hold: true,
-        intent: "diff", label: target.path ? `Diff · ${target.path}` : "Diff",
-        reader: { path: target.path ? `${target.root}/${target.path}` : target.root },
-      },
-    });
-    requireConnection(this.hub, generation);
-    return reply.session;
-  }
-
-  async #diffScope(target: GitDiffTarget): Promise<BrowseScope> {
-    const generation = requireConnection(this.hub);
-    const scope = this.projects.current(target.scope);
-    const repo = await this.hub.call("git", "GET", { query: { path: scope.root, counts: false } });
-    requireConnection(this.hub, generation);
-    if (!repo.repo || repo.root !== target.root) {
-      throw new Error("The Git repository changed. Open the diff from the refreshed Git tab.");
-    }
-    return this.projects.current(scope);
   }
 }
 
+function structuredCloneNode(node: GitNode): GitNode {
+  return { ...node, kids: node.kids.map(structuredCloneNode) };
+}

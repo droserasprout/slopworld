@@ -115,6 +115,18 @@ describe("submenus", () => {
 });
 
 describe("toggle rows", () => {
+  it("refreshes a multi-selection row after pointer or Enter activation without closing", () => {
+    let checked = false;
+    const { tree: t, hooks } = tree(() => [{
+      label: "Project", checked, keepOpen: true, run: () => { checked = !checked; },
+    }]);
+    t.activate(0, 0);
+    expect(t.active.items[0]?.checked).toBe(true);
+    key(t, "Enter");
+    expect(t.active.items[0]?.checked).toBe(false);
+    expect(hooks.close).not.toHaveBeenCalled();
+  });
+
   it("Space flips the row, keeps the menu open and keeps the selection across a rebuild", () => {
     let on = false;
     const { tree: t, hooks } = tree(() => [{ label: "first" }, { label: "flag", checked: on, run: () => (on = !on) }]);

@@ -16,7 +16,7 @@ import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import { Status } from "../../ui/kit/Fields";
 import { openMenu, type MenuItem } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
-import { showFileMenu } from "../../views/files/FileMenu";
+import { readerRowMenu } from "../../views/files/FileMenu";
 import { pinFileView } from "../../views/readers/targets";
 import { viewDefinition } from "../../views/registry";
 import { PANE_MIME, SESSION_MIME } from "../../workspace/drag";
@@ -31,7 +31,6 @@ import {
 import { openWorkerDialog } from "../../views/agents/TaskDialogs";
 import { deleteProjectDialog, editProject } from "../../views/projects/ProjectsView";
 import { foldedIds, setFolded } from "../tree/folds";
-import { statusFilter } from "../tree/model";
 import { flatten, type FlatRow, type ProjectNode, type SectionNode, type SessionNode, type ViewNode } from "../tree/nodes";
 import { workspaceTree } from "../tree/policy";
 import "./agents-tree.css";
@@ -131,6 +130,7 @@ export function AgentsTree() {
   const catalog = app.services.sessions.catalog;
   const sessions = useValue(catalog.value);
   const projects = useValue(app.services.projects.catalog.value);
+  const projectFilter = useValue(app.services.projects.projectFilter);
   const error = useValue(catalog.error);
   const loading = useValue(catalog.loading);
   const layout = useValue(app.workspace.layout);
@@ -139,11 +139,13 @@ export function AgentsTree() {
   const clock = useMinuteClock();
   const [cursor, setCursor] = createSignal<string>();
 
-  const tree = createMemo(() => workspaceTree(layout(), {
-    sessions: sessions() ?? [],
-    projects: (projects() ?? []).map(({ project }) => project.name ?? ""),
-    visible: statusFilter(layers().device),
-  }));
+  const tree = createMemo(() => {
+    sessions();
+    projects();
+    projectFilter();
+    layers();
+    return workspaceTree(layout(), app.sidebar.agentInput());
+  });
   const openSessions = createMemo(() => {
     const names = new Set<string>();
     const root = layout();
@@ -401,15 +403,20 @@ function ViewRow(props: { node: ViewNode; current: boolean; cursor: boolean; onP
   const definition = () => viewDefinition(props.node.view);
   const title = () => definition()?.title(props.node.props) ?? props.node.view;
   const preview = () => props.node.collection !== null && !props.node.pinned;
+  /** Native readers and host pager/editor terminals name a checkout file. */
+  const isFileView = () => props.node.view === "reader" || (props.node.view === "terminal" && !!props.node.props.reader);
   const context = () => {
-    if (props.node.view === "git-diff") return props.node.props.label ?? "";
-    if (props.node.view !== "reader") return "";
+    if (!isFileView()) return "";
     return scopes().find(({ key }) => key === props.node.props.scope)?.label ?? "";
   };
   const menu = (x: number, y: number) => {
     const scope = scopes().find(({ key }) => key === props.node.props.scope);
-    if (props.node.view === "reader" && scope && props.node.props.path) {
-      showFileMenu(app, { scope, path: props.node.props.path }, false, x, y);
+    if (isFileView() && scope && props.node.props.path) {
+      const line = Number(props.node.props.line) || undefined;
+      const collection = props.node.collection === "search" ? "search" : "files";
+      // A native Markdown preview offers its source in the pager.
+      const nativeSource = props.node.view === "reader";
+      openMenu(x, y, readerRowMenu(app, { scope, path: props.node.props.path }, { line, collection, nativeSource }));
       return;
     }
     openMenu(x, y, [

@@ -1,5 +1,6 @@
 //! App preset fields and named launch variants.
 
+import type { Value } from "../../../hub/value";
 import { For, Show } from "solid-js";
 import { useApp } from "../../../app/context";
 import type { CommandPreset, CommandVariant } from "../../../protocol/gen/slopworld_pb";
@@ -65,7 +66,7 @@ function Variants(props: { value: () => string; edit: (value: string) => void })
   </>;
 }
 
-export function AppPresetsSettings() {
+export function AppPresetsSettings(newPreset: Value<boolean>) {
   const { services: { launchCatalog } } = useApp();
   const catalog = useValue(launchCatalog.presets.value);
   const fields: readonly ConfigField[] = [
@@ -89,7 +90,7 @@ export function AppPresetsSettings() {
     { path: "variants", label: "Variants", control: (value, edit) => <Variants value={value} edit={edit} />,
       preview: (value) => <VariantList value={value} />, validate: variantError },
   ];
-  return <PresetEditor kind="app_presets" entries={(catalog) => catalog.commands} fields={fields}
+  return <PresetEditor newPreset={newPreset} kind="app_presets" entries={(catalog) => catalog.commands} fields={fields}
     nested={(app) => ordered(app.variants).map((variant) => variantPreset(app, variant))} bareLabel="vanilla"
     fieldsOf={(entry) => ({
       kind: entry?.kind ?? "agent", description: entry?.description ?? "", cmd: entry?.cmd ?? "",

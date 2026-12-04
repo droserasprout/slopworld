@@ -83,16 +83,16 @@ test("the tree is always on; panes are tree rows; tab buttons sit in a row below
   await page.keyboard.press("F2");
 
   // Opening a file adds a preview row to the Open section, not a tab strip.
-  const root = page.locator("aside .files-node").filter({ hasText: "E2E-Checkout" });
+  const root = page.locator("aside .browse-heading").filter({ hasText: "E2E-Checkout" });
   if (await root.getAttribute("aria-expanded") !== "true") await root.click();
-  await page.locator("aside .files-node").filter({ hasText: "editable.txt" }).click();
+  await page.locator("aside .browse-row").filter({ hasText: "notes.md" }).click();
   const open = tree(page).locator(".tree-section");
   await expect(open).toHaveAttribute("aria-expanded", "true");
-  const entry = tree(page).locator("[data-pane]").filter({ hasText: "editable.txt" });
+  const entry = tree(page).locator("[data-pane]").filter({ hasText: "notes.md" });
   await expect(entry).toHaveClass(/\bpreview\b/);
   // No tab strip or pane header: the top bar names the focused pane.
   await expect(page.locator(".group-header, .tabs, [role=tab]")).toHaveCount(0);
-  await expect(page.locator(".topbar-context")).toContainText("editable.txt");
+  await expect(page.locator(".topbar-context")).toContainText("notes.md");
 
   await entry.dblclick();
   await expect(entry).not.toHaveClass(/\bpreview\b/);
@@ -102,12 +102,12 @@ test("the tree is always on; panes are tree rows; tab buttons sit in a row below
   await page.keyboard.press("F9");
   await expect(open).toHaveAttribute("aria-expanded", "false");
   await expect(entry).toHaveCount(0);
-  await expect(page.locator(".pane-host:not(.hidden) .reader-path")).toContainText("editable.txt");
+  await expect(page.locator(".pane-host:not(.hidden) .reader-path")).toContainText("notes.md");
   await page.keyboard.press("F9");
   await expect(entry).toBeVisible();
 
   await entry.click({ button: "middle" });
-  await expect(page.locator(".topbar-context")).not.toContainText("editable.txt");
+  await expect(page.locator(".topbar-context")).not.toContainText("notes.md");
   await expect(open).toHaveCount(0);
 
   // F1 focuses the tree.
@@ -148,4 +148,83 @@ test("the + menu opens a project shell, and a stopped shell shows its action gri
   await grid.getByRole("button", { name: /^Remove shell/ }).click();
   await confirm(page, "Remove shell");
   await expect(tree(page).locator(`[data-session="${name}"]`)).toHaveCount(0);
+});
+
+test("dragging the divider moves the tree by the pointer distance below the filter", async ({ page }) => {
+  if (await page.getByRole("region", { name: "Files" }).count() === 0) await page.keyboard.press("F2");
+  const divider = page.getByRole("separator", { name: "Resize workspace tree" });
+  const box = (await divider.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 12);
+  await page.mouse.up();
+  await expect.poll(async () => Math.abs((await divider.boundingBox())!.y - box.y - 12)).toBeLessThan(2);
+});
+
+test("the shared project filter hides browsing roots and project rows without hiding loose shells", async ({ page }) => {
+  if (await page.getByRole("region", { name: "Files" }).count() === 0) await page.keyboard.press("F2");
+  const project = tree(page).getByRole("treeitem").filter({ hasText: "E2E-Checkout" });
+  const root = page.locator("aside .browse-heading").filter({ hasText: "E2E-Checkout" });
+  await expect(project).toBeVisible();
+  await expect(root).toBeVisible();
+
+  await page.getByRole("button", { name: "Filter projects" }).click();
+  const toggle = page.getByRole("menuitemcheckbox", { name: "E2E-Checkout", exact: true });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await expect(project).toHaveCount(0);
+  await expect(root).toHaveCount(0);
+  await expect(row(page, "E2E-Shell")).toBeVisible();
+
+  await toggle.click();
+  await page.keyboard.press("Escape");
+  await expect(project).toBeVisible();
+  await expect(root).toBeVisible();
+});
+
+test("the sidebar and palette open the corresponding preset creation forms", async ({ page }) => {
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Sandbox preset" }).click();
+  const sandbox = page.getByRole("dialog", { name: "New sandbox preset" });
+  await sandbox.getByRole("textbox").fill("e2e-sandbox-draft");
+  await sandbox.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("heading", { name: "e2e-sandbox-draft" })).toBeVisible();
+
+  await page.keyboard.press("Control+Shift+p");
+  const palette = page.getByRole("dialog", { name: "Command palette" }).getByRole("textbox");
+  await palette.fill("Add…");
+  await palette.press("Enter");
+  await palette.fill("Command preset");
+  await palette.press("Enter");
+  const command = page.getByRole("dialog", { name: "New command preset" });
+  await command.getByRole("textbox").fill("e2e-command-draft");
+  await command.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("heading", { name: "e2e-command-draft" })).toBeVisible();
+});
+
+test("the Git tab lists untracked files under Unstaged for the checkout", async ({ page }) => {
+  await page.getByRole("navigation", { name: "Sidebar tabs" }).getByRole("button", { name: "Git" }).click();
+  const git = page.getByRole("region", { name: "Git" });
+  await expect(git.locator(".browse-heading").filter({ hasText: "E2E-Checkout" })).toBeVisible();
+  // No separate Untracked section: untracked files sit under Unstaged, marked "?".
+  await expect(git.getByRole("treeitem").filter({ hasText: "Unstaged" })).toBeVisible();
+  await expect(git.getByRole("treeitem").filter({ hasText: "Untracked" })).toHaveCount(0);
+  await expect(git.locator(".browse-row").filter({ hasText: "editable.txt" })).toBeVisible();
+});
+
+test("Search groups matches by checkout and file with line:column", async ({ page }) => {
+  await page.getByRole("navigation", { name: "Sidebar tabs" }).getByRole("button", { name: "Search" }).click();
+  const search = page.getByRole("region", { name: "Search" });
+  await expect(search.getByText("Type a query and press Enter.")).toBeVisible();
+  const query = search.getByRole("searchbox", { name: "Search files" });
+  await query.fill("second line");
+  await query.press("Enter");
+  await expect(search.locator(".browse-row").filter({ hasText: "editable.txt" })).toBeVisible();
+  await expect(search.locator(".search-match").filter({ hasText: "second line" })).toContainText("2:1");
+
+  await query.fill("no-such-text-anywhere");
+  await query.press("Enter");
+  await expect(search.getByText("No results.")).toBeVisible();
 });

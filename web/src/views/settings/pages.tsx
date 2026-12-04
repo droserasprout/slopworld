@@ -3,6 +3,7 @@
 //! Individual pages live in `pages/`. A category opens its first child.
 
 import type { JSX } from "@solidjs/web";
+import type { Value } from "../../hub/value";
 import { AboutSettings } from "./pages/about";
 import { AppPresetsSettings } from "./pages/apps";
 import { AudioSettings } from "./pages/audio";
@@ -36,7 +37,7 @@ export interface SettingsPage {
   readonly label: string;
   readonly parent?: PageId;
   /** A group without a component opens its first child. */
-  readonly component?: () => JSX.Element;
+  readonly component?: (newPreset: Value<boolean>) => JSX.Element;
 }
 
 export const settingsPages: readonly SettingsPage[] = [

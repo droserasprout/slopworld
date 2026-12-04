@@ -6,7 +6,11 @@ test("station presets update the jukebox catalog in another client", async ({ pa
   for (const client of [page, second]) {
     await client.goto(url);
     await expect(client.locator(".status")).toHaveText("connected");
-    await client.getByRole("button", { name: "Open jukebox · Jukebox" }).click();
+    // The top-bar ♫ button is the playback menu; the station view opens from the palette.
+    await client.keyboard.press("Control+Shift+p");
+    const palette = client.getByRole("dialog", { name: "Command palette" }).getByRole("textbox");
+    await palette.fill("Open jukebox");
+    await palette.press("Enter");
     await expect(client.getByRole("region", { name: "Radio stations" })).toBeVisible();
   }
 

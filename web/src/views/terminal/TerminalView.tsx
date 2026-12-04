@@ -27,7 +27,7 @@ import "./terminal.css";
 export const terminalView: ViewDefinition = {
   id: "terminal",
   icon: "❯",
-  title: (props) => terminalTitle(props.session || "terminal"),
+  title: (props) => props.reader && props.label ? props.label : terminalTitle(props.session || "terminal"),
   component: (props) => <TerminalView {...props} />,
 };
 

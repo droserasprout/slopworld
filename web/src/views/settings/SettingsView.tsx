@@ -19,24 +19,31 @@ export const settingsView: ViewDefinition = {
   component: SettingsView,
 };
 
-/** A page asked for by another surface (the jukebox menu's Settings row). */
-const requestedPage = new Value<PageId | undefined>(undefined);
+interface PageRequest {
+  page: PageId;
+  newPreset: boolean;
+}
 
-export function openSettings(app: AppContext, page?: PageId): void {
-  if (page) requestedPage.set(page);
+const requestedPage = new Value<PageRequest | undefined>(undefined);
+
+export function openSettings(app: AppContext, page?: PageId, newPreset = false): void {
+  if (page) requestedPage.set({ page, newPreset });
   app.workspace.open("settings", {}, { reuseBy: [] });
 }
 
 function SettingsView() {
   const [page, setPage] = createSignal<PageId>("interface");
-  // Taken once, so opening Settings later starts on its usual page again.
-  const take = (id: PageId | undefined) => {
-    if (!id) return;
+  const newPreset = new Value(false);
+  const take = (request: PageRequest | undefined) => {
+    if (!request) return;
     requestedPage.set(undefined);
-    setPage(id);
+    setPage(request.page);
+    newPreset.set(request.newPreset);
   };
-  take(requestedPage.get());
-  onSettled(() => requestedPage.subscribe(take));
+  onSettled(() => {
+    take(requestedPage.get());
+    return requestedPage.subscribe(take);
+  });
   const { hub, services: { preferences } } = useApp();
   const endpoint = useValue(hub.endpointIdentity);
   const canImport = useValue(preferences.canImport);
@@ -48,14 +55,14 @@ function SettingsView() {
       <For each={settingsPages}>{(entry) =>
         <button type="button" class={{ "settings-subpage": !!entry.parent }}
           aria-current={shown().id === entry.id || (!entry.parent && shown().parent === entry.id) ? "page" : undefined}
-          onClick={() => { setPage(entry.id); body.scrollTop = 0; }}>{entry.label}</button>
+          onClick={() => { newPreset.set(false); setPage(entry.id); body.scrollTop = 0; }}>{entry.label}</button>
       }</For>
     </nav>
     <article class="settings-page" ref={body}>
       <h2>{shown().parent ? `${settingsPages.find((entry) => entry.id === shown().parent)?.label} › ` : ""}{shown().label}</h2>
       <Status error={error()} />
       <Show when={canImport()}><ProfileImport /></Show>
-      <Show when={{ entry: shown(), endpoint: endpoint() }} keyed>{({ entry }) => entry.component?.()}</Show>
+      <Show when={{ entry: shown(), endpoint: endpoint() }} keyed>{({ entry }) => entry.component?.(newPreset)}</Show>
     </article>
   </div></div>;
 }

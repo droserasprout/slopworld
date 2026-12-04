@@ -2,6 +2,7 @@
 
 import { createEffect, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
+import type { Value } from "../../hub/value";
 import type { CommandPreset, PresetsReply, SandboxPreset } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { describeError } from "../../protocol/wire";
@@ -32,6 +33,7 @@ export function lines(value: string): string[] {
 
 export function PresetEditor<T extends Preset>(props: {
   kind: "sandbox_presets" | "app_presets";
+  newPreset: Value<boolean>;
   entries: (catalog: PresetsReply) => readonly T[];
   fields: readonly ConfigField[];
   fieldsOf: (entry: T | undefined) => Fields;
@@ -50,6 +52,7 @@ export function PresetEditor<T extends Preset>(props: {
   const loading = useValue(presets.loading);
   const error = useValue(presets.error);
   const status = useValue(hub.status);
+  const newPreset = useValue(props.newPreset);
   // `app` or `app/variant`; actions and drafts always use the parent name.
   const [choice, select] = createSignal("");
   const selected = () => choice().split(NESTED)[0]!;
@@ -119,6 +122,21 @@ export function PresetEditor<T extends Preset>(props: {
       submit: (name) => { if (hub.generation === generation && online()) done(name.trim()); },
     });
   };
+  const startNew = () => {
+    const sandbox = props.kind === "sandbox_presets";
+    const base = sandbox ? "new-preset" : "new-command";
+    let name = base;
+    for (let suffix = 2; exists(name); suffix++) name = `${base}-${suffix}`;
+    requestName(sandbox ? "New sandbox preset" : "New command preset", name, (chosen) => {
+      setNewNames((names) => [...names, chosen]);
+      select(chosen);
+    });
+  };
+  createEffect(() => newPreset() && online() && !busy(), (ready) => {
+    if (!ready) return;
+    props.newPreset.set(false);
+    startNew();
+  });
   const system = () => find(selected())?.source === "system";
   const reload = async () => {
     const request = ++revision;
@@ -147,10 +165,7 @@ export function PresetEditor<T extends Preset>(props: {
         </SettingRow>
       }</For>
       <div class="settings-actions">
-        <Button disabled={!online() || busy()} onClick={() => requestName("New user preset", "", (name) => {
-          setNewNames((names) => [...names, name]);
-          select(name);
-        })}>New user preset</Button>
+        <Button disabled={!online() || busy()} onClick={startNew}>New user preset</Button>
         <Button disabled={!online() || busy()} onClick={() => void reload()}>Reload presets</Button>
         <Show when={selected() && system()}><Button disabled={!online() || busy()} onClick={() => {
           const name = selected();
