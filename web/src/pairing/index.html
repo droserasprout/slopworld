@@ -13,7 +13,7 @@
       <p>Run <code>slopctl web pair</code> and enter the one-time code.</p>
       <form method="post" action="/pair/exchange">
         <label for="code">Pairing code</label>
-        <input id="code" name="code" required autocomplete="off" spellcheck="false" maxlength="32" pattern="[a-f0-9]{32}">
+        <input id="code" name="code" required autocomplete="one-time-code" inputmode="numeric" spellcheck="false" maxlength="6" pattern="[0-9]{6}">
         <button type="submit">Pair this browser</button>
       </form>
       <p role="status" id="message"></p>
