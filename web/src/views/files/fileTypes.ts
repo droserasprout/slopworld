@@ -2,7 +2,7 @@
 
 /** Unknown extensions are offered to the pager; known binary formats are excluded. */
 const BINARY = new Set([
-  ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".tga",
+  ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".tga", ".avif",
   ".mp3", ".wav", ".ogg", ".flac", ".aac", ".m4a", ".opus",
   ".mp4", ".mkv", ".avi", ".mov", ".webm", ".wmv", ".flv",
   ".pdf", ".ps", ".zip", ".gz", ".tar", ".7z", ".rar", ".xz", ".bz2",
@@ -21,14 +21,17 @@ export function isText(name: string): boolean {
   return !ext || !BINARY.has(ext);
 }
 
+const MARKDOWN = new Set([".md", ".markdown", ".mdx", ".mdown", ".mkd"]);
+
+/** Formats the browser decodes. SVG is also text, so it keeps Edit. */
+const IMAGES = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".avif", ".svg"]);
+
 export function isMarkdown(name: string): boolean {
-  const ext = extension(name);
-  return ext === ".md" || ext === ".markdown" || ext === ".mdx";
+  return MARKDOWN.has(extension(name));
 }
 
 export function isImage(name: string): boolean {
-  const ext = extension(name);
-  return ext === ".png" || ext === ".jpg" || ext === ".jpeg";
+  return IMAGES.has(extension(name));
 }
 
 export function canView(name: string): boolean {

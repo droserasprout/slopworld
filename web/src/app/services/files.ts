@@ -19,13 +19,7 @@ export function baseName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
 
-export function isImage(path: string): boolean {
-  return /\.(?:png|jpe?g)$/i.test(path);
-}
-
-export function isMarkdown(path: string): boolean {
-  return /\.(?:md|markdown|mdown|mkd)$/i.test(path);
-}
+export { isImage, isMarkdown } from "../../views/files/fileTypes";
 
 function quote(value: string): string {
   return "'" + value.replaceAll("'", "'\\''") + "'";

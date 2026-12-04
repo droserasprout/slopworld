@@ -8,11 +8,11 @@ import { parseLine } from "../../terminal/sgr";
 import { css, defaultTheme } from "../../terminal/theme";
 import { Button, Select, Status } from "../../ui/kit/Fields";
 import { useValue } from "../../ui/reactive";
-import { MarkdownPreview } from "../markdown/MarkdownPreview";
+import { MarkdownPreview, type CodeHighlighter } from "../markdown/MarkdownPreview";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { codeTheme } from "./codeTheme";
 import { parseLineTarget } from "./targets";
-import { ReaderImage } from "./ReaderImage";
+import { ReaderImage, type ImageSize } from "./ReaderImage";
 import "./reader.css";
 
 export const readerView: ViewDefinition = {
@@ -49,6 +49,8 @@ function ReaderView(props: ViewProps) {
   };
   const themeError = useValue(files.themes.error);
   const themePath = createMemo(() => !isImage(path()));
+  const [actualSize, setActualSize] = createSignal(false);
+  const [imageSize, setImageSize] = createSignal<ImageSize>();
   let content!: HTMLDivElement;
 
   createEffect(themePath, (plain) => plain ? files.themes.retain() : undefined);
@@ -65,6 +67,7 @@ function ReaderView(props: ViewProps) {
       if (target !== previous?.[0]) {
         setData(undefined);
         setSource(false);
+        setActualSize(false);
       }
       setError("");
       if (!scope || !path || !hub.connected || projects.acceptedGeneration.get() !== generation) {
@@ -112,6 +115,15 @@ function ReaderView(props: ViewProps) {
     },
   );
 
+  /** Fenced code in Markdown uses the reader's engine and theme. */
+  const highlightFence = createMemo((): CodeHighlighter | undefined => {
+    const engine = themes()?.engine ?? "";
+    const chosen = theme();
+    if (!connection().kind || !hub.connected) return undefined;
+    return (text, language) => files.highlight({ text, language, engine, theme: codeTheme(engine, chosen) })
+      .then((value) => value || undefined);
+  });
+
   function jump(line: number): void {
     const last = content.querySelector<HTMLElement>(".reader-line:last-child");
     const row = content.querySelector<HTMLElement>(`[data-line="${line}"]`) ?? last;
@@ -157,6 +169,10 @@ function ReaderView(props: ViewProps) {
             }
           }}>{markdown() ? "View source" : "Preview"}</Button>
         </Show>
+        <Show when={isImage(path()) && imageBytes()}>
+          <Button onClick={() => setActualSize((value) => !value)}>{actualSize() ? "Fit" : "100%"}</Button>
+          <Show when={imageSize()}>{(size) => <span class="reader-dimensions">{size().width} × {size().height}</span>}</Show>
+        </Show>
         <Show when={!isImage(path()) && !markdown()}>
           <form onSubmit={(e) => {
             e.preventDefault();
@@ -180,12 +196,16 @@ function ReaderView(props: ViewProps) {
         <div class="reader-notice">Syntax highlighting unavailable. {highlightError() || themeError()}</div>
       </Show>
       <div class="reader-body" ref={content}>
-        <Show when={imageBytes()}>{(bytes) => <ReaderImage bytes={bytes()} alt={baseName(path())} />}</Show>
+        <Show when={imageBytes()}>{(bytes) => (
+          <ReaderImage bytes={bytes()} name={baseName(path())} actualSize={actualSize()}
+            onToggle={() => setActualSize((value) => !value)} onSize={setImageSize} />
+        )}</Show>
         <Show when={text() !== undefined}>
           <Show when={markdown() && target()} fallback={
             <SourceText text={text() ?? ""} highlighted={highlighted()} line={readerLine()} numbers={layers().shared.codeLineNumbers !== false} />
           }>
-            <MarkdownPreview text={text() ?? ""} target={target()!} source={props.pane.props.source ?? "files"} />
+            <MarkdownPreview text={text() ?? ""} target={target()!} source={props.pane.props.source ?? "files"}
+              highlight={highlightFence()} />
           </Show>
         </Show>
       </div>

@@ -163,6 +163,21 @@ export default async function setup() {
     await writeFile(editFile, "original\nsecond line\n");
     // Markdown opens in the native reader; text files open in the host pager.
     await writeFile(join(checkout, "notes.md"), "# Notes\n\nE2E reader.\n");
+    // A richer document and images for the native readers (readers.spec.ts).
+    await mkdir(join(checkout, "docs"));
+    await writeFile(join(checkout, "docs", "guide.md"), [
+      "# Guide", "", "- [x] done task", "- [ ] open task", "  - nested item", "",
+      "| Left | Right |", "|:-----|------:|", "| a | b |", "",
+      "<details><summary>More</summary>", "", "Hidden body", "</details>", "",
+      "<script>window.__pwned = 1</script>", "",
+      '<img src="https://example.com/remote.png" alt="remote badge">', "",
+      "![pixel](pixel.png) [Notes](../notes.md) [Top](#guide)", "",
+      "```ts", "const x = 1;", "```", "",
+    ].join("\n"));
+    await writeFile(join(checkout, "docs", "pixel.png"), Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+    await writeFile(join(checkout, "docs", "shape.svg"),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="teal"/></svg>');
     const project = await fetch(`${daemonUrl}/api/projects`, {
       method: "POST",
       headers: { ...headers, "content-type": "application/x-protobuf" },
