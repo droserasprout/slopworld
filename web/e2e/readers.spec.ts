@@ -78,6 +78,16 @@ test("Markdown renders GFM, keeps HTML safe, and loads checkout and web images",
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem("reader-copy"))).toContain("- [x]");
   await page.locator(".pane-host:not(.hidden) .reader-toolbar").getByRole("button", { name: "Preview" }).click();
 
+  // The Open row ends with the reader's own controls (mod `Sidebar.OpenFileMenu`).
+  const row = page.getByRole("tree", { name: "Agents" }).getByRole("treeitem", { name: /guide\.md/ });
+  await row.click({ button: "right" });
+  await expect(page.getByRole("menuitem").last()).toHaveText("Close");
+  await expect(page.getByRole("menuitem").nth(-2)).toHaveText("Keep open");
+  await page.getByRole("menuitem", { name: "Keep open" }).click();
+  await row.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Keep open" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
   await doc.getByRole("link", { name: "Notes" }).click();
   await expect(page.locator(".pane-host:not(.hidden) .reader-path")).toContainText("notes.md");
 });

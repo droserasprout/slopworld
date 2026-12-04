@@ -199,14 +199,36 @@ export function openViewNodes(layout: LayoutNode | null, filesOnly = true): View
   return nodes;
 }
 
-/** The Open section: every non-terminal pane, shown above the sessions. */
-export function openSection(layout: LayoutNode | null): SectionNode | null {
+/** Pane props for an editor session, as `hostReaders.launch` opened it. */
+export function editorPaneProps(session: SessionView): Record<string, string> {
+  const reader = session.reader;
+  return {
+    session: session.name, reader: "files", intent: "edit", scope: reader?.scope ?? "",
+    key: reader?.key ?? "", path: reader?.key ?? "", line: reader?.line ? String(reader.line) : "",
+    label: session.label, pinned: "1",
+  };
+}
+
+/**
+ * The Open section: every non-terminal pane, shown above the sessions. Editors are
+ * listed from their sessions, as the mod's routed rows are: an editor outlives its
+ * pane, so one without a pane stays here (with no pane id) until it is stopped.
+ */
+export function openSection(layout: LayoutNode | null, sessions: readonly SessionView[] = []): SectionNode | null {
   const children = openViewNodes(layout, false);
+  const shown = new Set(children.map(({ props }) => props.session).filter(Boolean));
+  for (const session of sessions) {
+    if (session.intent !== "edit" || shown.has(session.name)) continue;
+    children.push({
+      kind: "view", id: viewNodeId(`editor:${session.name}`), paneId: "", view: "terminal",
+      props: editorPaneProps(session), collection: "files", pinned: true, shown: false, children: [],
+    });
+  }
   return children.length ? { kind: "section", id: OPEN_SECTION, label: "Open", children } : null;
 }
 
 /** The whole workspace tree: open panes, then sessions and projects. */
 export function workspaceTree(layout: LayoutNode | null, agents: AgentTreeInput): TreeNode[] {
-  const open = openSection(layout);
+  const open = openSection(layout, agents.sessions);
   return [...(open ? [open] : []), ...agentTree(agents)];
 }
