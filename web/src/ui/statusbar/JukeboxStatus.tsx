@@ -6,6 +6,7 @@ import { useApp } from "../../app/context";
 import { openJukeboxMenu } from "../../views/jukebox/jukeboxMenu";
 import { useValue } from "../reactive";
 import "./jukebox.css";
+import { Icon } from "../kit/Icon";
 
 export function JukeboxStatus() {
   const app = useApp();
@@ -47,12 +48,12 @@ export function JukeboxStatus() {
     <div class="jukebox-status">
       <button type="button" class="jukebox-open" title={tip()} aria-label={`Jukebox menu · ${label()}`}
         aria-haspopup="menu" onClick={(event) => openJukeboxMenu(app, event.currentTarget)}>
-        <span aria-hidden="true">♫</span>
+        <Icon slot="music" />
         <span class="jukebox-status-title">{label()}</span>
       </button>
       <button type="button" class="jukebox-toggle" title={action()} aria-label={action()} disabled={!canPlay()}
         onClick={() => jukebox.toggle()}>
-        {playback().phase === "gesture" ? "Click to start" : active() ? "⏸" : "▶"}
+        {playback().phase === "gesture" ? "Click to start" : active() ? <Icon slot="pause" /> : <Icon slot="play" />}
       </button>
       <div class="jukebox-notice" role="status" aria-live="polite">{layers().device.showAlerts !== false ? notice() : ""}</div>
     </div>

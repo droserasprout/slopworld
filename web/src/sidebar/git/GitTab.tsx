@@ -28,9 +28,10 @@ import { checkoutHeadings, type CheckoutHeading } from "../browse/checkouts";
 import type { SidebarTab } from "../registry";
 import { fileIcon } from "../files/icons";
 import "../files/files.css";
+import { Icon } from "../../ui/kit/Icon";
 
 export const gitTab: SidebarTab = {
-  id: "git", title: "Git", icon: "⑂", key: "F3", order: 3, component: GitTab,
+  id: "git", title: "Git", icon: "git", key: "F3", order: 3, component: GitTab,
 };
 
 const INDENT = 11;
@@ -162,7 +163,7 @@ function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number }) {
           event.preventDefault();
           openMenu(event.clientX, event.clientY, rowMenu(app, props.repo, props.node));
         }}>
-        <span class="browse-chevron" aria-hidden="true">{expandable() ? open() ? "▾" : "▸" : ""}</span>
+        <span class="browse-chevron" aria-hidden="true">{expandable() ? <Icon slot={open() ? "chevron_down" : "chevron_right"} /> : ""}</span>
         <Show when={!props.node.section}>
           <img class="browse-file-icon" src={fileIcon(props.node.name, props.node.directory)} alt="" />
         </Show>

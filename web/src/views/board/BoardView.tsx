@@ -12,6 +12,7 @@ import { findView } from "../../workspace/layout";
 import { openTask } from "../tasks/taskActions";
 import type { ViewDefinition, ViewProps } from "../registry";
 import "./board.css";
+import { Icon } from "../../ui/kit/Icon";
 
 export function toggleBoard(app: AppContext): void {
   const layout = app.workspace.layout.get();
@@ -147,9 +148,9 @@ function BoardView(props: ViewProps) {
                       <Button disabled={disabled()} onClick={() => textEdit("Rename column", "Column name",
                         { action: "rename-column", board: selected()!.id, column: column().id }, column().name)}>Rename</Button>
                       <Button disabled={disabled() || index() === 0} title="Move column left" onClick={() =>
-                        command({ action: "move-column", board: selected()!.id, column: column().id, before: selected()!.columns[index() - 1]?.id })}>←</Button>
+                        command({ action: "move-column", board: selected()!.id, column: column().id, before: selected()!.columns[index() - 1]?.id })}><Icon slot="arrow_left" /></Button>
                       <Button disabled={disabled() || index() >= selected()!.columns.length - 1} title="Move column right" onClick={() =>
-                        command({ action: "move-column", board: selected()!.id, column: column().id, before: selected()!.columns[index() + 2]?.id })}>→</Button>
+                        command({ action: "move-column", board: selected()!.id, column: column().id, before: selected()!.columns[index() + 2]?.id })}><Icon slot="arrow_right" /></Button>
                       <Show when={canAdmin() && !column().cards.length}>
                         <Button kind="danger" disabled={disabled()} onClick={() => {
                           const board = selected()!.id;

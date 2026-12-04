@@ -7,6 +7,7 @@
 import type { Accessor } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { PaneRef } from "../workspace/layout";
+import type { IconSlot } from "../ui/kit/Icon";
 
 export interface ViewProps {
   readonly pane: PaneRef;
@@ -22,8 +23,8 @@ export interface ViewDefinition {
   title(props: Readonly<Record<string, string>>): string;
   /** Optional longer tooltip. */
   tooltip?(props: Readonly<Record<string, string>>): string;
-  /** Short icon glyph shown in tabs. */
-  readonly icon?: string;
+  /** Icon on the view's rows in the workspace tree. */
+  readonly icon?: IconSlot;
   component(props: ViewProps): JSX.Element;
 }
 

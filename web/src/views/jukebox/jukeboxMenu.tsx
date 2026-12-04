@@ -58,12 +58,12 @@ export function jukeboxMenu(app: AppContext): MenuItem[] {
   items.push({
     label: "Transport",
     buttons: [
-      { icon: "⏮", tip: "Previous", disabled: !canPlay || spotify, run: () => jukebox.previous() },
+      { icon: "previous", tip: "Previous", disabled: !canPlay || spotify, run: () => jukebox.previous() },
       playing
-        ? { icon: "⏸", tip: "Pause", disabled: !canPlay, run: () => jukebox.pause() }
-        : { icon: "▶", tip: "Play", disabled: !canPlay, run: () => jukebox.play() },
-      { icon: "⏭", tip: "Next", disabled: !canPlay || spotify, run: () => jukebox.next() },
-      { icon: "⤨", tip: "Shuffle", disabled: !canPlay || spotify, run: () => jukebox.shuffle() },
+        ? { icon: "pause", tip: "Pause", disabled: !canPlay, run: () => jukebox.pause() }
+        : { icon: "play", tip: "Play", disabled: !canPlay, run: () => jukebox.play() },
+      { icon: "next", tip: "Next", disabled: !canPlay || spotify, run: () => jukebox.next() },
+      { icon: "shuffle", tip: "Shuffle", disabled: !canPlay || spotify, run: () => jukebox.shuffle() },
     ],
   });
 

@@ -17,7 +17,7 @@ import "./reader.css";
 
 export const readerView: ViewDefinition = {
   id: "reader",
-  icon: "▧",
+  icon: "markdown_preview",
   title: (props) => baseName(props.path ?? "") || "File",
   tooltip: (props) => props.path ?? "",
   component: ReaderView,

@@ -8,10 +8,11 @@ import { useValue } from "../../ui/reactive";
 import type { ViewDefinition } from "../registry";
 import { editStation, removeStation } from "./StationEditor";
 import "./jukebox.css";
+import { Icon } from "../../ui/kit/Icon";
 
 export const jukeboxView: ViewDefinition = {
   id: "jukebox",
-  icon: "♫",
+  icon: "music",
   title: () => "Jukebox",
   component: JukeboxView,
 };
@@ -66,10 +67,10 @@ function JukeboxView() {
           </Field>
         </div>
         <div class="jukebox-toolbar">
-          <Button disabled={!canPlay() || spotify()} title="Previous" onClick={() => jukebox.previous()}>⏮</Button>
+          <Button disabled={!canPlay() || spotify()} title="Previous" onClick={() => jukebox.previous()}><Icon slot="previous" /></Button>
           <Button kind="primary" disabled={!canPlay()} onClick={() => jukebox.toggle()}>{action()}</Button>
-          <Button disabled={!canPlay() || spotify()} title="Next" onClick={() => jukebox.next()}>⏭</Button>
-          <Button disabled={!canPlay() || spotify()} title="Shuffle" onClick={() => jukebox.shuffle()}>⤨</Button>
+          <Button disabled={!canPlay() || spotify()} title="Next" onClick={() => jukebox.next()}><Icon slot="next" /></Button>
+          <Button disabled={!canPlay() || spotify()} title="Shuffle" onClick={() => jukebox.shuffle()}><Icon slot="shuffle" /></Button>
           <label class="jukebox-volume">
             <span>Volume</span>
             <input type="range" min="0" max="100" value={Math.round(playback().volume * 100)} disabled={!canPlay()}

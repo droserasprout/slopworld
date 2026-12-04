@@ -225,7 +225,7 @@ function LibraryTab() {
                   <Button kind="plain" title="More actions" onClick={(event) => {
                     const rect = event.currentTarget.getBoundingClientRect();
                     openRowMenu(app, row.target, { x: rect.left, y: rect.bottom });
-                  }}>…</Button>
+                  }}><Icon slot="ellipsis" /></Button>
                 </Show>
               </div>
             </div>
@@ -237,6 +237,6 @@ function LibraryTab() {
 }
 
 export const libraryTab: SidebarTab = {
-  id: "library", title: "Library", icon: "▤", key: "F6", order: 6, component: LibraryTab, actions: LibraryActions,
+  id: "library", title: "Library", icon: "library", key: "F6", order: 6, component: LibraryTab, actions: LibraryActions,
 };
 

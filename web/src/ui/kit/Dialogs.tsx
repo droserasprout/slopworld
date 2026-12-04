@@ -11,6 +11,7 @@ import { useValue } from "../reactive";
 import { DEFAULT_MIN_SIZE, moveRect, resizeRect, type Rect, type Size } from "./dialogGeometry";
 import { MenuFrame } from "./Menu";
 import { closeOverlay, overlays, type Overlay } from "./overlay";
+import { Icon } from "./Icon";
 
 export function Overlays() {
   const list = useValue(overlays);
@@ -141,7 +142,7 @@ function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
         <header class="dialog-title" onPointerDown={startMove}>
           <span class="dialog-title-text">{props.overlay.title}</span>
           <Show when={props.overlay.closable}>
-            <button type="button" class="dialog-close" aria-label="Close" title="Close" tabindex="-1" onClick={dismiss}>×</button>
+            <button type="button" class="dialog-close" aria-label="Close" title="Close" tabindex="-1" onClick={dismiss}><Icon slot="cross" /></button>
           </Show>
         </header>
         <div class="dialog-body">{props.overlay.render(close)}</div>

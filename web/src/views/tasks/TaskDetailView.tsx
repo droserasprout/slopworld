@@ -20,6 +20,7 @@ import { ConversationFeed, type ConversationEntry } from "./ConversationFeed";
 import { buildFeed, FEED_FILTERS, senderLabel, type FeedFilter, type FeedItem } from "./feed";
 import { cancelTasks, removeTasks, statusItems } from "./taskActions";
 import "./tasks.css";
+import { Icon } from "../../ui/kit/Icon";
 
 const DISMISSALS = "taskFeedDismissals";
 
@@ -182,7 +183,7 @@ function TaskDetail(props: ViewProps) {
                   <TextInput label="Comment" value={comment()} placeholder="Write a comment…" onInput={setComment} onEnter={post} />
                   <Button disabled={busy() || !comment().trim()} onClick={post}>{editing() === null ? "Post" : "Save"}</Button>
                   <Show when={editing() !== null}>
-                    <Button kind="plain" title="Stop editing" onClick={() => { setEditing(null); setComment(""); }}>×</Button>
+                    <Button kind="plain" title="Stop editing" onClick={() => { setEditing(null); setComment(""); }}><Icon slot="cross" /></Button>
                   </Show>
                 </div>
               </Show>
@@ -216,6 +217,6 @@ function TaskDetail(props: ViewProps) {
 export const taskView: ViewDefinition = {
   id: "task",
   title: (props) => `Task ${props.id ?? ""}`,
-  icon: "☷",
+  icon: "check",
   component: (props) => <TaskDetail {...props} />,
 };

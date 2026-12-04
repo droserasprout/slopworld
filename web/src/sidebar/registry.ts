@@ -4,11 +4,12 @@
 //! Tasks and Library with the mod's F2–F6 defaults. Register tabs in `sidebar/index.ts`.
 
 import type { JSX } from "@solidjs/web";
+import type { IconSlot } from "../ui/kit/Icon";
 
 export interface SidebarTab {
   readonly id: string;
   readonly title: string;
-  readonly icon: string;
+  readonly icon: IconSlot;
   /** Default chord for show/hide. */
   readonly key?: string;
   readonly order: number;

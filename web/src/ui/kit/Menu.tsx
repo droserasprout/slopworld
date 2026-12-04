@@ -9,6 +9,7 @@ import { Value } from "../../hub/value";
 import { useValue } from "../reactive";
 import { isChecked, MenuTree, placeRoot, placeSubmenu, selectable, SUBMENU_DELAY_MS, type Box, type MenuLevel } from "./menuModel";
 import { closeOverlay, type MenuItem, type Overlay } from "./overlay";
+import { Icon } from "./Icon";
 
 type MenuOverlay = Extract<Overlay, { kind: "menu" }>;
 
@@ -194,14 +195,14 @@ function MenuPanel(props: {
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={(e) => props.press(e, props.depth, index(), item)}>
                   <Show when={ticks()}>
-                    <span class="menu-tick" aria-hidden="true">{(props.tick(), isChecked(item)) ? "✓" : ""}</span>
+                    <span class="menu-tick" aria-hidden="true">{(props.tick(), isChecked(item)) ? <Icon slot="check" /> : ""}</span>
                   </Show>
                   <span class="menu-label">{item.label}</span>
                   <Show when={item.detail}>
                     <span class="menu-detail">{item.detail}</span>
                   </Show>
                   <Show when={item.children}>
-                    <span class={["menu-arrow", { split: !!item.toggle }]} aria-hidden="true">▸</span>
+                    <span class={["menu-arrow", { split: !!item.toggle }]} aria-hidden="true"><Icon slot="chevron_right" /></span>
                   </Show>
                 </div>
               </Show>
@@ -226,7 +227,7 @@ function MenuButtons(props: { item: MenuItem; index: number; tree: MenuTree }) {
             onClick={() => {
               props.tree.closeTree();
               button.run();
-            }}>{button.icon}</button>
+            }}><Icon slot={button.icon} /></button>
         )}
       </For>
     </div>

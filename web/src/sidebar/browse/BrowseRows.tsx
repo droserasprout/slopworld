@@ -74,7 +74,7 @@ export function HeadingRow(props: {
         event.preventDefault();
         props.onMenu(event.clientX, event.clientY);
       }}>
-      <span class="browse-chevron" aria-hidden="true">{props.collapsed ? "▸" : "▾"}</span>
+      <span class="browse-chevron" aria-hidden="true"><Icon slot={props.collapsed ? "chevron_right" : "chevron_down"} /></span>
       <span class="browse-label">{props.label}</span>
       <span class="browse-tail">{props.tail}</span>
       <Show when={props.actions}><span class="browse-hover">{props.actions}</span></Show>
