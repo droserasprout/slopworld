@@ -169,15 +169,10 @@ fn device_layout(raw: &Layer, device: &mut Layer) {
             device.insert(key.into(), json!(value));
         }
     }
-    if let Some(filter) = string(raw, "sidebarAgentStatus") {
-        let states: Vec<_> = filter
-            .split(',')
-            .map(str::trim)
-            .filter(|value| matches!(*value, "active" | "working" | "idle" | "down"))
-            .collect();
-        if !states.is_empty() {
-            device.insert("sidebarAgentStatus".into(), json!(states));
-        }
+    // The web client parses the mod's own `AgentStatusSelection` string, Shells included.
+    if let Some(filter) = string(raw, "sidebarAgentStatus").filter(|value| !value.trim().is_empty())
+    {
+        device.insert("sidebarAgentStatus".into(), json!(filter.trim()));
     }
     if string(raw, "statusbarClockPosition").is_some() {
         let clock = match (
