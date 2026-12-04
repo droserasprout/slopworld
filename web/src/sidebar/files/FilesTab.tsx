@@ -21,6 +21,7 @@ import { Icon } from "../../ui/kit/Icon";
 
 export const filesTab: SidebarTab = {
   id: "files", title: "Files", icon: "files", key: "F2", order: 2, component: FilesTab,
+  refresh: ({ services: { projects, files } }) => { void projects.catalog.refresh(); files.refresh(); },
 };
 
 /** Loaded folders refresh this often while Files is open (`FilesStore.AutoRefreshSeconds`). */

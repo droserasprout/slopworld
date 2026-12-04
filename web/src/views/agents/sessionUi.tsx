@@ -4,6 +4,7 @@ import type { AppContext } from "../../app/context";
 import type { SessionAction } from "../../app/services/sessions";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
+import { fail } from "../../ui/kit/failure";
 import { showAlert } from "../../ui/kit/prompts";
 import { resumableAgent } from "../../sidebar/agents/agentModel";
 import { groups } from "../../workspace/layout";
@@ -25,7 +26,7 @@ export function retargetTerminals(app: AppContext, from: string, to: string): vo
 }
 
 export function showActionError(title: string, error: unknown): void {
-  showAlert({ title, message: describeError(error), danger: true });
+  fail(title, error);
 }
 
 export function canAct(session: SessionView, action: SessionAction): boolean {

@@ -13,6 +13,7 @@ import { OPEN_SECTION, sessionOrder } from "../sidebar/tree/nodes";
 import { terminalCommands } from "../terminal/commands";
 import { openPaletteAt } from "../ui/CommandPalette";
 import { creationEntries } from "./creation";
+import { shellCommands } from "./shellCommands";
 import { taskCommands } from "../views/tasks/taskCommands";
 import { libraryCommands } from "../views/library/libraryCommands";
 import { agentCommands } from "../views/agents/agentCommands";
@@ -53,7 +54,7 @@ export function workspaceCommands(app: AppContext): Command[] {
 
   const commands: Command[] = [
     { id: "workspace.settings", title: "Settings", category: "Workspace", run: () => openSettings(app) },
-    { id: "board.toggle", title: "Toggle board", category: "Workspace", keys: ["F10"], run: () => toggleBoard(app) },
+    { id: "board.toggle", title: "Toggle Board", category: "View", keys: ["F10"], run: () => toggleBoard(app) },
     { id: "jukebox.open", title: "Open jukebox", category: "Workspace", run: () => workspace.open("jukebox", {}, { reuseBy: [] }) },
     {
       id: "workspace.palette",
@@ -70,24 +71,24 @@ export function workspaceCommands(app: AppContext): Command[] {
     },
     {
       id: "workspace.help",
-      title: "Keyboard shortcuts",
-      category: "Workspace",
+      title: "Keyboard Shortcuts",
+      category: "Help",
       keys: ["Shift+/"],
       // Like the mod, `?` never competes with a terminal or a text field.
       enabled: () => !typingTarget() || workspace.focusedPane()?.view === "help",
       run: () => toggleHelp(app),
     },
-    { id: "workspace.terminal", title: "Open/close terminal", category: "Workspace", keys: ["F12"], run: () => toggleTerminal(app) },
+    { id: "workspace.terminal", title: "Toggle Terminal", category: "View", keys: ["F12"], run: () => toggleTerminal(app) },
     {
       id: "workspace.sidebar.toggle",
-      title: "Toggle sidebar",
-      category: "Workspace",
+      title: "Toggle Sidebar",
+      category: "View",
       keys: ["Ctrl+B"],
       run: () => workspace.toggleSidebar(),
     },
     {
       id: "sidebar.projects.filter",
-      title: "Filter projects",
+      title: "Filter Projects",
       category: "View",
       enabled: () => services.projects.hasCurrentCatalog(),
       run: () => {
@@ -106,8 +107,8 @@ export function workspaceCommands(app: AppContext): Command[] {
     },
     {
       id: "sidebar.files.toggle",
-      title: "Fold/unfold open panes",
-      category: "Sidebar",
+      title: "Toggle Open files",
+      category: "View",
       keys: ["F9"],
       run: () => {
         const preferences = services.preferences;
@@ -146,6 +147,8 @@ export function workspaceCommands(app: AppContext): Command[] {
     },
   ];
 
+  commands.push(...shellCommands(app));
+
   for (let i = 1; i <= 10; i++) {
     const digit = String(i % 10);
     commands.push({
@@ -161,8 +164,8 @@ export function workspaceCommands(app: AppContext): Command[] {
   for (const tab of sidebarTabs()) {
     commands.push({
       id: `sidebar.${tab.id}`,
-      title: `Sidebar: ${tab.title}`,
-      category: "Sidebar",
+      title: tab.title,
+      category: "Focus",
       keys: tab.key ? [tab.key] : [],
       run: () => workspace.showSidebarTab(tab.id),
     });

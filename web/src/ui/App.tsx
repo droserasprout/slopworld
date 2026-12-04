@@ -5,11 +5,13 @@ import { useApp } from "../app/context";
 import { openJukeboxMenu } from "../views/jukebox/jukeboxMenu";
 import { openSettings } from "../views/settings/SettingsView";
 import { Sidebar } from "./Sidebar";
+import { sidebarTabs } from "../sidebar/registry";
 import { TopBarContext } from "./TopBarContext";
 import { WorkspaceClock } from "../views/settings/WorkspacePreferences";
 import { chordOf, normalizeChord } from "../workspace/commands";
 import { CommandPalette } from "./CommandPalette";
 import { Overlays } from "./kit/Dialogs";
+import { Notices } from "./kit/notice";
 import { useValue } from "./reactive";
 import { UsageStatusbar } from "./statusbar/UsageStatusbar";
 import { WorkspaceView } from "./WorkspaceView";
@@ -21,6 +23,16 @@ export function App() {
   const health = useValue(app.hub.health);
   const sidebarVisible = useValue(app.workspace.sidebarVisible);
 
+  // Ctrl+sidebar key (mod `Sidebar.FocusLast`): with the sidebar view's current
+  // binding, jump to that view's latest target instead of toggling the view.
+  const focusLastCommand = (chord: string) => {
+    if (!chord.startsWith("Ctrl+")) return null;
+    const plain = app.commands.resolve(chord.slice("Ctrl+".length));
+    if (plain?.id === "focus.agents") return { run: () => app.sidebar.focusLast("agents") };
+    const tab = sidebarTabs().find(({ id }) => plain?.id === `sidebar.${id}`)?.id;
+    return tab ? { run: () => app.sidebar.focusLast(tab) } : null;
+  };
+
   // Global chords run in the capture phase so they win over focused inputs and
   // terminals. Everything unbound reaches the focused element untouched.
   onSettled(() => {
@@ -30,7 +42,7 @@ export function App() {
       if (!chord) return;
       const normal = normalizeChord(chord);
       if (app.workspace.paletteOpen.get() && !app.commands.keysFor("workspace.palette").includes(normal)) return;
-      const command = app.commands.resolve(normal);
+      const command = app.commands.resolve(normal) ?? focusLastCommand(normal);
       if (!command) return;
       e.preventDefault();
       e.stopPropagation();
@@ -76,6 +88,7 @@ export function App() {
       </div>
       <UsageStatusbar />
       <CommandPalette />
+      <Notices />
       <Overlays />
     </div>
   );

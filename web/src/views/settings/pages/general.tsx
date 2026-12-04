@@ -48,9 +48,14 @@ export function GeneralSettings() {
       {c.check("device", "askOnExit", "Ask before exiting", true)}
     </Group>
     <Group title="Configuration" scope="daemon">
-      <Button onClick={() => openDialog("Edit config.toml", () => <ConfigWindow />, { wide: true, resizable: true })}>Edit config.toml</Button>
+      <Button onClick={openConfigWindow}>Edit config.toml</Button>
     </Group>
   </>;
+}
+
+/** Configuration: Edit config.toml (mod `ConfigWindow.Open`). */
+export function openConfigWindow(): void {
+  openDialog("Edit config.toml", () => <ConfigWindow />, { wide: true, resizable: true });
 }
 
 function ConfigWindow() {

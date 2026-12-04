@@ -177,4 +177,5 @@ export const tasksTab: SidebarTab = {
   order: 5,
   component: TasksTab,
   actions: TasksActions,
+  refresh: (app) => refreshTasks(app),
 };

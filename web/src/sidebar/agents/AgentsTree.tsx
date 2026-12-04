@@ -3,7 +3,7 @@
 //! session rows, every other pane is a row in the Open section. Tree policy owns
 //! grouping; sessionActions owns the row menu, stopped grid and sidebar keys.
 
-import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import { currentApp, useApp, type AppContext } from "../../app/context";
 import { visibleAgentState } from "../../app/services/sessions";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
@@ -20,7 +20,6 @@ import {
   openSession as openSessionWith,
   removeSession,
   confirmStop,
-  runSessionKey,
   sessionMenuItems,
 } from "../../views/agents/sessionActions";
 import { openWorkerDialog } from "../../views/agents/TaskDialogs";
@@ -193,13 +192,16 @@ export function AgentsTree() {
           app.workspace.close(row.node.paneId);
           break;
         }
-        const session = sessionOf(row);
-        if (!session || !runSessionKey(app, session, event.key)) return;
+        // Session keys (T, S, R, E, D, L, Delete) are rebindable Agent commands
+        // that the global router runs while the tree has focus.
+        return;
       }
     }
     event.preventDefault();
     event.stopPropagation();
   };
+
+  createEffect(() => sessionOf(target())?.name, (name) => { app.sidebar.treeSession.set(name); });
 
   let list!: HTMLUListElement;
   onSettled(() => {
