@@ -131,7 +131,7 @@ async function controlDaemon(action: "start" | "stop") {
 }
 
 test("the shell lists sessions and types into a live terminal", async ({ page }) => {
-  await expect(page.getByText("SlopWorld", { exact: true })).toBeVisible();
+  await expect(page.getByRole("contentinfo", { name: "Workspace status" }).getByRole("img", { name: "SlopWorld" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Sidebar tabs" })).toBeVisible();
   await expect(sessionButton(page, otherShellName)).toBeVisible();
   await openShell(page);

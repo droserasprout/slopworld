@@ -19,8 +19,6 @@ input, textarea, select { font: inherit; color: inherit; }
   height: var(--topbar-h); padding: 0 var(--space-4);
   background: var(--surface-1); border-bottom: 1px solid var(--line);
 }
-.brand { font-weight: 700; color: var(--accent); letter-spacing: 0.02em; }
-.host { color: var(--fg-muted); flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topbar-context { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: var(--space-3); white-space: nowrap; overflow: hidden; }
 .topbar-name { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
 .topbar-tail { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted); font-size: var(--text-sm); }
@@ -30,12 +28,13 @@ input, textarea, select { font: inherit; color: inherit; }
 .topbar-mark.idle { color: var(--idle); }
 .topbar-button { border: 0; background: transparent; color: var(--fg-muted); cursor: pointer; padding: 2px 6px; border-radius: var(--radius-sm); }
 .topbar-button:hover { background: var(--surface-2); color: var(--fg); }
-.status { font-size: var(--text-sm); padding: 2px 8px; border-radius: 10px; background: var(--surface-2); white-space: nowrap; }
+.status { white-space: nowrap; }
 .status.connected { color: var(--working); }
 .status.connecting { color: var(--warning); }
-.status.offline { color: var(--danger); max-width: 50ch; overflow: hidden; text-overflow: ellipsis; }
+.status.offline { color: var(--danger); }
 
 .body { flex: 1; display: flex; min-height: 0; }
+.workspace-column { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
 .sidebar {
   position: relative;
@@ -67,7 +66,11 @@ input, textarea, select { font: inherit; color: inherit; }
 .sidebar-tab:hover { background: var(--surface-2); color: var(--fg); }
 .sidebar-tab.active { color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
 .sidebar-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.sidebar-project-filter { flex: none; align-self: stretch; padding-inline: var(--space-3); text-align: left; font: inherit; }
+.sidebar-project-filter {
+  flex: none; align-self: stretch; padding-inline: var(--space-3); text-align: left; font: inherit;
+  /* Heads the full-height sidebar level with the top bar beside it. */
+  height: var(--topbar-h); border-bottom: 1px solid var(--line);
+}
 .sidebar-title {
   display: flex; align-items: center; gap: var(--space-2); padding: 10px 12px 6px;
   color: var(--fg-muted); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.08em;
@@ -75,11 +78,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .sidebar-title > span:first-child { flex: 1; min-width: 0; }
 .sidebar-title-actions { display: flex; gap: 2px; margin-block: -4px; text-transform: none; letter-spacing: normal; }
 .sidebar-content { flex: 1; overflow-y: auto; min-height: 0; }
-.sidebar-add {
-  flex: none; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--fg-muted);
-  padding: 8px 12px; text-align: left; cursor: pointer; font: inherit;
-}
-.sidebar-add:hover { background: var(--surface-2); color: var(--fg); }
+.sidebar-tabs-separator { flex: none; width: 1px; margin: var(--space-2) 2px; background: var(--line); }
 
 .session-list { list-style: none; margin: 0; padding: 0 6px 8px; }
 .session-list .empty { padding: 8px; color: var(--fg-muted); }

@@ -1,6 +1,7 @@
-//! Application shell: top bar, sidebar column, workspace and global key routing.
+//! Application shell: a full-height sidebar beside the workspace column (top bar,
+//! panes), the status bar beneath both, and global key routing.
 
-import { Match, onSettled, Show, Switch } from "solid-js";
+import { onSettled, Show } from "solid-js";
 import { useApp } from "../app/context";
 import { openJukeboxMenu } from "../views/jukebox/jukeboxMenu";
 import { openSettings } from "../views/settings/SettingsView";
@@ -21,7 +22,11 @@ import { Icon } from "./kit/Icon";
 export function App() {
   const app = useApp();
   const status = useValue(app.hub.status);
-  const health = useValue(app.hub.health);
+  const layers = useValue(app.services.preferences.layers);
+  const boardKeys = () => {
+    const keys = app.commands.keysFor("board.toggle");
+    return keys.length ? ` (${keys[0]})` : "";
+  };
   const sidebarVisible = useValue(app.workspace.sidebarVisible);
 
   // Ctrl+sidebar key (mod `Sidebar.FocusLast`): with the sidebar view's current
@@ -55,38 +60,32 @@ export function App() {
 
   return (
     <div class="app">
-      <header class="topbar">
-        <span class="brand">SlopWorld</span>
-        <span class="host">
-          {health()?.hostname ?? ""}
-          <Show when={health()?.version}>{(version) => <span class="version"> · slopd {version()}</span>}</Show>
-        </span>
-        <TopBarContext />
-        <UsageWidget />
-        <button type="button" class="topbar-button" onClick={() => app.workspace.paletteOpen.set(true)} title="Command palette (Ctrl+`)" aria-label="Command palette">
-          <Icon slot="command" />
-        </button>
-        <button type="button" class="topbar-button" aria-label="Jukebox" title="Jukebox" aria-haspopup="menu"
-          onClick={(event) => openJukeboxMenu(app, event.currentTarget)}><Icon slot="music" /></button>
-        <button type="button" class="topbar-button" aria-label="Settings" title="Settings"
-          onClick={() => openSettings(app)}><Icon slot="gear" /></button>
-        <WorkspaceClock />
-        <span class={["status", status().kind]}>
-          <Switch>
-            <Match when={status().kind === "connected"}>connected</Match>
-            <Match when={status().kind === "connecting"}>connecting…</Match>
-            <Match when={status().kind === "offline"}>offline — {(status() as { reason: string }).reason}</Match>
-            <Match when={status().kind === "stopped"}>stopped</Match>
-          </Switch>
-        </span>
-      </header>
       <div class="body">
         <Show when={sidebarVisible()}>
           <Sidebar />
         </Show>
-        <main class={["main", { offline: status().kind !== "connected" }]}>
-          <WorkspaceView />
-        </main>
+        {/* The sidebar runs full height; the top bar heads the workspace column only. */}
+        <div class="workspace-column">
+          <header class="topbar">
+            <TopBarContext />
+            <UsageWidget />
+            <button type="button" class="topbar-button" onClick={() => app.workspace.paletteOpen.set(true)} title="Command palette (Ctrl+`)" aria-label="Command palette">
+              <Icon slot="command" />
+            </button>
+            <Show when={layers().device.statusbarBoard !== false}>
+              <button type="button" class="topbar-button" aria-label="Board" title={`Board${boardKeys()}`}
+                onClick={() => app.commands.run("board.toggle")}><Icon slot="board" /></button>
+            </Show>
+            <button type="button" class="topbar-button" aria-label="Jukebox" title="Jukebox" aria-haspopup="menu"
+              onClick={(event) => openJukeboxMenu(app, event.currentTarget)}><Icon slot="music" /></button>
+            <button type="button" class="topbar-button" aria-label="Settings" title="Settings"
+              onClick={() => openSettings(app)}><Icon slot="gear" /></button>
+            <WorkspaceClock />
+          </header>
+          <main class={["main", { offline: status().kind !== "connected" }]}>
+            <WorkspaceView />
+          </main>
+        </div>
       </div>
       <StatusBar />
       <CommandPalette />

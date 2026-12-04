@@ -1,7 +1,7 @@
 //! Sidebar column: the always-on workspace tree on top, a draggable divider, the tab
 //! pane, and the row of tab buttons beneath it, which stays at the bottom whether or
 //! not a page is open (mod `SidebarFilesSplitGeometry`, with the tree in the upper slot). F1 focuses the tree; F2–F6 show or hide the tab
-//! pane; Ctrl+B hides the whole column. The + Add bar sits at the bottom.
+//! pane; Ctrl+B hides the whole column. The tab row starts with the + (Add) button.
 
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { Dynamic } from "@solidjs/web";
@@ -136,6 +136,9 @@ export function Sidebar() {
         </section>
       </Show>
       <nav class="sidebar-tabs" aria-label="Sidebar tabs">
+        <button type="button" class="sidebar-tab sidebar-add" aria-label="Add" title="Add" aria-haspopup="menu"
+          onClick={addMenu}><Icon slot="add" /></button>
+        <span class="sidebar-tabs-separator" aria-hidden="true" />
         <For each={sidebarTabs()} keyed={(t) => t.id}>
           {(t) => (
             <button
@@ -150,8 +153,6 @@ export function Sidebar() {
           )}
         </For>
       </nav>
-      <button type="button" class="sidebar-add" aria-label="Add" aria-haspopup="menu"
-        onClick={addMenu}><Icon slot="add" /> Add</button>
     </aside>
   );
 }

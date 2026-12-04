@@ -37,7 +37,7 @@ test("View: Back and Forward and Ctrl+sidebar key return to earlier views", asyn
   await expect(sidebarPane(page)).toHaveAttribute("aria-label", "Git");
 
   // Ctrl+F2 shows the Files view's last target from anywhere.
-  await page.locator(".brand").click();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("Shift+Slash");
   await expect(page.locator(".topbar-context")).toContainText("Keyboard shortcuts");
   await page.keyboard.press("Control+F2");
