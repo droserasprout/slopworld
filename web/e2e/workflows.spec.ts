@@ -1,6 +1,8 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { create, toBinary } from "@bufbuild/protobuf";
 import { expect, test, type Page } from "@playwright/test";
+import { LibraryItemSchema } from "../src/protocol/gen/slopworld_pb";
 
 // File and Git operations run against the daemon, with the mod's menus
 // (`FilesActions.Menu`, `GitView.HeadMenu` / `RowMenu`) and notices.
@@ -115,4 +117,44 @@ test("Search opens a match in its own pager at the line and jumps within it", as
   await search.locator(".search-match").filter({ hasText: "done task" }).click();
   await page.waitForTimeout(500);
   expect(await reader()).toMatchObject({ id: first.id, session: first.session });
+});
+
+const agents = (page: Page) => page.getByRole("tree", { name: "Agents" });
+
+test("the ~ host shell is temporary: stopping it removes its row", async ({ page }) => {
+  const before = await agents(page).locator("[data-session]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-session")));
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Host shell/ }).click();
+  await page.getByRole("menuitem", { name: /^~/ }).click();
+  const shell = agents(page).locator("[data-session]").filter({ hasNotText: /^$/ });
+  await expect.poll(async () => (await shell.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-session")))).length).toBe(before.length + 1);
+  const name = (await shell.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-session"))))
+    .find((each) => !before.includes(each))!;
+  const row = agents(page).locator(`[data-session="${name}"]`);
+  await expect(row).toHaveClass(/role-shell/);
+  // A shell stops without a confirm; the ~ shell is temporary, so its row goes with it.
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: /^Stop/ }).click();
+  await expect(row).toHaveCount(0, { timeout: 15_000 });
+});
+
+test("Library Run starts a host session shown as a compact row under its project", async ({ page }) => {
+  const created = await page.request.post(`${process.env.SLOPWORLD_E2E_URL!}/api/library`, {
+    headers: { "content-type": "application/x-protobuf" },
+    data: Buffer.from(toBinary(LibraryItemSchema, create(LibraryItemSchema, {
+      name: "e2e-errand", kind: "shell", link: "project", project: "E2E-Checkout", host: true, agentTemplate: "",
+      text: "echo errand-$((40 + 2)); sleep 60",
+    }))),
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  await page.locator(".sidebar-tabs").getByRole("button", { name: "Library" }).click();
+  const entries = page.getByRole("tree", { name: "Library entries" });
+  await entries.getByRole("treeitem", { name: "e2e-errand", exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Run", exact: true }).click();
+  // The run sits under its project as a compact host row (the mod draws host and
+  // temporary sessions alike), and its terminal opens.
+  const errand = agents(page).getByRole("treeitem", { name: /^e2e-errand/ });
+  await expect(errand).toHaveClass(/role-(shell|errand)/, { timeout: 15_000 });
+  await expect(errand).toHaveAttribute("aria-level", "2");
+  await expect(page.getByRole("textbox", { name: "Terminal input for e2e-errand" })).toBeFocused();
 });
