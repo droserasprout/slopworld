@@ -32,7 +32,6 @@ namespace SlopWorld
 
             var w = new WorkspaceWindow(name);
             Find.WindowStack.Add(w);
-            TerminalRecall.Remember(name);
             return w;
         }
 
@@ -90,7 +89,6 @@ namespace SlopWorld
             if (renamed != null)
             {
                 renamed.SessionName = newName;
-                TerminalRecall.Remember(newName);
             }
 
             if (!active && SessionSelectable.Current != oldName)
@@ -211,19 +209,6 @@ namespace SlopWorld
             ArrangeTerminal(WorkspaceLayout.Current.Content);
             _terminal.BindSession(name);
             _panels.SetBacking(name == null ? null : _terminals);
-            if (name != null)
-                SelectAgent(name);
-        }
-
-        // Clearing first: the brackets' jump-out is an animation off SelectionDrawer's select
-        // time, so a pawn already selected would never replay it.
-        static void SelectAgent(string session)
-        {
-            var pawn = AgentColony.Current?.PawnOf(session);
-            if (pawn == null)
-                return;
-            Find.Selector.ClearSelection();
-            Find.Selector.Select(pawn);
         }
 
         public override void PreOpen()

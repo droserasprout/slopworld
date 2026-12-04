@@ -11,10 +11,6 @@ namespace SlopWorld
 
         public override void GameComponentOnGUI()
         {
-            // Disable these shortcuts while a cutscene hides the UI.
-            if (Cutscene.Playing)
-                return;
-
             // Components run before the window stack. If a workspace window exists, let it handle number keys.
             // Otherwise, handle Alt+number for map selection.
             if (Find.WindowStack?.WindowOfType<WorkspaceWindow>() != null)
@@ -56,22 +52,12 @@ namespace SlopWorld
         // Ignore slots beyond the end of the list.
         static void FocusSlot(int slot)
         {
-            var order = AgentColony.InBarOrder();
+            var order = Sidebar.Sessions();
             if (slot >= order.Count)
                 return;
 
-            var session = order[slot];
-            var pawn = AgentColony.Current?.PawnOf(session);
-            if (pawn == null)
-                return;
-
             // Select the session for the requested slot.
-            SessionSelectable.Current = session;
-
-            // Clear selection first to restart the selection bracket animation, even for an already selected pawn.
-            // The base game uses the same sequence for portrait clicks.
-            Find.Selector.ClearSelection();
-            EcoMapInput.SelectAgent(pawn);
+            SessionSelectable.Current = order[slot];
         }
 
         internal static void Toggle()
@@ -95,7 +81,7 @@ namespace SlopWorld
                 }
             }
 
-            var session = SelectedLive() ?? LastLive() ?? AnyLive();
+            var session = AnyLive();
             if (session != null)
             {
                 SessionSelectable.Current = session;
@@ -103,34 +89,11 @@ namespace SlopWorld
             }
         }
 
-        static string LastLive()
-        {
-            var session = TerminalRecall.Last;
-            return Live(session) ? session : null;
-        }
-
-        // Skip stopped agents because they have no terminal pane. Try another live session.
-        static string SelectedLive()
-        {
-            var colony = AgentColony.Current;
-            var selector = ColonistBarStrip.MapSelection;
-            if (colony == null || selector == null)
-                return null;
-
-            foreach (var pawn in selector.SelectedPawns)
-            {
-                var session = colony.SessionOf(pawn);
-                if (Live(session))
-                    return session;
-            }
-            return null;
-        }
-
         // Check sessions in portrait order first, then check all sessions in the hub.
         // The fallback includes sessions hidden by collapsed project groups.
         static string AnyLive()
         {
-            foreach (var session in AgentColony.InBarOrder())
+            foreach (var session in Sidebar.Sessions())
                 if (Live(session))
                     return session;
 

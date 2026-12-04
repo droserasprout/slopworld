@@ -5,7 +5,7 @@ using Verse;
 
 namespace SlopWorld
 {
-    // Own user-requested exit from GM and the OS. SaveCoordinator owns the final save;
+    // Own user-requested exit from GM and the OS. Root.Shutdown owns final teardown;
     // Radio owns playback shutdown. Internal restart/profile shutdowns bypass this flow.
     public static class QuitInterceptor
     {
@@ -48,7 +48,7 @@ namespace SlopWorld
         // Unity requires a synchronous answer. Defer UI and I/O to Root.Update.
         static bool OnWantsToQuit()
         {
-            if (SaveCoordinator.ConsumeProgrammaticShutdown() || _phase == Phase.ShuttingDown)
+            if (_phase == Phase.ShuttingDown)
                 return true;
             Request();
             return false;

@@ -3,7 +3,7 @@ using static SlopWorld.MenuBackgroundTuning;
 
 namespace SlopWorld
 {
-    // Shared layer selection and GUI-space displacement; Eco projects these into world space.
+    // Shared layer selection and GUI-space displacement.
     internal static class MenuBackgroundLayers
     {
         internal const int Count = 2;

@@ -44,7 +44,6 @@ Under **Window**, turn off **Inhibit screensaver** to let the screen go idle
 while SlopWorld is running.
 
 Display preferences apply live and are saved with the profile.
-[Eco mode](../workspace/gameplay.md#eco-mode) controls colony simulation separately.
 
 ## Appearance
 

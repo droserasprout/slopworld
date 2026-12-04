@@ -481,7 +481,7 @@ namespace SlopWorld
                 )
                     agents.Add(info);
             }
-            return SidebarAgentRows.OrderAgents(agents, AgentColony.CompareNames);
+            return SidebarAgentRows.OrderAgents(agents, SessionNames.Compare);
         }
 
         public static List<string> WalkOrder()

@@ -1,6 +1,6 @@
 # Baked backgrounds
 
-`UI/MenuBackground/` supplies cached menu/loading/Eco frames. `BackgroundOnGUI` is
+`UI/MenuBackground/` supplies cached menu/loading/screensaver frames. `BackgroundOnGUI` is
 the entry point because loading bypasses menu initialization. Its hook installs early,
 using the game's existing background texture instead of mod content discovery. The
 first tip repaint precedes frame-cache loading/baking; subsequent draws can animate
@@ -20,10 +20,7 @@ main-thread source readback.
 `MenuBackgroundLayers` shares frame selection, opacity, and offsets. Repeated GUI
 calls do not advance history, and replacement resets it. Menu/loading keep vanilla
 fitting and fades. Offset blending reduces grid lines without dimming the frame pair.
-[Eco](mod-eco.md) consumes those layers rather than owning a second baker.
 
-`EcoBackdrop` projects GUI offsets into world space and owns materials/matrices.
-It also draws outside the map during ordinary play, replacing vanilla map-edge clippers.
 `Patches/Chrome/MapZoomRange` owns expanded zoom limits; default zoom and input
 sensitivity remain with the game.
 Geometry depends on map/view/texture dimensions, not animation-frame identity. Hold

@@ -13,8 +13,7 @@ separate monotonic epochs: subtract only within one peer. Percentiles exclude ce
 outcomes, so compare failures and incomplete samples too. Traces contain no terminal text.
 
 Memory counters overlap; never add RSS, managed heap, and graphics totals. GC counts are not
-allocated bytes. Eco's geometry-capacity estimate measures array payload before
-layer disposal, not retained memory or an RSS delta. Atlas estimates cover RGBA only.
+allocated bytes. Atlas estimates cover RGBA only.
 Destruction and GC may happen later.
 
 `bench/terminal-input/` owns desktop injection and report validity. Its ydotool transport verifies the focused window and process before sending each action using Sway, Hyprland, niri, or KWin with kdotool. History scrolling

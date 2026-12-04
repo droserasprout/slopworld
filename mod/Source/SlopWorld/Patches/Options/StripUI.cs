@@ -93,11 +93,11 @@ namespace SlopWorld
         static void Postfix(ref bool __result) => __result = false;
     }
 
-    // Hide the colonist bar during cutscenes or when ColonistBarStrip suppresses it.
+    // Hide the colonist bar when ColonistBarStrip suppresses it.
     [HarmonyPatch(typeof(ColonistBar), nameof(ColonistBar.ColonistBarOnGUI))]
     public static class Patch_Hide_ColonistBar
     {
-        static bool Prefix() => !Cutscene.Playing && !ColonistBarStrip.Suppressed;
+        static bool Prefix() => !ColonistBarStrip.Suppressed;
     }
 
     // Patch MainButtonWorker.Visible and its overrides. Also block activation so hidden buttons cannot respond to shortcuts.
@@ -149,11 +149,6 @@ namespace SlopWorld
         {
             if (!__result)
                 return;
-            if (Cutscene.Playing)
-            {
-                __result = false;
-                return;
-            } // a scene has the board
             if (Keep.Contains(__instance.def?.defName))
                 return;
             __result = false;

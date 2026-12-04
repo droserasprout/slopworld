@@ -44,10 +44,9 @@ The daemon manages tmux sessions and builds agent sandboxes. Its terminal captur
 pipeline feeds a terminal emulator and publishes the resulting state to the mod.
 The mod renders terminal cells and sends user input back through the client.
 
-Session lifecycle, terminal display, and colony simulation are separate concerns.
-For their user-facing behavior, see [Session lifecycle](../agents/session-lifecycle.md),
-[Input and panes](../terminals/terminal-interface.md), and
-["Gameplay"](../workspace/gameplay.md). Sandbox access boundaries are described
+Session lifecycle and terminal display are separate concerns.
+For their user-facing behavior, see [Session lifecycle](../agents/session-lifecycle.md)
+and [Input and panes](../terminals/terminal-interface.md). Sandbox access boundaries are described
 in the [Security model](../sandbox/security.md).
 
 ## Daemon deployment

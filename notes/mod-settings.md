@@ -17,7 +17,7 @@ Unavailable zone IDs remain saved and fall back to the desktop zone.
 `FramePolicy` owns foreground and unfocused render limits. `BackgroundFrames` supplies
 monitor refresh and applies the policy. VSync can override the FPS selector without
 replacing its choice; focus changes adjust the render limit without changing
-presentation mode. Eco does not add another foreground pacing policy.
+presentation mode.
 The browser workspace follows native FPS presets during active rendering. Auto
 uses the browser's animation-frame cadence. The browser persists its selection
 alongside its other local display preferences.
@@ -34,7 +34,7 @@ must not advance the engine's presentation clock. A zero native deadline keeps
 game time on the wall clock and lets admitted frames present immediately.
 
 Temperature-triggered camera/UI sounds belong to `Patches/Options/TemperatureSounds.cs`;
-map sounds retain their definitions. Disabling destructive effects through Eco cancels pending effects rather than postponing them. CoreTip owns strike cleanup.
+map sounds retain their definitions.
 
 `BackgroundFrames` applies presentation through `EngineWindow.SetVSyncMode`; the
 compatibility VSync setter is a stub. Focus changes retain presentation mode to avoid

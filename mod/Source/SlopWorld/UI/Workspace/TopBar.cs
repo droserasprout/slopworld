@@ -15,8 +15,6 @@ namespace SlopWorld
 
         public override void MapComponentOnGUI()
         {
-            if (Cutscene.Playing)
-                return;
             TopBar.DrawOnMap();
         }
     }
@@ -68,8 +66,8 @@ namespace SlopWorld
             Draw(true);
         }
 
-        internal static System.Func<Map, bool> CoreAvailable { get; set; } = CoreTip.On;
-        internal static System.Func<Map, bool> JukeboxAvailable { get; set; } = Jukebox.On;
+        internal static System.Func<Map, bool> CoreAvailable { get; set; } = _ => true;
+        internal static System.Func<Map, bool> JukeboxAvailable { get; set; } = _ => true;
         internal static System.Action OpenCore { get; set; } = CoreTip.OpenMenu;
 
         public static void Draw(bool interactive)
@@ -88,7 +86,7 @@ namespace SlopWorld
 
         static void DrawCore(bool interactive)
         {
-            if (!WorkspaceVisibility.Shown || WorkspaceVisibility.Hidden)
+            if (WorkspaceVisibility.Hidden)
                 return;
             if (Event.current.type == EventType.Layout || SmoothScroll.WheelOnly)
                 return;

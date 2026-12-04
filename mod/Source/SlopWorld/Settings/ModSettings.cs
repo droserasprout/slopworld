@@ -148,15 +148,12 @@ namespace SlopWorld
         // alias for Fahrenheit and also enables bird sounds for camera/UI one-shots.
         public string temperatureUnit = "";
 
-        // Pauses simulation and map drawing while terminals keep running. See Eco.
-        public bool ecoMode;
-
         public string displayMode = FramePolicy.Auto;
         public int foregroundFps = 60;
         public bool vsync;
         public string visualEffects = VisualEffectsMode.Off;
 
-        // Backdrop dimming: 0 leaves the menu background unchanged. See Eco.Shade.
+        // Backdrop dimming: 0 leaves the menu background unchanged.
         public float ecoDim = 0.3f;
 
         public static ModSettings FromToml(string text)
@@ -270,7 +267,6 @@ namespace SlopWorld
             Field("askOnExit", (ModSettings s) => ref s.askOnExit, Bool, String),
             Field("stopSessionsOnExit", (ModSettings s) => ref s.stopSessionsOnExit, Bool, String),
             Field("temperatureUnit", (ModSettings s) => ref s.temperatureUnit, Text, String),
-            Field("ecoMode", (ModSettings s) => ref s.ecoMode, Bool, String),
             Field("vsync", (ModSettings s) => ref s.vsync, Bool, String),
             Field("displayMode", (ModSettings s) => ref s.displayMode, Text, String),
             Field("foregroundFps", (ModSettings s) => ref s.foregroundFps, Int, Number),

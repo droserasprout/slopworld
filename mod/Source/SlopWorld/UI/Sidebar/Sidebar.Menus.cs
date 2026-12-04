@@ -168,7 +168,7 @@ namespace SlopWorld
             if (IsRouted(info))
                 OpenFileMenu(info);
             else
-                RowMenu(info.Name, AgentColony.Current?.PawnOf(info.Name));
+                RowMenu(info.Name, null);
         }
 
         static void RowMenu(string name, Pawn pawn = null)
@@ -273,19 +273,6 @@ namespace SlopWorld
                     new FloatMenuOption(
                         "Remove",
                         () => WorkspaceWindow.OpenOverPane(SessionActions.RemoveSession(name))
-                    )
-                );
-
-            // Unlike the core's colony-wide reroll, a row owns one particular agent.
-            if (pawn != null)
-                opts.Add(
-                    new FloatMenuOption(
-                        "New look",
-                        () =>
-                        {
-                            if (!pawn.Destroyed)
-                                AgentLook.Reroll(pawn);
-                        }
                     )
                 );
 

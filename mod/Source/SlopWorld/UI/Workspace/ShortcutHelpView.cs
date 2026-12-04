@@ -44,8 +44,7 @@ namespace SlopWorld
         public override string Title => "Keyboard shortcuts";
 
         public static bool CanOpen =>
-            !Cutscene.Playing
-            && (
+            (
                 (Current.ProgramState == ProgramState.Playing && Find.CurrentMap != null)
                 || (ClientPlatform.IsBrowser && Current.ProgramState == ProgramState.Entry)
             )

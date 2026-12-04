@@ -72,7 +72,6 @@ namespace SlopWorld
             {
                 if (_opened)
                     SessionHub.Instance.Subscribe(_state.Name);
-                TerminalRecall.Remember(_state.Name);
             }
             _state.ShowStopped =
                 _state.Name != null && SessionHub.Instance.Get(_state.Name)?.Gone == true;

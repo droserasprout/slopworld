@@ -16,11 +16,7 @@ namespace SlopWorld
     {
         static bool Prefix(object obj)
         {
-            if (Cutscene.Playing)
-                return false;
             if (!(obj is Pawn p))
-                return false;
-            if (PlayerPawn.IsPlayer(p))
                 return false;
             if (p.IsColonist)
             {
@@ -34,8 +30,6 @@ namespace SlopWorld
                     return false;
                 return true;
             }
-            if (Pets.Is(p))
-                Pets.Poke(p);
             return false;
         }
     }
@@ -56,7 +50,7 @@ namespace SlopWorld
 
             int agents = bar.MapColonistsOrCorpsesInScreenRect(dragBox.ScreenRect)
                 .OfType<Pawn>()
-                .Count(p => p.IsColonist && !PlayerPawn.IsPlayer(p));
+                .Count(p => p.IsColonist);
             return agents < 2;
         }
     }

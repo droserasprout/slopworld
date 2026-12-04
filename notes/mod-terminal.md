@@ -78,8 +78,7 @@ clamp to the displayed row count, including the unused pixel strip below the fin
 row; that strip must not become a nonexistent selected row. Translate endpoints
 and drag anchors with history growth so highlights stay on text. Edge scrolling keeps
 the pointer-row endpoint, clamping only outside displayed rows. Closing/rebinding
-must end the old draw before resources can be recreated. Session navigation preserves
-pawn selection and avoids camera jumps during Eco.
+must end the old draw before resources can be recreated. 
 
 Link activation shares input ownership. Probe file types through daemon browsing only
 on activation, never hover/repaint; preserve line targets and restrict Reveal to session

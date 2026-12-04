@@ -179,13 +179,7 @@ namespace SlopWorld
             SessionSelectable.Current = row.Session;
 
             if (!ColonistBarStrip.Drawing)
-            {
-                Find.Selector.ClearSelection();
-                if (row.Pawn == null)
-                    return;
-                EcoMapInput.SelectAgent(row.Pawn);
                 return;
-            }
 
             if (row.Session != WorkspaceWindow.CurrentName)
                 WorkspaceWindow.Open(row.Session);

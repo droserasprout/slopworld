@@ -211,7 +211,6 @@ namespace SlopWorld
         }
 
         // Draw base game categories with the compact layout.
-        [EcoPrefix]
         [HarmonyPatch(typeof(Dialog_Options), "DoCategoryRow")]
         public static class Patch_OptionsRow
         {
@@ -319,7 +318,6 @@ namespace SlopWorld
 
         // Draw mod pages before the base game category checks.
         // Each page controls its columns and scroll view instead of using the base game Listing_Standard.
-        [EcoPrefix]
         [HarmonyPatch(typeof(Dialog_Options), "DoOptions")]
         public static class Patch_OptionsPage
         {

@@ -12,31 +12,14 @@ namespace SlopWorld
             if (Current.ProgramState != ProgramState.Playing)
                 return null;
 
-            var selected = Find.Selector?.SingleSelectedThing;
-            if (selected != null)
-            {
-                var pawn = selected as Pawn;
-                return pawn == null ? null : AgentColony.Current?.SessionOf(pawn);
-            }
-
             return SessionSelectable.HasCurrent ? SessionSelectable.Current : null;
         }
 
-        public static string SelectedPawnSession()
-        {
-            if (Current.ProgramState != ProgramState.Playing)
-                return null;
-            var pawn = Find.Selector?.SingleSelectedThing as Pawn;
-            return pawn == null ? null : AgentColony.Current?.SessionOf(pawn);
-        }
-
-        public static bool AgentPawnSelected => SelectedPawnSession() != null;
-
         // A sidebar selection can have an action row without a pawn in Selector.
-        // Suppress the inspect window for this state too, including during Eco rest.
+        // Suppress the inspect window for this state too.
         public static bool AgentSelectionActive =>
             Current.ProgramState == ProgramState.Playing
-            && (AgentPawnSelected || SessionSelectable.HasCurrent);
+            && SessionSelectable.HasCurrent;
 
         [HarmonyPatch(typeof(Window), "WindowOnGUI")]
         public static class Patch_HideWindow
