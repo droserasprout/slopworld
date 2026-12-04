@@ -143,4 +143,25 @@ test("a pager restarts on its changed file in the same pane", async ({ page }) =
   await appendFile(process.env.SLOPWORLD_E2E_EDIT_FILE!, "appended\n");
   await expect.poll(pager, { timeout: 15_000 }).not.toBe(`${paneId} ${session}`);
   expect((await pager()).split(" ")[0]).toBe(paneId);
+
+  // Saving reader settings offers to restart open pagers with them (mod `ReaderAppearance`).
+  const refreshed = await pager();
+  await page.keyboard.press("Control+`");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await palette.getByRole("textbox").fill("Settings: Appearance - Code");
+  await palette.getByText("Settings: Appearance - Code", { exact: true }).click();
+  // A daemon setting: shared preferences would close the Settings import offer for later specs.
+  const choose = async (option: RegExp) => {
+    await page.locator(".settings-page").getByRole("button", { name: "Pager", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: option }).click();
+    await page.locator(".settings-page").getByRole("button", { name: "Save" }).click();
+  };
+  await choose(/^less$/);
+  const offer = page.getByRole("dialog", { name: "Apply reader settings" });
+  await expect(offer).toContainText("Restart active pager and diff tabs");
+  await offer.getByRole("button", { name: "Yes" }).click();
+  await expect.poll(pager, { timeout: 15_000 }).not.toBe(refreshed);
+  expect((await pager()).split(" ")[0]).toBe(paneId);
+  await choose(/^Auto/);
+  await page.getByRole("dialog", { name: "Apply reader settings" }).getByRole("button", { name: "No" }).click();
 });
