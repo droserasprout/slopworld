@@ -116,8 +116,10 @@ export class Tasks {
     return this.feed.value.get()?.find((task) => task.id === id);
   }
 
-  async assign(to: string, body: string): Promise<void> {
-    await this.#change(() => this.hub.call("tasks", "POST", { body: { to, body }, caller: HOST }));
+  /** Delegate a task from the host; resolves to the created task's ID. */
+  async assign(to: string, body: string): Promise<string | undefined> {
+    const result = await this.#change(() => this.hub.call("tasks", "POST", { body: { to, body }, caller: HOST }));
+    return result.task?.id;
   }
 
   spawn(body: RequestOf<"workers", "POST">, caller?: string) {

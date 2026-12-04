@@ -68,3 +68,22 @@ code = "ea62"
 glyph = "cod-trash"
 code = "ea81"
 note = "the workspace tree's agent trash"
+
+[comment]
+glyph = "cod-comment"
+code = "ea6b"
+note = "a board card's comment count"
+
+[description]
+glyph = "cod-note"
+code = "eb26"
+note = "the card window's description heading"
+
+[archive]
+glyph = "cod-archive"
+code = "ea98"
+
+[board]
+glyph = "cod-project"
+code = "eb30"
+note = "the Board view: columns of cards"

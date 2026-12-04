@@ -23,7 +23,7 @@ export class BoardsService {
     const release = this.catalog.retain();
     const timer = setInterval(() => {
       if (!this.busy.get() && !this.catalog.loading.get()) void this.catalog.refresh();
-    }, 5000);
+    }, 1500);
     return () => {
       clearInterval(timer);
       release();

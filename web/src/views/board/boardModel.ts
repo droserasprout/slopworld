@@ -1,0 +1,236 @@
+//! Board rules without the view (mod `BoardView.Filters`, `BoardCardLinks` and the
+//! link editor's suggestions): assignee choices, the filtered board with a pending
+//! move applied until the daemon answers, card link resolution, and link labels and
+//! suggestions.
+
+import { HOST, taskStatus, taskSummary } from "../../app/services/tasks";
+import type { BoardCard, BoardLink, ProjectBoard, Task } from "../../protocol/gen/slopworld_pb";
+
+/** Link kinds the editor always offers, before any kinds the board already uses. */
+export const LINK_KINDS = ["worktree", "task", "card", "branch", "file", "url"] as const;
+
+/** A column as the board draws it: the filtered and optimistically moved cards. */
+export interface ColumnView {
+  readonly id: string;
+  readonly name: string;
+  readonly cards: readonly BoardCard[];
+  /** Cards before filtering, for counts and the remove-empty rule. */
+  readonly total: number;
+}
+
+export interface CardRef {
+  readonly board: ProjectBoard;
+  readonly card: BoardCard;
+}
+
+export interface Choice {
+  readonly value: string;
+  readonly label: string;
+}
+
+/** `Unassigned`, `You` for the host, otherwise the name (`AssigneeLabel`). */
+export function assigneeLabel(name: string): string {
+  return name === "" ? "Unassigned" : name === HOST ? "You" : name;
+}
+
+/**
+ * Assignee choices (`AssigneeOptions`): Unassigned, You, live sessions (agents before
+ * workers, then by name), then names already on the board's cards.
+ */
+export function assigneeChoices(
+  board: ProjectBoard,
+  sessions: readonly { readonly name: string; readonly worker: boolean }[],
+): Choice[] {
+  const choices: Choice[] = [];
+  const seen = new Set<string>();
+  const add = (value: string, label: string) => {
+    if (seen.has(value)) return;
+    seen.add(value);
+    choices.push({ value, label });
+  };
+  add("", "Unassigned");
+  add(HOST, "You");
+  for (const session of [...sessions].sort((a, b) => Number(a.worker) - Number(b.worker) || compare(a.name, b.name))) {
+    add(session.name, `${session.worker ? "Worker" : "Agent"} · ${session.name}`);
+  }
+  const named = new Set(board.columns.flatMap((column) => column.cards.map((card) => card.assignee)));
+  for (const name of [...named].sort(compare)) add(name, name);
+  return choices;
+}
+
+/** Ordinal order, as LINQ `OrderBy` on strings sorts in the mod. */
+function compare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Board name, `(archived)`, and the ID when another board shares the name (`BoardLabel`). */
+export function boardLabel(boards: readonly ProjectBoard[], board: ProjectBoard): string {
+  const name = board.name + (board.archived ? " (archived)" : "");
+  return boards.filter((other) => other.name === board.name).length > 1 ? `${name} · ${board.id}` : name;
+}
+
+/** The search matches key, former keys, title and description; `null` assignee is anyone. */
+export function cardMatches(card: BoardCard, search: string, assignee: string | null): boolean {
+  if (assignee !== null && card.assignee !== assignee) return false;
+  const query = search.trim().toLowerCase();
+  if (!query) return true;
+  return [card.key, ...card.previousKeys, card.title, card.description].some((text) => text.toLowerCase().includes(query));
+}
+
+/** A move waiting on the daemon. `before` is the card or column it lands before; empty appends. */
+export type PendingMove =
+  | { readonly kind: "card"; readonly card: string; readonly column: string; readonly before: string }
+  | { readonly kind: "column"; readonly column: string; readonly before: string };
+
+/** The columns to draw: the pending move applied, then the filters. */
+export function boardColumns(board: ProjectBoard, search: string, assignee: string | null, pending: PendingMove | null): ColumnView[] {
+  let columns = board.columns.map((column) => ({ id: column.id, name: column.name, cards: [...column.cards] }));
+  if (pending?.kind === "column") {
+    const moved = columns.find((column) => column.id === pending.column);
+    if (moved) {
+      columns = columns.filter((column) => column !== moved);
+      const at = pending.before ? columns.findIndex((column) => column.id === pending.before) : -1;
+      columns.splice(at < 0 ? columns.length : at, 0, moved);
+    }
+  } else if (pending?.kind === "card") {
+    const source = columns.find((column) => column.cards.some((card) => card.id === pending.card));
+    const target = columns.find((column) => column.id === pending.column);
+    if (source && target) {
+      const card = source.cards.find((each) => each.id === pending.card)!;
+      source.cards = source.cards.filter((each) => each !== card);
+      const at = pending.before ? target.cards.findIndex((each) => each.id === pending.before) : -1;
+      target.cards.splice(at < 0 ? target.cards.length : at, 0, card);
+    }
+  }
+  return columns.map((column) => ({
+    ...column,
+    total: column.cards.length,
+    cards: column.cards.filter((card) => cardMatches(card, search, assignee)),
+  }));
+}
+
+/** Every card on every board (`BoardCardLinks.Visible`). */
+export function allCards(boards: readonly ProjectBoard[]): CardRef[] {
+  return boards.flatMap((board) => board.columns.flatMap((column) => column.cards.map((card) => ({ board, card }))));
+}
+
+/**
+ * A card link target (`BoardCardLinks.Resolve`): links store card IDs; a typed key
+ * resolves when it is unique, or to the card on the owner's board.
+ */
+export function resolveCard(boards: readonly ProjectBoard[], owner: ProjectBoard | undefined, target: string): CardRef | undefined {
+  const cards = allCards(boards);
+  const exact = cards.find(({ card }) => card.id === target);
+  if (exact) return exact;
+  const key = target.toLowerCase();
+  const matches = cards.filter(({ card }) => card.key.toLowerCase() === key);
+  return matches.length === 1 ? matches[0] : matches.find(({ board }) => board.id === owner?.id);
+}
+
+export interface WorktreeTarget {
+  readonly path: string;
+  readonly project: string;
+  readonly label: string;
+}
+
+export interface LinkContext {
+  readonly boards: readonly ProjectBoard[];
+  readonly board: ProjectBoard;
+  readonly tasks: readonly Task[];
+  readonly worktrees: readonly WorktreeTarget[];
+}
+
+/** How a link reads on the card (`DrawDetails`): card key and title, worktree label, task summary. */
+export function linkLabel(link: BoardLink, context: LinkContext): string {
+  if (link.kind === "card") {
+    const destination = resolveCard(context.boards, context.board, link.target);
+    if (destination) return `${destination.card.key} · ${destination.card.title}`;
+  }
+  if (link.kind === "worktree") {
+    return context.worktrees.find((tree) => tree.path === link.target)?.label ?? link.target;
+  }
+  if (link.kind === "task") {
+    const task = context.tasks.find((each) => each.id === link.target);
+    if (task) return `${taskSummary(task)} · ${taskStatus(task.status)}`;
+  }
+  return link.target;
+}
+
+/** Kinds for the link editor: the standard ones, then kinds other cards use. */
+export function linkKinds(board: ProjectBoard): string[] {
+  const used = board.columns.flatMap((column) => column.cards.flatMap((card) => card.links.map((link) => link.kind)));
+  return [...new Set([...LINK_KINDS, ...used])];
+}
+
+/** What a typed link target saves as: a resolved card's ID, a picked worktree's path, or the text. */
+export function storedTarget(kind: string, typed: string, context: LinkContext, picked?: WorktreeTarget): string {
+  const target = typed.trim();
+  if (kind === "card") return resolveCard(context.boards, context.board, target)?.card.id ?? target;
+  if (kind === "worktree" && picked && picked.label === target) return picked.path;
+  return target;
+}
+
+/** Whether the editor can save the link: non-empty, a real other card for `card`, not linked yet. */
+export function linkReady(kind: string, typed: string, card: BoardCard, context: LinkContext, picked?: WorktreeTarget): boolean {
+  const target = typed.trim();
+  if (!target) return false;
+  if (kind === "card") {
+    const destination = resolveCard(context.boards, context.board, target);
+    if (!destination || destination.card.id === card.id) return false;
+  }
+  const stored = storedTarget(kind, typed, context, picked);
+  return !card.links.some((link) => link.kind === kind && link.target === stored);
+}
+
+/** Up to six suggestions matching the typed text, without links the card already has. */
+export function linkSuggestions(kind: string, typed: string, card: BoardCard, context: LinkContext): Choice[] {
+  const target = typed.trim().toLowerCase();
+  const sameKind = context.board.columns
+    .flatMap((column) => column.cards.flatMap((each) => each.links))
+    .filter((link) => link.kind === kind)
+    .map((link) => ({ value: link.target, label: link.target }));
+  let candidates: Choice[];
+  if (kind === "card") {
+    candidates = allCards(context.boards)
+      .filter((each) => each.card.id !== card.id)
+      .map((each) => ({ value: each.card.id, label: `${each.card.key} · ${each.card.title} · ${each.board.name}` }));
+  } else if (kind === "task") {
+    candidates = [...context.tasks.map((task) => ({ value: task.id, label: `${taskSummary(task)} · ${task.id}` })), ...sameKind];
+  } else if (kind === "worktree") {
+    candidates = [...context.worktrees.map((tree) => ({ value: tree.path, label: `${tree.project} / ${tree.label}` })), ...sameKind];
+  } else {
+    candidates = sameKind;
+  }
+  const seen = new Set<string>();
+  const result: Choice[] = [];
+  for (const choice of candidates) {
+    if (!choice.value || seen.has(choice.value)) continue;
+    if (target && !choice.label.toLowerCase().includes(target) && !choice.value.toLowerCase().includes(target)) continue;
+    if (card.links.some((link) => link.kind === kind && link.target === choice.value)) continue;
+    seen.add(choice.value);
+    result.push(choice);
+    if (result.length === 6) break;
+  }
+  return result;
+}
+
+/** What the link field shows for a picked suggestion: a card's key when it resolves back uniquely. */
+export function suggestionText(kind: string, choice: Choice, context: LinkContext): string {
+  if (kind === "card") {
+    const picked = resolveCard(context.boards, context.board, choice.value)?.card;
+    if (picked && resolveCard(context.boards, context.board, picked.key)?.card.id === picked.id) return picked.key;
+  }
+  if (kind === "worktree") {
+    const tree = context.worktrees.find((each) => each.path === choice.value);
+    if (tree) return tree.label;
+  }
+  return choice.value;
+}
+
+/** Initials for an assignee avatar: `You` for the host, else up to two letters. */
+export function initials(name: string): string {
+  if (name === HOST) return "You";
+  const parts = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const letters = parts.length > 1 ? parts[0]![0]! + parts[1]![0]! : (parts[0] ?? name).slice(0, 2);
+  return letters.toUpperCase();
+}

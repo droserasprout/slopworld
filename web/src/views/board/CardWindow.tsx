@@ -1,0 +1,348 @@
+//! The open card (mod `BoardView.Details`, `BoardView.Links`, `BoardView.Tasks`), as a
+//! Trello-style card window over the board: the title edited in place, the list it
+//! is in, the assignee, the description, link chips with an editor that suggests
+//! worktrees, tasks and cards, the card's feed, and the card actions (Delegate to
+//! agent, Spawn worker, Delete card). Read-only boards show the same content.
+
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { useApp } from "../../app/context";
+import type { BoardChange } from "../../app/services/boards";
+import type { BoardCard, BoardLink, ProjectBoard } from "../../protocol/gen/slopworld_pb";
+import { describeError } from "../../protocol/wire";
+import { Selector } from "../../ui/kit/Selector";
+import { Icon } from "../../ui/kit/Icon";
+import { confirmAction, openMenuUnder } from "../../ui/kit/overlay";
+import { useValue } from "../../ui/reactive";
+import { openAssignmentDialog, openWorkerDialog } from "../agents/TaskDialogs";
+import { CardFeed } from "../tasks/CardFeed";
+import { openTask } from "../tasks/taskActions";
+import {
+  assigneeChoices, assigneeLabel, linkKinds, linkLabel, linkReady, linkSuggestions, resolveCard, storedTarget,
+  suggestionText, type Choice, type LinkContext, type WorktreeTarget,
+} from "./boardModel";
+
+export function CardWindow(props: {
+  boards: readonly ProjectBoard[];
+  board: ProjectBoard;
+  card: BoardCard;
+  writable: boolean;
+  admin: boolean;
+  busy: boolean;
+  edit: (body: BoardChange) => Promise<void>;
+  onError: (message: string | null) => void;
+  openCard: (board: string, card: string) => void;
+  close: () => void;
+}): JSX.Element {
+  const app = useApp();
+  const tasks = useValue(app.services.tasks.feed.value);
+  const sessions = useValue(app.hub.sessions);
+  const projects = useValue(app.services.projects.catalog.value);
+  const scopes = useValue(app.services.projects.scopes);
+  onSettled(() => app.services.tasks.retain());
+
+  const editable = () => props.writable && !props.busy;
+  const ids = () => ({ board: props.board.id, card: props.card.id });
+  const save = (body: BoardChange) => props.edit({ ...ids(), ...body });
+  const quiet = (body: BoardChange) => void save(body).catch(() => {});
+  const column = () => props.board.columns.find((each) => each.cards.some((card) => card.id === props.card.id));
+  const projectName = () => (projects() ?? []).find(({ project }) => project.id === props.board.id)?.project.name;
+  const context = createMemo<LinkContext>(() => ({
+    boards: props.boards,
+    board: props.board,
+    tasks: tasks() ?? [],
+    worktrees: scopes()
+      .filter((scope) => !projectName() || scope.project === projectName())
+      .map((scope): WorktreeTarget => ({ path: scope.root, project: scope.project, label: scope.label })),
+  }));
+  const linkedTasks = () => (tasks() ?? []).filter((task) =>
+    props.card.links.some((link) => link.kind === "task" && link.target === task.id));
+
+  // The title saves on Enter or when it loses focus; Escape puts it back.
+  const [title, setTitle] = createSignal(() => props.card.title);
+  const saveTitle = () => {
+    const text = title().trim();
+    if (!text || text === props.card.title) {
+      setTitle(props.card.title);
+      return;
+    }
+    quiet({ action: "title", text });
+  };
+
+  const [description, setDescription] = createSignal(() => props.card.description);
+  const [describing, setDescribing] = createSignal(false);
+
+  const attach = (task: string) => {
+    void save({ action: "link", kind: "task", text: task })
+      .catch((failure) => props.onError(`Could not attach task ${task}. ${describeError(failure)}`));
+  };
+  const delegate = () => openAssignmentDialog(props.card.assignee, { body: props.card.title, created: attach });
+  const spawn = (anchor: HTMLElement) => {
+    const name = projectName();
+    const open = (project: string) => openWorkerDialog(project, undefined, { body: props.card.title, created: attach });
+    if (name) open(name);
+    else openMenuUnder(anchor, (projects() ?? []).filter(({ project }) => project.name)
+      .map(({ project }) => ({ label: project.name!, run: () => open(project.name!) })));
+  };
+  const remove = () => {
+    const generation = app.hub.generation;
+    confirmAction("Delete card", "Delete this card with its comments and links?", "Delete card", () => {
+      if (generation === app.hub.generation) quiet({ action: "remove-card" });
+      else props.onError("Connection changed. Reopen the card before deleting it.");
+    }, true);
+  };
+
+  const activate = (link: BoardLink) => {
+    if (link.kind === "card") {
+      const destination = resolveCard(props.boards, props.board, link.target);
+      if (destination) props.openCard(destination.board.id, destination.card.id);
+    } else if (link.kind === "task") openTask(app, link.target);
+  };
+  const actionable = (link: BoardLink) =>
+    (link.kind === "card" && !!resolveCard(props.boards, props.board, link.target)) ||
+    (link.kind === "task" && (tasks() ?? []).some((task) => task.id === link.target));
+
+  let dialog!: HTMLDivElement;
+  onSettled(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    dialog.focus();
+    // Escape closes the card even when focus fell back to the page (a button that
+    // disabled itself), but not while a menu or a dialog above it takes the key.
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const target = event.target instanceof Element ? event.target : null;
+      const owner = target?.closest("[role=dialog]");
+      if ((owner && owner !== dialog) || document.querySelector("[role=menu]")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      props.close();
+    };
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("keydown", escape);
+      previous?.focus?.();
+    };
+  });
+
+  return (
+    <div class="card-window-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) props.close(); }}>
+      <div ref={dialog} class="card-window" role="dialog" aria-modal="true" aria-label={`Card ${props.card.key}`} tabindex="-1">
+        <header class="card-window-head">
+          <span class="card-window-key">{props.card.key}</span>
+          <button type="button" class="board-icon-button card-window-close" aria-label="Close card" title="Close (Esc)"
+            onClick={props.close}><Icon slot="cross" /></button>
+          <Show when={props.writable} fallback={<h2 class="card-window-title">{props.card.title}</h2>}>
+            <textarea class="card-window-title editable" rows={1} aria-label="Card title" value={title()} disabled={!editable()}
+              onInput={(event) => { setTitle(event.currentTarget.value); grow(event.currentTarget); }}
+              ref={(element) => queueMicrotask(() => grow(element))}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  setTitle(props.card.title);
+                  event.currentTarget.value = props.card.title;
+                  event.currentTarget.blur();
+                }
+              }}
+              onBlur={saveTitle} />
+          </Show>
+          <div class="card-window-meta">
+            <span class="card-window-label">In list</span>
+            <Show when={editable()} fallback={<span class="card-window-chip">{column()?.name}</span>}>
+              <Selector label="List" value={() => column()?.id ?? ""} onChange={(destination) => {
+                if (destination !== column()?.id) quiet({ action: "move-card", column: destination });
+              }} options={props.board.columns.map((each) => ({ value: each.id, label: each.name }))} />
+            </Show>
+            <span class="card-window-label">Assigned to</span>
+            <Show when={editable()} fallback={<span class="card-window-chip">{assigneeLabel(props.card.assignee)}</span>}>
+              <Selector label="Assigned to" value={() => props.card.assignee} placeholder={assigneeLabel(props.card.assignee)}
+                onChange={(assignee) => { if (assignee !== props.card.assignee) quiet({ action: "assign", text: assignee }); }}
+                options={() => assigneeChoices(props.board, sessions().map((session) => ({ name: session.name, worker: !!session.worker })))} />
+            </Show>
+          </div>
+        </header>
+        <div class="card-window-body">
+          <div class="card-window-main">
+            <section class="card-section" aria-label="Description">
+              <h3><Icon slot="description" /> Description</h3>
+              <Show when={props.writable} fallback={
+                <p class={["card-description", { empty: !props.card.description }]}>{props.card.description || "No description."}</p>
+              }>
+                <Show when={describing()} fallback={
+                  <button type="button" class={["card-description", "editable", { empty: !props.card.description }]}
+                    disabled={!editable()} onClick={() => setDescribing(true)}>
+                    {props.card.description || "Add a more detailed description…"}
+                  </button>
+                }>
+                  <textarea class="input card-description-edit" rows={6} aria-label="Description" value={description()}
+                    ref={(element) => queueMicrotask(() => element.focus())}
+                    onInput={(event) => setDescription(event.currentTarget.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        event.preventDefault();
+                        setDescription(props.card.description);
+                        setDescribing(false);
+                      }
+                    }} />
+                  <div class="board-entry-actions">
+                    <button type="button" class="btn primary" disabled={props.busy || description() === props.card.description}
+                      onClick={() => void save({ action: "describe", text: description() }).then(() => setDescribing(false), () => {})}>Save</button>
+                    <button type="button" class="btn plain" onClick={() => { setDescription(props.card.description); setDescribing(false); }}>Cancel</button>
+                  </div>
+                </Show>
+              </Show>
+            </section>
+            <section class="card-section" aria-label="Links">
+              <h3><Icon slot="link" /> Links</h3>
+              <Show when={props.card.links.length} fallback={<Show when={!props.writable}><p class="card-empty">No links.</p></Show>}>
+                <ul class="card-links">
+                  <For each={props.card.links} keyed={(link) => `${link.kind}\0${link.target}`}>
+                    {(link) => (
+                      <li class="card-link">
+                        <span class="card-link-kind">{link().kind}</span>
+                        <Show when={link().kind === "url" && /^https?:\/\//i.test(link().target)} fallback={
+                          <Show when={actionable(link())} fallback={<span class="card-link-label">{linkLabel(link(), context())}</span>}>
+                            <button type="button" class="card-link-label link" onClick={() => activate(link())}>{linkLabel(link(), context())}</button>
+                          </Show>
+                        }>
+                          <a class="card-link-label link" href={link().target} target="_blank" rel="noopener noreferrer">{link().target}</a>
+                        </Show>
+                        <Show when={props.writable}>
+                          <button type="button" class="board-icon-button" aria-label={`Remove link ${link().target}`} title="Remove link"
+                            disabled={!editable()} onClick={() => quiet({ action: "unlink", kind: link().kind, text: link().target })}>
+                            <Icon slot="cross" />
+                          </button>
+                        </Show>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </Show>
+              <Show when={props.writable}>
+                <LinkEditor card={props.card} context={context()} kinds={linkKinds(props.board)} editable={editable()}
+                  save={(kind, text) => save({ action: "link", kind, text })} />
+              </Show>
+            </section>
+            <section class="card-section" aria-label="Feed">
+              <CardFeed board={props.board} card={props.card} tasks={linkedTasks()} writable={editable()} admin={props.admin}
+                onError={props.onError} class="card-feed" />
+            </section>
+          </div>
+          <Show when={props.writable}>
+            <aside class="card-window-actions" aria-label="Card actions">
+              <h4>Actions</h4>
+              <button type="button" class="card-action" disabled={!editable()} onClick={delegate}><Icon slot="agents" /> Delegate to agent</button>
+              <button type="button" class="card-action" disabled={!editable()} onClick={(event) => spawn(event.currentTarget)}>
+                <Icon slot="person" /> Spawn worker
+              </button>
+              <Show when={props.admin}>
+                <button type="button" class="card-action danger" disabled={!editable()} onClick={remove}><Icon slot="trash" /> Delete card…</button>
+              </Show>
+            </aside>
+          </Show>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Size a title field to its text. */
+function grow(element: HTMLTextAreaElement): void {
+  element.style.height = "auto";
+  element.style.height = `${element.scrollHeight}px`;
+}
+
+/**
+ * Add link (`DrawLinkEditor`): kind, a value with up to six suggestions, ✓ and ×.
+ * A card value may be typed as its key; a worktree is picked by label and saved by path.
+ */
+function LinkEditor(props: {
+  card: BoardCard;
+  context: LinkContext;
+  kinds: readonly string[];
+  editable: boolean;
+  save: (kind: string, text: string) => Promise<void>;
+}): JSX.Element {
+  const [open, setOpen] = createSignal(false);
+  const [kind, setKind] = createSignal("worktree");
+  const [text, setText] = createSignal("");
+  const [picked, setPicked] = createSignal<WorktreeTarget>();
+  const [focused, setFocused] = createSignal(false);
+  let field!: HTMLInputElement;
+
+  const suggestions = () => focused() ? linkSuggestions(kind(), text(), props.card, props.context)
+    .filter((choice) => choice.value !== storedTarget(kind(), text(), props.context, picked())) : [];
+  const ready = () => props.editable && linkReady(kind(), text(), props.card, props.context, picked());
+  const reset = () => {
+    setText("");
+    setPicked(undefined);
+    if (field) field.value = "";
+  };
+  const submit = () => {
+    if (!ready()) return;
+    const kindNow = kind();
+    const typed = text();
+    void props.save(kindNow, storedTarget(kindNow, typed, props.context, picked())).then(() => {
+      if (kind() !== kindNow || text() !== typed) return;
+      reset();
+      setOpen(false);
+    }, () => {});
+  };
+  const choose = (choice: Choice) => {
+    const value = suggestionText(kind(), choice, props.context);
+    setPicked(props.context.worktrees.find((tree) => tree.path === choice.value && kind() === "worktree"));
+    setText(value);
+    field.value = value;
+    field.focus();
+  };
+
+  return (
+    <Show when={open()} fallback={
+      <button type="button" class="card-add-link" disabled={!props.editable} onClick={() => setOpen(true)}>
+        <Icon slot="add" /> Add link
+      </button>
+    }>
+      <div class="card-link-editor">
+        <Selector label="Link kind" value={kind} onChange={(next) => { setKind(next); reset(); field.focus(); }}
+          options={props.kinds.map((value) => ({ value, label: value }))} />
+        <div class="card-link-field">
+          <input ref={(element) => { field = element; queueMicrotask(() => element.focus()); }} class="input" aria-label="Link value"
+            placeholder="Link value" autocomplete="off" spellcheck={false} value={text()}
+            onInput={(event) => {
+              setText(event.currentTarget.value);
+              if (picked()?.label !== event.currentTarget.value) setPicked(undefined);
+            }}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setTimeout(() => setFocused(false), 120)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                submit();
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                reset();
+                setOpen(false);
+              }
+            }} />
+          <Show when={suggestions().length}>
+            <ul class="card-link-suggestions" role="listbox" aria-label="Suggestions">
+              <For each={suggestions()} keyed={(choice) => choice.value}>
+                {(choice) => (
+                  <li role="option" aria-selected="false" onMouseDown={(event) => { event.preventDefault(); choose(choice()); }}>
+                    {choice().label}
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
+        </div>
+        <button type="button" class="btn primary" disabled={!ready()} onClick={submit}>Add</button>
+        <button type="button" class="board-icon-button" aria-label="Cancel" title="Cancel" onClick={() => { reset(); setOpen(false); }}>
+          <Icon slot="cross" />
+        </button>
+      </div>
+    </Show>
+  );
+}
