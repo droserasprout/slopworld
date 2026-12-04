@@ -3,7 +3,7 @@ use prost::Message;
 use std::path::Path;
 
 fn git(path: &Path, args: &[&str]) {
-    let output = std::process::Command::new("git")
+    let output = crate::test_support::git()
         .arg("-C")
         .arg(path)
         .args(args)

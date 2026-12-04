@@ -63,7 +63,7 @@ async fn unsupported_names_fail_instead_of_aliasing_another_file() {
 async fn ignored_batches_do_not_consume_visible_limit_or_cause_false_truncation() {
     let fixture = crate::api::handlers::tests::fixture("browse-ignore-batches");
     assert!(
-        std::process::Command::new("git")
+        crate::test_support::git()
             .args(["init", "--quiet"])
             .arg(&*fixture)
             .status()

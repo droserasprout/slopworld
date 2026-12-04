@@ -306,7 +306,7 @@ pub(crate) fn allocation_fixture() -> (Arc<SessionRuntime>, std::path::PathBuf, 
         ],
     ] {
         assert!(
-            std::process::Command::new("git")
+            crate::test_support::git()
                 .arg("-C")
                 .arg(&main)
                 .args(args)

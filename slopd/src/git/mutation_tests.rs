@@ -4,7 +4,7 @@ use crate::shared::wire::Empty;
 use std::fs;
 
 fn git(dir: &Path, args: &[&str]) -> String {
-    let output = std::process::Command::new("git")
+    let output = crate::test_support::git()
         .arg("-C")
         .arg(dir)
         .args(args)

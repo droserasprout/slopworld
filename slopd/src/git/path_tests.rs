@@ -13,7 +13,7 @@ impl Repository {
     }
 
     fn git(&self, args: &[&str]) {
-        let output = std::process::Command::new("git")
+        let output = crate::test_support::git()
             .arg("--literal-pathspecs")
             .arg("-C")
             .arg(&self.0)
@@ -137,7 +137,7 @@ async fn repository_root_preserves_carriage_return_and_rejects_invalid_utf8() {
     ] {
         let root = repo.0.join(&name);
         std::fs::create_dir(&root).unwrap();
-        let output = std::process::Command::new("git")
+        let output = crate::test_support::git()
             .arg("init")
             .arg("-q")
             .arg(&root)
