@@ -4,7 +4,6 @@ namespace SlopWorld
     internal enum IntroPhase
     {
         Waiting,
-        Populate,
         Core,
         Fume,
         Seed,

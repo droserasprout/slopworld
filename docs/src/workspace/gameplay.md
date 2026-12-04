@@ -17,13 +17,6 @@ action preserves.
 Agents can roll a red clown nose when created or when **New look** rerolls their
 appearance. The result is saved with the colony.
 
-## Construction
-
-Agents with **Working** status receive construction work. Interrupted construction
-keeps its progress. Working and Idle describe terminal activity, so construction
-is not a measure of task completion. Review the CLI's result and project changes
-to check the actual work.
-
 ## Player controls
 
 <img src="../images/colony-pawns.jpg" alt="Player and agent pawns in the colony" align="right" width="280">
@@ -31,17 +24,6 @@ to check the actual work.
 The player pawn can move, cast Fireball, Rejuvenate, teleport, and use Cat whistle.
 See [Player controls](../reference/keyboard-shortcuts.md#player-pawn-map) for the
 key bindings.
-
-## Cat aura
-
-Click the cat to heal it and restore its surroundings. Each accepted pat adds ten
-seconds of aura time; repeated pats stack into minutes. The charged aura follows
-the cat, protecting nearby cells from plague and fire spread while healing nearby
-pawns and clearing fire and filth once per simulation second. Pats less than 0.4
-seconds apart count only once. Each accepted pat also has a 10% chance to turn one
-nearby empty player-owned grave into a rose, where planting is possible. Occupied
-graves are left alone. Charge pauses with the simulation, including Eco
-mode, and resets when the colony reloads.
 
 ## Eco mode
 

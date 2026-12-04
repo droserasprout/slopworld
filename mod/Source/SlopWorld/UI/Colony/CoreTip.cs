@@ -12,7 +12,6 @@ namespace SlopWorld
     // "Kill something" sends 5 to 10 lightning strikes at a random person, animal,
     // or tree on the map, selected independently for each strike.
     // Grandma's visiting and Eco mode hide this option.
-    // "Next planet" burns the map and lands a new colony.
     public class CoreTip : MapComponent
     {
         // Both clients embed the same canonical answers; rolling needs no daemon connection.
@@ -125,7 +124,6 @@ namespace SlopWorld
                 if (!Settings.GrandmaMode)
                     options.Add(new FloatMenuOption("Kill something", null));
                 options.Add(new FloatMenuOption("New looks", null));
-                options.Add(new FloatMenuOption("Next planet", null));
             }
             WorkspaceWindow.OpenOverPane(new UiMenu(options));
         }
@@ -214,12 +212,6 @@ namespace SlopWorld
                     )
                 );
             options.Add(new FloatMenuOption("New looks", NewLookAction));
-            options.Add(
-                new FloatMenuOption(
-                    "Next planet",
-                    Settings.EcoMode ? null : (System.Action)NextPlanet.Begin
-                )
-            );
             options.Add(new FloatMenuOption("Quit", QuitInterceptor.Request));
 
             // OpenOverPane rather than a plain Add. The status bar is drawn over a terminal as well

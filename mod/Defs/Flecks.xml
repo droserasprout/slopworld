@@ -9,9 +9,9 @@
     Set color in graphicData rather than FleckCreationData.instanceColor to preserve alpha in the material.
     instanceColor combines with a separately calculated fade alpha.
     graphicData includes alpha in the material itself.
-    Color variation here therefore requires separate definitions, which supply the three plague hues below.
+    Color variation here therefore requires separate definitions, which supply the three hues below.
 
-    Keep the rise gradual, consistent with the slow flecks in PlagueFx.
+    Keep the rise gradual, consistent with the slow flecks in GasFx.
     Acceleration moves clouds toward the top of the map.
     Haze that rises faster than it spreads looks like exhaust.
   -->
@@ -28,9 +28,9 @@
     </graphicData>
   </FleckDef>
 
-  <!-- The plague indicator uses the middle of its three hues. -->
+  <!-- The core and arrival gas uses the middle of its three hues. -->
   <FleckDef ParentName="SlopGasBase">
-    <defName>SlopPlagueGas</defName>
+    <defName>SlopGas</defName>
     <graphicData>
       <color>(184, 88, 200, 38)</color>
     </graphicData>
@@ -42,30 +42,16 @@
     Keep both hues close to the first so they appear to be the same gas, not a separate effect.
   -->
   <FleckDef ParentName="SlopGasBase">
-    <defName>SlopPlagueGasDeep</defName>
+    <defName>SlopGasDeep</defName>
     <graphicData>
       <color>(146, 76, 212, 38)</color>
     </graphicData>
   </FleckDef>
 
   <FleckDef ParentName="SlopGasBase">
-    <defName>SlopPlagueGasWarm</defName>
+    <defName>SlopGasWarm</defName>
     <graphicData>
       <color>(212, 96, 186, 38)</color>
-    </graphicData>
-  </FleckDef>
-
-  <!--
-    The cat indicator uses the same cloud shape with a different color.
-    Both effects must look like related weather with opposite effects.
-    A cleaning mote would imply a completed task instead of an ongoing field.
-    Use a paler color because the cat aura covers only a few cells while the plague expands across the map.
-    One hue is sufficient because the cat produces only one cloud at a time.
-  -->
-  <FleckDef ParentName="SlopGasBase">
-    <defName>SlopCleanAir</defName>
-    <graphicData>
-      <color>(148, 226, 160, 15)</color>
     </graphicData>
   </FleckDef>
 

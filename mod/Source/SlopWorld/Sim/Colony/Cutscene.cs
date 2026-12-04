@@ -6,9 +6,9 @@ namespace SlopWorld
     {
         // Both directors keep this state only in memory.
         // Loading a save during a scene restores the interface.
-        public static bool Playing => IntroDirector.UiHidden || NextPlanet.Leaving;
+        public static bool Playing => IntroDirector.UiHidden;
 
-        // Hold agent-linked colony work before intro arrivals and throughout departure.
-        public static bool AgentsHeld => IntroDirector.AgentsHeld || NextPlanet.Leaving;
+        // Hold agent-linked colony work before intro arrivals .
+        public static bool AgentsHeld => IntroDirector.AgentsHeld;
     }
 }

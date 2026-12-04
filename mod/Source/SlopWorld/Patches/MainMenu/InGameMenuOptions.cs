@@ -35,8 +35,6 @@ namespace SlopWorld
                 return; // the web links, drawn beside the options
             if (Current.ProgramState != ProgramState.Playing)
                 return;
-            if (NextPlanet.Leaving)
-                return;
             if (!(Find.WindowStack?.currentlyDrawnWindow is MainTabWindow_Menu))
                 return;
 
@@ -63,17 +61,5 @@ namespace SlopWorld
 
         static void Postfix(ref Vector2 __result) =>
             __result.y -= RowH * Patch_MenuOption.RemovedRows;
-    }
-
-    [HarmonyPatch(typeof(MainMenuDrawer), nameof(MainMenuDrawer.MainMenuOnGUI))]
-    public static class Patch_LandAgain
-    {
-        static void Prefix()
-        {
-            if (!NextPlanet.Pending)
-                return;
-            NextPlanet.CompletePendingLanding();
-            QuickStart.Queue();
-        }
     }
 }

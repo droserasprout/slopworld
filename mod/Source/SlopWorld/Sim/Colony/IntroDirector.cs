@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using RimWorld;
 using UnityEngine;
 using Verse;
@@ -6,21 +5,12 @@ using Verse;
 namespace SlopWorld
 {
     // Run one opening scene for each new colony. Block map and UI input during the scene.
-    // ModScenario supplies no starting pawns. This scene adds pawns, the core, and the plague.
-    // Save the phase and remaining population; rebuild animal kinds after loading.
+    // ModScenario supplies no starting pawns. This scene drops the core, then the agents.
     public class IntroDirector : GameComponent
     {
-        const int AnimalsMin = 50;
-        const int AnimalsMax = 70;
-        const int HumansMin = 20;
-        const int HumansMax = 30;
-
-        // Limit pawn generation per tick to reduce frame delays.
-        const int SpawnsPerTick = 6;
-
         const float FumeSeconds = 3f;
 
-        // Allow the plague to start before agents land.
+        // Pause after the fumes before agents land.
         const float SeedSeconds = 3f;
 
         // Allow time for session reconciliation, pod descent, and pod opening.
@@ -32,9 +22,6 @@ namespace SlopWorld
         // Game ticks between core vent effects.
         const int PuffInterval = 10;
 
-        // Random placement attempts before using the map center as a fallback.
-        const int PlacementTries = 30;
-
         // Treat a game beyond this tick count as a loaded colony.
         const int FreshGameTicks = 2000;
 
@@ -42,10 +29,6 @@ namespace SlopWorld
         IntroPhase _phase = IntroPhase.Waiting;
 
         Map _map;
-        List<PawnKindDef> _animalKinds;
-        int _animalsLeft,
-            _humansLeft;
-        bool _populationArmed;
 
         // Each phase transition resets the flag and timer.
         bool _armed;
@@ -84,7 +67,7 @@ namespace SlopWorld
                     WaitOnFumes();
                     break;
                 case IntroPhase.Seed:
-                    SeedPlague();
+                    Release();
                     break;
                 case IntroPhase.Bloom:
                     WaitOnBloom();
@@ -97,9 +80,6 @@ namespace SlopWorld
         {
             switch (_phase)
             {
-                case IntroPhase.Populate:
-                    StepPopulate();
-                    break;
                 case IntroPhase.Core:
                     DropCore();
                     break;
@@ -145,70 +125,8 @@ namespace SlopWorld
                 Finish();
                 return;
             }
-
-            _animalKinds = Outskirts.Kinds(map);
-            _animalsLeft = Rand.Range(AnimalsMin, AnimalsMax);
-            _humansLeft = Rand.Range(HumansMin, HumansMax);
-
-            Go(IntroPhase.Populate);
-        }
-
-        // Generate pawns without a faction as plague targets. They do not join the colonist bar.
-        // Center the camera so the core fumes remain on screen. Fleck generation excludes areas outside the screen.
-        void StepPopulate()
-        {
-            var map = TheMap;
-            if (map == null)
-            {
-                Finish();
-                return;
-            }
-
-            if (!_populationArmed)
-            {
-                _populationArmed = true;
-                Find.CameraDriver?.JumpToCurrentMapLoc(map.Center);
-            }
-
-            if (_animalKinds == null)
-                _animalKinds = Outskirts.Kinds(map);
-            if (_animalKinds.Count == 0)
-                _animalsLeft = 0;
-
-            int budget = SpawnsPerTick;
-            while (budget-- > 0 && (_animalsLeft > 0 || _humansLeft > 0))
-            {
-                if (_animalsLeft > 0)
-                {
-                    Spawn(map, _animalKinds.RandomElement());
-                    _animalsLeft--;
-                }
-                else
-                {
-                    Spawn(map, PawnKindDefOf.Colonist);
-                    _humansLeft--;
-                }
-            }
-
-            if (_animalsLeft <= 0 && _humansLeft <= 0)
-                Go(IntroPhase.Core);
-        }
-
-        static void Spawn(Map map, PawnKindDef kind)
-        {
-            if (kind == null)
-                return;
-            try
-            {
-                if (!TryRandomStandable(map, out var cell))
-                    return;
-
-                NeutralPawn.Spawn(map, kind, cell, "scene pawn");
-            }
-            catch (System.Exception e)
-            {
-                NeutralPawn.ReportFailure("scene pawn", e);
-            }
+            Find.CameraDriver?.JumpToCurrentMapLoc(map.Center);
+            Go(IntroPhase.Core);
         }
 
         // Use an existing core if one is already on the map.
@@ -276,12 +194,12 @@ namespace SlopWorld
             }
         }
 
-        // Show core fumes before starting the plague.
+        // Show core fumes before the agents arrive.
         void Vent()
         {
             if (Find.TickManager.TicksGame % PuffInterval != 0)
                 return;
-            PlagueFx.Fume(TheCore(TheMap));
+            GasFx.Fume(TheCore(TheMap));
         }
 
         void WaitOnFumes()
@@ -290,8 +208,8 @@ namespace SlopWorld
                 Go(IntroPhase.Seed);
         }
 
-        // Start the plague before permitting agent arrivals.
-        void SeedPlague()
+        // Release the player, pet, and agents after the fumes.
+        void Release()
         {
             var map = TheMap;
             if (map == null)
@@ -304,7 +222,6 @@ namespace SlopWorld
             {
                 _armed = true;
                 _at = Time.realtimeSinceStartup + SeedSeconds;
-                map.GetComponent<Plague>()?.Arm(TheCore(map)?.Position ?? map.Center);
                 return;
             }
 
@@ -330,7 +247,6 @@ namespace SlopWorld
         {
             _phase = IntroPhase.Done;
             _map = null;
-            _animalKinds = null;
             UiHidden = false;
             AgentsHeld = false;
         }
@@ -341,27 +257,10 @@ namespace SlopWorld
             return found != null && found.Count > 0 ? found[0] : null;
         }
 
-        static bool TryRandomStandable(Map map, out IntVec3 cell)
-        {
-            var size = map.Size;
-            for (int t = 0; t < PlacementTries; t++)
-            {
-                cell = new IntVec3(Rand.Range(0, size.x), 0, Rand.Range(0, size.z));
-                if (cell.Standable(map))
-                    return true;
-            }
-            cell = map.Center;
-            return cell.Standable(map);
-        }
-
         public override void ExposeData()
         {
             base.ExposeData();
             Scribe_Values.Look(ref _phase, "introPhase", IntroPhase.Waiting);
-            Scribe_Values.Look(ref _animalsLeft, "introAnimalsLeft", 0);
-            Scribe_Values.Look(ref _humansLeft, "introHumansLeft", 0);
-            // Preserve population setup across loads during the opening scene.
-            Scribe_Values.Look(ref _populationArmed, "introPopulationArmed", false);
             if (Scribe.mode == LoadSaveMode.PostLoadInit)
             {
                 UiHidden = IntroSceneState.UiHidden(_phase);

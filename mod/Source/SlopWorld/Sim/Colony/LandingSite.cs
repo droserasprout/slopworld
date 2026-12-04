@@ -5,7 +5,7 @@ using Verse;
 
 namespace SlopWorld
 {
-    // Choose a forest or swamp tile with open ground for agents and plague targets.
+    // Choose a forest or swamp tile with open ground for agents.
     // Run during map generation, before InitGameStart reads startingTile.
     public static class LandingSite
     {

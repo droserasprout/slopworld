@@ -8,7 +8,7 @@ using Verse.AI;
 
 namespace SlopWorld
 {
-    // Manage the colony's pet. Plague.Infectable excludes the player faction.
+    // Manage the colony's pet.
     // IntroDirector owns arrival timing; this owner generates and delivers the pet.
     public static class Pets
     {
@@ -115,7 +115,7 @@ namespace SlopWorld
         }
 
         // DoCall uses the species' normal call when the pet is not aggressive.
-        // Also notify the cursor and Aura of the interaction.
+        // Also notify the cursor of the interaction.
         public static void Poke(Pawn pet)
         {
             if (pet == null || pet.Dead || !pet.Spawned)
@@ -129,7 +129,6 @@ namespace SlopWorld
 
             pet.caller?.DoCall();
             GameCursor.Pat();
-            Aura.Of(pet.Map)?.Pat(pet);
         }
 
         // Assign the base game's nuzzle job with the agent as its target.

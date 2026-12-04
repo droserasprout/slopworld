@@ -146,7 +146,6 @@ namespace SlopWorld
 
         // Grandma's visiting hides gore and harmful tips.
         // It also disables destructive and Easter egg effects.
-        // Plague arrivals use flowers.
         public bool grandmaMode;
 
         // Blank follows RimWorld's standard temperature preference. The custom unit is an

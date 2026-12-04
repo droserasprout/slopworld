@@ -9,17 +9,10 @@ namespace SlopWorld
         /// Collapses an agent's colonist while its process is stopped.
         public static HediffDef SlopOffline;
 
-        /// Marks a living thing the plague has reached.
-        public static HediffDef SlopPlague;
-
-        /// The violet haze every one of the plague's acts puts up, and the two shades
-        /// either side of it that PlagueFx rolls between.
-        public static FleckDef SlopPlagueGas;
-        public static FleckDef SlopPlagueGasDeep;
-        public static FleckDef SlopPlagueGasWarm;
-
-        /// The same haze in green: what the cat's aura puts up where it pushes back.
-        public static FleckDef SlopCleanAir;
+        /// The violet haze GasFx rolls between.
+        public static FleckDef SlopGas;
+        public static FleckDef SlopGasDeep;
+        public static FleckDef SlopGasWarm;
 
         /// Hotkey on the selected agent's Terminal gizmo.
         public static KeyBindingDef SlopOpenTerminal;
@@ -91,7 +84,7 @@ namespace SlopWorld
         /// The colony's one and only pet.
         public static PawnKindDef Cat;
 
-        /// The machine persona at the map's centre: where the plague comes from.
+        /// The machine persona at the map's centre.
         public static ThingDef Ship_ComputerCore;
 
         /// The radio set that comes down with the first clanker.

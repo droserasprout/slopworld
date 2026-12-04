@@ -35,7 +35,6 @@ namespace SlopWorld
     }
 
     // Save before returning to the main menu without ending the process.
-    // SaveNow excludes colonies that NextPlanet will discard.
     [HarmonyPatch(typeof(GenScene), nameof(GenScene.GoToMainMenu))]
     public static class Patch_SaveOnMainMenu
     {

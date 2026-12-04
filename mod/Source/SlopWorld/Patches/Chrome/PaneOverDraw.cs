@@ -57,7 +57,7 @@ namespace SlopWorld
             static bool Prefix() => Wanted();
         }
 
-        // Hide existing flecks. PlagueFx also prevents new effects behind a terminal pane.
+        // Hide existing flecks. GasFx also prevents new effects behind a terminal pane.
         [HarmonyPatch(typeof(FleckManager), nameof(FleckManager.FleckManagerDraw))]
         public static class Patch_Flecks
         {

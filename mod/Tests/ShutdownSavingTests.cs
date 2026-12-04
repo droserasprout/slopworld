@@ -20,7 +20,6 @@ namespace SlopWorld.Tests
             SaveCoordinator.ConsumeProgrammaticShutdown();
             Current.ProgramState = ProgramState.Playing;
             Current.Game = new Game();
-            NextPlanet.Pending = false;
         }
 
         [TearDown]
@@ -62,12 +61,8 @@ namespace SlopWorld.Tests
         }
 
         [Test]
-        public void ShutdownDoesNotSaveDiscardedColonyOrFailedLoad()
+        public void ShutdownDoesNotSaveFailedLoad()
         {
-            NextPlanet.Pending = true;
-            RunPrefix(typeof(Patch_SaveOnNativeShutdown));
-            Assert.That(Current.Game.autosaver.Saves, Is.Zero);
-            Reset();
             LoadFailureRecovery.Begin(new Exception("failed load"));
             RunPrefix(typeof(Patch_SaveOnNativeShutdown));
             Assert.That(Current.Game.autosaver.Saves, Is.Zero);
