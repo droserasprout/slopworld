@@ -7,10 +7,12 @@
 //! separate cursors, and returning to a group resumes at its last target.
 
 import type { Services } from "../../app/services";
+import { Value } from "../../hub/value";
 import { matchesStatus, parseAgentStatus } from "../agents/agentModel";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import type { Workspace } from "../../workspace/workspace";
 import { foldedIds, setFolded } from "./folds";
+import { ViewHistory, type ViewLocation } from "./history";
 import { flatten, OPEN_SECTION, sessionOrder, type FlatRow, type ViewNode } from "./nodes";
 import { openViewNodes, workspaceTree, type AgentTreeInput } from "./policy";
 
@@ -46,12 +48,102 @@ export class Navigation {
 
 export class SidebarModel {
   readonly navigation = new Navigation();
+  readonly history = new ViewHistory();
+  /** The session under the tree's keyboard cursor, for the sidebar session keys. */
+  readonly treeSession = new Value<string | undefined>(undefined);
+  /** Bumped when history moves, so palette availability can follow. */
+  readonly historyRevision = new Value(0);
   #files: ReadonlySet<string>;
+  #restoring = false;
 
   constructor(private readonly services: Services, private readonly workspace: Workspace) {
     this.#files = new Set(this.openFiles().map(({ paneId }) => paneId));
-    workspace.focused.subscribe(() => this.#rememberFocus());
+    workspace.focused.subscribe(() => {
+      this.#rememberFocus();
+      this.#visitFocused();
+    });
     workspace.layout.subscribe(() => this.#followOpenFiles());
+    const visitTab = () => {
+      if (this.#restoring || !workspace.sidebarTabOpen.get() || !workspace.sidebarVisible.get()) return;
+      this.history.visitTab(workspace.sidebarTab.get());
+      this.#historyChanged();
+    };
+    workspace.sidebarTab.subscribe(visitTab);
+    workspace.sidebarTabOpen.subscribe(visitTab);
+  }
+
+  // ---- view history (mod `Sidebar.Views`) ---------------------------------------
+
+  /** The sidebar tab a pane belongs to: readers by origin, host readers by intent. */
+  tabOf(view: string, props: Readonly<Record<string, string>>): string {
+    if (view === "task") return "tasks";
+    if (view === "reader") return props.source === "search" ? "search" : props.source === "git" ? "git" : "files";
+    if (view !== "terminal") return "";
+    const session = this.services.sessions.catalog.value.get()?.find(({ name }) => name === props.session);
+    switch (session?.intent) {
+      case "search": return "search";
+      case "diff": return "git";
+      case "view":
+      case "edit": return "files";
+      default: return "agents";
+    }
+  }
+
+  /** View: Back. */
+  back(): boolean {
+    const location = this.history.back();
+    if (location) this.#restore(location);
+    return !!location;
+  }
+
+  /** View: Forward. */
+  forward(): boolean {
+    const location = this.history.forward();
+    if (location) this.#restore(location);
+    return !!location;
+  }
+
+  /** Ctrl+tab key: the tab's latest target, else just the tab. */
+  focusLast(tab: string): void {
+    const location = this.history.last(tab);
+    if (!location) {
+      if (tab === "agents") this.workspace.focusTree();
+      else this.workspace.revealSidebarTab(tab);
+      return;
+    }
+    // Visit the target itself so Back returns to what was visible before.
+    this.history.visit(location);
+    this.#historyChanged();
+    this.#restore(location);
+  }
+
+  #visitFocused(): void {
+    if (this.#restoring) return;
+    const pane = this.workspace.focusedPane();
+    if (!pane) return;
+    const tab = this.tabOf(pane.view, pane.props);
+    if (!tab) return;
+    this.history.visit({ tab, view: pane.view, props: { ...pane.props } });
+    this.#historyChanged();
+  }
+
+  #restore(location: ViewLocation): void {
+    this.#restoring = true;
+    try {
+      if (location.tab !== "agents") this.workspace.revealSidebarTab(location.tab);
+      const props = location.props ?? {};
+      // A stale target leaves the tab visible; there is nothing else to show.
+      const gone = location.view === "terminal"
+        && !this.services.sessions.catalog.value.get()?.some(({ name }) => name === props.session);
+      if (location.view && !gone) this.workspace.show(location.view, { ...props });
+    } finally {
+      this.#restoring = false;
+    }
+    this.#historyChanged();
+  }
+
+  #historyChanged(): void {
+    this.historyRevision.set(this.historyRevision.get() + 1);
   }
 
   agentInput(): AgentTreeInput {

@@ -32,6 +32,7 @@ import { Icon } from "../../ui/kit/Icon";
 
 export const gitTab: SidebarTab = {
   id: "git", title: "Git", icon: "git", key: "F3", order: 3, component: GitTab,
+  refresh: ({ services: { git, projects } }) => { for (const scope of projects.selected.get()) void git.fetch(scope); },
 };
 
 const INDENT = 11;

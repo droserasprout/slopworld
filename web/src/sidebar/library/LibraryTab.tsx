@@ -238,5 +238,7 @@ function LibraryTab() {
 
 export const libraryTab: SidebarTab = {
   id: "library", title: "Library", icon: "library", key: "F6", order: 6, component: LibraryTab, actions: LibraryActions,
+  refresh: (app) => { app.commands.run("library.refresh"); },
+  folds: { allFolded, setAll: setAllFolded },
 };
 

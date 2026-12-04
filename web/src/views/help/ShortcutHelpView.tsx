@@ -5,6 +5,7 @@ import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { AppContext } from "../../app/context";
 import { useApp } from "../../app/context";
 import type { ViewDefinition } from "../registry";
+import { shortcutLabel } from "../../workspace/commands";
 import "./help.css";
 
 export const helpView: ViewDefinition = {
@@ -21,39 +22,40 @@ export function toggleHelp(app: AppContext): void {
   else app.workspace.open("help", {}, { reuseBy: [] });
 }
 
+// Built-in keys that do not go through the command registry (mod `ShortcutHelpView.Groups`).
 const builtIn: readonly { title: string; rows: readonly [string, string][] }[] = [
   {
-    title: "Sidebar (tree focused)",
+    title: "Built-in · Navigation",
     rows: [
-      ["Up / Down, Home / End", "Move the cursor"],
+      ["Ctrl+sidebar key", "Focus that view’s last target using its current binding"],
+      ["Up / Down, Home / End", "Move the cursor in the workspace tree"],
       ["Left / Right, Enter", "Fold or unfold a project; Enter opens a session"],
-      ["T", "Open terminal"],
-      ["S", "Start or stop"],
-      ["R", "Resume stopped conversation"],
-      ["E", "Edit agent"],
-      ["D", "Duplicate agent"],
-      ["L", "Label session"],
-      ["Delete", "Remove session"],
+      ["Middle-click (session row)", "Stop a running session, or remove a stopped one"],
+      ["Double-click (file row)", "Keep a file preview open"],
     ],
   },
   {
-    title: "Workspace tree",
+    title: "Built-in · Terminal",
     rows: [
-      ["Click", "Show a session or pane (Ctrl+click: new pane)"],
-      ["Double-click", "Keep a file preview open (pin)"],
-      ["Middle-click", "Close the row's pane; sessions keep running"],
-      ["Delete (pane row)", "Close the pane"],
-    ],
-  },
-  {
-    title: "Terminal",
-    rows: [
-      ["Shift+Escape", "Close the focused pane"],
-      ["Ctrl+C", "Copy selection, or send SIGINT"],
-      ["Ctrl+V", "Paste"],
-      ["Shift+PgUp / Shift+PgDn", "Scroll history (primary screen)"],
-      ["Ctrl+click", "Open a URL or file menu"],
+      ["Escape", "Forward to the agent in the active terminal pane"],
+      ["Shift+Enter", "Newline in compatible apps; Enter in shells"],
+      ["Ctrl+C", "Copy selected text. Without a selection, send SIGINT."],
+      ["Ctrl+V", "Paste clipboard text"],
       ["Middle-click", "Paste the PRIMARY selection"],
+      ["Shift+PgUp / Shift+PgDn", "Scroll terminal history on the primary screen"],
+      ["Shift+Alt+A/S/Z/X/0..9", "Forward the Alt shortcut to the process without Shift"],
+      ["Ctrl+click", "Open a URL or navigate to a file"],
+      ["Right-click", "Open the terminal context menu"],
+      ["Double-click", "Select a word"],
+      ["Triple-click", "Select a line"],
+      ["Mouse wheel", "Scroll history, or send arrows in an application"],
+    ],
+  },
+  {
+    title: "Built-in · Interface",
+    rows: [
+      ["?", "Open help from the workspace background, or leave help"],
+      ["Escape", "Leave help and return to the workspace"],
     ],
   },
 ];
@@ -62,24 +64,43 @@ function ShortcutHelpView() {
   const app = useApp();
   const [revision, setRevision] = createSignal(0);
   onSettled(() => app.commands.subscribe(() => setRevision((value) => value + 1)));
+  // Escape leaves help for the workspace (mod `ShortcutHelpView.HandleContentKey`),
+  // unless a dialog, menu or the palette is taking it.
+  onSettled(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (document.querySelector("[role=dialog], [role=menu]") || app.workspace.paletteOpen.get()) return;
+      const pane = app.workspace.focusedPane();
+      if (pane?.view !== "help") return;
+      event.preventDefault();
+      app.workspace.close(pane.id);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  // Configurable groups come from live bindings, one per category (mod "Configurable · ...").
   const categories = createMemo(() => {
     revision();
     const grouped = new Map<string, [string, string][]>();
     for (const command of app.commands.list()) {
       const keys = app.commands.keysFor(command.id);
-      if (!keys.length || command.hidden) continue;
+      // The ten position commands read better as one row.
+      if (!keys.length || command.id.startsWith("session.position.")) continue;
       const category = command.category ?? "General";
-      grouped.set(category, [...grouped.get(category) ?? [], [keys.join(", "), command.title]]);
+      grouped.set(category, [...grouped.get(category) ?? [], [keys.map(shortcutLabel).join(", "), command.title]]);
     }
-    // The ten position commands are hidden; describe them as one row.
-    grouped.set("Sessions", [...grouped.get("Sessions") ?? [], ["Alt+1..9, Alt+0", "Select a session by its position in the Agents tree"]]);
-    return [...grouped].sort(([a], [b]) => a.localeCompare(b));
+    const positions = app.commands.keysFor("session.position.1");
+    if (positions.length) {
+      grouped.set("Sessions", [...grouped.get("Sessions") ?? [], ["Alt+1..9, Alt+0", "Select a session by its position in the workspace tree"]]);
+    }
+    return [...grouped].sort(([a], [b]) => a.localeCompare(b))
+      .map(([category, rows]) => [`Configurable · ${category}`, rows.sort(([, a], [, b]) => a.localeCompare(b))] as const);
   });
 
   return (
     <section class="help-view">
       <h1>Keyboard shortcuts</h1>
-      <p class="help-note">Rebind commands in Settings → Keybindings. Press ? outside a terminal to open or close this page.</p>
+      <p class="help-note">Rebind configurable keys in Settings › Keyboard. Press ? outside a terminal or field to open or leave this page.</p>
       <div class="help-groups">
         <For each={categories()}>{([category, rows]) => (
           <HelpGroup title={category} rows={rows} />

@@ -1,10 +1,15 @@
-//! Top bar context (mod `TopBar`): the focused session's name, state and title, the
-//! focused view's title, or the agent count and daemon status when nothing is open.
+//! Top bar context (mod `TopBar.Status`): the focused session's state icon, name and
+//! title, the focused view's icon and title, or the session count and daemon status
+//! when nothing is open. Right-click opens the item's sidebar menu (`StatusMenu`).
 
 import { Match, Show, Switch } from "solid-js";
 import { useApp } from "../app/context";
 import { visibleAgentState } from "../app/services/sessions";
 import { viewDefinition } from "../views/registry";
+import { readerRowMenu } from "../views/files/FileMenu";
+import { sessionMenuItems } from "../views/agents/sessionActions";
+import { openMenu } from "./kit/overlay";
+import { Icon } from "./kit/Icon";
 import { useValue } from "./reactive";
 
 export function TopBarContext() {
@@ -24,18 +29,39 @@ export function TopBarContext() {
     const current = pane();
     return current?.view === "terminal" ? sessions().find(({ name }) => name === current.props.session) : undefined;
   };
-  const agents = () => sessions().filter((s) => !s.host && !s.ephemeral && !s.worker?.enabled).length;
+  // The mod counts every listed session here.
+  const count = () => sessions().length;
+  const menu = (event: MouseEvent) => {
+    const current = pane();
+    if (!current) return;
+    if (current.view === "terminal") {
+      const entry = session();
+      if (!entry) return;
+      event.preventDefault();
+      openMenu(event.clientX, event.clientY, sessionMenuItems(app, entry));
+      return;
+    }
+    const scope = app.services.projects.scopes.get().find(({ key }) => key === current.props.scope);
+    if (current.view !== "reader" || !scope || !current.props.path) return;
+    event.preventDefault();
+    const collection = current.props.source === "search" ? "search" : "files";
+    openMenu(event.clientX, event.clientY, readerRowMenu(app, { scope, path: current.props.path },
+      { line: Number(current.props.line) || undefined, collection, nativeSource: true }));
+  };
 
   return (
     <span class={["topbar-context", { centered: preferences().device.statusbarSummaryPosition === "center",
-      "clock-centered": preferences().device.statusbarClockPosition === "center" }]} aria-live="polite">
+      "clock-centered": preferences().device.statusbarClockPosition === "center" }]} aria-live="polite"
+      onContextMenu={menu}>
       <Switch>
         <Match when={session()}>
           {(current) => {
             const state = () => visibleAgentState(current());
             return (
               <>
-                <span class={["topbar-dot", state()]} title={state()} aria-label={state()} />
+                <span class={["topbar-mark", state()]} title={state()} role="img" aria-label={state()}>
+                  <Icon slot={current().host ? "terminal" : "agents"} />
+                </span>
                 <span class="topbar-name">{current().name}</span>
                 <span class="topbar-tail">{current().label || (current().runtime?.alive && current().runtime?.title) || state()}</span>
               </>
@@ -47,6 +73,7 @@ export function TopBarContext() {
             const definition = () => viewDefinition(current().view);
             return (
               <>
+                <Show when={definition()?.icon}>{(icon) => <span class="topbar-mark"><Icon slot={icon()} /></span>}</Show>
                 <span class="topbar-name">{definition()?.title(current().props) ?? current().view}</span>
                 <Show when={definition()?.tooltip?.(current().props)}>
                   {(tip) => <span class="topbar-tail">{tip()}</span>}
@@ -56,7 +83,7 @@ export function TopBarContext() {
           }}
         </Match>
         <Match when={status().kind === "connected"}>
-          <span class="topbar-tail">{agents()} agent{agents() === 1 ? "" : "s"}</span>
+          <span class="topbar-tail">{count()} agent{count() === 1 ? "" : "s"}</span>
         </Match>
         <Match when={true}>
           <span class="topbar-tail">daemon {status().kind}</span>

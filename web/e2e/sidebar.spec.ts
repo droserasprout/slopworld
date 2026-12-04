@@ -120,9 +120,16 @@ test("? opens shortcut help outside a terminal", async ({ page }) => {
   await page.locator(".brand").click();
   await page.keyboard.press("Shift+Slash");
   await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Sidebar (tree focused)" })).toContainText("Duplicate agent");
+  // The sidebar session keys are configurable bindings now, grouped like the mod's.
+  await expect(page.getByRole("region", { name: "Configurable · Agent" })).toContainText("Duplicate selected agent");
+  await expect(page.getByRole("region", { name: "Built-in · Navigation" })).toContainText("Ctrl+sidebar key");
   await page.locator(".brand").click();
   await page.keyboard.press("Shift+Slash");
+  await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toHaveCount(0);
+  // Escape also leaves help.
+  await page.keyboard.press("Shift+Slash");
+  await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toHaveCount(0);
 });
 

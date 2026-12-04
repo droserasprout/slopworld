@@ -10,7 +10,7 @@ import type { Command, CommandChoice } from "../../workspace/commands";
 import { openAgentStorage } from "../settings/SettingsView";
 import { openLabelDialog } from "./SessionDialogs";
 import { openSessionEditor } from "./SessionEditor";
-import { openAgentShell, removeSession, resetPrivateState } from "./sessionActions";
+import { openAgentShell, removeSession, resetPrivateState, sessionCommands, type SessionCommand } from "./sessionActions";
 import { openTerminal, runSessionAction } from "./sessionUi";
 import { openAssignmentDialog, openWorkerDialog } from "./TaskDialogs";
 
@@ -53,10 +53,43 @@ export function agentCommands(app: AppContext): Command[] {
     picker("delegate-task", "Delegate task", savedAgent, "(no agents)", (s) => openAssignmentDialog(s.name)),
     picker("reset-state", "Reset private state", savedAgent, "(no agents)", (s) => resetPrivateState(app, s)),
     picker("storage", "Open Storage", savedAgent, "(no agents)", (s) => openAgentStorage(app, s.name)),
+    ...sessionKeys(app),
     { id: "agents.refresh", category: "Agents", title: "Refresh", run: () => void catalog.refresh() },
     { id: "view.agent-status", category: "View", title: "Filter Agents by Status", children: statuses,
       run: () => openPaletteAt(app, { title: "View: Filter Agents by Status", entries: statuses }) },
     { id: "tasks.assign", title: "Delegate task", category: "Tasks", run: () => openAssignmentDialog() },
     { id: "tasks.worker", title: "Spawn worker", category: "Tasks", run: () => openWorkerDialog() },
+  ];
+}
+
+/**
+ * Sidebar session keys (mod `KeyBindings.xml` Agent category: T, S, R, E, D, L,
+ * Delete). Rebindable like every command, but only live while the workspace tree
+ * has focus, so they never take a letter from a field or a terminal.
+ */
+function sessionKeys(app: AppContext): Command[] {
+  const target = (): SessionView | undefined => {
+    const name = app.sidebar.treeSession.get();
+    if (!name || !document.activeElement?.closest(".node-tree")) return;
+    return app.services.sessions.catalog.value.get()?.find((session) => session.name === name);
+  };
+  const action = (pick: (commands: SessionCommand[]) => SessionCommand | undefined) => {
+    const session = target();
+    const command = session && pick(sessionCommands(app, session));
+    return command && !command.disabled ? command : undefined;
+  };
+  const key = (id: string, title: string, chord: string, ...ids: string[]): Command => {
+    const pick = (commands: SessionCommand[]) => commands.find((command) => ids.includes(command.id));
+    return { id: `agent.key.${id}`, title, category: "Agent", hidden: true, keys: [chord],
+      enabled: () => !!action(pick), run: () => action(pick)?.run() };
+  };
+  return [
+    key("terminal", "Open agent terminal", "T", "terminal"),
+    key("toggle", "Start/stop agent", "S", "start", "stop"),
+    key("resume", "Resume agent conversation", "R", "resume"),
+    key("edit", "Edit selected agent", "E", "edit"),
+    key("duplicate", "Duplicate selected agent", "D", "duplicate"),
+    key("label", "Label selected session", "L", "label"),
+    key("remove", "Remove selected agent", "Delete", "remove"),
   ];
 }

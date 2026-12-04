@@ -24,9 +24,10 @@ input, textarea, select { font: inherit; color: inherit; }
 .topbar-context { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: var(--space-3); white-space: nowrap; overflow: hidden; }
 .topbar-name { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
 .topbar-tail { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted); font-size: var(--text-sm); }
-.topbar-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--down); }
-.topbar-dot.working { background: var(--working); }
-.topbar-dot.idle { background: var(--idle); }
+.topbar-mark { flex: none; display: inline-flex; align-items: center; color: var(--fg-muted); }
+.topbar-mark.down { color: var(--down); }
+.topbar-mark.working { color: var(--working); }
+.topbar-mark.idle { color: var(--idle); }
 .topbar-button { border: 0; background: transparent; color: var(--fg-muted); cursor: pointer; padding: 2px 6px; border-radius: var(--radius-sm); }
 .topbar-button:hover { background: var(--surface-2); color: var(--fg); }
 .status { font-size: var(--text-sm); padding: 2px 8px; border-radius: 10px; background: var(--surface-2); white-space: nowrap; }
@@ -313,3 +314,22 @@ input, textarea, select { font: inherit; color: inherit; }
 /* Manifest icons (`ui/kit/Icon.tsx`): an em square in the current color. */
 .icon { display: inline-block; width: 1em; height: 1em; flex: none; vertical-align: -0.125em; }
 .icon-emoji { width: auto; line-height: 1; text-align: center; }
+
+/* Transient notices (ui/kit/notice.tsx): top right, under the top bar. */
+.notices {
+  position: fixed; top: calc(var(--topbar-h) + var(--space-3)); right: var(--space-4); z-index: 60;
+  display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-2);
+  max-width: min(360px, calc(100vw - 2 * var(--space-4))); pointer-events: none;
+}
+.notice {
+  pointer-events: auto; display: flex; align-items: flex-start; gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  background: var(--surface-2); color: var(--fg); border: 1px solid var(--line);
+  border-left: 3px solid var(--accent); border-radius: var(--radius, 4px);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.35); white-space: pre-line; overflow-wrap: anywhere;
+}
+.notice.success { border-left-color: var(--ok, var(--accent)); }
+.notice.danger { border-left-color: var(--danger); }
+.notice-text { flex: 1; min-width: 0; }
+.notice-close { flex: none; border: 0; background: none; color: var(--fg-muted); padding: 2px; cursor: pointer; }
+.notice-close:hover { color: var(--fg); }
