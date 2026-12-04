@@ -9,7 +9,7 @@ import { formatLocal } from "../../platform/locale";
 import { useValue } from "../../ui/reactive";
 import { requireConnection } from "../../app/services/connection";
 import { findView } from "../../workspace/layout";
-import { openTaskConversation } from "../agents/TaskViews";
+import { openTask } from "../tasks/taskActions";
 import type { ViewDefinition, ViewProps } from "../registry";
 import "./board.css";
 
@@ -186,7 +186,7 @@ function BoardView(props: ViewProps) {
                     const linked = resolveCard(target);
                     if (linked) select(linked.board.id, linked.card.id);
                   } else if (kind === "task") {
-                    openTaskConversation(app, target);
+                    openTask(app, target);
                   } else if (sessions().some((session) => session.name === target)) {
                     app.workspace.show("terminal", { session: target });
                   }

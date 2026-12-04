@@ -5,7 +5,6 @@ import { openSessionEditor } from "./SessionEditor";
 import { removeSession } from "./sessionActions";
 import { canAct, runSessionAction } from "./sessionUi";
 import { openAssignmentDialog, openWorkerDialog } from "./TaskDialogs";
-import { openTaskFeed } from "./TaskViews";
 
 export function agentCommands(app: AppContext): Command[] {
   const focused = () => {
@@ -37,7 +36,6 @@ export function agentCommands(app: AppContext): Command[] {
       enabled: () => { const session = focused(); return !!session && canAct(session, action); },
       run: () => { const session = focused(); if (session) runSessionAction(app, session, action); },
     })),
-    { id: "tasks.feed", title: "Open task feed", category: "Tasks", run: () => openTaskFeed(app) },
     { id: "tasks.assign", title: "Delegate task", category: "Tasks", run: () => openAssignmentDialog() },
     { id: "tasks.worker", title: "Spawn worker", category: "Tasks", run: () => openWorkerDialog() },
   ];

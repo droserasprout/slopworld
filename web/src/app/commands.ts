@@ -11,7 +11,9 @@ import { sidebarTabs } from "../sidebar/registry";
 import { foldedIds, setFolded } from "../sidebar/tree/folds";
 import { OPEN_SECTION, sessionOrder } from "../sidebar/tree/nodes";
 import { terminalCommands } from "../terminal/commands";
-import { paletteAddMode } from "../ui/CommandPalette";
+import { openPaletteAt } from "../ui/CommandPalette";
+import { creationEntries } from "./creation";
+import { taskCommands } from "../views/tasks/taskCommands";
 import { agentCommands } from "../views/agents/agentCommands";
 import { toggleBoard } from "../views/board/BoardView";
 import { toggleHelp } from "../views/help/ShortcutHelpView";
@@ -63,10 +65,7 @@ export function workspaceCommands(app: AppContext): Command[] {
       id: "workspace.add",
       title: "Add…",
       category: "Workspace",
-      run: () => {
-        paletteAddMode.set(true);
-        app.workspace.paletteOpen.set(true);
-      },
+      run: () => openPaletteAt(app, { title: "Add", entries: () => creationEntries(app) }),
     },
     {
       id: "workspace.help",
@@ -168,5 +167,5 @@ export function workspaceCommands(app: AppContext): Command[] {
     });
   }
 
-  return [...commands, ...terminalCommands(hub, () => !!currentSession()), ...agentCommands(app)];
+  return [...commands, ...terminalCommands(hub, () => !!currentSession()), ...agentCommands(app), ...taskCommands(app)];
 }

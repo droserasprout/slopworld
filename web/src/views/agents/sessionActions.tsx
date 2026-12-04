@@ -12,7 +12,6 @@ import { openLabelDialog } from "./SessionDialogs";
 import { openSessionEditor } from "./SessionEditor";
 import { openAssignmentDialog, openWorkerDialog } from "./TaskDialogs";
 import { canAct, openTerminal, runSessionAction, showActionError } from "./sessionUi";
-import { openTaskConversation } from "./TaskViews";
 
 export interface SessionCommand {
   readonly id: string;
@@ -117,8 +116,6 @@ export function sessionMenuItems(app: AppContext, session: SessionView): MenuIte
   if (!session.host && session.project) {
     items.push({ label: "Spawn worker", run: () => openWorkerDialog(session.project, session.name) });
   }
-  const taskId = session.worker?.taskId;
-  if (taskId) items.push({ separator: true, label: "" }, { label: "Open assignment", run: () => openTaskConversation(app, taskId) });
   return items;
 }
 

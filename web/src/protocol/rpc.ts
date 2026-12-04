@@ -33,8 +33,12 @@ export type QueryValue = string | number | boolean | null | undefined;
 export type CallOptions<R extends RouteName, M extends RouteMethod<R>> = {
   body?: RequestOf<R, M>;
   keepalive?: boolean;
-  /** Root client identity selection for worker spawning and its base preview. */
-  caller?: R extends "workers" | "worktreePreview" ? string : never;
+  /**
+   * The root client's task identity (`x-slop-session`): `host` for its own mailbox, or
+   * the agent a worker is spawned for. The daemon refuses root task requests without it.
+   */
+  caller?: R extends "workers" | "worktreePreview" | "tasks" | "task" | "tasksCancel" | "tasksRemove" | "taskFollowup"
+    ? string : never;
   query?: Record<string, QueryValue>;
 } & (keyof PathParams<Routes[R]["path"]> extends never
   ? { params?: undefined }

@@ -35,3 +35,4 @@
 .browse-figure.bad { color: var(--danger); }
 .browse-label.git-staged { color: color-mix(in srgb, var(--fg-muted) 70%, var(--working)); }
 .browse-label.git-unstaged { color: color-mix(in srgb, var(--fg-muted) 70%, var(--warning)); }
+.tab-action.active { color: var(--accent); }

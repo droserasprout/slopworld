@@ -1,7 +1,7 @@
 import { createEffect, createSignal, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import { requireConnection } from "../../app/services/connection";
-import type { SessionView, Task } from "../../protocol/gen/slopworld_pb";
+import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { Button, Checkbox, Field, Select, Status, TextArea, TextInput } from "../../ui/kit/Fields";
 import { openDialog } from "../../ui/kit/overlay";
@@ -215,32 +215,6 @@ function AssignmentDialog(props: { recipient: string; close: () => void }) {
         <Field label="Task"><TextArea rows={6} onInput={setBody} /></Field>
       </fieldset>
       <FormActions close={props.close} busy={submit.busy()} error={submit.error()} submit="Delegate" disabled={!ready()} />
-    </form>
-  );
-}
-
-export function openTaskReply(task: Task, status?: string): void {
-  const title = status === "done" ? "Finish task" : status === "failed" ? "Fail task" : "Send follow-up";
-  openDialog(title, (close) => <TaskReply id={task.id} title={title} status={status} close={close} />);
-}
-
-function TaskReply(props: { id: string; title: string; status?: string; close: () => void }) {
-  const { tasks } = useApp().services;
-  const submit = useSubmission();
-  const [text, setText] = createSignal("");
-  return (
-    <form class="agent-form" aria-busy={submit.busy() ? "true" : "false"} onSubmit={(event) => {
-      event.preventDefault();
-      void submit.run(async () => {
-        if (props.status) await tasks.update(props.id, props.status, text().trim());
-        else {
-          if (!text().trim()) throw new Error("Enter a follow-up message.");
-          await tasks.followup(props.id, text().trim());
-        }
-      }, props.close);
-    }}>
-      <Field label={props.status ? "Result note" : "Message"}><TextArea rows={5} onInput={setText} /></Field>
-      <FormActions close={props.close} busy={submit.busy()} error={submit.error()} submit={props.title} />
     </form>
   );
 }

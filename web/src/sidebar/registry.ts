@@ -13,6 +13,8 @@ export interface SidebarTab {
   readonly key?: string;
   readonly order: number;
   component(): JSX.Element;
+  /** Icon buttons at the right of the tab's header (mod `SidebarTabDefinition.DrawActions`). */
+  actions?(): JSX.Element;
 }
 
 const tabs = new Map<string, SidebarTab>();
