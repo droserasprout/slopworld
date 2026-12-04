@@ -7,6 +7,7 @@ import type { Project, Worktree } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { describeError } from "../../protocol/wire";
 import type { PreferencesService } from "./preferences";
+import { MAIN, ScopeChoices, scopeKey, type ScopeSelection } from "./scopeChoices";
 
 // The empty project ID represents loose sessions. Null includes future projects;
 // an empty array deliberately hides every project and loose session.
@@ -36,19 +37,18 @@ interface ProjectEntry {
   error?: string;
 }
 
-export function scopeKey(projectId: string, worktree: string): string {
-  return JSON.stringify([projectId, worktree]);
-}
+export { scopeKey };
 
-const selectionStorage = "slopworld.browse-scopes.v1";
-function savedSelection(): readonly string[] | null {
+/** Checkout choices are this browser's, like the mod's `sidebarWorktrees`. */
+const choicesStorage = "slopworld.browse-scopes.v2";
+function savedChoices(): ScopeChoices {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(selectionStorage) ?? "null");
-    if (Array.isArray(saved) && saved.every((key) => typeof key === "string")) return saved;
+    const saved: unknown = JSON.parse(localStorage.getItem(choicesStorage) ?? "[]");
+    if (Array.isArray(saved) && saved.every((key) => typeof key === "string")) return new ScopeChoices(saved);
   } catch {
     // The client can browse without browser storage.
   }
-  return null;
+  return new ScopeChoices();
 }
 
 export class ProjectsService {
@@ -56,7 +56,7 @@ export class ProjectsService {
   readonly acceptedGeneration = new Value(-1);
   readonly scopes = new Value<readonly BrowseScope[]>([]);
   readonly selected = new Value<readonly BrowseScope[]>([]);
-  readonly selection = new Value<readonly string[] | null>(savedSelection());
+  readonly choices = new Value<ScopeChoices>(savedChoices());
 
   readonly projectFilter: Value<readonly string[] | null>;
 
@@ -138,30 +138,98 @@ export class ProjectsService {
     };
   }
 
-  setSelection(keys: readonly string[] | null): void {
-    this.selection.set(keys);
+  /** Whether a project passes the project filter (by ID; "" is loose sessions). */
+  passes(projectId: string): boolean {
+    const filter = this.projectFilter.get();
+    return filter === null || filter.includes(projectId);
+  }
+
+  /** Every worktree of a project, ready or not: Main first, then by name. */
+  worktrees(projectId: string): Worktree[] {
+    const entry = this.catalog.value.get()?.find(({ project }) => project.id === projectId);
+    return [...entry?.worktrees ?? []].sort((a, b) =>
+      Number(b.id === MAIN) - Number(a.id === MAIN) || a.name.localeCompare(b.name));
+  }
+
+  hasWorktrees(projectId: string): boolean {
+    return this.worktrees(projectId).some((tree) => tree.id !== MAIN);
+  }
+
+  chosen(projectId: string, worktree: string): boolean {
+    return this.choices.get().chosen(projectId, worktree);
+  }
+
+  /** Whether the Agents tree shows a session's checkout (mod `SidebarScopes.SessionChosen`). */
+  sessionChosen(project: string, worktree: string): boolean {
+    const id = this.catalog.value.get()?.find((entry) => entry.project.name === project)?.project.id;
+    return !id || this.chosen(id, worktree || MAIN);
+  }
+
+  /** None, some or all of a shown project's checkouts are chosen (`BrowseScopeCatalog.Selection`). */
+  selection(projectId: string): ScopeSelection {
+    const trees = this.worktrees(projectId);
+    if (!this.passes(projectId) || !trees.length) return "none";
+    const chosen = trees.filter((tree) => this.chosen(projectId, tree.id)).length;
+    return chosen === 0 ? "none" : chosen === trees.length ? "all" : "some";
+  }
+
+  allChosen(projectId: string): boolean {
+    return this.choices.get().allChosen(projectId);
+  }
+
+  /** Flip one ready checkout; a hidden project is shown first, keeping its choices. */
+  toggleCheckout(projectId: string, worktree: string): void {
+    const hidden = !this.passes(projectId);
+    if (hidden) this.toggleProject(projectId);
+    if (hidden && this.chosen(projectId, worktree)) return;
+    const ready = this.worktrees(projectId).filter((tree) => tree.phase === "ready").map((tree) => tree.id);
+    this.#setChoices(this.choices.get().toggle(projectId, worktree, ready));
+  }
+
+  /** "All worktrees": off when on and shown, else on and the project shown (`SidebarScopes.ToggleAll`). */
+  toggleAllWorktrees(projectId: string): void {
+    if (this.passes(projectId) && this.allChosen(projectId)) this.#setChoices(this.choices.get().deselectAll(projectId));
+    else this.selectAllWorktrees(projectId);
+  }
+
+  selectAllWorktrees(projectId: string): void {
+    this.#setChoices(this.choices.get().selectAll(projectId));
+    if (!this.passes(projectId)) this.toggleProject(projectId);
+  }
+
+  /** Middle-click on the filter: every project, every worktree (mod `Sidebar.ResetProjectFilter`). */
+  resetFilter(): void {
+    let choices = this.choices.get();
+    for (const { project } of this.catalog.value.get() ?? []) if (project.id) choices = choices.selectAll(project.id);
+    this.setProjectFilter(null);
+    this.#setChoices(choices);
+  }
+
+  /** Show a checkout just created or opened elsewhere: choose it and show its project. */
+  includeCheckout(project: string, worktree: string): void {
+    const id = this.catalog.value.get()?.find((entry) => entry.project.name === project)?.project.id
+      ?? this.scopes.get().find((entry) => entry.project === project)?.projectId;
+    if (!id) return;
+    this.#setChoices(this.choices.get().select(id, worktree || MAIN));
+    const filter = this.projectFilter.get();
+    if (filter && !filter.includes(id)) this.setProjectFilter([...filter, id]);
+  }
+
+  #setChoices(next: ScopeChoices): void {
+    if (JSON.stringify(next.save()) === JSON.stringify(this.choices.get().save())) return;
+    this.choices.set(next);
     this.#selectScopes();
     try {
-      localStorage.setItem(selectionStorage, JSON.stringify(keys));
+      localStorage.setItem(choicesStorage, JSON.stringify(next.save()));
     } catch {
-      // The in-memory selection remains active.
+      // The in-memory choices remain active.
     }
   }
 
-  includeCheckout(project: string, worktree: string): void {
-    const keys = this.selection.get();
-    const scope = this.scopes.get().find((entry) => entry.project === project && entry.worktree === worktree);
-    if (keys && scope && !keys.includes(scope.key)) this.setSelection([...keys, scope.key]);
-    const filter = this.projectFilter.get();
-    const id = scope?.projectId ?? this.catalog.value.get()?.find((entry) => entry.project.name === project)?.project.id;
-    if (filter && id && !filter.includes(id)) this.setProjectFilter([...filter, id]);
-  }
-
   #selectScopes(): void {
-    const keys = this.selection.get();
-    const filter = this.projectFilter.get();
-    const selected = this.scopes.get().filter(({ key, projectId }) =>
-      (keys === null || keys.includes(key)) && (filter === null || filter.includes(projectId)));
+    const choices = this.choices.get();
+    const selected = this.scopes.get().filter(({ projectId, worktree }) =>
+      choices.chosen(projectId, worktree) && this.passes(projectId));
     const previous = this.selected.get();
     if (selected.length !== previous.length || selected.some((scope, index) => scope !== previous[index])) {
       this.selected.set(selected);

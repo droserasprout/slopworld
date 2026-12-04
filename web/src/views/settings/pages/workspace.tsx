@@ -17,7 +17,7 @@ export function Sidebar() {
       }} />
     </SettingRow>
     {c.select("device", "sidebarSide", "Sidebar position", options(["left", "Left"], ["right", "Right"]), "left")}
-    {c.check("device", "agentIndicators", "Show agent startup and network indicators", true)}
+    {c.check("device", "agentIndicators", "Show agent status indicators", true, "Show [a]utostart, [h]ost-network, and other flags in agent rows")}
     <AgentFilter />
     {c.check("device", "statusbarUsage", "Show provider usage in the top bar", true)}
     {c.check("device", "statusbarJukebox", "Show jukebox", true)}

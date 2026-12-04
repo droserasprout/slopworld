@@ -102,8 +102,16 @@ export function Sidebar() {
         onLostPointerCapture={(event) => stopResize(event, false)} onKeyDown={resizeByKey} />
       <button type="button" class={["sidebar-tab", "sidebar-project-filter", { active: projectFilter() !== null }]}
         aria-label="Filter projects" aria-haspopup="menu" id="sidebar-project-filter"
-        disabled={!filterReady()} title={filterReady() ? undefined : "Waiting for the project catalog"}
-        onClick={(event) => openProjectFilter(app.services.projects, event.currentTarget)}>
+        disabled={!filterReady()} title={!filterReady() ? "Waiting for the project catalog"
+          : projectFilter() === null ? "Every project. Click to show only some of them, or choose worktrees. Middle-click to reset this filter."
+          : "Showing some projects. Click to tick another, or all of them. Middle-click to reset this filter."}
+        onClick={(event) => openProjectFilter(app.services.projects, event.currentTarget)}
+        onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
+        onAuxClick={(event) => {
+          if (event.button !== 1 || !filterReady()) return;
+          event.preventDefault();
+          app.services.projects.resetFilter();
+        }}>
         {projectFilter() === null ? "All projects" : projectFilter()?.length ? "Filtered projects" : "No projects"}
       </button>
       <section class="sidebar-tree" aria-label="Workspace tree"

@@ -5,20 +5,7 @@
   gap: var(--space-3);
 }
 .browse-scope { padding: var(--space-3); }
-.scope-picker { flex: 1; min-width: 0; }
-.scope-picker summary {
-  cursor: pointer;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-}
-.scope-picker-options {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  max-height: 35vh;
-  overflow: auto;
-}
+.browse-scope:empty { display: none; }
 .browse-secondary { color: var(--fg-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .project-view {
   width: 100%;

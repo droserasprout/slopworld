@@ -2,7 +2,7 @@
 //! then results grouped project › checkout › file › match. The daemon runs ripgrep.
 
 import { For, onSettled, Show } from "solid-js";
-import { useApp, type AppContext } from "../../app/context";
+import { currentApp, useApp, type AppContext } from "../../app/context";
 import type { FileTarget } from "../../app/services/files";
 import type { SearchDraft, SearchGroup } from "../../app/services/search";
 import type { SearchMatch } from "../../protocol/gen/slopworld_pb";
@@ -11,16 +11,42 @@ import { fail } from "../../ui/kit/failure";
 import { openMenu, type MenuItem } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import { editInEditor, fileActionItems } from "../../views/files/FileMenu";
-import { ScopePicker } from "../../views/projects/ScopePicker";
+import { CheckoutStatus } from "../../views/projects/CheckoutStatus";
 import { viewInPager } from "../../views/readers/hostReaders";
 import { HeadingRow, NoteRow, RowActions, type RowAct } from "../browse/BrowseRows";
 import type { SidebarTab } from "../registry";
+import { FoldAction } from "../TabAction";
 import "./search.css";
 import { Icon } from "../../ui/kit/Icon";
 
-export const searchTab: SidebarTab = {
-  id: "search", title: "Search", icon: "search", key: "F4", order: 4, component: SearchTab,
+/** Every project, checkout and file fold of the current results (mod `ResultTree.SetAllFolded`). */
+function resultKeys(): string[] {
+  const groups = currentApp().services.search.results.value.get() ?? [];
+  return [...new Set(groups.flatMap((group) => [projectKey(group), group.scope.key,
+    ...byFile(group.matches).map(([path]) => fileKey(group, path))]))];
+}
+
+const searchFolds = {
+  allFolded: () => {
+    const keys = resultKeys();
+    return keys.length > 0 && keys.every((key) => currentApp().services.search.folds.isCollapsed(key));
+  },
+  setAll: (folded: boolean) => currentApp().services.search.folds.setAll(resultKeys(), folded),
 };
+
+export const searchTab: SidebarTab = {
+  id: "search", title: "Search", icon: "search", key: "F4", order: 4, component: SearchTab, actions: SearchActions,
+  folds: searchFolds,
+};
+
+/** Fold all (mod `Sidebar.DrawSearchActions`). */
+function SearchActions() {
+  const { services: { search } } = useApp();
+  const collapsed = useValue(search.folds.collapsed);
+  const results = useValue(search.results.value);
+  const folded = () => (collapsed(), results(), searchFolds.allFolded());
+  return <FoldAction folded={folded()} setAll={searchFolds.setAll} />;
+}
 
 type Option = "case" | "word" | "regex" | "ignored" | "useInclude" | "useExclude";
 const OPTIONS: readonly { key: Option; label: string; tip: string }[] = [
@@ -53,7 +79,7 @@ function SearchTab() {
 
   return (
     <section class="workspace-search">
-      <ScopePicker />
+      <CheckoutStatus />
       <form class="search-form" onSubmit={(event) => { event.preventDefault(); query.blur(); search.submit(); }}>
         <div class="search-query">
           <input ref={(element) => { query = element; seed("q")(element); }} class="input" type="search"

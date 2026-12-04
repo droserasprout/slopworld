@@ -4,7 +4,7 @@
 
 import { For, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useApp, type AppContext } from "../../app/context";
+import { currentApp, useApp, type AppContext } from "../../app/context";
 import {
   describeStatus, GitStatus, hasStaged, nodeKey, repoFile, type GitNode, type GitRepo,
 } from "../../app/services/git";
@@ -21,20 +21,50 @@ import {
 import { canView } from "../../views/files/fileTypes";
 import { diffAll, openNodeDiff } from "../../views/git/gitDiffs";
 import { commitStaged, mutateRepo, stageAll, unstageAll } from "../../views/git/gitActions";
-import { ScopePicker } from "../../views/projects/ScopePicker";
+import { CheckoutStatus } from "../../views/projects/CheckoutStatus";
 import {
   Figure, GroupActions, HeadingRow, NoteRow, RowActions, useEmptyReason, type RowAct,
 } from "../browse/BrowseRows";
 import { checkoutHeadings, type CheckoutHeading } from "../browse/checkouts";
 import type { SidebarTab } from "../registry";
+import { FoldAction, TabAction } from "../TabAction";
 import { fileIcon } from "../files/icons";
 import "../files/files.css";
 import { Icon } from "../../ui/kit/Icon";
 
-export const gitTab: SidebarTab = {
-  id: "git", title: "Git", icon: "git", key: "F3", order: 3, component: GitTab,
-  refresh: ({ services: { git, projects } }) => { for (const scope of projects.selected.get()) void git.fetch(scope); },
+/** Checkout heading keys of the shown checkouts: what Fold all folds. */
+function headingKeys(app: AppContext): string[] {
+  return checkoutHeadings(app.services.projects.selected.get(), (scope) => scope.branch, true).map(({ key }) => key);
+}
+
+const gitFolds = {
+  allFolded: () => {
+    const keys = headingKeys(currentApp());
+    return keys.length > 0 && keys.every((key) => currentApp().services.git.headings.isCollapsed(key));
+  },
+  setAll: (folded: boolean) => currentApp().services.git.headings.setAll(headingKeys(currentApp()), folded),
 };
+
+const refreshAll = ({ services: { git, projects } }: AppContext) => { for (const scope of projects.selected.get()) void git.fetch(scope); };
+
+export const gitTab: SidebarTab = {
+  id: "git", title: "Git", icon: "git", key: "F3", order: 3, component: GitTab, actions: GitActions,
+  refresh: refreshAll, folds: gitFolds,
+};
+
+/** Fold all and Refresh (mod `Sidebar.DrawGitActions`). */
+function GitActions() {
+  const app = useApp();
+  const collapsed = useValue(app.services.git.headings.collapsed);
+  const scopes = useValue(app.services.projects.selected);
+  const folded = () => (collapsed(), scopes(), gitFolds.allFolded());
+  return (
+    <>
+      <FoldAction folded={folded()} setAll={gitFolds.setAll} />
+      <TabAction icon="refresh" tip="Refresh Git status for every working tree." run={() => refreshAll(app)} />
+    </>
+  );
+}
 
 const INDENT = 11;
 
@@ -58,7 +88,7 @@ function GitTab() {
 
   return (
     <div class="git-sidebar">
-      <ScopePicker />
+      <CheckoutStatus />
       <Show when={!scopes().length}>
         <NoteRow>{emptyReason()}</NoteRow>
       </Show>
