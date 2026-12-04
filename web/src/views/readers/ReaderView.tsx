@@ -15,6 +15,7 @@ import { MarkdownPreview, type CodeHighlighter } from "../markdown/MarkdownPrevi
 import type { ViewDefinition, ViewProps } from "../registry";
 import { codeTheme } from "./codeTheme";
 import { parseLineTarget } from "./targets";
+import { readerRevisions } from "./readerRefresh";
 import { ReaderImage, type ImageSize } from "./ReaderImage";
 import "./reader.css";
 
@@ -40,6 +41,9 @@ function ReaderView(props: ViewProps) {
   const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [revision, setRevision] = createSignal(0);
+  const revisions = useValue(readerRevisions);
+  // The file watcher's count for this pane: a changed file reloads it like Reload does.
+  const changed = createMemo(() => revisions().get(props.pane.id) ?? 0);
   const [source, setSource] = createSignal(false);
   const layers = useValue(preferences.layers);
   const [highlighted, setHighlighted] = createSignal<string>();
@@ -90,7 +94,7 @@ function ReaderView(props: ViewProps) {
   createEffect(themePath, (plain) => plain ? files.themes.retain() : undefined);
 
   createEffect(
-    () => [identity(), revision(), connection().kind, generation()] as const,
+    () => [identity(), revision(), changed(), connection().kind, generation()] as const,
     ([target], previous) => {
       const scope = scopes().find(({ key }) => key === props.pane.props.scope);
       const path = props.pane.props.path ?? "";

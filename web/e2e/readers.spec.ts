@@ -1,3 +1,5 @@
+import { appendFile, unlink, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 // The native Markdown and image readers (mod `MarkdownPreview`, `ImagePreview`).
@@ -104,4 +106,41 @@ test("the image reader fits, shows its size, and toggles to 100%", async ({ page
 
   await openDoc(page, "pixel.png");
   await expect(toolbar.locator(".reader-dimensions")).toHaveText("1 × 1");
+});
+
+test("an open reader follows its file: reloads on change and closes when it is gone", async ({ page }) => {
+  const file = join(dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!), "docs", "live.md");
+  await openDoc(page, "live.md");
+  const doc = body(page).locator(".markdown-reader");
+  await expect(doc.getByRole("heading", { name: "Live" })).toBeVisible();
+  // The first check sets the baseline; let it pass before the change.
+  await page.waitForTimeout(6_000);
+  await writeFile(file, "# Changed\n");
+  await expect(doc.getByRole("heading", { name: "Changed" })).toBeVisible({ timeout: 15_000 });
+  await unlink(file);
+  await expect(page.getByRole("tree", { name: "Agents" }).getByRole("treeitem", { name: /live\.md/ })).toHaveCount(0, { timeout: 15_000 });
+});
+
+test("a pager restarts on its changed file in the same pane", async ({ page }) => {
+  if (await page.getByRole("region", { name: "Files" }).count() === 0) await page.keyboard.press("F2");
+  const files = page.getByRole("region", { name: "Files" });
+  const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
+  if (await root.getAttribute("aria-expanded") !== "true") await root.click();
+  await files.locator(".browse-row").filter({ hasText: "editable.txt" }).click();
+  const pager = () => page.evaluate(() => {
+    type Pane = { id: string; view: string; props: Record<string, string> };
+    type Node = { panes?: Pane[]; children?: Node[] };
+    const app = (window as unknown as { slopApp: { workspace: { layout: { get(): Node | null } } } }).slopApp;
+    const all: Pane[] = [];
+    const walk = (node: Node | null) => { if (!node) return; all.push(...node.panes ?? []); node.children?.forEach(walk); };
+    walk(app.workspace.layout.get());
+    const pane = all.find((entry) => entry.view === "terminal" && entry.props.intent === "view" && entry.props.path === "editable.txt");
+    return pane ? `${pane.id} ${pane.props.session}` : "";
+  });
+  await expect.poll(pager, { timeout: 15_000 }).not.toBe("");
+  const [paneId, session] = (await pager()).split(" ");
+  await page.waitForTimeout(6_000);
+  await appendFile(process.env.SLOPWORLD_E2E_EDIT_FILE!, "appended\n");
+  await expect.poll(pager, { timeout: 15_000 }).not.toBe(`${paneId} ${session}`);
+  expect((await pager()).split(" ")[0]).toBe(paneId);
 });
