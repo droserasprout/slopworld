@@ -107,10 +107,10 @@ function FilesTab() {
   );
 }
 
-/** Text files offer View and Edit, changed ones Diff; images offer View (`FilesBrowser.Acts`). */
+/** Text files offer View and Edit, changed ones Diff; images offer View (`FilesBrowser.Acts`); SVG is both. */
 function rowActs(app: ReturnType<typeof useApp>, target: FileTarget): RowAct[] {
   const name = baseName(target.path);
-  if (isImage(name)) return ["view"];
+  if (isImage(name) && !isText(name)) return ["view"];
   if (!isText(name)) return [];
   return app.services.git.changedFile(target) ? ["view", "edit", "diff"] : ["view", "edit"];
 }

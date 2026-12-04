@@ -1,57 +1,62 @@
-//! Scoped image loading and data URLs for the browser and Tauri shells.
+//! Image reader body (mod `ImagePreview`): the daemon's bounded bytes as an object URL,
+//! fit to the pane or at 100%, over a checkerboard so transparency shows.
 
 import { createEffect, createSignal, Show } from "solid-js";
-import { useApp } from "../../app/context";
-import type { FileTarget } from "../../app/services/files";
-import { Resource } from "../../hub/resource";
 import { Status } from "../../ui/kit/Fields";
 
-export function ReaderImage(props: { bytes: Uint8Array; alt: string }) {
+/** The type to label bytes with: sniffed from the header, SVG by name (it has none). */
+export function imageMime(bytes: Uint8Array, name: string): string {
+  const at = (offset: number, text: string) => [...text].every((char, index) => bytes[offset + index] === char.charCodeAt(0));
+  if (bytes[0] === 0x89 && at(1, "PNG")) return "image/png";
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return "image/jpeg";
+  if (at(0, "GIF8")) return "image/gif";
+  if (at(0, "RIFF") && at(8, "WEBP")) return "image/webp";
+  if (at(0, "BM")) return "image/bmp";
+  if (at(4, "ftypavi")) return "image/avif";
+  if (bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 1 && bytes[3] === 0) return "image/x-icon";
+  if (/\.svg$/i.test(name)) return "image/svg+xml";
+  return "application/octet-stream";
+}
+
+export function imageUrl(bytes: Uint8Array, name: string): string {
+  return URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: imageMime(bytes, name) }));
+}
+
+export interface ImageSize {
+  width: number;
+  height: number;
+}
+
+export function ReaderImage(props: {
+  bytes: Uint8Array;
+  name: string;
+  actualSize: boolean;
+  onToggle: () => void;
+  onSize: (size: ImageSize | undefined) => void;
+}) {
   const [url, setUrl] = createSignal("");
   const [failed, setFailed] = createSignal(false);
   createEffect(() => props.bytes, (bytes) => {
-    const mime = bytes[0] === 0x89 ? "image/png" : "image/jpeg";
-    const reader = new FileReader();
-    setUrl("");
+    const next = imageUrl(bytes, props.name);
     setFailed(false);
-    reader.onload = () => {
-      if (typeof reader.result === "string") setUrl(reader.result);
-      else setFailed(true);
-    };
-    reader.onerror = () => setFailed(true);
-    reader.readAsDataURL(new Blob([new Uint8Array(bytes)], { type: mime }));
-    return () => {
-      reader.onload = null;
-      reader.onerror = null;
-      if (reader.readyState === FileReader.LOADING) reader.abort();
-    };
+    setUrl(next);
+    props.onSize(undefined);
+    return () => URL.revokeObjectURL(next);
   });
   return (
-    <Show when={!failed()} fallback={<Status error={`Could not display ${props.alt}.`} />}>
+    <Show when={!failed()} fallback={<Status error={`Could not display image: the browser cannot decode ${props.name}.`} />}>
       <Show when={url()}>
-        <img class="reader-image" src={url()} alt={props.alt} onError={() => setFailed(true)} />
+        <div class={["reader-image-frame", { actual: props.actualSize }]}>
+          <img class="reader-image" src={url()} alt={props.name}
+            title={props.actualSize ? "Click to fit" : "Click for 100%"}
+            onClick={() => props.onToggle()}
+            onLoad={(event) => {
+              const image = event.currentTarget;
+              props.onSize(image.naturalWidth ? { width: image.naturalWidth, height: image.naturalHeight } : undefined);
+            }}
+            onError={() => { setFailed(true); props.onSize(undefined); }} />
+        </div>
       </Show>
     </Show>
   );
-}
-
-export function InlineImage(props: { target: FileTarget; alt: string }) {
-  const { hub, services: { files } } = useApp();
-  const [bytes, setBytes] = createSignal<Uint8Array>();
-  const [error, setError] = createSignal("");
-  createEffect(
-    () => props.target,
-    (target) => {
-      const resource = new Resource(hub, { load: () => files.image(target) });
-      const offValue = resource.value.subscribe((value) => setBytes(value ?? undefined));
-      const offError = resource.error.subscribe((error) => setError(error ?? ""));
-      setBytes(undefined);
-      setError("");
-      const release = resource.retain();
-      return () => { release(); offValue(); offError(); };
-    },
-  );
-  return <Show when={bytes()} fallback={<span title={error()}>{props.alt}</span>}>
-    {(value) => <ReaderImage bytes={value()} alt={props.alt} />}
-  </Show>;
 }

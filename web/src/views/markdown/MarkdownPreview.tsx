@@ -1,106 +1,208 @@
-//! Markdown uses text nodes and explicit actions for links and scoped local images.
+//! Native Markdown reader (mod `MarkdownPreview`). markdown-it builds the HTML and
+//! DOMPurify keeps the display subset: no scripts, forms, styles or page classes.
+//! Nothing in the document reaches the network: checkout images load through the
+//! daemon as the reader scrolls to them, data images show as they are, remote images
+//! stay as their alt text. Links open checkout files in the reader, external pages
+//! in the browser, and `#section` scrolls within the document.
 
-import { createMemo, For, Match, Show, Switch } from "solid-js";
-import { Dynamic } from "@solidjs/web";
-import { useApp } from "../../app/context";
+import { createEffect, onCleanup } from "solid-js";
+import DOMPurify from "dompurify";
+import { useApp, type AppContext } from "../../app/context";
 import { isImage, type FileTarget } from "../../app/services/files";
-import { InlineImage } from "../readers/ReaderImage";
-import { openReader, resolveRelative } from "../readers/targets";
-import { parseMarkdown, type Block } from "./markdown";
+import { describeError } from "../../protocol/wire";
+import { parseLine } from "../../terminal/sgr";
+import { css, defaultTheme } from "../../terminal/theme";
+import { openUrl } from "../../terminal/links";
+import { showNotice } from "../../ui/kit/notice";
+import { canView } from "../files/fileTypes";
+import { imageUrl } from "../readers/ReaderImage";
+import { openReader } from "../readers/targets";
+import { renderMarkdown, resolveReference } from "./markdown";
 import "./markdown.css";
 
-interface DocumentProps {
-  target: FileTarget;
-  source: string;
+/** Ids get this prefix so a heading named "body" cannot shadow a page global. */
+const ID_PREFIX = "user-content-";
+/** Checkout images loading at once (mod `MarkdownImageBudget.MaxPending`). */
+const IMAGE_CONCURRENCY = 2;
+
+let purifier: ReturnType<typeof DOMPurify> | undefined;
+function purify(): ReturnType<typeof DOMPurify> {
+  if (purifier) return purifier;
+  purifier = DOMPurify(window);
+  // Sources move aside while the document is still inert, so the browser fetches
+  // nothing before the preview has decided what each image may load.
+  purifier.addHook("afterSanitizeAttributes", (node) => {
+    if (node.nodeName !== "IMG") return;
+    const source = node.getAttribute("src");
+    node.removeAttribute("src");
+    if (source) node.setAttribute("data-source", source);
+  });
+  return purifier;
+}
+const PURIFY_CONFIG = {
+  RETURN_DOM_FRAGMENT: true as const,
+  SANITIZE_NAMED_PROPS: true,
+  FORBID_TAGS: ["style", "form", "input", "button", "select", "textarea", "video", "audio", "source", "picture", "track"],
+  FORBID_ATTR: ["style", "class", "srcset", "background", "poster", "action", "formaction"],
+};
+
+export interface CodeHighlighter {
+  (code: string, language: string): Promise<string | undefined>;
 }
 
-const inline = /(!?)\[([^\]\n]*)\]\(<?([^\s)<>]+)>?(?:\s+"[^"]*")?\)|`([^`\n]+)`|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*|~~([^~\n]+)~~|<((?:https?:\/\/)[^<>\s]+)>|(?: {2,}|\\)\n/g;
-const headings = ["h1", "h2", "h3", "h4", "h5", "h6"] as const;
+interface PreviewProps {
+  text: string;
+  target: FileTarget;
+  source: string;
+  highlight?: CodeHighlighter;
+}
 
-function relativeTarget(file: FileTarget, href: string): FileTarget | undefined {
-  if (/^[a-z][a-z\d+.-]*:/i.test(href) || href.startsWith("/") || href.startsWith("#")) return;
-  try {
-    const name = decodeURIComponent(href.split(/[?#]/, 1)[0] ?? "");
-    if (!name || name.startsWith("/") || name.includes("\0")) return;
-    const path = resolveRelative(file.path.split("/").slice(0, -1).join("/"), name);
-    if (path) return { scope: file.scope, path };
-  } catch {
-    // Malformed escapes are displayed as text.
+export function MarkdownPreview(props: PreviewProps) {
+  const app = useApp();
+  let root!: HTMLElement;
+
+  createEffect(
+    () => [props.text, props.target.scope.key, props.target.path, props.highlight] as const,
+    ([text]) => {
+      root.replaceChildren(purify().sanitize(renderMarkdown(text), PURIFY_CONFIG) ?? "");
+      drawTasks(root);
+      const stopImages = loadImages(app, root, props.target);
+      const stopCode = props.highlight ? highlightCode(root, props.highlight) : undefined;
+      return () => { stopImages(); stopCode?.(); };
+    },
+  );
+
+  function onClick(event: MouseEvent): void {
+    const link = (event.target as Element | null)?.closest?.("a[href]");
+    if (!link || !root.contains(link) || event.button !== 0) return;
+    event.preventDefault();
+    const reference = resolveReference(props.target.path, link.getAttribute("href") ?? "");
+    if (reference.kind === "anchor") {
+      const id = reference.id.startsWith(ID_PREFIX) ? reference.id : ID_PREFIX + reference.id;
+      root.querySelector(`[id="${CSS.escape(id)}"], a[name="${CSS.escape(id)}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (reference.kind === "external") {
+      void openUrl(app.hub.transport.kind, reference.url).catch(() => showNotice("Could not open the link", "danger"));
+    } else if (reference.kind === "local") {
+      // Linked files stay in the checkout's reader, as in the mod; binaries have none.
+      if (!canView(reference.path)) showNotice("Binary local links are not previewable", "danger");
+      else openReader(app, { scope: props.target.scope, path: reference.path }, reference.line, props.source);
+    }
+  }
+
+  function onPointerOver(event: PointerEvent): void {
+    const link = (event.target as Element | null)?.closest?.("a[href]");
+    if (!link || link.hasAttribute("title")) return;
+    const reference = resolveReference(props.target.path, link.getAttribute("href") ?? "");
+    const tip = reference.kind === "external" ? reference.url
+      : reference.kind === "local" ? reference.path + (reference.line ? `:${reference.line}` : "")
+      : reference.kind === "anchor" ? "" : "This link does not lead anywhere the reader can open";
+    if (tip) link.setAttribute("title", tip);
+  }
+
+  onCleanup(() => root?.replaceChildren());
+  return <article class="markdown-reader" ref={root} onClick={onClick} onPointerOver={onPointerOver} />;
+}
+
+/** `[ ]` / `[x]` markers from the parser become read-only checkboxes. */
+function drawTasks(root: HTMLElement): void {
+  for (const marker of root.querySelectorAll<HTMLElement>("span[data-task]")) {
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.disabled = true;
+    box.checked = marker.dataset.task === "done";
+    box.className = "markdown-task";
+    marker.replaceWith(box);
   }
 }
 
-function Inline(props: DocumentProps & { text: string }) {
-  const app = useApp();
-  const pieces = createMemo(() => {
-    const text = props.text.replace(/<!--[^]*?-->/g, "");
-    const segments: { plain?: string; style?: RegExpMatchArray }[] = [];
-    let offset = 0;
-    for (const match of text.matchAll(inline)) {
-      if (offset < match.index) segments.push({ plain: text.slice(offset, match.index).replaceAll("\n", " ") });
-      segments.push({ style: match });
-      offset = match.index + match[0].length;
+/**
+ * Load each image as it nears the viewport, at most two at a time. Object URLs and
+ * pending reads die with the document; a remote image keeps its alt text.
+ */
+function loadImages(app: AppContext, root: HTMLElement, target: FileTarget): () => void {
+  const urls: string[] = [];
+  const queue: HTMLImageElement[] = [];
+  let running = 0;
+  let live = true;
+
+  const unavailable = (image: HTMLImageElement, reason: string) => {
+    const label = document.createElement("span");
+    label.className = "markdown-image-missing";
+    label.textContent = image.alt || "image";
+    label.title = reason;
+    image.replaceWith(label);
+  };
+  const pump = () => {
+    while (live && running < IMAGE_CONCURRENCY && queue.length) {
+      const image = queue.shift()!;
+      const reference = resolveReference(target.path, image.dataset.source ?? "", true);
+      if (reference.kind !== "local") continue;
+      running++;
+      app.services.files.image({ scope: target.scope, path: reference.path }).then((bytes) => {
+        if (!live) return;
+        const url = imageUrl(bytes, reference.path);
+        urls.push(url);
+        image.onerror = () => unavailable(image, `The browser cannot decode ${reference.path}.`);
+        image.src = url;
+      }, (failure: unknown) => {
+        if (live) unavailable(image, `${reference.path}: ${describeError(failure)}`);
+      }).finally(() => {
+        running--;
+        pump();
+      });
     }
-    if (offset < text.length) segments.push({ plain: text.slice(offset).replaceAll("\n", " ") });
-    return segments;
-  });
-  return <For each={pieces()}>{({ plain, style }) => {
-    if (!style) return plain;
-    const [, image, title, url, code, strong, emphasis, strike, auto] = style;
-    if (code) return <code>{code}</code>;
-    if (strong) return <strong>{strong}</strong>;
-    if (emphasis) return <em>{emphasis}</em>;
-    if (strike) return <del>{strike}</del>;
-    const href = url ?? auto;
-    if (!href) return <br />;
-    const target = relativeTarget(props.target, href);
-    if (image) return target && isImage(target.path) ? <InlineImage target={target} alt={title ?? ""} /> : <span>{title}</span>;
-    if (target) return <button type="button" class="markdown-link"
-      onClick={() => openReader(app, target, undefined, props.source)}>{title}</button>;
-    if (/^https?:\/\//i.test(href)) return <a href={href} target="_blank" rel="noopener noreferrer">{title ?? href}</a>;
-    return title ?? href;
-  }}</For>;
+  };
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      observer.unobserve(entry.target);
+      queue.push(entry.target as HTMLImageElement);
+    }
+    pump();
+  }, { rootMargin: "600px 0px" });
+
+  for (const image of root.querySelectorAll<HTMLImageElement>("img[data-source]")) {
+    const source = image.dataset.source ?? "";
+    const reference = resolveReference(target.path, source, true);
+    if (reference.kind === "data") image.src = reference.url;
+    else if (reference.kind === "local" && isImage(reference.path)) {
+      image.classList.add("markdown-image-pending");
+      image.addEventListener("load", () => image.classList.remove("markdown-image-pending"), { once: true });
+      observer.observe(image);
+    } else if (/^(?:https?:)?\/\//i.test(source)) unavailable(image, `Remote images are not loaded: ${source}`);
+    else unavailable(image, `Not an image in this checkout: ${source}`);
+  }
+  return () => {
+    live = false;
+    observer.disconnect();
+    for (const url of urls) URL.revokeObjectURL(url);
+  };
 }
 
-function Blocks(props: DocumentProps & { blocks: Block[] }) {
-  return <For each={props.blocks}>{(block) => (
-    <Switch>
-      <Match when={block.kind === "heading" && block}>
-        {(value) => <Dynamic component={headings[(value().level ?? 1) - 1]!}><Inline {...props} text={value().text} /></Dynamic>}
-      </Match>
-      <Match when={block.kind === "paragraph" && block}>
-        {(value) => <p><Inline {...props} text={value().text} /></p>}
-      </Match>
-      <Match when={block.kind === "code" && block}>
-        {(value) => <pre><code>{value().text}</code></pre>}
-      </Match>
-      <Match when={block.kind === "quote" && block}>
-        {(value) => <blockquote><Blocks {...props} blocks={value().children} /></blockquote>}
-      </Match>
-      <Match when={block.kind === "list" && block}>
-        {(value) => (
-          <Dynamic component={value().ordered ? "ol" : "ul"}>
-            <For each={value().items}>{(item) => <li><Blocks {...props} blocks={item} /></li>}</For>
-          </Dynamic>
-        )}
-      </Match>
-      <Match when={block.kind === "table" && block}>
-        {(value) => (
-          <table>
-            <thead><tr><For each={value().headers}>{(cell) => <th><Inline {...props} text={cell} /></th>}</For></tr></thead>
-            <tbody><For each={value().rows}>{(row) => <tr>
-              <For each={row}>{(cell) => <td><Inline {...props} text={cell} /></td>}</For>
-            </tr>}</For></tbody>
-          </table>
-        )}
-      </Match>
-      <Match when={block.kind === "rule"}><hr /></Match>
-    </Switch>
-  )}</For>;
-}
-
-export function MarkdownPreview(props: DocumentProps & { text: string }) {
-  const blocks = createMemo(() => parseMarkdown(props.text));
-  return <article class="markdown-reader">
-    <Show when={blocks().length}><Blocks target={props.target} source={props.source} blocks={blocks()} /></Show>
-  </article>;
+/** Color fenced blocks that name a language with the daemon's highlighter. */
+function highlightCode(root: HTMLElement, highlight: CodeHighlighter): () => void {
+  let live = true;
+  for (const block of root.querySelectorAll<HTMLElement>("pre[data-lang] > code")) {
+    const language = block.parentElement!.dataset.lang!;
+    const code = block.textContent ?? "";
+    void highlight(code.replace(/\n$/, ""), language).then((colored) => {
+      if (!live || !colored) return;
+      const lines = colored.split(/\r?\n/).map((line) => parseLine(line, defaultTheme));
+      // A highlighter that changed the text is ignored, as the source reader does.
+      if (lines.map((runs) => runs.map((run) => run.text).join("")).join("\n") !== code.replace(/\n$/, "")) return;
+      const fragment = document.createDocumentFragment();
+      lines.forEach((runs, index) => {
+        for (const run of runs) {
+          const span = document.createElement("span");
+          span.textContent = run.text;
+          if (run.fg !== defaultTheme.fg) span.style.color = css(run.fg);
+          if (run.bold) span.style.fontWeight = "bold";
+          fragment.append(span);
+        }
+        if (index < lines.length - 1) fragment.append("\n");
+      });
+      block.replaceChildren(fragment);
+    }, () => { /* uncolored code is still readable */ });
+  }
+  return () => { live = false; };
 }

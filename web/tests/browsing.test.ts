@@ -22,7 +22,6 @@ import { agentTree } from "../src/sidebar/tree/policy";
 import { sidebarTabs } from "../src/sidebar/registry";
 import "../src/views/index";
 import { viewDefinition } from "../src/views/registry";
-import { parseMarkdown } from "../src/views/markdown/markdown";
 import { parseLineTarget, resolveRelative } from "../src/views/readers/targets";
 
 function deferred<T>() {
@@ -292,14 +291,5 @@ describe("file coordinates", () => {
     expect(fileActionCommand("inspect {{ absolute_path }} {{ relative_path }}",
       "/repo/{{ relative_path }}", "it's here"))
       .toBe("inspect '/repo/{{ relative_path }}' 'it'\\''s here'");
-  });
-
-  it("keeps fenced code whitespace and treats raw HTML as display text", () => {
-    expect(parseMarkdown("# File\n\n\x60\x60\x60ts\n  const value = 1;\n\x60\x60\x60\n\n<script>example</script>"))
-      .toEqual([
-        { kind: "heading", level: 1, text: "File" },
-        { kind: "code", language: "ts", text: "  const value = 1;" },
-        { kind: "paragraph", text: "<script>example</script>" },
-      ]);
   });
 });

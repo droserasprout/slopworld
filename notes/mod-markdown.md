@@ -27,3 +27,8 @@ Match catalog keys before Unicode text elements so joined emoji stay intact on M
 Clipboard text retains the original Unicode sequences.
 `StyleSet` measurement retains whitespace advances even though native `CalcSize`
 excludes trailing spaces; cached character widths and wrapped chunks share that rule.
+
+The web client's reader (`web/src/views/markdown/`) uses markdown-it and DOMPurify
+instead. Image sources move to `data-source` inside the sanitizer hook, before the
+fragment reaches the page: setting `src` any later lets the browser fetch remote
+images. Checkout images load through the daemon's image route; remote ones stay alt text.

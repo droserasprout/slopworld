@@ -32,6 +32,8 @@ metadata; it does not include their full license texts or notices.
 | [Unicode emoji data 17.0](https://www.unicode.org/emoji/17.0/) | Unicode License v3 | [License](unicode/LICENSE.txt) | Unicode, Inc.; emoji sequence catalog generated from `emoji-test.txt`. |
 | [Harmony](https://github.com/pardeike/Harmony) | MIT | [License](runtime/0Harmony.LICENSE.txt) | Andreas Pardeike; mod runtime library. |
 | Google.Protobuf | BSD 3-Clause | [License](runtime/Google.Protobuf.LICENSE.txt) | Mod runtime library. |
+| [markdown-it](https://github.com/markdown-it/markdown-it) with entities, linkify-it, mdurl, uc.micro and punycode.js | MIT; entities BSD 2-Clause | [License texts](markdown-it/) | Vitaly Puzrin, Alex Kocharin and contributors; web client Markdown reader. |
+| [DOMPurify](https://github.com/cure53/DOMPurify) | Apache 2.0 (selected from MPL-2.0 OR Apache-2.0) | [License](dompurify/LICENSE) | Cure53 and contributors; web client Markdown HTML sanitizing. |
 | AngleSharp | MIT | [License](runtime/AngleSharp.LICENSE.txt) | Mod HTML parser. |
 | Markdig | BSD 2-Clause | [License](runtime/Markdig.LICENSE.txt) | Mod runtime library. |
 | Newtonsoft.Json | MIT | [License](runtime/Newtonsoft.Json.LICENSE.txt) | Mod runtime library. |
