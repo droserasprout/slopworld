@@ -17,8 +17,8 @@ export const jukeboxView: ViewDefinition = {
 };
 
 const outputs = [
-  { value: "host", label: "Daemon host" },
-  { value: "local", label: "This browser" },
+  { value: "host", label: "Server (shared)" },
+  { value: "local", label: "This device" },
 ] as const;
 
 function JukeboxView() {
@@ -66,8 +66,10 @@ function JukeboxView() {
           </Field>
         </div>
         <div class="jukebox-toolbar">
+          <Button disabled={!canPlay() || spotify()} title="Previous" onClick={() => jukebox.previous()}>⏮</Button>
           <Button kind="primary" disabled={!canPlay()} onClick={() => jukebox.toggle()}>{action()}</Button>
-          <Button disabled={!canPlay() || spotify()} onClick={() => jukebox.next()}>Next</Button>
+          <Button disabled={!canPlay() || spotify()} title="Next" onClick={() => jukebox.next()}>⏭</Button>
+          <Button disabled={!canPlay() || spotify()} title="Shuffle" onClick={() => jukebox.shuffle()}>⤨</Button>
           <label class="jukebox-volume">
             <span>Volume</span>
             <input type="range" min="0" max="100" value={Math.round(playback().volume * 100)} disabled={!canPlay()}
@@ -85,21 +87,19 @@ function JukeboxView() {
         <Status error={error() || playback().error || (isHost() ? sharedError() : undefined)} />
       </section>
 
-      <Show when={isHost()}>
-        <section class="jukebox-section" aria-label="Music">
+      <section class="jukebox-section" aria-label="Music">
           <h2>Music</h2>
           <div class="jukebox-toolbar">
             <Show when={!hidden().includes("ost")}>
-              <Button disabled={!canPlay()} onClick={() => jukebox.soundtrack()}>Play soundtrack</Button>
+              <Button disabled={!canPlay()} onClick={() => jukebox.pickOst()}>Play soundtrack</Button>
             </Show>
-            <Show when={caps()?.ncspot && !hidden().includes("spotify")}>
+            <Show when={isHost() && caps()?.ncspot && !hidden().includes("spotify")}>
               <Button disabled={!canPlay() || openingSpotify()} onClick={() => {
                 void jukebox.openSpotify((session) => openSession(session, true));
               }}>{openingSpotify() ? "Opening ncspot…" : "Open Spotify"}</Button>
             </Show>
           </div>
-        </section>
-      </Show>
+      </section>
 
       <section class="jukebox-section" aria-label="Radio stations">
         <header class="jukebox-toolbar">

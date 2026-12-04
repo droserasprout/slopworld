@@ -2,6 +2,7 @@
 
 import { Match, onSettled, Show, Switch } from "solid-js";
 import { useApp } from "../app/context";
+import { openJukeboxMenu } from "../views/jukebox/jukeboxMenu";
 import { openSettings } from "../views/settings/SettingsView";
 import { Sidebar } from "./Sidebar";
 import { TopBarContext } from "./TopBarContext";
@@ -50,8 +51,8 @@ export function App() {
         <button type="button" class="topbar-button" onClick={() => app.workspace.paletteOpen.set(true)} title="Command palette (Ctrl+`)">
           ⌘
         </button>
-        <button type="button" class="topbar-button" aria-label="Jukebox" title="Jukebox"
-          onClick={() => app.commands.run("jukebox.open")}>♫</button>
+        <button type="button" class="topbar-button" aria-label="Jukebox" title="Jukebox" aria-haspopup="menu"
+          onClick={(event) => openJukeboxMenu(app, event.currentTarget)}>♫</button>
         <button type="button" class="topbar-button" aria-label="Settings" title="Settings"
           onClick={() => openSettings(app)}>⚙</button>
         <WorkspaceClock />

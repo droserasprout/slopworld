@@ -1,5 +1,7 @@
 //! Per-listener encoded radio and ICY metadata. A response owns its station socket
 //! and registration from opening through disconnect, independently of the shared player.
+//! A playlist stream serves one entry per response, chosen by the listener; its title is
+//! the entry's. One response per file, because browsers differ on chained Ogg.
 
 use super::{
     STREAM_IDLE,
@@ -86,6 +88,7 @@ impl Listeners {
         self: &Arc<Self>,
         id: Uuid,
         url: String,
+        entry: Option<usize>,
         revoked: impl Future<Output = ()> + Send + 'static,
     ) -> Result<
         (
@@ -98,6 +101,19 @@ impl Listeners {
         let listener = registration.listener.clone();
         let opening = async move {
             tokio::task::spawn_blocking(move || {
+                let url = if super::m3u::is_playlist_url(&url) {
+                    let entries = super::m3u::fetch(&url, listener.cancelled.clone())
+                        .map_err(|error| io::Error::other(format!("{error:#}")))?;
+                    // Listeners count up past the end; the playlist loops.
+                    let Some(chosen) = entries.get(entry.unwrap_or(0) % entries.len()) else {
+                        return Err(io::Error::other("empty playlist"));
+                    };
+                    *listener.title.lock().unwrap_or_else(|p| p.into_inner()) =
+                        Some(chosen.title.clone());
+                    chosen.url.clone()
+                } else {
+                    url
+                };
                 let http = StationHttp::new(listener.cancelled.clone(), STREAM_IDLE);
                 http.open(&url, move |title| {
                     *listener.title.lock().unwrap_or_else(|p| p.into_inner()) = title;

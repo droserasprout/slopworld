@@ -25,6 +25,7 @@ pub(crate) async fn jukebox_presets() -> ApiResult<wire::JukeboxCatalog> {
                 .streams
                 .into_iter()
                 .map(|stream| wire::StationStream {
+                    playlist: stream.is_playlist(),
                     rate: stream.rate,
                     key: stream.key,
                     url: stream.url,

@@ -1,9 +1,19 @@
-//! One HTML audio decoder and ICY metadata poll per radio attempt.
+//! One HTML audio decoder per local playback attempt through the daemon's radio relay,
+//! with its title poll. A playlist stream (the OST) plays one entry per attempt.
+//! Never reuse a decoder across URLs: media events do not identify their original src.
 
 import { Value } from "../hub/value";
 import { media } from "../protocol/gen/routes";
 
-export type RadioState =
+export interface LocalMedia {
+  readonly station: string;
+  /** The requested stream first, then fallbacks for browsers that can't decode it. */
+  readonly streams: readonly string[];
+  /** For a playlist stream: the entry to play. The relay wraps past the end. */
+  readonly entry?: number;
+}
+
+export type PlaybackState =
   | { phase: "idle" | "starting" | "gesture" }
   | { phase: "playing"; title: string }
   | { phase: "error"; message: string };
@@ -15,8 +25,8 @@ interface Attempt {
   timer?: ReturnType<typeof setTimeout>;
 }
 
-export class RadioPlayback {
-  readonly state = new Value<RadioState>({ phase: "idle" });
+export class LocalPlayback {
+  readonly state = new Value<PlaybackState>({ phase: "idle" });
   #attempt: Attempt | undefined;
   #volume = 0.5;
 
@@ -31,9 +41,10 @@ export class RadioPlayback {
     if (this.#attempt) this.#attempt.audio.volume = volume;
   }
 
-  play(station: string, streams: readonly string[]): void {
+  /** Start `source`, retiring any earlier attempt. `ended` runs when a playlist entry finishes. */
+  play(source: LocalMedia, ended?: () => void): void {
     this.#release();
-    this.#start(station, streams);
+    this.#start(source, source.streams, ended);
   }
 
   stop(): void {
@@ -41,13 +52,14 @@ export class RadioPlayback {
     this.state.set({ phase: "idle" });
   }
 
-  #start(station: string, [stream, ...fallbacks]: readonly string[]): void {
+  #start(source: LocalMedia, [stream, ...fallbacks]: readonly string[], ended?: () => void): void {
     if (!stream) {
       this.state.set({ phase: "error", message: "This station has no playable streams." });
       return;
     }
+    const playlist = source.entry !== undefined;
     const audio = this.makeAudio();
-    const run = { audio, cancel: new AbortController(), listener: this.listenerId() };
+    const run: Attempt = { audio, cancel: new AbortController(), listener: this.listenerId() };
     this.#attempt = run;
     audio.preload = "none";
     audio.volume = this.#volume;
@@ -56,7 +68,7 @@ export class RadioPlayback {
     const fail = (message: string, unsupported = false) => {
       if (this.#attempt !== run) return;
       this.#release();
-      if (unsupported && fallbacks.length) this.#start(station, fallbacks);
+      if (unsupported && fallbacks.length) this.#start(source, fallbacks, ended);
       else this.state.set({ phase: "error", message });
     };
     const unsupported = "This browser could not decode the selected station.";
@@ -65,12 +77,24 @@ export class RadioPlayback {
       const format = audio.error?.code === 3 || audio.error?.code === 4;
       fail(format ? unsupported : "Radio stream unavailable. Press Play to retry.", format);
     }, options);
-    audio.addEventListener("ended", () => fail("The live stream ended. Press Play to reconnect."), options);
+    audio.addEventListener("ended", () => {
+      if (this.#attempt !== run) return;
+      if (!playlist || !ended) {
+        fail("The live stream ended. Press Play to reconnect.");
+        return;
+      }
+      this.#release();
+      this.state.set({ phase: "starting" });
+      ended();
+    }, options);
     audio.addEventListener("pause", () => {
+      // The OS can pause playback independently of the jukebox controls.
       if (!audio.ended) fail("Playback paused. Press Play to resume.");
     }, options);
 
-    audio.src = media.radioRelay + "?" + new URLSearchParams({ station, stream, listener: run.listener });
+    const query = new URLSearchParams({ station: source.station, stream, listener: run.listener });
+    if (playlist) query.set("entry", String(source.entry));
+    audio.src = media.radioRelay + "?" + query;
     void audio.play().then(() => {
       if (this.#attempt !== run) return;
       this.state.set({ phase: "playing", title: "" });
@@ -119,6 +143,6 @@ export class RadioPlayback {
     clearTimeout(run.timer);
     run.audio.pause();
     run.audio.removeAttribute("src");
-    run.audio.load();
+    run.audio.load(); // Abort the media request and release the browser's encoded buffers.
   }
 }

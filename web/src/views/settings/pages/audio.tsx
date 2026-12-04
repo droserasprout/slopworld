@@ -39,22 +39,20 @@ export function AudioSettings() {
   onSettled(() => jukebox.presets.retain());
 
   const sources = () => [
-    { id: "ost", name: "OST", available: capabilities()?.audioPlayback === true },
     { id: "spotify", name: "Spotify", available: spotify() },
     ...(catalog() ?? []).map((station) => ({ id: station.id, name: station.metadata?.name || station.id, available: true })),
   ];
   const tune = () => [
-    ...(!hidden().includes("ost") && host() ? [{ value: "ost", label: "OST" }] : []),
     ...(!hidden().includes("spotify") && host() && spotify() ? [{ value: "spotify", label: "Spotify" }] : []),
     ...(catalog() ?? []).filter((station) => !hidden().includes(station.id)).flatMap((station) =>
       station.streams.map((stream) => ({ value: `${station.id}:${stream.key}`,
         label: `${station.metadata?.name || station.id} · ${stream.rate} kbps` }))),
   ];
   const selection = () => {
-    const entry = host() ? shared()?.selection : localSelection();
-    if (host() && shared()?.selection?.ncspot) return "spotify";
-    if (entry?.station) return `${entry.station}:${entry.stream}`;
-    return host() && shared()?.selection?.track ? "ost" : "";
+    // Read both so the selector follows either output.
+    void shared();
+    void localSelection();
+    return jukebox.currentSource();
   };
   const columns: readonly Column<ReturnType<typeof sources>[number]>[] = [
     { label: "Source", cell: (source) => source.name },
@@ -104,17 +102,16 @@ export function AudioSettings() {
       </Show>
       <SettingRow label="Tune"><Selector label="Tune" value={selection} options={tune()} disabled={!canPlay() || openingSpotify()}
         placeholder="Select source" onChange={(choice) => {
-          if (choice === "ost") jukebox.soundtrack();
-          else if (choice === "spotify") void jukebox.openSpotify((session) => openSession(session, true));
+          if (choice === "spotify") void jukebox.openSpotify((session) => openSession(session, true));
           else {
             const colon = choice.indexOf(":");
             jukebox.playStation(choice.slice(0, colon), choice.slice(colon + 1));
           }
         }} /></SettingRow>
       <div class="settings-actions">
-        <Button disabled={!canPlay()} onClick={() => jukebox.random()}>Random</Button>
+        <Button disabled={!canPlay()} onClick={() => jukebox.shuffle()}>Random</Button>
         <Button disabled={playback().phase !== "playing"} onClick={() => jukebox.like()}>Like current song</Button>
-        <Button onClick={() => openDialog("Jukebox history", () => <History />, { wide: true })}>History</Button>
+        <Button onClick={() => openDialog("Jukebox history", () => <JukeboxHistory />, { wide: true })}>History</Button>
       </div>
       <Status error={playbackError() || playback().error}>{playback().title || playback().label}</Status>
       {c.check("device", "radioStopOnExit", "Stop on exit", true)}
@@ -163,7 +160,7 @@ function RadioOutput() {
   </>;
 }
 
-function History() {
+export function JukeboxHistory() {
   const { services: { jukebox, preferences } } = useApp();
   const tracks = useValue(jukebox.likes);
   const layers = useValue(preferences.layers);

@@ -1,5 +1,6 @@
 //! Station catalog and URL resolver owned by the daemon.
-//! Read and reload TOML definitions. Send only station, stream, and display metadata to the mod.
+//! Read and reload TOML definitions over the built-in stations. Send only station, stream,
+//! and display metadata to clients, never stream URLs.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -42,9 +43,16 @@ pub struct Metadata {
     pub title_regex: String,
 }
 
+/// The station that plays the SlopWorld soundtrack. It is built in, listed first, and a user
+/// definition with this ID replaces it.
+pub(crate) const OST_STATION: &str = "ost";
+/// The soundtrack is not bundled with any component: the book site hosts the playlist.
+const OST_PLAYLIST: &str = "https://slopworld.space/ost/ost.m3u";
+
 /// A stream identified by its quality and stable key.
-/// Shared playback and relay listeners resolve the private URL on the daemon.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Shared playback and relay listeners resolve the private URL on the daemon. Clients
+/// learn only whether it is a playlist, which they play one entry at a time.
+#[derive(Debug, Clone, Deserialize)]
 pub struct Stream {
     pub rate: u32,
     #[serde(default)]
@@ -65,6 +73,23 @@ pub struct Station {
     /// Use `[[stream]]` tables in TOML definitions and a `streams` array in the protocol catalog.
     #[serde(rename(serialize = "streams", deserialize = "stream"), default)]
     pub streams: Vec<Stream>,
+}
+
+impl Serialize for Stream {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut stream = serializer.serialize_struct("Stream", 3)?;
+        stream.serialize_field("rate", &self.rate)?;
+        stream.serialize_field("key", &self.key)?;
+        stream.serialize_field("playlist", &self.is_playlist())?;
+        stream.end()
+    }
+}
+
+impl Stream {
+    pub(crate) fn is_playlist(&self) -> bool {
+        crate::audio::m3u::is_playlist_url(&self.url)
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -96,7 +121,30 @@ struct FileStream {
 
 impl Catalog {
     pub fn load() -> Self {
-        Self::load_from(&Self::dir())
+        Self::with_builtins(Self::load_from(&Self::dir()))
+    }
+
+    /// The built-in stations first, each replaced in place by a user station with its ID.
+    fn with_builtins(user: Self) -> Self {
+        let mut catalog = Self {
+            stations: vec![Station {
+                id: OST_STATION.into(),
+                default_rate: 192,
+                metadata: Metadata {
+                    name: "OST".into(),
+                    ..Metadata::default()
+                },
+                streams: vec![Stream {
+                    rate: 192,
+                    key: "main".into(),
+                    url: OST_PLAYLIST.into(),
+                }],
+            }],
+        };
+        for station in user.stations {
+            catalog.merge(station);
+        }
+        catalog
     }
 
     fn load_from(dir: &Path) -> Self {
@@ -120,7 +168,7 @@ impl Catalog {
     /// The editor sees the effective user catalog, with stream URLs restored. The normal
     /// jukebox catalog deliberately omits URLs before it crosses into the mod.
     pub fn user_presets() -> Vec<Station> {
-        Self::load().stations
+        Self::load_from(&Self::dir()).stations
     }
 
     // Reload rejects a partial catalog so the caller can retain the last good snapshot.
@@ -361,7 +409,7 @@ pub(crate) fn resolve(id: &str, key: &str) -> Result<String> {
 }
 
 pub fn reload() -> Result<()> {
-    let fresh = Catalog::try_load_from(&Catalog::dir())?;
+    let fresh = Catalog::with_builtins(Catalog::try_load_from(&Catalog::dir())?);
     *cell().write().unwrap_or_else(|error| error.into_inner()) = fresh;
     Ok(())
 }

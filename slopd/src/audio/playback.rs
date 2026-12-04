@@ -14,9 +14,7 @@ use super::health::OutputHealth;
 use super::output_source::OutputSource;
 use super::queue::{self, CHUNK, Producer, RING};
 use super::ring::{FinishedOnDrop, Ring, enqueue_chunk};
-use super::station::{
-    AudioFormat, Playlist, TitleSink, local_title, next_playlist_source, open_file, open_source,
-};
+use super::station::{AudioFormat, Playlist, TitleSink, next_playlist_source, open_source};
 use crate::config::{AudioBackend, AudioOutputSettings};
 
 const PREFILL_SECS: usize = 1;
@@ -306,33 +304,29 @@ pub(crate) struct OpenedSource {
 }
 
 pub(crate) struct CommittedSource {
-    pub(super) remaining_track: Option<Arc<AtomicUsize>>,
     pub(crate) title: TitleSink,
 }
 
 /// Opens the source and probes its decoder away from the command worker. The title sink remains
-/// pending until `commit` has appended the corresponding ring.
-#[expect(
-    clippy::expect_used,
-    reason = "Playlist::from_dir rejects empty directories before the first track is selected"
-)]
+/// pending until `commit` has appended the corresponding ring. A directory or a remote m3u
+/// becomes a playlist whose first playable entry fixes the ring's format.
 pub(crate) fn open(source: &str, title: TitleSink) -> Result<OpenedSource> {
     let mut playlist = if Path::new(source).is_dir() {
         Some(Playlist::from_dir(Path::new(source))?)
+    } else if super::m3u::is_playlist_url(source) {
+        Some(Playlist::remote(super::m3u::fetch(
+            source,
+            title.cancelled.clone(),
+        )?))
     } else {
         None
     };
-    let first_path = playlist.as_mut().map(|p| {
-        p.next()
-            .expect("a directory playlist is non-empty by construction")
-    });
-    if let Some(initial_title) = first_path.as_ref().and_then(|path| local_title(path)) {
-        // Queue the first track before the feeder can advance. Activation publishes the most
-        // recent pending title, so a fast playlist cannot be overwritten by this initial one.
-        title.set(Some(initial_title));
-    }
-    let first = match first_path.as_ref() {
-        Some(path) => open_file(path)?,
+    // Queue the first track's title before the feeder can advance. Activation publishes
+    // the most recent pending title, so a fast playlist cannot be overwritten by this one.
+    let first = match playlist.as_mut() {
+        Some(playlist) => playlist
+            .open_next(None, &title)
+            .ok_or_else(|| anyhow!("no playable entries in {source}"))?,
         None => open_source(source, &title)?,
     };
     let format = AudioFormat {
@@ -406,9 +400,6 @@ fn commit_with_spawn(
         queued: queued.clone(),
         prefill_samples,
     };
-    let remaining_track = source
-        .starts_with(crate::ost::PREFIX)
-        .then(|| Arc::new(AtomicUsize::new(1)));
     let feed_title = title.clone();
     let (start_tx, start_rx) = sync_channel(1);
     spawn(Box::new(move || {
@@ -436,11 +427,7 @@ fn commit_with_spawn(
         return Ok(None);
     }
     output.set_volume(volume);
-    if let Some(remaining) = &remaining_track {
-        output.append(Box::new(rodio::source::Done::new(ring, remaining.clone())));
-    } else {
-        output.append(Box::new(ring));
-    }
+    output.append(Box::new(ring));
     output.play();
     // Replacement during output I/O is handled by the ring's generation check; never start
     // decoding a candidate that has already been retired.
@@ -452,10 +439,7 @@ fn commit_with_spawn(
     start_tx
         .send(())
         .context("feeder exited before output commit")?;
-    Ok(Some(CommittedSource {
-        title,
-        remaining_track,
-    }))
+    Ok(Some(CommittedSource { title }))
 }
 
 // The feeder owns its inputs so the audio thread can run independently of the caller.
@@ -522,7 +506,6 @@ fn feed_with_reopen(
         }
         let decoded = match current.take() {
             Some(d) => d,
-            None if source.starts_with(crate::ost::PREFIX) => return,
             None if playlist.is_some() => {
                 match next_playlist_source(
                     playlist.as_mut().expect("playlist checked above"),

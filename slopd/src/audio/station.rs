@@ -1,4 +1,5 @@
-//! Open and decode shared-player sources, including local playlists and station reconnects.
+//! Open and decode shared-player sources, including directory and remote m3u playlists
+//! and station reconnects.
 //! Station HTTP and ICY framing are shared with relay listeners in `station_http`.
 
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
@@ -6,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use super::m3u::RemoteEntry;
 use super::station_http::{StationHttp, StreamBody};
 use anyhow::{Context, Result, anyhow};
 use rand::seq::SliceRandom;
@@ -21,18 +23,7 @@ pub(crate) struct AudioFormat {
 }
 
 pub(crate) fn open_source(source: &str, title: &TitleSink) -> Result<Box<dyn Source + Send>> {
-    if let Some(track) = source.strip_prefix(crate::ost::PREFIX) {
-        let bytes = crate::ost::bytes(track)?;
-        let decoder = rodio::Decoder::builder()
-            .with_data(io::Cursor::new(bytes))
-            .with_byte_len(bytes.len() as u64)
-            .with_seekable(true)
-            .with_hint("ogg")
-            .build()
-            .context("decoding bundled OST")?;
-        title.set(Some(track.to_owned()));
-        Ok(Box::new(decoder))
-    } else if source.starts_with("http://") || source.starts_with("https://") {
+    if source.starts_with("http://") || source.starts_with("https://") {
         open_stream(source, title)
     } else {
         open_file(Path::new(source))
@@ -54,12 +45,37 @@ pub(crate) fn open_file(path: &Path) -> Result<Box<dyn Source + Send>> {
     Ok(Box::new(builder.build().context("decoding")?))
 }
 
-/// Play directory files in random order without repetition until every file has played.
-/// Then generate a new order. Change its first entry if necessary to avoid repeating the previous track.
+/// One playlist entry: a file in a local directory or a track named by a remote m3u.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Entry {
+    File(PathBuf),
+    Remote(RemoteEntry),
+}
+
+impl Entry {
+    fn title(&self) -> Option<String> {
+        match self {
+            Self::File(path) => local_title(path),
+            Self::Remote(entry) => Some(entry.title.clone()),
+        }
+    }
+
+    fn open(&self, title: &TitleSink) -> Result<Box<dyn Source + Send>> {
+        match self {
+            Self::File(path) => open_file(path),
+            Self::Remote(entry) => open_remote(&entry.url, title),
+        }
+    }
+}
+
+/// Directory playlists play every file once in random order, then reshuffle, changing the
+/// first entry if necessary so the previous track does not repeat. Remote playlists keep
+/// their authored order and loop.
 pub(crate) struct Playlist {
-    pub(crate) files: Vec<PathBuf>,
+    pub(crate) entries: Vec<Entry>,
     pub(crate) next: usize,
-    pub(crate) last: Option<PathBuf>,
+    pub(crate) last: Option<Entry>,
+    pub(crate) shuffle: bool,
 }
 
 impl Playlist {
@@ -76,29 +92,80 @@ impl Playlist {
 
         files.shuffle(&mut rand::thread_rng());
         Ok(Self {
-            files,
+            entries: files.into_iter().map(Entry::File).collect(),
             next: 0,
             last: None,
+            shuffle: true,
         })
     }
 
-    fn len(&self) -> usize {
-        self.files.len()
+    #[cfg(test)]
+    pub(crate) fn of_files(files: Vec<PathBuf>) -> Self {
+        Self {
+            entries: files.into_iter().map(Entry::File).collect(),
+            next: 0,
+            last: None,
+            shuffle: true,
+        }
     }
 
-    pub(crate) fn next(&mut self) -> Option<PathBuf> {
-        if self.next == self.files.len() {
-            self.files.shuffle(&mut rand::thread_rng());
-            if self.files.len() > 1 && self.last.as_ref() == self.files.first() {
-                self.files.swap(0, 1);
+    pub(crate) fn remote(entries: Vec<RemoteEntry>) -> Self {
+        Self {
+            entries: entries.into_iter().map(Entry::Remote).collect(),
+            next: 0,
+            last: None,
+            shuffle: false,
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub(crate) fn next(&mut self) -> Option<Entry> {
+        if self.next == self.entries.len() {
+            if self.shuffle {
+                self.entries.shuffle(&mut rand::thread_rng());
+                if self.entries.len() > 1 && self.last.as_ref() == self.entries.first() {
+                    self.entries.swap(0, 1);
+                }
             }
             self.next = 0;
         }
 
-        let path = self.files.get(self.next)?.clone();
+        let entry = self.entries.get(self.next)?.clone();
         self.next += 1;
-        self.last = Some(path.clone());
-        Some(path)
+        self.last = Some(entry.clone());
+        Some(entry)
+    }
+
+    /// Open the next entry the ring can play, publishing its title. Unplayable entries
+    /// and entries in another sample format are skipped for one pass at most.
+    pub(crate) fn open_next(
+        &mut self,
+        format: Option<AudioFormat>,
+        title: &TitleSink,
+    ) -> Option<Box<dyn Source + Send>> {
+        for _ in 0..self.len() {
+            let entry = self.next()?;
+            match entry.open(title) {
+                Ok(decoded)
+                    if format.is_none_or(|format| {
+                        decoded.channels() == format.channels
+                            && decoded.sample_rate() == format.rate
+                    }) =>
+                {
+                    title.set(entry.title());
+                    return Some(decoded);
+                }
+                Ok(decoded) => {
+                    tracing::warn!("audio: skipping {entry:?}: format changes within a playlist");
+                    drop(decoded);
+                }
+                Err(e) => tracing::warn!("audio: skipping {entry:?}: {e:#}"),
+            }
+        }
+        None
     }
 }
 
@@ -123,27 +190,30 @@ pub(crate) fn next_playlist_source(
     format: AudioFormat,
     title: &TitleSink,
 ) -> Option<Box<dyn Source + Send>> {
-    for _ in 0..playlist.len() {
-        let path = playlist.next()?;
-        match open_file(&path) {
-            Ok(decoded)
-                if decoded.channels() == format.channels
-                    && decoded.sample_rate() == format.rate =>
-            {
-                title.set(local_title(&path));
-                return Some(decoded);
-            }
-            Ok(decoded) => {
-                tracing::warn!(
-                    "audio: skipping {}: format changes within a directory playlist",
-                    path.display()
-                );
-                drop(decoded);
-            }
-            Err(e) => tracing::warn!("audio: skipping {}: {e:#}", path.display()),
-        }
+    playlist.open_next(Some(format), title)
+}
+
+/// One finite remote file, such as a playlist entry: a single response with no reconnect,
+/// so the end of the body ends the track and the playlist moves on.
+pub(crate) fn open_remote(url: &str, title: &TitleSink) -> Result<Box<dyn Source + Send>> {
+    let http = StationHttp::new(title.cancelled.clone(), super::STREAM_IDLE);
+    let (content_type, body) = http.open(url, |_| {})?;
+    let mime = content_type
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    let mut builder = rodio::Decoder::builder()
+        .with_data(Feed(Mutex::new(BufReader::with_capacity(64 * 1024, body))))
+        .with_seekable(false)
+        .with_hint(url.rsplit('.').next().unwrap_or_default());
+    if !mime.is_empty() && mime != "application/octet-stream" {
+        builder = builder.with_mime_type(&mime);
     }
-    None
+    Ok(Box::new(
+        builder.build().with_context(|| format!("decoding {url}"))?,
+    ))
 }
 
 pub(crate) fn open_stream(url: &str, title: &TitleSink) -> Result<Box<dyn Source + Send>> {

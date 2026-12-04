@@ -82,7 +82,7 @@ async fn dropping_a_listener_before_station_headers_retires_its_opening_request(
     let listeners = Arc::new(Listeners::default());
     let id = Uuid::new_v4();
     let owner = listeners.clone();
-    let open = tokio::spawn(async move { owner.open(id, url, pending()).await.map(drop) });
+    let open = tokio::spawn(async move { owner.open(id, url, None, pending()).await.map(drop) });
     tokio::time::timeout(std::time::Duration::from_secs(3), async {
         let (mut socket, _) = station.accept().await.unwrap();
         let mut request = Vec::new();
@@ -114,4 +114,61 @@ fn full_registry_retains_active_listeners_and_releases_capacity_on_disconnect() 
     drop(active.pop().unwrap());
     assert_eq!(listeners.title(id), None);
     drop(listeners.register(id).unwrap());
+}
+
+/// Serve `/list.m3u` (two entries) and each entry's name as its body, then count requests.
+async fn playlist_server() -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", server.local_addr().unwrap());
+    tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = server.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(socket.read_u8().await.unwrap());
+            }
+            let line = String::from_utf8_lossy(&request);
+            let path = line
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or_default()
+                .to_owned();
+            let body = if path == "/list.m3u" {
+                "#EXTM3U\n#EXTINF:-1,First song\na.ogg\n#EXTINF:-1,Second song\nb.ogg\n".into()
+            } else {
+                path
+            };
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: audio/ogg\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            socket.write_all(head.as_bytes()).await.unwrap();
+            socket.write_all(body.as_bytes()).await.unwrap();
+        }
+    });
+    base
+}
+
+#[tokio::test]
+async fn a_playlist_serves_the_chosen_entry_under_its_title_and_wraps() {
+    let base = playlist_server().await;
+    let listeners = Arc::new(Listeners::default());
+    for (entry, path, title) in [
+        (None, "/a.ogg", "First song"),
+        (Some(1), "/b.ogg", "Second song"),
+        (Some(2), "/a.ogg", "First song"),
+    ] {
+        let id = Uuid::new_v4();
+        let (_, body) = listeners
+            .open(id, format!("{base}/list.m3u"), entry, pending())
+            .await
+            .unwrap();
+        assert_eq!(listeners.title(id), Some(Some(title.into())));
+        let bytes: Vec<u8> = Box::pin(body)
+            .map(|chunk| chunk.unwrap().to_vec())
+            .concat()
+            .await;
+        assert_eq!(bytes, path.as_bytes());
+    }
 }
