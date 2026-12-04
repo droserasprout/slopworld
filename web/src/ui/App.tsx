@@ -13,7 +13,8 @@ import { CommandPalette } from "./CommandPalette";
 import { Overlays } from "./kit/Dialogs";
 import { Notices } from "./kit/notice";
 import { useValue } from "./reactive";
-import { UsageStatusbar } from "./statusbar/UsageStatusbar";
+import { StatusBar } from "./statusbar/StatusBar";
+import { UsageWidget } from "./topbar/UsageWidget";
 import { WorkspaceView } from "./WorkspaceView";
 import { Icon } from "./kit/Icon";
 
@@ -61,6 +62,7 @@ export function App() {
           <Show when={health()?.version}>{(version) => <span class="version"> · slopd {version()}</span>}</Show>
         </span>
         <TopBarContext />
+        <UsageWidget />
         <button type="button" class="topbar-button" onClick={() => app.workspace.paletteOpen.set(true)} title="Command palette (Ctrl+`)" aria-label="Command palette">
           <Icon slot="command" />
         </button>
@@ -86,7 +88,7 @@ export function App() {
           <WorkspaceView />
         </main>
       </div>
-      <UsageStatusbar />
+      <StatusBar />
       <CommandPalette />
       <Notices />
       <Overlays />

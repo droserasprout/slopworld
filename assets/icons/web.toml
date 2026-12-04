@@ -87,3 +87,54 @@ code = "ea98"
 glyph = "cod-project"
 code = "eb30"
 note = "the Board view: columns of cards"
+
+# Usage window icons (mod `UsageReadout.Icons`): one Codicon per RimWorld item the mod
+# drew, so saved and imported choices keep their item IDs.
+
+[usage_flame]
+glyph = "cod-flame"
+code = "eaf2"
+
+[usage_calendar]
+glyph = "cod-calendar"
+code = "eab0"
+
+[usage_star]
+glyph = "cod-star_full"
+code = "eb59"
+
+[usage_chip]
+glyph = "cod-chip"
+code = "ec19"
+
+[usage_ruby]
+glyph = "cod-ruby"
+code = "eb48"
+
+[usage_briefcase]
+glyph = "cod-briefcase"
+code = "eaac"
+
+[usage_watch]
+glyph = "cod-watch"
+code = "eb7c"
+
+[usage_coffee]
+glyph = "cod-coffee"
+code = "ec15"
+
+[usage_lightbulb]
+glyph = "cod-lightbulb"
+code = "ea61"
+
+[usage_pulse]
+glyph = "cod-pulse"
+code = "eb31"
+
+[usage_sparkle]
+glyph = "cod-sparkle"
+code = "ec10"
+
+[usage_rocket]
+glyph = "cod-rocket"
+code = "eb44"

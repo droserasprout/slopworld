@@ -1,0 +1,62 @@
+import { create } from "@bufbuild/protobuf";
+import { describe, expect, it } from "vitest";
+import { usageIconSlots } from "../src/app/services/usageAppearance";
+import {
+  amountText, chipText, footerText, resetText, rowProblem, rowStale, span, statusLines, UNSAID,
+} from "../src/app/services/usageFormat";
+import { UsageRowSchema, UsageSnapshotSchema, UsageWindowSchema } from "../src/protocol/gen/slopworld_pb";
+
+const pct = (value: number) => create(UsageWindowSchema, { key: "claude_session", label: "session", pct: value, unit: "pct" });
+const usd = (amount: number, limit?: number) =>
+  create(UsageWindowSchema, { key: "openrouter_balance", label: "balance", pct: 0, unit: "usd", amount, limit });
+
+describe("usage figures", () => {
+  it("shows what is left by default and what is spent on request", () => {
+    expect(chipText(pct(27.4), false)).toBe("73%");
+    expect(chipText(pct(27.4), true)).toBe("27%");
+    expect(chipText(pct(120), false)).toBe("0%");
+    expect(chipText(undefined, false)).toBe(UNSAID);
+  });
+
+  it("rounds money above ten dollars and falls back to percent without a limit", () => {
+    expect(chipText(usd(72.97, 270), false)).toBe("$197");
+    expect(chipText(usd(2.5, 10), false)).toBe("$7.50");
+    expect(chipText(usd(72.97, 270), true)).toBe("$73");
+    expect(chipText(usd(3, undefined), false)).toBe("100%");
+    expect(amountText(usd(72.97, 270), true)).toBe("$72.97 spent of $270.00");
+    expect(amountText(usd(72.97, 270), false)).toBe("$197.03 left of $270.00");
+    expect(amountText(pct(10), false)).toBeUndefined();
+  });
+
+  it("counts down to the reset from the provider's own fetch time", () => {
+    const row = create(UsageRowSchema, { key: "claude_session", provider: "anthropic", poll: true, window: { ...pct(5), resetsIn: 3600n } });
+    const snapshot = create(UsageSnapshotSchema, { fetchedMs: 1n, sourceFetchedMs: { anthropic: 1_000_000n }, rows: [row] });
+    expect(resetText(snapshot, row, 1_000_000 + 600_000)).toBe("Resets in 50m");
+    expect(resetText(snapshot, row, 1_000_000 + 4_000_000)).toBe("Resets any moment");
+    expect(span(207 * 86_400 + 5 * 3600 + 59)).toBe("207d 5h");
+    expect(span(3 * 3600 + 120)).toBe("3h 2m");
+  });
+
+  it("marks failed providers stale and falls back to age without provider status", () => {
+    const row = create(UsageRowSchema, { key: "claude_session", provider: "anthropic", poll: true, window: pct(5) });
+    const failed = create(UsageSnapshotSchema, { fetchedMs: 1000n, failedSources: ["anthropic"], error: "401", rows: [row] });
+    expect(rowStale(failed, row, 2000)).toBe(true);
+    expect(statusLines(failed, row, 2000)).toContain("Last poll failed: 401");
+    expect(rowProblem(failed, row)).toBe("Last poll failed: 401");
+    const old = () => create(UsageSnapshotSchema, { fetchedMs: 1000n, rows: [row] });
+    expect(rowStale(old(), row, 1000 + 100_000)).toBe(false);
+    expect(rowStale(old(), row, 1000 + 200_000)).toBe(true);
+    expect(footerText(old(), 1000 + 120_000)).toBe("Refreshed 2m ago");
+  });
+});
+
+describe("usage icons", () => {
+  it("keeps built-in icons, honors choices and gives others distinct pool icons", () => {
+    const slots = usageIconSlots({ usageIcons: { claude_week: "Gold" } }, ["zz_new", "claude_session"], ["aa_other"]);
+    expect(slots.get("claude_session")).toBe("usage_flame");
+    expect(slots.get("claude_week")).toBe("usage_briefcase");
+    // Uranium first for polled rows; Jade is a built-in's, so the next free pool icon.
+    expect(slots.get("zz_new")).toBe("usage_lightbulb");
+    expect(slots.get("aa_other")).toBe("usage_chip");
+  });
+});

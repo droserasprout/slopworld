@@ -19,7 +19,7 @@ export function Sidebar() {
     {c.select("device", "sidebarSide", "Sidebar position", options(["left", "Left"], ["right", "Right"]), "left")}
     {c.check("device", "agentIndicators", "Show agent startup and network indicators", true)}
     <AgentFilter />
-    {c.check("device", "statusbarUsage", "Show provider usage", true)}
+    {c.check("device", "statusbarUsage", "Show provider usage in the top bar", true)}
     {c.check("device", "statusbarJukebox", "Show jukebox", true)}
     {c.check("device", "statusbarBoard", "Show board shortcut", true)}
     {c.check("device", "usageSpent", "Show usage spent instead of remaining")}
