@@ -520,6 +520,7 @@ async fn worker_creation_commits_task_session_and_checkout_before_returning() {
             .unwrap();
         for checkout in [
             WorkerCheckout::Existing(existing.id.clone()),
+            WorkerCheckout::Existing(existing.name.clone()),
             new_worker_checkout(),
         ] {
             let spawned = Workers::new(&crate::application::Application::from_runtime(&manager))

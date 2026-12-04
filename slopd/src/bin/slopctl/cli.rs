@@ -141,7 +141,7 @@ struct SpawnOptions {
     /// Remove the worker session on exit
     #[arg(long)]
     one_shot: bool,
-    /// Attach an existing worktree
+    /// Attach an existing worktree by ID or name
     #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
     worktree: Option<String>,
     /// Task text, including all following words and flags

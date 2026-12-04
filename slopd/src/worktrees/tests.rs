@@ -1271,3 +1271,36 @@ async fn relocation_rollback_restores_checkout_registration_and_catalog() {
         .unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn selected_id_prefers_ids_then_a_unique_name_in_the_project() {
+    let project = crate::config::ProjectCfg {
+        id: "project".into(),
+        name: "repo".into(),
+        ..Default::default()
+    };
+    let row = |id: &str, project_id: &str, name: &str| Worktree {
+        id: id.into(),
+        project_id: project_id.into(),
+        name: name.into(),
+        ..Default::default()
+    };
+    let store = Store {
+        worktrees: vec![
+            row("a1", "project", "feature"),
+            row("b2", "project", "a1"),
+            row("c3", "other", "elsewhere"),
+            row("d4", "project", "twin"),
+            row("e5", "project", "twin"),
+        ],
+    };
+    let pick = |selector| resolution::selected_id(&store, &project, selector);
+    assert_eq!(pick("feature").unwrap(), "a1");
+    // An ID beats a worktree named like it.
+    assert_eq!(pick("a1").unwrap(), "a1");
+    // Main, unknown names and other projects' names pass through for `resolve` to judge.
+    for selector in ["", "main", "missing", "elsewhere"] {
+        assert_eq!(pick(selector).unwrap(), selector);
+    }
+    assert!(pick("twin").unwrap_err().to_string().contains("use an ID"));
+}
