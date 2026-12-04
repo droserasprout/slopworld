@@ -4,7 +4,8 @@ Usage: uv run --locked --extra assets python -m tools.assets.web_icons [--font P
   --font    Override the bundled Symbols Nerd Font TTF file.
 
 Reads assets/icons/manifest.toml, the same slots tools/assets/icons.py bakes into PNG
-files for the mod, and writes web/src/ui/icons/glyphs.ts. The browser draws each
+files for the mod, plus the web-only slots in assets/icons/web.toml (chevrons, the row
+menu, jukebox controls: text glyphs in the mod), and writes web/src/ui/icons/glyphs.ts. The browser draws each
 Codicon as an inline SVG path tinted with currentColor, so the client neither ships
 raster icons nor downloads the whole symbols font. Emoji slots keep their emoji text,
 which the browser draws with its emoji font.
@@ -27,6 +28,7 @@ from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / 'assets' / 'icons' / 'manifest.toml'
+WEB_MANIFEST = ROOT / 'assets' / 'icons' / 'web.toml'
 FONT = ROOT / 'assets' / 'fonts' / 'nerd-symbols' / 'SymbolsNerdFont-Regular.ttf'
 OUT = ROOT / 'web' / 'src' / 'ui' / 'icons' / 'glyphs.ts'
 
@@ -38,6 +40,12 @@ def main() -> int:
 
     with MANIFEST.open('rb') as f:
         table = tomllib.load(f)
+    with WEB_MANIFEST.open('rb') as f:
+        web = tomllib.load(f)
+    if clash := sorted(table.keys() & web.keys()):
+        print(f'{WEB_MANIFEST.name} repeats manifest slots: {", ".join(clash)}', file=sys.stderr)
+        return 1
+    table |= web
     font = TTFont(args.font)
     cmap = font.getBestCmap()
     glyphs = font.getGlyphSet()

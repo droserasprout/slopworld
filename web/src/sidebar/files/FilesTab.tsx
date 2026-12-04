@@ -17,9 +17,10 @@ import { checkoutHeadings } from "../browse/checkouts";
 import type { SidebarTab } from "../registry";
 import { fileIcon } from "./icons";
 import "./files.css";
+import { Icon } from "../../ui/kit/Icon";
 
 export const filesTab: SidebarTab = {
-  id: "files", title: "Files", icon: "▧", key: "F2", order: 2, component: FilesTab,
+  id: "files", title: "Files", icon: "files", key: "F2", order: 2, component: FilesTab,
 };
 
 /** Loaded folders refresh this often while Files is open (`FilesStore.AutoRefreshSeconds`). */
@@ -115,7 +116,7 @@ function FileRow(props: { target: FileTarget; name: string; depth: number; direc
           event.preventDefault();
           openMenu(event.clientX, event.clientY, fileMenu(app, props.target, !!props.directory));
         }}>
-        <span class="browse-chevron" aria-hidden="true">{props.directory && !props.empty ? isOpen() ? "▾" : "▸" : ""}</span>
+        <span class="browse-chevron" aria-hidden="true">{props.directory && !props.empty ? <Icon slot={isOpen() ? "chevron_down" : "chevron_right"} /> : ""}</span>
         <Show when={fileIcon(props.name, !!props.directory)}>
           <img class="browse-file-icon" src={fileIcon(props.name, !!props.directory)} alt="" />
         </Show>

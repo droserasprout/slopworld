@@ -10,6 +10,7 @@ import { useValue } from "../../ui/reactive";
 import { openTerminal } from "../agents/sessionUi";
 import { relativeTime, senderLabel, type FeedMessage } from "./feed";
 import "./tasks.css";
+import { Icon } from "../../ui/kit/Icon";
 
 export interface ConversationEntry {
   readonly key: string;
@@ -41,7 +42,7 @@ export function ConversationFeed(props: { entries: readonly ConversationEntry[];
                 disabled={!agent()} onClick={open}
                 title={agent() ? `Message from ${senderLabel(message().sender)}\nClick to open this agent's terminal.`
                   : `Message from ${senderLabel(message().sender)}`}>
-                {message().sender === "host" ? "⌂" : (message().sender[0] ?? "?").toUpperCase()}
+                {message().sender === "host" ? <Icon slot="home" /> : (message().sender[0] ?? "?").toUpperCase()}
               </button>
               <div class="conversation-card">
                 <header class="conversation-header">

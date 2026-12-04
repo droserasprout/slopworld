@@ -14,7 +14,7 @@ import "./settings.css";
 
 export const settingsView: ViewDefinition = {
   id: "settings",
-  icon: "⚙",
+  icon: "gear",
   title: () => "Settings",
   component: SettingsView,
 };

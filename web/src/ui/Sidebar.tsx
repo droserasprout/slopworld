@@ -14,6 +14,7 @@ import { clampFraction, setTreeFraction, treeFraction } from "../sidebar/tree/fo
 import { openMenu } from "./kit/overlay";
 import { useValue } from "./reactive";
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarWidth } from "./themes/themes";
+import { Icon } from "./kit/Icon";
 
 export function Sidebar() {
   const app = useApp();
@@ -123,7 +124,7 @@ export function Sidebar() {
               aria-label={t().title}
               aria-expanded={tabOpen() && tab() === t().id ? "true" : "false"}
               onClick={() => app.workspace.showSidebarTab(t().id)}>
-              {t().icon}
+              <Icon slot={t().icon} />
             </button>
           )}
         </For>
@@ -142,7 +143,7 @@ export function Sidebar() {
         </section>
       </Show>
       <button type="button" class="sidebar-add" aria-label="Add" aria-haspopup="menu"
-        onClick={addMenu}>+ Add</button>
+        onClick={addMenu}><Icon slot="add" /> Add</button>
     </aside>
   );
 }

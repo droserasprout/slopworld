@@ -8,6 +8,7 @@
 import { createSignal, For, Show, type Accessor } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { closeOverlay, openMenuUnder, type MenuItem, type MenuTone } from "./overlay";
+import { Icon } from "./Icon";
 
 export interface SelectorOption<T> {
   readonly value?: T;
@@ -93,7 +94,7 @@ export function Selector<T>(props: {
         toggle(e.currentTarget);
       }}>
       <span class="selector-value">{current()}</span>
-      <span class="selector-arrow" aria-hidden="true">▾</span>
+      <span class="selector-arrow" aria-hidden="true"><Icon slot="chevron_down" /></span>
     </button>
   );
 }
@@ -158,7 +159,7 @@ export function MultiSelect(props: { choices: () => readonly MultiChoice[]; summ
         toggle(e.currentTarget);
       }}>
       <span class="selector-value">{summary()}</span>
-      <span class="selector-arrow" aria-hidden="true">▾</span>
+      <span class="selector-arrow" aria-hidden="true"><Icon slot="chevron_down" /></span>
     </button>
   );
 }

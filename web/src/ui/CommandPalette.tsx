@@ -6,6 +6,7 @@ import { useApp, type AppContext } from "../app/context";
 import { Value } from "../hub/value";
 import { openSession } from "../sidebar/agents/AgentsTree";
 import { useValue } from "./reactive";
+import { Icon } from "./kit/Icon";
 import { shortcutLabel, type CommandChoice } from "../workspace/commands";
 
 /** A level to start in, set before opening the palette (Add…, a command's picker). */
@@ -98,7 +99,7 @@ function PaletteBody() {
     id: `add:${i}:${entry.label}`,
     title: entry.label,
     detail: entry.detail ?? "",
-    keys: entry.children ? "▸" : "",
+    keys: "",
     disabled: entry.enabled ? !entry.enabled() : false,
     children: entry.children,
     run: () => entry.run?.(),
@@ -122,7 +123,7 @@ function PaletteBody() {
         id: c.id,
         title: c.category ? `${c.category}: ${c.title}` : c.title,
         detail: "",
-        keys: c.children ? "▸" : app.commands.keysFor(c.id).map(shortcutLabel).join(", "),
+        keys: c.children ? "" : app.commands.keysFor(c.id).map(shortcutLabel).join(", "),
         children: c.children,
         run: () => app.commands.run(c.id),
       }));
@@ -216,7 +217,7 @@ function PaletteBody() {
                 }}>
                 <span class="palette-title">{entry().title}</span>
                 <span class="palette-detail">{entry().detail}</span>
-                <span class="palette-keys">{entry().keys}</span>
+                <span class="palette-keys">{entry().children ? <Icon slot="chevron_right" /> : entry().keys}</span>
               </li>
             )}
           </For>

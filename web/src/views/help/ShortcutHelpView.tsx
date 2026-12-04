@@ -9,7 +9,7 @@ import "./help.css";
 
 export const helpView: ViewDefinition = {
   id: "help",
-  icon: "?",
+  icon: "keyboard",
   title: () => "Keyboard shortcuts",
   component: ShortcutHelpView,
 };

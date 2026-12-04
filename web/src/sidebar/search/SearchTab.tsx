@@ -16,9 +16,10 @@ import { viewInPager } from "../../views/readers/hostReaders";
 import { HeadingRow, NoteRow, RowActions, type RowAct } from "../browse/BrowseRows";
 import type { SidebarTab } from "../registry";
 import "./search.css";
+import { Icon } from "../../ui/kit/Icon";
 
 export const searchTab: SidebarTab = {
-  id: "search", title: "Search", icon: "⌕", key: "F4", order: 4, component: SearchTab,
+  id: "search", title: "Search", icon: "search", key: "F4", order: 4, component: SearchTab,
 };
 
 type Option = "case" | "word" | "regex" | "ignored" | "useInclude" | "useExclude";
@@ -197,7 +198,7 @@ function FileMatches(props: { group: SearchGroup; path: string; matches: SearchM
           event.preventDefault();
           openMenu(event.clientX, event.clientY, matchMenu(app, target(), props.matches[0]!));
         }}>
-        <span class="browse-chevron" aria-hidden="true">{folds().has(key()) ? "▸" : "▾"}</span>
+        <span class="browse-chevron" aria-hidden="true"><Icon slot={folds().has(key()) ? "chevron_right" : "chevron_down"} /></span>
         <span class="browse-label">{props.path}</span>
         <span class="browse-tail"><span class="browse-figure dim">{props.matches.length}</span></span>
       </div>

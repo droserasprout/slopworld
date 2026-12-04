@@ -15,7 +15,7 @@ export { editProject } from "./ProjectEditor";
 
 export const projectsView: ViewDefinition = {
   id: "projects",
-  icon: "▤",
+  icon: "projects",
   title: () => "Projects",
   component: ProjectsView,
 };

@@ -34,6 +34,7 @@ import { foldedIds, setFolded } from "../tree/folds";
 import { flatten, type FlatRow, type ProjectNode, type SectionNode, type SessionNode, type ViewNode } from "../tree/nodes";
 import { workspaceTree } from "../tree/policy";
 import "./agents-tree.css";
+import { Icon } from "../../ui/kit/Icon";
 
 export function openSession(name: string, newTab: boolean): void {
   openSessionWith(currentApp(), name, newTab);
@@ -230,8 +231,8 @@ export function AgentsTree() {
         <span class="tree-title-actions">
           <button type="button" class="tree-title-button" disabled={projectIds().length === 0}
             title={allFolded() ? "Unfold all" : "Fold all"} aria-label={allFolded() ? "Unfold all" : "Fold all"}
-            onClick={() => setFolded(app.services.preferences, projectIds(), !allFolded())}>{allFolded() ? "⊞" : "⊟"}</button>
-          <button type="button" class="tree-title-button" title="Agent trash" aria-label="Trash" onClick={openTrashDialog}>🗑</button>
+            onClick={() => setFolded(app.services.preferences, projectIds(), !allFolded())}><Icon slot={allFolded() ? "expand_all" : "collapse_all"} /></button>
+          <button type="button" class="tree-title-button" title="Agent trash" aria-label="Trash" onClick={openTrashDialog}><Icon slot="trash" /></button>
         </span>
       </header>
       <Status busy={loading() && !sessions()} error={error()} />
@@ -286,7 +287,7 @@ function ProjectHead(props: { row: FlatRow; node: ProjectNode; cursor: boolean; 
         event.preventDefault();
         if (props.node.project) projectMenu(app, props.node, event.clientX, event.clientY);
       }}>
-      <span class="tree-arrow" aria-hidden="true">{props.row.folded ? "▸" : "▾"}</span>
+      <span class="tree-arrow" aria-hidden="true"><Icon slot={props.row.folded ? "chevron_right" : "chevron_down"} /></span>
       <span class="tree-head-label">{label()}</span>
       <span class="tree-head-count" title={`${props.node.active} working of ${props.node.total} agents`}>
         {props.node.active}/{props.node.total}
@@ -336,7 +337,7 @@ function SessionRow(props: {
             <span class="tree-line">
               <span class="tree-name">{name()}</span>
               <Show when={session().runtime?.bell}>
-                <span class="agent-attention" title="Terminal bell" aria-label="Terminal bell">●</span>
+                <span class="agent-attention" title="Terminal bell" role="img" aria-label="Terminal bell"><Icon slot="bell" /></span>
               </Show>
               <Show when={age()}>
                 <span class="tree-age" title={`${stateNames[state()]} for ${age()}`}>{age()}</span>
@@ -353,7 +354,7 @@ function SessionRow(props: {
           </span>
         </Match>
         <Match when={props.node.role === "worker"}>
-          <span class="tree-mark" title="Task worker session">☺</span>
+          <span class="tree-mark" title="Task worker session"><Icon slot="person" /></span>
           <span class="tree-line tree-text" title={session().worker?.taskId ? `Worker task ${session().worker!.taskId}\nParent: ${session().worker!.parent}` : undefined}>
             <span class="tree-name">{name()}</span>
             <Show when={age()}><span class="tree-age" title={`${stateNames[state()]} for ${age()}`}>{age()}</span></Show>
@@ -361,7 +362,7 @@ function SessionRow(props: {
         </Match>
         <Match when={true}>
           <span class={["tree-mark", { host: session().host }]} title={session().host ? (session().project ? `Host session in ${session().project}` : "Host session") : "Errand"}>
-            {session().host ? "›_" : "⚙"}
+            <Icon slot={session().host ? "terminal" : "agents"} />
           </span>
           <span class="tree-line tree-text">
             <span class={["tree-name", session().host ? hostTone() : ""]}>{summary(session()) || session().name}</span>
@@ -369,7 +370,7 @@ function SessionRow(props: {
               <span class="tree-context">{session().name}</span>
             </Show>
             <Show when={session().runtime?.bell}>
-              <span class="agent-attention" title="Terminal bell" aria-label="Terminal bell">●</span>
+              <span class="agent-attention" title="Terminal bell" role="img" aria-label="Terminal bell"><Icon slot="bell" /></span>
             </Show>
           </span>
         </Match>
@@ -380,7 +381,7 @@ function SessionRow(props: {
           props.onPick();
           const anchor = event.currentTarget.getBoundingClientRect();
           menu(anchor.left, anchor.bottom);
-        }}>⋯</button>
+        }}><Icon slot="ellipsis" /></button>
     </li>
   );
 }
@@ -390,7 +391,7 @@ function SectionHead(props: { row: FlatRow; node: SectionNode; cursor: boolean; 
     <li id={rowDomId(props.node.id)} role="treeitem" aria-expanded={props.row.folded ? "false" : "true"}
       class={["tree-head", "tree-section", { cursor: props.cursor }]}
       title="Open panes other than terminals. Click to fold (F9)." onClick={props.onToggle}>
-      <span class="tree-arrow" aria-hidden="true">{props.row.folded ? "▸" : "▾"}</span>
+      <span class="tree-arrow" aria-hidden="true"><Icon slot={props.row.folded ? "chevron_right" : "chevron_down"} /></span>
       <span class="tree-head-label">{props.node.label}</span>
       <span class="tree-head-count">{props.node.children.length}</span>
     </li>
@@ -438,13 +439,13 @@ function ViewRow(props: { node: ViewNode; current: boolean; cursor: boolean; onP
       onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
       onAuxClick={(event) => { if (event.button === 1) app.workspace.close(props.node.paneId); }}
       onContextMenu={(event) => { event.preventDefault(); props.onPick(); menu(event.clientX, event.clientY); }}>
-      <span class="tree-mark" aria-hidden="true">{definition()?.icon ?? "•"}</span>
+      <span class="tree-mark" aria-hidden="true"><Icon slot={definition()?.icon ?? "dot"} /></span>
       <span class="tree-line tree-text">
         <span class="tree-name">{title()}</span>
         <Show when={context()}><span class="tree-context">{context()}</span></Show>
       </span>
       <button type="button" class="agent-more" aria-label={`Close ${title()}`}
-        onClick={(event) => { event.stopPropagation(); app.workspace.close(props.node.paneId); }}>×</button>
+        onClick={(event) => { event.stopPropagation(); app.workspace.close(props.node.paneId); }}><Icon slot="cross" /></button>
     </li>
   );
 }

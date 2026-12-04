@@ -7,6 +7,7 @@
 import type { JSX } from "@solidjs/web";
 import { Value } from "../../hub/value";
 import type { Box } from "./menuModel";
+import type { IconSlot } from "./Icon";
 
 export type MenuTone = "warn" | "danger" | "host-control";
 
@@ -50,7 +51,7 @@ export interface MenuItem {
 }
 
 export interface MenuButton {
-  readonly icon: string;
+  readonly icon: IconSlot;
   readonly tip: string;
   readonly disabled?: boolean;
   run(): void;

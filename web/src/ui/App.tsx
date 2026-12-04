@@ -13,6 +13,7 @@ import { Overlays } from "./kit/Dialogs";
 import { useValue } from "./reactive";
 import { UsageStatusbar } from "./statusbar/UsageStatusbar";
 import { WorkspaceView } from "./WorkspaceView";
+import { Icon } from "./kit/Icon";
 
 export function App() {
   const app = useApp();
@@ -48,13 +49,13 @@ export function App() {
           <Show when={health()?.version}>{(version) => <span class="version"> · slopd {version()}</span>}</Show>
         </span>
         <TopBarContext />
-        <button type="button" class="topbar-button" onClick={() => app.workspace.paletteOpen.set(true)} title="Command palette (Ctrl+`)">
-          ⌘
+        <button type="button" class="topbar-button" onClick={() => app.workspace.paletteOpen.set(true)} title="Command palette (Ctrl+`)" aria-label="Command palette">
+          <Icon slot="command" />
         </button>
         <button type="button" class="topbar-button" aria-label="Jukebox" title="Jukebox" aria-haspopup="menu"
-          onClick={(event) => openJukeboxMenu(app, event.currentTarget)}>♫</button>
+          onClick={(event) => openJukeboxMenu(app, event.currentTarget)}><Icon slot="music" /></button>
         <button type="button" class="topbar-button" aria-label="Settings" title="Settings"
-          onClick={() => openSettings(app)}>⚙</button>
+          onClick={() => openSettings(app)}><Icon slot="gear" /></button>
         <WorkspaceClock />
         <span class={["status", status().kind]}>
           <Switch>

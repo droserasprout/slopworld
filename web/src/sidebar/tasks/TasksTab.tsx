@@ -172,7 +172,7 @@ function TasksTab() {
 export const tasksTab: SidebarTab = {
   id: "tasks",
   title: "Tasks",
-  icon: "☷",
+  icon: "check",
   key: "F5",
   order: 5,
   component: TasksTab,
