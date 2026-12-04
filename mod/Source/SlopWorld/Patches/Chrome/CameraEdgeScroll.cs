@@ -9,7 +9,7 @@ using Verse;
 namespace SlopWorld
 {
     // Camera-only fullscreen semantics. LinuxGameWindow owns the real display mode;
-    // EcoMapInput and the game retain their input, preference, and UI restrictions.
+    // The game retains its input, preference, and UI restrictions.
     [HarmonyPatch]
     static class CameraEdgeScroll
     {

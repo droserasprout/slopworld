@@ -24,19 +24,7 @@ namespace SlopWorld
             l.Gap(UiTheme.GapL);
             UiLayout.SectionHeading(l, "Game");
             var s = ModEntry.Instance.settings;
-            bool eco = s.ecoMode;
-            if (!ClientPlatform.IsBrowser)
-                eco = UiControls.Checkbox(
-                    l,
-                    "Eco mode",
-                    s.ecoMode,
-                    "80% less CPU, 0.1% less guilt. You're welcome, Earth!\n\n"
-                        + "Pauses the game simulation and map drawing. Terminal sessions continue to run."
-                );
-
-            // Show the dimming slider only when Eco mode draws the backdrop.
-            // Offer 5% precision; Eco updates the color on its reused backdrop material.
-            if (ClientPlatform.IsBrowser || s.ecoMode)
+            // Offer 5% precision.
             {
                 l.Gap(UiTheme.GapS);
                 float dim =
@@ -55,12 +43,6 @@ namespace SlopWorld
                     s.ecoDim = dim;
                     s.MarkDirty();
                 }
-            }
-
-            if (!ClientPlatform.IsBrowser && eco != s.ecoMode)
-            {
-                s.ecoMode = eco;
-                s.MarkDirty();
             }
 
             var exitOptions = new (string Label, bool Enabled, Action Toggle)[]

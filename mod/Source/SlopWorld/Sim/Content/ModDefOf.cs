@@ -6,13 +6,6 @@ namespace SlopWorld
     [DefOf]
     public static class ModDefOf
     {
-        /// Collapses an agent's colonist while its process is stopped.
-        public static HediffDef SlopOffline;
-
-        /// The violet haze GasFx rolls between.
-        public static FleckDef SlopGas;
-        public static FleckDef SlopGasDeep;
-        public static FleckDef SlopGasWarm;
 
         /// Hotkey on the selected agent's Terminal gizmo.
         public static KeyBindingDef SlopOpenTerminal;
@@ -66,31 +59,13 @@ namespace SlopWorld
         /// F6: focus the Library view in the sidebar.
         public static KeyBindingDef SlopSidebarLibrary;
 
-        /// Player pawn action: path to the cursor.
-        public static KeyBindingDef SlopPlayerGo;
-
-        /// Player pawn action: launch a fireball at the cursor.
-        public static KeyBindingDef SlopPlayerFireball;
-
-        /// Player pawn action: teleport to the cursor.
-        public static KeyBindingDef SlopPlayerTeleport;
-
-        /// Player pawn action: call the cat to the cursor.
-        public static KeyBindingDef SlopPlayerCatWhistle;
-
-        /// The colony's one and only pet.
-        public static PawnKindDef Cat;
-
-        /// The machine persona at the map's centre.
+        /// Supplies the top bar's persona-core icon.
         public static ThingDef Ship_ComputerCore;
 
-        /// The radio set that comes down with the first clanker.
+        /// Supplies the top bar's jukebox icon.
         public static ThingDef SlopJukebox;
 
         public static ThingDef SlopPlannerBench;
-
-        /// The player pawn's fireball projectile.
-        public static ThingDef SlopFireball;
 
         // Not on SoundDefOf - vanilla only ever reaches it through a LetterDef - so it
         // gets a field here.

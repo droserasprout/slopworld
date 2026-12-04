@@ -355,13 +355,8 @@ namespace SlopWorld
                 to = _s.Name;
             Action ok = () =>
             {
-                // The daemon took the rename, so carry the colonist over before the next
-                // reconcile sees a name it doesn't know and retires it.
                 if (!_identity.IsNew && from != to)
-                {
-                    AgentColony.Current?.Rename(from, to);
                     WorkspaceWindow.RenameActive(from, to);
-                }
                 Close();
             };
             _saving = true;

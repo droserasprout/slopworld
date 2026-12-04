@@ -216,16 +216,6 @@ SlopWorld uses network access for these features, directly or indirectly:
 
 I am considering adding a button to show a simple feedback form that sends one plaintext POST with your message to my server.
 
-### I just want an IDE, without the gameplay
-
-Enable "Eco mode" in "Settings > General".
-
-It stops the game simulation and replaces the main screen with a static animation.
-
-You'll get huge CPU savings, but RAM consumption stays roughly the same.
-
-See [Eco mode](../workspace/gameplay.md#eco-mode) for details.
-
 ### I am deeply offended by this "game"!
 
 Enable "Granny's Visiting" in "Settings > General".

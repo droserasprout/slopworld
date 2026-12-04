@@ -66,7 +66,6 @@ namespace SlopWorld
             }
             Arrange(Bounds);
             _selected(name);
-            TerminalRecall.Remember(name);
         }
 
         public void Remove(TerminalPanel panel)

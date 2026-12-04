@@ -394,7 +394,6 @@ namespace SlopWorld.Tests
                         v => settings.radioStopOnExit = v,
                         () => Settings.RadioStopOnExit
                     ),
-                    ("ecoMode", v => settings.ecoMode = v, () => Settings.EcoMode),
                     ("vsync", v => settings.vsync = v, () => Settings.VSync),
                 };
                 foreach (var item in cases)

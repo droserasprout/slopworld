@@ -96,7 +96,7 @@ namespace SlopWorld
         // question as whether the panel is on screen at all. The layout is told so it can
         // keep the room off the rows. The button itself is drawn and answered by
         // Sidebar, in every view rather than only this one.
-        public static bool ShowAdd => BarShown && !Cutscene.Playing;
+        public static bool ShowAdd => BarShown;
 
         // From WorkspaceWindow.DoWindowContents, after the background fill.
         public static void Draw(bool interactive)
@@ -138,7 +138,7 @@ namespace SlopWorld
 
         public static void Apply()
         {
-            if (!Ready || _applied || Suppressed || Cutscene.Playing)
+            if (!Ready || _applied || Suppressed)
                 return;
             var bar = Find.ColonistBar;
             if (bar == null)
@@ -314,7 +314,7 @@ namespace SlopWorld
             if (!ColonistBarStrip.MouseOver(rect))
                 return true; // not this portrait. Fall through
 
-            var session = AgentColony.Current?.SessionOf(colonist);
+            string session = null;
             if (session == null)
                 return true;
 

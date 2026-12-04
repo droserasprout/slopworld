@@ -272,11 +272,7 @@ namespace SlopWorld
 
         static void DrawSenderIcon(Rect r, string sender)
         {
-            var pawn =
-                sender == WireProtocol.HostIdentity
-                    ? PlayerPawn.Current?.Pawn
-                    : AgentColony.Current?.PawnOf(sender);
-            var portrait = Patch_SidebarPortraitDraw.PortraitFor(pawn);
+            Texture portrait = null;
             var old = GUI.color;
 
             Slab.Box(r, UiTheme.Well, UiTheme.Edge);

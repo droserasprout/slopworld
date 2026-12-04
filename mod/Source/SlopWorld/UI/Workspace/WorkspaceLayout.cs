@@ -79,9 +79,9 @@ namespace SlopWorld
                 UiMetrics.BeginFrame();
                 float width = Mathf.Max(0f, UI.screenWidth);
                 float height = Mathf.Max(0f, UI.screenHeight);
-                bool shown = !Cutscene.Playing;
+                bool shown = true;
                 bool visible =
-                    shown && !Settings.SidebarHidden && !(CompactBoardOpen && width < 650f);
+                    !Settings.SidebarHidden && !(CompactBoardOpen && width < 650f);
                 float requested = Settings.SidebarWidth;
                 string side = NavigationSide.Normalize(Settings.SidebarSide);
                 float top = shown ? TopBar.H : 0f;

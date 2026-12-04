@@ -69,7 +69,6 @@ namespace SlopWorld
         public static bool RadioStopOnExit => S.radioStopOnExit;
         public static string TemperatureUnit =>
             SlopWorld.TemperatureUnit.Normalize(S.temperatureUnit);
-        public static bool EcoMode => S.ecoMode;
         public static bool VSync => S.vsync;
         public static string VisualEffects =>
             ClientPlatform.IsBrowser

@@ -44,5 +44,4 @@ buttons appear when enabled and their map objects exist.
 
 ## Settings
 
-See [Settings](../customization/settings.md) for display behavior and when changes apply. [Eco mode](gameplay.md#eco-mode) pauses the
-game simulation while agents continue running.
+See [Settings](../customization/settings.md) for display behavior and when changes apply.

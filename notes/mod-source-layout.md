@@ -11,7 +11,7 @@ Handwritten types use `SlopWorld`; generated protobuf types use `SlopWorld.Wire`
 | `Platform/` | Child processes, native window control, and Linux Fontconfig queries. Harmony hooks stay in `Patches/`. |
 | `Client/` | Connection and daemon-backed state. `SessionHub/` coordinates services; see [client ownership](mod-client.md). |
 | `Settings/`, `Serialization/` | Profile preferences, persistence, and shared format adapters. Callers validate feature schemas. |
-| `Sim/`, `Patches/` | Simulation and Harmony integration, respectively. Start with [simulation](mod-sim.md). |
+| `Sim/`, `Patches/` | Remaining game lifecycle and Harmony integration, respectively. |
 | `UI/Chrome/`, `UI/Theme/` | Shared controls, geometry, styling, and icons. See [chrome](mod-ui-chrome.md). |
 | `UI/Fonts/` | Shared font discovery, family identity, selection labels, and UI font application. Terminal metrics and fallback policy stay in `UI/Terminal/Rendering/`. |
 | `UI/Display/`, `UI/Cursor/` | Window-wide effects and cursor rendering, independent of terminal caches. |

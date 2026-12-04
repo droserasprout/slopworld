@@ -79,8 +79,6 @@ namespace SlopWorld.Tests
             ["IdleWorkTests.Messages"] = "Idle work: message ordering and bounded batches",
             ["IdleWorkTests.Scheduling"] = "Idle work: elapsed-time scheduling",
             ["IdleWorkTests.Titles"] = "Idle work: sidebar title invalidation",
-            ["EcoWorkTests.Maintenance"] = "Eco: maintenance transitions",
-            ["EcoWorkTests.Membership"] = "Eco: colony membership revisions",
             ["UsageReadoutTests.Usage"] = "Usage readout: authoritative snapshot polling",
             ["UsageReadoutTests.Clock"] = "Usage readout: clock boundaries and locale",
             ["UiMetricsTests.Values"] = "UI metrics: density and font floors",

@@ -96,7 +96,7 @@ namespace SlopWorld
             // the indices still point at the original entries, so vanilla draws the right
             // pawn at each new location and hit-testing remains aligned.
             foreach (var list in Layout.Buckets.Values)
-                list.Sort((a, b) => AgentColony.CompareNames(Layout.Named[a], Layout.Named[b]));
+                list.Sort((a, b) => SessionNames.Compare(Layout.Named[a], Layout.Named[b]));
         }
 
         static void BucketRuntimeSessions()
@@ -239,7 +239,7 @@ namespace SlopWorld
             if (agentA != agentB)
                 return agentA ? 1 : -1;
             return agentA
-                ? AgentColony.CompareNames(a.Name, b.Name)
+                ? SessionNames.Compare(a.Name, b.Name)
                 : string.CompareOrdinal(a?.Name ?? "", b?.Name ?? "");
         }
 
@@ -252,6 +252,6 @@ namespace SlopWorld
         }
 
         static string Session(Pawn pawn) =>
-            pawn == null ? null : AgentColony.Current?.SessionOf(pawn);
+            null;
     }
 }

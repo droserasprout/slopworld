@@ -134,7 +134,7 @@ namespace SlopWorld
 
             // A session the hub has not answered for yet is Down to the sidebar's row. Therefore,
             // It is Down here too: the alternative is a red badge over a fully lit face.
-            var session = AgentColony.Current?.SessionOf(colonist);
+            string session = null;
             bool isDown =
                 session != null
                 && (SessionHub.Instance.Get(session)?.State ?? AgentState.Down) == AgentState.Down;

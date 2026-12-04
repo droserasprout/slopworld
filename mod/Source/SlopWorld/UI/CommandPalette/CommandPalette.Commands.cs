@@ -63,17 +63,6 @@ namespace SlopWorld
                 s => WorkspaceWindow.OpenOverPane(new DelegateTaskDialog(s.Name))
             ),
             CommandDef.ForAgent(
-                "agent.new-look",
-                "Agent: New look",
-                AgentsSubWithPawn,
-                s =>
-                {
-                    var pawn = AgentColony.Current?.PawnOf(s.Name);
-                    if (pawn != null && !pawn.Destroyed)
-                        AgentLook.Reroll(pawn);
-                }
-            ),
-            CommandDef.ForAgent(
                 "agent.reset-state",
                 "Agent: Reset private state",
                 AgentsSubAll,
@@ -592,20 +581,6 @@ namespace SlopWorld
                 "Jukebox: Edit Likes",
                 "Jukebox",
                 _ => JukeboxLikesFile.Edit()
-            ),
-            new CommandDef(
-                "game.new-looks",
-                "Game: New looks",
-                "Game",
-                _ => CoreTip.NewLooks(),
-                enabled: Playing
-            ),
-            new CommandDef(
-                "game.kill-something",
-                "Game: Kill something",
-                "Game",
-                _ => CoreTip.KillSomething(),
-                enabled: () => Playing() && !Settings.EcoMode
             ),
             new CommandDef(
                 "game.hint",

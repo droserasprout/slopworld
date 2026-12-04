@@ -17,7 +17,6 @@
   - [Board](workspace/board.md)
   - [Library and errands](workspace/library.md)
   - [Command presets](workspace/command-presets.md)
-  - ["Gameplay"](workspace/gameplay.md)
 - [Terminals]()
   - [Input and panes](terminals/terminal-interface.md)
   - [Host shells](terminals/host-shells.md)

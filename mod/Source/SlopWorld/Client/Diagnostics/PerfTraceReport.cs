@@ -40,9 +40,7 @@ namespace SlopWorld
 
         static void AppendContext(StringBuilder text, float fps, int collections)
         {
-            text.Append(" context eco=")
-                .Append(Eco.Resting ? 1 : 0)
-                .Append(" terminal=")
+            text.Append(" context terminal=")
                 .Append(WorkspaceWindow.Covering ? 1 : 0)
                 .Append(" sessions=")
                 .Append(SessionHub.Instance.Sessions.Count)

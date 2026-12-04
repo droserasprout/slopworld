@@ -4,12 +4,11 @@ using Verse;
 
 namespace SlopWorld
 {
-    // Skip map geometry, dynamic things, and flecks while the terminal or Eco covers the map.
-    // Eco releases selected geometry. Terminal coverage retains it.
+    // Skip map geometry, dynamic things, and flecks while the terminal covers the map.
     public static class PaneOverDraw
     {
         // Wanted returns true when patch prefixes must permit normal drawing.
-        internal static bool Hidden => WorkspaceWindow.Covering || Eco.Resting;
+        internal static bool Hidden => WorkspaceWindow.Covering;
 
         static bool Wanted() => !Hidden;
 
@@ -35,7 +34,6 @@ namespace SlopWorld
         }
 
         // Control drawing for terrain and objects printed into map meshes, including plants.
-        [EcoPrefix]
         [HarmonyPatch(typeof(MapDrawer), nameof(MapDrawer.DrawMapMesh))]
         public static class Patch_MapMesh
         {
@@ -50,14 +48,13 @@ namespace SlopWorld
         }
 
         // Control drawing for dynamic objects, including pawn render trees and fires.
-        [EcoPrefix]
         [HarmonyPatch(typeof(DynamicDrawManager), nameof(DynamicDrawManager.DrawDynamicThings))]
         public static class Patch_DynamicThings
         {
             static bool Prefix() => Wanted();
         }
 
-        // Hide existing flecks. GasFx also prevents new effects behind a terminal pane.
+        // Hide existing flecks.
         [HarmonyPatch(typeof(FleckManager), nameof(FleckManager.FleckManagerDraw))]
         public static class Patch_Flecks
         {

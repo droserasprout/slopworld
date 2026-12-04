@@ -463,7 +463,7 @@ namespace SlopWorld
         // Require an explicit action to start an agent.
         internal void SwitchToSlot(int slot)
         {
-            var order = AgentColony.InBarOrder();
+            var order = Sidebar.Sessions();
             if (slot >= order.Count)
                 return;
 
@@ -527,7 +527,7 @@ namespace SlopWorld
         }
 
         // Start with visible sidebar rows in project order. Append hidden viewers, editors, folded agents, and temporary tabs.
-        // Apply project and checkout filters to appended sessions. Alt+number uses AgentColony.InBarOrder.
+        // Apply project and checkout filters to appended sessions. Alt+number uses Sidebar.Sessions.
         internal static List<string> TabOrder()
         {
             var order = Sidebar.WalkOrder();

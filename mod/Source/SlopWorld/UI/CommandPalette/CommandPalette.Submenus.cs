@@ -44,15 +44,6 @@ namespace SlopWorld
         static List<SubOption> AgentsSubEditable() =>
             AgentOptions(s => (!s.Ephemeral || s.Worker) && !s.Host, "(no editable agents)");
 
-        static List<SubOption> AgentsSubWithPawn()
-        {
-            var colony = AgentColony.Current;
-            return AgentOptions(
-                s => !s.Ephemeral && !s.Host && colony?.PawnOf(s.Name) != null,
-                "(no agents with a colonist)"
-            );
-        }
-
         // Duplicate is meaningful for any session with a project, including a temporary errand. The
         // dialog copies that project's command and sandbox context, while a project-less session
         // has nowhere useful to start from.

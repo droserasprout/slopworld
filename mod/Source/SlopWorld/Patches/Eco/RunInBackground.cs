@@ -26,7 +26,7 @@ namespace SlopWorld
             });
     }
 
-    // Select render timing independently of Eco. RenderPacing consumes the target
+    // Select render timing RenderPacing consumes the target
     // without letting the engine's native FPS throttle delay input or updates.
     public static class BackgroundFrames
     {
