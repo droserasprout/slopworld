@@ -49,6 +49,35 @@ test("Markdown renders GFM, keeps HTML safe, and loads checkout and web images",
   await expect.poll(() => pixel.evaluate((image: HTMLImageElement) => image.complete ? image.naturalWidth : 0)).toBe(1);
   expect(await pixel.getAttribute("src")).toMatch(/^blob:/);
 
+  // The text menu copies the selection and a link's address.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (text: string) => sessionStorage.setItem("reader-copy", text) },
+    });
+  });
+  await doc.locator("th").first().click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Copy" })).toBeDisabled();
+  await page.getByRole("menuitem", { name: "Select all" }).click();
+  // Closing the menu writes preferences; the document must not rebuild under the selection.
+  await page.waitForTimeout(300);
+  await doc.locator("th").first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Copy" }).click();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("reader-copy"))).toContain("nested item");
+  await doc.getByRole("link", { name: "Notes" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Copy link address" }).click();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("reader-copy"))).toMatch(/notes\.md$/);
+
+  await page.locator(".pane-host:not(.hidden) .reader-toolbar").getByRole("button", { name: "View source" }).click();
+  const source = body(page).locator(".reader-source");
+  await source.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Select all" }).click();
+  await page.waitForTimeout(300);
+  await source.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Copy" }).click();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("reader-copy"))).toContain("- [x]");
+  await page.locator(".pane-host:not(.hidden) .reader-toolbar").getByRole("button", { name: "Preview" }).click();
+
   await doc.getByRole("link", { name: "Notes" }).click();
   await expect(page.locator(".pane-host:not(.hidden) .reader-path")).toContainText("notes.md");
 });
