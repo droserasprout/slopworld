@@ -158,6 +158,8 @@ export default async function setup() {
     await startDaemon();
     const checkout = join(root, "checkout");
     await mkdir(checkout);
+    // Commits from the Git tab need an identity in the daemon's home.
+    await writeFile(join(root, ".gitconfig"), "[user]\n\tname = E2E\n\temail = e2e@example.invalid\n");
     await run("git", ["init", "--quiet", checkout], { env, timeout: 5_000 });
     const editFile = join(checkout, "editable.txt");
     await writeFile(editFile, "original\nsecond line\n");
