@@ -226,7 +226,7 @@ export class Hub {
         const { name, runId, text } = payload.value;
         const subscription = this.#feeds.get(name);
         const current = () => this.#live === live && this.#feeds.get(name) === subscription && subscription?.runId === runId;
-        if (!runId || !current()) return;
+        if (!current()) return;
         void writeClipboard(this.transport.kind, "clipboard", text, current).catch(() => {
           if (current()) this.lastError.set("Clipboard write failed");
         });
@@ -293,7 +293,7 @@ export class Hub {
   }
 
   #publishSessions(sessions: readonly SessionView[]): void {
-    const runs = new Map(sessions.map((session) => [session.name, session.runtime?.runId || undefined]));
+    const runs = new Map(sessions.map((session) => [session.name, session.runtime?.runId]));
     for (const feed of this.#feeds.values()) {
       const run = runs.get(feed.name);
       const changed = feed.runId !== undefined && feed.runId !== run;
@@ -332,7 +332,7 @@ export class Hub {
         this.clock,
         () => this.capabilities.get()?.terminal?.scrollbackLines,
       );
-      feed.setRun(this.sessions.get().find((session) => session.name === name)?.runtime?.runId || undefined);
+      feed.setRun(this.sessions.get().find((session) => session.name === name)?.runtime?.runId);
       this.#feeds.set(name, feed);
       this.#send({ case: "sub", value: { name, rowDelta: true } });
     }
