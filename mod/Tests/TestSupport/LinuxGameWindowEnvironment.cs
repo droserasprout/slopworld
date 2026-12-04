@@ -42,11 +42,3 @@ namespace Verse
         public static bool AnyEventNowOrWaiting;
     }
 }
-
-namespace SlopWorld
-{
-    public static class NextPlanet
-    {
-        public static bool Pending;
-    }
-}

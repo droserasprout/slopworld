@@ -60,7 +60,7 @@ namespace SlopWorld
             if (Eco.Resting)
                 return;
             var intro = IntroDirector.Current;
-            if (NextPlanet.Leaving || (intro != null && intro.PlayerHeld))
+            if (intro != null && intro.PlayerHeld)
                 return;
             var map = Find.CurrentMap;
             if (map == null)

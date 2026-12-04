@@ -10,6 +10,6 @@ saves. Agents must not become rescue/strip targets merely because their process 
 
 Protection covers direct pawn damage and animal targeting. Fire attachment and fire
 damage protection applies to every player-faction pawn, including untracked colonists.
-Construction eligibility/success belongs to [Worksite](mod-worksite.md), sidebar
+Sidebar
 geometry to [sidebar](mod-sidebar.md), lifecycle to [simulation](mod-sim.md), and
 session/gizmo input to [terminal](mod-terminal.md).

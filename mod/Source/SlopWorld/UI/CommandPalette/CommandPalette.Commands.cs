@@ -614,13 +614,6 @@ namespace SlopWorld
                 _ => CoreTip.ShowHint(),
                 enabled: CoreTip.CanShowHint
             ),
-            new CommandDef(
-                "game.nextplanet",
-                "Game: Next Planet",
-                "Game",
-                _ => NextPlanet.Begin(),
-                enabled: () => Playing() && !Settings.EcoMode
-            ),
         ];
     }
 }

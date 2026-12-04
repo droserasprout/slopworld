@@ -33,7 +33,7 @@ namespace SlopWorld
 
         // ---- Rot ----
 
-        // SlopPlagueGas's violet, matched by eye rather than by reference.
+        // SlopGas's violet, matched by eye rather than by reference.
         internal static readonly Color Sick = new Color(0.80f, 0.38f, 0.86f, 0.9f);
 
         // A third of the way down the rot: a picture alight at stage one has nowhere to go.

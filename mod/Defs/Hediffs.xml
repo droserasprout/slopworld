@@ -23,16 +23,4 @@
     </stages>
   </HediffDef>
 
-  <!-- This definition supplies only a tag. Disabled health ticks prevent severity changes.
-       Plague controls every effect itself. -->
-  <HediffDef>
-    <defName>SlopPlague</defName>
-    <hediffClass>HediffWithComps</hediffClass>
-    <label>plague</label>
-    <description>Something from the machine is in here.</description>
-    <isBad>true</isBad>
-    <maxSeverity>1.0</maxSeverity>
-    <scenarioCanAdd>false</scenarioCanAdd>
-  </HediffDef>
-
 </Defs>

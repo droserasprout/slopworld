@@ -18,12 +18,9 @@ namespace SlopWorld
                 return;
 
             Terraform(map, pos, RestorationRadius);
-            Aura.Of(map)?.Rejuvenate(pos);
-            map.GetComponent<Plague>()?.Rejuvenate(pos, RestorationRadius);
         }
 
         // Most impacts create rich soil. Some create shallow water.
-        // RimWorld saves these terrain changes, which continue after temporary aura protection ends.
         static void Terraform(Map map, IntVec3 centre, float radius)
         {
             var richSoil = TerrainDefOf.SoilRich;

@@ -24,9 +24,6 @@ keeps agent and player hover tooltips to names, health and any equipped weapon.
 appearance, and placement.
 Player pawn shortcuts belong to unobstructed map input; absorbing windows and
 focused keyboard controls retain their keys before pawn actions can consume them.
-`NeutralPawn` owns factionless population generation, spawning, and failure reporting
-for `IntroDirector` and `Outskirts`; those callers own kind and cell selection and
-population timing. Intro placement failures remain contained by `IntroDirector`.
 
 The daemon is authoritative. Reconciliation preserves pawn identity across pending
 session renames and keeps ephemeral/worker sessions sidebar-only. An exception
@@ -39,8 +36,6 @@ defaults to no nose until the next reroll. The head attachment follows faceplate
 orientation.
 
 [Colony scenes](mod-colony-scenes.md) own intro/departure phases and save interaction.
-[Worksites](mod-worksite.md) use Working state to control construction; completion
-adds [plague](mod-plague.md) sources.
 
 Colony reconciliation also runs on wall time while [Eco](mod-eco.md) stops game
 ticks; agent arrivals use their final destination during rest. Periodic autosave

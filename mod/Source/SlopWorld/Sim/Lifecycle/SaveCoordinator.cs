@@ -33,14 +33,11 @@ namespace SlopWorld
         }
 
         // Save failures must not block shutdown.
-        // Skip colonies with NextPlanet pending so AutoResume cannot restore a discarded map.
         public static void SaveNow()
         {
             try
             {
                 if (LoadFailureRecovery.Pending)
-                    return;
-                if (NextPlanet.Pending)
                     return;
                 if (Current.ProgramState != ProgramState.Playing)
                     return;

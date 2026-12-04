@@ -25,14 +25,6 @@ namespace SlopWorld
                 return;
             }
 
-            // NextPlanet is creating a new colony through the menu.
-            // Do not start a competing resume operation.
-            if (NextPlanet.Pending)
-            {
-                _tried = true;
-                return;
-            }
-
             if (_tried)
                 return;
             _tried = true;

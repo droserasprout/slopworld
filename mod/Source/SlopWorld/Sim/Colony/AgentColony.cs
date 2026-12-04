@@ -481,7 +481,7 @@ namespace SlopWorld
                     continue;
 
                 if (p != null && p.Spawned)
-                    PlagueFx.Arrive(p);
+                    GasFx.Arrive(p);
                 _landing.RemoveAt(i);
             }
         }
