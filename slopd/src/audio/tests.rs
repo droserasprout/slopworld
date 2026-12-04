@@ -1,9 +1,9 @@
 use super::queue::{CHUNK, channel as sync_channel};
 use super::test_support::{FakeOutputFactory, FakeOutputState, ring};
 use super::{
-    AudioState, CONNECT, Feed, Icy, OutputFactory, Playlist, RING, Reconnect, Ring, StreamBody,
-    StreamConnector, TitleSink, enqueue_chunk, local_title, stream_title, supported_file,
-    wait_for_retry,
+    AudioState, CONNECT, Entry, Feed, Icy, OutputFactory, Playlist, RING, Reconnect, Ring,
+    StreamBody, StreamConnector, TitleSink, enqueue_chunk, local_title, stream_title,
+    supported_file, wait_for_retry,
 };
 use rodio::{ChannelCount, Sample, SampleRate, Source};
 use std::collections::VecDeque;
@@ -657,11 +657,7 @@ fn playlist_uses_each_file_once_before_reshuffling() {
     let files = (0..4)
         .map(|n| PathBuf::from(format!("track-{n}.ogg")))
         .collect();
-    let mut playlist = Playlist {
-        files,
-        next: 0,
-        last: None,
-    };
+    let mut playlist = Playlist::of_files(files);
 
     let first: Vec<_> = (0..4).map(|_| playlist.next().unwrap()).collect();
     let second: Vec<_> = (0..4).map(|_| playlist.next().unwrap()).collect();
@@ -807,9 +803,12 @@ fn playlist_directories_filter_supported_files_and_reject_empty_ones() {
     }
     let playlist = Playlist::from_dir(&dir).unwrap();
     let mut names = playlist
-        .files
+        .entries
         .iter()
-        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .map(|entry| match entry {
+            Entry::File(path) => path.file_name().unwrap().to_string_lossy().into_owned(),
+            Entry::Remote(_) => panic!("a directory lists only files"),
+        })
         .collect::<Vec<_>>();
     names.sort();
     assert_eq!(names, ["one.mp3", "two.OGG"]);

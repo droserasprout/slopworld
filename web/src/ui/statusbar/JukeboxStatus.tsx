@@ -1,7 +1,9 @@
-//! Always-available playback controls and track notices in the status bar.
+//! Always-available playback controls and track notices in the status bar. The ♫ button
+//! opens the jukebox menu, as the mod's status bar icon does.
 
 import { createEffect, onSettled } from "solid-js";
 import { useApp } from "../../app/context";
+import { openJukeboxMenu } from "../../views/jukebox/jukeboxMenu";
 import { useValue } from "../reactive";
 import "./jukebox.css";
 
@@ -15,6 +17,12 @@ export function JukeboxStatus() {
   const active = () => playback().phase === "playing" || playback().phase === "starting";
   const action = () => active() ? "Pause" : playback().phase === "gesture" ? "Click to start" : "Play";
   const label = () => playback().title || playback().label || "Jukebox";
+  // `JukeboxMenu.IconTip`: the song alone for the OST, else the source above it.
+  const tip = () => {
+    const { phase, title, label } = playback();
+    if (phase !== "playing" || !title) return "Jukebox";
+    return label === "OST" ? `♪ ${title}` : `◉ ${label}\n♪ ${title}`;
+  };
 
   createEffect(notice, (title) => {
     if (!title || !document.hidden || preferences.layers.get().device.desktopNotifications !== true
@@ -37,8 +45,8 @@ export function JukeboxStatus() {
 
   return (
     <div class="jukebox-status">
-      <button type="button" class="jukebox-open" title={label()} aria-label={`Open jukebox · ${label()}`}
-        onClick={() => app.workspace.open("jukebox", {}, { reuseBy: [] })}>
+      <button type="button" class="jukebox-open" title={tip()} aria-label={`Jukebox menu · ${label()}`}
+        aria-haspopup="menu" onClick={(event) => openJukeboxMenu(app, event.currentTarget)}>
         <span aria-hidden="true">♫</span>
         <span class="jukebox-status-title">{label()}</span>
       </button>

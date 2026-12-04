@@ -35,9 +35,11 @@ The transition guard owns the resumable source and gain. The publication timer a
 a bundled track after its committed mixer input drains. Pausing releases playback and
 keeps the selection available to the next client. Snapshot reads never apply ncspot gain.
 
-`mod/Defs/Songs.xml` owns OST identity and navigation order. Run `just generate-ost`
-after changing it. The daemon embeds those Ogg files in its binary and the browser
-package stages the same tracked assets.
+`mod/Defs/Songs.xml` owns native OST identity and order. The daemon bundles no music:
+its catalog lists a built-in `ost` station whose stream is the book-hosted
+`docs/src/ost/ost.m3u` (republish the book after changing the tracks). Any m3u stream
+is a playlist: the shared player walks it in order; relay listeners open one entry per
+request (`entry`), because browsers differ on chained Ogg.
 
 Settings → Audio stores shared radio and OST routing in `daemon.audio_output`: a backend
 preference and an optional host PCM ID. Empty device follows server/default routing.

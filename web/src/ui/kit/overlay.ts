@@ -39,7 +39,19 @@ export interface MenuItem {
     validate?(value: string): string | null;
     submit(value: string): void;
   };
+  /**
+   * A strip of icon buttons in one row (the mod's jukebox transport row). The pointer
+   * presses a button; keyboard navigation skips the row, as it does in the mod.
+   */
+  readonly buttons?: readonly MenuButton[];
   run?(): void;
+}
+
+export interface MenuButton {
+  readonly icon: string;
+  readonly tip: string;
+  readonly disabled?: boolean;
+  run(): void;
 }
 
 export type MenuItems = readonly MenuItem[] | (() => readonly MenuItem[]);

@@ -2,6 +2,7 @@
 
 import type { AppContext } from "../../app/context";
 import { object } from "../../app/services/preferences";
+import { sourceKey } from "../../app/services/jukebox";
 import { DEFAULT_TERMINAL_FONT, setTerminalFont, terminalFontPreference } from "../../platform/fonts";
 
 export function bindPreferences(app: AppContext): void {
@@ -43,9 +44,8 @@ export function bindPreferences(app: AppContext): void {
     // Desktop only offers the daemon output; leave an imported browser output untouched.
     if (app.hub.transport.kind === "browser") preferences.set("device", "radioOutput", output);
   });
-  jukebox.selection.subscribe((selection) => {
-    if (selection) preferences.set("device", "radio", `${selection.station}:${selection.stream}`);
-  });
+  // Unset is the OST station, which the mod saves as `ost`.
+  jukebox.selection.subscribe((selection) => preferences.set("device", "radio", selection ? sourceKey(selection) : "ost"));
   terminalFontPreference.subscribe(({ size, family }) => {
     if (updatingFont) return;
     preferences.set("device", "terminalSize", size);

@@ -1,9 +1,10 @@
 //! Settings pane: the grouped page list and the selected page (mod `OptionsView`).
 //! Pages live in `pages/` and are listed in `pages.tsx`.
 
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import type { AppContext } from "../../app/context";
 import { useApp } from "../../app/context";
+import { Value } from "../../hub/value";
 import { describeError } from "../../protocol/wire";
 import { Button, Status } from "../../ui/kit/Fields";
 import { useValue } from "../../ui/reactive";
@@ -18,12 +19,24 @@ export const settingsView: ViewDefinition = {
   component: SettingsView,
 };
 
-export function openSettings(app: AppContext): void {
+/** A page asked for by another surface (the jukebox menu's Settings row). */
+const requestedPage = new Value<PageId | undefined>(undefined);
+
+export function openSettings(app: AppContext, page?: PageId): void {
+  if (page) requestedPage.set(page);
   app.workspace.open("settings", {}, { reuseBy: [] });
 }
 
 function SettingsView() {
   const [page, setPage] = createSignal<PageId>("interface");
+  // Taken once, so opening Settings later starts on its usual page again.
+  const take = (id: PageId | undefined) => {
+    if (!id) return;
+    requestedPage.set(undefined);
+    setPage(id);
+  };
+  take(requestedPage.get());
+  onSettled(() => requestedPage.subscribe(take));
   const { hub, services: { preferences } } = useApp();
   const endpoint = useValue(hub.endpointIdentity);
   const canImport = useValue(preferences.canImport);

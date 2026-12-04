@@ -281,7 +281,7 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         )
         self.assertEqual(self.calls('dotnet'), [])
         self.assertIn('tools.licenses.sidecar_licenses', modules)
-        for module in ('emoji', 'emoji_atlas', 'fileicons', 'ost_manifest'):
+        for module in ('emoji', 'emoji_atlas', 'fileicons'):
             self.assertIn(f'tools.assets.{module}', modules)
         self.assertFalse(any('lock' in call['args'] for call in self.calls('uv')))
 

@@ -19,6 +19,8 @@ pub(super) struct StreamQuery {
     station: String,
     stream: String,
     listener: String,
+    /// The playlist entry to serve, counting from 0 and wrapping; ignored for live streams.
+    entry: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -64,7 +66,7 @@ pub(super) async fn radio(
     let (content_type, chunks) = app
         .services
         .radio_listeners
-        .open(listener, url, revoked)
+        .open(listener, url, query.entry, revoked)
         .await
         .map_err(|error| match error {
             OpenError::Revoked => StatusCode::UNAUTHORIZED,

@@ -478,6 +478,8 @@ message StationStream {
   uint32 rate = 1;
   string key = 2;
   string url = 3;
+  // An m3u playlist: relay listeners open one entry per request (`entry` on the relay).
+  bool playlist = 4;
 }
 
 message Station {
@@ -648,7 +650,8 @@ message AudioSelection {
   reserved 3;
   reserved "file";
   bool ncspot = 4;
-  // Bundled SongDef clip basename.
+  // Bundled SongDef clip basename. Retired: the OST is the "ost" station, and the
+  // daemon rejects selections that set this.
   optional string track = 5;
 }
 

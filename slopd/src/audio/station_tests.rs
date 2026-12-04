@@ -10,11 +10,7 @@ fn playlist_skips_unreadable_tracks_and_publishes_only_a_playable_title() {
     };
     let state = Arc::new(Mutex::new(super::super::AudioState::default()));
     let title = TitleSink::new(Some(state.clone()), 0);
-    let mut playlist = Playlist {
-        files: vec![path.with_extension("missing"), path],
-        next: 0,
-        last: None,
-    };
+    let mut playlist = Playlist::of_files(vec![path.with_extension("missing"), path]);
     let decoded = next_playlist_source(&mut playlist, format, &title).unwrap();
     assert_eq!(decoded.channels(), format.channels);
     assert_eq!(decoded.sample_rate(), format.rate);

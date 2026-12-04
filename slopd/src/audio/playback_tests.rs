@@ -261,7 +261,7 @@ fn cancellation_or_replacement_during_reopen_prevents_new_samples() {
 #[test]
 fn feeder_advances_playlist_then_finishes_when_no_playable_tracks_remain() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../mod/Sounds/SlopWorld/silent.ogg");
-    let decoded = open_file(&path).unwrap();
+    let decoded = super::super::station::open_file(&path).unwrap();
     let format = AudioFormat {
         channels: decoded.channels(),
         rate: decoded.sample_rate(),
@@ -276,11 +276,10 @@ fn feeder_advances_playlist_then_finishes_when_no_playable_tracks_remain() {
         title,
     );
     // A different format is skipped; the exhausted playlist must end, not reopen as a station.
-    args.playlist = Some(Playlist {
-        files: vec![path.with_extension("missing"), path],
-        next: 0,
-        last: None,
-    });
+    args.playlist = Some(Playlist::of_files(vec![
+        path.with_extension("missing"),
+        path,
+    ]));
     args.format.rate = rodio::SampleRate::new(format.rate.get() + 1).unwrap();
     feed_with_reopen(args, |_, _| {
         panic!("playlist must not use station recovery")
@@ -291,7 +290,7 @@ fn feeder_advances_playlist_then_finishes_when_no_playable_tracks_remain() {
 #[test]
 fn feeder_delivers_next_playlist_track_after_a_short_first_track() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../mod/Sounds/SlopWorld/silent.ogg");
-    let decoded = open_file(&path).unwrap();
+    let decoded = super::super::station::open_file(&path).unwrap();
     let format = AudioFormat {
         channels: decoded.channels(),
         rate: decoded.sample_rate(),
@@ -305,11 +304,7 @@ fn feeder_delivers_next_playlist_track_after_a_short_first_track() {
         )),
         title.clone(),
     );
-    args.playlist = Some(Playlist {
-        files: vec![path],
-        next: 0,
-        last: None,
-    });
+    args.playlist = Some(Playlist::of_files(vec![path]));
     let feeder = std::thread::spawn(move || {
         feed_with_reopen(args, |_, _| panic!("playlist must not reopen as a station"))
     });

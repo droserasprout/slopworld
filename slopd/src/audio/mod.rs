@@ -11,6 +11,7 @@ use serde::Serialize;
 
 mod control;
 mod health;
+pub(crate) mod m3u;
 mod output_source;
 mod playback;
 pub(crate) use playback::{host_output_available, output_devices, preferred_ids};
@@ -178,10 +179,6 @@ impl Audio {
         self.send(WorkerMsg::Command(Cmd::Stop { generation }), "stop");
     }
 
-    pub(crate) fn completed_track(&self) -> Option<String> {
-        self.inner.control.completed_track()
-    }
-
     pub(crate) async fn flush(&self) -> anyhow::Result<()> {
         let (done, completed) = tokio::sync::oneshot::channel();
         self.inner
@@ -282,7 +279,9 @@ use queue::RING;
 #[cfg(test)]
 use ring::{Ring, enqueue_chunk};
 #[cfg(test)]
-pub(crate) use station::{Feed, Playlist, Reconnect, StreamConnector, local_title, supported_file};
+pub(crate) use station::{
+    Entry, Feed, Playlist, Reconnect, StreamConnector, local_title, supported_file,
+};
 
 #[cfg(test)]
 use station_http::{Icy, StreamBody, stream_title};

@@ -171,6 +171,7 @@ function MenuPanel(props: {
           {(item, index) => (
             <Show when={!item.separator} fallback={<div class="menu-separator" role="separator" />}>
               <Show when={!item.input} fallback={<MenuInput item={item} index={index()} />}>
+              <Show when={!item.buttons} fallback={<MenuButtons item={item} index={index()} tree={props.tree} />}>
                 <div
                   data-index={index()}
                   role={item.checked !== undefined ? "menuitemcheckbox" : "menuitem"}
@@ -204,10 +205,30 @@ function MenuPanel(props: {
                   </Show>
                 </div>
               </Show>
+              </Show>
             </Show>
           )}
         </For>
       </Show>
+    </div>
+  );
+}
+
+/** A row of icon buttons; a press closes the whole menu before the action runs. */
+function MenuButtons(props: { item: MenuItem; index: number; tree: MenuTree }) {
+  return (
+    <div class="menu-buttons" data-index={props.index} role="group" aria-label={props.item.label}>
+      <For each={props.item.buttons}>
+        {(button) => (
+          <button type="button" class="menu-button" title={button.tip} aria-label={button.tip}
+            disabled={button.disabled}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              props.tree.closeTree();
+              button.run();
+            }}>{button.icon}</button>
+        )}
+      </For>
     </div>
   );
 }

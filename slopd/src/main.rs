@@ -21,7 +21,6 @@ mod git;
 mod jukebox;
 mod latency;
 mod music;
-mod ost;
 mod paths;
 mod perf;
 mod presets;
