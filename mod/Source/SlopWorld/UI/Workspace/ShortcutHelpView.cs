@@ -224,7 +224,7 @@ namespace SlopWorld
             foreach (var category in categories)
             {
                 var rows = DefDatabase<KeyBindingDef>
-                    .AllDefs.Where(b => b.category == category && StripKeys.Kept(b))
+                    .AllDefs.Where(b => b.category == category && KeyBindingFilter.Kept(b))
                     .OrderBy(b => b.defName)
                     .Select(b => new ShortcutRow(ShortcutLabels.Binding(b), b.label));
                 var list = rows.ToList();

@@ -145,9 +145,9 @@ namespace SlopWorld
         Rect DrawTopBar(Rect rect, bool input)
         {
             // All of this after the background fill: anywhere earlier in the frame it is
-            // painted over. See ColonistBarStrip.cs.
+            // painted over. See SidebarHost.cs.
             TopBar.Draw(input);
-            ColonistBarStrip.Draw(input);
+            SidebarHost.Draw(input);
 
             var workspace = WorkspaceLayout.Current;
             ArrangeTerminal(workspace.Content);

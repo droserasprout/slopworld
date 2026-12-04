@@ -5,8 +5,8 @@ reopening the tab checks them again; changing a scope's directory discards the o
 result. Transport failures remain eligible for automatic retry.
 
 `UI/Sidebar/` owns grouped layout and open-files split geometry. `SidebarInteraction`
-retains gestures across passes; `Patches/Sidebar/` integrates Harmony, while colonist
-bar dispatch stays in `Patches/ColonistBar/`. [Navigation](mod-sidebar-navigation.md)
+retains gestures across passes; `SidebarHost` draws it inside the workspace window
+and owns its shared hover and hit-test gates. [Navigation](mod-sidebar-navigation.md)
 owns tabs/history; [browse scopes](mod-ui-browse-scopes.md) owns filters.
 Sidebar menus and the command palette allow worker editing, including temporary
 workers. Their editor changes relationship permissions and delegation policy;

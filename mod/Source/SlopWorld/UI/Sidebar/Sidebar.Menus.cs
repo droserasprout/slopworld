@@ -89,7 +89,7 @@ namespace SlopWorld
 
         static void Menus()
         {
-            if (!ColonistBarStrip.Interactive)
+            if (!SidebarHost.Interactive)
                 return;
 
             var e = Event.current;
@@ -103,7 +103,7 @@ namespace SlopWorld
 
             foreach (var head in Layout.Heads)
             {
-                if (!ColonistBarStrip.MouseOver(head.Rect))
+                if (!SidebarHost.MouseOver(head.Rect))
                     continue;
                 if (e.button == 0)
                     Fold(head.Label, !head.Folded);
@@ -119,7 +119,7 @@ namespace SlopWorld
             {
                 if (row.Session == null)
                     continue;
-                if (!ColonistBarStrip.MouseOver(row.Line))
+                if (!SidebarHost.MouseOver(row.Line))
                     continue;
 
                 var info = SnapshotGet(row.Session);
@@ -321,13 +321,13 @@ namespace SlopWorld
 
         static bool AddClick()
         {
-            if (!ColonistBarStrip.Interactive)
+            if (!SidebarHost.Interactive)
                 return false;
 
             var e = Event.current;
             if (e.rawType != EventType.MouseDown || e.button != 0)
                 return false;
-            if (!ColonistBarStrip.MouseOver(AddHitBar))
+            if (!SidebarHost.MouseOver(AddHitBar))
                 return false;
 
             e.Use();

@@ -6,7 +6,7 @@ using Verse;
 
 namespace SlopWorld
 {
-    // Lists `StripKeys.Kept` as an options page. Clicking a key cell opens the listener.
+    // Lists `KeyBindingFilter.Kept` as an options page. Clicking a key cell opens the listener.
     // It replaces vanilla's all-bindings Modify dialog, which would expose stripped keys.
     public class KeyBindingsPage : IOptionPage
     {
@@ -15,7 +15,7 @@ namespace SlopWorld
         // Definitions and their default-key ordering stay fixed for this page's lifetime.
         public void Load() =>
             _categories = DefDatabase<KeyBindingDef>
-                .AllDefs.Where(b => b.category != null && StripKeys.Kept(b))
+                .AllDefs.Where(b => b.category != null && KeyBindingFilter.Kept(b))
                 .OrderBy(b => b.defaultKeyCodeA)
                 .ThenBy(b => b.defName)
                 .GroupBy(b => b.category)
@@ -289,7 +289,7 @@ namespace SlopWorld
             var data = KeyPrefs.KeyPrefsData;
             foreach (var b in DefDatabase<KeyBindingDef>.AllDefs)
             {
-                if (b == except || !StripKeys.Kept(b))
+                if (b == except || !KeyBindingFilter.Kept(b))
                     continue;
                 if (
                     data.GetBoundKeyCode(b, KeyPrefs.BindingSlot.A) == code

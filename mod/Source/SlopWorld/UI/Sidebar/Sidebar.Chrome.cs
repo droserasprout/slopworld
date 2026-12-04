@@ -40,7 +40,7 @@ namespace SlopWorld
             Vector2 pointer = Input.mousePosition;
             _hasPointerPosition |=
                 pointer.x != 0f || pointer.y != 0f || Event.current.rawType == EventType.MouseDown;
-            bool over = _hasPointerPosition && ColonistBarStrip.MouseOver(AddHitBar);
+            bool over = _hasPointerPosition && SidebarHost.MouseOver(AddHitBar);
 
             if (over)
                 Slab.GrainedFill(r, UiTheme.Hover);
@@ -118,9 +118,9 @@ namespace SlopWorld
                 );
 
             if (
-                (ColonistBarStrip.MouseOver(strip) || ColonistBarStrip.MouseOver(actions))
+                (SidebarHost.MouseOver(strip) || SidebarHost.MouseOver(actions))
                 && Event.current.rawType == EventType.MouseDown
-                && ColonistBarStrip.Interactive
+                && SidebarHost.Interactive
                 && Event.current.mousePosition.x < Panel.x + Width - GripW
             )
                 Event.current.Use();
@@ -219,10 +219,10 @@ namespace SlopWorld
                 tip += " Middle-click to reset this filter.";
                 var e = Event.current;
                 if (
-                    ColonistBarStrip.Interactive
+                    SidebarHost.Interactive
                     && e.type == EventType.MouseDown
                     && e.button == 2
-                    && ColonistBarStrip.MouseOver(hit)
+                    && SidebarHost.MouseOver(hit)
                 )
                 {
                     e.Use();
@@ -237,7 +237,7 @@ namespace SlopWorld
                     r.ContractedBy(UiTheme.IconInset),
                     icon,
                     on ? UiTheme.Lead : UiTheme.Off,
-                    on: ColonistBarStrip.Interactive,
+                    on: SidebarHost.Interactive,
                     onPress: onPress
                 )
             )

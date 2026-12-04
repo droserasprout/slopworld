@@ -43,7 +43,6 @@
     <defaultKeyCodeA>R</defaultKeyCodeA>
   </KeyBindingDef>
 
-  <!-- S is free after StripKeys leaves only arrow keys on the camera. -->
   <KeyBindingDef>
     <defName>SlopToggleSession</defName>
     <label>Start/stop agent</label>

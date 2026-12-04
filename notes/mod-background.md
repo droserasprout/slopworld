@@ -21,8 +21,6 @@ main-thread source readback.
 calls do not advance history, and replacement resets it. Menu/loading keep vanilla
 fitting and fades. Offset blending reduces grid lines without dimming the frame pair.
 
-`Patches/Chrome/MapZoomRange` owns expanded zoom limits; default zoom and input
-sensitivity remain with the game.
 Geometry depends on map/view/texture dimensions, not animation-frame identity. Hold
 map identity weakly. Draw an opaque black base beneath shifted layers, including
 beneath terminals: input can close a terminal after world draws have queued.

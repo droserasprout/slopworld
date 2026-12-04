@@ -124,7 +124,7 @@ namespace SlopWorld
             if (Event.current.type == EventType.Layout)
                 return;
 
-            if (ColonistBarStrip.Suppressed)
+            if (SidebarHost.Suppressed)
                 return;
 
             if (!Wanted())

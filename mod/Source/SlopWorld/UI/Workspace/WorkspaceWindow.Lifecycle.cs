@@ -184,7 +184,7 @@ namespace SlopWorld
             window._terminal.PasteClipboard();
         }
 
-        // PaneOverDraw reads this several times a frame, so the closed case costs one static
+        // Map drawing gates read this several times a frame, so the closed case costs one static
         // read. Open, it is checked against the stack: a flag left standing wrongly is a map
         // never drawn again.
         static bool _covering;

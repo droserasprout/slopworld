@@ -136,8 +136,7 @@ namespace SlopWorld
         }
 
         static bool RuntimeRowVisible(SessionInfo session) =>
-            (ColonistBarStrip.MaplessWorkspace || session.Ephemeral || session.Host)
-            && !IsRouted(session)
+            !IsRouted(session)
             && SidebarScopes.SessionChosen(session)
             && PassesStatus(session);
 

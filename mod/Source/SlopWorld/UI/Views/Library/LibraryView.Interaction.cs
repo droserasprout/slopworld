@@ -17,7 +17,7 @@ namespace SlopWorld
 
         public static void Clicks()
         {
-            if (!ColonistBarStrip.Interactive)
+            if (!SidebarHost.Interactive)
                 return;
 
             var e = Event.current;
@@ -32,7 +32,7 @@ namespace SlopWorld
             {
                 // Screen() zeroes a line clipped out of the scroll view, and Rect.zero is
                 // nowhere the mouse can be.
-                if (!ColonistBarStrip.MouseOver(line.Rect))
+                if (!SidebarHost.MouseOver(line.Rect))
                     continue;
 
                 if (line.Head)
