@@ -102,7 +102,9 @@ impl Services {
             catalogs: catalogs::CatalogState::new(None, None),
             library: LibraryCatalog::default(),
             templates,
-            browser_sessions: browser_sessions::BrowserSessions::default(),
+            browser_sessions: browser_sessions::BrowserSessions::new(
+                data.join("browser-sessions.json"),
+            ),
             client_preferences: client_preferences::Store::new(
                 data.join("client-preferences.json"),
                 events.clone(),

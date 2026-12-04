@@ -123,6 +123,7 @@ async fn main() -> Result<()> {
     let services =
         application::Services::load(&loaded.binding.data, &loaded.binding.config, tmux.clone())
             .await?;
+    services.browser_sessions.restore(&cfg.daemon.token);
     let (config, storage) = loaded.into_parts();
     let config_authority = Arc::new(application::ConfigAuthority::new(
         config,

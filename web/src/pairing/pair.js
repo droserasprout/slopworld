@@ -1,5 +1,5 @@
 const code = new URLSearchParams(location.hash.slice(1)).get("code");
-if (code && /^[a-f0-9]{32}$/.test(code)) {
+if (code && /^[0-9]{6}$/.test(code)) {
   document.querySelector("#code").value = code;
 }
 if (location.hash) history.replaceState(null, "", location.pathname + location.search);

@@ -34,11 +34,12 @@ async fn exchange(
 ) -> Result<impl IntoResponse, StatusCode> {
     let origin = browser_origin(&headers).ok_or(StatusCode::FORBIDDEN)?;
     let generation = app.config_authority.root_generation();
+    let root_token = app.config_authority.read_config().await.daemon.token.clone();
     let label = header_str(&headers, header::USER_AGENT).unwrap_or("Browser");
     let token = app
         .services
         .browser_sessions
-        .exchange(generation, &form.code, label)
+        .exchange(generation, &root_token, &form.code, label)
         .ok_or(StatusCode::UNAUTHORIZED)?;
     let secure = if origin.scheme() == "https" {
         "; Secure"
