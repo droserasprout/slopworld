@@ -120,6 +120,13 @@ fn device_layer(raw: &Layer) -> Layer {
     if let Some(value) = number(raw, "radioVolume") {
         device.insert("radioVolume".into(), json!(value.clamp(0.0, 1.0)));
     }
+    device_lists(raw, &mut device);
+    device_layout(raw, &mut device);
+    device
+}
+
+/// Per-device lists: hidden radio sources and usage icons.
+fn device_lists(raw: &Layer, device: &mut Layer) {
     if let Some(value) = string(raw, "radioHiddenSources") {
         device.insert(
             "radioHiddenSources".into(),
@@ -134,6 +141,10 @@ fn device_layer(raw: &Layer) -> Layer {
             .collect();
         device.insert("usageIcons".into(), json!(icons));
     }
+}
+
+/// Per-device layout: folds, enum choices, agent filter, clock and workspace tab.
+fn device_layout(raw: &Layer, device: &mut Layer) {
     if raw.contains_key("foldedProjects") || raw.contains_key("sidebarOpenFilesVisible") {
         let mut folds: Vec<_> = profile_lines(string(raw, "foldedProjects").unwrap_or_default())
             .map(|project| format!("project:{project}"))
@@ -193,7 +204,6 @@ fn device_layer(raw: &Layer) -> Layer {
             }),
         );
     }
-    device
 }
 
 /// Values shared by every client: themes and code display.
