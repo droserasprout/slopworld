@@ -309,10 +309,13 @@ impl BrowserSessions {
             let mut state = self.state.lock().ok()?;
             let before = state.revision;
             state.refresh(generation)?;
-            let lease = state.sessions.get(&sha256_hex(token)).map(|session| BrowserLease {
-                expires: session.expires,
-                active: session.active.subscribe(),
-            });
+            let lease = state
+                .sessions
+                .get(&sha256_hex(token))
+                .map(|session| BrowserLease {
+                    expires: session.expires,
+                    active: session.active.subscribe(),
+                });
             (lease, self.plan_if_changed(&state, before))
         };
         self.persist(persist);
@@ -350,10 +353,12 @@ impl BrowserSessions {
                 .iter()
                 .find(|(_, session)| session.metadata.id == id)
                 .map(|(key, _)| key.clone());
-            let revoked = key.and_then(|key| state.sessions.remove(&key)).is_some_and(|session| {
-                session.active.send_replace(false);
-                true
-            });
+            let revoked = key
+                .and_then(|key| state.sessions.remove(&key))
+                .is_some_and(|session| {
+                    session.active.send_replace(false);
+                    true
+                });
             if revoked {
                 state.revision += 1;
             }
@@ -364,7 +369,9 @@ impl BrowserSessions {
     }
 
     fn plan_if_changed(&self, state: &State, before: u64) -> Option<Persist> {
-        (state.revision != before).then(|| self.plan(state)).flatten()
+        (state.revision != before)
+            .then(|| self.plan(state))
+            .flatten()
     }
 
     fn plan(&self, state: &State) -> Option<Persist> {
