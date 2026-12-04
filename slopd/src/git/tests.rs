@@ -635,3 +635,58 @@ fn parse_porcelain(out: &str) -> Vec<(String, String)> {
     }
     rows
 }
+
+/// Expanding an untracked directory re-lists tracked changes under the same pathspec; each path
+/// must still appear once, or clients that key rows by path reject the counted reply as stale.
+#[tokio::test]
+async fn expanding_an_untracked_directory_does_not_repeat_tracked_rows() {
+    let dir = std::env::temp_dir().join(format!("slopd-git-expand-{}", uuid::Uuid::new_v4()));
+    let views = dir.join("views");
+    tokio::fs::create_dir_all(&views).await.unwrap();
+    tokio::fs::write(views.join("old.txt"), "gone\n")
+        .await
+        .unwrap();
+    tokio::fs::write(views.join("kept.txt"), "kept\n")
+        .await
+        .unwrap();
+    let git = |args: &'static [&'static str]| {
+        let dir = dir.clone();
+        async move {
+            let status = crate::test_support::async_git()
+                .args(args)
+                .current_dir(&dir)
+                .status()
+                .await
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        }
+    };
+    git(&["init", "-q"]).await;
+    git(&["add", "views/old.txt"]).await;
+    git(&[
+        "-c",
+        "user.name=slopd-test",
+        "-c",
+        "user.email=slopd-test@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-qm",
+        "initial",
+    ])
+    .await;
+    // A staged deletion beside untracked files: the summary reports `?? views/`.
+    git(&["rm", "-q", "views/old.txt"]).await;
+
+    let answer = status(&dir).await.unwrap().unwrap();
+    let paths: Vec<(&str, &str)> = answer
+        .changes
+        .iter()
+        .map(|change| (change.status.as_str(), change.path.as_str()))
+        .collect();
+    assert_eq!(paths, [("??", "views/kept.txt"), ("D ", "views/old.txt")]);
+    assert_eq!(answer.changed, 2);
+    assert!(answer.counts_complete);
+
+    tokio::fs::remove_dir_all(&dir).await.unwrap();
+}
