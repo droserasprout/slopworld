@@ -12,6 +12,8 @@ import { openMenu, openMenuUnder, type MenuItem } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import { readerRowMenu } from "../../views/files/FileMenu";
 import { pinFileView } from "../../views/readers/targets";
+import { confirmDialog } from "../../ui/kit/prompts";
+import { runSessionAction } from "../../views/agents/sessionUi";
 import { viewDefinition } from "../../views/registry";
 import { PANE_MIME, SESSION_MIME } from "../../workspace/drag";
 import { groups } from "../../workspace/layout";
@@ -186,12 +188,12 @@ export function AgentsTree() {
       case "Enter":
         if (row?.node.kind === "project" || row?.node.kind === "section") toggleFold(row.node);
         else if (row?.node.kind === "session") openSession(row.node.name, false);
-        else if (row?.node.kind === "view") app.workspace.focus(row.node.paneId);
+        else if (row?.node.kind === "view") showView(app, row.node);
         break;
       default: {
         if (row?.node.kind === "view") {
           if (event.key !== "Delete") return;
-          app.workspace.close(row.node.paneId);
+          dismissView(app, row.node);
           break;
         }
         // Session keys (T, S, R, E, D, L, Delete) are rebindable Agent commands
@@ -391,6 +393,21 @@ function SectionHead(props: { row: FlatRow; node: SectionNode; cursor: boolean; 
   );
 }
 
+/** An editor outlives its pane and holds unsaved work: only Stop editor ends it (mod `DismissReader`). */
+function isEditor(node: ViewNode): boolean {
+  return node.view === "terminal" && node.props.intent === "edit";
+}
+
+/** Focus a row's pane; an editor listed without one gets a new pane on its session. */
+function showView(app: AppContext, node: ViewNode): void {
+  if (node.paneId) app.workspace.focus(node.paneId);
+  else app.workspace.open(node.view, { ...node.props });
+}
+
+function dismissView(app: AppContext, node: ViewNode): void {
+  if (node.paneId && !isEditor(node)) app.workspace.close(node.paneId);
+}
+
 function ViewRow(props: { node: ViewNode; current: boolean; cursor: boolean; onPick: () => void }) {
   const app = useApp();
   const scopes = useValue(app.services.projects.scopes);
@@ -403,6 +420,8 @@ function ViewRow(props: { node: ViewNode; current: boolean; cursor: boolean; onP
     if (!isFileView()) return "";
     return scopes().find(({ key }) => key === props.node.props.scope)?.label ?? "";
   };
+  const editor = () => isEditor(props.node);
+  const dismiss = () => dismissView(app, props.node);
   const menu = (x: number, y: number) => {
     const scope = scopes().find(({ key }) => key === props.node.props.scope);
     if (isFileView() && scope && props.node.props.path) {
@@ -410,35 +429,59 @@ function ViewRow(props: { node: ViewNode; current: boolean; cursor: boolean; onP
       const collection = props.node.collection === "search" ? "search" : "files";
       // A native Markdown preview offers its source in the pager.
       const nativeSource = props.node.view === "reader";
-      openMenu(x, y, readerRowMenu(app, { scope, path: props.node.props.path }, { line, collection, nativeSource }));
+      const items = readerRowMenu(app, { scope, path: props.node.props.path }, { line, collection, nativeSource });
+      if (items.length) items.push({ label: "", separator: true });
+      openMenu(x, y, [...items, ...sessionTail()]);
       return;
     }
     openMenu(x, y, [
-      { label: "Show", run: () => app.workspace.focus(props.node.paneId) },
+      { label: "Show", run: () => showView(app, props.node) },
       ...(props.node.collection ? [{ label: "Keep open", disabled: props.node.pinned, run: () => pinFileView(app, props.node.paneId) }] : []),
-      { label: "Close", run: () => app.workspace.close(props.node.paneId) },
+      { label: "Close", run: dismiss },
     ]);
+  };
+  /** Session controls after the file actions (mod `Sidebar.OpenFileMenu`). */
+  const sessionTail = (): MenuItem[] => {
+    if (!editor()) {
+      return [
+        ...(preview() ? [{ label: "Keep open", run: () => pinFileView(app, props.node.paneId) }] : []),
+        { label: "Close", run: dismiss },
+      ];
+    }
+    const session = app.hub.sessions.get().find(({ name }) => name === props.node.props.session);
+    const items: MenuItem[] = [{ label: "Terminal", run: () => showView(app, props.node) }];
+    if (!session) return items;
+    if (session.runtime?.alive) {
+      items.push({
+        label: "Stop editor",
+        run: () => confirmDialog(`Stop editor for '${props.node.props.path || title()}'? Unsaved work will be lost.`,
+          () => runSessionAction(app, session, "stop"), true),
+      });
+    } else items.push({ label: "Start", run: () => runSessionAction(app, session, "start") });
+    return items;
   };
   return (
     <li id={rowDomId(props.node.id)} role="treeitem" data-pane={props.node.paneId}
       class={["tree-row", "role-view", { preview: preview(), shown: props.node.shown, current: props.current, cursor: props.cursor }]}
-      title={`${definition()?.tooltip?.(props.node.props) ?? title()}${props.node.collection ? props.node.pinned
+      title={`${definition()?.tooltip?.(props.node.props) ?? title()}${editor() ? "\n\nEditor. Stop it from the menu." : props.node.collection ? props.node.pinned
         ? "\n\nPinned. Middle-click to close."
         : "\n\nPreview. Double-click to keep it open. Middle-click to close." : ""}`}
-      onClick={() => { props.onPick(); app.workspace.focus(props.node.paneId); }}
-      onDblClick={() => { if (props.node.collection) pinFileView(app, props.node.paneId); }}
-      draggable="true"
+      onClick={() => { props.onPick(); showView(app, props.node); }}
+      onDblClick={() => { if (props.node.collection && props.node.paneId) pinFileView(app, props.node.paneId); }}
+      draggable={props.node.paneId ? "true" : "false"}
       onDragStart={(event) => event.dataTransfer?.setData(PANE_MIME, props.node.paneId)}
       onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
-      onAuxClick={(event) => { if (event.button === 1) app.workspace.close(props.node.paneId); }}
+      onAuxClick={(event) => { if (event.button === 1) dismiss(); }}
       onContextMenu={(event) => { event.preventDefault(); props.onPick(); menu(event.clientX, event.clientY); }}>
       <span class="tree-mark" aria-hidden="true"><Icon slot={definition()?.icon ?? "dot"} /></span>
       <span class="tree-line tree-text">
         <span class="tree-name">{title()}</span>
         <Show when={context()}><span class="tree-context">{context()}</span></Show>
       </span>
-      <button type="button" class="agent-more" aria-label={`Close ${title()}`}
-        onClick={(event) => { event.stopPropagation(); app.workspace.close(props.node.paneId); }}><Icon slot="cross" /></button>
+      <Show when={!editor()}>
+        <button type="button" class="agent-more" aria-label={`Close ${title()}`}
+          onClick={(event) => { event.stopPropagation(); dismiss(); }}><Icon slot="cross" /></button>
+      </Show>
     </li>
   );
 }
