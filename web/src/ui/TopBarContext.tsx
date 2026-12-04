@@ -1,8 +1,9 @@
 //! Top bar context (mod `TopBar.Status`): the focused session's state icon, name and
 //! title, the focused view's icon and title, or the session count and daemon status
 //! when nothing is open. Right-click opens the item's sidebar menu (`StatusMenu`).
+//! The browser tab title follows the same item.
 
-import { Match, Show, Switch } from "solid-js";
+import { createEffect, Match, Show, Switch } from "solid-js";
 import { useApp } from "../app/context";
 import { visibleAgentState } from "../app/services/sessions";
 import { viewDefinition } from "../views/registry";
@@ -48,6 +49,17 @@ export function TopBarContext() {
     openMenu(event.clientX, event.clientY, readerRowMenu(app, { scope, path: current.props.path },
       { line: Number(current.props.line) || undefined, collection, nativeSource: true }));
   };
+
+  // The browser tab names the same item, then the daemon host: tabs on several
+  // daemons or items stay apart.
+  const host = useValue(app.hub.health);
+  const tabTitle = () => {
+    const current = pane();
+    const name = session()?.name ?? (current ? viewDefinition(current.view)?.title(current.props) ?? current.view : "");
+    const hostname = host()?.hostname ?? "";
+    return [name, hostname, "SlopWorld"].filter(Boolean).join(" · ");
+  };
+  createEffect(tabTitle, (title) => { document.title = title; });
 
   return (
     <span class={["topbar-context", { centered: preferences().device.statusbarSummaryPosition === "center",

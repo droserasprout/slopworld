@@ -98,7 +98,7 @@ test("the tree is always on; panes are tree rows; tab buttons sit in a row below
   await expect(entry).not.toHaveClass(/\bpreview\b/);
 
   // F9 folds the Open section without closing anything.
-  await page.locator(".brand").click();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("F9");
   await expect(open).toHaveAttribute("aria-expanded", "false");
   await expect(entry).toHaveCount(0);
@@ -111,19 +111,19 @@ test("the tree is always on; panes are tree rows; tab buttons sit in a row below
   await expect(open).toHaveCount(0);
 
   // F1 focuses the tree.
-  await page.locator(".brand").click();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("F1");
   await expect(tree(page)).toBeFocused();
 });
 
 test("? opens shortcut help outside a terminal", async ({ page }) => {
-  await page.locator(".brand").click();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("Shift+Slash");
   await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toBeVisible();
   // The sidebar session keys are configurable bindings now, grouped like the mod's.
   await expect(page.getByRole("region", { name: "Configurable · Agent" })).toContainText("Duplicate selected agent");
   await expect(page.getByRole("region", { name: "Built-in · Navigation" })).toContainText("Ctrl+sidebar key");
-  await page.locator(".brand").click();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("Shift+Slash");
   await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toHaveCount(0);
   // Escape also leaves help.

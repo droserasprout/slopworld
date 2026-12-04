@@ -21,7 +21,7 @@ export function Sidebar() {
     <AgentFilter />
     {c.check("device", "statusbarUsage", "Show provider usage in the top bar", true)}
     {c.check("device", "statusbarJukebox", "Show jukebox", true)}
-    {c.check("device", "statusbarBoard", "Show board shortcut", true)}
+    {c.check("device", "statusbarBoard", "Show board button", true)}
     {c.check("device", "usageSpent", "Show usage spent instead of remaining")}
     {c.select("device", "uiDensity", "Density", options(["default", "Default"], ["compact", "Compact"]), "default")}
     {c.select("device", "statusbarSummaryPosition", "Session title position", options(["left", "Left"], ["center", "Center"]), "left")}
