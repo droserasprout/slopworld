@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TerminalFeed } from "../src/hub/terminal";
-import { PasteQueue, readClipboard, writeClipboard } from "../src/platform/clipboard";
+import { acceptsImagePaste, choosePasteImage, MAX_PASTE_IMAGE_BYTES, PasteQueue, PasteRefused, readClipboard, writeClipboard } from "../src/platform/clipboard";
 import { terminalFontSpec } from "../src/platform/fonts";
 import { InputTimingSchema, ScreenViewSchema } from "../src/protocol/gen/slopworld_pb";
 import type { ClientPayload } from "../src/protocol/wire";
@@ -291,5 +291,38 @@ describe("renderer and latency", () => {
     const font = terminalFontSpec({ family: 'Space "Mono"', size: 16 }, ["Noto Sans Mono", "Noto Sans Mono"]);
     expect(font.family).toContain('"Space \\22 Mono\\22 "');
     expect(font.family.match(/"Noto Sans Mono"/g)).toHaveLength(1);
+  });
+});
+
+describe("image paste admission", () => {
+  const agent = (commandPreset: string, host = false) => ({ host, launch: { commandPreset } });
+  it("follows the command preset's app, not the resolved command line", () => {
+    expect(acceptsImagePaste(agent("claude/recommended"))).toBe(true);
+    expect(acceptsImagePaste(agent("codex"))).toBe(true);
+    const launch = { commandPreset: "claude/recommended", agent: "/usr/bin/claude --flag" };
+    expect(acceptsImagePaste({ host: false, launch })).toBe(true);
+    expect(acceptsImagePaste(agent("aider/default"))).toBe(false);
+  });
+  it("never sends an image to a host shell or an unknown session", () => {
+    expect(acceptsImagePaste(agent("claude", true))).toBe(false);
+    expect(acceptsImagePaste(undefined)).toBe(false);
+  });
+});
+
+describe("clipboard image choice", () => {
+  const file = (type: string, size = 10) => ({ type, size });
+  it("takes any image type the daemon imports, preferring PNG", () => {
+    expect(choosePasteImage([file("image/jpeg")])).toEqual(file("image/jpeg"));
+    expect(choosePasteImage([file("image/webp"), file("image/png")])).toEqual(file("image/png"));
+    expect(choosePasteImage([file("image/gif")])).toEqual(file("image/gif"));
+  });
+  it("ignores clipboards without an image", () => {
+    expect(choosePasteImage([])).toBeUndefined();
+    expect(choosePasteImage([file("application/pdf")])).toBeUndefined();
+  });
+  it("explains an image it cannot send", () => {
+    expect(choosePasteImage([file("image/bmp")])).toBeInstanceOf(PasteRefused);
+    const big = choosePasteImage([file("image/jpeg", MAX_PASTE_IMAGE_BYTES + 1)]);
+    expect(big instanceof PasteRefused && big.message).toBe("Clipboard image exceeds 20 MiB");
   });
 });

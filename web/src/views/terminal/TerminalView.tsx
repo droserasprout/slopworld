@@ -3,7 +3,7 @@
 import { createEffect, createSignal, For, onSettled, Show, untrack } from "solid-js";
 import { useApp } from "../../app/context";
 import type { TerminalFeed } from "../../hub/terminal";
-import { PasteQueue, readClipboard, readClipboardPng, writeClipboard, type ClipboardSelection } from "../../platform/clipboard";
+import { acceptsImagePaste, choosePasteImage, PasteQueue, PasteRefused, readClipboard, readClipboardImage, writeClipboard, type ClipboardSelection } from "../../platform/clipboard";
 import { browserFontFallbacks, systemFontFallbacks, terminalFontPreference, terminalFontSpec, watchPixelRatio } from "../../platform/fonts";
 import { terminalTitle } from "../../terminal/commands";
 import type { Frame } from "../../terminal/frames";
@@ -31,7 +31,6 @@ export const terminalView: ViewDefinition = {
   component: (props) => <TerminalView {...props} />,
 };
 
-const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
 type Paste = string | Uint8Array;
 
@@ -167,20 +166,14 @@ function TerminalView(props: ViewProps) {
   }
 
   function acceptsImage(): boolean {
-    const info = session();
-    const agent = (info?.launch?.agent || info?.launch?.commandPreset)?.split("/")[0];
-    return !!info && !info.host && (agent === "codex" || agent === "claude");
+    return acceptsImagePaste(session());
   }
 
   async function readSystemPaste(selection: ClipboardSelection): Promise<Paste> {
     const allowImage = selection === "clipboard" && acceptsImage();
     const text = await readClipboard(platform, selection);
     if (text || !allowImage) return text;
-    const image = await readClipboardPng(platform);
-    if (!image) return "";
-    const size = image instanceof Blob ? image.size : image.byteLength;
-    if (size > MAX_IMAGE_BYTES) throw new Error("Clipboard PNG exceeds 20 MiB");
-    return new Uint8Array(image instanceof Blob ? await image.arrayBuffer() : image);
+    return await readClipboardImage(platform) ?? "";
   }
 
   function deliverPaste(value: Promise<Paste>) {
@@ -205,7 +198,7 @@ function TerminalView(props: ViewProps) {
         if (typeof paste === "string") target.paste(paste);
         else target.pasteImage(paste);
       },
-      () => setFeedback("Clipboard read failed"),
+      (error) => setFeedback(error instanceof PasteRefused ? error.message : "Clipboard read failed"),
     );
   }
 
@@ -521,11 +514,14 @@ function TerminalView(props: ViewProps) {
       deliverPaste(Promise.resolve(text));
       return;
     }
-    if (!acceptsImage()) return;
-    const image = [...(data?.files ?? [])].find((file) => file.type === "image/png");
+    const image = choosePasteImage([...(data?.files ?? [])]);
     if (!image) return;
-    if (image.size > MAX_IMAGE_BYTES) {
-      setFeedback("Clipboard PNG exceeds 20 MiB");
+    if (!acceptsImage()) {
+      setFeedback("Images paste only into Claude Code or Codex");
+      return;
+    }
+    if (image instanceof PasteRefused) {
+      setFeedback(image.message);
       return;
     }
     deliverPaste(image.arrayBuffer().then((bytes) => new Uint8Array(bytes)));

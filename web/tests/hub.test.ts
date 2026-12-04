@@ -129,6 +129,34 @@ describe("Hub", () => {
     }
   });
 
+  it("treats run 0 as a real run for images and OSC clipboard writes", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock());
+    const writeText = vi.fn(async (_text: string) => undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    try {
+      hub.start();
+      await tick();
+      const socket = transport.sockets[0]!;
+      const push = (payload: Parameters<typeof create<typeof EventSchema>>[1]) => {
+        socket.handlers.message(toBinary(EventSchema, create(EventSchema, payload)));
+      };
+      // A session the daemon started first, or adopted after a restart, is on run 0.
+      push({ payload: { case: "sessions", value: { sessions: [{ name: "agent", runtime: { runId: 0n } }] } } });
+      const { feed } = hub.openTerminal("agent");
+      expect(feed.runId).toBe(0n);
+      feed.pasteImage(new Uint8Array([137, 80, 78, 71]));
+      const sent = fromBinaryClient(socket.sent.at(-1)!).payload;
+      expect(sent.case).toBe("paste");
+      expect(sent.case === "paste" && sent.value.runId).toBe(0n);
+      push({ payload: { case: "clipboard", value: { name: "agent", runId: 0n, text: "copied" } } });
+      await tick();
+      expect(writeText.mock.calls).toEqual([["copied"]]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("returns an open terminal to live when the library sends a paste prompt", async () => {
     const transport = new FakeTransport();
     const hub = new Hub(transport, new FakeClock());

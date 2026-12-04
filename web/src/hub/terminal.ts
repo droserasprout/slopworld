@@ -196,7 +196,9 @@ export class TerminalFeed {
   }
 
   pasteImage(imageData: Uint8Array): void {
-    if (!imageData.length || !this.#runId) return;
+    // Run 0 is a real run: the daemon numbers a session's runs from 0, and adopted
+    // sessions keep it. Only an unknown run withholds the upload.
+    if (!imageData.length || this.#runId === undefined) return;
     this.followLive();
     this.send({ case: "paste", value: { name: this.name, imageData, runId: this.#runId } });
   }
