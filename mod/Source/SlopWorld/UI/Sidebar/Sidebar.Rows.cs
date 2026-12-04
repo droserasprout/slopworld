@@ -155,7 +155,7 @@ namespace SlopWorld
 
         public static bool ClickRouted()
         {
-            if (!ColonistBarStrip.Interactive)
+            if (!SidebarHost.Interactive)
                 return false;
             var e = Event.current;
             if (
@@ -165,7 +165,7 @@ namespace SlopWorld
                 return false;
             foreach (var row in Layout.ViewRows)
             {
-                if (!ColonistBarStrip.MouseOver(row.Line))
+                if (!SidebarHost.MouseOver(row.Line))
                     continue;
                 if (e.button == 2)
                 {
@@ -203,7 +203,7 @@ namespace SlopWorld
 
                     SessionSelectable.Current = row.Session;
                     var info = SnapshotGet(row.Session);
-                    if (info != null && info.Gone && !ColonistBarStrip.Drawing)
+                    if (info != null && info.Gone && !SidebarHost.Drawing)
                         SessionActions.Start(row.Session);
                     else
                         OpenRouted(row.Session);
@@ -363,7 +363,7 @@ namespace SlopWorld
                 return;
 
             float d = Mathf.Max(BadgeMin, Mathf.Round(face.width * BadgeShare));
-            var portrait = Patch_SidebarPortraitDraw.PortraitRect(face);
+            var portrait = face;
             var center = new Vector2(
                 portrait.xMax - d / 2f - BadgeInset,
                 text.y + NameH + SubH * 1.5f + 3f
@@ -385,12 +385,13 @@ namespace SlopWorld
                 && OperatingSystem.IsBrowser()
                 && Event.current.type == EventType.Repaint
             )
-                Patch_SidebarPortraitDraw.DrawPortrait(
-                    row.Face,
-                    Icons.Agents,
-                    state == AgentState.Down,
-                    1f
-                );
+            {
+                // Stopped agents use the same grey tint the colonist portraits used.
+                GUI.color =
+                    state == AgentState.Down ? new Color(0.5f, 0.5f, 0.5f, 1f) : Color.white;
+                GUI.DrawTexture(row.Face, Icons.Agents);
+                GUI.color = Color.white;
+            }
             DrawStateBadge(row.Face, row.Text, state);
             SidebarRowRenderer.DrawAgentText(
                 row.Text,

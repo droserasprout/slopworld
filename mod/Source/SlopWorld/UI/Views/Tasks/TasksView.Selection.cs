@@ -9,18 +9,18 @@ namespace SlopWorld
     {
         public static void Clicks()
         {
-            if (!ColonistBarStrip.Interactive)
+            if (!SidebarHost.Interactive)
                 return;
 
             var e = Event.current;
-            if (!ColonistBarStrip.MouseOver(_body))
+            if (!SidebarHost.MouseOver(_body))
                 return;
             if (e.rawType != EventType.MouseDown || (e.button != 0 && e.button != 1))
                 return;
 
             foreach (var line in Lines)
             {
-                if (!ColonistBarStrip.MouseOver(line.Rect))
+                if (!SidebarHost.MouseOver(line.Rect))
                     continue;
                 e.Use();
                 if (e.button == 1)

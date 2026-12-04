@@ -18,9 +18,8 @@ Shared form geometry/focus belongs to [chrome](mod-ui-chrome.md) and [focus](ui-
 `UiWindow` owns resize bounds; resizable forms declare `MinimumSize`.
 Native grip integration belongs to `Patches/Chrome/WindowResizeCorner.cs`.
 
-Hidden vanilla category definitions remain registered and layout preserves vanilla
-row indexing and lookup identity. [Stripping](mod-patches-strip.md) owns disabling
-behavior without deleting definitions.
+Vanilla category definitions remain registered; layout preserves vanilla row
+indexing and lookup identity.
 
 Both embedded and standalone Options closure release pages and save SlopWorld
 profile preferences; RimWorld preferences retain their own lifecycle.

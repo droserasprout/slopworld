@@ -25,18 +25,13 @@ namespace SlopWorld
             LongEventHandler.ExecuteWhenFinished(ProfileAudioDefaults.Apply);
             UiClipboard.Provider = new DesktopUiClipboard();
             IdleInhibition.Start();
-            RowChrome.OverlayHitTest = ColonistBarStrip.SidebarHover;
+            RowChrome.OverlayHitTest = SidebarHost.SidebarHover;
 
             var h = new Harmony("io.drsr.slopworld");
             try
             {
                 Patch_MenuBackgroundDraw.Install(h);
                 ApplyAttributedPatches(h);
-                Patch_HideGui.Apply(h);
-                Patch_MainButtons.Apply(h);
-                StripKeys.Apply(h);
-                Patch_InspectTabs.Apply(h);
-                Patch_NoRelateAgents.Apply(h);
             }
             catch (Exception e)
             {
@@ -46,8 +41,6 @@ namespace SlopWorld
             }
             // Enable the required background-run preference if the saved setting disables it.
             Patch_RunInBackground.Enforce();
-            // Change the existing definition to hide the base-game options category.
-            StripOptions.Hide();
             // Add the replacement options category at runtime.
             // An inactive mod then leaves no empty options tab.
             ModOptions.Install();

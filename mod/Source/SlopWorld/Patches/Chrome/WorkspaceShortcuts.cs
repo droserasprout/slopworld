@@ -16,11 +16,7 @@ namespace SlopWorld
                 return;
             if (
                 Current.ProgramState != ProgramState.Playing
-                && !(
-                    ColonistBarStrip.MaplessWorkspace
-                    && Current.ProgramState == ProgramState.Entry
-                    && Current.Game == null
-                )
+                && !(Current.ProgramState == ProgramState.Entry && Current.Game == null)
             )
                 return;
 

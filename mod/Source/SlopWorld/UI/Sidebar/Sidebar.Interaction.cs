@@ -49,7 +49,7 @@ namespace SlopWorld
             if (
                 Interaction.FilesDividerDragging
                 && (
-                    !ColonistBarStrip.Interactive
+                    !SidebarHost.Interactive
                     || GUIUtility.hotControl != Interaction.FilesDividerControl
                 )
             )
@@ -64,9 +64,9 @@ namespace SlopWorld
             var hit = FilesDividerHit(body, split.Divider);
             var e = Event.current;
             int control = GUIUtility.GetControlID(FocusType.Passive, hit);
-            bool over = ColonistBarStrip.SidebarHover(hit);
+            bool over = SidebarHost.SidebarHover(hit);
 
-            if (!ColonistBarStrip.Interactive)
+            if (!SidebarHost.Interactive)
                 return;
             if (!Interaction.FilesDividerDragging)
             {
@@ -129,7 +129,7 @@ namespace SlopWorld
                 return;
             var divider = ToRect(split.Divider);
             var hit = FilesDividerHit(body, split.Divider);
-            bool lit = Interaction.FilesDividerDragging || ColonistBarStrip.SidebarHover(hit);
+            bool lit = Interaction.FilesDividerDragging || SidebarHost.SidebarHover(hit);
             Slab.Fill(divider, lit ? UiTheme.EdgeLit : UiTheme.Edge);
         }
 
@@ -171,14 +171,14 @@ namespace SlopWorld
 
         static void Click(Row row, SessionInfo info)
         {
-            if (row.Session == null || !ColonistBarStrip.Interactive)
+            if (row.Session == null || !SidebarHost.Interactive)
                 return;
             if (!UiButtons.NavigationPress(row.Text))
                 return;
 
             SessionSelectable.Current = row.Session;
 
-            if (!ColonistBarStrip.Drawing)
+            if (!SidebarHost.Drawing)
                 return;
 
             if (row.Session != WorkspaceWindow.CurrentName)
@@ -204,7 +204,7 @@ namespace SlopWorld
             if (
                 Interaction.Resizing
                 && (
-                    !ColonistBarStrip.Interactive
+                    !SidebarHost.Interactive
                     || GUIUtility.hotControl != Interaction.ResizeControl
                 )
             )
@@ -212,7 +212,7 @@ namespace SlopWorld
                 EndResize();
             }
 
-            bool over = ColonistBarStrip.SidebarHover(grip);
+            bool over = SidebarHost.SidebarHover(grip);
             bool lit = over || Interaction.Resizing;
 
             // The panel's inner edge and the grip's own tell are the same line, and it is drawn
@@ -224,7 +224,7 @@ namespace SlopWorld
             else
                 Slab.VHairline(new Rect(edge - 1f, 0f, 1f, UI.screenHeight), UiTheme.Edge);
 
-            if (!ColonistBarStrip.Interactive)
+            if (!SidebarHost.Interactive)
                 return;
 
             var e = Event.current;
@@ -325,20 +325,20 @@ namespace SlopWorld
 
         static void Absorb()
         {
-            if (!ColonistBarStrip.Interactive)
+            if (!SidebarHost.Interactive)
                 return;
 
             var e = Event.current;
             if (e.rawType != EventType.MouseDown)
                 return;
-            if (!ColonistBarStrip.MouseOver(Panel))
+            if (!SidebarHost.MouseOver(Panel))
                 return;
             e.Use();
         }
 
         static bool Wanted()
         {
-            return ColonistBarStrip.BarShown && WorkspaceLayout.Current.NavigationVisible;
+            return SidebarHost.BarShown && WorkspaceLayout.Current.NavigationVisible;
         }
 
         public static void ToggleOpenFiles() =>

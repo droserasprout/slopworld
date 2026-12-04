@@ -17,7 +17,7 @@ namespace SlopWorld
         // neither upsampled nor reduced to a thumbnail.
         static float Nominal =>
             Mathf.Clamp(
-                Mathf.Min(Patch_SidebarPortraitDraw.FaceForHeight(TextH), Width * WidthShare)
+                Mathf.Min(TextH, Width * WidthShare)
                     / ColonistBarColonistDrawer.PawnTextureSize.y,
                 Floor,
                 Ceiling

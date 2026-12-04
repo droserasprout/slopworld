@@ -264,7 +264,7 @@ namespace SlopWorld
         static void SettingsButton(Rect rect, bool live)
         {
             TooltipHandler.TipRegion(rect, "Settings");
-            bool over = ColonistBarStrip.Hover(rect);
+            bool over = SidebarHost.Hover(rect);
             if (Event.current.type == EventType.Repaint)
             {
                 using (WidgetState.Save())
@@ -286,7 +286,7 @@ namespace SlopWorld
             if (!string.IsNullOrEmpty(tip.text))
                 TooltipHandler.TipRegion(r, tip);
 
-            bool over = ColonistBarStrip.Hover(r);
+            bool over = SidebarHost.Hover(r);
             bool repaint = Event.current != null && Event.current.type == EventType.Repaint;
 
             // Both of these read the ambient color and only one of them puts it back, so the pair
@@ -377,7 +377,7 @@ namespace SlopWorld
                 return;
             }
 
-            string session = WorkspaceWindow.CurrentName ?? InspectPaneAgent.SelectedSession();
+            string session = WorkspaceWindow.CurrentName ?? SessionSelectable.Current;
             var hub = SessionHub.Instance;
 
             if (session == null)

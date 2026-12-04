@@ -557,7 +557,7 @@ namespace SlopWorld
 
         public static void Clicks()
         {
-            if (!ColonistBarStrip.Interactive)
+            if (!SidebarHost.Interactive)
                 return;
             var e = Event.current;
             if (e.rawType != EventType.MouseDown || (e.button != 0 && e.button != 1))
@@ -572,7 +572,7 @@ namespace SlopWorld
             foreach (var hit in Hits)
             {
                 var scr = Screen(hit.Rect);
-                if (!ColonistBarStrip.MouseOver(scr))
+                if (!SidebarHost.MouseOver(scr))
                     continue;
 
                 if (e.button == 1 && hit.Match != null)
