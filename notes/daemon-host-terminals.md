@@ -11,10 +11,12 @@ foreground processes. Inspect tmux outside the session boundary, then recheck ru
 identity before applying observations. Failed saves leave accepted records unchanged;
 later observations retry even if the live path already matches.
 
-Tmux metadata recovers surviving shells after daemon replacement. Without a pane,
-saved configuration restores either an autostarted shell or a stopped tab. Renames
-retain identity, and loading never allocates replacement IDs. The last observed
-directory supplies the next launch path.
+Tmux metadata recovers surviving shells after daemon replacement. Session views
+group host shells under configured projects. A surviving pane can retain a
+temporary project name and its working directory in tmux metadata after restart.
+Without a pane, saved configuration restores either an autostarted shell or a
+stopped tab. Renames retain identity, and loading never allocates replacement IDs.
+The last observed directory supplies the next launch path.
 
 See [configuration](daemon-config-stores.md), [lifecycle](daemon-session-lifecycle.md),
 and [sidebar titles](mod-sidebar.md). User actions belong to
