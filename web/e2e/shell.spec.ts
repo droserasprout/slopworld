@@ -79,3 +79,26 @@ test("the palette has a command per Settings page and the mod's View names", asy
     await expect(dialog.getByText(title, { exact: true })).toBeVisible();
   }
 });
+
+test("the palette lists recent commands first and keeps a level's filter when going back", async ({ page }) => {
+  await palette(page, "View: Zoom In");
+  await palette(page, "View: Zoom Out");
+  await page.keyboard.press("Control+`");
+  const dialog = page.getByRole("dialog", { name: "Command palette" });
+  await expect(dialog.locator(".palette-group").first()).toHaveText("Recently");
+  await expect(dialog.locator(".palette-item").first()).toContainText("View: Zoom Out");
+  await expect(dialog.locator(".palette-item").nth(1)).toContainText("View: Zoom In");
+
+  // A picker opens as a level with its prompt; Escape returns with the query kept.
+  const query = dialog.getByRole("textbox");
+  await query.fill("project edit");
+  await expect(dialog.locator(".palette-item").first()).toContainText("Project: Edit");
+  await query.press("Enter");
+  await expect(dialog.locator(".palette-prompt")).toHaveText("Project: Edit:");
+  await expect(dialog.locator(".palette-item").filter({ hasText: "E2E" }).first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog.locator(".palette-prompt")).toHaveCount(0);
+  await expect(dialog.getByRole("textbox")).toHaveValue("project edit");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});

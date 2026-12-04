@@ -21,6 +21,10 @@ export interface Command {
   readonly id: string;
   readonly title: string;
   readonly category?: string;
+  /** The palette row when it is not "Category: Title" (mod "Add…"). */
+  readonly label?: string;
+  /** The palette heading when it is not the category (mod "Refresh" for "Agents: Refresh"). */
+  readonly group?: string;
   /**
    * Choosing the command opens these as a palette level (mod `CommandDef.SubAction`),
    * such as a task picker. A chord opens the palette at that level; `run` is unused.

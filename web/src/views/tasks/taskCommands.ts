@@ -22,7 +22,7 @@ export function taskCommands(app: AppContext): Command[] {
       void tasks.feed.refresh().catch(() => {});
       return entries();
     };
-    return { id, title, category: "Task", children, run: () => openPaletteAt(app, { title: `Task: ${title}`, entries: children }) };
+    return { id, title, category: "Task", children, run: () => openPaletteAt(app, { title: `Task: ${title}`, command: id, entries: children }) };
   };
   const action = (run: (task: Task) => void) => (task: Task): CommandChoice => ({ label: taskLabel(task), run: () => run(task) });
 
@@ -52,6 +52,6 @@ export function taskCommands(app: AppContext): Command[] {
     picker("task.status", "Set Status", () => pick((task) => taskIncoming(task) && !taskIsClosed(task),
       "(no incoming tasks to update)", (task) => ({ label: taskLabel(task), children: () => statusChoices(task.id) }))),
     { id: "task.filter", title: "Filter", category: "Task", run: () => openTaskFilterMenu(app) },
-    { id: "tasks.refresh", title: "Refresh", category: "Tasks", run: () => refreshTasks(app) },
+    { id: "tasks.refresh", title: "Refresh", category: "Tasks", group: "Refresh", run: () => refreshTasks(app) },
   ];
 }

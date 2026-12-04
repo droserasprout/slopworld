@@ -17,6 +17,9 @@ import { shellCommands } from "./shellCommands";
 import { taskCommands } from "../views/tasks/taskCommands";
 import { libraryCommands } from "../views/library/libraryCommands";
 import { agentCommands } from "../views/agents/agentCommands";
+import { browseCommands } from "../views/git/gitCommands";
+import { jukeboxCommands } from "../views/jukebox/jukeboxCommands";
+import { projectCommands } from "../views/projects/projectCommands";
 import { toggleBoard } from "../views/board/BoardView";
 import { toggleHelp } from "../views/help/ShortcutHelpView";
 import { openSettings } from "../views/settings/SettingsView";
@@ -60,14 +63,18 @@ export function workspaceCommands(app: AppContext): Command[] {
       id: "workspace.palette",
       title: "Command palette",
       category: "Workspace",
+      // Not a palette row in the mod; still bindable.
+      hidden: true,
       keys: ["Ctrl+`", "Ctrl+Shift+P"],
       run: () => app.workspace.paletteOpen.set(!app.workspace.paletteOpen.get()),
     },
     {
       id: "workspace.add",
       title: "Add…",
-      category: "Workspace",
-      run: () => openPaletteAt(app, { title: "Add", entries: () => creationEntries(app) }),
+      label: "Add…",
+      category: "Create",
+      children: () => creationEntries(app),
+      run: () => openPaletteAt(app, { title: "Add", command: "workspace.add", entries: () => creationEntries(app) }),
     },
     {
       id: "workspace.help",
@@ -132,14 +139,14 @@ export function workspaceCommands(app: AppContext): Command[] {
     { id: "pane.focus.down", title: "Focus pane down", category: "Pane", keys: ["Alt+Shift+Down"], run: () => workspace.focusDirection("down") },
     { id: "pane.tab.next", title: "Next tab", category: "Pane", keys: ["Ctrl+PageDown"], run: () => workspace.cycleTab(1) },
     { id: "pane.tab.previous", title: "Previous tab", category: "Pane", keys: ["Ctrl+PageUp"], run: () => workspace.cycleTab(-1) },
-    { id: "session.next", title: "Next session", category: "Sessions", keys: ["Alt+X"], run: () => sidebar.stepSession(1) },
-    { id: "session.previous", title: "Previous session", category: "Sessions", keys: ["Alt+Z"], run: () => sidebar.stepSession(-1) },
-    { id: "file.next", title: "Next open file", category: "Sessions", keys: ["Alt+S"], run: () => sidebar.stepFile(1) },
-    { id: "file.previous", title: "Previous open file", category: "Sessions", keys: ["Alt+A"], run: () => sidebar.stepFile(-1) },
+    { id: "session.next", title: "Next Session", category: "Navigation", keys: ["Alt+X"], run: () => sidebar.stepSession(1) },
+    { id: "session.previous", title: "Previous Session", category: "Navigation", keys: ["Alt+Z"], run: () => sidebar.stepSession(-1) },
+    { id: "file.next", title: "Next Open File", category: "Navigation", keys: ["Alt+S"], run: () => sidebar.stepFile(1) },
+    { id: "file.previous", title: "Previous Open File", category: "Navigation", keys: ["Alt+A"], run: () => sidebar.stepFile(-1) },
     {
       id: "session.next.working",
-      title: "Next working session",
-      category: "Sessions",
+      title: "Next Working Session",
+      category: "Navigation",
       run: () => {
         const working = sessions().find((s) => visibleAgentState(s) === "working");
         if (working) workspace.show("terminal", { session: working.name });
@@ -154,7 +161,7 @@ export function workspaceCommands(app: AppContext): Command[] {
     commands.push({
       id: `session.position.${i}`,
       title: `Session ${i}`,
-      category: "Sessions",
+      category: "Navigation",
       hidden: true,
       keys: [`Alt+${digit}`],
       run: () => sidebar.selectPosition(i),
@@ -171,5 +178,6 @@ export function workspaceCommands(app: AppContext): Command[] {
     });
   }
 
-  return [...commands, ...terminalCommands(hub, () => !!currentSession()), ...agentCommands(app), ...taskCommands(app), ...libraryCommands(app)];
+  return [...commands, ...terminalCommands(hub, () => !!currentSession()), ...agentCommands(app), ...projectCommands(app),
+    ...taskCommands(app), ...libraryCommands(app), ...browseCommands(app), ...jukeboxCommands(app)];
 }

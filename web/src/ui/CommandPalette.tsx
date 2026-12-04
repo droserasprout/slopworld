@@ -1,18 +1,25 @@
-//! Command palette: fuzzy search over registered commands and sessions, plus the
-//! nested, filterable Add… levels from the creation tree.
+//! Command palette (mod `CommandPalette`): fuzzy search over registered commands with
+//! recent ones first, and nested, filterable levels for commands that pick a target.
+//! Each level keeps its filter and selection while a deeper one is open; Escape or
+//! Backspace on an empty filter goes back. Ranking lives in `workspace/paletteSearch`.
 
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { useApp, type AppContext } from "../app/context";
+import { readLocal, writeLocal } from "../app/services/preferences";
 import { Value } from "../hub/value";
 import { openSession } from "../sidebar/agents/AgentsTree";
+import { highlightRuns } from "../workspace/fuzzy";
+import { loadHistory, searchCommands, searchOptions, trackHistory, type SearchEntry } from "../workspace/paletteSearch";
 import { useValue } from "./reactive";
 import { Icon } from "./kit/Icon";
-import { shortcutLabel, type CommandChoice } from "../workspace/commands";
+import { shortcutLabel, type Command, type CommandChoice } from "../workspace/commands";
 
 /** A level to start in, set before opening the palette (Add…, a command's picker). */
 export interface PaletteLevel {
   readonly title: string;
   readonly entries: () => CommandChoice[];
+  /** The command this level belongs to, for recent-command history. */
+  readonly command?: string;
 }
 export const paletteStart = new Value<PaletteLevel | null>(null);
 
@@ -22,34 +29,74 @@ export function openPaletteAt(app: AppContext, level: PaletteLevel): void {
   app.workspace.paletteOpen.set(true);
 }
 
-interface Entry {
-  readonly id: string;
-  readonly title: string;
-  readonly detail: string;
-  readonly keys: string;
-  readonly disabled?: boolean;
-  readonly checked?: boolean;
-  /** Choosing descends into these entries instead of running. */
-  readonly children?: () => CommandChoice[];
-  run(): void;
+/**
+ * A command that picks its target in a palette level (mod `CommandDef.For*`). The
+ * rows are built when the level opens; `empty` is the disabled placeholder row.
+ */
+export function pickerCommand<T>(app: AppContext, spec: {
+  id: string;
+  category: string;
+  title: string;
+  group?: string;
+  enabled?: () => boolean;
+  items: () => readonly T[];
+  label: (item: T) => string;
+  empty: string | (() => string);
+  run: (item: T) => void;
+}): Command {
+  const children = (): CommandChoice[] => {
+    const rows = spec.items().map((item) => ({ label: spec.label(item), run: () => spec.run(item) }));
+    return rows.length ? rows : [{ label: typeof spec.empty === "string" ? spec.empty : spec.empty(), enabled: () => false }];
+  };
+  return {
+    id: spec.id, title: spec.title, category: spec.category, group: spec.group, enabled: spec.enabled, children,
+    run: () => openPaletteAt(app, { title: `${spec.category}: ${spec.title}`, command: spec.id, entries: children }),
+  };
 }
 
-/** Subsequence match score; lower is better, null when not a match. */
-export function fuzzyScore(query: string, text: string): number | null {
-  if (!query) return 0;
-  const q = query.toLowerCase();
-  const t = text.toLowerCase();
-  const direct = t.indexOf(q);
-  if (direct >= 0) return direct;
-  let score = 100;
-  let at = 0;
-  for (const ch of q) {
-    const found = t.indexOf(ch, at);
-    if (found < 0) return null;
-    score += found - at;
-    at = found + 1;
-  }
-  return score;
+/**
+ * Recent command IDs, newest first, kept by this browser. Not a synced preference:
+ * the first saved preference closes the one-time profile importer.
+ */
+const HISTORY_KEY = "slopworld.palette.history";
+/** Rows a PgUp / PgDn moves. */
+const PAGE = 10;
+
+/** Group headings follow the mod's catalog order; other groups follow it. */
+const GROUP_ORDER = ["Create", "Agent", "Project", "Navigation", "Task", "View", "Terminal", "Library", "Host",
+  "Daemon", "Refresh", "Search", "Git", "Focus", "Settings", "Configuration", "Help", "Jukebox"];
+
+/** The row text: "Category: Title" unless the command names its own label. */
+export function commandLabel(command: Command): string {
+  return command.label ?? (command.category ? `${command.category}: ${command.title}` : command.title);
+}
+
+/** The heading a command lists under without a filter. */
+export function commandGroup(command: Command): string {
+  return command.group ?? command.category ?? "General";
+}
+
+interface Level {
+  readonly prompt: string;
+  readonly command?: string;
+  readonly source: () => CommandChoice[];
+  entries: CommandChoice[];
+  /** The filter and selection this level had when a deeper one opened. */
+  filter: string;
+  index: number;
+}
+
+interface Row {
+  readonly key: string;
+  readonly label: string;
+  readonly hits: readonly number[];
+  readonly detail: string;
+  readonly keys: string;
+  readonly heading?: string;
+  readonly disabled?: boolean;
+  readonly checked?: boolean;
+  readonly nested?: boolean;
+  readonly choose: () => void;
 }
 
 export function CommandPalette() {
@@ -68,14 +115,50 @@ function PaletteBody() {
   const [query, setQuery] = createSignal("");
   const [index, setIndex] = createSignal(0);
   const [revision, setRevision] = createSignal(0);
-  // Nested levels: each entry is the list shown at that depth, with its title.
-  const start = paletteStart.get();
-  const [levels, setLevels] = createSignal<{ title: string; entries: CommandChoice[] }[]>(
-    start ? [{ title: start.title, entries: start.entries() }] : []);
-  paletteStart.set(null);
+  const [levels, setLevels] = createSignal<Level[]>([]);
+  // The command list's own filter and selection, kept while a level is open.
+  let root = { filter: "", index: 0 };
+  // A level opened directly (Add…, a picker's chord) has no list behind it to return to.
+  let direct = false;
   let input!: HTMLInputElement;
+  let list!: HTMLUListElement;
+
+  const history = () => loadHistory(readLocal(HISTORY_KEY), new Set(app.commands.list().map((c) => c.id)));
+  const track = (id: string | undefined) => {
+    const next = id ? trackHistory(history(), id) : null;
+    if (next) writeLocal(HISTORY_KEY, next);
+  };
+
+  const setFilter = (text: string, at = 0) => {
+    setQuery(text);
+    input.value = text;
+    setIndex(at);
+  };
+  const enter = (level: Omit<Level, "entries" | "filter" | "index">, replace = false) => {
+    const current = levels().at(-1);
+    if (current) { current.filter = query(); current.index = index(); } else root = { filter: query(), index: index() };
+    const next: Level = { ...level, entries: level.source(), filter: "", index: 0 };
+    setLevels((stack) => replace ? [next] : [...stack, next]);
+    setFilter("");
+    input.focus();
+  };
+  const back = () => {
+    direct = false;
+    const stack = levels().slice(0, -1);
+    setLevels(stack);
+    const restored = stack.at(-1) ?? root;
+    setFilter(restored.filter, restored.index);
+    input.focus();
+  };
+  const startAt = (level: PaletteLevel) => {
+    enter({ prompt: level.title, command: level.command, source: level.entries }, true);
+    direct = true;
+  };
 
   onSettled(() => {
+    const start = paletteStart.get();
+    paletteStart.set(null);
+    if (start) startAt(start);
     input.focus();
     // Pickers list the task board as it stands; read it again on open, as the mod does.
     void app.services.tasks.feed.refresh().catch(() => {});
@@ -83,150 +166,216 @@ function PaletteBody() {
     const commands = app.commands.subscribe(() => setRevision((r) => r + 1));
     // A level chosen from an open palette closes and reopens it in one tick, so the
     // body stays mounted: enter the level here instead.
-    const addMode = paletteStart.subscribe((level) => {
+    const moved = paletteStart.subscribe((level) => {
       if (!level) return;
       paletteStart.set(null);
-      setLevels([{ title: level.title, entries: level.entries() }]);
-      setQuery("");
-      input.value = "";
-      setIndex(0);
-      input.focus();
+      startAt(level);
     });
-    return () => { commands(); addMode(); };
-  });
-
-  const level = () => levels().at(-1);
-  const levelEntries = (list: readonly CommandChoice[]): Entry[] => list.filter((entry) => !entry.separator).map((entry, i) => ({
-    id: `add:${i}:${entry.label}`,
-    title: entry.label,
-    detail: entry.detail ?? "",
-    keys: "",
-    checked: entry.checked,
-    disabled: entry.enabled ? !entry.enabled() : false,
-    children: entry.children,
-    run: () => entry.run?.(),
-  }));
-
-  const entries = createMemo<Entry[]>(() => {
-    revision();
-    const nested = level();
-    if (nested) {
-      const q = query().trim();
-      return levelEntries(nested.entries)
-        .map((e) => ({ e, score: fuzzyScore(q, `${e.title} ${e.detail}`) }))
-        .filter((x): x is { e: Entry; score: number } => x.score !== null)
-        .sort((a, b) => a.score - b.score)
-        .map((x) => x.e);
-    }
-    const commands: Entry[] = app.commands
-      .list()
-      .filter((c) => !c.hidden && (!c.enabled || c.enabled()))
-      .map((c) => ({
-        id: c.id,
-        title: c.category ? `${c.category}: ${c.title}` : c.title,
-        detail: "",
-        keys: c.children ? "" : app.commands.keysFor(c.id).map(shortcutLabel).join(", "),
-        children: c.children,
-        run: () => app.commands.run(c.id),
-      }));
-    const sessionEntries: Entry[] = sessions().map((s) => ({
-      id: `session:${s.name}`,
-      title: `Go to ${s.label || s.name}`,
-      detail: s.runtime?.title ?? "",
-      keys: "",
-      run: () => openSession(s.name, false),
-    }));
-    const q = query().trim();
-    return [...sessionEntries, ...commands]
-      .map((e) => ({ e, score: fuzzyScore(q, `${e.title} ${e.detail}`) }))
-      .filter((x): x is { e: Entry; score: number } => x.score !== null)
-      .sort((a, b) => a.score - b.score)
-      .slice(0, 50)
-      .map((x) => x.e);
+    return () => { commands(); moved(); };
   });
 
   const close = () => {
     app.workspace.paletteOpen.set(false);
     app.workspace.requestFocus();
   };
-  const choose = (entry: Entry | undefined) => {
-    if (!entry || entry.disabled) return;
-    if (entry.children) {
-      setLevels((list) => [...list, { title: entry.title, entries: entry.children!() }]);
-      setQuery("");
-      input.value = "";
-      setIndex(0);
-      return;
-    }
-    close();
-    entry.run();
+
+  const levelRows = (level: Level): Row[] => {
+    const choices = level.entries.filter((entry) => !entry.separator);
+    const entries: SearchEntry[] = choices.map((entry) => ({ label: entry.label, enabled: !entry.enabled || entry.enabled() }));
+    return searchOptions(entries, query().trim()).map(({ index: at, hits }) => {
+      const entry = choices[at]!;
+      return {
+        key: `${at}:${entry.label}`,
+        label: entry.label,
+        hits,
+        detail: entry.detail ?? "",
+        keys: "",
+        checked: entry.checked,
+        disabled: !entries[at]!.enabled,
+        nested: !!entry.children,
+        choose: () => {
+          if (entry.children) {
+            enter({ prompt: `${level.prompt} › ${entry.label}`, command: level.command, source: entry.children });
+            return;
+          }
+          close();
+          entry.run?.();
+          track(level.command);
+        },
+      };
+    });
+  };
+
+  const commandRows = (): Row[] => {
+    const commands = app.commands.list().filter((command) => !command.hidden);
+    const groupRank = (command: Command) => {
+      const at = GROUP_ORDER.indexOf(commandGroup(command));
+      return at < 0 ? GROUP_ORDER.length : at;
+    };
+    const ordered = commands.map((command, order) => ({ command, order }))
+      .sort((a, b) => groupRank(a.command) - groupRank(b.command) || a.order - b.order)
+      .map(({ command }) => command);
+    const entries: SearchEntry[] = ordered.map((command) => ({
+      label: commandLabel(command), id: command.id, group: commandGroup(command), enabled: !command.enabled || command.enabled(),
+    }));
+    const filter = query().trim();
+    const result = searchCommands(entries, filter, history());
+    const rows: Row[] = result.hits.map(({ index: at, hits }, position) => {
+      const command = ordered[at]!;
+      return {
+        key: command.id,
+        label: entries[at]!.label,
+        hits,
+        detail: "",
+        keys: command.children ? "" : app.commands.keysFor(command.id).map(shortcutLabel).join(", "),
+        heading: filter ? undefined : position < result.recentCount ? "Recently" : entries[at]!.group,
+        nested: !!command.children,
+        choose: () => {
+          if (command.children) {
+            enter({ prompt: entries[at]!.label.replace(/…$/, ""), command: command.id, source: command.children });
+            return;
+          }
+          close();
+          if (app.commands.run(command.id)) track(command.id);
+        },
+      };
+    });
+    // Sessions are found by name; listing them all unfiltered would bury the commands.
+    if (!filter) return rows;
+    const sessionRows = sessions().flatMap((session): (Row & { score: number })[] => {
+      const label = `Go to ${session.label || session.name}`;
+      const match = searchOptions([{ label, enabled: true }], filter)[0];
+      return match ? [{
+        key: `session:${session.name}`, label, hits: match.hits, detail: session.runtime?.title ?? "", keys: "", score: 0,
+        choose: () => { close(); openSession(session.name, false); },
+      }] : [];
+    });
+    return [...rows, ...sessionRows];
+  };
+
+  const rows = createMemo<Row[]>(() => {
+    revision();
+    const level = levels().at(-1);
+    return level ? levelRows(level) : commandRows();
+  });
+  const checklist = () => levels().at(-1)?.entries.some((entry) => entry.checked !== undefined) ?? false;
+
+  const select = (at: number) => {
+    setIndex(at);
+    queueMicrotask(() => list?.querySelector(".palette-item.selected")?.scrollIntoView({ block: "nearest" }));
+  };
+  const choose = (row: Row | undefined) => {
+    if (!row || row.disabled) return;
+    row.choose();
+  };
+  /** Space on a checklist row ticks it and stays; the rows are asked for again. */
+  const toggle = () => {
+    const level = levels().at(-1);
+    const row = rows()[index()];
+    if (!level || !row || row.disabled || row.checked === undefined) return;
+    const choices = level.entries.filter((entry) => !entry.separator);
+    const entry = choices.find((each, at) => `${at}:${each.label}` === row.key);
+    entry?.run?.();
+    track(level.command);
+    const kept = index();
+    level.entries = level.source();
+    setLevels((stack) => [...stack]);
+    setIndex(Math.min(kept, Math.max(0, rows().length - 1)));
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
-    const list = entries();
+    const count = rows().length;
     switch (e.key) {
       case "Escape":
         e.preventDefault();
-        close();
+        if (levels().length > 1 || (levels().length && !direct)) back();
+        else close();
         break;
       case "Backspace":
         if (query() || !levels().length) return;
         e.preventDefault();
-        setLevels((list) => list.slice(0, -1));
-        setIndex(0);
+        back();
+        break;
+      case " ":
+        if (!checklist()) return;
+        e.preventDefault();
+        toggle();
         break;
       case "ArrowDown":
         e.preventDefault();
-        setIndex((i) => Math.min(list.length - 1, i + 1));
+        if (count) select(index() >= count - 1 ? 0 : index() + 1);
         break;
       case "ArrowUp":
         e.preventDefault();
-        setIndex((i) => Math.max(0, i - 1));
+        if (count) select(index() <= 0 ? count - 1 : index() - 1);
+        break;
+      case "PageDown":
+        e.preventDefault();
+        if (count) select(Math.min(count - 1, index() + PAGE));
+        break;
+      case "PageUp":
+        e.preventDefault();
+        select(Math.max(0, index() - PAGE));
         break;
       case "Enter":
         e.preventDefault();
-        choose(list[index()]);
+        choose(rows()[index()]);
         break;
     }
   };
 
+  const prompt = () => levels().at(-1)?.prompt;
   return (
     <div class="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div class="palette" role="dialog" aria-label="Command palette">
-        <Show when={levels().length}>
-          <div class="palette-crumbs">{levels().map(({ title }) => title).join(" › ")} <span>(Backspace goes up)</span></div>
-        </Show>
-        <input
-          ref={input}
-          class="palette-input"
-          placeholder={levels().length ? "Filter…" : "Type a command or session…"}
-          spellcheck={false}
-          onInput={(e) => {
-            setQuery(e.currentTarget.value);
-            setIndex(0);
-          }}
-          onKeyDown={onKeyDown}
-        />
-        <ul class="palette-list">
-          <For each={entries()} keyed={(e) => e.id} fallback={<li class="palette-empty">No matches</li>}>
-            {(entry, i) => (
-              <li
-                class={["palette-item", { selected: i() === index(), disabled: entry().disabled }]}
-                aria-disabled={entry().disabled ? "true" : undefined}
-                onMouseEnter={() => setIndex(i())}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  choose(entry());
-                }}>
-                <Show when={entry().checked !== undefined}>
-                  <span class="palette-tick" aria-label={entry().checked ? "Selected" : "Unselected"}>
-                    <Show when={entry().checked}><Icon slot="check" /></Show>
-                  </span>
+        <div class="palette-field">
+          <Show when={prompt()}>
+            <span class="palette-prompt" title={`${prompt()}:`}>{prompt()}:</span>
+          </Show>
+          <input
+            ref={input}
+            class="palette-input"
+            aria-label={prompt() ? `${prompt()} filter` : "Search commands"}
+            placeholder={prompt() ? "" : "Type a command or session…"}
+            spellcheck={false}
+            onInput={(e) => {
+              setQuery(e.currentTarget.value);
+              setIndex(0);
+              list?.scrollTo({ top: 0 });
+            }}
+            onKeyDown={onKeyDown}
+          />
+        </div>
+        <ul class="palette-list" ref={list}>
+          <For each={rows()} keyed={(row) => row.key} fallback={<li class="palette-empty">No matches</li>}>
+            {(row, i) => (
+              <>
+                <Show when={row().heading && row().heading !== rows()[i() - 1]?.heading}>
+                  <li class="palette-group" role="presentation">{row().heading}</li>
                 </Show>
-                <span class="palette-title">{entry().title}</span>
-                <span class="palette-detail">{entry().detail}</span>
-                <span class="palette-keys">{entry().children ? <Icon slot="chevron_right" /> : entry().keys}</span>
-              </li>
+                <li
+                  class={["palette-item", { selected: i() === index(), disabled: row().disabled }]}
+                  aria-disabled={row().disabled ? "true" : undefined}
+                  onMouseEnter={() => setIndex(i())}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setIndex(i());
+                    choose(row());
+                  }}>
+                  <Show when={row().checked !== undefined}>
+                    <span class="palette-tick" aria-label={row().checked ? "Selected" : "Unselected"}>
+                      <Show when={row().checked}><Icon slot="check" /></Show>
+                    </span>
+                  </Show>
+                  <span class="palette-title">
+                    <For each={highlightRuns(row().label, row().hits)}>
+                      {(run) => run.hit ? <mark>{run.text}</mark> : run.text}
+                    </For>
+                  </span>
+                  <span class="palette-detail">{row().detail}</span>
+                  <span class="palette-keys">{row().nested ? <Icon slot="chevron_right" /> : row().keys}</span>
+                </li>
+              </>
             )}
           </For>
         </ul>

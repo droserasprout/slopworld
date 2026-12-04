@@ -26,7 +26,7 @@ export function openJukeboxMenu(app: AppContext, anchor?: Element, at?: { x: num
 }
 
 /** Why the shared player can't take commands, or undefined when it can (`Radio.ServerUnavailable`). */
-function serverUnavailable(app: AppContext): string | undefined {
+export function serverUnavailable(app: AppContext): string | undefined {
   const caps = app.hub.capabilities.get();
   if (!app.hub.connected) return "daemon is offline";
   if (!caps) return "waiting for daemon capabilities";
@@ -86,7 +86,7 @@ export function jukeboxMenu(app: AppContext): MenuItem[] {
   return items;
 }
 
-function openSpotify(app: AppContext): void {
+export function openSpotify(app: AppContext): void {
   const { jukebox } = app.services;
   jukebox.setOutput("host");
   void jukebox.openSpotify((session) => openSession(session, true));
@@ -98,7 +98,7 @@ function mark(label: string, selected: boolean, playing: boolean): string {
 }
 
 /** `JukeboxMenu.StationOptions`: Spotify, then the catalog, where the OST station leads. */
-function tuneOptions(app: AppContext): MenuItem[] {
+export function tuneOptions(app: AppContext): MenuItem[] {
   const { jukebox } = app.services;
   const caps = app.hub.capabilities.get();
   const server = jukebox.output.get() === "host";

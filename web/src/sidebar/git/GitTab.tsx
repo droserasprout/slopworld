@@ -6,20 +6,21 @@ import { For, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useApp, type AppContext } from "../../app/context";
 import {
-  describeStatus, GitStatus, hasStaged, nodeKey, repoFile, type GitNode, type GitOperation, type GitRepo,
+  describeStatus, GitStatus, hasStaged, nodeKey, repoFile, type GitNode, type GitRepo,
 } from "../../app/services/git";
 import type { FileTarget } from "../../app/services/files";
 import type { BrowseScope } from "../../app/services/projects";
 import { writeClipboard } from "../../platform/clipboard";
 import { fail } from "../../ui/kit/failure";
 import { openMenu, type MenuItem } from "../../ui/kit/overlay";
-import { confirmDialog, promptText } from "../../ui/kit/prompts";
+import { confirmDialog } from "../../ui/kit/prompts";
 import { useValue } from "../../ui/reactive";
 import {
   editInEditor, fileActionItems, focusInFiles, openInItems, readerActions, viewFile,
 } from "../../views/files/FileMenu";
 import { canView } from "../../views/files/fileTypes";
 import { diffAll, openNodeDiff } from "../../views/git/gitDiffs";
+import { commitStaged, mutateRepo, stageAll, unstageAll } from "../../views/git/gitActions";
 import { ScopePicker } from "../../views/projects/ScopePicker";
 import {
   Figure, GroupActions, HeadingRow, NoteRow, RowActions, useEmptyReason, type RowAct,
@@ -226,18 +227,16 @@ function fileTarget(repo: GitRepo, rel: string): FileTarget | undefined {
   return abs.startsWith(prefix) ? { scope: repo.scope, path: abs.slice(prefix.length) } : undefined;
 }
 
-function mutate(app: AppContext, repo: GitRepo, operation: GitOperation): void {
-  void app.services.git.mutate(repo.scope, operation).catch((error: unknown) => fail("Git", error));
-}
 
 const selection = (node: GitNode) => ({ path: node.rel, status: node.directory ? undefined : node.status.pair });
 
 function stage(app: AppContext, repo: GitRepo, node: GitNode, staged: boolean): void {
   if (node.section) {
-    mutate(app, repo, staged ? { case: "unstageAll", value: {} } : { case: "stageAll", value: {} });
+    if (staged) mutateRepo(app, repo, { case: "unstageAll", value: {} }, "unstaged all changes");
+    else mutateRepo(app, repo, { case: "stageAll", value: {} }, "staged all changes");
     return;
   }
-  mutate(app, repo, { case: staged ? "unstage" : "stage", value: selection(node) });
+  mutateRepo(app, repo, { case: staged ? "unstage" : "stage", value: selection(node) }, `${staged ? "unstaged" : "staged"} ${node.rel}`);
 }
 
 function discard(app: AppContext, repo: GitRepo, node: GitNode): void {
@@ -248,7 +247,7 @@ function discard(app: AppContext, repo: GitRepo, node: GitNode): void {
       fail("Git", "Git status changed. Review the file again.");
       return;
     }
-    mutate(app, current, { case: "discard", value: selection(node) });
+    mutateRepo(app, current, { case: "discard", value: selection(node) }, `discarded ${node.rel}`);
   }, true);
 }
 
@@ -264,24 +263,6 @@ function runAct(app: AppContext, repo: GitRepo, node: GitNode, action: RowAct): 
   }
 }
 
-function commit(app: AppContext, scope: BrowseScope): void {
-  const repo = app.services.git.known(scope.key);
-  if (!repo || !hasStaged(repo)) {
-    fail("Git", "no staged changes to commit");
-    return;
-  }
-  promptText({
-    title: `Commit '${scope.label}'`,
-    note: "Only staged changes will be committed.",
-    action: "Commit",
-    validate: (message) => message.trim() ? null : "Enter a commit message.",
-    submit: async (message) => {
-      const current = app.services.git.known(scope.key);
-      if (!current || !hasStaged(current)) throw new Error("no staged changes to commit");
-      await app.services.git.mutate(scope, { case: "commit", value: message.trim() });
-    },
-  });
-}
 
 /** The checkout heading menu (mod `GitView.HeadMenu`). */
 function headMenu(app: AppContext, scope: BrowseScope): MenuItem[] {
@@ -290,11 +271,11 @@ function headMenu(app: AppContext, scope: BrowseScope): MenuItem[] {
   const repo = git.known(scope.key);
   if (repo) {
     items.push({ label: "Copy repository path", run: () => void writeClipboard(app.hub.transport.kind, "clipboard", repo.root) });
-    if (repo.changed > 0) items.push({ label: "Stage all", run: () => mutate(app, repo, { case: "stageAll", value: {} }) });
+    if (repo.changed > 0) items.push({ label: "Stage all", run: () => stageAll(app, scope) });
     if (hasStaged(repo)) {
       items.push(
-        { label: "Unstage all", run: () => mutate(app, repo, { case: "unstageAll", value: {} }) },
-        { label: "Commit staged changes", run: () => commit(app, scope) },
+        { label: "Unstage all", run: () => unstageAll(app, scope) },
+        { label: "Commit staged changes", run: () => commitStaged(app, scope) },
       );
     }
     if (repo.changed > 0) items.push({ label: "Diff all", run: () => diffAll(app, scope) });
@@ -314,8 +295,8 @@ function headMenu(app: AppContext, scope: BrowseScope): MenuItem[] {
 function rowMenu(app: AppContext, repo: GitRepo, node: GitNode): MenuItem[] {
   if (node.section) {
     return [node.staged
-      ? { label: "Unstage all", run: () => mutate(app, repo, { case: "unstageAll", value: {} }) }
-      : { label: "Stage all", run: () => mutate(app, repo, { case: "stageAll", value: {} }) }];
+      ? { label: "Unstage all", run: () => stage(app, repo, node, true) }
+      : { label: "Stage all", run: () => stage(app, repo, node, false) }];
   }
   const abs = `${repo.root.replace(/\/+$/, "")}/${node.rel}`;
   const target = fileTarget(repo, node.rel);
