@@ -60,16 +60,31 @@ export function MarkdownPreview(props: PreviewProps) {
   const app = useApp();
   let root!: HTMLElement;
 
+  let stopImages: (() => void) | undefined;
+  let stopCode: (() => void) | undefined;
+  const paintCode = () => {
+    stopCode?.();
+    stopCode = props.highlight ? highlightCode(root, props.highlight) : undefined;
+  };
+  // The document is rebuilt only when its text or place changes: a rebuild drops the
+  // reader's selection and scroll, so a new highlighter only recolours the fences.
   createEffect(
-    () => [props.text, props.target.scope.key, props.target.path, props.highlight] as const,
+    () => [props.text, props.target.scope.key, props.target.path] as const,
     ([text]) => {
+      stopImages?.();
+      stopCode?.();
       root.replaceChildren(purify().sanitize(renderMarkdown(text), PURIFY_CONFIG) ?? "");
       drawTasks(root);
-      const stopImages = loadImages(app, root, props.target);
-      const stopCode = props.highlight ? highlightCode(root, props.highlight) : undefined;
-      return () => { stopImages(); stopCode?.(); };
+      stopImages = loadImages(app, root, props.target);
+      paintCode();
     },
   );
+  let painted = false;
+  createEffect(() => props.highlight, () => {
+    // The document effect painted the first highlighter itself.
+    if (painted) paintCode();
+    painted = true;
+  });
 
   function onClick(event: MouseEvent): void {
     const link = (event.target as Element | null)?.closest?.("a[href]");
@@ -98,7 +113,11 @@ export function MarkdownPreview(props: PreviewProps) {
     if (tip) link.setAttribute("title", tip);
   }
 
-  onCleanup(() => root?.replaceChildren());
+  onCleanup(() => {
+    stopImages?.();
+    stopCode?.();
+    root?.replaceChildren();
+  });
   return <article class="markdown-reader" ref={root} onClick={onClick} onPointerOver={onPointerOver} />;
 }
 

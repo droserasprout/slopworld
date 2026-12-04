@@ -15,6 +15,7 @@
   padding: var(--space-3) 0;
   font: var(--text-md)/1.6 var(--font-mono);
   tab-size: 4;
+  user-select: text; -webkit-user-select: text;
 }
 .reader-line { display: flex; }
 .reader-current-line { background: var(--selection); }

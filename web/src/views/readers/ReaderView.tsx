@@ -7,7 +7,10 @@ import { describeError } from "../../protocol/wire";
 import { parseLine } from "../../terminal/sgr";
 import { css, defaultTheme } from "../../terminal/theme";
 import { Button, Select, Status } from "../../ui/kit/Fields";
+import { openMenu, type MenuItem } from "../../ui/kit/overlay";
+import { showNotice } from "../../ui/kit/notice";
 import { useValue } from "../../ui/reactive";
+import { writeClipboard } from "../../platform/clipboard";
 import { MarkdownPreview, type CodeHighlighter } from "../markdown/MarkdownPreview";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { codeTheme } from "./codeTheme";
@@ -42,16 +45,47 @@ function ReaderView(props: ViewProps) {
   const [highlighted, setHighlighted] = createSignal<string>();
   const [highlightError, setHighlightError] = createSignal("");
   const themes = useValue(files.themes.value);
-  const themeKey = () => `codeTheme/${themes()?.engine ?? ""}`;
-  const theme = () => {
-    const value = layers().shared[themeKey()];
+  // Memos, so an unrelated preference write (pane focus, layout) does not re-highlight
+  // and rebuild the document under the reader's selection.
+  const engine = createMemo(() => themes()?.engine ?? "");
+  const theme = createMemo(() => {
+    const value = layers().shared[`codeTheme/${engine()}`];
     return typeof value === "string" && themes()?.themes.includes(value) ? value : "";
-  };
+  });
+  const online = createMemo(() => !!connection().kind && hub.connected);
   const themeError = useValue(files.themes.error);
   const themePath = createMemo(() => !isImage(path()));
   const [actualSize, setActualSize] = createSignal(false);
   const [imageSize, setImageSize] = createSignal<ImageSize>();
   let content!: HTMLDivElement;
+
+  /** Selection commands over the document text (mod `DocumentSelection.OpenMenu`). */
+  function textMenu(event: MouseEvent): void {
+    const text = content.querySelector<HTMLElement>(".reader-source, .markdown-reader");
+    if (!text) return;
+    event.preventDefault();
+    const copy = (value: string) => () => void writeClipboard(hub.transport.kind, "clipboard", value)
+      .catch(() => showNotice("Could not copy to the clipboard", "danger"));
+    const selection = window.getSelection();
+    const selected = selection && !selection.isCollapsed && text.contains(selection.anchorNode) ? selection.toString() : "";
+    const items: MenuItem[] = [
+      { label: "Copy", disabled: !selected, run: copy(selected) },
+      {
+        label: "Select all",
+        run: () => {
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          window.getSelection()?.removeAllRanges();
+          window.getSelection()?.addRange(range);
+        },
+      },
+    ];
+    // A link's own address, which the browser menu this replaces would have offered.
+    const link = (event.target as Element | null)?.closest?.("a[href]");
+    const href = link && text.contains(link) ? (link as HTMLAnchorElement).getAttribute("href") ?? "" : "";
+    if (href && !href.startsWith("#")) items.push({ label: "Copy link address", run: copy(href) });
+    openMenu(event.clientX, event.clientY, items);
+  }
 
   createEffect(themePath, (plain) => plain ? files.themes.retain() : undefined);
 
@@ -97,7 +131,7 @@ function ReaderView(props: ViewProps) {
   const readerLine = () => parseLineTarget(props.pane.props.line ?? "");
   const markdown = () => isMarkdown(path()) && !source() && !readerLine();
   createEffect(
-    () => [text(), theme(), themes()?.engine ?? "", identity(), connection().kind, markdown()] as const,
+    () => [text(), theme(), engine(), identity(), connection().kind, markdown()] as const,
     ([text, theme, engine, , , markdown]) => {
       setHighlighted(undefined);
       setHighlightError("");
@@ -117,10 +151,10 @@ function ReaderView(props: ViewProps) {
 
   /** Fenced code in Markdown uses the reader's engine and theme. */
   const highlightFence = createMemo((): CodeHighlighter | undefined => {
-    const engine = themes()?.engine ?? "";
+    const chosenEngine = engine();
     const chosen = theme();
-    if (!connection().kind || !hub.connected) return undefined;
-    return (text, language) => files.highlight({ text, language, engine, theme: codeTheme(engine, chosen) })
+    if (!online()) return undefined;
+    return (text, language) => files.highlight({ text, language, engine: chosenEngine, theme: codeTheme(chosenEngine, chosen) })
       .then((value) => value || undefined);
   });
 
@@ -182,7 +216,7 @@ function ReaderView(props: ViewProps) {
           </form>
           <Show when={themes()?.themes.length}>
             <label class="reader-theme">Theme
-              <Select value={theme} onChange={(value) => preferences.set("shared", themeKey(), value)} options={[
+              <Select value={theme} onChange={(value) => preferences.set("shared", `codeTheme/${engine()}`, value)} options={[
                 { value: "", label: "Default" },
                 ...(themes()?.themes ?? []).map((name) => ({ value: name, label: name })),
               ]} />
@@ -195,7 +229,7 @@ function ReaderView(props: ViewProps) {
       <Show when={!markdown() && !isImage(path()) && (highlightError() || themeError())}>
         <div class="reader-notice">Syntax highlighting unavailable. {highlightError() || themeError()}</div>
       </Show>
-      <div class="reader-body" ref={content}>
+      <div class="reader-body" ref={content} onContextMenu={textMenu}>
         <Show when={imageBytes()}>{(bytes) => (
           <ReaderImage bytes={bytes()} name={baseName(path())} actualSize={actualSize()}
             onToggle={() => setActualSize((value) => !value)} onSize={setImageSize} />

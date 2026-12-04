@@ -31,4 +31,7 @@ excludes trailing spaces; cached character widths and wrapped chunks share that 
 The web client's reader (`web/src/views/markdown/`) uses markdown-it and DOMPurify
 instead. Image sources move to `data-source` inside the sanitizer hook, before the
 fragment reaches the page: setting `src` any later lets the browser fetch remote
-images. Checkout images load through the daemon's image route; remote ones stay alt text.
+images. Checkout images load through the daemon's image route; web images load lazily
+with no referrer. The document is rebuilt only when its text or path changes: a rebuild
+drops the selection, so reader inputs must be equality-checked memos, not reads of whole
+preference layers, which change on every pane focus.
