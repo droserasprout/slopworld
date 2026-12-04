@@ -84,7 +84,7 @@ export function resolveReference(documentPath: string, source: string, image = f
   if (source.startsWith("#")) return image ? { kind: "none" } : { kind: "anchor", id: decode(source.slice(1)) ?? "" };
   if (/^data:image\/(?:png|jpeg|gif|webp|bmp|avif|svg\+xml)[;,]/i.test(source)) return image ? { kind: "data", url: source } : { kind: "none" };
   if (/^[a-z][a-z\d+.-]*:/i.test(source) || source.startsWith("//")) {
-    const external = /^(?:https?:|mailto:)/i.test(source) && !image;
+    const external = image ? /^https?:/i.test(source) : /^(?:https?:|mailto:)/i.test(source);
     return external ? { kind: "external", url: source } : { kind: "none" };
   }
   const end = source.search(/[?#]/);

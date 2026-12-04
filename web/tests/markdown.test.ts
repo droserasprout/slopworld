@@ -46,11 +46,12 @@ describe("Markdown references", () => {
     expect(resolveReference("a.md", "../../etc/passwd")).toEqual({ kind: "none" });
   });
 
-  it("opens web and mail links outside, scrolls anchors, and loads no remote images", () => {
+  it("opens web and mail links outside, scrolls anchors, and loads web images", () => {
     expect(resolveReference("a.md", "https://example.com")).toEqual({ kind: "external", url: "https://example.com" });
     expect(resolveReference("a.md", "mailto:a@b.c")).toEqual({ kind: "external", url: "mailto:a@b.c" });
     expect(resolveReference("a.md", "#install")).toEqual({ kind: "anchor", id: "install" });
-    expect(resolveReference("a.md", "https://example.com/x.png", true)).toEqual({ kind: "none" });
+    expect(resolveReference("a.md", "https://example.com/x.png", true)).toEqual({ kind: "external", url: "https://example.com/x.png" });
+    expect(resolveReference("a.md", "mailto:a@b.c", true)).toEqual({ kind: "none" });
     expect(resolveReference("a.md", "javascript:alert(1)")).toEqual({ kind: "none" });
     expect(resolveReference("a.md", "data:image/png;base64,AAAA", true)).toEqual({ kind: "data", url: "data:image/png;base64,AAAA" });
   });
