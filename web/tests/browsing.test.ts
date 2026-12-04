@@ -112,15 +112,29 @@ describe("shared checkout browsing", () => {
     expect(viewDefinition("reader")).toBeDefined();
   });
 
-  it("keeps explicit empty selection distinct from all and includes future worktrees in all", async () => {
+  it("shows Main by default, worktrees by choice, and future worktrees under All worktrees", async () => {
     const { transport, projects } = await setup();
-    expect(projects.selected.get().map(({ worktree }) => worktree)).toEqual(["main"]);
-    projects.setSelection([]);
     transport.worktrees.push("topic");
     await projects.catalog.refresh();
-    expect(projects.selected.get()).toEqual([]);
-    projects.setSelection(null);
-    expect(projects.selected.get().map(({ worktree }) => worktree)).toEqual(["main", "topic"]);
+    const worktrees = () => projects.selected.get().map(({ worktree }) => worktree);
+    expect(worktrees()).toEqual(["main"]);
+    expect(projects.selection("project-id")).toBe("some");
+    projects.toggleCheckout("project-id", "topic");
+    expect(worktrees()).toEqual(["main", "topic"]);
+    projects.toggleCheckout("project-id", "main");
+    expect(worktrees()).toEqual(["topic"]);
+    projects.toggleAllWorktrees("project-id");
+    transport.worktrees.push("later");
+    await projects.catalog.refresh();
+    expect(worktrees()).toEqual(["main", "topic", "later"]);
+    // Unticking one leaves All with the rest still chosen.
+    projects.toggleCheckout("project-id", "later");
+    expect(projects.allChosen("project-id")).toBe(false);
+    expect(worktrees()).toEqual(["main", "topic"]);
+    projects.toggleAllWorktrees("project-id");
+    projects.toggleAllWorktrees("project-id");
+    expect(worktrees()).toEqual([]);
+    expect(projects.selection("project-id")).toBe("none");
   });
 
   it("filters projects independently of checkout choices and restores a hidden checkout on reveal", async () => {
@@ -128,7 +142,7 @@ describe("shared checkout browsing", () => {
     transport.worktrees.push("topic");
     await projects.catalog.refresh();
     const [main, topic] = projects.scopes.get();
-    projects.setSelection([main!.key]);
+    expect(projects.selected.get()).toEqual([main]);
     search.update({ q: "needle" });
     search.submit();
     await tick();

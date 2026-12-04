@@ -116,6 +116,7 @@ export function AgentsTree() {
   const sessions = useValue(catalog.value);
   const projects = useValue(app.services.projects.catalog.value);
   const projectFilter = useValue(app.services.projects.projectFilter);
+  const checkoutChoices = useValue(app.services.projects.choices);
   const error = useValue(catalog.error);
   const loading = useValue(catalog.loading);
   const layout = useValue(app.workspace.layout);
@@ -128,6 +129,7 @@ export function AgentsTree() {
     sessions();
     projects();
     projectFilter();
+    checkoutChoices();
     layers();
     return workspaceTree(layout(), app.sidebar.agentInput());
   });

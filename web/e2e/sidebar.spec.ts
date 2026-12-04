@@ -234,3 +234,26 @@ test("Search groups matches by checkout and file with line:column", async ({ pag
   await query.press("Enter");
   await expect(search.getByText("No results.")).toBeVisible();
 });
+
+test("Files header folds every checkout and filters dotfiles and Git-ignored files", async ({ page }) => {
+  if (await page.getByRole("region", { name: "Files" }).count() === 0) await page.keyboard.press("F2");
+  const files = page.getByRole("region", { name: "Files" });
+  const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
+  if (await root.getAttribute("aria-expanded") !== "true") await root.click();
+
+  await files.getByRole("button", { name: "Fold all.", exact: true }).click();
+  await expect(root).toHaveAttribute("aria-expanded", "false");
+  await files.getByRole("button", { name: "Unfold all.", exact: true }).click();
+  await expect(root).toHaveAttribute("aria-expanded", "true");
+
+  const filter = files.getByRole("button", { name: /Click to (change the filters|choose which files to show)\./ });
+  await filter.click();
+  const dotfiles = page.getByRole("menuitemcheckbox", { name: "Dotfiles" });
+  const before = await dotfiles.getAttribute("aria-checked");
+  await dotfiles.click();
+  await expect(dotfiles).toHaveAttribute("aria-checked", before === "true" ? "false" : "true");
+  await page.keyboard.press("Escape");
+  // Middle-click shows everything again.
+  await filter.click({ button: "middle" });
+  await expect(files.getByRole("button", { name: /All files shown\./ })).toBeVisible();
+});

@@ -28,3 +28,9 @@ export function TabAction(props: {
     </button>
   );
 }
+
+/** Fold all / Unfold all (mod `Sidebar.DrawFoldAction`). */
+export function FoldAction(props: { folded: boolean; setAll: (folded: boolean) => void }): JSX.Element {
+  return <TabAction icon={props.folded ? "expand_all" : "collapse_all"} tip={props.folded ? "Unfold all." : "Fold all."}
+    active={props.folded} run={() => props.setAll(!props.folded)} />;
+}

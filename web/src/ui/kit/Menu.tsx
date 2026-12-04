@@ -176,7 +176,7 @@ function MenuPanel(props: {
                 <div
                   data-index={index()}
                   role={item.checked !== undefined ? "menuitemcheckbox" : "menuitem"}
-                  aria-checked={item.checked !== undefined ? String(!!isChecked(item)) as "true" | "false" : undefined}
+                  aria-checked={item.checked !== undefined ? (isChecked(item) ? "true" : item.mixed ? "mixed" : "false") : undefined}
                   aria-disabled={item.disabled ? "true" : undefined}
                   aria-haspopup={item.children ? "menu" : undefined}
                   title={item.tip}
@@ -195,7 +195,7 @@ function MenuPanel(props: {
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={(e) => props.press(e, props.depth, index(), item)}>
                   <Show when={ticks()}>
-                    <span class="menu-tick" aria-hidden="true">{(props.tick(), isChecked(item)) ? <Icon slot="check" /> : ""}</span>
+                    <span class="menu-tick" aria-hidden="true">{(props.tick(), isChecked(item)) ? <Icon slot="check" /> : item.mixed ? <Icon slot="remove" /> : ""}</span>
                   </Show>
                   <span class="menu-label">{item.label}</span>
                   <Show when={item.detail}>

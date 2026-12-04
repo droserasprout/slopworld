@@ -3,26 +3,65 @@
 //! the daemon has no filesystem event stream.
 
 import { createEffect, For, onSettled, Show, untrack } from "solid-js";
-import { useApp } from "../../app/context";
+import { currentApp, useApp, type AppContext } from "../../app/context";
 import { baseName, type FileTarget } from "../../app/services/files";
-import { Button, Checkbox } from "../../ui/kit/Fields";
-import { openMenu } from "../../ui/kit/overlay";
+import { openMenu, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import { editInEditor, fileMenu, openFile, viewFile } from "../../views/files/FileMenu";
 import { isImage, isText } from "../../views/files/fileTypes";
 import { openFileDiff } from "../../views/git/gitDiffs";
-import { ScopePicker } from "../../views/projects/ScopePicker";
+import { CheckoutStatus } from "../../views/projects/CheckoutStatus";
 import { HeadingRow, NoteRow, RowActions, useEmptyReason, type RowAct } from "../browse/BrowseRows";
 import { checkoutHeadings } from "../browse/checkouts";
 import type { SidebarTab } from "../registry";
+import { FoldAction, TabAction } from "../TabAction";
 import { fileIcon } from "./icons";
 import "./files.css";
 import { Icon } from "../../ui/kit/Icon";
 
-export const filesTab: SidebarTab = {
-  id: "files", title: "Files", icon: "files", key: "F2", order: 2, component: FilesTab,
-  refresh: ({ services: { projects, files } }) => { void projects.catalog.refresh(); files.refresh(); },
+/** Checkout heading keys of the shown checkouts: what Fold all folds. */
+function headingKeys(app: AppContext): string[] {
+  return checkoutHeadings(app.services.projects.selected.get(), (scope) => scope.branch).map(({ key }) => key);
+}
+
+const fileFolds = {
+  allFolded: () => {
+    const keys = headingKeys(currentApp());
+    return keys.length > 0 && keys.every((key) => currentApp().services.files.folds.isCollapsed(key));
+  },
+  setAll: (folded: boolean) => currentApp().services.files.folds.setAll(headingKeys(currentApp()), folded),
 };
+
+export const filesTab: SidebarTab = {
+  id: "files", title: "Files", icon: "files", key: "F2", order: 2, component: FilesTab, actions: FilesActions,
+  refresh: ({ services: { projects, files } }) => { void projects.catalog.refresh(); files.refresh(); },
+  folds: fileFolds,
+};
+
+/** Fold all and the Dotfiles / Gitignored filter (mod `Sidebar.DrawFilesActions`). */
+function FilesActions() {
+  const { services: { files, preferences, projects } } = useApp();
+  const collapsed = useValue(files.folds.collapsed);
+  const scopes = useValue(projects.selected);
+  const options = useValue(files.listingOptions);
+  const folded = () => (collapsed(), scopes(), fileFolds.allFolded());
+  const filtering = () => !options().hidden || !options().ignored;
+  const toggle = (key: "sidebarHiddenFiles" | "sidebarIgnoredFiles") =>
+    preferences.set("device", key, preferences.layers.get().device[key] !== true);
+  return (
+    <>
+      <FoldAction folded={folded()} setAll={fileFolds.setAll} />
+      <TabAction icon="filter" active={filtering()}
+        tip={filtering() ? "Dotfiles or Git-ignored files are hidden. Click to change the filters."
+          : "All files shown. Click to choose which files to show."}
+        reset={() => { preferences.set("device", "sidebarHiddenFiles", true); preferences.set("device", "sidebarIgnoredFiles", true); }}
+        run={(anchor) => openMenuUnder(anchor, () => [
+          { label: "Dotfiles", checked: files.listingOptions.get().hidden, keepOpen: true, run: () => toggle("sidebarHiddenFiles") },
+          { label: "Gitignored", checked: files.listingOptions.get().ignored, keepOpen: true, run: () => toggle("sidebarIgnoredFiles") },
+        ])} />
+    </>
+  );
+}
 
 /** Loaded folders refresh this often while Files is open (`FilesStore.AutoRefreshSeconds`). */
 const POLL_MS = 2000;
@@ -30,9 +69,8 @@ const INDENT = 11;
 
 function FilesTab() {
   const app = useApp();
-  const { services: { projects, files, library, preferences }, hub } = app;
+  const { services: { projects, files, library }, hub } = app;
   const scopes = useValue(projects.selected);
-  const options = useValue(files.listingOptions);
   const collapsed = useValue(files.folds.collapsed);
   // Diff buttons follow the cached Git status, as in the mod.
   const repos = useValue(app.services.git.repos);
@@ -46,14 +84,7 @@ function FilesTab() {
 
   return (
     <div class="workspace-files">
-      <ScopePicker />
-      <div class="browse-toolbar browse-tab-controls">
-        <Checkbox checked={() => options().hidden} label="Hidden" onChange={(hidden) =>
-          preferences.set("device", "sidebarHiddenFiles", hidden)} />
-        <Checkbox checked={() => options().ignored} label="Ignored" onChange={(ignored) =>
-          preferences.set("device", "sidebarIgnoredFiles", ignored)} />
-        <Button onClick={() => { void projects.catalog.refresh(); files.refresh(); }}>Refresh</Button>
-      </div>
+      <CheckoutStatus />
       <Show when={!scopes().length}>
         <NoteRow>{emptyReason()}</NoteRow>
       </Show>

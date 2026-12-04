@@ -151,11 +151,15 @@ export class SidebarModel {
       sessions: this.services.sessions.catalog.value.get() ?? [],
       projects: (this.services.projects.catalog.value.get() ?? []).map(({ project }) => project.name ?? ""),
       projectVisible: this.services.projects.projectVisibility(),
-      // The mod also hides sessions in unchosen checkouts (`SidebarScopes.SessionChosen`),
-      // where main is chosen by default. The web selection is an explicit list, so
-      // applying it here hid every agent outside it; the tree filters by status only.
-      visible: statusFilter(this.services.preferences.layers.get().device),
+      visible: this.#sessionVisible(),
     };
+  }
+
+  /** Status filter and checkout choice (mod `RuntimeRowVisible`: `SessionChosen`, `PassesStatus`). */
+  #sessionVisible(): (session: SessionView) => boolean {
+    const status = statusFilter(this.services.preferences.layers.get().device);
+    const { projects } = this.services;
+    return (session) => status(session) && projects.sessionChosen(session.project, session.worktree);
   }
 
   /** Visible tree rows: the Open section, then sessions and projects. */
