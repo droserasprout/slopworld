@@ -2,7 +2,8 @@ import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 import { Sessions } from "../src/app/services/sessions";
 import { Tasks } from "../src/app/services/tasks";
-import { createUsage, resetDeadline } from "../src/app/services/usage";
+import { createUsage } from "../src/app/services/usage";
+import { resetDeadline } from "../src/app/services/usageFormat";
 import { Hub, type HubClock } from "../src/hub/hub";
 import {
   AckSchema, ConfigResultSchema, EventSchema, SessionsReplySchema,

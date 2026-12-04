@@ -1,0 +1,42 @@
+.usage-widget { position: relative; flex: none; }
+
+.usage-pill {
+  display: flex; align-items: center; gap: var(--space-4);
+  border: 0; border-radius: 999px; padding: 2px var(--space-4);
+  background: var(--surface-2); color: var(--fg); cursor: pointer;
+  font-size: var(--text-sm); font-variant-numeric: tabular-nums;
+}
+.usage-pill:hover, .usage-pill[aria-expanded="true"] { background: var(--surface-3); }
+
+.usage-chip { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+.usage-chip.stale { opacity: 0.55; }
+.usage-chip.unsaid { opacity: 0.4; }
+.usage-chip-figure { font-weight: 600; }
+
+.usage-card {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 40;
+  width: 300px; max-height: 70vh; overflow-y: auto;
+  padding: var(--space-4) 0; border: 1px solid var(--line); border-radius: var(--radius-lg);
+  background: var(--surface-1); box-shadow: var(--shadow);
+}
+.usage-card hr { border: 0; border-top: 1px solid var(--line); margin: var(--space-3) 0; }
+
+.usage-card-row { padding: var(--space-3) var(--space-5); }
+.usage-card-row + .usage-card-row { border-top: 1px solid var(--line); }
+.usage-card-row header { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-4); }
+.usage-card-figure { font-weight: 600; font-variant-numeric: tabular-nums; }
+.usage-card-row p { margin: var(--space-2) 0 0; color: var(--fg-muted); font-size: var(--text-sm); }
+.usage-card-row .usage-card-status { color: var(--warning); font-size: var(--text-xs); }
+.usage-card-footer { margin: var(--space-2) 0 0; padding: 0 var(--space-5); color: var(--fg-faint); font-size: var(--text-xs); }
+.usage-card-row.stale .usage-card-figure { color: var(--warning); }
+
+.usage-bar { height: 6px; margin-top: var(--space-3); border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.usage-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--working); }
+.usage-bar.warn > span { background: var(--warning); }
+.usage-bar.danger > span { background: var(--danger); }
+
+.usage-card-action {
+  display: block; width: 100%; border: 0; background: transparent; color: var(--fg);
+  text-align: left; padding: var(--space-3) var(--space-5); cursor: pointer;
+}
+.usage-card-action:hover { background: var(--surface-2); }

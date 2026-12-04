@@ -1,8 +1,8 @@
-//! Provider windows keep their own last-good poll timestamps.
+//! The daemon's usage snapshot. Provider windows keep their own last-good poll
+//! timestamps; `usageFormat` turns them into the readout's figures.
 
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
-import type { UsageRow, UsageSnapshot } from "../../protocol/gen/slopworld_pb";
 
 export function createUsage(hub: Hub) {
   return new Resource(hub, {
@@ -11,11 +11,4 @@ export function createUsage(hub: Hub) {
     applyPush: (_, usage) => usage,
     snapshot: true,
   });
-}
-
-export function resetDeadline(snapshot: UsageSnapshot, row: UsageRow): number | undefined {
-  const fetched = snapshot.sourceFetchedMs[row.provider] ?? snapshot.fetchedMs;
-  const reset = row.window?.resetsIn;
-  if (fetched <= 0n || reset === undefined) return undefined;
-  return Number(fetched + reset * 1000n);
 }
