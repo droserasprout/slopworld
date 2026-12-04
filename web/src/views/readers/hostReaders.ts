@@ -224,6 +224,15 @@ function ownedSessions(layout: LayoutNode | null): Set<string> {
   return owned;
 }
 
+/**
+ * Whether the daemon itself lists a session as a pager or diff reader. Pane props
+ * alone never justify a stop: a pane that once held a reader may show an agent now.
+ */
+function daemonReader(app: AppContext, name: string): boolean {
+  const session = app.hub.sessions.get().find((entry) => entry.name === name);
+  return !!session?.runtime?.alive && session.host && OWNED.has(session.intent);
+}
+
 /** Stop a pager or diff session once no pane shows it (mod `Pager.StopIf`). */
 export function watchReaderPanes(app: AppContext): () => void {
   let previous = ownedSessions(app.workspace.layout.get());
@@ -233,8 +242,7 @@ export function watchReaderPanes(app: AppContext): () => void {
     if (layout) {
       for (const session of previous) {
         if (next.has(session)) continue;
-        const alive = app.hub.sessions.get().find((entry) => entry.name === session)?.runtime?.alive;
-        if (alive && app.hub.connected) {
+        if (daemonReader(app, session) && app.hub.connected) {
           void app.hub.call("sessionStop", "POST", { params: { name: session } }).catch(() => {});
         }
       }
