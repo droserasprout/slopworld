@@ -1,13 +1,84 @@
-//! Task mailbox queries and operations. Task records have no socket update event.
+//! Task mailbox queries and operations, plus the mailbox semantics of one record
+//! (mod `TaskInfo`, `TaskStore`). Task records have no socket update event, so the
+//! feed polls every ten seconds while a reader holds it.
 
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
-import type { Task } from "../../protocol/gen/slopworld_pb";
+import type { Task, TaskBatchResult } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { requireConnection } from "./connection";
 
+/** The daemon's name for the operator (`WireProtocol.HostIdentity`). */
+export const HOST = "host";
+
+export const TASK_STATUSES = ["queued", "accepted", "working", "done", "failed", "canceled"] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+/** The statuses the host may set on an incoming task (`TaskActions.OpenMenu`). */
+export const SETTABLE_STATUSES: readonly TaskStatus[] = ["accepted", "working", "done", "failed"];
+
+/** Unknown wire values read as queued, as in `TaskInfo.ParseStatus`. */
+export function taskStatus(value: string | undefined): TaskStatus {
+  const status = (value ?? "").toLowerCase();
+  return (TASK_STATUSES as readonly string[]).includes(status) ? status as TaskStatus : "queued";
+}
+
 export function taskIsClosed(task: Task): boolean {
-  return ["done", "failed", "canceled"].includes(task.status);
+  return ["done", "failed", "canceled"].includes(taskStatus(task.status));
+}
+
+export const taskIncoming = (task: Task): boolean => task.to === HOST;
+export const taskOutgoing = (task: Task): boolean => task.from === HOST;
+export const taskIsWorker = (task: Task): boolean => !!task.worker?.session;
+/** The other party from the host's side: the sender of incoming work, else the recipient. */
+export const taskCounterpart = (task: Task): string => taskIncoming(task) ? task.from : task.to;
+
+/** The host may cancel queued or accepted work, and any open worker task. */
+export function taskCanCancel(task: Task): boolean {
+  const status = taskStatus(task.status);
+  return status === "queued" || status === "accepted" || (taskIsWorker(task) && !taskIsClosed(task));
+}
+
+export function taskDirection(task: Task): string {
+  return taskIncoming(task) ? `${task.from} -> you` : taskOutgoing(task) ? `you -> ${task.to}` : `${task.from} -> ${task.to}`;
+}
+
+/** Collapse whitespace runs to single spaces and trim (`TaskInfo.OneLine`). */
+export function oneLine(text: string | undefined): string {
+  return (text ?? "").split(/\s+/u).filter(Boolean).join(" ");
+}
+
+/** Row text: the daemon's summary, else the body cut at 160 characters. */
+export const SUMMARY_CHARS = 160;
+export function taskSummary(task: Task): string {
+  if (task.summary?.trim()) return oneLine(task.summary);
+  const one = oneLine(task.body);
+  if (one.length <= SUMMARY_CHARS) return one;
+  let end = SUMMARY_CHARS;
+  // Keep both halves of a surrogate pair together.
+  if (/[\uD800-\uDBFF]/u.test(one[end - 1] ?? "") && /[\uDC00-\uDFFF]/u.test(one[end] ?? "")) end--;
+  return `${one.slice(0, end).trimEnd()}...`;
+}
+
+/** Compact age: now, 12s, 5m, 3h, 2d (`TaskInfo.Age`). */
+export function compactAge(thenMs: bigint | number, nowMs = Date.now()): string {
+  const seconds = Math.floor((nowMs - Number(thenMs)) / 1000);
+  if (seconds <= 0) return "now";
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
+  return `${Math.floor(seconds / 86400)}d`;
+}
+
+/** Palette row text (`CommandPalette.TaskLabel`). */
+export function taskLabel(task: Task): string {
+  return `${taskSummary(task)}  (${taskStatus(task.status)}, ${taskDirection(task)})  -  ${task.id}`;
+}
+
+/** A partial batch as one message (`TaskStore.BatchOutcome`); null when all went through. */
+export function batchError(result: TaskBatchResult): string | null {
+  if (!result.failed.length && !result.unattempted.length) return null;
+  const details = result.failed.map(({ id, error }) => `${id}: ${error}`).join("; ");
+  return `Changed ${result.committed.length} tasks; failed ${result.failed.length}; not attempted ${result.unattempted.length}. ${details}`;
 }
 
 export class Tasks {
@@ -18,7 +89,8 @@ export class Tasks {
 
   constructor(readonly hub: Hub) {
     this.feed = new Resource(hub, {
-      load: async (hub) => (await hub.call("tasks", "GET", { query: { all: true } })).tasks.sort((a, b) =>
+      // The host UI is the operator's task board, so it lists agent-to-agent work too.
+      load: async (hub) => (await hub.call("tasks", "GET", { query: { all: true }, caller: HOST })).tasks.sort((a, b) =>
         a.updatedMs > b.updatedMs ? -1 : a.updatedMs < b.updatedMs ? 1 : a.id.localeCompare(b.id),
       ),
     });
@@ -40,8 +112,12 @@ export class Tasks {
     };
   }
 
+  find(id: string): Task | undefined {
+    return this.feed.value.get()?.find((task) => task.id === id);
+  }
+
   async assign(to: string, body: string): Promise<void> {
-    await this.#change(() => this.hub.call("tasks", "POST", { body: { to, body } }));
+    await this.#change(() => this.hub.call("tasks", "POST", { body: { to, body }, caller: HOST }));
   }
 
   spawn(body: RequestOf<"workers", "POST">, caller?: string) {
@@ -49,20 +125,29 @@ export class Tasks {
   }
 
   async update(id: string, status: string, note: string): Promise<void> {
-    await this.#change(() => this.hub.call("task", "POST", { params: { id }, body: { status, note } }));
-  }
-
-  async followup(id: string, body: string): Promise<void> {
-    await this.#change(() => this.hub.call("taskFollowup", "POST", { params: { id }, body: { body } }));
+    await this.#change(() => this.hub.call("task", "POST", { params: { id }, body: { status, note }, caller: HOST }));
   }
 
   async cancel(id: string): Promise<void> {
-    const result = await this.#change(() => this.hub.call("tasksCancel", "POST", { body: { ids: [id] } }));
-    if (result.failed.length) throw new Error(result.failed[0]?.error);
+    await this.cancelMany([id]);
+  }
+
+  /** Cancel for both participants; throws the batch summary when any task stayed. */
+  async cancelMany(ids: readonly string[]): Promise<void> {
+    const result = await this.#change(() => this.hub.call("tasksCancel", "POST", { body: { ids: [...ids] }, caller: HOST }));
+    const error = batchError(result);
+    if (error) throw new Error(error);
   }
 
   async remove(id: string): Promise<void> {
-    await this.#change(() => this.hub.call("task", "DELETE", { params: { id } }));
+    await this.removeMany([id]);
+  }
+
+  /** Remove from both participants' lists; throws the batch summary when any task stayed. */
+  async removeMany(ids: readonly string[]): Promise<void> {
+    const result = await this.#change(() => this.hub.call("tasksRemove", "POST", { body: { ids: [...ids] }, caller: HOST }));
+    const error = batchError(result);
+    if (error) throw new Error(error);
   }
 
   async #change<T>(call: () => Promise<T>): Promise<T> {

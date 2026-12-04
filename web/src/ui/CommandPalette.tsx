@@ -2,15 +2,24 @@
 //! nested, filterable Add… levels from the creation tree.
 
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { useApp } from "../app/context";
-import { creationEntries, type CreationEntry } from "../app/creation";
+import { useApp, type AppContext } from "../app/context";
 import { Value } from "../hub/value";
 import { openSession } from "../sidebar/agents/AgentsTree";
 import { useValue } from "./reactive";
-import { shortcutLabel } from "../workspace/commands";
+import { shortcutLabel, type CommandChoice } from "../workspace/commands";
 
-/** Set before opening the palette to start in the Add… levels. */
-export const paletteAddMode = new Value(false);
+/** A level to start in, set before opening the palette (Add…, a command's picker). */
+export interface PaletteLevel {
+  readonly title: string;
+  readonly entries: () => CommandChoice[];
+}
+export const paletteStart = new Value<PaletteLevel | null>(null);
+
+/** Open the palette at `level`, or move an open palette there. */
+export function openPaletteAt(app: AppContext, level: PaletteLevel): void {
+  paletteStart.set(level);
+  app.workspace.paletteOpen.set(true);
+}
 
 interface Entry {
   readonly id: string;
@@ -19,7 +28,7 @@ interface Entry {
   readonly keys: string;
   readonly disabled?: boolean;
   /** Choosing descends into these entries instead of running. */
-  readonly children?: () => CreationEntry[];
+  readonly children?: () => CommandChoice[];
   run(): void;
 }
 
@@ -57,21 +66,24 @@ function PaletteBody() {
   const [query, setQuery] = createSignal("");
   const [index, setIndex] = createSignal(0);
   const [revision, setRevision] = createSignal(0);
-  // Add… levels: each entry is the list shown at that depth, with its title.
-  const [levels, setLevels] = createSignal<{ title: string; entries: CreationEntry[] }[]>(
-    paletteAddMode.get() ? [{ title: "Add", entries: creationEntries(app) }] : []);
-  paletteAddMode.set(false);
+  // Nested levels: each entry is the list shown at that depth, with its title.
+  const start = paletteStart.get();
+  const [levels, setLevels] = createSignal<{ title: string; entries: CommandChoice[] }[]>(
+    start ? [{ title: start.title, entries: start.entries() }] : []);
+  paletteStart.set(null);
   let input!: HTMLInputElement;
 
   onSettled(() => {
     input.focus();
+    // Pickers list the task board as it stands; read it again on open, as the mod does.
+    void app.services.tasks.feed.refresh().catch(() => {});
     const commands = app.commands.subscribe(() => setRevision((r) => r + 1));
-    // Add… chosen from an open palette closes and reopens it in one tick, so the body
-    // stays mounted: enter the Add level here instead.
-    const addMode = paletteAddMode.subscribe((on) => {
-      if (!on) return;
-      paletteAddMode.set(false);
-      setLevels([{ title: "Add", entries: creationEntries(app) }]);
+    // A level chosen from an open palette closes and reopens it in one tick, so the
+    // body stays mounted: enter the level here instead.
+    const addMode = paletteStart.subscribe((level) => {
+      if (!level) return;
+      paletteStart.set(null);
+      setLevels([{ title: level.title, entries: level.entries() }]);
       setQuery("");
       input.value = "";
       setIndex(0);
@@ -81,7 +93,7 @@ function PaletteBody() {
   });
 
   const level = () => levels().at(-1);
-  const levelEntries = (list: readonly CreationEntry[]): Entry[] => list.filter((entry) => !entry.separator).map((entry, i) => ({
+  const levelEntries = (list: readonly CommandChoice[]): Entry[] => list.filter((entry) => !entry.separator).map((entry, i) => ({
     id: `add:${i}:${entry.label}`,
     title: entry.label,
     detail: entry.detail ?? "",
@@ -109,7 +121,8 @@ function PaletteBody() {
         id: c.id,
         title: c.category ? `${c.category}: ${c.title}` : c.title,
         detail: "",
-        keys: app.commands.keysFor(c.id).map(shortcutLabel).join(", "),
+        keys: c.children ? "▸" : app.commands.keysFor(c.id).map(shortcutLabel).join(", "),
+        children: c.children,
         run: () => app.commands.run(c.id),
       }));
     const sessionEntries: Entry[] = sessions().map((s) => ({

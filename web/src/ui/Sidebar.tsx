@@ -130,7 +130,12 @@ export function Sidebar() {
       </nav>
       <Show when={tabOpen()}>
         <section class="sidebar-pane" aria-label={sidebarTab(tab()).title}>
-          <header class="sidebar-title">{sidebarTab(tab()).title}</header>
+          <header class="sidebar-title">
+            <span>{sidebarTab(tab()).title}</span>
+            <Show when={sidebarTab(tab()).actions}>
+              {(actions) => <span class="sidebar-title-actions"><Dynamic component={actions()} /></span>}
+            </Show>
+          </header>
           <div class="sidebar-content">
             <Dynamic component={sidebarTab(tab()).component} />
           </div>

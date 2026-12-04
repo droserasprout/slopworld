@@ -6,10 +6,25 @@
 //! other key to the application, so default chords stay on F-keys, Alt and
 //! Ctrl+backquote, matching the mod.
 
+/** A palette level entry: a choice that runs, or opens a nested level. */
+export interface CommandChoice {
+  readonly label: string;
+  readonly detail?: string;
+  readonly separator?: boolean;
+  readonly enabled?: () => boolean;
+  readonly children?: () => CommandChoice[];
+  run?(): void;
+}
+
 export interface Command {
   readonly id: string;
   readonly title: string;
   readonly category?: string;
+  /**
+   * Choosing the command opens these as a palette level (mod `CommandDef.SubAction`),
+   * such as a task picker. A chord opens the palette at that level; `run` is unused.
+   */
+  readonly children?: () => CommandChoice[];
   /** Default chords such as "Ctrl+`", "F2", "Alt+Shift+Z". */
   readonly keys?: readonly string[];
   /** Hidden from the palette but still bindable. */

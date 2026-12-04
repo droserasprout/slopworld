@@ -36,25 +36,6 @@ small.agent-meta { display: block; }
 }
 .agent-more:hover, .agent-more:focus-visible { color: var(--fg); background: var(--surface-2); }
 .agent-attention { color: var(--warning); margin-left: auto; }
-.task-row {
-  display: grid;
-  width: 100%;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  text-align: left;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface-1);
-  color: var(--fg);
-  cursor: pointer;
-}
-.task-row:hover { background: var(--surface-2); }
-.task-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.task-conversation h2, .task-conversation header p { margin: 0; }
-.task-messages { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
-.task-messages article { border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--space-3); background: var(--surface-1); }
-.task-messages p { margin: var(--space-3) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-
 .agent-status-badge {
   display: inline-flex;
   flex: none;
