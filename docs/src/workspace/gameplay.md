@@ -21,7 +21,7 @@ appearance. The result is saved with the colony.
 
 <img src="../images/colony-pawns.jpg" alt="Player and agent pawns in the colony" align="right" width="280">
 
-The player pawn can move, cast Fireball, Rejuvenate, teleport, and use Cat whistle.
+The player pawn can move, cast Fireball, teleport, and use Cat whistle.
 See [Player controls](../reference/keyboard-shortcuts.md#player-pawn-map) for the
 key bindings.
 
