@@ -1,41 +1,61 @@
+//! Agent pickers mirror CommandPalette.Commands and CommandPalette.Submenus.
 import type { AppContext } from "../../app/context";
-import type { Command } from "../../workspace/commands";
-import { openLabelDialog, openShellDialog, openTrashDialog } from "./SessionDialogs";
+import { visibleAgentState } from "../../app/services/sessions";
+import type { SessionView } from "../../protocol/gen/slopworld_pb";
+import { duplicableAgent, editableAgent, resumableAgent, savedAgent, shellAgent } from "../../sidebar/agents/agentModel";
+import { statusChoices } from "../../sidebar/agents/statusChoices";
+import { openPaletteAt } from "../../ui/CommandPalette";
+import { fail } from "../../ui/kit/failure";
+import type { Command, CommandChoice } from "../../workspace/commands";
+import { openAgentStorage } from "../settings/SettingsView";
+import { openLabelDialog } from "./SessionDialogs";
 import { openSessionEditor } from "./SessionEditor";
-import { removeSession } from "./sessionActions";
-import { canAct, runSessionAction } from "./sessionUi";
+import { openAgentShell, removeSession, resetPrivateState } from "./sessionActions";
+import { openTerminal, runSessionAction } from "./sessionUi";
 import { openAssignmentDialog, openWorkerDialog } from "./TaskDialogs";
 
 export function agentCommands(app: AppContext): Command[] {
-  const focused = () => {
-    const pane = app.workspace.focusedPane();
-    if (pane?.view === "terminal") {
-      return app.services.sessions.catalog.value.get()?.find(({ name }) => name === pane.props.session);
-    }
+  const { catalog } = app.services.sessions;
+  const picker = (id: string, title: string, include: (s: SessionView) => boolean, empty: string,
+    act: (s: SessionView) => void): Command => {
+    const children = (): CommandChoice[] => {
+      const rows = (catalog.value.get() ?? []).filter(include).map((session) => ({
+        label: `${session.name}  (${visibleAgentState(session)})  -  ${session.project}`,
+        run: () => {
+          const current = catalog.value.get()?.find((s) => s.name === session.name && s.launch?.stateId === session.launch?.stateId);
+          if (current && include(current)) act(current);
+          else fail(title, "The session has changed. Select it again to retry.");
+        },
+      }));
+      return rows.length ? rows : [{ label: empty, enabled: () => false }];
+    };
+    return { id: `agent.${id}`, title, category: "Agent", children,
+      run: () => openPaletteAt(app, { title: `Agent: ${title}`, entries: children }) };
   };
-  const editable = () => {
-    const session = focused();
-    return !!session && !session.ephemeral && !session.host && !session.worker?.enabled;
-  };
+  // CommandPalette.AgentsSub: by visible state, temporary sessions excluded.
+  const live = (s: SessionView) => !s.ephemeral && visibleAgentState(s) !== "down";
+  const down = (s: SessionView) => !s.ephemeral && visibleAgentState(s) === "down";
+  const noState = "(no agents in that state)";
+  const statuses = () => statusChoices(app.services.preferences).map((choice) => ({
+    label: choice.label, checked: choice.checked(), run: choice.run,
+  }));
   return [
-    { id: "session.new.agent", title: "New agent", category: "Sessions", run: () => openSessionEditor() },
-    { id: "session.new.shell", title: "New host shell", category: "Sessions", run: () => openShellDialog() },
-    { id: "session.trash", title: "Open agent trash", category: "Sessions", run: openTrashDialog },
-    { id: "session.edit", title: "Edit or rename focused agent", category: "Sessions", enabled: editable,
-      run: () => { const session = focused(); if (session) openSessionEditor(session); } },
-    { id: "session.duplicate", title: "Duplicate focused agent", category: "Sessions", enabled: editable,
-      run: () => { const session = focused(); if (session) openSessionEditor(session, "duplicate"); } },
-    { id: "session.label", title: "Change focused session label", category: "Sessions", enabled: () => !!focused(),
-      run: () => { const session = focused(); if (session) openLabelDialog(session); } },
-    { id: "session.delete", title: "Delete focused session", category: "Sessions", enabled: () => {
-      const session = focused();
-      return !!session && (session.host || (!session.ephemeral && !session.runtime?.alive));
-    }, run: () => { const session = focused(); if (session) removeSession(app, session); } },
-    ...(["start", "stop", "restart", "resume"] as const).map((action): Command => ({
-      id: `session.${action}`, title: `${action[0]?.toUpperCase()}${action.slice(1)} focused session`, category: "Sessions",
-      enabled: () => { const session = focused(); return !!session && canAct(session, action); },
-      run: () => { const session = focused(); if (session) runSessionAction(app, session, action); },
-    })),
+    picker("terminal", "Open Terminal", live, noState, (s) => openTerminal(app, s.name)),
+    picker("start", "Start", down, noState, (s) => runSessionAction(app, s, "start")),
+    picker("stop", "Stop", live, noState, (s) => runSessionAction(app, s, "stop")),
+    picker("restart", "Restart", live, noState, (s) => runSessionAction(app, s, "restart")),
+    picker("resume", "Resume", (s) => resumableAgent(s) && !app.services.sessions.busy(s.name), "(no agents available to resume)", (s) => runSessionAction(app, s, "resume")),
+    picker("edit", "Edit", editableAgent, "(no editable agents)", openSessionEditor),
+    picker("duplicate", "Duplicate", duplicableAgent, "(no agents with a project)", (s) => openSessionEditor(s, "duplicate")),
+    picker("delete", "Delete", savedAgent, "(no agents)", (s) => removeSession(app, s)),
+    picker("label", "Label", savedAgent, "(no agents)", openLabelDialog),
+    picker("shell", "Shell", shellAgent, "(no saved agents with a project)", (s) => openAgentShell(app, s)),
+    picker("delegate-task", "Delegate task", savedAgent, "(no agents)", (s) => openAssignmentDialog(s.name)),
+    picker("reset-state", "Reset private state", savedAgent, "(no agents)", (s) => resetPrivateState(app, s)),
+    picker("storage", "Open Storage", savedAgent, "(no agents)", (s) => openAgentStorage(app, s.name)),
+    { id: "agents.refresh", category: "Agents", title: "Refresh", run: () => void catalog.refresh() },
+    { id: "view.agent-status", category: "View", title: "Filter Agents by Status", children: statuses,
+      run: () => openPaletteAt(app, { title: "View: Filter Agents by Status", entries: statuses }) },
     { id: "tasks.assign", title: "Delegate task", category: "Tasks", run: () => openAssignmentDialog() },
     { id: "tasks.worker", title: "Spawn worker", category: "Tasks", run: () => openWorkerDialog() },
   ];

@@ -1,6 +1,6 @@
 //! Appearance › Workspace: sidebar, density, status bar and clock (mod `WorkspacePage`).
 
-import { For } from "solid-js";
+import { allStatuses, formatAgentStatus, parseAgentStatus, statusBits } from "../../../sidebar/agents/agentModel";
 import { useApp } from "../../../app/context";
 import { Checkbox } from "../../../ui/kit/Fields";
 import { useValue } from "../../../ui/reactive";
@@ -31,19 +31,11 @@ export function Sidebar() {
 
 function AgentFilter() {
   const c = controls();
-  const states = [
-    ["working", "Working"], ["idle", "Idle"], ["down", "Down"],
-  ] as const;
-  const visible = () => {
-    const raw = c.read("device", "sidebarAgentStatus");
-    if (!Array.isArray(raw)) return states.map(([id]) => id);
-    return raw.map((value) => value === "active" ? "working" : value);
-  };
-  return <SettingRow label="Visible agent states" reset={states.every(([id]) => visible().includes(id)) ? undefined
+  const mask = () => parseAgentStatus(c.read("device", "sidebarAgentStatus"));
+  return <SettingRow label="Visible agent states" reset={mask() === allStatuses ? undefined
     : () => c.reset("device", "sidebarAgentStatus")}>
-    <For each={states}>{([id, label]) => <Checkbox label={label} checked={() => visible().includes(id)}
-      onChange={(value) => c.set("device", "sidebarAgentStatus", value ? [...visible(), id] : visible().filter((item) => item !== id))} />
-    }</For>
+    {Object.entries(statusBits).map(([label, bit]) => <Checkbox label={label} checked={() => !!(mask() & bit)}
+      onChange={() => c.set("device", "sidebarAgentStatus", formatAgentStatus(mask() ^ bit))} />)}
   </SettingRow>;
 }
 

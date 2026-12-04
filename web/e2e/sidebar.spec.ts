@@ -140,7 +140,6 @@ test("the + menu opens a project shell, and a stopped shell shows its action gri
 
   await shell.click({ button: "right" });
   await page.getByRole("menuitem", { name: /^Stop/ }).click();
-  await confirm(page, "Stop");
   const grid = page.getByRole("group", { name: `${name} is stopped` });
   await expect(grid).toBeVisible();
   await expect(grid.getByRole("button", { name: /^Start/ })).toBeEnabled();

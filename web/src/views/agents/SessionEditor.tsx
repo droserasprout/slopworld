@@ -1,6 +1,6 @@
 //! Tabbed agent and template forms, with saved configuration as the edit baseline.
 
-import { createEffect, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
+import { createEffect, createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js";
 import { useApp } from "../../app/context";
 import { requireConnection } from "../../app/services/connection";
 import type { SessionDraft } from "../../app/services/sessions";
@@ -76,7 +76,16 @@ function SessionEditor(props: FormOptions & { close: () => void }) {
   } : worker ? { workers: source.launch?.workers, permissions: source.launch?.permissions } : null);
   onSettled(() => {
     if (!source || worker) return;
-    void loader.run(() => app.services.sessions.loadDraft(source), (saved) => {
+    // Errands have a launch view but no saved config to load.
+    const load = async (): Promise<SessionDraft> => {
+      if (props.mode !== "duplicate" || !source.ephemeral) return app.services.sessions.loadDraft(source);
+      const launch = source.launch;
+      return { project: source.project, worktree: source.worktree, command: launch?.command,
+        cmd: launch?.cmd, args: launch?.args, sandbox: launch?.sandbox,
+        network: launch?.network, dns: launch?.dns, workers: launch?.workers, permissions: launch?.permissions, limits: launch?.limits,
+        autostart: launch?.autostart, autoResume: launch?.autoResume, persistentTmp: launch?.persistentTmp, initialPrompt: launch?.initialPrompt };
+    };
+    void loader.run(load, (saved) => {
       setInitial(props.mode === "duplicate" ? {
         ...saved,
         name: copyName(source.name, app.services.sessions.catalog.value.get()?.map(({ name }) => name) ?? [], "agent"),
@@ -104,10 +113,12 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
   const capabilities = useValue(app.hub.capabilities);
   const connection = useValue(app.hub.status);
   const generation = app.hub.generation;
-  const [tab, setTab] = createSignal<(typeof tabs)[number]["key"]>(props.worker ? "permissions" : "general");
-  const [draft, setDraft] = createSignal(props.initial);
-  const [dnsText, setDnsText] = createSignal(props.initial.dns?.servers?.join(", ") ?? "");
-  const [limits, setLimits] = createSignal(limitText(props.initial.limits));
+  // The form owns its draft from here on; the loaded value seeds it once.
+  const initial = untrack(() => props.initial);
+  const [tab, setTab] = createSignal<(typeof tabs)[number]["key"]>(untrack(() => props.worker) ? "permissions" : "general");
+  const [draft, setDraft] = createSignal(initial);
+  const [dnsText, setDnsText] = createSignal(initial.dns?.servers?.join(", ") ?? "");
+  const [limits, setLimits] = createSignal(limitText(initial.limits));
   const [description, setDescription] = createSignal(props.template?.description ?? "");
   const [version, setVersion] = createSignal(props.copy ? 0n : props.template?.version ?? 0n);
   const save = useSubmission();

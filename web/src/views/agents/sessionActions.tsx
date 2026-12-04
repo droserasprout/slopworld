@@ -8,6 +8,9 @@
 import type { AppContext } from "../../app/context";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import { confirmAction, type MenuItem } from "../../ui/kit/overlay";
+import { editableAgent, savedAgent, duplicableAgent, shellAgent } from "../../sidebar/agents/agentModel";
+import { openAgentStorage } from "../settings/SettingsView";
+import { confirmSubmission } from "../../ui/kit/prompts";
 import { openLabelDialog } from "./SessionDialogs";
 import { openSessionEditor } from "./SessionEditor";
 import { openAssignmentDialog, openWorkerDialog } from "./TaskDialogs";
@@ -27,25 +30,26 @@ export interface SessionCommand {
 export function removeSession(app: AppContext, session: SessionView): void {
   const action = session.host ? "Remove shell" : "Delete agent";
   const message = session.host
-    ? `Remove ${session.name} and end its shell if it is running?`
-    : `Delete ${session.name}? This stops it and moves its private state to trash, recoverable for 14 days.`;
-  confirmAction(action, message, action, () => {
-    void app.services.sessions.remove(session).catch((error) => showActionError(action, error));
-  }, true);
+    ? `Remove terminal '${session.name}'? This kills its tmux pane and forgets the saved sidebar tab.`
+    : `Remove session '${session.name}'? This drops it from config.toml and moves its private state to recoverable trash for 14 days.`;
+  confirmSubmission(action, message, () => app.services.sessions.remove(session));
 }
 
-function confirmStop(app: AppContext, session: SessionView): void {
+export function confirmStop(app: AppContext, session: SessionView): void {
   confirmAction("Stop session",
-    `Stop ${session.name}? This ends its tmux session and interrupts current work.`,
+    `Stop '${session.name}'? This closes the tmux session. The current work in that session will end.`,
     "Stop", () => runSessionAction(app, session, "stop"), true);
 }
 
-function isEditable(session: SessionView): boolean {
-  return !session.ephemeral && !session.host && !session.worker?.enabled;
+export function openAgentShell(app: AppContext, session: SessionView): void {
+  void app.services.sessions.agentShell(session).then((shell) => openTerminal(app, shell.name))
+    .catch((error) => showActionError("Open agent shell", error));
 }
 
-function isRemovable(session: SessionView): boolean {
-  return isEditable(session) || session.host || session.worker?.durable === true;
+export function resetPrivateState(app: AppContext, session: SessionView): void {
+  confirmSubmission("Reset private state",
+    `Reset private state for '${session.name}'? This stops the agent and gives its tools a fresh state on next start. The old state stays recoverable for 14 days.`,
+    () => app.services.sessions.resetState(session));
 }
 
 export function sessionCommands(app: AppContext, session: SessionView): SessionCommand[] {
@@ -62,7 +66,7 @@ export function sessionCommands(app: AppContext, session: SessionView): SessionC
     commands.push({ id: "start", label: "Start", key: "s", disabled: !canAct(session, "start"),
       description: `Start ${session.name}.`, run: () => runSessionAction(app, session, "start") });
     if (session.launch?.resumeSupported) {
-      commands.push({ id: "resume", label: "Resume", key: "r", disabled: !canAct(session, "resume"),
+      commands.push({ id: "resume", label: "Resume", key: "r", disabled: !canAct(session, "resume") || app.services.sessions.busy(session.name),
         description: `Start ${session.name} and resume its last conversation.`,
         run: () => runSessionAction(app, session, "resume") });
     }
@@ -73,18 +77,18 @@ export function sessionCommands(app: AppContext, session: SessionView): SessionC
   if (session.host) {
     if (alive) commands.push(label);
   } else {
-    if (isEditable(session) || session.worker?.enabled) {
+    if (editableAgent(session)) {
       commands.push({ id: "edit", label: "Edit", key: "e", description: `Edit ${session.name}: name, project, command, or sandbox.`,
         run: () => openSessionEditor(session) });
     }
     commands.push(label);
-    if (isEditable(session) && session.project) {
+    if (duplicableAgent(session)) {
       commands.push({ id: "duplicate", label: "Duplicate", key: "d",
         description: `Duplicate ${session.name} as a new agent in ${session.project}.`,
         run: () => openSessionEditor(session, "duplicate") });
     }
   }
-  if (isRemovable(session)) {
+  if (savedAgent(session) || session.host) {
     commands.push({ id: "remove", label: session.host ? "Remove shell" : "Remove", key: "Delete", danger: true,
       disabled: !session.host && alive,
       description: session.host ? `Remove ${session.name}.` : `Remove ${session.name} and its private state.`,
@@ -98,35 +102,31 @@ export function openSession(app: AppContext, name: string, newTab: boolean): voi
   else app.workspace.show("terminal", { session: name });
 }
 
-/** Context menu: open, lifecycle, the shared commands, then assignment. */
+/** Sidebar.Menus.RowMenu has different ordering and actions from the stopped grid. */
 export function sessionMenuItems(app: AppContext, session: SessionView): MenuItem[] {
-  const commands = sessionCommands(app, session).filter(({ id }) => id !== "terminal");
-  const lifecycle = new Set(["start", "stop", "resume"]);
+  const alive = !!session.runtime?.alive;
+  const action = alive ? "stop" : "start";
   const items: MenuItem[] = [
-    { label: "Open", detail: "T", run: () => openTerminal(app, session.name) },
-    { label: "Open in new tab", run: () => openSession(app, session.name, true) },
-    { separator: true, label: "" },
-    ...commands.filter(({ id }) => lifecycle.has(id)).map(toItem),
+    { label: alive ? "Stop" : "Start", run: () => runSessionAction(app, session, action) },
   ];
-  if (canAct(session, "restart")) items.push({ label: "Restart", run: () => runSessionAction(app, session, "restart") });
-  items.push({ separator: true, label: "" }, ...commands.filter(({ id }) => !lifecycle.has(id)).map(toItem));
-  if (!session.host && !session.ephemeral) {
-    items.push({ label: "Delegate task", run: () => openAssignmentDialog(session.name) });
+  if (!alive && session.launch?.resumeSupported) {
+    items.push({ label: "Resume", disabled: !canAct(session, "resume") || app.services.sessions.busy(session.name), run: () => runSessionAction(app, session, "resume") });
   }
+  items.push({ label: "Terminal", disabled: !alive, run: () => openTerminal(app, session.name) },
+    { label: "Edit label", run: () => openLabelDialog(session) });
+  if (savedAgent(session)) items.push({ label: "Delegate task", run: () => openAssignmentDialog(session.name) });
   if (!session.host && session.project) {
     items.push({ label: "Spawn worker", run: () => openWorkerDialog(session.project, session.name) });
   }
+  if (editableAgent(session)) items.push({ label: "Edit", run: () => openSessionEditor(session) });
+  if (duplicableAgent(session)) items.push({ label: "Duplicate", run: () => openSessionEditor(session, "duplicate") });
+  if (shellAgent(session)) items.push({ label: "Shell", run: () => openAgentShell(app, session) });
+  if (savedAgent(session)) items.push({ label: "Storage", run: () => openAgentStorage(app, session.name) });
+  if (session.host || savedAgent(session)) {
+    // The daemon refuses to delete a running agent; the mod offers it and reports the refusal.
+    items.push({ label: "Remove", disabled: !session.host && alive, run: () => removeSession(app, session) });
+  }
   return items;
-}
-
-function toItem(command: SessionCommand): MenuItem {
-  return {
-    label: command.label,
-    detail: command.key === "Delete" ? "Del" : command.key?.toUpperCase(),
-    disabled: command.disabled,
-    danger: command.danger,
-    run: command.run,
-  };
 }
 
 /** Run the command bound to a sidebar key; returns whether one ran. */

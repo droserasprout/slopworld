@@ -2,7 +2,7 @@
 //! Folders retain their listing only while expanded; loaded listings are polled because
 //! the daemon has no filesystem event stream.
 
-import { createEffect, For, onSettled, Show } from "solid-js";
+import { createEffect, For, onSettled, Show, untrack } from "solid-js";
 import { useApp } from "../../app/context";
 import { baseName, type FileTarget } from "../../app/services/files";
 import { Button, Checkbox } from "../../ui/kit/Fields";
@@ -134,13 +134,15 @@ function FileRow(props: { target: FileTarget; name: string; depth: number; direc
 
 function Directory(props: { target: FileTarget; depth: number }) {
   const { services: { files } } = useApp();
-  const listing = files.listing(props.target);
+  // A directory row keeps its listing; a different target mounts a new row.
+  const target = untrack(() => props.target);
+  const listing = files.listing(target);
   const result = useValue(listing.resource.value);
   const loading = useValue(listing.resource.loading);
   const error = useValue(listing.resource.error);
   onSettled(listing.retain);
   const child = (name: string) => ({
-    scope: props.target.scope, path: props.target.path ? `${props.target.path}/${name}` : name,
+    scope: target.scope, path: target.path ? `${target.path}/${name}` : name,
   });
 
   return (

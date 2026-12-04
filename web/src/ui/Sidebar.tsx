@@ -115,6 +115,9 @@ export function Sidebar() {
           aria-label="Resize workspace tree" onPointerDown={startDrag} />
       </Show>
       <nav class="sidebar-tabs" aria-label="Sidebar tabs">
+        <button type="button" class={["sidebar-tab", { active: tab() === "agents" }]}
+          title="Agents (F1)" aria-label="Agents" aria-expanded={tab() === "agents" ? "true" : "false"}
+          onClick={() => app.workspace.focusTree()}><Icon slot="agents" /></button>
         <For each={sidebarTabs()} keyed={(t) => t.id}>
           {(t) => (
             <button

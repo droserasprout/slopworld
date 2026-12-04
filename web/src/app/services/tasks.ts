@@ -122,7 +122,7 @@ export class Tasks {
     return result.task?.id;
   }
 
-  spawn(body: RequestOf<"workers", "POST">, caller?: string) {
+  spawn(body: RequestOf<"workers", "POST">, caller = HOST) {
     return this.#change(() => this.hub.call("workers", "POST", { body, caller }));
   }
 
