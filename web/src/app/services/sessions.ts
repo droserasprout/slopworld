@@ -2,7 +2,7 @@
 
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
-import type { SessionConfig, SessionView, StoredState } from "../../protocol/gen/slopworld_pb";
+import type { SessionConfig, SessionView } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { requireConnection } from "./connection";
 
@@ -25,7 +25,6 @@ const actionRoutes = {
 
 export class Sessions {
   readonly catalog: Resource<SessionView[]>;
-  readonly storage: Resource<StoredState[]>;
   readonly #editing = new Set<string>();
 
   constructor(readonly hub: Hub) {
@@ -36,10 +35,11 @@ export class Sessions {
       refreshOn: ["sessions"],
       snapshot: true,
     });
-    this.storage = new Resource<StoredState[]>(hub, {
-      load: async (hub) => (await hub.call("state", "GET", { query: { sizes: false } })).entries,
-    });
     this.catalog.retain();
+  }
+
+  busy(name: string): boolean {
+    return this.#editing.has(name);
   }
 
   async loadDraft(session: SessionView): Promise<SessionDraft> {
@@ -98,7 +98,7 @@ export class Sessions {
     return this.#edit([session.name], async () => {
       this.#assertIdentity(session, true);
       await this.hub.call(actionRoutes[action], "POST", { params: { name: session.name } });
-      if (action !== "stop") {
+      if (action === "resume") {
         return this.#awaitSession(generation, session.name, (entry) =>
           entry.runtime?.alive === true &&
           entry.launch?.stateId === session.launch?.stateId &&
@@ -120,14 +120,12 @@ export class Sessions {
     await this.#change(session, () =>
       this.hub.call("session", "DELETE", { params: { name: session.name } }),
     );
-    await this.storage.refresh();
   }
 
   async resetState(session: SessionView): Promise<void> {
     await this.#change(session, () =>
       this.hub.call("sessionStateReset", "POST", { params: { name: session.name } }),
     );
-    void this.storage.refresh();
   }
 
   async savePermissions(session: SessionView, body: RequestOf<"agentPermissions", "PUT">): Promise<void> {
@@ -144,27 +142,21 @@ export class Sessions {
     return this.#awaitSession(generation, session, (entry) => entry.host && entry.runtime?.alive === true);
   }
 
+  async agentShell(source: SessionView): Promise<SessionView> {
+    const generation = requireConnection(this.hub);
+    this.#assertIdentity(source);
+    const { session } = await this.hub.call("run", "POST", {
+      body: { kind: "shell", project: source.project, like: source.name },
+    });
+    return this.#awaitSession(generation, session, (entry) => !entry.host && entry.runtime?.alive === true);
+  }
+
+  waitForErrand(generation: number, name: string): Promise<SessionView> {
+    return this.#awaitSession(generation, name);
+  }
+
   async waitForWorker(generation: number, name: string, taskId: string): Promise<SessionView> {
     return this.#awaitSession(generation, name, (entry) => entry.worker?.taskId === taskId);
-  }
-
-  async restore(key: string): Promise<SessionView> {
-    const generation = requireConnection(this.hub);
-    return this.#edit([key], async () => {
-      const { session } = await this.hub.call("stateTrashRestore", "POST", { params: { key } });
-      requireConnection(this.hub, generation);
-      void this.storage.refresh();
-      return this.#awaitSession(generation, session);
-    });
-  }
-
-  async purge(key: string): Promise<void> {
-    const generation = requireConnection(this.hub);
-    await this.#edit([key], async () => {
-      await this.hub.call("stateItem", "DELETE", { params: { kind: "trash", key } });
-      requireConnection(this.hub, generation);
-      await this.storage.refresh();
-    });
   }
 
   async #change(session: SessionView, call: () => Promise<unknown>): Promise<void> {

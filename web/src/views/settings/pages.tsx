@@ -37,7 +37,7 @@ export interface SettingsPage {
   readonly label: string;
   readonly parent?: PageId;
   /** A group without a component opens its first child. */
-  readonly component?: (newPreset: Value<boolean>) => JSX.Element;
+  readonly component?: (newPreset: Value<boolean>, storageAgent: Value<string>) => JSX.Element;
 }
 
 export const settingsPages: readonly SettingsPage[] = [
@@ -55,7 +55,7 @@ export const settingsPages: readonly SettingsPage[] = [
   { id: "summaries", label: "Summaries", parent: "agents", component: SummariesSettings },
   { id: "workers", label: "Workers", parent: "agents", component: WorkersSettings },
   { id: "sandbox", label: "Sandbox", component: SandboxSettings },
-  { id: "storage", label: "Storage", component: StorageSettings },
+  { id: "storage", label: "Storage", component: (_, agent) => <StorageSettings agent={agent} /> },
   { id: "commands", label: "Commands" },
   { id: "defaults", label: "Defaults", parent: "commands", component: CommandDefaultsSettings },
   { id: "apps", label: "Apps", parent: "commands", component: AppPresetsSettings },

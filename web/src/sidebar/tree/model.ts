@@ -6,23 +6,18 @@
 //! Navigation follows the mod's `WorkspaceNavigation`: sessions and open files keep
 //! separate cursors, and returning to a group resumes at its last target.
 
+import { scopeKey } from "../../app/services/projects";
 import type { Services } from "../../app/services";
-import { visibleAgentState } from "../../app/services/sessions";
+import { matchesStatus, parseAgentStatus } from "../agents/agentModel";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import type { Workspace } from "../../workspace/workspace";
 import { foldedIds, setFolded } from "./folds";
 import { flatten, OPEN_SECTION, sessionOrder, type FlatRow, type ViewNode } from "./nodes";
 import { openViewNodes, workspaceTree, type AgentTreeInput } from "./policy";
 
-/** Status filter from the device layer (Settings → Sidebar). Hosts always pass. */
 export function statusFilter(device: Readonly<Record<string, unknown>>): (session: SessionView) => boolean {
-  const filter = device.sidebarAgentStatus;
-  return (session) => {
-    if (session.host || !Array.isArray(filter)) return true;
-    const state = visibleAgentState(session);
-    if (filter.includes("active") && state === "working") return true;
-    return filter.includes(state);
-  };
+  const mask = parseAgentStatus(device.sidebarAgentStatus);
+  return (session) => matchesStatus(mask, session);
 }
 
 export class Navigation {
@@ -61,17 +56,25 @@ export class SidebarModel {
   }
 
   agentInput(): AgentTreeInput {
+    const projects = this.services.projects;
+    const ids = new Map(projects.catalog.value.get()?.map(({ project }) => [project.name, project.id]));
+    const selection = projects.selection.get();
+    const selected = selection && new Set(selection);
+    const status = statusFilter(this.services.preferences.layers.get().device);
     return {
       sessions: this.services.sessions.catalog.value.get() ?? [],
       projects: (this.services.projects.catalog.value.get() ?? []).map(({ project }) => project.name ?? ""),
       projectVisible: this.services.projects.projectVisibility(),
-      visible: statusFilter(this.services.preferences.layers.get().device),
+      visible: (session) => {
+        const id = ids.get(session.project);
+        return status(session) && (!id || !selected || selected.has(scopeKey(id, session.worktree || "main")));
+      },
     };
   }
 
   /** Visible tree rows: the Open section, then sessions and projects. */
   agentRows(): FlatRow[] {
-    const tree = workspaceTree(this.workspace.layout.get(), this.agentInput());
+    const tree = workspaceTree(this.workspace.layout.get(), this.agentInput(), this.workspace.sidebarTab.get() === "agents");
     return flatten(tree, foldedIds(this.services.preferences.layers.get().device));
   }
 

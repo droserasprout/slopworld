@@ -1,7 +1,7 @@
 //! Creation tree shared by the sidebar + menu and the palette's Add… command
 //! (mod `CreationActions`). Each surface adapts entries to its own navigation.
 
-import { openShellDialog, openHostShell } from "../views/agents/SessionDialogs";
+import { openHostShell } from "../views/agents/SessionDialogs";
 import { openAgentFromTemplate, openSessionEditor, openTemplateEditor } from "../views/agents/SessionEditor";
 import { openAssignmentDialog, openWorkerDialog } from "../views/agents/TaskDialogs";
 import { editLibraryItem, libraryKinds } from "../views/library/LibraryEditor";
@@ -64,7 +64,6 @@ export function creationEntries(app: AppContext): CreationEntry[] {
         ...projects().map((project) => ({
           label: project.name, detail: project.dir ?? "", run: () => openHostShell(app, project.name),
         })),
-        { label: "In a worktree…", run: () => openShellDialog() },
       ],
     },
   ];

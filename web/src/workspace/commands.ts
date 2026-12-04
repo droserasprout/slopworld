@@ -11,6 +11,7 @@ export interface CommandChoice {
   readonly label: string;
   readonly detail?: string;
   readonly separator?: boolean;
+  readonly checked?: boolean;
   readonly enabled?: () => boolean;
   readonly children?: () => CommandChoice[];
   run?(): void;

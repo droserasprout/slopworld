@@ -28,6 +28,7 @@ interface Entry {
   readonly detail: string;
   readonly keys: string;
   readonly disabled?: boolean;
+  readonly checked?: boolean;
   /** Choosing descends into these entries instead of running. */
   readonly children?: () => CommandChoice[];
   run(): void;
@@ -100,6 +101,7 @@ function PaletteBody() {
     title: entry.label,
     detail: entry.detail ?? "",
     keys: "",
+    checked: entry.checked,
     disabled: entry.enabled ? !entry.enabled() : false,
     children: entry.children,
     run: () => entry.run?.(),
@@ -210,11 +212,17 @@ function PaletteBody() {
             {(entry, i) => (
               <li
                 class={["palette-item", { selected: i() === index(), disabled: entry().disabled }]}
+                aria-disabled={entry().disabled ? "true" : undefined}
                 onMouseEnter={() => setIndex(i())}
                 onMouseDown={(e) => {
                   e.preventDefault();
                   choose(entry());
                 }}>
+                <Show when={entry().checked !== undefined}>
+                  <span class="palette-tick" aria-label={entry().checked ? "Selected" : "Unselected"}>
+                    <Show when={entry().checked}><Icon slot="check" /></Show>
+                  </span>
+                </Show>
                 <span class="palette-title">{entry().title}</span>
                 <span class="palette-detail">{entry().detail}</span>
                 <span class="palette-keys">{entry().children ? <Icon slot="chevron_right" /> : entry().keys}</span>

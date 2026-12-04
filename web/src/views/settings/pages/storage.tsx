@@ -1,7 +1,8 @@
 //! Storage: shallow inventory, deferred size reads, and private state actions.
 
-import { createSignal, onCleanup, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, onSettled, Show } from "solid-js";
 import { useApp } from "../../../app/context";
+import type { Value } from "../../../hub/value";
 import { Resource } from "../../../hub/resource";
 import type { StoredState } from "../../../protocol/gen/slopworld_pb";
 import { describeError } from "../../../protocol/wire";
@@ -19,7 +20,9 @@ function humanSize(bytes: bigint): string {
   return `${amount.toLocaleString(undefined, { maximumFractionDigits: unit ? 1 : 0 })} ${units[unit]}`;
 }
 
-export function StorageSettings() {
+export function StorageSettings(props: { agent: Value<string> }) {
+  const agent = useValue(props.agent);
+  let section!: HTMLElement;
   const { hub, services: { preferences } } = useApp();
   const storage = new Resource(hub, { load: (hub) => hub.call("state", "GET", { query: { sizes: false } }) });
   const size = new Resource(hub, { load: (hub) => hub.call("state", "GET", { query: { sizes: true } }) });
@@ -68,9 +71,13 @@ export function StorageSettings() {
     const generation = hub.generation;
     confirmDialog(message, () => { if (generation === hub.generation) run(); }, true);
   };
+  const selected = () => value()?.entries.find((entry) => entry.kind === "active" && entry.session === agent());
+  createEffect(selected, (entry) => {
+    if (entry) section?.querySelector(".storage-selected")?.scrollIntoView({ block: "nearest" });
+  });
   const columns: readonly Column<StoredState>[] = [
     { label: "Private state and caches", cell: (entry) => <>
-      <strong>{entry.session ?? entry.key}</strong> <span class="muted">{entry.kind}</span>
+      <strong class={{ "storage-selected": !!agent() && entry === selected() }}>{entry.session ?? entry.key}</strong> <span class="muted">{entry.kind}</span>
       <div class="settings-path">{entry.path}</div>
       <Show when={entry.modified > 0n}><time>{formatLocal(new Date(Number(entry.modified) * 1000), layers().device)}</time></Show>
     </> },
@@ -95,14 +102,14 @@ export function StorageSettings() {
       </Show>
     </div> },
   ];
-  return <section class="settings-group">
+  return <section ref={section} class="settings-group">
     <div class="settings-actions">
       <Button disabled={unavailable()} onClick={() => void refresh()}>Refresh</Button>
       <Button kind="danger" disabled={unavailable() || !value()?.entries.some(({ kind }) => kind === "trash")}
         onClick={() => confirm("Permanently delete all private state in trash?", () => void mutate(() =>
           hub.call("stateTrash", "DELETE")))}>Empty trash</Button>
     </div>
-    <Status busy={busy() || measuring() || working()} error={failure() || error() || sizeError()}>
+    <Status busy={busy() || measuring() || working()} error={failure() || error() || sizeError() || (agent() && value() && !selected() ? `Private storage for '${agent()}' is unavailable.` : undefined)}>
       {status().kind !== "connected" ? "Waiting for the daemon" : measuring() ? "Calculating sizes…" : undefined}
     </Status>
     <Table rows={value()?.entries ?? []} columns={columns} empty={busy() ? "Loading inventory…" : "No stored state."} />

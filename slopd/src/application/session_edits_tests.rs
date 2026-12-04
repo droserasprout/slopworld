@@ -115,3 +115,30 @@ async fn candidate_writer_rejects_cross_kind_names_without_publishing_or_persist
     assert_eq!(loaded.host_terminals.len(), 1);
     assert_eq!(loaded.host_terminals[0].name, "created");
 }
+
+#[tokio::test]
+async fn creating_and_editing_a_session_announces_the_catalog() {
+    let app = fixture();
+    let mut events = app.sessions.application.subscribe();
+    let sessions = |events: &mut tokio::sync::broadcast::Receiver<_>| {
+        let mut names = None;
+        while let Ok(message) = events.try_recv() {
+            let message: std::sync::Arc<crate::application::EventMessage> = message;
+            if let crate::application::Event::Sessions { sessions } = message.event() {
+                names = Some(sessions.iter().map(|s| s.name.clone()).collect::<Vec<_>>());
+            }
+        }
+        names
+    };
+    SessionEdits::new(&app).add(draft()).await.unwrap();
+    assert_eq!(sessions(&mut events), Some(vec!["created".to_string()]));
+    let renamed = SessionCfg {
+        name: "renamed".into(),
+        ..draft()
+    };
+    SessionEdits::new(&app)
+        .update("created", renamed)
+        .await
+        .unwrap();
+    assert_eq!(sessions(&mut events), Some(vec!["renamed".to_string()]));
+}

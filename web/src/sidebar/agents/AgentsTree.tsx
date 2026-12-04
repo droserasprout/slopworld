@@ -1,30 +1,24 @@
-//! Workspace tree: the always-on sidebar pane holding every session and open pane.
-//!
-//! Rows come from `tree/policy.ts`; this file only renders them and routes input.
-//! It replaces both the mod's Agents tab and the workspace tab strips: terminals are
-//! session rows, every other pane is a row in the Open section. Project headers fold
-//! on click and open the project menu on right-click. Session rows open on click
-//! (Ctrl for a new pane), middle-click closes an open one, and the mod's session keys
-//! (T, S, R, E, D, L, Delete) apply while the tree has focus. Pane rows show on
-//! click, pin on double-click and close on middle-click or Delete. Drag any row onto
-//! a pane group to stack it there or split beside it.
+//! Agents sidebar and workspace tree. F1 shows sessions and open files. The split
+//! workspace adds other open panes. Tree policy owns grouping, and sessionActions
+//! owns the row menu, stopped grid and sidebar keys.
 
 import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import { currentApp, useApp, type AppContext } from "../../app/context";
 import { visibleAgentState } from "../../app/services/sessions";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import { Status } from "../../ui/kit/Fields";
-import { openMenu, type MenuItem } from "../../ui/kit/overlay";
+import { openMenu, openMenuUnder, type MenuItem } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import { readerRowMenu } from "../../views/files/FileMenu";
 import { pinFileView } from "../../views/readers/targets";
 import { viewDefinition } from "../../views/registry";
 import { PANE_MIME, SESSION_MIME } from "../../workspace/drag";
 import { groups } from "../../workspace/layout";
-import { openHostShell, openTrashDialog } from "../../views/agents/SessionDialogs";
+import { openHostShell } from "../../views/agents/SessionDialogs";
 import {
   openSession as openSessionWith,
-  removeSession as removeSessionWith,
+  removeSession,
+  confirmStop,
   runSessionKey,
   sessionMenuItems,
 } from "../../views/agents/sessionActions";
@@ -33,15 +27,14 @@ import { deleteProjectDialog, editProject } from "../../views/projects/ProjectsV
 import { foldedIds, setFolded } from "../tree/folds";
 import { flatten, type FlatRow, type ProjectNode, type SectionNode, type SessionNode, type ViewNode } from "../tree/nodes";
 import { workspaceTree } from "../tree/policy";
+import { allStatuses, parseAgentStatus, processName, rowSummary } from "./agentModel";
+import { statusChoices } from "./statusChoices";
+import { TabAction } from "../TabAction";
 import "./agents-tree.css";
 import { Icon } from "../../ui/kit/Icon";
 
 export function openSession(name: string, newTab: boolean): void {
   openSessionWith(currentApp(), name, newTab);
-}
-
-export function removeSession(app: AppContext, session: SessionView): void {
-  removeSessionWith(app, session);
 }
 
 // ---- presentation ------------------------------------------------------------
@@ -65,13 +58,6 @@ export function indicators(session: SessionView): string {
   if (!launch) return "";
   return (launch.autostart ? "a" : "") + (launch.autoResume ? "r" : "")
     + (launch.network === "host" ? "h" : "") + (launch.persistentTmp ? "t" : "");
-}
-
-/** Summary line: the fixed label, else the terminal title while running. */
-function summary(session: SessionView): string {
-  if (session.label.trim()) return session.label.trim();
-  if (!session.runtime?.alive) return "";
-  return (session.runtime.title ?? "").trim();
 }
 
 const stateNames = { down: "down", idle: "idle", working: "working" } as const;
@@ -101,11 +87,9 @@ function projectMenu(app: AppContext, node: ProjectNode, x: number, y: number): 
   ].filter(Boolean);
   const items: MenuItem[] = [
     { label: "Edit", run: () => editProject(entry.project) },
-    { label: "Worktrees", run: () => editProject(entry.project, undefined, "worktrees") },
     { label: "Duplicate", run: () => editProject(entry.project, undefined, "general", true) },
     { label: "Terminal (host)", run: () => openHostShell(app, node.project) },
     { label: "Spawn worker", run: () => openWorkerDialog(node.project) },
-    { separator: true, label: "" },
     {
       label: blockers.length ? `Delete (${blockers.join(", ")})` : "Delete",
       disabled: blockers.length > 0,
@@ -132,9 +116,11 @@ export function AgentsTree() {
   const sessions = useValue(catalog.value);
   const projects = useValue(app.services.projects.catalog.value);
   const projectFilter = useValue(app.services.projects.projectFilter);
+  const checkouts = useValue(app.services.projects.selection);
   const error = useValue(catalog.error);
   const loading = useValue(catalog.loading);
   const layout = useValue(app.workspace.layout);
+  const tab = useValue(app.workspace.sidebarTab);
   const focusedPane = useValue(app.workspace.focused);
   const layers = useValue(app.services.preferences.layers);
   const clock = useMinuteClock();
@@ -144,8 +130,9 @@ export function AgentsTree() {
     sessions();
     projects();
     projectFilter();
+    checkouts();
     layers();
-    return workspaceTree(layout(), app.sidebar.agentInput());
+    return workspaceTree(layout(), app.sidebar.agentInput(), tab() === "agents");
   });
   const openSessions = createMemo(() => {
     const names = new Set<string>();
@@ -157,7 +144,7 @@ export function AgentsTree() {
   });
   const folded = createMemo(() => foldedIds(layers().device));
   const rows = createMemo(() => flatten(tree(), folded()));
-  const projectIds = createMemo(() => tree().flatMap((node) => node.kind === "project" || node.kind === "section" ? [node.id] : []));
+  const projectIds = createMemo(() => tree().flatMap((node) => node.kind === "project" ? [node.id] : []));
   const allFolded = () => projectIds().length > 0 && projectIds().every((id) => folded().has(id));
 
   const current = () => {
@@ -221,18 +208,21 @@ export function AgentsTree() {
     // Keep the keyboard cursor in step with pane focus, like the mod's selection.
     const offFocus = app.workspace.focused.subscribe(() => setCursor(undefined));
     const offTree = app.workspace.treeFocusRequest.subscribe(() => list.focus());
+    if (app.workspace.sidebarTab.get() === "agents") list.focus();
     return () => { offFocus(); offTree(); };
   });
 
   return (
     <div class="agent-sidebar tree-sidebar">
       <header class="tree-title">
-        <span>Workspace</span>
+        <span>Agents</span>
         <span class="tree-title-actions">
+          <TabAction icon="filter" tip="Filter agents by status." active={parseAgentStatus(layers().device.sidebarAgentStatus) !== allStatuses}
+            reset={() => app.services.preferences.set("device", "sidebarAgentStatus", "all")}
+            run={(anchor) => openMenuUnder(anchor, () => statusChoices(app.services.preferences))} />
           <button type="button" class="tree-title-button" disabled={projectIds().length === 0}
             title={allFolded() ? "Unfold all" : "Fold all"} aria-label={allFolded() ? "Unfold all" : "Fold all"}
             onClick={() => setFolded(app.services.preferences, projectIds(), !allFolded())}><Icon slot={allFolded() ? "expand_all" : "collapse_all"} /></button>
-          <button type="button" class="tree-title-button" title="Agent trash" aria-label="Trash" onClick={openTrashDialog}><Icon slot="trash" /></button>
         </span>
       </header>
       <Status busy={loading() && !sessions()} error={error()} />
@@ -301,7 +291,11 @@ function SessionRow(props: {
   indicators: boolean; onPick: () => void;
 }) {
   const app = useApp();
+  const health = useValue(app.hub.health);
   const session = () => props.node.session;
+  const summary = () => rowSummary(session(), health()?.hostname ?? "");
+  const title = () => summary() || session().name;
+  const context = () => processName(session());
   const state = () => visibleAgentState(session());
   const age = () => stateAge(session(), props.now);
   const name = () => session().name + (session().worktreeName ? ` · ${session().worktreeName}` : "");
@@ -310,10 +304,10 @@ function SessionRow(props: {
 
   return (
     <li id={rowDomId(props.node.id)} role="treeitem" aria-selected={props.selected ? "true" : "false"}
-      data-session={session().name}
+      data-session={session().name} aria-level={props.row.depth + (session().project ? 2 : 1)}
       class={["tree-row", `role-${props.node.role}`, state(), { open: props.open, selected: props.selected, cursor: props.cursor }]}
       style={{ "--depth": String(props.row.depth) }}
-      onClick={(event) => { props.onPick(); openSession(session().name, event.ctrlKey || event.metaKey); }}
+      onClick={() => { props.onPick(); openSession(session().name, false); }}
       draggable="true"
       onDragStart={(event) => {
         // An open session moves its pane; a closed one opens where it is dropped.
@@ -324,10 +318,8 @@ function SessionRow(props: {
       onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
       onAuxClick={(event) => {
         if (event.button !== 1) return;
-        // Like closing a tab: middle-click closes the session's panes, the session keeps running.
-        const panes = terminalPanes(app, session().name);
-        if (panes.length) panes.forEach((id) => app.workspace.close(id));
-        else openSession(session().name, true);
+        if (session().runtime?.alive) confirmStop(app, session());
+        else removeSession(app, session());
       }}
       onContextMenu={(event) => { event.preventDefault(); props.onPick(); menu(event.clientX, event.clientY); }}>
       <Switch>
@@ -344,7 +336,7 @@ function SessionRow(props: {
               </Show>
             </span>
             <span class="tree-line tree-sub">
-              <span class="tree-summary" title={summary(session())}>{summary(session())}</span>
+              <span class="tree-summary" title={summary()}>{summary()}</span>
               <Show when={props.indicators && indicators(session())}>
                 <span class="tree-indicators" title={"[a]utostart\n[r]esume on start\n[h]ost networking\n[t]mp persistent"}>
                   {indicators(session())}
@@ -354,7 +346,7 @@ function SessionRow(props: {
           </span>
         </Match>
         <Match when={props.node.role === "worker"}>
-          <span class="tree-mark" title="Task worker session"><Icon slot="person" /></span>
+          <span class="tree-mark" title="Task worker session"><Icon slot="agents" /></span>
           <span class="tree-line tree-text" title={session().worker?.taskId ? `Worker task ${session().worker!.taskId}\nParent: ${session().worker!.parent}` : undefined}>
             <span class="tree-name">{name()}</span>
             <Show when={age()}><span class="tree-age" title={`${stateNames[state()]} for ${age()}`}>{age()}</span></Show>
@@ -365,9 +357,9 @@ function SessionRow(props: {
             <Icon slot={session().host ? "terminal" : "agents"} />
           </span>
           <span class="tree-line tree-text">
-            <span class={["tree-name", session().host ? hostTone() : ""]}>{summary(session()) || session().name}</span>
-            <Show when={summary(session()) && summary(session()) !== session().name}>
-              <span class="tree-context">{session().name}</span>
+            <span class={["tree-name", session().host ? hostTone() : ""]}>{title()}</span>
+            <Show when={context() !== title()}>
+              <span class="tree-context">{context()}</span>
             </Show>
             <Show when={session().runtime?.bell}>
               <span class="agent-attention" title="Terminal bell" role="img" aria-label="Terminal bell"><Icon slot="bell" /></span>

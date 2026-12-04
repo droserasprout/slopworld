@@ -4,8 +4,8 @@ import type { AppContext } from "../../app/context";
 import type { SessionAction } from "../../app/services/sessions";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
-import { Button } from "../../ui/kit/Fields";
-import { openDialog } from "../../ui/kit/overlay";
+import { showAlert } from "../../ui/kit/prompts";
+import { resumableAgent } from "../../sidebar/agents/agentModel";
 import { groups } from "../../workspace/layout";
 
 export function openTerminal(app: AppContext, name: string): void {
@@ -25,12 +25,7 @@ export function retargetTerminals(app: AppContext, from: string, to: string): vo
 }
 
 export function showActionError(title: string, error: unknown): void {
-  openDialog(title, (close) => (
-    <>
-      <p class="dialog-message" role="alert">{describeError(error)}</p>
-      <footer class="dialog-actions"><Button onClick={close}>Close</Button></footer>
-    </>
-  ));
+  showAlert({ title, message: describeError(error), danger: true });
 }
 
 export function canAct(session: SessionView, action: SessionAction): boolean {
@@ -42,12 +37,16 @@ export function canAct(session: SessionView, action: SessionAction): boolean {
     case "start": return !alive && restartable;
     case "stop": return alive;
     case "restart": return alive && restartable;
-    case "resume": return !alive && session.launch?.resumeSupported === true;
+    case "resume": return resumableAgent(session);
   }
 }
 
 export function runSessionAction(app: AppContext, session: SessionView, action: SessionAction): void {
+  if (action === "resume" && (!resumableAgent(session) || app.services.sessions.busy(session.name))) return;
   void app.services.sessions.action(session, action).then((result) => {
-    if (result && action !== "restart") openTerminal(app, result.name);
-  }).catch((error) => showActionError(`Could not ${action} ${session.name}`, error));
+    if (result && action === "resume") openTerminal(app, result.name);
+  }).catch((error) => {
+    if (action === "stop") showActionError(`Could not stop ${session.name}`, error);
+    else showAlert({ title: "Session failed to start", message: `Could not start '${session.name}':\n${describeError(error)}`, danger: true });
+  });
 }

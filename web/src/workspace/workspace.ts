@@ -251,6 +251,8 @@ export class Workspace {
   readonly treeFocusRequest = new Value(0);
 
   focusTree(): void {
+    this.sidebarTab.set("agents");
+    this.sidebarTabOpen.set(false);
     if (!this.sidebarVisible.get()) this.sidebarVisible.set(true);
     this.treeFocusRequest.set(this.treeFocusRequest.get() + 1);
     this.#persist();
@@ -289,10 +291,10 @@ export class Workspace {
         (entry): entry is [string, string] => typeof entry[1] === "string",
       )),
       focused: typeof saved.focused === "string" ? saved.focused : null,
-      // The Agents tree is no longer a tab; older layouts named it here.
-      sidebarTab: typeof saved.sidebarTab === "string" && saved.sidebarTab !== "agents" ? saved.sidebarTab : "files",
+      // Agents occupies the full tree area. Its lower tab pane stays closed.
+      sidebarTab: typeof saved.sidebarTab === "string" ? saved.sidebarTab : "files",
       sidebarVisible: typeof saved.sidebarVisible === "boolean" ? saved.sidebarVisible : true,
-      sidebarTabOpen: typeof saved.sidebarTabOpen === "boolean" ? saved.sidebarTabOpen : saved.sidebarTab !== "agents",
+      sidebarTabOpen: saved.sidebarTab !== "agents" && saved.sidebarTabOpen !== false,
     };
     if (JSON.stringify(next) === JSON.stringify(this.#overlay)) return false;
     this.#overlay = next;

@@ -22,6 +22,7 @@ export const settingsView: ViewDefinition = {
 interface PageRequest {
   page: PageId;
   newPreset: boolean;
+  agent?: string;
 }
 
 const requestedPage = new Value<PageRequest | undefined>(undefined);
@@ -31,12 +32,19 @@ export function openSettings(app: AppContext, page?: PageId, newPreset = false):
   app.workspace.open("settings", {}, { reuseBy: [] });
 }
 
+export function openAgentStorage(app: AppContext, agent: string): void {
+  requestedPage.set({ page: "storage", newPreset: false, agent });
+  app.workspace.open("settings", {}, { reuseBy: [] });
+}
+
 function SettingsView() {
   const [page, setPage] = createSignal<PageId>("interface");
   const newPreset = new Value(false);
+  const storageAgent = new Value("");
   const take = (request: PageRequest | undefined) => {
     if (!request) return;
     requestedPage.set(undefined);
+    storageAgent.set(request.agent ?? "");
     setPage(request.page);
     newPreset.set(request.newPreset);
   };
@@ -55,14 +63,14 @@ function SettingsView() {
       <For each={settingsPages}>{(entry) =>
         <button type="button" class={{ "settings-subpage": !!entry.parent }}
           aria-current={shown().id === entry.id || (!entry.parent && shown().parent === entry.id) ? "page" : undefined}
-          onClick={() => { newPreset.set(false); setPage(entry.id); body.scrollTop = 0; }}>{entry.label}</button>
+          onClick={() => { newPreset.set(false); storageAgent.set(""); setPage(entry.id); body.scrollTop = 0; }}>{entry.label}</button>
       }</For>
     </nav>
     <article class="settings-page" ref={body}>
       <h2>{shown().parent ? `${settingsPages.find((entry) => entry.id === shown().parent)?.label} › ` : ""}{shown().label}</h2>
       <Status error={error()} />
       <Show when={canImport()}><ProfileImport /></Show>
-      <Show when={{ entry: shown(), endpoint: endpoint() }} keyed>{({ entry }) => entry.component?.(newPreset)}</Show>
+      <Show when={{ entry: shown(), endpoint: endpoint() }} keyed>{({ entry }) => entry.component?.(newPreset, storageAgent)}</Show>
     </article>
   </div></div>;
 }

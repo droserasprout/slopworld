@@ -1,0 +1,66 @@
+//! Eligibility shared by the Agents row menu and palette, and the persisted
+//! status selection from the mod's AgentStatusSelection.
+
+import { visibleAgentState } from "../../app/services/sessions";
+import type { SessionView } from "../../protocol/gen/slopworld_pb";
+
+export const statusBits = { Active: 1, Idle: 2, Down: 4, Shells: 8 } as const;
+export const allStatuses = 15;
+
+export function parseAgentStatus(value: unknown): number {
+  // Earlier web clients saved an array and always showed shells.
+  const legacy = Array.isArray(value);
+  let mask = legacy ? statusBits.Shells : 0;
+  const words = legacy ? value : typeof value === "string" ? value.split(/[,|]/) : [];
+  for (const raw of words) {
+    const word = String(raw).trim().toLowerCase();
+    if (word === "all") return allStatuses;
+    if (word === "none") return 0;
+    if (legacy && word === "working") mask |= statusBits.Active;
+    for (const [label, bit] of Object.entries(statusBits)) {
+      if (word === label.toLowerCase()) mask |= bit;
+    }
+  }
+  return mask || allStatuses;
+}
+
+export function formatAgentStatus(mask: number): string {
+  if (mask === allStatuses) return "all";
+  return Object.entries(statusBits).filter(([, bit]) => mask & bit)
+    .map(([label]) => label.toLowerCase()).join(",") || "none";
+}
+
+export function matchesStatus(mask: number, session: SessionView): boolean {
+  if (!session.worker?.enabled && (session.host || session.ephemeral)) return !!(mask & statusBits.Shells);
+  const state = visibleAgentState(session);
+  return !!(mask & (state === "working" ? statusBits.Active : state === "idle" ? statusBits.Idle : statusBits.Down));
+}
+
+export const savedAgent = (s: SessionView) => !s.ephemeral && !s.host;
+export const editableAgent = (s: SessionView) => !s.host && (!s.ephemeral || !!s.worker?.enabled);
+export const duplicableAgent = (s: SessionView) => !s.host && !s.worker?.enabled && !!s.project;
+export const shellAgent = (s: SessionView) => duplicableAgent(s) && !s.ephemeral;
+export const resumableAgent = (s: SessionView) => savedAgent(s) && !s.worker?.enabled && !s.runtime?.alive
+  && !s.runtime?.autoResumePending && s.launch?.resumeSupported === true;
+
+export function labelError(label: string): string | null {
+  return [...label.trim()].length > 60 ? "Use at most 60 characters." : null;
+}
+
+/** SidebarRowRenderer suppresses machine titles, expands truncated shell paths
+ * and keeps a fixed label visible even when an agent stops. */
+export function rowSummary(session: SessionView, hostname: string): string {
+  const clean = (value: string) => value.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim();
+  const label = clean(session.label);
+  if (label) return label;
+  if (!session.runtime?.alive && !session.host && !session.ephemeral) return "";
+  const title = clean(session.runtime?.title ?? "");
+  if (title.toLowerCase() === hostname.toLowerCase() || title.toLowerCase() === "localhost") return "";
+  const suffix = /^[.…]+(.{3,})$/.exec(title)?.[1];
+  return session.host && suffix && session.dir.endsWith(suffix) ? session.dir : title;
+}
+
+export function processName(session: SessionView): string {
+  const prefix = session.project && session.project + "-";
+  return prefix && session.name.startsWith(prefix) ? session.name.slice(prefix.length) : session.name;
+}

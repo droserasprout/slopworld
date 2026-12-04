@@ -1,0 +1,186 @@
+// The entire fixture runs on global-setup's private daemon and tmux socket.
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { expect, test, type Page } from "@playwright/test";
+import {
+  ClientPreferencesSchema, ClientPreferencesUpdateSchema, ErrorSchema, SaveTemplateRequestSchema, SessionConfigSchema, SpawnWorkerReqSchema,
+  StoredStatesSchema,
+} from "../src/protocol/gen/slopworld_pb";
+
+const base = () => process.env.SLOPWORLD_E2E_URL!;
+const project = "E2E-Checkout";
+const name = "parity-lead";
+const worker = "parity-worker";
+const template = "parity-shell";
+const row = (page: Page, session: string) => page.locator(`.node-tree [data-session="${session}"]`);
+
+async function post(page: Page, path: string, bytes: Uint8Array, caller?: string) {
+  const response = await page.request.post(base() + "/api/" + path, {
+    headers: { "content-type": "application/x-protobuf", ...(caller ? { "x-slop-session": caller } : {}) },
+    data: Buffer.from(bytes),
+  });
+  if (!response.ok()) throw new Error(`${path}: ${response.status()} ${fromBinary(ErrorSchema, await response.body()).error}`);
+}
+
+async function palette(page: Page, title: string) {
+  await page.keyboard.press("Control+Shift+p");
+  const dialog = page.getByRole("dialog", { name: "Command palette" });
+  await dialog.getByRole("textbox").fill(title);
+  await dialog.getByText(title, { exact: true }).click();
+  return dialog;
+}
+
+test("Agents groups and filters workers, runs session actions, and trashes a duplicate", async ({ page, request }, testInfo) => {
+  await post(page, "sessions", toBinary(SessionConfigSchema, create(SessionConfigSchema, {
+    name, project, cmd: "/bin/sleep 600", network: "host", autostart: false,
+    workers: { enabled: true, templates: [template] },
+  })));
+  await post(page, "templates", toBinary(SaveTemplateRequestSchema, create(SaveTemplateRequestSchema, { name: template, source: name })));
+  await post(page, "workers", toBinary(SpawnWorkerReqSchema, create(SpawnWorkerReqSchema, {
+    name: worker, project, template, body: "Agents sidebar fixture", durable: false,
+  })), name);
+  const diagnostics: string[] = [];
+  page.on("pageerror", (error) => diagnostics.push(error.message));
+  page.on("console", (message) => {
+    if (message.text().includes("STRICT_READ_UNTRACKED")) diagnostics.push(message.text());
+  });
+  try {
+    await page.goto(base());
+    await expect(page.locator(".status")).toHaveText("connected");
+    await page.getByRole("navigation", { name: "Sidebar tabs" }).getByRole("button", { name: "Agents" }).click();
+    const tree = page.getByRole("tree", { name: "Agents" });
+    const lead = row(page, name);
+    const child = row(page, worker);
+    const head = tree.locator(".tree-head").filter({ hasText: project });
+    await expect(head).toBeVisible();
+    await head.click({ button: "right" });
+    await expect(page.getByRole("menuitem")).toHaveText(["Edit", "Duplicate", "Terminal (host)", "Spawn worker", "Delete (1 configured session)"]);
+    await expect(page.getByRole("menuitem", { name: /Delete/ })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(lead).toHaveClass(/down/);
+    await expect(child).toHaveAttribute("aria-level", "3");
+    await expect(lead.locator("+ li")).toHaveAttribute("data-session", worker);
+    await head.click();
+    await expect(child).toHaveCount(0);
+    await head.click();
+    const filter = page.getByRole("button", { name: /^Filter agents by status/ });
+    await filter.click();
+    await page.getByRole("menuitemcheckbox", { name: "Down" }).click();
+    await expect(lead).toHaveCount(0);
+    await expect(child).toHaveAttribute("aria-level", "2");
+    await page.keyboard.press("Escape");
+    await filter.click({ button: "middle" });
+    await expect(child).toHaveAttribute("aria-level", "3");
+    await page.screenshot({ path: testInfo.outputPath("agents.png") });
+
+    const menu = page.getByRole("menu");
+    await lead.hover();
+    await lead.getByRole("button", { name: `Actions for ${name}` }).click();
+    await expect(menu.getByRole("menuitem")).toHaveText([
+      "Start", "Terminal", "Edit label", "Delegate task", "Spawn worker", "Edit", "Duplicate", "Shell", "Storage", "Remove",
+    ]);
+    await expect(menu.getByRole("menuitem", { name: "Terminal" })).toBeDisabled();
+    await page.screenshot({ path: testInfo.outputPath("agent-menu.png") });
+    await menu.getByRole("menuitem", { name: "Start", exact: true }).click();
+    await expect(lead).not.toHaveClass(/\bdown\b/);
+
+    const pick = await palette(page, "Agent: Open Terminal");
+    await pick.getByText(new RegExp(name)).click();
+    await expect(page.getByRole("textbox", { name: `Terminal input for ${name}` })).toBeFocused();
+    await lead.click({ button: "right" });
+    await expect(menu.getByRole("menuitem", { name: "Remove" })).toBeDisabled();
+    await menu.getByRole("menuitem", { name: "Stop" }).click();
+    await expect(lead).toHaveClass(/\bdown\b/);
+    await lead.click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "Edit label" }).click();
+    const label = page.getByRole("dialog", { name: "Change session label" });
+    await label.getByRole("textbox").fill("x".repeat(61));
+    await expect(label.getByRole("button", { name: "Save" })).toBeDisabled();
+    await label.getByRole("textbox").fill("  Release review  ");
+    await label.getByRole("button", { name: "Save" }).click();
+    await expect(lead.locator(".tree-summary")).toHaveText("Release review");
+    await lead.click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "Duplicate" }).click();
+    const copy = page.getByRole("dialog", { name: `Copy of '${name}'` });
+    await copy.getByRole("button", { name: "Save", exact: true }).click();
+    const duplicate = row(page, name + "-2");
+    await expect(duplicate).toBeVisible();
+    // A private home exists after the first launch.
+    await duplicate.click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "Start" }).click();
+    await expect(duplicate).not.toHaveClass(/\bdown\b/);
+    await duplicate.click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "Stop" }).click();
+    await expect(duplicate).toHaveClass(/\bdown\b/);
+    await duplicate.click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "Remove" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Delete agent" }).click();
+    await expect(duplicate).toHaveCount(0);
+    const inventory = await page.request.get(base() + "/api/state?sizes=false");
+    expect(fromBinary(StoredStatesSchema, await inventory.body()).entries.some((e) => e.kind === "trash" && e.session === name + "-2")).toBe(true);
+    await lead.click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "Edit label" }).click();
+    await label.getByRole("button", { name: "Remove" }).click();
+    await expect(lead.locator(".tree-summary")).toBeEmpty();
+    await lead.click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "Storage" }).click();
+    await expect(page.locator(".storage-selected")).toHaveText(name);
+    await lead.click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "Shell" }).click();
+    const shell = tree.locator(".role-errand").filter({ hasNotText: "E2E-" });
+    await expect(shell).toHaveCount(1);
+    await expect(page.getByRole("textbox", { name: `Terminal input for ${await shell.getAttribute("data-session")}` })).toBeFocused();
+    await shell.click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "Stop" }).click();
+    await expect(shell).toHaveCount(0);
+    const reset = await palette(page, "Agent: Reset private state");
+    await reset.getByText(new RegExp(name)).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Reset private state" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(diagnostics).toEqual([]);
+  } finally {
+    // Release this device's saved filter and folds. The settings import test shares
+    // the daemon and exercises its first-run eligibility.
+    const device = await page.evaluate(() => JSON.parse(localStorage.getItem("slopworld.preferences.v1.device") ?? "null"));
+    await page.close();
+    if (device) {
+      const path = base() + "/api/client/preferences/" + encodeURIComponent(device);
+      await expect.poll(async () => {
+        const previous = fromBinary(ClientPreferencesSchema, await (await request.get(path)).body());
+        return (await request.put(path, { headers: { "content-type": "application/x-protobuf" },
+          data: Buffer.from(toBinary(ClientPreferencesUpdateSchema, create(ClientPreferencesUpdateSchema, {
+            expectedRevision: previous.revision, deviceJson: "{}",
+          }))),
+        })).status();
+      }).toBe(200);
+    }
+    for (const session of [worker, name + "-2", name]) {
+      await request.delete(`${base()}/api/sessions/${session}`);
+    }
+  }
+});
+
+test("Resume lists supported agents and reports missing conversation history", async ({ page }) => {
+  const providers = ["codex", "claude", "pi"];
+  await page.goto(base());
+  await expect(page.locator(".status")).toHaveText("connected");
+  const empty = await palette(page, "Agent: Resume");
+  await expect(empty.locator(".palette-item.disabled")).toHaveText("(no agents available to resume)");
+  await page.keyboard.press("Escape");
+  try {
+    for (const provider of providers) {
+      const session = "history-" + provider;
+      await post(page, "sessions", toBinary(SessionConfigSchema, create(SessionConfigSchema, {
+        name: session, project, cmd: provider, autostart: false,
+      })));
+      await expect(row(page, session)).toBeVisible();
+      const list = await palette(page, "Agent: Resume");
+      await list.getByText(new RegExp(session)).click();
+      const alert = page.getByRole("dialog", { name: "Session failed to start" });
+      await expect(alert).toContainText(`No supported saved conversation found for ${session}`);
+      await alert.getByRole("button", { name: "OK" }).click();
+      await expect(row(page, session)).toHaveClass(/down/);
+    }
+  } finally {
+    for (const provider of providers) await page.request.delete(base() + "/api/sessions/history-" + provider);
+  }
+});

@@ -114,7 +114,7 @@ export function agentTree({ sessions, projects, visible = () => true, projectVis
       if (!visible(session)) continue;
       const parentName = session.worker.parent;
       const parent = parentName ? byName.get(parentName) : undefined;
-      if (parent && !parent.worker?.enabled && shown.has(parent.name)) push(workersByParent, parentName, session);
+      if (parent && isConfiguredAgent(parent) && shown.has(parent.name)) push(workersByParent, parentName, session);
       else push(workersByProject, session.project, session);
       continue;
     }
@@ -200,13 +200,13 @@ export function openViewNodes(layout: LayoutNode | null, filesOnly = true): View
 }
 
 /** The Open section: every non-terminal pane, shown above the sessions. */
-export function openSection(layout: LayoutNode | null): SectionNode | null {
-  const children = openViewNodes(layout, false);
+export function openSection(layout: LayoutNode | null, filesOnly = false): SectionNode | null {
+  const children = openViewNodes(layout, filesOnly);
   return children.length ? { kind: "section", id: OPEN_SECTION, label: "Open", children } : null;
 }
 
 /** The whole workspace tree: open panes, then sessions and projects. */
-export function workspaceTree(layout: LayoutNode | null, agents: AgentTreeInput): TreeNode[] {
-  const open = openSection(layout);
+export function workspaceTree(layout: LayoutNode | null, agents: AgentTreeInput, filesOnly = false): TreeNode[] {
+  const open = openSection(layout, filesOnly);
   return [...(open ? [open] : []), ...agentTree(agents)];
 }

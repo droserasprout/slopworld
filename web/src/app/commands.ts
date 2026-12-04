@@ -98,9 +98,9 @@ export function workspaceCommands(app: AppContext): Command[] {
       },
     },
     {
-      id: "sidebar.tree.focus",
-      title: "Focus the workspace tree",
-      category: "Sidebar",
+      id: "focus.agents",
+      title: "Agents",
+      category: "Focus",
       keys: ["F1"],
       run: () => workspace.focusTree(),
     },

@@ -49,10 +49,8 @@ export function runItem(app: AppContext, item: LibraryItem, where: { project?: s
   const scratch = !!where.temp || item.link === "temp";
   const generation = app.hub.generation;
   void library.run(item.name!, { project: where.project ?? (scratch ? undefined : item.project || undefined), temp: scratch })
-    .then((session) => {
-      requireConnection(app.hub, generation);
-      openTerminal(app, session);
-    })
+    .then((session) => app.services.sessions.waitForErrand(generation, session))
+    .then((entry) => { requireConnection(app.hub, generation); openTerminal(app, entry.name); })
     .catch((error) => fail(`Run '${item.name}'`, error));
 }
 

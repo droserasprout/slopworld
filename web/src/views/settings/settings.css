@@ -117,3 +117,5 @@
 .connection-state.offline, .connection-state.stopped { color: var(--danger); }
 .usage-interval { display: block; width: 100%; }
 .settings-mono { font-family: var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.kit-table-row:has(.storage-selected) > .kit-table-cell { background: var(--selection); }
