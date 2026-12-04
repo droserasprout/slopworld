@@ -175,3 +175,13 @@ note = "sidebar project, status, and file visibility filters use the outline fun
 [root]
 emoji = "🫚"
 note = "ginger checkout silhouette; individually fitted within the action-icon margin"
+
+[collapse_all]
+glyph = "cod-collapse_all"
+code = "eac5"
+note = "the web sidebar's Fold all header action; the mod used RimWorld's TexButton.Collapse"
+
+[expand_all]
+glyph = "cod-expand_all"
+code = "eb95"
+note = "the web sidebar's Unfold all header action; the mod used RimWorld's TexButton.Reveal"

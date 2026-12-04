@@ -12,6 +12,7 @@ assets = [
     "pycairo",
     "PyGObject",
     "CairoSVG",
+    "fonttools",
 ]
 
 [dependency-groups]

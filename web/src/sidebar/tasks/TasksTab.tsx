@@ -8,8 +8,6 @@ import { useApp, type AppContext } from "../../app/context";
 import { compactAge, taskDirection, taskStatus, taskSummary, type TaskStatus } from "../../app/services/tasks";
 import { Value } from "../../hub/value";
 import type { Task } from "../../protocol/gen/slopworld_pb";
-import filterIcon from "../../ui/icons/filter.png";
-import refreshIcon from "../../ui/icons/refresh.png";
 import { fail } from "../../ui/kit/failure";
 import { openMenu, openMenuUnder, type MenuItem } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
@@ -79,12 +77,12 @@ function TasksActions() {
   return (
     <>
       <span id="tasks-filter" style={{ display: "contents" }}>
-        <TabAction icon={filterIcon} active={filtering()}
+        <TabAction icon="filter" active={filtering()}
           tip={filtering() ? "Task filters are active. Click to change the filters."
             : "Showing all tasks. Click to filter by status, direction, or agent."}
           reset={resetTaskFilters} run={(anchor) => openTaskFilterMenu(app, anchor)} />
       </span>
-      <TabAction icon={refreshIcon} tip="Refresh the task list." run={() => refreshTasks(app)} />
+      <TabAction icon="refresh" tip="Refresh the task list." run={() => refreshTasks(app)} />
     </>
   );
 }

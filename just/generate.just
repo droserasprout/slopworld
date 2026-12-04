@@ -21,6 +21,7 @@ generate-loading-font font='assets/fonts/clacon2.ttf':
 [group('generate')]
 generate-icons:
     uv run --locked --extra assets python -m tools.assets.icons
+    uv run --locked --extra assets python -m tools.assets.web_icons
 
 # Generate appicon
 [group('generate')]
