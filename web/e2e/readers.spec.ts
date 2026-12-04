@@ -165,3 +165,27 @@ test("a pager restarts on its changed file in the same pane", async ({ page }) =
   await choose(/^Auto/);
   await page.getByRole("dialog", { name: "Apply reader settings" }).getByRole("button", { name: "No" }).click();
 });
+
+test("stepping sessions with Alt+X from a pager pane stops no session it passes", async ({ page }) => {
+  if (await page.getByRole("region", { name: "Files" }).count() === 0) await page.keyboard.press("F2");
+  const files = page.getByRole("region", { name: "Files" });
+  const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
+  if (await root.getAttribute("aria-expanded") !== "true") await root.click();
+  await files.locator(".browse-row").filter({ hasText: "editable.txt" }).click();
+  await expect(page.locator(".topbar-context")).toContainText("editable.txt", { timeout: 15_000 });
+  const shown = () => page.locator(".topbar-context .topbar-name").textContent();
+  const alive = (name: string) => page.evaluate((session) => {
+    const app = (window as unknown as { slopApp: { hub: { sessions: { get(): { name: string; runtime?: { alive: boolean } }[] } } } }).slopApp;
+    return app.hub.sessions.get().find((entry) => entry.name === session)?.runtime?.alive ?? false;
+  }, name);
+  // The pager pane becomes a session pane, then steps on; the session left behind
+  // was never a reader and must keep running.
+  const pager = (await shown())!;
+  await page.keyboard.press("Alt+x");
+  await expect.poll(shown).not.toBe(pager);
+  const passed = (await shown())!;
+  await page.keyboard.press("Alt+x");
+  await expect.poll(shown).not.toBe(passed);
+  await page.waitForTimeout(2_000);
+  expect(await alive(passed)).toBe(true);
+});

@@ -108,7 +108,10 @@ export class Workspace {
     const focused = this.focused.get();
     const current = root && focused ? findPane(root, focused)?.pane : undefined;
     if (current && current.view === view && !options.side) {
-      this.#set(updateProps(root!, current.id, props));
+      // Replace, never merge: the pane now shows something else, and props left from
+      // the old one (a pager's reader/intent) would misdescribe it. A merged pager
+      // pane once claimed every agent stepped through with Alt+X and stopped it.
+      this.#set(replacePane(root!, current.id, view, props));
       this.requestFocus();
       return current.id;
     }

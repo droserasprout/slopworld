@@ -203,6 +203,16 @@ describe("navigation", () => {
 });
 
 describe("preview slots", () => {
+  it("shows another session in a pager's pane without keeping the pager's reader props", async () => {
+    const { Workspace } = await import("../src/workspace/workspace");
+    const workspace = new Workspace(() => true);
+    const pane = workspace.open("terminal", { session: "pager-1", reader: "files", intent: "view", path: "a.ts", scope: "s" });
+    workspace.show("terminal", { session: "agent-1" });
+    const { findPane } = await import("../src/workspace/layout");
+    // Merged props would leave the agent's pane marked as a reader the watcher stops.
+    expect(findPane(workspace.layout.get()!, pane)!.pane.props).toEqual({ session: "agent-1" });
+  });
+
   it("replaces the unpinned preview per collection and keeps pinned panes", async () => {
     const { Workspace } = await import("../src/workspace/workspace");
     const { openFileView, pinFileView } = await import("../src/views/readers/targets");
