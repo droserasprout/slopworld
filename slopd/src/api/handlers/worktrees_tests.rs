@@ -18,7 +18,7 @@ async fn worker_base_preview_uses_selected_callers_distinct_worktree_head() {
         .unwrap();
     let caller_path = std::path::Path::new(&caller_tree.path);
     assert!(
-        std::process::Command::new("git")
+        crate::test_support::git()
             .arg("-C")
             .arg(caller_path)
             .args([

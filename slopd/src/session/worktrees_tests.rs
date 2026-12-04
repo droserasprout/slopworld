@@ -122,7 +122,7 @@ async fn explicit_action_scope_checks_registration_readiness_and_checkout_path()
     let main = root.join("main");
     std::fs::create_dir(&main).unwrap();
     assert!(
-        std::process::Command::new("git")
+        crate::test_support::git()
             .args(["init", "-q"])
             .arg(&main)
             .status()
@@ -130,7 +130,7 @@ async fn explicit_action_scope_checks_registration_readiness_and_checkout_path()
             .success()
     );
     assert!(
-        std::process::Command::new("git")
+        crate::test_support::git()
             .arg("-C")
             .arg(&main)
             .args([
@@ -152,7 +152,7 @@ async fn explicit_action_scope_checks_registration_readiness_and_checkout_path()
     // its absolute path has Main's prefix.
     let tree = main.join("checkouts/one");
     assert!(
-        std::process::Command::new("git")
+        crate::test_support::git()
             .arg("-C")
             .arg(&main)
             .args(["worktree", "add", "-q", "-b", "one"])
@@ -268,7 +268,7 @@ async fn assert_action_scope_rules(
         .unwrap_err();
     // A standalone replacement also has the wrong repository identity.
     assert!(
-        std::process::Command::new("git")
+        crate::test_support::git()
             .arg("-C")
             .arg(tree)
             .args(["init", "-q"])

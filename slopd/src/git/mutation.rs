@@ -49,6 +49,8 @@ pub(crate) async fn execute(dir: &Path, expected: &str, operation: Operation) ->
         .arg(&root)
         .arg("--literal-pathspecs")
         .env("GIT_TERMINAL_PROMPT", "0");
+    #[cfg(test)]
+    crate::test_support::isolate_git(cmd.as_std_mut());
     match operation {
         Operation::StageAll(_) => {
             cmd.args(["add", "--all"]);

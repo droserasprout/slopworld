@@ -92,6 +92,8 @@ pub(crate) fn inspection_std_command(root: &Path) -> std::process::Command {
         .env("GIT_PAGER", "cat")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C");
+    #[cfg(test)]
+    crate::test_support::isolate_git(&mut command);
     exec::restrict(&mut command);
     command
 }

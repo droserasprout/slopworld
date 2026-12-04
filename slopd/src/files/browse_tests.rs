@@ -55,7 +55,7 @@ async fn gitignored_entries_are_classified_before_optional_filtering() {
     touch(&dir, "ignored.log");
     touch(&dir, "visible.txt");
     std::fs::write(dir.join(".gitignore"), "ignored.log\nignored-dir\n").unwrap();
-    let status = std::process::Command::new("git")
+    let status = crate::test_support::git()
         .current_dir(&*dir)
         .args(["init", "-q"])
         .status()
@@ -84,7 +84,7 @@ async fn large_gitignore_classification_does_not_deadlock() {
         touch(&dir, &format!("ignored-{i:03}-{}", "x".repeat(230)));
     }
     std::fs::write(dir.join(".gitignore"), "ignored-*\n").unwrap();
-    let status = std::process::Command::new("git")
+    let status = crate::test_support::git()
         .current_dir(&*dir)
         .args(["init", "-q"])
         .status()
@@ -117,7 +117,7 @@ async fn gitignore_no_match_keeps_the_listing() {
     let dir = fixture("gitignored-none");
     touch(&dir, "visible.txt");
     std::fs::write(dir.join(".gitignore"), "ignored.log\n").unwrap();
-    let status = std::process::Command::new("git")
+    let status = crate::test_support::git()
         .current_dir(&*dir)
         .args(["init", "-q"])
         .status()
