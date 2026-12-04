@@ -40,13 +40,6 @@
   </KeyBindingDef>
 
   <KeyBindingDef>
-    <defName>SlopPlayerRejuvenate</defName>
-    <label>Rejuvenate</label>
-    <category>SlopPlayer</category>
-    <defaultKeyCodeA>Alpha3</defaultKeyCodeA>
-  </KeyBindingDef>
-
-  <KeyBindingDef>
     <defName>SlopPlayerTeleport</defName>
     <label>Teleport</label>
     <category>SlopPlayer</category>

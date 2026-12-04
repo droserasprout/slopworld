@@ -57,18 +57,9 @@ namespace SlopWorld
                 }
             }
 
-            bool gm = UiControls.Checkbox(
-                l,
-                "Grandma's visiting",
-                s.grandmaMode,
-                "No fun allowed! Disable violence and offensive/harmful tips."
-            );
-
-            if (gm != s.grandmaMode || (!ClientPlatform.IsBrowser && eco != s.ecoMode))
+            if (!ClientPlatform.IsBrowser && eco != s.ecoMode)
             {
-                s.grandmaMode = gm;
-                if (!ClientPlatform.IsBrowser)
-                    s.ecoMode = eco;
+                s.ecoMode = eco;
                 s.MarkDirty();
             }
 

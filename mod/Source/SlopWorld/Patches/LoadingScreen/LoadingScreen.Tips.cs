@@ -6,8 +6,7 @@ namespace SlopWorld
 {
     public static partial class Patch_LoadingTips
     {
-        // Grandma's visiting hides tips that end with ` (`.
-        // Both modes show unmarked tips. Strip removes the marker before display.
+        // Some tips end with a ` (` marker; Strip removes it before display.
         const string Sad = " (";
 
         static readonly LoadingTipSelection StreamSelection = new LoadingTipSelection();
@@ -16,13 +15,9 @@ namespace SlopWorld
         {
             var pool = new List<string>();
             foreach (string tip in Tips)
-                if (Shown(tip, Settings.GrandmaMode))
-                    pool.Add(Strip(tip));
+                pool.Add(Strip(tip));
             return StreamSelection.Pick(pool, columns, occupied, Dice);
         }
-
-        static bool Shown(string tip, bool grandma) =>
-            !grandma || !tip.EndsWith(Sad, StringComparison.Ordinal);
 
         static string Strip(string tip)
         {
@@ -51,22 +46,8 @@ namespace SlopWorld
             }
         }
 
-        // The other place a tip turns up is the persona core's hover bubble (CoreTip). Rolled
-        // rather than filtered, this being one line and not the wall: keep drawing until one
-        // comes up that this mode is allowed to see.
-        public static string RandomTip
-        {
-            get
-            {
-                bool grandma = Settings.GrandmaMode;
-                string tip;
-                do
-                {
-                    tip = Tips.RandomElement();
-                } while (!Shown(tip, grandma));
-                return Strip(tip);
-            }
-        }
+        // The persona core's hover bubble (CoreTip) shows one tip at a time.
+        public static string RandomTip => Strip(Tips.RandomElement());
 
         // RandomTips draws without replacement. Twelve covers the shipped five-tip
         // prompt and prompts containing several `{{ random_tip }}` mentions.
@@ -74,11 +55,9 @@ namespace SlopWorld
 
         public static List<string> RandomTips(int n)
         {
-            bool grandma = Settings.GrandmaMode;
             var pool = new List<string>();
             foreach (string tip in Tips)
-                if (Shown(tip, grandma))
-                    pool.Add(Strip(tip));
+                pool.Add(Strip(tip));
             var picked = new List<string>();
             for (int i = 0; i < n && pool.Count > 0; i++)
             {

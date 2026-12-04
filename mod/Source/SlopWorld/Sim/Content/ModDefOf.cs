@@ -72,9 +72,6 @@ namespace SlopWorld
         /// Player pawn action: launch a fireball at the cursor.
         public static KeyBindingDef SlopPlayerFireball;
 
-        /// Player pawn action: launch a rejuvenating water ball at the cursor.
-        public static KeyBindingDef SlopPlayerRejuvenate;
-
         /// Player pawn action: teleport to the cursor.
         public static KeyBindingDef SlopPlayerTeleport;
 
@@ -94,9 +91,6 @@ namespace SlopWorld
 
         /// The player pawn's fireball projectile.
         public static ThingDef SlopFireball;
-
-        /// The player pawn's water-ball projectile.
-        public static ThingDef SlopWaterBall;
 
         // Not on SoundDefOf - vanilla only ever reaches it through a LetterDef - so it
         // gets a field here.

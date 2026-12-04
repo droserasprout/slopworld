@@ -34,8 +34,7 @@ must not advance the engine's presentation clock. A zero native deadline keeps
 game time on the wall clock and lets admitted frames present immediately.
 
 Temperature-triggered camera/UI sounds belong to `Patches/Options/TemperatureSounds.cs`;
-map sounds retain their definitions. Disabling destructive effects through Eco or
-Grandma cancels pending effects rather than postponing them. CoreTip owns strike cleanup.
+map sounds retain their definitions. Disabling destructive effects through Eco cancels pending effects rather than postponing them. CoreTip owns strike cleanup.
 
 `BackgroundFrames` applies presentation through `EngineWindow.SetVSyncMode`; the
 compatibility VSync setter is a stub. Focus changes retain presentation mode to avoid

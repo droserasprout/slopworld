@@ -136,7 +136,6 @@ namespace SlopWorld
         static float _lastAdvancedAt = -1f;
         static float _scrollStartedAt = -1f;
         static bool _modeKnown;
-        static bool _grandma;
         static readonly LoadingStreamSession LoadingSession = new LoadingStreamSession();
         static bool _newLoadingSession;
         static int _streamGeneration = -1;
@@ -335,14 +334,12 @@ namespace SlopWorld
             Measure();
             Vector2 box = Box;
             int generation = Generation;
-            bool grandma = Settings.GrandmaMode;
-            bool fresh = _newLoadingSession || !_modeKnown || _grandma != grandma;
+            bool fresh = _newLoadingSession || !_modeKnown;
             bool resized = _streamGeneration != generation;
             if (fresh)
             {
                 _newLoadingSession = false;
                 _modeKnown = true;
-                _grandma = grandma;
                 _streamGeneration = generation;
                 ResetStream();
             }

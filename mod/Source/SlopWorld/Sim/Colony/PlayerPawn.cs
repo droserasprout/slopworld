@@ -106,9 +106,6 @@ namespace SlopWorld
                 case PlayerAction.Fireball:
                     CastFireball();
                     break;
-                case PlayerAction.Rejuvenate:
-                    CastWaterBall();
-                    break;
                 case PlayerAction.Teleport:
                     TeleportToCursor();
                     break;
@@ -169,7 +166,6 @@ namespace SlopWorld
             None,
             Go,
             Fireball,
-            Rejuvenate,
             Teleport,
             CatWhistle,
         }
@@ -180,8 +176,6 @@ namespace SlopWorld
                 return PlayerAction.Go;
             if (Bound(ModDefOf.SlopPlayerFireball, e))
                 return PlayerAction.Fireball;
-            if (Bound(ModDefOf.SlopPlayerRejuvenate, e))
-                return PlayerAction.Rejuvenate;
             if (Bound(ModDefOf.SlopPlayerTeleport, e))
                 return PlayerAction.Teleport;
             if (Bound(ModDefOf.SlopPlayerCatWhistle, e))
@@ -237,11 +231,6 @@ namespace SlopWorld
         void CastFireball()
         {
             Cast(ModDefOf.SlopFireball);
-        }
-
-        void CastWaterBall()
-        {
-            Cast(ModDefOf.SlopWaterBall);
         }
 
         void TeleportToCursor()

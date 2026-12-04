@@ -181,9 +181,7 @@ namespace SlopWorld
 
         static List<string> AllPrompts() =>
             SessionHub
-                .Instance.Library.Where(s =>
-                    s.Kind == LibraryItemKind.Prompt && (!s.Builtin || !Settings.GrandmaMode)
-                )
+                .Instance.Library.Where(s => s.Kind == LibraryItemKind.Prompt)
                 .Select(s => s.Name)
                 .ToList();
 

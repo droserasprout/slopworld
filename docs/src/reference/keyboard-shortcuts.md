@@ -91,6 +91,5 @@ scrolls history on the primary screen or sends Up/Down keys on the alternate scr
 | --- | --- | --- |
 | 1 | Go (path to cursor) | yes |
 | 2 | Fireball | yes |
-| 3 | Rejuvenate | yes |
 | 4 | Teleport | yes |
 | 5 | Cat whistle | yes |

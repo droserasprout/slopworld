@@ -605,7 +605,7 @@ namespace SlopWorld
                 "Game: Kill something",
                 "Game",
                 _ => CoreTip.KillSomething(),
-                enabled: () => Playing() && !Settings.GrandmaMode && !Settings.EcoMode
+                enabled: () => Playing() && !Settings.EcoMode
             ),
             new CommandDef(
                 "game.hint",

@@ -67,7 +67,6 @@ namespace SlopWorld
         public static bool StatusbarGM => S.statusbarGM;
         public static bool StatusbarAgentIndicators => S.statusbarAgentIndicators;
         public static bool RadioStopOnExit => S.radioStopOnExit;
-        public static bool GrandmaMode => S.grandmaMode;
         public static string TemperatureUnit =>
             SlopWorld.TemperatureUnit.Normalize(S.temperatureUnit);
         public static bool EcoMode => S.ecoMode;

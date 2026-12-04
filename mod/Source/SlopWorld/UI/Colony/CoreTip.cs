@@ -11,7 +11,7 @@ namespace SlopWorld
     // "Advice" uses the same bubble for a Magic 8 Ball answer.
     // "Kill something" sends 5 to 10 lightning strikes at a random person, animal,
     // or tree on the map, selected independently for each strike.
-    // Grandma's visiting and Eco mode hide this option.
+    // Eco mode disables this option.
     public class CoreTip : MapComponent
     {
         // Both clients embed the same canonical answers; rolling needs no daemon connection.
@@ -45,7 +45,7 @@ namespace SlopWorld
         public override void MapComponentUpdate()
         {
             // Cancel, rather than defer, destruction disabled after a sequence was armed.
-            if (Settings.EcoMode || Settings.GrandmaMode)
+            if (Settings.EcoMode)
             {
                 _strikesLeft = 0;
                 return;
@@ -121,8 +121,7 @@ namespace SlopWorld
             };
             if (!ClientPlatform.IsBrowser)
             {
-                if (!Settings.GrandmaMode)
-                    options.Add(new FloatMenuOption("Kill something", null));
+                options.Add(new FloatMenuOption("Kill something", null));
                 options.Add(new FloatMenuOption("New looks", null));
             }
             WorkspaceWindow.OpenOverPane(new UiMenu(options));
@@ -175,7 +174,7 @@ namespace SlopWorld
 
         public static void KillSomething()
         {
-            if (Settings.GrandmaMode || Settings.EcoMode)
+            if (Settings.EcoMode)
                 return;
             Find.CurrentMap?.GetComponent<CoreTip>()?.KillAction();
         }
@@ -203,9 +202,8 @@ namespace SlopWorld
                 new FloatMenuOption("Advice", () => AdviceAction(at)),
                 new FloatMenuOption("Keyboard shortcuts", ShortcutHelpView.Toggle),
             };
-            // Grandma mode omits violence; Eco keeps unavailable actions discoverable.
-            if (!Settings.GrandmaMode)
-                options.Add(
+            // Eco keeps unavailable actions discoverable.
+            options.Add(
                     new FloatMenuOption(
                         "Kill something",
                         Settings.EcoMode ? null : (System.Action)KillAction
@@ -242,7 +240,7 @@ namespace SlopWorld
         // Arm 5-10 strikes, each choosing a random living thing independently.
         void KillAction()
         {
-            if (Settings.GrandmaMode || Settings.EcoMode)
+            if (Settings.EcoMode)
                 return;
 
             var target = PickTarget();

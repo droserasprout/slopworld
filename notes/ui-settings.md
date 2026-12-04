@@ -78,7 +78,7 @@ and scope history (`sidebarFilter`, `sidebarWorktrees`), and
 `commandPaletteHistory`, which contains a different command inventory.
 
 `autoConnect` is specific to a game that can run independently of the daemon.
-`statusbarGM`, `cursor`, `cursorGrayscale`, `grandmaMode`, `temperatureUnit`,
+`statusbarGM`, `cursor`, `cursorGrayscale`, `temperatureUnit`,
 `ecoMode`, `ecoDim`, `displayMode`, `foregroundFps`, `vsync`, and
 `visualEffects` refer to game interfaces or rendering. They are omitted.
 RimWorld KeyPrefs are stored separately and do not use web shortcut IDs.
