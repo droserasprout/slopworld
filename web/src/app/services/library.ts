@@ -5,11 +5,6 @@ import type { LibraryItem } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { requireConnection } from "./connection";
 
-export function runnableLibraryItem(item: LibraryItem): boolean {
-  return item.kind === "timer" ||
-    ((item.kind === "prompt" || item.kind === "shell") && !!(item.host || item.agentTemplate));
-}
-
 export class LibraryService {
   readonly items: Resource<LibraryItem[]>;
   readonly busy = new Value(false);

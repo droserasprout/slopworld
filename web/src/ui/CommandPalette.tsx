@@ -77,6 +77,7 @@ function PaletteBody() {
     input.focus();
     // Pickers list the task board as it stands; read it again on open, as the mod does.
     void app.services.tasks.feed.refresh().catch(() => {});
+    void app.services.library.items.refresh().catch(() => {});
     const commands = app.commands.subscribe(() => setRevision((r) => r + 1));
     // A level chosen from an open palette closes and reopens it in one tick, so the
     // body stays mounted: enter the level here instead.

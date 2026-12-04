@@ -21,6 +21,16 @@ export function createLaunchCatalog(hub: Hub) {
       requireConnection(hub, generation);
       void templates.refresh();
     },
+    /** Delete at the listed version, so a newer edit elsewhere is not lost. */
+    async removeTemplate(template: { name: string; version: bigint }) {
+      const generation = requireConnection(hub);
+      try {
+        await hub.call("template", "DELETE", { params: { name: template.name }, query: { version: String(template.version) } });
+      } finally {
+        if (generation === hub.generation) void templates.refresh();
+      }
+      requireConnection(hub, generation);
+    },
     async captureTemplate(source: string, name: string) {
       const generation = requireConnection(hub);
       await hub.call("templates", "POST", { body: { source, name } });

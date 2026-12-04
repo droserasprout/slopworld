@@ -24,7 +24,7 @@
   padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--fg-muted); cursor: pointer;
 }
 .browse-action:hover { background: var(--surface-3); color: var(--fg); }
-.browse-icon { width: 14px; height: 14px; background-color: currentColor; mask-size: contain; mask-repeat: no-repeat; mask-position: center; }
+.browse-icon { width: 14px; height: 14px; flex: none; }
 .browse-note { min-height: 20px; display: flex; align-items: center; font-size: var(--text-xs); padding-inline-end: var(--space-2); }
 .browse-note.faint { color: var(--fg-faint); }
 .browse-note.danger { color: var(--danger); }

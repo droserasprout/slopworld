@@ -2,7 +2,7 @@
 
 import { createEffect, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
-import type { Value } from "../../hub/value";
+import { Value } from "../../hub/value";
 import type { CommandPreset, PresetsReply, SandboxPreset } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { describeError } from "../../protocol/wire";
@@ -23,6 +23,9 @@ export interface NestedPreset {
 }
 
 const NESTED = "/";
+
+/** A preset to select when its page opens, as the Library's Edit asks (`ModOptions.OpenSandboxPreset`). */
+export const presetRequest = new Value<{ kind: "sandbox_presets" | "app_presets"; name: string } | null>(null);
 
 type Definition = NonNullable<RequestOf<"preset", "PUT">["definition"]>;
 type Preset = SandboxPreset | CommandPreset;
@@ -92,7 +95,17 @@ export function PresetEditor<T extends Preset>(props: {
   }));
   let revision = 0;
   onCleanup(() => { revision++; });
-  onSettled(() => presets.retain());
+  onSettled(() => {
+    const release = presets.retain();
+    const take = (request: { kind: string; name: string } | null) => {
+      if (!request || request.kind !== props.kind) return;
+      presetRequest.set(null);
+      select(request.name);
+    };
+    take(presetRequest.get());
+    const stop = presetRequest.subscribe(take);
+    return () => { stop(); release(); };
+  });
   const mutate = async (name: string, action: "copy" | "remove", target = name) => {
     const request = ++revision;
     const generation = hub.generation;

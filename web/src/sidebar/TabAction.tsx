@@ -2,10 +2,11 @@
 //! light up while their filter is active and reset it on a middle click.
 
 import type { JSX } from "@solidjs/web";
+import { Icon, type IconSlot } from "../ui/kit/Icon";
 import "./browse/browse.css";
 
 export function TabAction(props: {
-  icon: string;
+  icon: IconSlot;
   tip: string;
   active?: boolean;
   /** Middle-click resets the filter; the tip says so. */
@@ -23,8 +24,7 @@ export function TabAction(props: {
         props.reset();
       }}
       onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}>
-      <span class="browse-icon" aria-hidden="true"
-        style={{ "mask-image": `url(${props.icon})`, "-webkit-mask-image": `url(${props.icon})` }} />
+      <Icon slot={props.icon} class="browse-icon" />
     </button>
   );
 }

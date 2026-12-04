@@ -14,6 +14,7 @@ import { terminalCommands } from "../terminal/commands";
 import { openPaletteAt } from "../ui/CommandPalette";
 import { creationEntries } from "./creation";
 import { taskCommands } from "../views/tasks/taskCommands";
+import { libraryCommands } from "../views/library/libraryCommands";
 import { agentCommands } from "../views/agents/agentCommands";
 import { toggleBoard } from "../views/board/BoardView";
 import { toggleHelp } from "../views/help/ShortcutHelpView";
@@ -167,5 +168,5 @@ export function workspaceCommands(app: AppContext): Command[] {
     });
   }
 
-  return [...commands, ...terminalCommands(hub, () => !!currentSession()), ...agentCommands(app), ...taskCommands(app)];
+  return [...commands, ...terminalCommands(hub, () => !!currentSession()), ...agentCommands(app), ...taskCommands(app), ...libraryCommands(app)];
 }

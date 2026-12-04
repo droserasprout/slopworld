@@ -3,14 +3,8 @@
 
 import { For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import add from "../../ui/icons/add.png";
-import diff from "../../ui/icons/diff.png";
-import discard from "../../ui/icons/discard.png";
-import edit from "../../ui/icons/edit.png";
-import eye from "../../ui/icons/eye.png";
-import refresh from "../../ui/icons/refresh.png";
-import remove from "../../ui/icons/remove.png";
 import { useApp } from "../../app/context";
+import { Icon, type IconSlot } from "../../ui/kit/Icon";
 import { useValue } from "../../ui/reactive";
 import "./browse.css";
 
@@ -19,7 +13,7 @@ export type GroupAct = "diff" | "refresh";
 
 /** Drawing order, left to right (mod `RowActions.Order`). */
 const ROW_ORDER: readonly RowAct[] = ["view", "edit", "diff", "stage", "unstage", "discard"];
-const ROW_ICONS: Record<RowAct, string> = { view: eye, edit, diff, stage: add, unstage: remove, discard };
+const ROW_ICONS: Record<RowAct, IconSlot> = { view: "eye", edit: "edit", diff: "diff", stage: "add", unstage: "remove", discard: "discard" };
 const ROW_TIPS: Record<RowAct, string> = {
   view: "View this file.",
   edit: "Open this file in an editor.",
@@ -28,12 +22,8 @@ const ROW_TIPS: Record<RowAct, string> = {
   unstage: "Unstage changes.",
   discard: "Discard working tree changes.",
 };
-const GROUP_ICONS: Record<GroupAct, string> = { diff, refresh };
+const GROUP_ICONS: Record<GroupAct, IconSlot> = { diff: "diff", refresh: "refresh" };
 const GROUP_TIPS: Record<GroupAct, string> = { diff: "Show diff.", refresh: "Refresh." };
-
-function Icon(props: { src: string }) {
-  return <span class="browse-icon" aria-hidden="true" style={{ "mask-image": `url(${props.src})`, "-webkit-mask-image": `url(${props.src})` }} />;
-}
 
 /** Hover buttons; they replace the row tail while the row is hovered. */
 export function RowActions(props: { acts: readonly RowAct[]; run: (act: RowAct) => void }) {
@@ -43,7 +33,7 @@ export function RowActions(props: { acts: readonly RowAct[]; run: (act: RowAct) 
       <For each={acts()}>{(act) => (
         <button type="button" class="browse-action" title={ROW_TIPS[act]} aria-label={ROW_TIPS[act]}
           onClick={(event) => { event.stopPropagation(); props.run(act); }}>
-          <Icon src={ROW_ICONS[act]} />
+          <Icon slot={ROW_ICONS[act]} class="browse-icon" />
         </button>
       )}</For>
     </span>
@@ -56,7 +46,7 @@ export function GroupActions(props: { acts: readonly GroupAct[]; run: (act: Grou
       <For each={props.acts}>{(act) => (
         <button type="button" class="browse-action" title={GROUP_TIPS[act]} aria-label={GROUP_TIPS[act]}
           onClick={(event) => { event.stopPropagation(); props.run(act); }}>
-          <Icon src={GROUP_ICONS[act]} />
+          <Icon slot={GROUP_ICONS[act]} class="browse-icon" />
         </button>
       )}</For>
     </span>

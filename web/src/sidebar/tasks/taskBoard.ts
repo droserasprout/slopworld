@@ -3,45 +3,10 @@
 //! `TasksView.Selection`). `TasksTab.tsx` draws it and owns the menus.
 
 import type { Task } from "../../protocol/gen/slopworld_pb";
+import { FilterSelection } from "../filterSelection";
+
+export { FilterSelection };
 import { HOST, TASK_STATUSES, taskIncoming, taskIsClosed, taskOutgoing, taskStatus, type TaskStatus } from "../../app/services/tasks";
-
-/** A multi-choice filter that starts with everything selected (`FilterSelection`). */
-export class FilterSelection<T> {
-  #selected = new Set<T>();
-  #all = true;
-
-  get allSelected(): boolean {
-    return this.#all;
-  }
-
-  contains(value: T): boolean {
-    return this.#all || this.#selected.has(value);
-  }
-
-  selectAll(): void {
-    this.#selected.clear();
-    this.#all = true;
-  }
-
-  deselectAll(): void {
-    this.#selected.clear();
-    this.#all = false;
-  }
-
-  toggleAll(): void {
-    if (this.#all) this.deselectAll();
-    else this.selectAll();
-  }
-
-  /** Unticking one value from "all" keeps every other listed value. */
-  toggle(value: T, values: Iterable<T>): void {
-    if (this.#all) {
-      for (const each of values) this.#selected.add(each);
-      this.#all = false;
-    }
-    if (!this.#selected.delete(value)) this.#selected.add(value);
-  }
-}
 
 export type TaskDirection = "incoming" | "outgoing" | "peer";
 export const TASK_DIRECTIONS: readonly TaskDirection[] = ["incoming", "outgoing", "peer"];
