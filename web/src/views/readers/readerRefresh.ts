@@ -8,7 +8,7 @@ import type { AppContext } from "../../app/context";
 import type { FileTarget } from "../../app/services/files";
 import { Value } from "../../hub/value";
 import { findPane, groups, type PaneRef } from "../../workspace/layout";
-import { refreshPager } from "./hostReaders";
+import { restartReader } from "./hostReaders";
 
 const INTERVAL_MS = 5000;
 
@@ -80,7 +80,7 @@ export function watchReaderFiles(app: AppContext): () => void {
       return;
     }
     // A failed restart keeps the old pager and its baseline, so the next check retries.
-    await refreshPager(app, probe.paneId, probe.target, probe.props).catch(() => stamps.set(probe.identity, previous));
+    await restartReader(app, probe.paneId, probe.props).catch(() => stamps.set(probe.identity, previous));
   }
 
   async function sweep(): Promise<void> {

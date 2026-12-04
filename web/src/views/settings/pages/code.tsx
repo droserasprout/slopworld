@@ -7,6 +7,7 @@ import { describeError } from "../../../protocol/wire";
 import { Status } from "../../../ui/kit/Fields";
 import { useValue } from "../../../ui/reactive";
 import { codeTheme } from "../../readers/codeTheme";
+import { offerReaderRestart } from "../../readers/hostReaders";
 import { SourceText } from "../../readers/ReaderView";
 import { Preview } from "../AppearanceControls";
 import { DaemonForm, daemonSettings, type ConfigField } from "../ConfigPage";
@@ -19,7 +20,8 @@ fn greet(name: &str) -> String {
 const themesFor = ["highlight", "pygments", "bat"];
 
 export function Reader() {
-  const { hub, services: { files, preferences } } = useApp();
+  const app = useApp();
+  const { hub, services: { files, preferences } } = app;
   const state = daemonSettings(hub);
   const draft = state.draft("code");
   const values = useValue(draft.values);
@@ -93,6 +95,8 @@ export function Reader() {
         }
       }
       if (Object.hasOwn(changes, "commands.highlighter")) void files.themes.refresh();
+      // Running pagers keep the commands they started with (mod `CodePage.AfterSave`).
+      if (Object.keys(changes).length) offerReaderRestart(app);
     }} />
     <Preview>
       <Status error={error() || previewError()} />

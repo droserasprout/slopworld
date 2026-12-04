@@ -11,6 +11,7 @@ import { requireConnection } from "../../app/services/connection";
 import { baseName, checkoutPath, type FileTarget } from "../../app/services/files";
 import type { BrowseScope } from "../../app/services/projects";
 import { findPane, groups, type LayoutNode } from "../../workspace/layout";
+import { fail } from "../../ui/kit/failure";
 import { openFileView } from "./targets";
 
 export type ReaderCollection = "files" | "search";
@@ -34,6 +35,8 @@ interface Launch {
   readonly line?: number;
   readonly collection: ReaderCollection;
   readonly pinned?: boolean;
+  /** A diff's Git command before the pager wraps it, kept so the diff can restart. */
+  readonly diff?: string;
 }
 
 /** An already open reader pane for this identity, with a live session. */
@@ -76,6 +79,7 @@ async function startReader(app: AppContext, spec: Launch): Promise<Record<string
   return {
     session: reply.session, reader: spec.collection, intent: spec.intent, scope: current.key,
     key: spec.key, path: spec.path, line: spec.line ? String(spec.line) : "", label: spec.label,
+    ...(spec.diff ? { diff: spec.diff } : {}),
   };
 }
 
@@ -89,23 +93,39 @@ function filePath(target: FileTarget): string {
   return path;
 }
 
+/** A pager or diff pane that can start again with the current reader settings. */
+export function restartable(props: Readonly<Record<string, string>>): boolean {
+  if (!props.reader || !props.session) return false;
+  if (props.intent === "diff") return !!props.diff;
+  return (props.intent === "view" || props.intent === "search") && !!props.path && !!props.scope;
+}
+
 /**
- * Restart a pager on its changed file in the same pane (mod `Pager.RefreshIfChanged`).
- * The old session stops once no pane shows it (`watchReaderPanes`). Resolves false
- * when the pane moved on meanwhile; the new session is then stopped.
+ * Start a pager or diff again in the same pane, with the current commands and theme:
+ * on a changed file (mod `Pager.RefreshIfChanged`) or new reader settings
+ * (`RestartForAppearance`). The old session stops once no pane shows it
+ * (`watchReaderPanes`). Resolves false when the pane moved on meanwhile; the new
+ * session is then stopped.
  */
-export async function refreshPager(app: AppContext, paneId: string, target: FileTarget, props: Readonly<Record<string, string>>): Promise<boolean> {
-  const collection: ReaderCollection = props.reader === "search" ? "search" : "files";
-  const intent: ReaderIntent = collection === "search" ? "search" : "view";
-  const line = Number(props.line) || 0;
-  const path = filePath(target);
+export async function restartReader(app: AppContext, paneId: string, props: Readonly<Record<string, string>>): Promise<boolean> {
+  const scope = app.services.projects.scopes.get().find(({ key }) => key === props.scope);
+  if (!scope || !restartable(props)) return false;
   const readers = app.services.readers;
   const tools = await readers.tools();
-  const next = await startReader(app, {
-    scope: target.scope, intent, collection, pinned: props.pinned === "1", line,
-    command: readers.pagerCommand(tools, path, line),
-    label: props.label || `${intent}-${baseName(target.path)}`, readerPath: path, key: target.path, path: target.path,
-  });
+  const shared = { scope, label: props.label ?? "", key: props.key ?? "", path: props.path ?? "", pinned: props.pinned === "1" };
+  let spec: Launch;
+  if (props.intent === "diff") {
+    const root = scope.root.replace(/\/+$/, "");
+    spec = { ...shared, intent: "diff", collection: "files", diff: props.diff, command: readers.diffCommand(tools, props.diff!),
+      readerPath: props.path ? `${root}/${props.path}` : root };
+  } else {
+    const collection: ReaderCollection = props.reader === "search" ? "search" : "files";
+    const line = Number(props.line) || 0;
+    const path = filePath({ scope, path: props.path! });
+    spec = { ...shared, intent: collection === "search" ? "search" : "view", collection, line,
+      command: readers.pagerCommand(tools, path, line), readerPath: path };
+  }
+  const next = await startReader(app, spec);
   const layout = app.workspace.layout.get();
   const pane = layout && findPane(layout, paneId)?.pane;
   if (pane?.props.session !== props.session) {
@@ -114,6 +134,30 @@ export async function refreshPager(app: AppContext, paneId: string, target: File
   }
   app.workspace.setProps(paneId, { session: next.session! });
   return true;
+}
+
+/** Offer to restart open pagers and diffs after reader settings change (mod `ReaderAppearance.OfferRestart`). */
+export function offerReaderRestart(app: AppContext): void {
+  const layout = app.workspace.layout.get();
+  if (!layout) return;
+  const alive = new Set(app.hub.sessions.get().filter((entry) => entry.runtime?.alive).map(({ name }) => name));
+  const seen = new Set<string>();
+  const panes = groups(layout).flatMap(({ panes }) => panes).filter((pane) => {
+    const session = pane.props.session ?? "";
+    if (pane.view !== "terminal" || !restartable(pane.props) || !alive.has(session) || seen.has(session)) return false;
+    seen.add(session);
+    return true;
+  }).map((pane) => ({ id: pane.id, props: { ...pane.props } }));
+  if (!panes.length) return;
+  void import("../../ui/kit/prompts").then(({ showAlert }) => showAlert({
+    title: "Apply reader settings",
+    message: "Restart active pager and diff tabs to apply the new settings? Reading positions may reset.",
+    primary: "Yes",
+    secondary: "No",
+    onPrimary: () => {
+      for (const pane of panes) void restartReader(app, pane.id, pane.props).catch((error: unknown) => fail("Could not restart the reader", error));
+    },
+  }));
 }
 
 /**
@@ -163,7 +207,7 @@ export async function openPagerDiff(app: AppContext, diff: {
   await launch(app, {
     scope: diff.scope, intent: "diff", collection: "files", pinned: diff.pinned,
     command: readers.diffCommand(tools, diff.command), label: diff.label,
-    readerPath: diff.readerPath, key: diff.key, path: diff.path,
+    readerPath: diff.readerPath, key: diff.key, path: diff.path, diff: diff.command,
   });
 }
 
