@@ -1,6 +1,6 @@
-//! Sidebar column: the always-on workspace tree on top, a draggable divider, and the
-//! tab pane below with a horizontal row of tab buttons (mod `SidebarFilesSplitGeometry`,
-//! with the tree in the upper slot). F1 focuses the tree; F2–F6 show or hide the tab
+//! Sidebar column: the always-on workspace tree on top, a draggable divider, the tab
+//! pane, and the row of tab buttons beneath it, which stays at the bottom whether or
+//! not a page is open (mod `SidebarFilesSplitGeometry`, with the tree in the upper slot). F1 focuses the tree; F2–F6 show or hide the tab
 //! pane; Ctrl+B hides the whole column. The + Add bar sits at the bottom.
 
 import { createMemo, createSignal, For, Show } from "solid-js";
@@ -114,10 +114,20 @@ export function Sidebar() {
         <div class={["sidebar-divider", { dragging: dragging() }]} role="separator" aria-orientation="horizontal"
           aria-label="Resize workspace tree" onPointerDown={startDrag} />
       </Show>
+      <Show when={tabOpen()}>
+        <section class="sidebar-pane" aria-label={sidebarTab(tab()).title}>
+          <header class="sidebar-title">
+            <span>{sidebarTab(tab()).title}</span>
+            <Show when={sidebarTab(tab()).actions}>
+              {(actions) => <span class="sidebar-title-actions"><Dynamic component={actions()} /></span>}
+            </Show>
+          </header>
+          <div class="sidebar-content">
+            <Dynamic component={sidebarTab(tab()).component} />
+          </div>
+        </section>
+      </Show>
       <nav class="sidebar-tabs" aria-label="Sidebar tabs">
-        <button type="button" class={["sidebar-tab", { active: tab() === "agents" }]}
-          title="Agents (F1)" aria-label="Agents" aria-expanded={tab() === "agents" ? "true" : "false"}
-          onClick={() => app.workspace.focusTree()}><Icon slot="agents" /></button>
         <For each={sidebarTabs()} keyed={(t) => t.id}>
           {(t) => (
             <button
@@ -132,19 +142,6 @@ export function Sidebar() {
           )}
         </For>
       </nav>
-      <Show when={tabOpen()}>
-        <section class="sidebar-pane" aria-label={sidebarTab(tab()).title}>
-          <header class="sidebar-title">
-            <span>{sidebarTab(tab()).title}</span>
-            <Show when={sidebarTab(tab()).actions}>
-              {(actions) => <span class="sidebar-title-actions"><Dynamic component={actions()} /></span>}
-            </Show>
-          </header>
-          <div class="sidebar-content">
-            <Dynamic component={sidebarTab(tab()).component} />
-          </div>
-        </section>
-      </Show>
       <button type="button" class="sidebar-add" aria-label="Add" aria-haspopup="menu"
         onClick={addMenu}><Icon slot="add" /> Add</button>
     </aside>

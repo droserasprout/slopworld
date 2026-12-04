@@ -6,7 +6,6 @@
 //! Navigation follows the mod's `WorkspaceNavigation`: sessions and open files keep
 //! separate cursors, and returning to a group resumes at its last target.
 
-import { scopeKey } from "../../app/services/projects";
 import type { Services } from "../../app/services";
 import { matchesStatus, parseAgentStatus } from "../agents/agentModel";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
@@ -56,25 +55,20 @@ export class SidebarModel {
   }
 
   agentInput(): AgentTreeInput {
-    const projects = this.services.projects;
-    const ids = new Map(projects.catalog.value.get()?.map(({ project }) => [project.name, project.id]));
-    const selection = projects.selection.get();
-    const selected = selection && new Set(selection);
-    const status = statusFilter(this.services.preferences.layers.get().device);
     return {
       sessions: this.services.sessions.catalog.value.get() ?? [],
       projects: (this.services.projects.catalog.value.get() ?? []).map(({ project }) => project.name ?? ""),
       projectVisible: this.services.projects.projectVisibility(),
-      visible: (session) => {
-        const id = ids.get(session.project);
-        return status(session) && (!id || !selected || selected.has(scopeKey(id, session.worktree || "main")));
-      },
+      // The mod also hides sessions in unchosen checkouts (`SidebarScopes.SessionChosen`),
+      // where main is chosen by default. The web selection is an explicit list, so
+      // applying it here hid every agent outside it; the tree filters by status only.
+      visible: statusFilter(this.services.preferences.layers.get().device),
     };
   }
 
   /** Visible tree rows: the Open section, then sessions and projects. */
   agentRows(): FlatRow[] {
-    const tree = workspaceTree(this.workspace.layout.get(), this.agentInput(), this.workspace.sidebarTab.get() === "agents");
+    const tree = workspaceTree(this.workspace.layout.get(), this.agentInput());
     return flatten(tree, foldedIds(this.services.preferences.layers.get().device));
   }
 

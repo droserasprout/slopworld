@@ -1,6 +1,7 @@
-//! Agents sidebar and workspace tree. F1 shows sessions and open files. The split
-//! workspace adds other open panes. Tree policy owns grouping, and sessionActions
-//! owns the row menu, stopped grid and sidebar keys.
+//! Workspace tree: the always-on sidebar pane holding every session and open pane
+//! (the mod's Agents tab plus the workspace tab strips; F1 focuses it). Terminals are
+//! session rows, every other pane is a row in the Open section. Tree policy owns
+//! grouping; sessionActions owns the row menu, stopped grid and sidebar keys.
 
 import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import { currentApp, useApp, type AppContext } from "../../app/context";
@@ -116,11 +117,9 @@ export function AgentsTree() {
   const sessions = useValue(catalog.value);
   const projects = useValue(app.services.projects.catalog.value);
   const projectFilter = useValue(app.services.projects.projectFilter);
-  const checkouts = useValue(app.services.projects.selection);
   const error = useValue(catalog.error);
   const loading = useValue(catalog.loading);
   const layout = useValue(app.workspace.layout);
-  const tab = useValue(app.workspace.sidebarTab);
   const focusedPane = useValue(app.workspace.focused);
   const layers = useValue(app.services.preferences.layers);
   const clock = useMinuteClock();
@@ -130,9 +129,8 @@ export function AgentsTree() {
     sessions();
     projects();
     projectFilter();
-    checkouts();
     layers();
-    return workspaceTree(layout(), app.sidebar.agentInput(), tab() === "agents");
+    return workspaceTree(layout(), app.sidebar.agentInput());
   });
   const openSessions = createMemo(() => {
     const names = new Set<string>();
@@ -208,7 +206,6 @@ export function AgentsTree() {
     // Keep the keyboard cursor in step with pane focus, like the mod's selection.
     const offFocus = app.workspace.focused.subscribe(() => setCursor(undefined));
     const offTree = app.workspace.treeFocusRequest.subscribe(() => list.focus());
-    if (app.workspace.sidebarTab.get() === "agents") list.focus();
     return () => { offFocus(); offTree(); };
   });
 

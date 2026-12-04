@@ -46,7 +46,7 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
   try {
     await page.goto(base());
     await expect(page.locator(".status")).toHaveText("connected");
-    await page.getByRole("navigation", { name: "Sidebar tabs" }).getByRole("button", { name: "Agents" }).click();
+    await page.keyboard.press("F1");
     const tree = page.getByRole("tree", { name: "Agents" });
     const lead = row(page, name);
     const child = row(page, worker);
