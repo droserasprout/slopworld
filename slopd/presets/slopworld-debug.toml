@@ -3,9 +3,6 @@ name = "slopworld-debug"
 description = "Full SlopWorld game and mod development: game files, profile, displays, devices, desktop services, diagnostics and build caches"
 warning_level = "host_control"
 requires = ["slopworld-dev", "docker", "systemd", "wayland"]
-# Host browser preparation reuses private game/runtime data in this dedicated cache.
-# Launch creates missing cache directories; host SDKs remain read-only.
-cache = ["~/.cache/slopweb", "$XDG_CACHE_HOME/slopweb"]
 # These paths are writable so the debug agent can build and install the mod, run the game, and edit the profile.
 # The project directory has separate write access.
 rw = [

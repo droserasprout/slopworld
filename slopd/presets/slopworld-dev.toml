@@ -12,13 +12,8 @@ ro = [
     "~/GOG Games/RimWorld/game",
     "~/.steam/steam/steamapps/common/RimWorld",
     "~/.local/share/Steam/steamapps/common/RimWorld",
-    # Source-installed launcher payload; installation needs a writable parent prefix.
-    "~/.local/share/slopweb",
     # A custom SDK outside the standard dotnet preset must expose its whole root.
-    # Use an absolute SDK directory for SLOPWEB_AOT_SDK, or pair its executable
-    # form with DOTNET_ROOT selecting the installation directory.
     "$DOTNET_ROOT",
-    "$SLOPWEB_AOT_SDK",
     # Match the native font resolver's user fonts and fontconfig policy.
     "~/.fonts",
     "~/.fonts.conf",
@@ -32,12 +27,10 @@ env = [
     "RIMWORLD",
     "MANAGED",
     "SLOPWORLD_GAME",
-    "SLOPWEB_AOT_SDK",
     "BUILD",
     "VERSION",
     "COVERAGE_DIR",
     "DOTNET_PROCESSOR_COUNT",
-    "BINARYEN_CORES",
     "XDG_CACHE_HOME",
     "XDG_DATA_HOME",
     "XDG_CONFIG_HOME",

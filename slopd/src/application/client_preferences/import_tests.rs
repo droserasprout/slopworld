@@ -74,6 +74,7 @@ radioStopOnExit = false
 askOnExit = false
 stopSessionsOnExit = true
 visualEffects = "mild"
+sidebarAgentStatus = "active,shells"
 "##,
     )
     .unwrap();
@@ -105,6 +106,7 @@ visualEffects = "mild"
     assert_eq!(device["askOnExit"], false);
     assert_eq!(device["stopSessionsOnExit"], true);
     assert!(!device.contains_key("visualEffects"));
+    assert_eq!(device["sidebarAgentStatus"], "active,shells");
 }
 
 #[test]
