@@ -175,6 +175,7 @@ export default async function setup() {
       "![pixel](pixel.png) [Notes](../notes.md) [Top](#guide)", "",
       "```ts", "const x = 1;", "```", "",
     ].join("\n"));
+    await writeFile(join(checkout, "docs", "live.md"), "# Live\n");
     await writeFile(join(checkout, "docs", "pixel.png"), Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
     await writeFile(join(checkout, "docs", "shape.svg"),

@@ -124,6 +124,13 @@ export class FilesService {
     return this.hub.call("read", "GET", { query: { path, root: current.root } }).then((reply) => reply.text);
   }
 
+  /** Whether the path is still a file, and its change stamp (mod `ReaderProbe`). */
+  async stat(target: FileTarget): Promise<{ isFile: boolean; stamp: string }> {
+    const { current, path } = this.#path(target);
+    return this.hub.call("fileStat", "GET", { query: { path, root: current.root } })
+      .then(({ isFile, stamp }) => ({ isFile, stamp }));
+  }
+
   async image(target: FileTarget): Promise<Uint8Array> {
     const { current, path } = this.#path(target);
     return this.hub.call("image", "GET", { query: { path, root: current.root } }).then((reply) => reply.data);

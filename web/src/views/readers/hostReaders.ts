@@ -10,7 +10,7 @@ import type { AppContext } from "../../app/context";
 import { requireConnection } from "../../app/services/connection";
 import { baseName, checkoutPath, type FileTarget } from "../../app/services/files";
 import type { BrowseScope } from "../../app/services/projects";
-import { groups, type LayoutNode } from "../../workspace/layout";
+import { findPane, groups, type LayoutNode } from "../../workspace/layout";
 import { openFileView } from "./targets";
 
 export type ReaderCollection = "files" | "search";
@@ -50,7 +50,8 @@ function findReader(app: AppContext, scope: string, key: string, intent: ReaderI
   }
 }
 
-async function launch(app: AppContext, spec: Launch): Promise<string> {
+/** Start a reader session and return its pane props. */
+async function startReader(app: AppContext, spec: Launch): Promise<Record<string, string>> {
   const { hub, services: { projects, sessions } } = app;
   const generation = requireConnection(hub);
   const current = projects.current(spec.scope);
@@ -72,16 +73,47 @@ async function launch(app: AppContext, spec: Launch): Promise<string> {
   if (!sessions.catalog.value.get()?.some((entry) => entry.name === reply.session)) {
     throw new Error("The reader session is unavailable.");
   }
-  return openFileView(app, "terminal", {
+  return {
     session: reply.session, reader: spec.collection, intent: spec.intent, scope: current.key,
     key: spec.key, path: spec.path, line: spec.line ? String(spec.line) : "", label: spec.label,
-  }, ["session"], spec.pinned);
+  };
+}
+
+async function launch(app: AppContext, spec: Launch): Promise<string> {
+  return openFileView(app, "terminal", await startReader(app, spec), ["session"], spec.pinned);
 }
 
 function filePath(target: FileTarget): string {
   const path = checkoutPath(target.scope.root, target.path);
   if (!path || !target.path) throw new Error("Choose a file inside the checkout.");
   return path;
+}
+
+/**
+ * Restart a pager on its changed file in the same pane (mod `Pager.RefreshIfChanged`).
+ * The old session stops once no pane shows it (`watchReaderPanes`). Resolves false
+ * when the pane moved on meanwhile; the new session is then stopped.
+ */
+export async function refreshPager(app: AppContext, paneId: string, target: FileTarget, props: Readonly<Record<string, string>>): Promise<boolean> {
+  const collection: ReaderCollection = props.reader === "search" ? "search" : "files";
+  const intent: ReaderIntent = collection === "search" ? "search" : "view";
+  const line = Number(props.line) || 0;
+  const path = filePath(target);
+  const readers = app.services.readers;
+  const tools = await readers.tools();
+  const next = await startReader(app, {
+    scope: target.scope, intent, collection, pinned: props.pinned === "1", line,
+    command: readers.pagerCommand(tools, path, line),
+    label: props.label || `${intent}-${baseName(target.path)}`, readerPath: path, key: target.path, path: target.path,
+  });
+  const layout = app.workspace.layout.get();
+  const pane = layout && findPane(layout, paneId)?.pane;
+  if (pane?.props.session !== props.session) {
+    void app.hub.call("sessionStop", "POST", { params: { name: next.session! } }).catch(() => {});
+    return false;
+  }
+  app.workspace.setProps(paneId, { session: next.session! });
+  return true;
 }
 
 /**

@@ -60,3 +60,9 @@ reader recognition and quoting; source labels, numbering, and line targets belon
 theme choices retain ownership. Moor uses selection mouse mode: the terminal
 translates both touchpad axes to arrow keys on the alternate screen, and text
 selection remains local.
+
+The web client keeps readers as workspace panes (`web/src/views/readers/`). Pager and
+diff sessions belong to their pane (`watchReaderPanes` stops them when no pane shows
+them); editors outlive their pane, so the Open section lists them from their sessions.
+`readerRefresh.ts` owns file following: a refreshed pager swaps the session prop in
+place rather than replacing the pane, which would bring a background tab forward.
