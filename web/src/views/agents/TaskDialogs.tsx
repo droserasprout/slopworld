@@ -13,11 +13,18 @@ import { workerRequest } from "./workerDraft";
 
 const lastWorktree = new Map<string, string>();
 
-export function openWorkerDialog(project = "", caller?: string): void {
-  openDialog("Spawn worker", (close) => <WorkerDialog {...{ project, caller, close }} />, { wide: true, resizable: true, minSize: "initial" });
+/** Prefill and follow-up for a dialog opened from a board card (`BoardView.Tasks`). */
+export interface TaskDialogOptions {
+  readonly body?: string;
+  /** Called with the created task's ID, which the card then links. */
+  readonly created?: (task: string) => void;
 }
 
-function WorkerDialog(props: { close: () => void; project: string; caller?: string }) {
+export function openWorkerDialog(project = "", caller?: string, options: TaskDialogOptions = {}): void {
+  openDialog("Spawn worker", (close) => <WorkerDialog {...{ project, caller, close, options }} />, { wide: true, resizable: true, minSize: "initial" });
+}
+
+function WorkerDialog(props: { close: () => void; project: string; caller?: string; options: TaskDialogOptions }) {
   const app = useApp();
   const { hub, services: { launchCatalog, tasks, projects, sessions } } = app;
   const generation = hub.generation;
@@ -33,7 +40,7 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
   const [base, setBase] = createSignal("");
   const [caller, setCaller] = createSignal(props.caller ?? "");
   const [template, setTemplate] = createSignal<string>();
-  const [body, setBody] = createSignal("");
+  const [body, setBody] = createSignal(props.options.body ?? "");
   const [durable, setDurable] = createSignal(true);
   const [attempt, retryBase] = createSignal(0);
   const [resolved, setResolved] = createSignal({ key: "", commit: "", error: "", busy: false });
@@ -118,6 +125,7 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
         const id = result.task?.id;
         const name = result.worker?.session;
         props.close();
+        if (id) props.options.created?.(id);
         if (id && name) {
           void sessions.waitForWorker(generation, name, id).then((session) => {
             if (checkout === "@new") void projects.catalog.refresh().then(() => {
@@ -168,7 +176,7 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
             <Status busy={resolved().busy} error={resolved().error}>{commit()}</Status>
           </div>
         </Show>
-        <Field label="Task"><TextArea rows={6} onInput={setBody} /></Field>
+        <Field label="Task"><TextArea rows={6} initial={body()} onInput={setBody} /></Field>
         <Checkbox checked={durable} onChange={setDurable} label="Keep worker after exit" />
       </fieldset>
       <FormActions close={props.close} busy={submit.busy()} error={submit.error()} submit="Spawn" disabled={!ready()} />
@@ -176,22 +184,22 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
   );
 }
 
-export function openAssignmentDialog(recipient = ""): void {
+export function openAssignmentDialog(recipient = "", options: TaskDialogOptions = {}): void {
   openDialog(recipient ? `Delegate task to '${recipient}'` : "Delegate task",
-    (close) => <AssignmentDialog {...{ recipient, close }} />, { resizable: true, minSize: "initial" });
+    (close) => <AssignmentDialog {...{ recipient, close, options }} />, { resizable: true, minSize: "initial" });
 }
 
 function eligibleRecipient(session: SessionView): boolean {
   return !session.host && !session.ephemeral && !!session.name;
 }
 
-function AssignmentDialog(props: { recipient: string; close: () => void }) {
+function AssignmentDialog(props: { recipient: string; close: () => void; options: TaskDialogOptions }) {
   const app = useApp();
   const { sessions, tasks } = app.services;
   const generation = app.hub.generation;
   const choices = useValue(sessions.catalog.value);
   const [recipient, setRecipient] = createSignal(props.recipient);
-  const [body, setBody] = createSignal("");
+  const [body, setBody] = createSignal(props.options.body ?? "");
   const submit = useSubmission();
   const candidates = () => (choices() ?? []).filter(eligibleRecipient)
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
@@ -202,8 +210,11 @@ function AssignmentDialog(props: { recipient: string; close: () => void }) {
       void submit.run(async () => {
         requireConnection(app.hub, generation);
         if (!ready()) throw new Error("Choose an available agent and enter a task.");
-        await tasks.assign(recipient(), body().trim());
-      }, props.close);
+        return tasks.assign(recipient(), body().trim());
+      }, (task) => {
+        props.close();
+        if (task) props.options.created?.(task);
+      });
     }}>
       <fieldset class="agent-fields" disabled={submit.busy()}>
         <Field label="Agent">
@@ -212,7 +223,7 @@ function AssignmentDialog(props: { recipient: string; close: () => void }) {
             ...candidates().map((session) => ({ value: session.name, label: `${session.name} · ${session.project || "no project"}` })),
           ]} />
         </Field>
-        <Field label="Task"><TextArea rows={6} onInput={setBody} /></Field>
+        <Field label="Task"><TextArea rows={6} initial={body()} onInput={setBody} /></Field>
       </fieldset>
       <FormActions close={props.close} busy={submit.busy()} error={submit.error()} submit="Delegate" disabled={!ready()} />
     </form>

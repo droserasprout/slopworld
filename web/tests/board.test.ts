@@ -1,0 +1,167 @@
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { describe, expect, it } from "vitest";
+import {
+  BoardCardSchema, BoardColumnSchema, BoardLinkSchema, ProjectBoardSchema, TaskSchema,
+  type BoardCard, type ProjectBoard,
+} from "../src/protocol/gen/slopworld_pb";
+import {
+  assigneeChoices, assigneeLabel, boardColumns, boardLabel, initials, linkKinds, linkLabel, linkReady,
+  linkSuggestions, resolveCard, storedTarget, suggestionText, type LinkContext,
+} from "../src/views/board/boardModel";
+
+const card = (id: string, fields: MessageInitShape<typeof BoardCardSchema> = {}): BoardCard =>
+  create(BoardCardSchema, { id, key: id.toUpperCase(), title: `Title ${id}`, ...fields });
+
+function board(id: string, columns: Record<string, BoardCard[]>, fields: MessageInitShape<typeof ProjectBoardSchema> = {}): ProjectBoard {
+  return create(ProjectBoardSchema, {
+    id, name: id, prefix: "B",
+    columns: Object.entries(columns).map(([name, cards]) => create(BoardColumnSchema, { id: name, name, cards })),
+    ...fields,
+  });
+}
+
+const ids = (cards: readonly BoardCard[]) => cards.map((each) => each.id);
+
+describe("board filters", () => {
+  const sample = board("b", {
+    todo: [card("a", { title: "Fix login", assignee: "host" }), card("b", { description: "flaky TEST", assignee: "bot" })],
+    done: [card("c", { previousKeys: ["OLD-7"] })],
+  });
+
+  it("matches key, former keys, title and description, case-insensitively", () => {
+    expect(ids(boardColumns(sample, "login", null, null)[0]!.cards)).toEqual(["a"]);
+    expect(ids(boardColumns(sample, "test", null, null)[0]!.cards)).toEqual(["b"]);
+    expect(ids(boardColumns(sample, "old-7", null, null)[1]!.cards)).toEqual(["c"]);
+    expect(ids(boardColumns(sample, " b ", null, null)[0]!.cards)).toEqual(["b"]);
+  });
+
+  it("filters by assignee, with empty as unassigned and null as anyone", () => {
+    expect(ids(boardColumns(sample, "", "bot", null)[0]!.cards)).toEqual(["b"]);
+    expect(ids(boardColumns(sample, "", "", null)[1]!.cards)).toEqual(["c"]);
+    expect(boardColumns(sample, "", null, null).map((column) => column.cards.length)).toEqual([2, 1]);
+  });
+
+  it("keeps the unfiltered count for each list", () => {
+    expect(boardColumns(sample, "login", null, null).map((column) => column.total)).toEqual([2, 1]);
+  });
+});
+
+describe("pending moves", () => {
+  const sample = board("b", { todo: [card("a"), card("b"), card("c")], done: [card("d")] });
+
+  it("shows a card move before the daemon answers", () => {
+    const columns = boardColumns(sample, "", null, { kind: "card", card: "a", column: "done", before: "d" });
+    expect(columns.map((column) => ids(column.cards))).toEqual([["b", "c"], ["a", "d"]]);
+  });
+
+  it("appends a card when before is empty, and reorders within a list", () => {
+    expect(ids(boardColumns(sample, "", null, { kind: "card", card: "a", column: "todo", before: "" })[0]!.cards))
+      .toEqual(["b", "c", "a"]);
+    expect(ids(boardColumns(sample, "", null, { kind: "card", card: "c", column: "todo", before: "a" })[0]!.cards))
+      .toEqual(["c", "a", "b"]);
+  });
+
+  it("moves a list before another or to the end", () => {
+    expect(boardColumns(sample, "", null, { kind: "column", column: "done", before: "todo" }).map((column) => column.id))
+      .toEqual(["done", "todo"]);
+    expect(boardColumns(sample, "", null, { kind: "column", column: "todo", before: "" }).map((column) => column.id))
+      .toEqual(["done", "todo"]);
+  });
+
+  it("ignores a move whose card has gone", () => {
+    const columns = boardColumns(sample, "", null, { kind: "card", card: "zz", column: "done", before: "" });
+    expect(columns.map((column) => ids(column.cards))).toEqual([["a", "b", "c"], ["d"]]);
+  });
+});
+
+describe("assignees and labels", () => {
+  it("labels the host as You and an empty assignee as Unassigned", () => {
+    expect(assigneeLabel("")).toBe("Unassigned");
+    expect(assigneeLabel("host")).toBe("You");
+    expect(assigneeLabel("alice")).toBe("alice");
+  });
+
+  it("lists Unassigned, You, agents before workers, then names only on cards", () => {
+    const sample = board("b", { todo: [card("a", { assignee: "zed" }), card("b", { assignee: "alice" })] });
+    const choices = assigneeChoices(sample, [{ name: "w1", worker: true }, { name: "bob", worker: false }, { name: "alice", worker: false }]);
+    expect(choices.map((choice) => choice.label))
+      .toEqual(["Unassigned", "You", "Agent · alice", "Agent · bob", "Worker · w1", "zed"]);
+  });
+
+  it("adds the board ID only when another board shares the name", () => {
+    const one = board("p1", {}, { name: "Main" });
+    const two = board("p2", {}, { name: "Main", archived: true });
+    const other = board("p3", {}, { name: "Other" });
+    expect(boardLabel([one, two, other], one)).toBe("Main · p1");
+    expect(boardLabel([one, two, other], two)).toBe("Main (archived) · p2");
+    expect(boardLabel([one, two, other], other)).toBe("Other");
+  });
+
+  it("draws initials, and You for the host", () => {
+    expect(initials("host")).toBe("You");
+    expect(initials("code-reviewer")).toBe("CR");
+    expect(initials("alice")).toBe("AL");
+  });
+});
+
+describe("card links", () => {
+  const here = board("here", { todo: [card("a", { key: "K-1" }), card("b", { key: "K-2" })] });
+  const there = board("there", { todo: [card("c", { key: "K-1" }), card("d", { key: "X-9", title: "Elsewhere" })] });
+  const task = create(TaskSchema, { id: "t1", body: "Do the thing", status: "working" });
+  const context: LinkContext = {
+    boards: [here, there], board: here, tasks: [task],
+    worktrees: [{ path: "/w/feature", project: "proj", label: "feature" }],
+  };
+
+  it("resolves IDs exactly, unique keys anywhere, and shared keys on the owner's board", () => {
+    expect(resolveCard([here, there], here, "d")?.card.id).toBe("d");
+    expect(resolveCard([here, there], here, "x-9")?.card.id).toBe("d");
+    expect(resolveCard([here, there], here, "K-1")?.card.id).toBe("a");
+    expect(resolveCard([here, there], there, "K-1")?.card.id).toBe("c");
+    expect(resolveCard([here, there], here, "nope")).toBeUndefined();
+  });
+
+  it("labels card, worktree and task links", () => {
+    const link = (kind: string, target: string) => create(BoardLinkSchema, { kind, target });
+    expect(linkLabel(link("card", "d"), context)).toBe("X-9 · Elsewhere");
+    expect(linkLabel(link("worktree", "/w/feature"), context)).toBe("feature");
+    expect(linkLabel(link("task", "t1"), context)).toBe("Do the thing · working");
+    expect(linkLabel(link("url", "https://x"), context)).toBe("https://x");
+  });
+
+  it("stores a card link by ID and a picked worktree by path", () => {
+    expect(storedTarget("card", "x-9", context)).toBe("d");
+    expect(storedTarget("worktree", "feature", context, context.worktrees[0])).toBe("/w/feature");
+    expect(storedTarget("worktree", "typed", context, context.worktrees[0])).toBe("typed");
+  });
+
+  it("refuses empty values, the card itself, unknown cards and links it already has", () => {
+    const owner = card("a", { key: "K-1", links: [create(BoardLinkSchema, { kind: "card", target: "d" })] });
+    expect(linkReady("url", "  ", owner, context)).toBe(false);
+    expect(linkReady("card", "K-1", owner, context)).toBe(false);
+    expect(linkReady("card", "nope", owner, context)).toBe(false);
+    expect(linkReady("card", "X-9", owner, context)).toBe(false);
+    expect(linkReady("card", "K-2", owner, context)).toBe(true);
+  });
+
+  it("suggests other cards, tasks and worktrees matching the text, at most six", () => {
+    const owner = here.columns[0]!.cards[0]!;
+    expect(linkSuggestions("card", "else", owner, context).map((choice) => choice.value)).toEqual(["d"]);
+    expect(linkSuggestions("card", "", owner, context).map((choice) => choice.value)).not.toContain("a");
+    expect(linkSuggestions("task", "thing", owner, context).map((choice) => choice.value)).toEqual(["t1"]);
+    expect(linkSuggestions("worktree", "", owner, context)[0]).toEqual({ value: "/w/feature", label: "proj / feature" });
+    const many = board("many", { todo: Array.from({ length: 9 }, (_, i) => card(`m${i}`)) });
+    expect(linkSuggestions("card", "", many.columns[0]!.cards[0]!, { ...context, boards: [many], board: many })).toHaveLength(6);
+  });
+
+  it("fills a picked card by key when the key resolves back to it", () => {
+    expect(suggestionText("card", { value: "d", label: "" }, context)).toBe("X-9");
+    expect(suggestionText("card", { value: "c", label: "" }, context)).toBe("c");
+    expect(suggestionText("worktree", { value: "/w/feature", label: "" }, context)).toBe("feature");
+  });
+
+  it("offers the standard kinds, then kinds other cards use", () => {
+    const custom = board("c", { todo: [card("a", { links: [create(BoardLinkSchema, { kind: "pr", target: "1" })] })] });
+    expect(linkKinds(custom)).toEqual(["worktree", "task", "card", "branch", "file", "url", "pr"]);
+  });
+});

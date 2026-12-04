@@ -55,7 +55,8 @@ async function stop(service: Service | undefined) {
 }
 
 async function ready(service: Service, url: string, headers?: HeadersInit) {
-  const deadline = Date.now() + 15_000;
+  // A cold Vite start on a busy host alone can take over 15 s.
+  const deadline = Date.now() + 60_000;
   do {
     const { child } = service;
     if (!child.pid || child.exitCode !== null || child.signalCode !== null) break;
