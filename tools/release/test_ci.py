@@ -120,7 +120,7 @@ def test_deleted_remote_tag_is_not_recreated(bundle: Path, release: gates.Releas
 def test_ci_does_not_reuse_old_output(bundle: Path, release: gates.Release) -> None:
     with patch.object(ci, 'run') as run:
         with pytest.raises(ValueError, match='empty'):
-            ci.build(bundle, release)
+            ci.build(bundle, release, 'amd64')
         run.assert_not_called()
 
 
@@ -134,13 +134,51 @@ def test_failed_build_cannot_package(
         patch.object(
             ci, 'run', side_effect=[None] * failed_stage + [subprocess.CalledProcessError(1, ['just'])]
         ) as run,
-        patch.object(publish, 'package') as package,
+        patch.object(publish, 'package_architecture') as package,
     ):
         with pytest.raises(subprocess.CalledProcessError):
-            ci.build(tmp_path, release)
+            ci.build(tmp_path, release, 'amd64')
         package.assert_not_called()
         if failed_stage == 1:
             assert run.call_args.args[0][-1] == 'daemon-build'
+
+
+def write_packages(directory: Path, version: str, architecture: str) -> list[Path]:
+    paths = [directory / name for name in publish.package_names(version, architecture)]
+    for path in paths:
+        path.write_text(path.name)
+    return paths
+
+
+def test_arm64_build_packages_without_host_gates(tmp_path: Path, release: gates.Release) -> None:
+    with (
+        patch.object(ci, 'validate'),
+        patch.object(ci, 'run') as run,
+        patch.object(
+            publish,
+            'package_architecture',
+            side_effect=lambda output, revision, version, architecture: write_packages(output, version, architecture),
+        ) as package,
+    ):
+        ci.build(tmp_path, release, 'arm64')
+    run.assert_not_called()
+    package.assert_called_once_with(tmp_path, release.revision, release.version, 'arm64')
+    assert sorted(path.name for path in tmp_path.iterdir()) == sorted(publish.package_names(release.version, 'arm64'))
+    assert all('aarch64' in name or 'arm64' in name for name in publish.package_names(release.version, 'arm64'))
+    assert not any(name.endswith('.pkg.tar.zst') for name in publish.package_names(release.version, 'arm64'))
+
+
+def test_assemble_requires_every_architecture_and_writes_verified_bundle(
+    tmp_path: Path, release: gates.Release, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(changelog, 'description', lambda *args: 'Release notes\n')
+    write_packages(tmp_path, release.version, 'amd64')
+    with patch.object(ci, 'validate'), pytest.raises(ValueError, match='missing or unexpected'):
+        ci.assemble(tmp_path, release)
+    write_packages(tmp_path, release.version, 'arm64')
+    with patch.object(ci, 'validate'):
+        ci.assemble(tmp_path, release)
+    assert len(ci.verify(tmp_path, release)) == len(ci.asset_names(release.version)) + 1
 
 
 def test_release_workflow_gates_publication_and_downloads_exact_artifact() -> None:
@@ -148,20 +186,23 @@ def test_release_workflow_gates_publication_and_downloads_exact_artifact() -> No
     jobs = workflow['jobs']
     assert jobs['test']['with']['ref'] == '${{ needs.prepare.outputs.commit }}'
     assert set(jobs['package']['needs']) == {'prepare', 'test'}
-    assert set(jobs['publish']['needs']) == {'prepare', 'package', 'image'}
+    assert [entry['arch'] for entry in jobs['package']['strategy']['matrix']['include']] == list(ci.ARCHITECTURES)
+    assert set(jobs['assemble']['needs']) == {'prepare', 'package'}
+    assert set(jobs['publish']['needs']) == {'prepare', 'assemble', 'image'}
     for name in ('publish', 'image'):
         assert jobs[name]['if'] == "needs.prepare.outputs.mode == 'release'"
     steps = jobs['publish']['steps']
     download = next(step for step in steps if step.get('uses', '').startswith('actions/download-artifact@'))
-    assert download['with']['artifact-ids'] == '${{ needs.package.outputs.artifact }}'
+    assert download['with']['artifact-ids'] == '${{ needs.assemble.outputs.artifact }}'
     assert steps[-1]['run'] == 'just release-ci-publish'
     assert jobs['package']['permissions']['contents'] == 'read'
     assert jobs['publish']['permissions']['contents'] == 'write'
     assert workflow['concurrency']['group'] == 'release-v2-${{ github.ref }}'
     assert workflow['concurrency']['cancel-in-progress'] == 'true'
     commands = [step['run'] for step in jobs['package']['steps'] if 'run' in step]
-    package = commands.index('just release-ci-package "$MODE"')
-    assert package >= 0
+    assert 'just release-ci-package "$MODE" "$ARCH"' in commands
+    assembled = [step['run'] for step in jobs['assemble']['steps'] if 'run' in step]
+    assert 'just release-ci-assemble "$MODE"' in assembled
 
 
 @pytest.mark.parametrize('state', ['published', 'missing', 'moved', 'matching'])
@@ -191,3 +232,17 @@ def test_preview_rejects_changed_coordinator_identity(monkeypatch: pytest.Monkey
         pytest.raises(ValueError, match=setting),
     ):
         ci.identity(preview=True)
+
+
+@pytest.mark.parametrize('architecture', ci.ARCHITECTURES)
+def test_installer_downloads_the_published_package_names(architecture: str) -> None:
+    from tools.host.release_installer import COMPONENTS
+    from tools.host.release_installer import Host
+
+    published = set(publish.package_names('1.2.3', architecture))
+    for distribution in publish.DISTRIBUTIONS[architecture]:
+        host = Host(distribution, architecture, distribution)
+        assert host.components() == list(COMPONENTS)
+        assert {host.asset(component, '1.2.3') for component in COMPONENTS} <= published
+    if 'arch' not in publish.DISTRIBUTIONS[architecture]:
+        assert Host('arch', architecture, 'arch').components() == []

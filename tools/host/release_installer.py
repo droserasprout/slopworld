@@ -45,7 +45,9 @@ class Host:
         return f'{component}-{version}-{suffix[self.distribution]}'
 
     def components(self) -> list[str]:
-        return list(COMPONENTS) if self.architecture == 'amd64' else []
+        # Arch Linux packages are x86_64 only; Debian and Fedora also ship arm64.
+        shipped = self.architecture == 'amd64' or self.distribution != 'arch'
+        return list(COMPONENTS) if shipped else []
 
 
 def detect_host() -> Host:

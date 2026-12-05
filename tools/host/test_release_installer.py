@@ -36,6 +36,8 @@ def test_file_and_explicit_invocations_preserve_input(arguments: list[str]) -> N
     [
         ('ubuntu', 'x86_64', 'debian', list(installer.COMPONENTS)),
         ('arch', 'x86_64', 'arch', list(installer.COMPONENTS)),
+        ('debian', 'aarch64', 'debian', list(installer.COMPONENTS)),
+        ('fedora', 'aarch64', 'fedora', list(installer.COMPONENTS)),
     ],
 )
 def test_host_selects_only_shipped_components(
@@ -57,7 +59,6 @@ def test_host_selects_only_shipped_components(
     [
         ('Darwin', 'arch', 'x86_64'),
         ('Linux', 'arch', 'aarch64'),
-        ('Linux', 'debian', 'aarch64'),
         ('Linux', 'unknown', 'x86_64'),
         ('Linux', 'debian', 'riscv64'),
     ],

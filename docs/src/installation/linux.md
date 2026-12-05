@@ -6,7 +6,7 @@ To run the daemon in Docker, see [Sidecar mode](sidecar.md).
 
 ## Requirements
 
-- **Native daemon:** x86_64 Linux with systemd user services and scopes. The package manager installs Bubblewrap, passt, ripgrep, Git, and tmux 3.7 or newer, and by default the recommended bat, less, and micro for paging, highlighting, and editing. Without them, Auto falls back to `more` and the first editor found (`nano`, `vim`, or `vi`). A dedicated daemon host can run headless.
+- **Native daemon:** x86_64 or ARM64 Linux (Arch: x86_64 only) with systemd user services and scopes. The package manager installs Bubblewrap, passt, ripgrep, Git, and tmux 3.7 or newer, and by default the recommended bat, less, and micro for paging, highlighting, and editing. Without them, Auto falls back to `more` and the first editor found (`nano`, `vim`, or `vi`). A dedicated daemon host can run headless.
 
 ## Interactive installer
 
@@ -35,8 +35,9 @@ Press Enter to apply changes, or Q/Esc to cancel. If terminal controls are
 unavailable, the installer falls back to numbered toggles.
 Installed components are preselected and their versions are shown alongside the
 target release. **Unchecking an installed component uninstalls it.** Selecting
-`slopd` also selects its required `slopctl` package. Packages are x86_64 only; on
-ARM64, use the [container](sidecar.md).
+`slopd` also selects its required `slopctl` package. Debian and Fedora packages
+are built for x86_64 and ARM64; Arch packages for x86_64 only. On ARM64 Arch, use the
+[container](sidecar.md).
 
 The installer downloads the selected packages and checksums from one GitHub release
 into a private directory under `/tmp`, verifies every package, and invokes the
@@ -102,10 +103,11 @@ sudo pacman -U ./slopd-{{#constant release_version}}-x86_64.pkg.tar.zst ./slopct
 Download and install the deb packages:
 
 ```sh
+arch=$(dpkg --print-architecture)
 for package in slopd slopctl; do
-  wget "https://github.com/droserasprout/slopworld/releases/download/{{#constant release_tag}}/${package}-{{#constant release_version}}-amd64.deb"
+  wget "https://github.com/droserasprout/slopworld/releases/download/{{#constant release_tag}}/${package}-{{#constant release_version}}-${arch}.deb"
 done
-sudo apt install ./slopd-{{#constant release_version}}-amd64.deb ./slopctl-{{#constant release_version}}-amd64.deb
+sudo apt install "./slopd-{{#constant release_version}}-${arch}.deb" "./slopctl-{{#constant release_version}}-${arch}.deb"
 ```
 
 Older releases don't have tmux 3.7 in repositories or backports.
@@ -121,10 +123,11 @@ echo 'deb https://deb.debian.org/debian trixie-backports main' | sudo tee /etc/a
 sudo apt update
 sudo apt install tmux/trixie-backports
 
+arch=$(dpkg --print-architecture)
 for package in slopd slopctl; do
-  wget "https://github.com/droserasprout/slopworld/releases/download/{{#constant release_tag}}/${package}-{{#constant release_version}}-amd64.deb"
+  wget "https://github.com/droserasprout/slopworld/releases/download/{{#constant release_tag}}/${package}-{{#constant release_version}}-${arch}.deb"
 done
-sudo apt install ./slopd-{{#constant release_version}}-amd64.deb ./slopctl-{{#constant release_version}}-amd64.deb
+sudo apt install "./slopd-{{#constant release_version}}-${arch}.deb" "./slopctl-{{#constant release_version}}-${arch}.deb"
 ```
 
 ### Fedora
@@ -132,10 +135,11 @@ sudo apt install ./slopd-{{#constant release_version}}-amd64.deb ./slopctl-{{#co
 Download and install the Fedora packages:
 
 ```sh
+arch=$(uname -m)
 for package in slopd slopctl; do
-  wget "https://github.com/droserasprout/slopworld/releases/download/{{#constant release_tag}}/${package}-{{#constant release_version}}-x86_64.rpm"
+  wget "https://github.com/droserasprout/slopworld/releases/download/{{#constant release_tag}}/${package}-{{#constant release_version}}-${arch}.rpm"
 done
-sudo dnf install ./slopd-{{#constant release_version}}-x86_64.rpm ./slopctl-{{#constant release_version}}-x86_64.rpm
+sudo dnf install "./slopd-{{#constant release_version}}-${arch}.rpm" "./slopctl-{{#constant release_version}}-${arch}.rpm"
 ```
 
 The RPM requires Fedora 43 library versions. To build for another Fedora release, see [Fedora packages](../development/releases.md#fedora-packages).

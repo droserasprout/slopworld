@@ -21,8 +21,10 @@ Start with [Build from source](build.md) for the toolchain and checks.
 
 The **Release** workflow requires the tagged commit to belong to `origin/main`.
 It resolves one commit, runs the reusable test workflow against it, and then
-builds Arch, Debian, and Fedora packages. The bundle includes the packages, the
-standalone `install.py` installer, and their checksums. A tagged release also
+builds Arch, Debian, and Fedora packages for x86_64, and Debian and Fedora packages
+for ARM64 on a native ARM runner. The test workflow runs the Rust tests on both
+architectures. An assemble job combines the packages with the standalone
+`install.py` installer, release notes, `SHA256SUMS`, and `release.json`. A tagged release also
 publishes the multi-architecture container image `ghcr.io/droserasprout/slopd`
 from `docker/Dockerfile`, tagged with the version and `latest`. Native
 packages compile in their distribution containers. The build consumes committed
@@ -93,7 +95,8 @@ still receive updates.
 
 `just release-package` retains the full local generation, validation, and
 packaging flow. It requires a clean tagged commit on `main` (or a detached tagged
-commit belonging to `main`), an x86_64 Linux build host, and Podman. Set
+commit belonging to `main`), an x86_64 Linux build host, and Podman. It packages
+x86_64 only; hosted releases add ARM64. Set
 `CONTAINER=docker` to use Docker. All native packages build in containers. Install [mdBook](contributing.md#documentation) for book
 validation. Output goes to
 `dist/{{#constant release_version}}/`; set `RELEASE_DIR` to override it.

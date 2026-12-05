@@ -54,14 +54,21 @@ jobs:
       ref: ${{ needs.prepare.outputs.commit }}
 
   package:
+    name: Package (${{ matrix.arch }})
     needs: [prepare, test]
-    runs-on: ubuntu-24.04
+    # Each architecture compiles natively; Arch Linux packages are amd64 only.
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       id-token: write
       attestations: write
-    outputs:
-      artifact: ${{ steps.upload.outputs.artifact-id }}
     env:
       CONTAINER: docker
       RELEASE_REVISION: ${{ needs.test.outputs.commit }}
@@ -94,11 +101,57 @@ jobs:
         with:
           tool: mdbook@0.5.4
       - name: Build native packages
-        run: just release-ci-package "$MODE"
-      - name: Attest exact release files
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: just release-ci-package "$MODE" "$ARCH"
+      - name: Attest exact packages
         uses: actions/attest@v4
         with:
           subject-path: dist/release/*
+      - name: Save packages
+        uses: actions/upload-artifact@v6
+        with:
+          name: packages-${{ matrix.arch }}-${{ needs.prepare.outputs.version }}
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 30
+
+  assemble:
+    needs: [prepare, package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      RELEASE_REVISION: ${{ needs.prepare.outputs.commit }}
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+      MODE: ${{ needs.prepare.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build-tools
+      - name: Download this run's packages
+        uses: actions/download-artifact@v7
+        with:
+          pattern: packages-*-${{ needs.prepare.outputs.version }}
+          path: dist/release
+          merge-multiple: true
+      - name: Add installer, checksums, notes and manifest
+        run: just release-ci-assemble "$MODE"
+      - name: Attest release metadata
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            dist/release/install.py
+            dist/release/SHA256SUMS
+            dist/release/release-notes.md
+            dist/release/release.json
       - name: Save release bundle
         id: upload
         uses: actions/upload-artifact@v6
@@ -110,7 +163,7 @@ jobs:
 
   image:
     if: needs.prepare.outputs.mode == 'release'
-    needs: [prepare, package]
+    needs: [prepare, assemble]
     uses: ./.github/workflows/image.yml
     permissions:
       contents: read
@@ -120,7 +173,7 @@ jobs:
 
   publish:
     if: needs.prepare.outputs.mode == 'release'
-    needs: [prepare, package, image]
+    needs: [prepare, assemble, image]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -139,7 +192,7 @@ jobs:
       - name: Download this run's exact build
         uses: actions/download-artifact@v7
         with:
-          artifact-ids: ${{ needs.package.outputs.artifact }}
+          artifact-ids: ${{ needs.assemble.outputs.artifact }}
           path: dist/release
           merge-multiple: true
       - name: Verify provenance and publish without rebuilding

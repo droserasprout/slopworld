@@ -11,7 +11,6 @@ from unittest.mock import patch
 import pytest
 
 from tools.release import changelog
-from tools.release import ci
 from tools.release import gates
 from tools.release import publish
 from tools.release import staging
@@ -184,7 +183,8 @@ def test_native_packages_are_included_in_checksums_and_outputs(inputs: Path, tmp
         for product in staging.NATIVE_PRODUCTS
     ]
     assert names[-2:] == ['install.py', 'SHA256SUMS']
-    assert [*names, 'release-notes.md'] == ci.asset_names('1.0.0')
+    # Local releases package the build host's architecture; hosted releases add arm64.
+    assert names == [*publish.package_names('1.0.0', 'amd64'), 'install.py', 'SHA256SUMS']
     assert (output / 'install.py').read_bytes() == (inputs / 'tools/host/release_installer.py').read_bytes()
     assert len(assets[-1].read_text().splitlines()) == 7
     for line in assets[-1].read_text().splitlines():
