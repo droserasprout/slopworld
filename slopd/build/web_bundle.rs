@@ -10,10 +10,21 @@ pub(super) fn generate() -> io::Result<()> {
     writeln!(output, "static EMBEDDED: &[(&str, &[u8])] = &[")?;
     if std::env::var("PROFILE").as_deref() == Ok("release") {
         println!("cargo:rerun-if-env-changed=SLOPWORLD_DIST");
-        let bundle = std::env::var_os("SLOPWORLD_DIST")
-            .map_or_else(|| PathBuf::from("../web/dist"), PathBuf::from);
+        // Packaging names a freshly built bundle and must not ship without it;
+        // other release builds embed web/dist when one has been built.
+        let requested = std::env::var_os("SLOPWORLD_DIST").map(PathBuf::from);
+        let bundle = requested
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("../web/dist"));
         println!("cargo:rerun-if-changed={}", bundle.display());
-        if bundle.join("index.html").is_file() {
+        let present = bundle.join("index.html").is_file();
+        if requested.is_some() && !present {
+            return Err(io::Error::other(format!(
+                "SLOPWORLD_DIST has no index.html: {}",
+                bundle.display()
+            )));
+        }
+        if present {
             let bundle = bundle.canonicalize()?;
             write_entries(&bundle, &bundle, &mut output)?;
         }

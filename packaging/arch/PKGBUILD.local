@@ -12,7 +12,7 @@ pkgdesc="SlopWorld session daemon and command-line client"
 arch=('x86_64')
 url="https://github.com/droserasprout/slopworld"
 license=('MIT')
-makedepends=('cargo' 'git' 'lld' 'just' 'protobuf' 'python' 'uv' 'alsa-lib' 'dbus' 'systemd')
+makedepends=('cargo' 'git' 'lld' 'just' 'nodejs' 'npm' 'protobuf' 'python' 'uv' 'alsa-lib' 'dbus' 'systemd')
 options=('!strip' '!debug')
 source=()
 source "$startdir/packages.sh"
@@ -37,6 +37,8 @@ prepare() {
     --exclude=./priv
     --exclude=./target
     --exclude=./dist
+    --exclude=./web/dist
+    --exclude=./web/node_modules
     --exclude=./coverage
     --exclude=./slopd/target
     --exclude=./bench/ipc/rust/target
@@ -59,6 +61,7 @@ prepare() {
   export RUSTUP_TOOLCHAIN=stable
   cargo fetch --manifest-path slopd/Cargo.toml --locked
   uv sync --locked --no-python-downloads
+  just client-install
 }
 
 build() {
@@ -66,6 +69,9 @@ build() {
   local _version
   _version="$(cat .slopworld-build-version)"
   export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR="$PWD/target" SLOPWORLD_BUILD_VERSION="$_version"
+  # slopd embeds the client; build it fresh rather than reuse a checkout's web/dist.
+  just VERSION="$_version" client-bundle "$PWD/dist/web"
+  export SLOPWORLD_DIST="$PWD/dist/web"
   UV_OFFLINE=true just BUILD=release CARGOFLAGS='--release --frozen' VERSION="$_version" build
 }
 

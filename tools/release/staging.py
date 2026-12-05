@@ -1,13 +1,28 @@
 """Own distribution product lists, common system payloads, notices, and file permissions."""
 
+import os
 import shutil
 from pathlib import Path
 
 from tools import ROOT
 from tools import cli_completions
+from tools.utils import run
 
 NATIVE_PRODUCTS = ('slopd', 'slopctl')
 BINARIES = NATIVE_PRODUCTS
+# Release slopd builds embed this bundle (SLOPWORLD_DIST). web/dist is not used:
+# live deployments rebuild it in place and keep old hashed assets.
+WEB_BUNDLE = 'dist/web'
+
+
+def build_web_bundle(root: Path, version: str) -> Path:
+    """Install locked client dependencies and build the bundle into an emptied directory."""
+    bundle = root / WEB_BUNDLE
+    shutil.rmtree(bundle, ignore_errors=True)
+    run([os.environ['JUST_CMD'], f'VERSION={version}', 'client-install', 'client-bundle', str(bundle)])
+    if not (bundle / 'index.html').is_file():
+        raise ValueError(f'Client build produced no index.html in {bundle}')
+    return bundle
 
 
 def copy_file(source: Path, destination: Path) -> None:

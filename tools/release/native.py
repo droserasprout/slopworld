@@ -54,13 +54,15 @@ def main() -> None:
         version = os.environ.get('VERSION') or from_git(package_version(ROOT))
         validate_version(version)
         revision = run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+        bundle = staging.build_web_bundle(ROOT, version)
         run(
             [
                 os.environ['JUST_CMD'],
                 'BUILD=release',
                 f'VERSION={version}',
                 'daemon-build',
-            ]
+            ],
+            env={**os.environ, 'SLOPWORLD_DIST': str(bundle)},
         )
         output = Path(os.environ.get(output_setting, f'dist/{args.distribution}'))
         if not output.is_absolute():

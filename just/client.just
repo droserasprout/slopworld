@@ -41,6 +41,11 @@ client-e2e-browser *args:
 client-build:
     cd {{client_dir}} && npm run --silent build
 
+# Build the client into an emptied directory for slopd to embed (release packaging)
+[group('client')]
+client-bundle dir:
+    cd {{client_dir}} && env ${VERSION:+SLOPWORLD_BUILD_VERSION="$VERSION"} npm run --silent build -- --outDir {{ quote(absolute_path(dir)) }} --emptyOutDir
+
 # Build the Linux desktop shell (pass --debug --no-bundle for a smoke check)
 [group('client')]
 client-tauri *args:
