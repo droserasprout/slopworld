@@ -1,8 +1,8 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { expect, test, type Page } from "@playwright/test";
-import { LibraryItemSchema } from "../src/protocol/gen/slopworld_pb";
+import { LibraryItemSchema, SessionsReplySchema } from "../src/protocol/gen/slopworld_pb";
 
 // File and Git operations run against the daemon, with the mod's menus
 // (`FilesActions.Menu`, `GitView.HeadMenu` / `RowMenu`) and notices.
@@ -157,4 +157,36 @@ test("Library Run starts a host session shown as a compact row under its project
   await expect(errand).toHaveClass(/role-(shell|errand)/, { timeout: 15_000 });
   await expect(errand).toHaveAttribute("aria-level", "2");
   await expect(page.getByRole("textbox", { name: "Terminal input for e2e-errand" })).toBeFocused();
+});
+
+test("Library Run of an Ask item can start the errand in a temporary project", async ({ page }) => {
+  const created = await page.request.post(`${process.env.SLOPWORLD_E2E_URL!}/api/library`, {
+    headers: { "content-type": "application/x-protobuf" },
+    data: Buffer.from(toBinary(LibraryItemSchema, create(LibraryItemSchema, {
+      name: "e2e-scratch", kind: "shell", link: "ask", host: true, agentTemplate: "",
+      text: "echo scratch-$((40 + 2)); pwd; sleep 60",
+    }))),
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  await page.locator(".sidebar-tabs").getByRole("button", { name: "Library" }).click();
+  const entries = page.getByRole("tree", { name: "Library entries" });
+  await entries.getByRole("treeitem", { name: "e2e-scratch", exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Run", exact: true }).click();
+  // Ask lists every project, then the temporary one (`LibraryActions.WhereOptions`).
+  const where = page.getByRole("menuitem");
+  await expect(where.first()).toHaveText(/^E2E-Checkout {2}- {2}\//);
+  const scratch = where.filter({ hasText: /^A temporary project under \// });
+  const root = (await scratch.textContent())!.replace(/^A temporary project under /, "");
+  await scratch.click();
+
+  await expect(page.getByRole("textbox", { name: /^Terminal input for e2e-scratch/ })).toBeFocused({ timeout: 15_000 });
+  const sessions = fromBinary(SessionsReplySchema, await (await page.request.get(`${process.env.SLOPWORLD_E2E_URL!}/api/sessions`)).body()).sessions;
+  const errand = sessions.find(({ name }) => name.startsWith("e2e-scratch"))!;
+  // A new scratch directory under the daemon's temporary root, not the checkout.
+  expect(errand.ephemeral).toBe(true);
+  expect(errand.dir.startsWith(root.replace(/\/$/, "") + "/")).toBe(true);
+  expect(errand.project).not.toBe("E2E-Checkout");
+  // Temporary projects sit with loose sessions in the tree.
+  await expect(agents(page).locator(`[data-session="${errand.name}"]`)).toHaveAttribute("aria-level", "1");
+  await page.request.post(`${process.env.SLOPWORLD_E2E_URL!}/api/sessions/${errand.name}/stop`);
 });

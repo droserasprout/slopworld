@@ -213,7 +213,7 @@ export function fileMenu(app: AppContext, target: FileTarget, directory: boolean
 /** Reveal a path in the Files tab (mod `FilesBrowser.FocusPath`). */
 export function focusInFiles(app: AppContext, target: FileTarget): void {
   app.services.files.reveal(target);
-  app.workspace.showSidebarTab("files");
+  app.workspace.openSidebarTab("files");
 }
 
 /** An open-file row: the file menu plus Focus in Files and Diff (`FilesActions.ReaderMenu`). */

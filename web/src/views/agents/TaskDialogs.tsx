@@ -220,7 +220,7 @@ function AssignmentDialog(props: { recipient: string; close: () => void; options
       <fieldset class="agent-fields" disabled={submit.busy()}>
         <Field label="Agent">
           <Select value={recipient} onChange={setRecipient} options={[
-            { value: "", label: "Choose an agent" },
+            { value: "", label: "Select an agent" },
             ...candidates().map((session) => ({ value: session.name, label: `${session.name} · ${session.project || "no project"}` })),
           ]} />
         </Field>

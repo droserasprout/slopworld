@@ -1,5 +1,7 @@
 # Git view
 
+> **Retired 2026-12-05.** The mod code this note describes was deleted after the TS client in `web/` reached verified parity. Its rules now live in `web/src/` (see the module headers there); keep this note only as history until the mod is gone.
+
 `GitView` owns tree presentation and mutation requests; `GitStore` owns repository identity,
 status, optional counts, and refresh lifetime under shared project/worktree scope IDs.
 The daemon runs inspection, mutations, and diff processes on the host, outside private

@@ -87,7 +87,7 @@ export function StorageSettings(props: { agent: Value<string> }) {
       <Button disabled={unavailable() || !entry.path} onClick={() => {
         // Files shows the folder as its only root, as the mod's Explore does.
         app.services.files.focusStorage(entry.path, entry.project ?? entry.session ?? entry.key);
-        app.workspace.showSidebarTab("files");
+        app.workspace.openSidebarTab("files");
       }}>Explore</Button>
       <Show when={entry.kind === "active" && entry.session}>
         {(session) => <Button disabled={unavailable()} kind="danger" onClick={() => confirm(
