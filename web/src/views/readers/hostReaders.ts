@@ -253,27 +253,35 @@ export function watchReaderPanes(app: AppContext): () => void {
 }
 
 /**
- * Close a reader pane once the daemon drops its session: pager and
- * editor rows are listed from their sessions, so a stopped (ephemeral, removed) reader leaves
- * with its tab. Only a session seen listed and then gone counts; a reader launch
- * waits for the catalog to list its session before the pane opens.
+ * Close reader and editor panes once the daemon drops their session: pager and editor
+ * rows are listed from their sessions, so a stopped (ephemeral, removed) reader leaves
+ * with its tab. The first catalog after each connect also closes panes whose session
+ * is not listed at all: a saved layout restores panes whose session ended while no
+ * client was connected. Later updates close only sessions seen listed and then gone,
+ * because a new reader's pane may open before the pushed catalog lists its session.
  */
 function closeEndedReaders(app: AppContext): () => void {
   let listed = new Set(app.hub.sessions.get().map(({ name }) => name));
-  return app.hub.sessions.subscribe((sessions) => {
-    const next = new Set(sessions.map(({ name }) => name));
-    const gone = [...listed].filter((name) => !next.has(name));
+  let snapshot = false;
+  const connected = app.hub.onConnected(() => { snapshot = true; });
+  const updates = app.hub.sessions.subscribe((sessions) => {
     // A disconnect empties the catalog; that is not the daemon removing sessions.
-    if (app.hub.connected) listed = next;
-    if (!gone.length || !app.hub.connected) return;
+    if (!app.hub.connected) return;
+    const next = new Set(sessions.map(({ name }) => name));
+    const previous = listed;
+    const reconcile = snapshot;
+    const ended = (name: string) => !next.has(name) && (reconcile || previous.has(name));
+    snapshot = false;
+    listed = next;
     const layout = app.workspace.layout.get();
     if (!layout) return;
     for (const { panes } of groups(layout)) {
       for (const pane of panes) {
-        if (pane.view === "terminal" && pane.props.reader && gone.includes(pane.props.session ?? "")) {
+        if (pane.view === "terminal" && pane.props.reader && ended(pane.props.session ?? "")) {
           app.workspace.close(pane.id);
         }
       }
     }
   });
+  return () => { connected(); updates(); };
 }
