@@ -1,6 +1,11 @@
 //! Notice a newer client build served by the daemon (a worktree rebuilt by
-//! `vite build --watch` behind `SLOPD_WEB_DIR`, or a redeploy) and offer to reload.
-//! The entry script's content hash names the build; index.html is never cached.
+//! `vite build --watch` behind `SLOPD_WEB_DIR`, or a redeploy); the status bar offers
+//! a reload. The entry script's content hash names the build; index.html is never cached.
+
+import { Value } from "../hub/value";
+
+/** Set once a newer build is served; the status bar shows its reload button. */
+export const clientUpdate = new Value(false);
 
 const INTERVAL_MS = 10_000;
 const ENTRY = /\/assets\/index-[\w-]+\.js/;

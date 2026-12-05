@@ -17,6 +17,11 @@
   padding: 0 var(--space-2); margin-inline-start: calc(-1 * var(--space-2)); border-radius: var(--radius-sm);
 }
 .statusbar-daemon:hover { background: var(--surface-2); }
+.statusbar-update {
+  flex: none; border: 0; background: transparent; font: inherit; cursor: pointer; white-space: nowrap;
+  color: var(--accent); padding: 0 var(--space-2); border-radius: var(--radius-sm);
+}
+.statusbar-update:hover { background: var(--surface-2); }
 .statusbar-mark { width: 1.4em; height: 1.4em; flex: none; }
 .statusbar-host { color: var(--fg-muted); white-space: nowrap; }
 .statusbar-daemon .status { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0 6px; }
