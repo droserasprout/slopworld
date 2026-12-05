@@ -96,7 +96,7 @@ function LibraryEditor(props: {
   const templates = useValue(app.services.launchCatalog.templates.value);
   const templateError = useValue(app.services.launchCatalog.templates.error);
   const projects = useValue(app.services.projects.catalog.value);
-  const sessions = useValue(app.services.sessions.catalog.value);
+  const sessions = useValue(app.hub.sessions);
   onSettled(() => {
     const releaseItems = service.items.retain();
     return () => {
@@ -360,13 +360,12 @@ function LibraryEditor(props: {
                 value={() => timer().target ?? ""}
                 onChange={(target) => updateTimer({ target })}
                 options={optional([
-                  ...(sessions() ?? []).flatMap((session) =>
+                  ...sessions().flatMap((session) =>
                     session.launch?.stateId && !session.ephemeral && !session.host && !session.worker?.enabled
                       ? [{ value: session.launch.stateId, label: session.label || session.name }]
                       : [],
                   ),
-                  ...(timer().target &&
-                  !(sessions() ?? []).some((session) => session.launch?.stateId === timer().target)
+                  ...(timer().target && !sessions().some((session) => session.launch?.stateId === timer().target)
                     ? [{ value: timer().target!, label: `Unavailable agent (${timer().target})` }]
                     : []),
                 ])}

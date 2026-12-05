@@ -130,7 +130,7 @@ function SessionEditor(props: FormOptions & { close: () => void }) {
               ...saved,
               name: copyName(
                 source.name,
-                app.services.sessions.catalog.value.get()?.map(({ name }) => name) ?? [],
+                app.hub.sessions.get().map(({ name }) => name),
                 "agent",
               ),
               label: undefined,

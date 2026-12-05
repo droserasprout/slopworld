@@ -117,12 +117,13 @@ class TestDaemon implements Transport {
     return { send() {}, close() {} };
   }
 
-  invalidateSessions(...names: string[]) {
+  /** Like `announce_sessions`: the push carries the whole current catalog. */
+  pushSessions() {
     this.sockets.at(-1)!.message(
       toBinary(
         EventSchema,
         create(EventSchema, {
-          payload: { case: "sessions", value: { sessions: names.map((name) => ({ name })) } },
+          payload: { case: "sessions", value: { sessions: this.sessions } },
         }),
       ),
     );
@@ -153,32 +154,44 @@ async function setup(initial: SessionInit[] = []) {
 }
 
 describe("session handoffs", () => {
-  it("waits for a fresh HTTP snapshot containing the launch and discards an older read", async () => {
-    const { daemon, sessions, clock } = await setup();
+  it("opens a launch from the next pushed catalog and drops a read the push overtook", async () => {
+    const { daemon, hub, sessions, clock } = await setup();
     const older = pending<Uint8Array>();
     daemon.nextCatalog = older.promise;
     const handoff = vi.fn();
     const launch = sessions.create({ name: "fresh" }).then(handoff);
     await nextTurn();
-    daemon.invalidateSessions("fresh");
+    // A catalog announced before the launch landed does not list it yet.
+    daemon.pushSessions();
     await nextTurn();
     expect(handoff).not.toHaveBeenCalled();
 
     daemon.sessions = [agent("fresh", "new")];
-    daemon.invalidateSessions("fresh");
+    daemon.pushSessions();
     await launch;
     older.resolve(catalogBytes([]));
     await nextTurn();
 
-    expect(handoff).toHaveBeenCalledOnce();
-    expect(handoff).toHaveBeenCalledWith(expect.objectContaining({ name: "fresh" }));
-    expect(sessions.catalog.value.get()?.[0]?.name).toBe("fresh");
+    expect(handoff).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: "fresh" }));
+    expect(hub.sessions.get().map(({ name }) => name)).toEqual(["fresh"]);
     expect(clock.timers.size).toBe(0);
   });
 
+  it("applies a session push without reading the catalog over HTTP", async () => {
+    const { daemon, hub } = await setup([agent("idle", "original")]);
+    daemon.calls = [];
+    daemon.sessions = [
+      { name: "idle", launch: { stateId: "original" }, runtime: { alive: true, runId: 1n, state: "working" } },
+    ];
+    daemon.pushSessions();
+    await nextTurn();
+    expect(hub.sessions.get()[0]?.runtime?.state).toBe("working");
+    expect(daemon.calls).toEqual([]);
+  });
+
   it("uses the saved draft, waits for rename acknowledgement, and keeps the original identity", async () => {
-    const { daemon, sessions } = await setup([agent("old", "original")]);
-    const source = sessions.catalog.value.get()![0]!;
+    const { daemon, hub, sessions } = await setup([agent("old", "original")]);
+    const source = hub.sessions.get()[0]!;
     const draft = await sessions.loadDraft(source);
     expect(draft).toMatchObject({ sandbox: ["pinned"], autostart: false, stateId: "original" });
     expect(draft.network).toBeUndefined();
@@ -188,8 +201,9 @@ describe("session handoffs", () => {
     const handoff = vi.fn();
     const rename = sessions.update(source, { ...draft, name: "new" }, handoff);
 
+    // Another session took the new name: not this record.
     daemon.sessions = [agent("new", "other")];
-    daemon.invalidateSessions("new");
+    daemon.pushSessions();
     await nextTurn();
     expect(handoff).not.toHaveBeenCalled();
 
@@ -198,14 +212,14 @@ describe("session handoffs", () => {
     expect(handoff).not.toHaveBeenCalled();
 
     daemon.sessions = [agent("new", "original")];
-    daemon.invalidateSessions("new");
+    daemon.pushSessions();
     await rename;
     expect(handoff).toHaveBeenCalledExactlyOnceWith("new");
   });
 
   it("leaves the terminal binding in place on rename failure and allows retry", async () => {
-    const { daemon, sessions } = await setup([agent("old", "original")]);
-    const source = sessions.catalog.value.get()![0]!;
+    const { daemon, hub, sessions } = await setup([agent("old", "original")]);
+    const source = hub.sessions.get()[0]!;
     const update = pending<Uint8Array>();
     daemon.nextUpdate = update.promise;
     const handoff = vi.fn();
@@ -222,7 +236,7 @@ describe("session handoffs", () => {
   });
 
   it("abandons an old launch handoff on reconnect and accepts the new generation's catalog", async () => {
-    const { daemon, sessions, clock } = await setup();
+    const { daemon, hub, sessions, clock } = await setup();
     const older = pending<Uint8Array>();
     daemon.nextCatalog = older.promise;
     const launch = sessions.create({ name: "lost" });
@@ -236,14 +250,14 @@ describe("session handoffs", () => {
     await nextTurn();
     older.resolve(catalogBytes([agent("lost", "old")]));
     await nextTurn();
-    expect(sessions.catalog.value.get()?.map(({ name }) => name)).toEqual(["current"]);
+    expect(hub.sessions.get().map(({ name }) => name)).toEqual(["current"]);
   });
 
   it("rejects lifecycle commands targeting a replaced run before sending the mutation", async () => {
-    const { daemon, sessions } = await setup([agent("stable", "original")]);
-    const source = sessions.catalog.value.get()![0]!;
+    const { daemon, hub, sessions } = await setup([agent("stable", "original")]);
+    const source = hub.sessions.get()[0]!;
     daemon.sessions = [agent("stable", "original", 2n)];
-    await sessions.catalog.refresh();
+    daemon.pushSessions();
     await expect(sessions.action(source, "stop")).rejects.toThrow("session has changed");
     expect(daemon.calls).not.toContain("POST /api/sessions/stable/stop");
   });

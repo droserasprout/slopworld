@@ -67,6 +67,36 @@ describe("Hub", () => {
     expect(hub.sessions.get().map((s) => s.name)).toEqual(["pushed"]);
   });
 
+  it("hides another endpoint's sessions until its own catalog arrives", async () => {
+    const transport = new FakeTransport();
+    const clock = new FakeClock();
+    let identity = 1;
+    const connect = transport.connect.bind(transport);
+    transport.connect = async (handlers) => ({ ...(await connect(handlers)), endpointIdentity: identity });
+    const hub = new Hub(transport, clock);
+    expect(hub.sessionsKnown.get()).toBe(false);
+    hub.start();
+    await tick();
+    transport.sockets[0]!.handlers.message(pushSessions("first"));
+    expect(hub.sessionsKnown.get()).toBe(true);
+
+    // The same daemon again keeps its list while the new socket's catalog is on its way.
+    transport.sockets[0]!.handlers.closed("gone");
+    clock.fire();
+    await tick();
+    expect(hub.sessions.get().map((s) => s.name)).toEqual(["first"]);
+
+    identity = 2;
+    transport.sockets[1]!.handlers.closed("gone");
+    clock.fire();
+    await tick();
+    expect(hub.sessions.get()).toEqual([]);
+    expect(hub.sessionsKnown.get()).toBe(false);
+    transport.sockets[2]!.handlers.message(pushSessions("second"));
+    expect(hub.sessions.get().map((s) => s.name)).toEqual(["second"]);
+    expect(hub.sessionsKnown.get()).toBe(true);
+  });
+
   it("drops events from a replaced socket", async () => {
     const transport = new FakeTransport();
     const clock = new FakeClock();

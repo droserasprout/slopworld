@@ -57,7 +57,7 @@ export function runItem(app: AppContext, item: LibraryItem, where: { project?: s
   const generation = app.hub.generation;
   void library
     .run(item.name!, { project: where.project ?? (scratch ? undefined : item.project || undefined), temp: scratch })
-    .then((session) => app.services.sessions.waitForErrand(generation, session))
+    .then((session) => app.services.sessions.waitForSession(generation, session))
     .then((entry) => {
       requireConnection(app.hub, generation);
       openTerminal(app, entry.name);

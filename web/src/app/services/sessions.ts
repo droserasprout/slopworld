@@ -1,7 +1,8 @@
-//! Durable session mutations and terminal handoffs against the authoritative catalog.
+//! Durable session mutations and terminal handoffs. The hub owns the session catalog
+//! (`hub.sessions`); this service reads it and asks for a fresh read only where a
+//! handoff needs one started after its own request.
 
 import type { Hub } from "../../hub/hub";
-import { Resource } from "../../hub/resource";
 import type { SessionConfig, SessionView } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { requireConnection } from "./connection";
@@ -24,18 +25,16 @@ const actionRoutes = {
 } as const;
 
 export class Sessions {
-  readonly catalog: Resource<SessionView[]>;
   readonly #editing = new Set<string>();
 
-  constructor(readonly hub: Hub) {
-    // Launch handoffs wait for an authoritative read, so a push only triggers one.
-    // The connect snapshot's push is that read's trigger; no separate connect read.
-    this.catalog = new Resource<SessionView[]>(hub, {
-      load: async (hub) => (await hub.call("sessions", "GET")).sessions,
-      refreshOn: ["sessions"],
-      snapshot: true,
-    });
-    this.catalog.retain();
+  constructor(readonly hub: Hub) {}
+
+  list(): readonly SessionView[] {
+    return this.hub.sessions.get();
+  }
+
+  find(name: string): SessionView | undefined {
+    return this.list().find((session) => session.name === name);
   }
 
   busy(name: string): boolean {
@@ -46,7 +45,7 @@ export class Sessions {
     const generation = requireConnection(this.hub);
     const reply = await this.hub.call("config", "GET");
     requireConnection(this.hub, generation);
-    const current = this.catalog.value.get()?.find(({ name }) => name === session.name);
+    const current = this.find(session.name);
     if (!current || current.launch?.stateId !== session.launch?.stateId) {
       throw new Error("The session changed while its settings were loading.");
     }
@@ -81,7 +80,7 @@ export class Sessions {
       this.#assertIdentity(source);
       await this.hub.call("sessionUpdate", "PUT", { params: { name: source.name }, body });
       if (name === source.name) {
-        await this.catalog.refresh();
+        await this.hub.refreshSessions(generation);
         requireConnection(this.hub, generation);
         return;
       }
@@ -110,7 +109,7 @@ export class Sessions {
             (!session.runtime?.alive || entry.runtime.runId !== session.runtime.runId),
         );
       }
-      await this.catalog.refresh();
+      await this.hub.refreshSessions(generation);
       requireConnection(this.hub, generation);
     });
   }
@@ -152,7 +151,7 @@ export class Sessions {
     return this.#awaitSession(generation, session, (entry) => !entry.host && entry.runtime?.alive === true);
   }
 
-  waitForErrand(generation: number, name: string): Promise<SessionView> {
+  waitForSession(generation: number, name: string): Promise<SessionView> {
     return this.#awaitSession(generation, name);
   }
 
@@ -166,13 +165,13 @@ export class Sessions {
       this.#assertIdentity(session);
       await call();
       requireConnection(this.hub, generation);
-      await this.catalog.refresh();
+      await this.hub.refreshSessions(generation);
       requireConnection(this.hub, generation);
     });
   }
 
   #assertIdentity(session: SessionView, matchRun = false): void {
-    const current = this.catalog.value.get()?.find(({ name }) => name === session.name);
+    const current = this.find(session.name);
     if (
       !current ||
       current.launch?.stateId !== session.launch?.stateId ||
@@ -194,8 +193,10 @@ export class Sessions {
     }
   }
 
-  /** A launch acknowledgement may precede the catalog entry. Require a read
-   * started after the acknowledgement, then follow subsequent invalidations. */
+  /**
+   * A launch acknowledgement may precede the catalog entry, so the catalog held when it
+   * arrives does not count: wait for the next one, a read started now or a later push.
+   */
   #awaitSession(
     generation: number,
     name: string,
@@ -210,7 +211,7 @@ export class Sessions {
           reject(new Error("Connection changed before the session could be opened. Check the Agents sidebar."));
           return;
         }
-        const entry = this.catalog.value.get()?.find((session) => session.name === name && accept(session));
+        const entry = this.hub.sessions.get().find((session) => session.name === name && accept(session));
         if (entry) {
           finish();
           resolve(entry);
@@ -224,16 +225,12 @@ export class Sessions {
       const offStatus = this.hub.status.subscribe(() => {
         if (this.hub.generation !== generation) check();
       });
-      const offCatalog = this.catalog.value.subscribe(check);
+      const offCatalog = this.hub.sessions.subscribe(check);
       const timer = this.hub.clock.setTimeout(() => {
         finish();
-        reject(
-          new Error(
-            this.catalog.error.get() ?? `The daemon accepted the request, but ${name} has not appeared in the catalog.`,
-          ),
-        );
+        reject(new Error(`The daemon accepted the request, but ${name} has not appeared in the catalog.`));
       }, 10_000);
-      void this.catalog.refresh();
+      void this.hub.refreshSessions(generation);
     });
   }
 }

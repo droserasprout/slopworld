@@ -94,11 +94,7 @@ async function startReader(app: AppContext, spec: Launch): Promise<Record<string
   requireConnection(hub, generation);
   if (!reply.ok || !reply.session) throw new Error("The daemon did not start the reader.");
   // A terminal pane for a session the catalog doesn't list yet would close itself.
-  await sessions.catalog.refresh();
-  requireConnection(hub, generation);
-  if (!sessions.catalog.value.get()?.some((entry) => entry.name === reply.session)) {
-    throw new Error("The reader session is unavailable.");
-  }
+  await sessions.waitForSession(generation, reply.session);
   return {
     session: reply.session,
     reader: spec.collection,

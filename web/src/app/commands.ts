@@ -45,7 +45,7 @@ function toggleTerminal(app: AppContext): void {
     workspace.close(pane.id);
     return;
   }
-  const sessions = app.services.sessions.catalog.value.get() ?? [];
+  const sessions = app.hub.sessions.get();
   const live = new Set(sessions.filter((s) => s.runtime?.alive).map((s) => s.name));
   const name = [sidebar.navigation.last(false), ...sessionOrder(sidebar.agentRows()), ...live].find(
     (candidate) => candidate !== undefined && live.has(candidate),
@@ -63,7 +63,7 @@ function coreAnchor(): { x: number; y: number } {
 
 export function workspaceCommands(app: AppContext): Command[] {
   const { workspace, hub, sidebar, services } = app;
-  const sessions = () => services.sessions.catalog.value.get() ?? [];
+  const sessions = () => hub.sessions.get();
   const currentSession = () => sidebar.focusedSession();
 
   const commands: Command[] = [

@@ -61,7 +61,7 @@ export function shellCommands(app: AppContext): Command[] {
   // Same order and reuse as the terminal menu.
   const besideChoices = (): CommandChoice[] => {
     const current = focusedTerminal();
-    const sessions = services.sessions.catalog.value.get() ?? [];
+    const sessions = app.hub.sessions.get();
     const rows = openBesideOrder(app)
       .filter((name) => name !== current)
       .map((name) => {

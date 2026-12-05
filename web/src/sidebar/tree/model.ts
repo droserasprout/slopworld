@@ -82,7 +82,7 @@ export class SidebarModel {
     if (view === "task") return "tasks";
     if (view === "reader") return props.source === "search" ? "search" : props.source === "git" ? "git" : "files";
     if (view !== "terminal") return "";
-    const session = this.services.sessions.catalog.value.get()?.find(({ name }) => name === props.session);
+    const session = this.services.sessions.find(props.session ?? "");
     switch (session?.intent) {
       case "search":
         return "search";
@@ -140,9 +140,7 @@ export class SidebarModel {
       if (location.tab !== "agents") this.workspace.revealSidebarTab(location.tab);
       const props = location.props ?? {};
       // A stale target leaves the tab visible; there is nothing else to show.
-      const gone =
-        location.view === "terminal" &&
-        !this.services.sessions.catalog.value.get()?.some(({ name }) => name === props.session);
+      const gone = location.view === "terminal" && !this.services.sessions.find(props.session ?? "");
       if (location.view && !gone) this.workspace.show(location.view, { ...props });
     } finally {
       this.#restoring = false;
@@ -156,7 +154,7 @@ export class SidebarModel {
 
   agentInput(): AgentTreeInput {
     return {
-      sessions: this.services.sessions.catalog.value.get() ?? [],
+      sessions: this.services.sessions.list(),
       projects: (this.services.projects.catalog.value.get() ?? []).map(({ project }) => project.name ?? ""),
       projectVisible: this.services.projects.projectVisibility(),
       visible: this.#sessionVisible(),

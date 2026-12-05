@@ -27,7 +27,7 @@ import { openTerminal, runSessionAction } from "./sessionUi";
 import { openAssignmentDialog, openWorkerDialog } from "./TaskDialogs";
 
 export function agentCommands(app: AppContext): Command[] {
-  const { catalog } = app.services.sessions;
+  const { sessions } = app.services;
   const picker = (
     id: string,
     title: string,
@@ -36,16 +36,17 @@ export function agentCommands(app: AppContext): Command[] {
     act: (s: SessionView) => void,
   ): Command => {
     const children = (): CommandChoice[] => {
-      const rows = (catalog.value.get() ?? []).filter(include).map((session) => ({
-        label: `${session.name}  (${visibleAgentState(session)})  -  ${session.project}`,
-        run: () => {
-          const current = catalog.value
-            .get()
-            ?.find((s) => s.name === session.name && s.launch?.stateId === session.launch?.stateId);
-          if (current && include(current)) act(current);
-          else fail(title, "The session has changed. Select it again to retry.");
-        },
-      }));
+      const rows = sessions
+        .list()
+        .filter(include)
+        .map((session) => ({
+          label: `${session.name}  (${visibleAgentState(session)})  -  ${session.project}`,
+          run: () => {
+            const current = sessions.find(session.name);
+            if (current && current.launch?.stateId === session.launch?.stateId && include(current)) act(current);
+            else fail(title, "The session has changed. Select it again to retry.");
+          },
+        }));
       return rows.length ? rows : [{ label: empty, enabled: () => false }];
     };
     return {
@@ -89,7 +90,13 @@ export function agentCommands(app: AppContext): Command[] {
     picker("reset-state", "Reset private state", savedAgent, "(no agents)", (s) => resetPrivateState(app, s)),
     picker("storage", "Open Storage", savedAgent, "(no agents)", (s) => openAgentStorage(app, s.name)),
     ...sessionKeys(app),
-    { id: "agents.refresh", category: "Agents", title: "Refresh", group: "Refresh", run: () => void catalog.refresh() },
+    {
+      id: "agents.refresh",
+      category: "Agents",
+      title: "Refresh",
+      group: "Refresh",
+      run: () => void app.hub.refreshSessions(),
+    },
     {
       id: "view.agent-status",
       category: "View",
@@ -110,7 +117,7 @@ function sessionKeys(app: AppContext): Command[] {
   const target = (): SessionView | undefined => {
     const name = app.sidebar.treeSession.get();
     if (!name || !document.activeElement?.closest(".node-tree")) return;
-    return app.services.sessions.catalog.value.get()?.find((session) => session.name === name);
+    return app.services.sessions.find(name);
   };
   const action = (pick: (commands: SessionCommand[]) => SessionCommand | undefined) => {
     const session = target();

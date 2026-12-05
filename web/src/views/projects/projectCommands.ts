@@ -10,13 +10,13 @@ import { removeSession } from "../agents/sessionActions";
 import { deleteProjectDialog, editProject } from "./ProjectsView";
 
 export function projectCommands(app: AppContext): Command[] {
-  const { projects, sessions } = app.services;
+  const { projects } = app.services;
   const all = (): Project[] =>
     (projects.catalog.value.get() ?? []).map(({ project }) => project).filter((project) => project.name);
   const label = (project: Project) => `${project.name}  -  ${project.dir ?? ""}`;
   const project = (title: string, id: string, run: (project: Project) => void, items = all, empty = "(no projects)") =>
     pickerCommand(app, { id, category: "Project", title, items, label, empty, run });
-  const catalog = () => sessions.catalog.value.get() ?? [];
+  const catalog = () => app.hub.sessions.get();
   // A project with any session, saved or running, is not offered for deletion.
   const deletable = () => all().filter((each) => !catalog().some((session) => session.project === each.name));
   const terminals = () =>

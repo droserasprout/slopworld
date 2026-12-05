@@ -37,7 +37,7 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
   const generation = hub.generation;
   const templates = useResource(launchCatalog.templates);
   const templateError = useValue(launchCatalog.templates.error);
-  const agents = useValue(sessions.catalog.value);
+  const agents = useValue(hub.sessions);
   const entries = useValue(projects.catalog.value);
   const [name, setName] = createSignal("");
   const [project, setProject] = createSignal(props.project);
@@ -54,7 +54,7 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
   const submit = useSubmission();
 
   const callers = () =>
-    (agents() ?? [])
+    agents()
       .filter((agent) => !agent.host && agent.project === project())
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   const available = () => {
@@ -278,14 +278,14 @@ export function eligibleRecipient(session: Pick<SessionView, "host" | "ephemeral
 
 function AssignmentDialog(props: { recipient: string; close: () => void; options: TaskDialogOptions }) {
   const app = useApp();
-  const { sessions, tasks } = app.services;
+  const { tasks } = app.services;
   const generation = app.hub.generation;
-  const choices = useValue(sessions.catalog.value);
+  const choices = useValue(app.hub.sessions);
   const [recipient, setRecipient] = createSignal(props.recipient);
   const [body, setBody] = createSignal(props.options.body ?? "");
   const submit = useSubmission();
   const candidates = () =>
-    (choices() ?? [])
+    choices()
       .filter(eligibleRecipient)
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   const ready = () => !!body().trim() && candidates().some(({ name }) => name === recipient());

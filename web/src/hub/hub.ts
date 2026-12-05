@@ -1,12 +1,15 @@
 //! Daemon connection coordinator.
 //!
-//! Owns the connection lifetime, its generation, catalog freshness and terminal
+//! Owns the connection lifetime, its generation, the session catalog and terminal
 //! subscriptions. Transports own bytes and credentials; views own presentation.
 //!
 //! Ordering rules:
 //! - Every socket callback checks its generation, so a late result from a replaced
 //!   connection cannot touch current state.
 //! - Capabilities reset to unknown on reconnect.
+//! - The session catalog has one owner, `sessions`. Every socket's first messages carry
+//!   it and the daemon pushes it whole after each change, so it is applied directly; an
+//!   HTTP read is only for a caller that needs one started after its own request.
 //! - A catalog push supersedes any HTTP read that started before it.
 //! - Row-delta baselines belong to one socket; a desynchronized delta closes it.
 
@@ -65,6 +68,8 @@ interface Live {
 export class Hub {
   readonly status = new Value<ConnectionStatus>({ kind: "stopped" });
   readonly sessions = new Value<readonly SessionView[]>([]);
+  /** Whether `sessions` holds this endpoint's catalog yet. */
+  readonly sessionsKnown = new Value(false);
   readonly capabilities = new Value<Capabilities | null>(null);
   readonly health = new Value<Health | null>(null);
   readonly endpointIdentity = new Value<number | undefined>(undefined);
@@ -138,6 +143,9 @@ export class Hub {
     this.#live = { generation, socket, deltas: new LiveDeltas(), held: [] };
     if (this.endpointIdentity.get() !== socket.endpointIdentity) {
       this.health.set(null);
+      // Another daemon's sessions must not show until its own catalog arrives.
+      this.sessionsKnown.set(false);
+      this.sessions.set([]);
       this.endpointIdentity.set(socket.endpointIdentity);
     }
     this.#attempt = 0;
@@ -332,6 +340,7 @@ export class Hub {
       }
     }
     this.sessions.set(sessions);
+    this.sessionsKnown.set(true);
   }
 
   /** Reference-counted terminal feed. Release it when the pane closes. */

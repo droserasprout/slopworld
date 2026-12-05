@@ -93,7 +93,7 @@ function useMinuteClock(): () => number {
 function projectMenu(app: AppContext, node: ProjectNode, x: number, y: number): void {
   const entry = app.services.projects.catalog.value.get()?.find(({ project }) => project.name === node.project);
   if (!entry) return;
-  const sessions = app.services.sessions.catalog.value.get() ?? [];
+  const sessions = app.services.sessions.list();
   const configured = sessions.filter((s) => s.project === node.project && !s.ephemeral && !s.host).length;
   const worktrees = entry.worktrees.filter((tree) => tree.id !== "main").length;
   const blockers = [
@@ -128,13 +128,11 @@ function terminalPanes(app: AppContext, name: string): string[] {
 
 export function AgentsTree() {
   const app = useApp();
-  const catalog = app.services.sessions.catalog;
-  const sessions = useValue(catalog.value);
+  const sessions = useValue(app.hub.sessions);
+  const sessionsKnown = useValue(app.hub.sessionsKnown);
   const projects = useValue(app.services.projects.catalog.value);
   const projectFilter = useValue(app.services.projects.projectFilter);
   const checkoutChoices = useValue(app.services.projects.choices);
-  const error = useValue(catalog.error);
-  const loading = useValue(catalog.loading);
   const layout = useValue(app.workspace.layout);
   const focusedPane = useValue(app.workspace.focused);
   const layers = useValue(app.services.preferences.layers);
@@ -275,8 +273,8 @@ export function AgentsTree() {
           </button>
         </span>
       </header>
-      <Status busy={loading() && !sessions()} error={error()} />
-      <Show when={sessions() && rows().length === 0}>
+      <Status busy={!sessionsKnown()} />
+      <Show when={sessionsKnown() && rows().length === 0}>
         <p class="agent-empty">No sessions</p>
       </Show>
       <ul

@@ -29,7 +29,7 @@ export function creationEntries(app: AppContext): CreationEntry[] {
       )
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   };
-  const sessions = () => app.services.sessions.catalog.value.get() ?? [];
+  const sessions = () => app.hub.sessions.get();
   return [
     { label: "Project", run: () => editProject() },
     {
