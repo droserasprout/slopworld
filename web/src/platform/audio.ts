@@ -42,7 +42,8 @@ export class LocalPlayback {
 
   constructor(
     private readonly makeAudio = () => new Audio(),
-    private readonly fetchTitle = globalThis.fetch,
+    // A wrapper: `fetch` called as this object's method throws "Illegal invocation".
+    private readonly fetchTitle: typeof fetch = (input, init) => fetch(input, init),
     private readonly listenerId = (): string => crypto.randomUUID(),
   ) {}
 
