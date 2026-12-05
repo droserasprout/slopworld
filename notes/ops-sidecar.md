@@ -47,5 +47,5 @@ this differs from daemon-only redeployment.
 
 Sidecar capabilities disable desktop opening, audio playback, and per-session limits.
 Clipboard operations, including PRIMARY and image reads, belong to the Linux game
-host. The mod can play its bundled OST through RimWorld while radio/Spotify daemon
-playback is unavailable.
+host. Daemon radio, OST and Spotify playback is unavailable; browser clients still play
+the OST and radio locally through the relay.

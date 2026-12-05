@@ -22,7 +22,7 @@ fn wait_state(audio: &Audio, predicate: impl Fn(&AudioState) -> bool) -> AudioSt
 
 fn fixture() -> String {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../mod/Sounds/SlopWorld/silent.ogg")
+        .join("testdata/silent.ogg")
         .to_string_lossy()
         .into_owned()
 }
@@ -52,7 +52,7 @@ fn public_stream_play_publishes_then_replaces_adjusts_volume_and_stops() {
                 break;
             }
         }
-        let body = include_bytes!("../../../mod/Sounds/SlopWorld/silent.ogg");
+        let body = include_bytes!("../../testdata/silent.ogg");
         write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: audio/ogg\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
         stream.write_all(body).unwrap();
     });

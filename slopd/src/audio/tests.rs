@@ -40,7 +40,7 @@ fn a_fake_output_factory_can_commit_a_probed_source() {
         appends: AtomicUsize::new(0),
         volumes: Mutex::new(Vec::new()),
     });
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../mod/Sounds/SlopWorld/silent.ogg");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/silent.ogg");
     let source = source.to_string_lossy().into_owned();
 
     let title = TitleSink::pending(Some(Arc::new(Mutex::new(AudioState::default()))), 0);
@@ -597,7 +597,7 @@ fn an_idle_http_body_reconnects_without_rebuilding_the_reader() {
 /// This checks transport recovery through the real decoder without network access.
 #[test]
 fn decoder_survives_synthetic_body_breaks() {
-    let encoded = include_bytes!("../../../mod/Sounds/SlopWorld/silent.ogg");
+    let encoded = include_bytes!("../../testdata/silent.ogg");
     let uninterrupted = rodio::Decoder::builder()
         .with_data(io::Cursor::new(encoded.as_slice()))
         .with_mime_type("audio/ogg")

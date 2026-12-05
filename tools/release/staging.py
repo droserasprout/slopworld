@@ -16,7 +16,7 @@ PRODUCTS = (*NATIVE_PRODUCTS, 'slopcar')
 BINARIES = NATIVE_PRODUCTS
 
 
-MOD_DIRECTORIES = ('About', 'Defs', 'Patches', 'Sounds', 'Textures', 'Themes')
+MOD_DIRECTORIES = ('About', 'Defs', 'Patches', 'Textures', 'Themes')
 MOD_ASSEMBLIES = (
     'SlopWorld',
     '0Harmony',
