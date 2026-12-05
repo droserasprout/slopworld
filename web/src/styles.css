@@ -42,14 +42,13 @@ input, textarea, select { font: inherit; color: inherit; }
   background: var(--surface-1); border-inline-end: 1px solid var(--line); min-height: 0;
 }
 [data-sidebar-side="right"] .sidebar { border-inline-end: 0; border-inline-start: 1px solid var(--line); }
+/* Shaded like the tree divider below: a band beside the border, lit on hover or drag. */
 .sidebar-width-handle {
-  position: absolute; z-index: 3; inset-block: 0; inset-inline-end: -4px;
-  width: 8px; cursor: ew-resize; touch-action: none;
+  position: absolute; z-index: 3; inset-block: 0; inset-inline-end: -5px;
+  width: 5px; cursor: ew-resize; touch-action: none; outline: none;
 }
-[data-sidebar-side="right"] .sidebar-width-handle { inset-inline-end: auto; inset-inline-start: -4px; }
-.sidebar-width-handle:hover, .sidebar-width-handle.dragging, .sidebar-width-handle:focus-visible {
-  background: var(--focus-ring); opacity: 0.6;
-}
+[data-sidebar-side="right"] .sidebar-width-handle { inset-inline-end: auto; inset-inline-start: -5px; }
+.sidebar-width-handle:hover, .sidebar-width-handle.dragging, .sidebar-width-handle:focus-visible { background: var(--surface-3); }
 /* Narrow screens (phones, a portrait tablet, a landscape phone): the sidebar floats over
    the workspace instead of taking its width, and a bookmark on its outer edge folds it.
    Folded, the bookmark waits on the screen edge alone. */
