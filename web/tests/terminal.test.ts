@@ -255,6 +255,29 @@ describe("renderer and latency", () => {
     expect(grid(8)).toEqual(["ab->cd", "日", "本"]);
   });
 
+  it("without textRendering, draws a run in one call only when the font joins no glyphs", () => {
+    const calls = (joins: boolean) => {
+      let whole = true;
+      const ctx = {
+        fillRect: vi.fn(), drawImage: vi.fn(), font: "", fillStyle: "",
+        measureText: vi.fn((text: string) => ({ width: text.length * 8 })),
+        fillText: vi.fn((text: string) => { whole = text.length > 1; }),
+        getImageData: vi.fn((_x: number, _y: number, width: number, height: number) =>
+          ({ data: new Uint8ClampedArray(width * height * 4).fill(joins && whole ? 255 : 0) })),
+        setTransform: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
+      };
+      const canvas = () => ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
+      const renderer = new TerminalRenderer(canvas(), defaultTheme, { family: "monospace", size: 14 }, canvas);
+      ctx.fillText.mockClear();
+      renderer.paint(frame(["ab->cd"]), false);
+      return ctx.fillText.mock.calls.map((call) => call[0]);
+    };
+    expect(calls(false)).toContain("ab->cd");
+    const joined = calls(true);
+    expect(joined).not.toContain("ab->cd");
+    expect(joined.slice(-6)).toEqual(["a", "b", "-", ">", "c", "d"]);
+  });
+
   it("draws emoji presentation with the color faces first and keeps a joined sequence whole", () => {
     const ctx = {
       fillRect: vi.fn(), drawImage: vi.fn(), textRendering: "auto", font: "",
