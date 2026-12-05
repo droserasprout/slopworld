@@ -5,6 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { AppContext } from "../app/context";
 import { Value } from "../hub/value";
 import { describeError } from "../protocol/wire";
+import { bindBrowserFullscreen } from "./fullscreen";
 
 export const windowError = new Value("");
 
@@ -26,6 +27,7 @@ export function bindWindow(app: AppContext): void {
 
   // Closing never asks first: the web client dropped the mod's "Ask before exiting".
   if (hub.transport.kind === "browser") {
+    bindBrowserFullscreen();
     window.addEventListener("pagehide", (event) => { if (!event.persisted) void stop(); });
     return;
   }

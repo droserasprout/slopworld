@@ -49,3 +49,21 @@ test("Settings changes reach a second device while the layout and sidebar stay l
     await second.close();
   }
 });
+
+test("Display's Fullscreen drives browser fullscreen and Escape stays with the page", async ({ page }) => {
+  await page.goto(process.env.SLOPWORLD_E2E_URL!);
+  await expect(page.locator(".status")).toHaveText("connected");
+  await page.keyboard.press("Control+`");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await palette.getByRole("textbox").fill("Settings: Display");
+  await palette.getByText("Settings: Display", { exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "Inhibit screensaver" })).toBeDisabled();
+  const fullscreen = page.getByRole("checkbox", { name: "Fullscreen" });
+  await fullscreen.click();
+  await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+  // Chromium's Keyboard Lock keeps a short Escape press for the page.
+  await page.keyboard.press("Escape");
+  await expect(fullscreen).toBeChecked();
+  await fullscreen.click();
+  await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+});
