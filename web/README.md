@@ -1,9 +1,7 @@
 # SlopWorld web client
 
-The SlopWorld client, without RimWorld: Solid 2 and TypeScript in a Tauri 2 shell,
-also served to plain browsers. It replaces the mod and the
-C#+WASM slopweb product. The migration plan is
-`priv/notes/plan-ts-client-migration.md`.
+The SlopWorld client: Solid 2 and TypeScript in a Tauri 2 shell, also served to
+plain browsers.
 
 ## Ownership
 
@@ -32,7 +30,7 @@ C#+WASM slopweb product. The migration plan is
 | `src/workspace/` | Pure layout tree (`layout.ts`), workspace store (`workspace.ts`: pane structure cached in this browser, with per-device focus and sidebar), command and keybinding registry (`commands.ts`). |
 | `src/views/` | Pane content. Each view is a `ViewDefinition` registered in `views/index.ts`; props are strings persisted with the layout. |
 | `src/sidebar/`, `src/ui/Sidebar.tsx` | The sidebar column: the always-on workspace tree (`agents/AgentsTree.tsx`, F1 focuses it) above a draggable divider and the tab pane. The row of tab buttons stays at the bottom, below an open page, and shows tabs registered in `sidebar/index.ts` (Files F2, Git F3, Search F4, Tasks F5, Library F6). Ctrl+B hides the column. |
-| `src/sidebar/tree/` | Sidebar node model. `nodes.ts` types projects, sessions and open views; `policy.ts` is the mod's default grouping and order plus the Open section of non-terminal panes (pure, tested); `folds.ts` keeps folds by node id and the tree/tab split in the device layer; `model.ts` (`app.sidebar`) binds them to live catalogs and owns Alt+Z/X, Alt+A/S and Alt+1..0 navigation. Renderers never group or sort. |
+| `src/sidebar/tree/` | Sidebar node model. `nodes.ts` types projects, sessions and open views; `policy.ts` is the default grouping and order plus the Open section of non-terminal panes (pure, tested); `folds.ts` keeps folds by node id and the tree/tab split in the device layer; `model.ts` (`app.sidebar`) binds them to live catalogs and owns Alt+Z/X, Alt+A/S and Alt+1..0 navigation. Renderers never group or sort. |
 | `src/sidebar/{agents,tasks}/`, `src/views/agents/` | Session actions, launch dialogs, task feed and task conversations. Project and worktree choices come from the shared project catalog. `views/agents/sessionActions.tsx` owns the sidebar menu and the session gizmos behind the stopped-pane grid and T/S/R/E/D/L/Delete keys. The Agent palette builds pickers from the same eligibility rules. The device layer stores status in `sidebarAgentStatus` and project folds in `foldedProjects`. |
 | `src/app/creation.ts` | The creation tree behind the sidebar + menu and the palette's Add… levels. Preset actions open a new draft in the appropriate Settings page. |
 | `src/terminal/` | Row parsing, live deltas, cell selection, link recognition and path request hooks, input mapping, Canvas2D damage, and daemon-correlated input latency. |
@@ -45,7 +43,7 @@ C#+WASM slopweb product. The migration plan is
 | `../tools/release/client.py` | Debian 13 desktop packaging. `just client-package` builds deb, rpm, and Arch packages from one native build. |
 | `e2e/` | Playwright smoke tests and the isolated slopd, tmux, and Vite fixture. |
 
-## Rules that carry over from the mod
+## Client rules
 
 - **Stale replies never publish.** Async work captures the hub generation and its
   own request revision, and rechecks both before writing state. Use `Resource`

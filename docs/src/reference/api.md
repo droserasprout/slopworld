@@ -10,7 +10,7 @@ for fields. This page covers transport and behavior beyond the schema.
 
 Read the URL and token from the [endpoint file](paths.md#daemon-configuration).
 Send `x-slop-token` on HTTP requests and the WebSocket upgrade request.
-Use protocol version 2 and upgrade the daemon, mod, and CLI together.
+Use protocol version 2 and upgrade the daemon, client, and CLI together.
 HTTP has no version negotiation; WebSocket requires `slopworld.protobuf.v2`
 or its compressed variant.
 
@@ -42,8 +42,7 @@ receives HTTP 409. Closing the response releases this listener's station socket.
 
 `GET /media/radio/title?listener=UUID` returns JSON with the current ICY `title`
 (string or null). HTTP 404 means the listener is absent. Both endpoints require root
-authorization. In slopweb, use the same paths prefixed with `/host`. The same-origin
-host supplies the daemon credential.
+authorization.
 
 ## WebSocket
 
@@ -87,7 +86,7 @@ Catalogs arrive on connect and again when changed.
 ### Audio state
 
 Audio state contains `playing`, `source`, `volume`, `error`, `title`, and optional
-`session`. Station titles come from ICY metadata; stream URLs are not sent to the mod.
+`session`. Station titles come from ICY metadata; stream URLs are not sent to clients.
 
 A volume-only write or source selection defaults to zero gain when `volume` is
 absent. With `shared_audio_transport` advertised, a client can set `keep_volume`

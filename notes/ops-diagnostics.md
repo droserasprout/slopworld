@@ -12,7 +12,6 @@ Daemon CPU mixes Tokio capture/input work and dedicated audio threads. A busy ru
 thread cannot identify an agent. Tmux, control clients, and sandbox process trees have
 separate accounting. Pane PIDs identify agent trees; configured resource limits add
 systemd scopes that account for descendants. Unrestricted sessions lack that boundary.
-The game mixes mod and vanilla work on Unity's main thread.
 
 Trace timers measure elapsed time, not thread CPU; counters measure work. Use CPU
 samples and stacks for attribution. [Redeploy](daemon-redeploy.md) owns service

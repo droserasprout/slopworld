@@ -23,7 +23,7 @@ one generation directory. Without an index the catalog is empty, including after
 interrupted first save; loading never scans direct files.
 
 See [API](../docs/src/reference/api.md#agent-templates), [worker visibility](daemon-workers.md),
-[mod editors](mod-agent-templates.md), and
+[client editors](ui-agent-templates.md), and
 [Configuring agents](../docs/src/agents/configuring-agents.md).
 
 Initial Library Prompt names are portable settings; worker creation clears them.

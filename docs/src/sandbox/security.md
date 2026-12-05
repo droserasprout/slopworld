@@ -27,7 +27,7 @@ files before failing at a mountpoint. Restart does not reseed an existing privat
 copy. Repair the missing files or [reset the agent's private state](../agents/configuring-agents.md#private-state).
 
 Presets can expose host capabilities. The `slopworld-debug` preset deliberately
-permits broad host access for game development. In non-worker sessions its
+permits broad host access for SlopWorld development. In non-worker sessions its
 read-only endpoint bind exposes the root token; read-only access does not restrict
 credential use. Workers instead receive scoped credentials. Escape warnings do
 not enumerate every secret exposure.

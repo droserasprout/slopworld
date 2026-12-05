@@ -4,15 +4,15 @@
 > Sidecar mode is not well tested and has many limitations. Consider a
 > [remote connection](linux.md#remote-connection) instead.
 
-A sidecar runs `slopd`, tmux, and the agent sandboxes in a Docker container. The game
-remains on the host and connects to the sidecar over a loopback port.
+A sidecar runs `slopd`, tmux, and the agent sandboxes in a Docker container. Clients
+on the host connect to the sidecar over a loopback port.
 
 Sidecar mode disables desktop file opening, daemon audio (radio and Spotify),
-and per-session resource limits. The bundled soundtrack still plays in the game.
-In slopweb, **This device** can play the soundtrack or relayed radio through
+and per-session resource limits.
+In the client, **This device** can play the soundtrack or relayed radio through
 the browser. See the [Jukebox guide](../customization/jukebox.md).
 
-The game host needs the `slopworld` client package and `slopcar` launcher package.
+The host needs the `slopcar` launcher package.
 It does not need the native `slopd` package; the image contains the daemon and CLI.
 Install `slopctl` separately if you want CLI access from the host.
 
@@ -27,8 +27,7 @@ You also need access to a running local Docker engine. The host kernel must allo
 the nested sandbox operations checked by `slopcar doctor`. The container supplies
 tmux, Bubblewrap, and pasta; those do not impose native package requirements on the host.
 The `slopcar` launcher includes its seccomp policy and requires no Rust, Python,
-or source checkout. These requirements cover only the container launcher;
-[game connection](#game-connection) below also requires a host source build.
+or source checkout.
 
 Download the separate **slopcar** package from
 [GitHub Releases](https://github.com/droserasprout/slopworld/releases).
@@ -44,7 +43,7 @@ sudo pacman -U ./slopcar-{{#constant release_version}}-x86_64.pkg.tar.zst
 ```
 
 The package contains the launcher, completions, and notices. It depends on Docker
-and system libraries. It does not install the game mod or a daemon service on the host.
+and system libraries. It does not install a daemon service on the host.
 Docker must be running and accessible to your ordinary user; run `slopcar` without sudo.
 
 ### From source
@@ -69,7 +68,7 @@ slopcar doctor
 ```
 
 Pass `--workspace` for each project that agents may access. Use absolute paths.
-The container mounts each workspace at the same path. The game and daemon exchange workspace paths.
+The container mounts each workspace at the same path. The client and daemon exchange workspace paths.
 
 ```sh
 slopcar start --workspace "/absolute/path/to/project"
@@ -107,33 +106,9 @@ mounts also protect container configuration/state targets and reject Docker sock
 or configuration sources. See the [technical README](https://github.com/droserasprout/slopworld/blob/main/slopcar/README.md)
 for the detailed mount constraints.
 
-## Game connection
+## Connect from the host
 
-This source workflow requires a checkout and the
-[host build prerequisites](../development/build.md#prerequisites), including the
-.NET SDK and Protobuf compiler. It builds the mod and the native daemon/CLI/launcher
-crate, even though the daemon will run in the container.
-
-Build and install the mod before launching. Run these commands from the repository
-root, using the same game directory for installation and launch:
-
-```sh
-RIMWORLD=/path/to/RimWorld/game just install-mod
-```
-
-`install-mod` builds the mod and launcher and attaches the mod to the game.
-Then launch with the sidecar's endpoint and profile:
-
-```sh
-RIMWORLD=/path/to/RimWorld/game just sidecar-run
-```
-
-The sidecar uses a separate game profile from the default local connection.
-See [Paths and files](../reference/paths.md) for overrides and
-[Game profiles](../maintenance/game-profiles.md) for profile behavior.
-
-Start the worker before running the game. `install-mod` builds the CLI in the
-checkout without installing it into `PATH`. From the repository root, connect with:
+Connect with `slopctl` from a source checkout:
 
 ```sh
 target/debug/slopctl --sidecar status

@@ -1,9 +1,6 @@
 # Packaging and releases
 
 GitHub Actions tests, builds, attests, and publishes versioned releases.
-Hosted builds use pinned RimRef 1.7.5000-unstable reference assemblies.
-Local release validation uses installed RimWorld 1.7 assemblies for native binding
-and IL checks.
 Start with [Build from source](build.md) for the toolchain and checks.
 
 ## Versioned GitHub releases
@@ -24,18 +21,14 @@ Start with [Build from source](build.md) for the toolchain and checks.
 
 The **Release** workflow requires the tagged commit to belong to `origin/main`.
 It resolves one commit, runs the reusable test workflow against it, and then
-builds the mod ZIP and Arch, Debian, and Fedora packages. Executables are
-distributed as distro packages; the mod ZIP supports manual game installation.
+builds Arch, Debian, and Fedora packages.
 Separate native amd64 and arm64 jobs build independent
 `slopcar` Debian/Fedora packages; the amd64 job also builds its Arch package. The final bundle
-includes x86-64 `slopweb` packages for all three distributions, all launcher packages, the standalone `install.py` installer, and their checksums. The sidecar host-library
+includes all launcher packages, the standalone `install.py` installer, and their checksums. The sidecar host-library
 baseline is Debian 13, using the existing Trixie builder for DEBs and native
 Fedora/Arch builders for those formats. Native
-packages compile in their distribution containers. The `slopweb` tooling bundle
-compiles once against pinned reference assemblies without an installed game, then
-is packaged in each distribution container. Game files are required only on the
-user’s machine at runtime and are excluded from release artifacts. The build consumes committed
-artwork and checks protocol outputs, staged notices, and the documentation book.
+packages compile in their distribution containers. The build consumes committed
+artwork and checks protocol outputs and the documentation book.
 Run generators and review their changes before tagging; CI does not regenerate
 artwork with a different host renderer.
 
@@ -71,7 +64,7 @@ Install GitHub CLI, download the desired package and `SHA256SUMS`, then verify
 its provenance against this repository and workflow:
 
 ```sh
-gh attestation verify slopworld-{{#constant release_version}}-mod.zip \
+gh attestation verify slopd-{{#constant release_version}}-x86_64.pkg.tar.zst \
   --repo droserasprout/slopworld \
   --signer-workflow droserasprout/slopworld/.github/workflows/release.yml \
   --source-ref refs/tags/{{#constant release_tag}} \
@@ -107,7 +100,7 @@ commit belonging to `main`), an x86_64 Linux build host, and Podman. Set
 arm64 sidecar packages, so the x86_64 host also needs working arm64 container
 emulation; see [architecture requirements](build.md#build). All native packages
 build in containers. Install [mdBook](contributing.md#documentation) for book
-validation. The installed game supplies the mod references. Output goes to
+validation. Output goes to
 `dist/{{#constant release_version}}/`; set `RELEASE_DIR` to override it.
 
 `just release-publish` also builds locally and publishes through your authenticated
@@ -118,13 +111,12 @@ tag to use the verifiable CI flow. Local commands never commit changes or move t
 
 ## Distribution packages
 
-These commands compile once and build separate `slopworld`, `slopd`, and `slopctl`
+These commands compile once and build separate `slopd` and `slopctl`
 packages without publishing or installing them. `slopcar` remains independently packaged.
 Use `just package-product debian slopctl` (or another distro/product) to build only
-one package. Server and CLI packaging do not build the mod.
+one package.
 Each needs the [build prerequisites](build.md#prerequisites) and its distribution's
-native packaging tools. The installed game supplies compilation references; set `MANAGED` to select
-a separate assembly directory. Commit changes before
+native packaging tools. Commit changes before
 packaging to record the source revision. `VERSION` overrides the build version.
 
 Build Debian/Ubuntu and Fedora packages on the oldest distribution release you
@@ -159,5 +151,5 @@ just package-fedora
 ```
 
 The packages go to `dist/fedora/`; override with `RPM_DIR`.
-Follow [Linux installation](../installation/linux.md) to install a package,
-attach the mod, and start the daemon.
+Follow [Linux installation](../installation/linux.md) to install a package
+and start the daemon.

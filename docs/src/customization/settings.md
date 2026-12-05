@@ -7,7 +7,7 @@ palette. Settings opens as tabs over the terminal pane.
 
 | Change | When it applies |
 | --- | --- |
-| Most profile, game, and audio controls | Live; preferences are saved automatically. |
+| Most interface and audio controls | Live; preferences are saved automatically. |
 | Code appearance | After Save; restart active readers to use the new settings. |
 | Daemon forms | After Save validates and applies the submitted values. |
 | Agent command, network, DNS, limits, sandbox, and project mounts | Next agent start; restart a running agent. |
@@ -21,29 +21,16 @@ reload while the daemon runs.
 
 ## On exit
 
-Closing the game can leave agents running on the daemon host. Use
-**General > Game > On exit** to choose whether quitting also stops sessions and
+Closing the client can leave agents running on the daemon host. Use
+**General > On exit** to choose whether quitting also stops sessions and
 radio playback. Stopping sessions does not delete their configuration.
-
-If a session cannot be stopped, you can retry, quit anyway, or cancel quitting.
-Disabling exit confirmation makes the selected actions immediate. The colony
-still saves through its usual shutdown path.
 
 ## Display
 
 Press **F11** or use **Settings > Display > Fullscreen** to switch between
 borderless fullscreen and an undecorated window.
 
-Set the frame limit to **Auto** to follow the monitor’s refresh rate. Choose a
-lower limit to reduce rendering work. Keyboard input, daemon communication, and
-game updates continue between rendered frames. **VSync** takes precedence over
-the frame limit and can add scrolling latency. Unfocused windows use a fixed
-background rate.
-
-Under **Window**, turn off **Inhibit screensaver** to let the screen go idle
-while SlopWorld is running.
-
-Display preferences apply live and are saved with the profile.
+Display preferences apply live.
 
 ## Appearance
 
@@ -59,9 +46,8 @@ selected highlighter into moor and retain source numbering and line navigation. 
 ## Date and time
 
 Set date and time formatting under **General > Locale**. The **Auto** time zone uses
-the game desktop’s zone, even with a remote daemon. Choose a named zone to override it.
-Changes apply live to clocks and timestamps and are saved with the profile.
-Date formatting also applies to the game build date. The colony clock uses the selected time zone.
+the client's zone, even with a remote daemon. Choose a named zone to override it.
+Changes apply live to clocks and timestamps.
 [Calendar timers](../workspace/library.md#timers) use their saved time zone; this
 preference supplies the initial zone for new timers and displays occurrence
 timestamps without changing existing schedules.
@@ -83,7 +69,7 @@ See [Agent collaboration](../agents/agent-collaboration.md#parent-worker-access)
 
 ## Board
 
-Open [Board](../workspace/board.md) with the chess table beside Settings or in the colony.
+Open [Board](../workspace/board.md) with **F10**.
 
 ## Configuration file
 

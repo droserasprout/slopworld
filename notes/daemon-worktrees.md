@@ -48,5 +48,5 @@ reconciliation uses prepared checkout paths. User procedures belong to
 [Project worktrees](../docs/src/workspace/project-worktrees.md).
 
 Host Git mutations require Landlock ABI v3. Runtime capabilities probe the same
-policy in a disposable child once per daemon lifetime; the mod warns when unavailable.
+policy in a disposable child once per daemon lifetime; the client warns when unavailable.
 The probe never restricts daemon threads, and mutation enforcement remains mandatory.

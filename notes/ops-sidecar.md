@@ -1,8 +1,8 @@
 # Linux sidecar architecture boundary
 
-The Linux game/mod talks to a Linux `slopcar` container running the daemon, tmux,
-and agent sandboxes. The worker depends on Linux Bubblewrap/pasta. Container images
-support amd64/arm64; the host game still requires a supported Linux game build.
+Clients talk to a Linux `slopcar` container running the daemon, tmux, and agent
+sandboxes. The worker depends on Linux Bubblewrap/pasta. Container images support
+amd64/arm64.
 
 `slopcar/` owns container tooling; its independent Rust crate owns the host launcher
 and embeds the seccomp policy. Image builds still need a checkout.
@@ -19,7 +19,7 @@ plans fail before pulls or persistent-state creation.
 
 `tools/release/sidecar.py` coordinates independent distro packages; native package
 format owners stage a separate `slopcar` product through `staging.stage_sidecar`.
-It contains no mod, `slopd` binary, or systemd unit; the daemon runs from the container image.
+It contains no `slopd` binary or systemd unit; the daemon runs from the container image.
 Hosted native-architecture jobs
 hand packages to the final release job for checksums and attestations. The minimum
 host-library support baseline is Debian 13; `packaging/debian/Dockerfile` owns that
@@ -46,6 +46,5 @@ persistent private state remains;
 this differs from daemon-only redeployment.
 
 Sidecar capabilities disable desktop opening, audio playback, and per-session limits.
-Clipboard operations, including PRIMARY and image reads, belong to the Linux game
-host. Daemon radio, OST and Spotify playback is unavailable; browser clients still play
+Clipboard operations, including PRIMARY and image reads, belong to the client. Daemon radio, OST and Spotify playback is unavailable; browser clients still play
 the OST and radio locally through the relay.

@@ -21,7 +21,7 @@ conflicts, and removal.
 
 ## Files and saves
 
-Projects, worktrees, external mounts, credentials, and game saves can live outside
+Projects, worktrees, external mounts, and credentials can live outside
 agent private state. Resetting private state does not undo project edits. See
 [Paths and files](../reference/paths.md) for locations and
 [Backup contents](backup-and-recovery.md#backup-contents) for what to preserve.

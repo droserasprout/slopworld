@@ -24,62 +24,9 @@ No.
 
 Not even `0.1.0`. Expect the unexpected.
 
-### Does the "game" affect IDE functionality?
-
-No.
-
-All the "gameplay" is purely cosmetic and never interferes with your shells, agents, or whatever.
-
-So you can safely cast a fireball at an agent (`2` key). Or kill yourself. In the game.
-
-If you find an easter egg, it's also purely cosmetic.
-
 ### Can I use SlopWorld for oldskool coding without AI agents?
 
 You can, but it makes little sense.
-
-## RimWorld
-
-### Do I need to buy RimWorld to run this software?
-
-Yes.
-
-### Where can I buy it?
-
-Anywhere: [Steam](https://store.steampowered.com/app/294100/RimWorld/),
-[GOG](https://www.gog.com/en/game/rimworld), or
-[directly from Ludeon Studios](https://rimworldgame.com/).
-
-If you want to play the vanilla game, choose Steam bc Workshop and mods are the best part. In other cases, consider DRM-free stores.
-
-### Which game builds can I use? {#supported-builds}
-
-Use native x86_64 Linux builds.
-
-RimWorld doesn't have ARM64 builds for Linux.
-
-See [Requirements](../installation/linux.md#requirements) for supported architectures and game builds.
-
-### Can I play vanilla RimWorld after installing SlopWorld? {#normal-rimworld}
-
-You can and you should!
-
-SlopWorld uses a separate save-data profile. If its mod is loaded without
-that profile's marker, it shows an error and prevents loading the colony.
-
-SlopWorld stays visible in vanilla's mods screen. Just keep it disabled and ignore it.
-
-### Do I need RimWorld DLCs to run SlopWorld? {#dlcs}
-
-No. SlopWorld uses only the core game assets.
-
-If you play the vanilla game tho, I highly recommend buying DLCs, especially Royalty. They are fun and bring many new mechanics.
-
-### Can I mix SlopWorld with other mods?
-
-Other mods are unsupported. New and reset profiles enable Core plus SlopWorld;
-normal launches preserve your existing mod list. See
-[Profile reset](../maintenance/game-profiles.md#mod-list-reset) to restore the intended list.
 
 ## Agents and sandboxing
 
@@ -120,17 +67,17 @@ You can use any tools you like with SlopWorld.
 
 "Supported" status means the tool was somewhat tested by me, has an app/sandbox preset with defaults, and probably has some other integrations.
 
-You can add or override app or sandbox presets from the game UI or put TOML definitions directly in SlopWorld's config directory.
+You can add or override app or sandbox presets from Settings or put TOML definitions directly in SlopWorld's config directory.
 See [Configuring agents](../agents/configuring-agents.md).
 
-### What happens when I restart an agent? Reinstall the game or the daemon? {#restart}
+### What happens when I restart an agent or the daemon? {#restart}
 
-Restarting the daemon preserves running tmux sessions. Closing the game also
+Restarting the daemon preserves running tmux sessions. Closing the client also
 preserves them unless [Stop active sessions](../customization/settings.md#on-exit)
 is enabled. Rebooting the host or restarting/replacing the sidecar ends them.
 
 See [Session lifecycle](../agents/session-lifecycle.md) for restart behavior and
-what survives closing the game or restarting the daemon.
+what survives closing the client or restarting the daemon.
 
 ### What does Reset private state do? {#reset-storage}
 
@@ -215,7 +162,3 @@ SlopWorld uses network access for these features, directly or indirectly:
 - Spotify via ncspot
 
 I am considering adding a button to show a simple feedback form that sends one plaintext POST with your message to my server.
-
-### I am deeply offended by this "game"!
-
-Enable "Granny's Visiting" in "Settings > General".
