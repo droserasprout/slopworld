@@ -62,18 +62,17 @@ describe("usage figures", () => {
     expect(rowStale(fast, row, 1000 + 151_000)).toBe(true);
   });
 
-  it("puts the you're-here tick at the time gone or left in the window", () => {
+  it("puts the you're-here tick at the share of the window gone, like a date", () => {
     const fiveHours = 5n * 3600n;
     const row = create(UsageRowSchema, {
       key: "claude_session", provider: "anthropic", window: { ...pct(30), resetsIn: 3600n, periodSecs: fiveHours },
     });
     const snapshot = create(UsageSnapshotSchema, { sourceFetchedMs: { anthropic: 1_000_000n }, rows: [row] });
-    // One hour of five left: 80% of the window gone, 20% left.
-    expect(windowTick(snapshot, row, 1_000_000, true)).toBeCloseTo(80);
-    expect(windowTick(snapshot, row, 1_000_000, false)).toBeCloseTo(20);
-    expect(windowTick(snapshot, row, 1_000_000 + 7_200_000, true)).toBe(100);
+    // One hour of five left: 80% of the window gone.
+    expect(windowTick(snapshot, row, 1_000_000)).toBeCloseTo(80);
+    expect(windowTick(snapshot, row, 1_000_000 + 7_200_000)).toBe(100);
     const unknown = create(UsageRowSchema, { ...row, window: { ...row.window!, periodSecs: undefined } });
-    expect(windowTick(snapshot, unknown, 1_000_000, true)).toBeUndefined();
+    expect(windowTick(snapshot, unknown, 1_000_000)).toBeUndefined();
   });
 });
 
