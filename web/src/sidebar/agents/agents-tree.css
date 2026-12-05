@@ -65,7 +65,8 @@
   padding: 0 var(--space-2); visibility: hidden; background: var(--surface-2);
 }
 .tree-row.selected .agent-more, .tree-row.current .agent-more { background: var(--selection); }
-.tree-row:hover .agent-more, .tree-row.cursor .agent-more, .tree-row .agent-more:focus-visible { visibility: visible; }
+/* The keyboard cursor shows it only while the tree has focus. */
+.tree-row:hover .agent-more, .node-tree:focus-within .tree-row.cursor .agent-more, .tree-row .agent-more:focus-visible { visibility: visible; }
 
 /* Tree pane header and pane rows (the Open section). */
 .tree-sidebar { height: 100%; min-height: 0; padding: 0; gap: 0; }
