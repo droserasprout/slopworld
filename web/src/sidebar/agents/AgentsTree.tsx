@@ -394,7 +394,7 @@ function SectionHead(props: { row: FlatRow; node: SectionNode; cursor: boolean; 
   );
 }
 
-/** An editor outlives its pane and holds unsaved work: only Stop editor ends it. */
+/** An editor outlives its pane and holds unsaved work: it ends only through Stop editor's confirmation. */
 function isEditor(node: ViewNode): boolean {
   return node.view === "terminal" && node.props.intent === "edit";
 }
@@ -405,8 +405,17 @@ function showView(app: AppContext, node: ViewNode): void {
   else app.workspace.open(node.view, { ...node.props });
 }
 
+/** Close a pane; an editor instead asks to stop its session. */
 function dismissView(app: AppContext, node: ViewNode): void {
-  if (node.paneId && !isEditor(node)) app.workspace.close(node.paneId);
+  if (isEditor(node)) {
+    const session = app.hub.sessions.get().find(({ name }) => name === node.props.session);
+    if (session?.runtime?.alive) confirmStopEditor(app, session, node.props.path || node.props.session || "");
+  } else if (node.paneId) app.workspace.close(node.paneId);
+}
+
+function confirmStopEditor(app: AppContext, session: SessionView, file: string): void {
+  confirmDialog(`Stop editor for '${file}'? Unsaved work will be lost.`,
+    () => runSessionAction(app, session, "stop"), true);
 }
 
 /** A file or pane row's menu, also opened from the top bar. */
@@ -428,11 +437,7 @@ export function viewMenuItems(app: AppContext, node: ViewNode, title: string): M
     const items: MenuItem[] = [{ label: "Terminal", run: () => showView(app, node) }];
     if (!session) return items;
     if (session.runtime?.alive) {
-      items.push({
-        label: "Stop editor",
-        run: () => confirmDialog(`Stop editor for '${node.props.path || title}'? Unsaved work will be lost.`,
-          () => runSessionAction(app, session, "stop"), true),
-      });
+      items.push({ label: "Stop editor", run: () => confirmStopEditor(app, session, node.props.path || title) });
     } else items.push({ label: "Start", run: () => runSessionAction(app, session, "start") });
     return items;
   };
@@ -478,7 +483,7 @@ function ViewRow(props: { node: ViewNode; current: boolean; cursor: boolean; onP
     <li id={rowDomId(props.node.id)} role="treeitem" data-pane={props.node.paneId}
       class={["tree-row", "role-view", reader() && `reader-${reader()!.action}`,
         { preview: preview(), shown: props.node.shown, current: props.current, cursor: props.cursor }]}
-      title={`${reader()?.tooltip ?? definition()?.tooltip?.(props.node.props) ?? title()}${editor() ? "\n\nEditor. Stop it from the menu." : props.node.collection ? props.node.pinned
+      title={`${reader()?.tooltip ?? definition()?.tooltip?.(props.node.props) ?? title()}${editor() ? "\n\nEditor. Middle-click or Delete to stop it." : props.node.collection ? props.node.pinned
         ? "\n\nPinned. Middle-click to close."
         : "\n\nPreview. Double-click to keep it open. Middle-click to close." : ""}`}
       onClick={() => { props.onPick(); showView(app, props.node); }}
