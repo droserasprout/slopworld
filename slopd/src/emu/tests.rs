@@ -1157,6 +1157,22 @@ fn scrolled_jumps_when_history_is_discarded_or_a_burst_overflows() {
 }
 
 #[test]
+fn scrolled_jumps_when_a_resize_round_trip_reflows_history() {
+    let mut e = SessionEmu::new(20, 3);
+    e.feed(b"0123456789abcdefghij\r\nb\r\nc\r\nd\r\ne");
+    let before = e.render().scrolled;
+    e.resize(10, 3);
+    e.resize(20, 3);
+    let after = e.render();
+    assert_eq!(after.lines.len(), 3);
+    assert!(crate::emu::history_retired(before, after.scrolled));
+
+    // An unchanged size rewrites nothing.
+    e.resize(20, 3);
+    assert_eq!(e.render().scrolled, after.scrolled);
+}
+
+#[test]
 fn scrolled_ignores_alternate_screen_and_subregion_scrolls() {
     let mut e = SessionEmu::new(20, 4);
     e.feed(b"a\r\nb\r\nc\r\nd\r\ne\r\n");
