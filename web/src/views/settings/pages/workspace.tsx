@@ -1,4 +1,4 @@
-//! Appearance › Workspace: sidebar, density, status bar and clock.
+//! Appearance › Workspace: sidebar, density, and top bar.
 
 import { allStatuses, formatAgentStatus, parseAgentStatus, statusBits } from "../../../sidebar/agents/agentModel";
 import { useApp } from "../../../app/context";
@@ -25,7 +25,6 @@ export function Sidebar() {
     {c.check("device", "usageSpent", "Show usage spent instead of remaining")}
     {c.select("device", "uiDensity", "Density", options(["default", "Default"], ["compact", "Compact"]), "default")}
     {c.select("device", "statusbarSummaryPosition", "Session title position", options(["left", "Left"], ["center", "Center"]), "left")}
-    {c.select("device", "statusbarClockPosition", "Clock position", options(["right", "Right"], ["center", "Center"], ["hidden", "Hidden"]), "right")}
   </Group>;
 }
 

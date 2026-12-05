@@ -1,4 +1,4 @@
-//! Locale formatting for workspace clocks and timestamps.
+//! Locale formatting for workspace timestamps.
 
 type LocalePreferences = { timeZone?: unknown; timeFormat?: unknown; dateFormat?: unknown };
 

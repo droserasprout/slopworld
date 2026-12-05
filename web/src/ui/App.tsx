@@ -8,7 +8,6 @@ import { toggleSettings } from "../views/settings/SettingsView";
 import { Sidebar, SidebarBookmark } from "./Sidebar";
 import { sidebarTabs } from "../sidebar/registry";
 import { TopBarContext } from "./TopBarContext";
-import { WorkspaceClock } from "../views/settings/WorkspacePreferences";
 import { chordOf, normalizeChord } from "../workspace/commands";
 import { CommandPalette } from "./CommandPalette";
 import { Overlays } from "./kit/Dialogs";
@@ -81,7 +80,6 @@ export function App() {
               onClick={(event) => openJukeboxMenu(app, event.currentTarget)}><Icon slot="music" /></button>
             <button type="button" class="topbar-button" aria-label="Settings" title="Settings"
               onClick={() => toggleSettings(app)}><Icon slot="gear" /></button>
-            <WorkspaceClock />
           </header>
           <main class={["main", { offline: status().kind !== "connected" }]}>
             <WorkspaceView />
