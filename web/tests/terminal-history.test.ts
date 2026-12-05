@@ -4,7 +4,7 @@ import { anchorShift, TerminalFeed } from "../src/hub/terminal";
 import { ScreenViewSchema } from "../src/protocol/gen/slopworld_pb";
 import type { ClientPayload } from "../src/protocol/wire";
 import { toFrame } from "../src/terminal/frames";
-import { liveShift, verticalShift } from "../src/terminal/historyRows";
+import { liveShift } from "../src/terminal/historyRows";
 import { beforeProseDash, pathAt, resolveProjectPath } from "../src/terminal/pathScan";
 import { Selection } from "../src/terminal/selection";
 
@@ -57,19 +57,19 @@ describe("word selection (TerminalColumns.WordRange)", () => {
 describe("live scroll detection (ScreenBuf.LiveShift)", () => {
   const live = (lines: string[], props = {}) => view(lines, { rows: lines.length, cy: lines.length - 1, ...props });
 
-  it("trusts history growth below the limit, even when rows look shifted", () => {
-    const before = live(["a", "b", "c", "d"], { history: 5 });
-    expect(liveShift(before, live(["b", "c", "d", "e"], { history: 6, seq: 2n }), 100)).toBe(1);
-    expect(liveShift(before, live(["b", "c", "d", "e"], { history: 5, seq: 2n }), 100)).toBe(0);
+  it("takes the daemon's scrolled count, whatever the rows or the extent look like", () => {
+    const before = live(["a", "b", "c", "d"], { history: 100, scrolled: 500n });
+    // Identical rows at a full scrollback: only the count can tell how far they moved.
+    expect(liveShift(before, live(["a", "b", "c", "d"], { history: 100, scrolled: 503n, seq: 2n }))).toBe(3);
+    // A repaint that looks like a scroll is not one.
+    expect(liveShift(before, live(["b", "c", "d", "e"], { history: 100, scrolled: 500n, seq: 2n }))).toBe(0);
+    // A whole-screen burst is measured too.
+    expect(liveShift(before, live(["e", "f", "g", "h"], { history: 100, scrolled: 540n, seq: 2n }))).toBe(40);
   });
 
-  it("finds the scroll from row overlap once the scrollback is full, and not on a repaint", () => {
-    const before = live(["a", "b", "c", "d"], { history: 100 });
-    expect(liveShift(before, live(["c", "d", "e", "f"], { history: 100, seq: 2n }), 100)).toBe(2);
-    // A spinner rewriting the bottom row is not a scroll.
-    expect(liveShift(before, live(["a", "b", "c", "x"], { history: 100, seq: 2n }), 100)).toBe(0);
-    // A whole-screen burst leaves no overlap to measure.
-    expect(verticalShift(["a", "b", "c", "d"], ["e", "f", "g", "h"], 4, 4, 3)).toBe(0);
+  it("reads a falling count as lost history", () => {
+    const before = live(["a"], { scrolled: 9n });
+    expect(liveShift(before, live(["a"], { scrolled: 0n, seq: 2n }))).toBeGreaterThan(1_000_000);
   });
 });
 
@@ -84,15 +84,20 @@ describe("history view (TerminalPanel.Scrolling)", () => {
     let total = history;
     let screen = Array.from({ length: rows }, (_, i) => `l${history + i}`);
     // Lines are named by their index from the top of all output: history then screen.
-    const showLive = () => feed.receive(view(screen, { history: Math.min(total, limit), rows, seq, cy: rows - 1 }));
+    const showLive = () => feed.receive(view(screen, {
+      history: Math.min(total, limit), scrolled: BigInt(total), rows, seq, cy: rows - 1,
+    }));
     showLive();
     const scrolls = () => sent.flatMap((message) => message?.case === "scroll" ? [message.value as { off: number; requestId: bigint }] : []);
     const last = () => scrolls().at(-1)!;
     // A capture at `off`, taken now: rows from `off` lines above the screen's top.
-    const reply = (request = last()) => {
-      const top = total - request.off;
-      feed.receive(view(Array.from({ length: rows }, (_, i) => `l${top + i}`),
-        { history: Math.min(total, limit), rows, off: request.off, requestId: request.requestId, seq }));
+    // `later` lines of output reached the daemon first but no live frame yet.
+    const reply = (request = last(), later = 0) => {
+      const top = total + later - request.off;
+      feed.receive(view(Array.from({ length: rows }, (_, i) => `l${top + i}`), {
+        history: Math.min(total + later, limit), scrolled: BigInt(total + later), rows, off: request.off,
+        requestId: request.requestId, seq,
+      }));
     };
     const output = (lines: number) => {
       seq++;
@@ -154,6 +159,31 @@ describe("history view (TerminalPanel.Scrolling)", () => {
     expect(scrolls().length).toBeLessThanOrEqual(requests + 1);
   });
 
+  it("places a capture taken after output its live sequence has not shown yet", () => {
+    const { feed, scrolls, reply } = setup();
+    reply();
+    feed.scrollBy(10);
+    // The daemon parsed 3 more lines before capturing, under the same live sequence:
+    // the rows are l23..l26, three lines lower than the request's offset implies.
+    const request = scrolls()[1]!;
+    reply(request, 3);
+    const shown = feed.history.get()?.lines;
+    if (shown) expect(shown).toEqual(["l20", "l21", "l22", "l23"]);
+    // The rows above are still missing: in-flight captures and a new one fill the view.
+    for (const pending of scrolls().slice(2)) reply(pending);
+    expect(feed.history.get()?.lines).toEqual(["l20", "l21", "l22", "l23"]);
+  });
+
+  it("keeps identical rows in place at a full scrollback", () => {
+    const { feed, reply, output } = setup(100, 4, 100);
+    reply();
+    feed.scrollBy(2);
+    output(7);
+    // The reader stays on the same text however far identical-looking output moved.
+    expect(feed.position).toBe(9);
+    expect(feed.history.get()?.lines).toEqual(["l98", "l99", "l100", "l101"]);
+  });
+
   it("forgets rows on reflow", () => {
     const { feed, reply } = setup();
     reply();
@@ -165,9 +195,9 @@ describe("history view (TerminalPanel.Scrolling)", () => {
 });
 
 describe("history restore on reopen (TerminalHistoryRestore)", () => {
-  const frame = (props: { seq?: bigint; history?: number; cols?: number; altScreen?: boolean } = {}) =>
-    view(["a", "b"], { seq: 5n, history: 40, cols: 20, ...props });
-  const anchor = { runId: 2n, cols: 20, rows: 2, altScreen: false, seq: 5n, history: 40, position: 7, view: null };
+  const frame = (props: { seq?: bigint; history?: number; scrolled?: bigint; cols?: number; altScreen?: boolean } = {}) =>
+    view(["a", "b"], { seq: 5n, history: 40, scrolled: BigInt(props.history ?? 40), cols: 20, ...props });
+  const anchor = { runId: 2n, cols: 20, rows: 2, altScreen: false, seq: 5n, history: 40, scrolled: 40, position: 7, view: null };
   const feed = () => {
     const sent: ClientPayload[] = [];
     const terminal = new TerminalFeed("agent", (message) => { sent.push(message); return true; },
@@ -179,6 +209,8 @@ describe("history restore on reopen (TerminalHistoryRestore)", () => {
   it("keeps the anchor for the same frame and moves it by the rows that scrolled in", () => {
     expect(anchorShift(anchor, 2n, frame())).toBe(0);
     expect(anchorShift(anchor, 2n, frame({ seq: 9n, history: 43 }))).toBe(3);
+    // At a full scrollback the extent stays put while the count moves.
+    expect(anchorShift(anchor, 2n, frame({ seq: 9n, history: 40, scrolled: 45n }))).toBe(5);
   });
 
   it("drops the anchor for another run, size, screen or lost history", () => {
@@ -187,6 +219,8 @@ describe("history restore on reopen (TerminalHistoryRestore)", () => {
     expect(anchorShift(anchor, 2n, frame({ altScreen: true }))).toBeUndefined();
     expect(anchorShift(anchor, 2n, frame({ history: 41 }))).toBeUndefined();
     expect(anchorShift(anchor, 2n, frame({ seq: 9n, history: 10 }))).toBeUndefined();
+    // The saved row scrolled out of the daemon's history.
+    expect(anchorShift(anchor, 2n, frame({ seq: 9n, history: 40, scrolled: 74n }))).toBeUndefined();
   });
 
   it("reopens at the saved position and holds the size until the frame decides", () => {

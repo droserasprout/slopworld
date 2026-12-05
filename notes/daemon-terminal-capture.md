@@ -11,7 +11,9 @@ attachments remain live after requester cancellation.
 
 Tmux answers terminal queries; the mirror must not send duplicate replies to shell
 input. Screens may coalesce, but bytes and history replies stay complete. History
-replies retain sequence/extent for delayed translation. Clear and screen-mode changes
+replies carry `scrolled` from the same emulator state as their rows (`emu::Scrolled`);
+the grid holds headroom above the offered scrollback so each feed is measured, then
+trimmed. Clear and screen-mode changes
 invalidate history; scroll snapshots cannot consume bells. Titles and newly latched
 bells publish even without changed text. Scheduling consumes dirty state; rendering
 executes the selected action. OSC 52 publication validates the reader identity and hands off to subscribed clients

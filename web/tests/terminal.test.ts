@@ -13,8 +13,9 @@ import { TerminalRenderer } from "../src/terminal/renderer";
 import { Selection } from "../src/terminal/selection";
 import { defaultTheme } from "../src/terminal/theme";
 
-const frame = (lines: string[], props = {}) => toFrame(create(ScreenViewSchema, {
-  name: "agent", seq: 1n, cols: 20, rows: lines.length, history: 10, lines, ...props,
+// The scrolled count follows the extent unless a test sets it.
+const frame = (lines: string[], props: { history?: number; [key: string]: unknown } = {}) => toFrame(create(ScreenViewSchema, {
+  name: "agent", seq: 1n, cols: 20, rows: lines.length, history: 10, scrolled: BigInt(props.history ?? 10), lines, ...props,
 }), lines);
 
 describe("selection and links", () => {

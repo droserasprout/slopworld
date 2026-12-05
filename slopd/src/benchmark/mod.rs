@@ -305,6 +305,7 @@ fn screen_view(name: &str, frame: &Frame) -> ScreenView {
         cy: frame.cy,
         off: 0,
         history: frame.history,
+        scrolled: frame.scrolled,
         cursor_shape: frame.cursor_shape,
         cursor_blink: frame.cursor_blink,
         app_mouse: frame.app_mouse,

@@ -53,7 +53,7 @@ impl SessionRuntime {
             (emu, l.run_id, l.seq, l.cols, l.rows)
         };
 
-        let (grid, achieved, history, title) = {
+        let snapshot = {
             let mut e = emu.lock().ok()?;
             e.scroll_snapshot(off)
         };
@@ -80,11 +80,11 @@ impl SessionRuntime {
         {
             return None;
         }
-        if achieved == 0
+        if snapshot.off == 0
             || current
                 .screen
                 .as_ref()
-                .is_some_and(|screen| screen.alt_screen || screen.history < history)
+                .is_some_and(|screen| screen.alt_screen || screen.history < snapshot.history)
         {
             // This fallback is the current live frame, so keep its own extent
             // if output has advanced since the snapshot. Clearing history or
@@ -99,17 +99,19 @@ impl SessionRuntime {
                 seq,
                 cols,
                 rows,
-                off: achieved,
-                history,
+                off: snapshot.off,
+                history: snapshot.history,
+                scrolled: snapshot.scrolled,
                 request_id,
             },
-            title,
-            crate::emu::serialize_grid_rows(&grid),
+            snapshot.title,
+            crate::emu::serialize_grid_rows(&snapshot.grid),
         );
 
-        // Output can commit while this snapshot waits for the live lock. Its
-        // captured sequence and history extent still let the client translate
-        // the rows. Dropping that reply strands the client's in-flight request.
+        // Output can parse before the snapshot and commit while it waits for the
+        // live lock, so `seq` may be older than the rows. Their own `scrolled` count
+        // still lets the client place them. Dropping the reply strands the client's
+        // in-flight request.
         // Return it, but do not replace a cache from the newer live sequence.
         if current.seq == seq
             && let Ok(mut c) = self.scroll_cache.lock()

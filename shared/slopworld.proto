@@ -288,6 +288,12 @@ message ScreenView {
   optional uint64 base_seq = 18;
   uint32 shift = 19;
   repeated uint32 delta_rows = 20;
+  // Rows scrolled into primary history when these rows were read: exact and
+  // monotonic for one process. The difference between two views is how far the
+  // screen moved between them, past the scrollback limit too. A jump beyond the
+  // scrollback limit plus the screen means history was discarded or a burst
+  // went unmeasured: restart history rows.
+  uint64 scrolled = 21;
 }
 
 message SandboxPreset {

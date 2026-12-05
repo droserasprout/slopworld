@@ -33,8 +33,6 @@ let nextRequestId = 0n;
 
 // Match the mod's TerminalLimits.ClientMaxScrollbackLines.
 const MAX_HISTORY = 10_000;
-/** Live frames remembered for translating a capture taken a few frames ago. */
-const SHIFT_MEMORY = 512;
 
 /**
  * Where a closed terminal was reading history (`TerminalHistoryRestore`): reopening the
@@ -47,6 +45,7 @@ export interface HistoryAnchor {
   readonly altScreen: boolean;
   readonly seq: bigint;
   readonly history: number;
+  readonly scrolled: number;
   readonly position: number;
   readonly view: Frame | null;
 }
@@ -57,7 +56,9 @@ export function anchorShift(anchor: HistoryAnchor, runId: bigint | undefined, li
     return undefined;
   }
   if (live.seq === anchor.seq) return live.history === anchor.history ? 0 : undefined;
-  return live.history >= anchor.history ? live.history - anchor.history : undefined;
+  const shift = live.scrolled - anchor.scrolled;
+  // Fewer rows, or the saved one scrolled out: history was discarded or overrun.
+  return live.history >= anchor.history && shift >= 0 && anchor.position + shift <= live.history ? shift : undefined;
 }
 
 export class TerminalFeed {
@@ -76,9 +77,6 @@ export class TerminalFeed {
   readonly #rows = new HistoryRows(() => this.#maxHistory());
   /** Changes whenever indexed rows are dropped, so a reply for older rows is ignored. */
   #epoch = 0;
-  /** Running total of rows scrolled, by live sequence: how far a capture moved since. */
-  #scrolled = 0;
-  readonly #scrolledAt = new Map<bigint, number>();
   #warmed = false;
   #lastShift = 0;
   readonly #pending = new Map<bigint, { off: number; epoch: number; timer: unknown }>();
@@ -119,7 +117,7 @@ export class TerminalFeed {
     if (!this.#pos || !live) return undefined;
     return {
       runId: this.#runId, cols: live.cols, rows: live.rows, altScreen: live.altScreen,
-      seq: live.seq, history: live.history, position: this.#pos, view: this.history.get(),
+      seq: live.seq, history: live.history, scrolled: live.scrolled, position: this.#pos, view: this.history.get(),
     };
   }
 
@@ -161,15 +159,10 @@ export class TerminalFeed {
       this.followLive();
       return;
     }
-    const current = frame.seq === live.seq;
-    const then = this.#scrolledAt.get(frame.seq);
-    let shift: number | undefined = current ? 0 : then === undefined ? undefined : this.#scrolled - then;
-    // Unknown capture time: below the limit the extent still measures the distance.
-    if (shift === undefined && !this.#atLimit(live)) shift = Math.max(0, live.history - frame.history);
-    if (shift !== undefined) {
-      this.#rows.add(frame, current, shift);
-      this.#compose();
-    }
+    // The capture's own count places it, even when output parsed after its live sequence.
+    const shift = live.scrolled - frame.scrolled;
+    this.#rows.add(frame, shift === 0 && frame.seq === live.seq, shift);
+    this.#compose();
     this.#pump();
   }
 
@@ -177,25 +170,16 @@ export class TerminalFeed {
     return Math.max(1, Math.min(MAX_HISTORY, this.scrollbackLimit() ?? MAX_HISTORY));
   }
 
-  #atLimit(frame: Frame): boolean {
-    const limit = this.scrollbackLimit();
-    return limit !== undefined && frame.history >= limit;
-  }
-
   #receiveLive(frame: Frame): void {
     const previous = this.live.get();
-    const shift = liveShift(previous, frame, this.scrollbackLimit());
+    const shift = liveShift(previous, frame);
     const kept = this.#rows.updateLive(frame, previous, shift);
     if (!kept) {
       this.#epoch++;
       this.#warmed = false;
-      this.#scrolledAt.clear();
       if (previous) this.followLive();
     }
     this.#lastShift = kept ? shift : 0;
-    this.#scrolled += shift;
-    this.#scrolledAt.set(frame.seq, this.#scrolled);
-    if (this.#scrolledAt.size > SHIFT_MEMORY) this.#scrolledAt.delete(this.#scrolledAt.keys().next().value!);
     terminalLatency.receive(frame);
     this.#freshScreen = true;
     this.live.set(frame);
@@ -368,7 +352,6 @@ export class TerminalFeed {
     this.#rows.reset();
     this.#epoch++;
     this.#warmed = false;
-    this.#scrolledAt.clear();
   }
 
   followLive(): void {
