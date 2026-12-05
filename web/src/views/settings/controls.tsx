@@ -12,7 +12,7 @@ import { Icon } from "../../ui/kit/Icon";
 
 export function ResetControl(props: { label: string; reset?: () => void }) {
   return <Show when={props.reset}>{(reset) =>
-    <button class="btn settings-reset" type="button" title="Reset to default"
+    <button class="settings-reset" type="button" title="Reset to default"
       aria-label={`Reset ${props.label} to default`} onClick={() => reset()()}><Icon slot="discard" /></button>
   }</Show>;
 }
