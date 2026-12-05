@@ -8,7 +8,7 @@ const scope = (project: string, worktree: string, branch = ""): BrowseScope => (
   name: worktree === "main" ? "Main checkout" : worktree, label: project, root: `/src/${project}/${worktree}`,
 });
 
-describe("checkout headings (mod ContentTreeGroup.Checkouts)", () => {
+describe("checkout headings", () => {
   it("merges a project whose only checkout is main into one row", () => {
     const headings = checkoutHeadings([scope("app", "main", "trunk")], (entry) => entry.branch);
     expect(headings.map(({ label, depth, scope }) => [label, depth, scope?.worktree])).toEqual([["app", 0, "main"]]);
@@ -36,7 +36,7 @@ describe("checkout headings (mod ContentTreeGroup.Checkouts)", () => {
   });
 });
 
-describe("reader tools (mod DaemonConfig.Effective*)", () => {
+describe("reader tools", () => {
   it("resolves Auto to the daemon's host commands and keeps explicit choices", () => {
     const tools = effectiveTools(
       { pager: "auto", highlighter: "auto", editor: "nvim" },

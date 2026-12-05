@@ -44,7 +44,7 @@ export function bindPreferences(app: AppContext): void {
     // Desktop only offers the daemon output; leave an imported browser output untouched.
     if (app.hub.transport.kind === "browser") preferences.set("device", "radioOutput", output);
   });
-  // Unset is the OST station, which the mod saves as `ost`.
+  // Unset is the OST station, saved as `ost`.
   jukebox.selection.subscribe((selection) => preferences.set("device", "radio", selection ? sourceKey(selection) : "ost"));
   terminalFontPreference.subscribe(({ size, family }) => {
     if (updatingFont) return;

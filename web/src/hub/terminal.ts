@@ -1,7 +1,7 @@
 //! One terminal subscription: live frames, a pinned history view, and ordered
 //! terminal input. The hub owns socket and session identity.
 //!
-//! History follows the mod's `TerminalPanel.Scrolling`: the reading position is local
+//! History scrolling: the reading position is local
 //! and fractional, and the view is assembled from rows already received
 //! (`HistoryRows`), so a touchpad moves without waiting for the daemon. One capture is
 //! in flight at a time: first what the view lacks, then up to eight screens of
@@ -31,7 +31,6 @@ const HISTORY_TIMEOUT_MS = 1500;
 const HISTORY_IN_FLIGHT = 3;
 let nextRequestId = 0n;
 
-// Match the mod's TerminalLimits.ClientMaxScrollbackLines.
 const MAX_HISTORY = 10_000;
 
 /**
@@ -199,7 +198,7 @@ export class TerminalFeed {
     }
     // The reader stays on the same lines while new output scrolls in below.
     if (kept && this.#pos && shift > 0) this.#pos = Math.min(frame.history, this.#maxHistory(), this.#pos + shift);
-    // The mod pins the displayed view while output streams (`TerminalHistory`, freeze):
+    // Pin the displayed view while output streams:
     // its rows, the live tail included, stay as they were and only move with the scroll.
     // Rebuilding it would redraw the live rows under unchanged history rows, so a TUI
     // redrawing its live region would tear the view in two.

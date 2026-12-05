@@ -201,7 +201,7 @@ test("a terminal copies a selection and returns to live output from history", as
   await input.press("Shift+PageUp");
   await expect(page.getByRole("button", { name: /history/ })).toBeVisible();
 
-  // The history badge returns to live output (the mod's menu has no scroll item).
+  // The history badge returns to live output.
   await page.getByRole("button", { name: /history/ }).click();
   await expect(page.getByRole("button", { name: /history/ })).toBeHidden();
 });

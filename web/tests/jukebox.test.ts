@@ -87,7 +87,7 @@ it("applies a jukebox push to the catalog, refreshes presets, and drops supersed
   daemon.answers.set("/api/jukebox", stale.promise);
   const oldRead = jukebox.catalog.refresh();
   daemon.answers.set("/api/jukebox/presets", Promise.resolve(catalog("editable")));
-  // The push carries the whole catalog (`Radio.SetStations` in the mod).
+  // The push carries the whole catalog.
   daemon.push({ case: "jukebox", value: { stations: [{ id: "pushed" }] } });
   await settle();
   stale.resolve(catalog("stale"));
@@ -446,7 +446,7 @@ it("plays Spotify here one track per response, following on and waiting while no
   }
 });
 
-it("labels audio devices like the mod: system routes by name, others by name and id", async () => {
+it("labels audio devices: system routes by name, others by name and id", async () => {
   const { deviceLabel } = await import("../src/views/settings/pages/audio");
   expect(deviceLabel({ id: "pulse", name: "pulse" })).toBe("PulseAudio");
   expect(deviceLabel({ id: "default" })).toBe("System default");

@@ -1,4 +1,4 @@
-/* Mod `ShortcutHelpView`: one panel in the centred band, one shared key column. */
+/* Shortcut help: one panel in the centred band, one shared key column. */
 .help-view { width: 100%; height: 100%; box-sizing: border-box; display: flex; justify-content: center; padding: var(--space-4); }
 .help-band {
   flex: 1; max-width: 1020px; min-height: 0; display: flex; flex-direction: column;

@@ -1,5 +1,5 @@
-//! An action icon from the shared manifest (`assets/icons/manifest.toml`), the same
-//! slots the mod baked into PNG files: a Codicon drawn as an inline SVG path in the
+//! An action icon from the shared manifest (`assets/icons/manifest.toml`):
+//! a Codicon drawn as an inline SVG path in the
 //! current text color, or an emoji. Size follows the font size unless set.
 
 import { Show } from "solid-js";

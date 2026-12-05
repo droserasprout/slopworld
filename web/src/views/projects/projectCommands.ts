@@ -1,5 +1,4 @@
-//! Project and host palette commands (mod `CommandPalette.Commands` Project, Host and
-//! "Projects: Refresh"). Each picks its target in a palette level.
+//! Project and host palette commands, and "Projects: Refresh". Each picks its target in a palette level.
 
 import type { AppContext } from "../../app/context";
 import type { Project } from "../../protocol/gen/slopworld_pb";

@@ -1,4 +1,4 @@
-//! The persona core's speech bubble (mod `UiBubble` with `UiBubbleSequence`): one text
+//! The persona core's speech bubble: one text
 //! at a time beside where it was asked for, each lasting three seconds, optionally
 //! followed by more from `next`. Notices are a separate, top-right stack.
 
@@ -52,13 +52,13 @@ export class BubbleSequence {
 
 export const bubble = new BubbleSequence();
 
-/** Mod `CoreTip`: "Hint" shows two to four tips in a row; "Advice" one 8 Ball answer. */
+/** "Hint" shows two to four tips in a row; "Advice" one 8 Ball answer. */
 export function showHint(anchor: Point, tip: () => string): void {
   bubble.show(tip(), anchor, 1 + Math.floor(Math.random() * 3), tip);
 }
 
 /**
- * Mod `UiBubblePlacement`: above the anchor, or below it when the upper half has no
+ * Above the anchor, or below it when the upper half has no
  * room, centred on it and kept inside the window. The height is left to the text.
  */
 export function placeBubble(anchor: Point, viewport: { width: number; height: number }) {

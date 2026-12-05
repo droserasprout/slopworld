@@ -59,7 +59,7 @@ test("the agent editor saves every tab and reopens with the saved values", async
   const dialog = page.getByRole("dialog", { name: "New agent" });
   await expect(dialog.getByRole("tab")).toHaveText(["General", "Sandbox", "Resource limits", "Permissions", "Preview"]);
 
-  // Saving without a project names both requirements, as the mod does.
+  // Saving without a project names both requirements.
   await input(dialog, "Name").fill(name);
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog.getByRole("status")).toContainText("Enter an agent name and project.");

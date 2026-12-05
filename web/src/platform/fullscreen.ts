@@ -1,4 +1,4 @@
-//! Browser fullscreen (mod `LinuxGameWindow` in a browser: "Use browser fullscreen").
+//! Browser fullscreen.
 //! Where the Keyboard Lock API exists (Chromium), fullscreen also captures Escape so
 //! it reaches terminals and dialogs; holding Escape still leaves fullscreen. Elsewhere
 //! the browser keeps Escape for itself.

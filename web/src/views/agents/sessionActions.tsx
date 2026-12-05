@@ -1,9 +1,9 @@
 //! Per-session actions shared by the sidebar menu, sidebar keys and the stopped pane.
 //!
-//! The set and its conditions follow the mod's session gizmos (`SessionSelectable`):
+//! The set and its conditions:
 //! Terminal and Stop while alive, Start and Resume while stopped; hosts add Label
 //! only while alive; configured agents add Edit, Label, Duplicate (with a project)
-//! and Remove. Keys are the mod's defaults and apply while the sidebar has focus.
+//! and Remove. Keys are rebindable and apply while the sidebar has focus.
 
 import type { AppContext } from "../../app/context";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
@@ -123,7 +123,7 @@ export function sessionMenuItems(app: AppContext, session: SessionView): MenuIte
   if (shellAgent(session)) items.push({ label: "Shell", run: () => openAgentShell(app, session) });
   if (savedAgent(session)) items.push({ label: "Storage", run: () => openAgentStorage(app, session.name) });
   if (session.host || savedAgent(session)) {
-    // The daemon refuses to delete a running agent; the mod offers it and reports the refusal.
+    // The daemon refuses to delete a running agent; the menu offers it and reports the refusal.
     items.push({ label: "Remove", disabled: !session.host && alive, run: () => removeSession(app, session) });
   }
   return items;

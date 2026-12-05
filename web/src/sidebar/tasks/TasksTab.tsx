@@ -1,4 +1,4 @@
-//! Tasks sidebar tab (mod `TasksView`): the host's durable task board. Rows stay
+//! Tasks sidebar tab: the host's durable task board. Rows stay
 //! compact; the full conversation and actions live in the task reader. Click opens a
 //! task, Ctrl+click toggles it, Shift+click selects a range, right-click acts on the
 //! selection.
@@ -100,7 +100,7 @@ function TasksTab() {
   const tick = useValue(revision);
   onSettled(() => {
     const release = tasks.retain();
-    // Entering the tab reads the board again (mod `Sidebar.TabDefinitions` Entered).
+    // Entering the tab reads the board again.
     void tasks.feed.refresh().catch(() => {});
     // Ages tick by the minute at most; redraw them twice a minute.
     const timer = setInterval(changed, 30_000);

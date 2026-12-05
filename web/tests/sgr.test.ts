@@ -62,9 +62,8 @@ function copied(line: string, last: number): string {
 
 const brightened = ([r, g, b]: readonly number[]) => [r, g, b].map((v) => Math.min(255, v! * 1.25));
 
-// The remaining `SgrTests.cs` cases. Sprite atlas checks stay with the mod renderer:
-// the browser draws emoji through font fallback.
-describe("parseLine, mod SgrTests cases", () => {
+// The browser draws emoji through font fallback, so there are no sprite atlas cases.
+describe("parseLine, SGR cases", () => {
   it("keeps plain text default and gives no runs for an empty line", () => {
     expect(parse("hello").map((r) => [r.col, r.text, r.fg])).toEqual([[0, "hello", defaultTheme.fg]]);
     expect(parse("")).toEqual([]);

@@ -1,4 +1,4 @@
-//! Integrations › Usage (mod `UsagePage`): one table of usage windows. Polling and
+//! Integrations › Usage: one table of usage windows. Polling and
 //! intervals are daemon draft fields; display names and icons are this device's.
 
 import { Show } from "solid-js";

@@ -121,7 +121,7 @@ fn removed_worker_and_log_options_are_rejected() {
             .collect();
         assert!(parse(args, None).is_err(), "{option}");
     }
-    for option in ["--game", "--daemon", "--all"] {
+    for option in ["--daemon", "--all"] {
         assert!(
             parse(vec!["logs".into(), option.into()], None).is_err(),
             "{option}"

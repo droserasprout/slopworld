@@ -1,4 +1,4 @@
-/* Library tab (mod `LibraryView`): tools, a scrolling list, and a details pane. */
+/* Library tab: tools, a scrolling list, and a details pane. */
 .library-sidebar { height: 100%; display: flex; flex-direction: column; min-height: 0; }
 .library-tools { flex: none; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
 .library-error {

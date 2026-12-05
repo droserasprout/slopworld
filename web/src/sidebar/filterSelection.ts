@@ -1,5 +1,4 @@
-//! A multi-choice filter that starts with everything selected (mod `FilterSelection`,
-//! `LibraryProjectFilter`): "all" keeps including values that appear later.
+//! A multi-choice filter that starts with everything selected: "all" keeps including values that appear later.
 
 export class FilterSelection<T> {
   #selected = new Set<T>();

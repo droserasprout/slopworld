@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { BrowseScope } from "../src/app/services/projects";
 import { readerAction, readerStatus, soleMainCheckout } from "../src/views/readers/readerStatus";
 
-// Cases follow the mod's `PanelStatus.From` and `SidebarRowRenderer.GhostText`.
 
 const scope = (worktree: string, name: string, projectId = "p1"): BrowseScope => ({
   key: `${projectId}:${worktree}`, project: "Demo", projectId, worktree, name,

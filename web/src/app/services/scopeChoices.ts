@@ -1,4 +1,4 @@
-//! Which checkouts Files, Git, Search and the Agents tree show (mod `BrowseScopeChoices`).
+//! Which checkouts Files, Git, Search and the Agents tree show.
 //! Nothing saved means each project's Main checkout is shown and its other worktrees are
 //! opt-in. Only exceptions are stored: a disabled Main, an enabled worktree, or a
 //! project's "All worktrees", which also covers worktrees created later.

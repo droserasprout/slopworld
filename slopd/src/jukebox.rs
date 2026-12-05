@@ -61,7 +61,7 @@ pub struct Stream {
     pub url: String,
 }
 
-/// One station file, and the public catalog entry sent to the mod.
+/// One station file, and the public catalog entry sent to clients.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Station {
     #[serde(default)]
@@ -166,7 +166,7 @@ impl Catalog {
     }
 
     /// The editor sees the effective user catalog, with stream URLs restored. The normal
-    /// jukebox catalog deliberately omits URLs before it crosses into the mod.
+    /// jukebox catalog deliberately omits URLs before it reaches clients.
     pub fn user_presets() -> Vec<Station> {
         Self::load_from(&Self::dir()).stations
     }

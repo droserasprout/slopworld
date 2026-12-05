@@ -1,4 +1,4 @@
-//! A header icon button of a sidebar tab (mod `Sidebar.Chrome.Tab`). Filter buttons
+//! A header icon button of a sidebar tab. Filter buttons
 //! light up while their filter is active and reset it on a middle click.
 
 import type { JSX } from "@solidjs/web";
@@ -29,7 +29,7 @@ export function TabAction(props: {
   );
 }
 
-/** Fold all / Unfold all (mod `Sidebar.DrawFoldAction`). */
+/** Fold all / Unfold all. */
 export function FoldAction(props: { folded: boolean; setAll: (folded: boolean) => void }): JSX.Element {
   return <TabAction icon={props.folded ? "expand_all" : "collapse_all"} tip={props.folded ? "Unfold all." : "Fold all."}
     active={props.folded} run={() => props.setAll(!props.folded)} />;

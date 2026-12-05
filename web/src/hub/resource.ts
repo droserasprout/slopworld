@@ -1,6 +1,6 @@
 //! One daemon-backed value with authoritative refresh.
 //!
-//! Ownership rules (ported from the mod's `SnapshotRequest`):
+//! Ownership rules:
 //! - A refresh publishes only if it is still the newest request and the connection
 //!   generation it started on is still current.
 //! - Push events named in `refreshOn` never overwrite state; they trigger a refresh.
@@ -10,7 +10,7 @@
 //! - Loading is lazy: the first `retain()` starts it, the last `release()` stops
 //!   following pushes and reconnects. The value stays cached.
 //! - A `snapshot` value arrives in the socket's first messages (the daemon's
-//!   `send_initial_snapshot`), so a connect reads nothing over HTTP, as the mod
+//!   `send_initial_snapshot`), so a connect reads nothing over HTTP and
 //!   applies those pushes directly. Only a missing push falls back to a read.
 
 import type { EventCase, EventValue, Hub } from "./hub";

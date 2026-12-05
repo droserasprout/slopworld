@@ -1,5 +1,4 @@
-//! History rows indexed in one stable coordinate space, ported from the mod's
-//! `TerminalHistory` and `ScreenBuf.LiveShift`.
+//! History rows indexed in one stable coordinate space.
 //!
 //! Live row `r` has global row `r`; the history line `k` above the live top has global
 //! row `-k`. When output scrolls the screen, every old row moves down by the number of

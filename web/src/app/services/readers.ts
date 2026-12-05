@@ -1,5 +1,5 @@
 //! Host reader commands from the daemon's configured tools and this device's reader
-//! appearance (mod `Pager.PagerCommand`, `Pager.DiffCommand`, `DaemonConfig.Effective*`).
+//! appearance.
 //! Launching the sessions and owning their panes belongs to `views/readers/hostReaders.ts`.
 
 import type { Hub } from "../../hub/hub";
@@ -16,7 +16,7 @@ export interface ReaderTools {
   readonly editor: string;
 }
 
-/** Debian installs bat as batcat; the daemon's Auto metadata already knows (mod `ResolveBat`). */
+/** Debian installs bat as batcat; the daemon's Auto metadata already knows. */
 export function resolveBat(command: string, autoHighlighter: string): string {
   const trimmed = command.trimStart();
   const bat = trimmed === "bat" || (trimmed.startsWith("bat") && /\s/.test(trimmed[3] ?? ""));

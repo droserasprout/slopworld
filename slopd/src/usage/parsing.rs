@@ -258,7 +258,7 @@ fn percent(w: &Value) -> Option<f32> {
     ))
 }
 
-/// Absolute instants are converted here, so the mod never parses a date.
+/// Absolute instants are converted here, so clients never parse a date.
 fn resets_in(w: &Value) -> Option<u64> {
     for k in ["resets_in_seconds", "resetsInSeconds"] {
         if let Some(s) = w[k].as_u64() {

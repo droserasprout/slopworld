@@ -2,7 +2,7 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { BoardEditSchema, ProjectsReplySchema } from "../src/protocol/gen/slopworld_pb";
 
-// The Board view (mod `BoardView`): lists and cards, inline adds, drag to move cards
+// The Board view: lists and cards, inline adds, drag to move cards
 // and lists, search, and the card window with its title, description, links and feed.
 
 const url = () => process.env.SLOPWORLD_E2E_URL!;

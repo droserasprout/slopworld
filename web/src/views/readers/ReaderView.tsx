@@ -63,7 +63,7 @@ function ReaderView(props: ViewProps) {
   const [imageSize, setImageSize] = createSignal<ImageSize>();
   let content!: HTMLDivElement;
 
-  /** Selection commands over the document text (mod `DocumentSelection.OpenMenu`). */
+  /** Selection commands over the document text. */
   function textMenu(event: MouseEvent): void {
     const text = content.querySelector<HTMLElement>(".reader-source, .markdown-reader");
     if (!text) return;

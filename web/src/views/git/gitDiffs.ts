@@ -1,4 +1,4 @@
-//! Open Git diffs in the delta pager (mod `GitView.OpenDiff`, `DiffAll`, `Diff`). The
+//! Open Git diffs in the delta pager. The
 //! status snapshot picks the command; Git reads the actual diff when the pager starts.
 
 import type { AppContext } from "../../app/context";
@@ -25,7 +25,7 @@ function launch(app: AppContext, scope: BrowseScope, repo: GitRepo, rel: string,
   }).catch((error: unknown) => fail("Could not open the diff", error));
 }
 
-/** A whole-file diff against HEAD for a Files or reader row (mod `GitView.OpenDiff`). */
+/** A whole-file diff against HEAD for a Files or reader row. */
 export function openFileDiff(app: AppContext, target: FileTarget): void {
   const changed = app.services.git.changedFile(target);
   const name = target.path.slice(target.path.lastIndexOf("/") + 1);
@@ -58,7 +58,7 @@ export function openNodeDiff(app: AppContext, repo: GitRepo, node: GitNode, pinn
   launch(app, scope, repo, node.rel, command, `${node.staged ? "staged" : "unstaged"}-${node.name}`, node.rel, pinned);
 }
 
-/** The whole tree's diff, in the same pager a file's opens in (mod `GitView.DiffAll`). */
+/** The whole tree's diff, in the same pager a file's opens in. */
 export function diffAll(app: AppContext, scope: BrowseScope): void {
   const repo = app.services.git.known(scope.key);
   if (!repo || repo.changed <= 0) {

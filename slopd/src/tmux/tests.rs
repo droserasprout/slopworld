@@ -153,7 +153,7 @@ impl Drop for PasteFixture {
     }
 }
 
-// Exercise the real transport against an isolated server, without starting the game.
+// Exercise the real transport against an isolated server, without a client.
 #[tokio::test]
 async fn paste_follows_the_current_application_mode() {
     use super::Tmux;

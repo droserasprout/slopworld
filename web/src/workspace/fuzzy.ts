@@ -1,4 +1,4 @@
-//! Palette matching (mod `Fuzzy`): space-separated terms, each an order-independent
+//! Palette matching: space-separated terms, each an order-independent
 //! subsequence, scored so head, word-boundary and consecutive matches beat mid-word
 //! hits. Higher scores are better; match positions drive highlighting.
 

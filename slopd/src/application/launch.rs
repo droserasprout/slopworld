@@ -110,7 +110,7 @@ pub(crate) struct ExplicitLaunch {
     pub(crate) intent: String,
     pub(crate) reader: ReaderContext,
     pub(crate) temp: bool,
-    /// Distinct loading-screen tips supplied by the game for `{{ random_tip }}`.
+    /// Distinct tips a client may supply for `{{ random_tip }}`.
     /// Each occurrence consumes one tip, so five occurrences receive five different tips.
     pub(crate) random_tips: Vec<String>,
     /// Explicit unsandboxed errand execution.

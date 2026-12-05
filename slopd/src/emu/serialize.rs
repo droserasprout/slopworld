@@ -18,7 +18,7 @@ struct Pen {
 /// A color representation that stores basic colors as offsets from SGR codes `30` and `40`.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Ink {
-    /// Emit no code. Use the mod's default foreground or background color.
+    /// Emit no code. Use the client's default foreground or background color.
     #[default]
     Unsaid,
     Basic(u16),
@@ -26,7 +26,7 @@ enum Ink {
     Rgb(u8, u8, u8),
 }
 
-/// Preserve color indices so the mod can apply its palette.
+/// Preserve color indices so the client can apply its palette.
 fn ink(c: Color) -> Ink {
     match c {
         Color::Named(n) => match n as u16 {
@@ -57,7 +57,7 @@ impl Pen {
     }
 
     /// Write directly to the row buffer in the existing attribute order.
-    /// Emit only the attributes that the mod renders: bold, faint, reverse, and color.
+    /// Emit only the attributes that the client renders: bold, faint, reverse, and color.
     fn write(&self, out: &mut String) {
         if *self == Self::default() {
             out.push_str("\x1b[0m");
@@ -125,7 +125,7 @@ pub(super) fn serialize_row(row: &[Slot]) -> String {
     // Compare raw URIs. Call `safe_uri` only when the URI changes because it allocates memory.
     // A link can cover multiple cells.
     let mut cur_uri: &str = "";
-    // Without CHA, the mod advances one column for each emitted character.
+    // Without CHA, the client advances one column for each emitted character.
     let mut expected = 0usize;
     for (col, slot) in row
         .get(..=last)
@@ -162,7 +162,7 @@ pub(super) fn serialize_row(row: &[Slot]) -> String {
         }
         if let Some(marks) = marks {
             // Private row marker: the next scalar count belongs to this one cell.
-            // The mod uses the supplied width, so joiners and selectors never
+            // The client uses the supplied width, so joiners and selectors never
             // become phantom terminal columns.
             use std::fmt::Write;
             let width = if matches!(row.get(col + 1), Some(Slot::Spacer)) {

@@ -1,7 +1,7 @@
 //! Sidebar node model: the typed tree every sidebar surface renders.
 //!
 //! Nodes carry identity and the data a row needs; they say nothing about where a
-//! node is drawn. `policy.ts` decides grouping and order (the mod's defaults), and
+//! node is drawn. `policy.ts` decides grouping and order, and
 //! `folds.ts` owns fold state keyed by node id. Renderers walk `flatten()` output.
 //! A later stored layout can replace the policy without touching either side.
 

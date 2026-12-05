@@ -1,4 +1,4 @@
-//! Library palette commands (mod `CommandPalette.Commands` `ForLibraryItem`): Run lists
+//! Library palette commands: Run lists
 //! runnable entries, Edit / Duplicate / Delete list entries that are not built in.
 
 import type { AppContext } from "../../app/context";

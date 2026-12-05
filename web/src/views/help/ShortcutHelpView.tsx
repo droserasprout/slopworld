@@ -1,4 +1,4 @@
-//! Keyboard shortcut reference (mod `ShortcutHelpView`): live bindings from the
+//! Keyboard shortcut reference: live bindings from the
 //! command registry plus the built-in keys that do not go through it.
 
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
@@ -22,7 +22,7 @@ export function toggleHelp(app: AppContext): void {
   else app.workspace.open("help", {}, { reuseBy: [] });
 }
 
-// Built-in keys that do not go through the command registry (mod `ShortcutHelpView.Groups`).
+// Built-in keys that do not go through the command registry.
 const builtIn: readonly { title: string; rows: readonly [string, string][] }[] = [
   {
     title: "Built-in · Navigation",
@@ -60,7 +60,7 @@ const builtIn: readonly { title: string; rows: readonly [string, string][] }[] =
   },
 ];
 
-// By key, numbers in order (F2 before F10), then by action: unlike the mod's defName order.
+// By key, numbers in order (F2 before F10), then by action.
 const byKey = ([a, actionA]: [string, string], [b, actionB]: [string, string]) =>
   a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }) || actionA.localeCompare(actionB);
 
@@ -68,7 +68,7 @@ function ShortcutHelpView() {
   const app = useApp();
   const [revision, setRevision] = createSignal(0);
   onSettled(() => app.commands.subscribe(() => setRevision((value) => value + 1)));
-  // Escape leaves help for the workspace (mod `ShortcutHelpView.HandleContentKey`),
+  // Escape leaves help for the workspace,
   // unless a dialog, menu or the palette is taking it.
   onSettled(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -82,7 +82,7 @@ function ShortcutHelpView() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
-  // Configurable groups come from live bindings, one per category (mod "Configurable · ...").
+  // Configurable groups come from live bindings, one per category ("Configurable · ...").
   const categories = createMemo(() => {
     revision();
     const grouped = new Map<string, [string, string][]>();
@@ -106,7 +106,7 @@ function ShortcutHelpView() {
       <div class="help-band">
         <h1>Keyboard shortcuts</h1>
         <p class="help-note">Rebind configurable keys in Settings › Keyboard. Press ? outside a terminal or field to open or leave this page.</p>
-        {/* One key column for every group (mod `KeyWidth`), so the actions line up. */}
+        {/* One key column for every group, so the actions line up. */}
         <div class="help-groups">
           <For each={categories()}>{([category, rows]) => (
             <HelpGroup title={category} rows={rows} />

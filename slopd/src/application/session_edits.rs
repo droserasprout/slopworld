@@ -179,7 +179,7 @@ impl SessionEdits {
                 check_belongs(cfg, &s)?;
                 s.limits.validate()?;
                 crate::runtime::validate_limits(&s.limits)?;
-                // Keep daemon-owned worker identity across an ordinary settings edit. The mod's
+                // Keep daemon-owned worker identity across an ordinary settings edit. The client's
                 // write model intentionally does not expose these fields.
                 s.worker = previous.worker;
                 s.parent = previous.parent;

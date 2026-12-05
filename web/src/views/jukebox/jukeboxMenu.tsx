@@ -1,6 +1,6 @@
-//! The jukebox menu (`JukeboxMenu` in the mod): the same rows from the status bar and
+//! The jukebox menu: the same rows from the status bar and
 //! the top bar. Playback policy stays in `JukeboxService`; this file only maps its
-//! state to rows. Rows reflect state when a level opens, as in the mod.
+//! state to rows. Rows reflect state when a level opens.
 
 import type { AppContext } from "../../app/context";
 import type { Station } from "../../protocol/gen/slopworld_pb";

@@ -36,8 +36,8 @@ function inputs(extra: Partial<LibraryInputs> = {}): LibraryInputs {
   };
 }
 
-describe("library sections (mod LibraryView.Data)", () => {
-  it("groups by type in the mod's order and sorts entries ordinally", () => {
+describe("library sections", () => {
+  it("groups by type in section order and sorts entries ordinally", () => {
     const sections = buildSections(inputs());
     expect(sections.map(({ key }) => key)).toEqual([
       CATEGORY.templates, CATEGORY.prompts, CATEGORY.shell, CATEGORY.fileActions, CATEGORY.timers,
@@ -70,7 +70,7 @@ describe("library sections (mod LibraryView.Data)", () => {
   });
 });
 
-describe("library details (mod ItemSummary, LibraryRowTarget)", () => {
+describe("library details", () => {
   it("labels buttons by what the entry can do", () => {
     const prompt = rowDetails({ kind: "item", item: item({ name: "p", text: "hello\nworld" }) }, stamp);
     expect([prompt.primary, prompt.secondary, prompt.lines.at(-1)]).toEqual(["Edit", "Copy text", "hello ..."]);

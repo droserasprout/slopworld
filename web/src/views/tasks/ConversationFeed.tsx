@@ -1,5 +1,5 @@
-//! Message list shared by the task reader and board card feeds (mod
-//! `ConversationReader`): a sender badge, `prefix · sender · age` with the exact time on
+//! Message list shared by the task reader and board card feeds: a sender
+//! badge, `prefix · sender · age` with the exact time on
 //! hover, and selectable text. Agent senders open their terminal on click.
 
 import { For, Show } from "solid-js";

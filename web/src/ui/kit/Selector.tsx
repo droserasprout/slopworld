@@ -1,9 +1,9 @@
 //! Form controls built on the menu: selectors, multi-selects, choice lists, tables and
 //! the tabbed form layout.
 //!
-//! Mod owners: `UiSelector` (labelled selector rows, nested options, multi-select),
-//! `ChoiceCells`/`UiChoiceList` (framed checkbox lists with groups, locked and warning
-//! rows), `UiTable` (fixed and flexible columns) and `TabbedFormLayout`.
+//! Selectors are labelled rows with nested options and multi-select; choice lists are
+//! framed checkbox lists with groups, locked and warning rows; tables have fixed and
+//! flexible columns.
 
 import { createSignal, For, Show, type Accessor } from "solid-js";
 import type { JSX } from "@solidjs/web";

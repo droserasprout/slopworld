@@ -19,7 +19,7 @@
 }
 
 .terminal-body { background: var(--terminal-background, var(--bg)); }
-/* Stopped session: centered action grid (mod session gizmos). */
+/* Stopped session: centered action grid. */
 .terminal-stopped {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: var(--space-4); background: var(--bg); color: var(--fg-muted);

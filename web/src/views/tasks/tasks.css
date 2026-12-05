@@ -1,4 +1,4 @@
-/* Task reader (mod `TaskDetailView`) in the centred band Settings uses. */
+/* Task reader in the centred band Settings uses. */
 .task-reader { flex: 1; min-width: 0; height: 100%; box-sizing: border-box; overflow: auto; display: flex; justify-content: center; padding: var(--space-4); }
 .task-reader-band {
   flex: 1; max-width: 1220px; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3);

@@ -1,5 +1,5 @@
-//! Search drafts, immutable submissions, and checkout-grouped results (mod `SearchStore`,
-//! `SearchSubmission`). Text edits wait for submission; option toggles rerun the draft.
+//! Search drafts, immutable submissions, and checkout-grouped results.
+//! Text edits wait for submission; option toggles rerun the draft.
 
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
@@ -70,7 +70,7 @@ export class SearchService {
   async #search(hub: Hub): Promise<SearchGroup[]> {
     const draft = this.submitted.get();
     if (!draft) return [];
-    // Hidden files follow the Files tab's setting, as in the mod.
+    // Hidden files follow the Files tab's setting.
     const hidden = this.files.listingOptions.get().hidden;
     return Promise.all(this.projects.selected.get().map(async (scope): Promise<SearchGroup> => {
       try {

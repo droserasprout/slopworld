@@ -1,4 +1,4 @@
-//! Load the mod's version-one palette format and adapt it to shell and canvas colors.
+//! Load the version-one palette format and adapt it to shell and canvas colors.
 
 import { object, type PreferenceLayer, type PreferencesService } from "../../app/services/preferences";
 import { browserFontFallbacks } from "../../platform/fonts";
@@ -98,7 +98,7 @@ export function palettes(shared: PreferenceLayer, kind: "ui" | "terminal"): Pale
       // Invalid manually edited palettes fall back to the built-in catalog.
     }
   }
-  // SlopWorld's own schemes lead the list, as in the mod (`ThemeCatalog` pins them).
+  // SlopWorld's own schemes lead the list.
   const pinned = (entry: Palette) => (entry.id.startsWith("slopworld-") ? 0 : 1);
   return [...values.values()].sort((a, b) => pinned(a) - pinned(b) || a.label.localeCompare(b.label));
 }

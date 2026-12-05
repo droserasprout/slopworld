@@ -1,5 +1,4 @@
-//! The Feed block shared by the board's card window and the task reader (mod
-//! `BoardView.Discussion`): All / Comments / Status changes, the comment box (Post, or
+//! The Feed block shared by the board's card window and the task reader: All / Comments / Status changes, the comment box (Post, or
 //! Save while editing a comment), and the entries with their ⋯ menus. Board entries
 //! are edited or deleted by admins; task entries are removed from the feed locally
 //! through the shared preference `taskFeedDismissals`.

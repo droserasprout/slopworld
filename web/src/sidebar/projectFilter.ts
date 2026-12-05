@@ -1,5 +1,4 @@
-//! The sidebar's project and checkout filter (mod `Sidebar.FilterOptions`,
-//! `WorktreeFilterOptions`, `Tick`): one tick per project, a submenu of worktrees for
+//! The sidebar's project and checkout filter: one tick per project, a submenu of worktrees for
 //! projects that have them, and "No project" for loose sessions. Ticks keep the menu
 //! open so several can be set in a row.
 

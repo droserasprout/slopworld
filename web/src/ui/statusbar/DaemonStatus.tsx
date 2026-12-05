@@ -1,6 +1,6 @@
 //! The status bar's daemon item: the SlopWorld mark, the daemon host and the
 //! connection state. Hovering shows the details; a click opens the persona core's menu
-//! (mod `CoreTip.OpenMenu`: Hint, Advice, Keyboard shortcuts) above them, Reconnect and About.
+//! above them, Reconnect and About.
 
 import { useApp } from "../../app/context";
 import type { ConnectionStatus } from "../../hub/hub";
@@ -33,7 +33,7 @@ export function DaemonStatus() {
     connectionText(status()),
   ].filter(Boolean).join("\n");
   const menu = (event: MouseEvent & { currentTarget: HTMLElement }) => {
-    // Like the mod, the bubble stays where the menu was asked for.
+    // The bubble stays where the menu was asked for.
     const at = { x: event.clientX, y: event.clientY };
     const items: MenuItem[] = [
       { label: "Hint", run: () => showHint(at, randomTip) },

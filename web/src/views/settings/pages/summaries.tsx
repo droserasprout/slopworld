@@ -1,4 +1,4 @@
-//! Agents › Summaries: title and summary policy (mod `SummariesPage`).
+//! Agents › Summaries: title and summary policy.
 
 import { DaemonForm, type ConfigField } from "../ConfigPage";
 import { options } from "../controls";

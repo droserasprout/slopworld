@@ -1,6 +1,6 @@
-//! Default sidebar policy: the mod's grouping and order, as pure functions.
+//! Default sidebar policy: grouping and order, as pure functions.
 //!
-//! Agents tree (mod `Sidebar.RowGeometry`, `SidebarAgentRows`):
+//! Agents tree:
 //! - sessions without a project come first, with no header (orphan workers without
 //!   one get a trailing "no project" header);
 //! - then one header per project, A to Z by ordinal name, including empty projects;
@@ -11,7 +11,7 @@
 //!
 //! Open panes: every non-terminal pane in workspace order, in an Open section above
 //! the sessions (terminal panes are their session rows). File readers and diffs
-//! keep the mod's preview collections: Files and Git share one, Search has its own.
+//! keep separate preview collections: Files and Git share one, Search has its own.
 
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import type { LayoutNode } from "../../workspace/layout";
@@ -35,12 +35,12 @@ export function sessionRole(session: SessionView): SessionRole {
   return session.host ? "shell" : "agent";
 }
 
-/** Mod pager sessions (view, edit, diff) are open files, never tree rows. */
+/** Reader sessions (view, edit, diff) are open files, never tree rows. */
 export function isReaderSession(session: SessionView): boolean {
   return session.intent === "view" || session.intent === "edit" || session.intent === "diff" || !!session.reader?.path;
 }
 
-/** A configured agent: counted in headers and sorted after shells (mod `SessionAgent`). */
+/** A configured agent: counted in headers and sorted after shells. */
 function isConfiguredAgent(session: SessionView): boolean {
   return !session.host && !session.ephemeral && !session.worker?.enabled && !!session.launch?.agent;
 }
@@ -77,7 +77,7 @@ function ordinal(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** Shells and errands by ordinal name, then agents by natural name (mod `ByName`). */
+/** Shells and errands by ordinal name, then agents by natural name. */
 function byRow(a: SessionView, b: SessionView): number {
   const agentA = isConfiguredAgent(a);
   const agentB = isConfiguredAgent(b);
@@ -144,7 +144,7 @@ export function agentTree({ sessions, projects, visible = () => true, projectVis
     }
   }
 
-  // Orphan workers without a project get the mod's trailing "no project" header.
+  // Orphan workers without a project get a trailing "no project" header.
   const keys = new Set<string>([...projects.filter((name) => projectVisible(name)), ...sessionsByProject.keys(), ...workersByProject.keys()]);
   keys.delete("");
   const ordered = [...keys].sort(ordinal);
@@ -211,7 +211,7 @@ export function editorPaneProps(session: SessionView): Record<string, string> {
 
 /**
  * The Open section: every non-terminal pane, shown above the sessions. Editors are
- * listed from their sessions, as the mod's routed rows are: an editor outlives its
+ * listed from their sessions: an editor outlives its
  * pane, so one without a pane stays here (with no pane id) until it is stopped.
  */
 export function openSection(layout: LayoutNode | null, sessions: readonly SessionView[] = []): SectionNode | null {

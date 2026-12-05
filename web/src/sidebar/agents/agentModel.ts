@@ -1,5 +1,5 @@
 //! Eligibility shared by the Agents row menu and palette, and the persisted
-//! status selection from the mod's AgentStatusSelection.
+//! status selection.
 
 import { visibleAgentState } from "../../app/services/sessions";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";

@@ -1,5 +1,4 @@
-//! Git, Files and Search palette commands (mod `CommandPalette.CatalogCommands`
-//! GitCommands and the Files/Search rows). Git actions pick one of the checkouts
+//! Git, Files and Search palette commands. Git actions pick one of the checkouts
 //! the sidebar filter selects.
 
 import type { AppContext } from "../../app/context";

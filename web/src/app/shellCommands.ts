@@ -1,6 +1,5 @@
-//! Palette commands for the workspace shell that the mod lists under View, Terminal,
-//! Window, Daemon, Settings and Configuration (`CommandPalette.Commands`). Titles
-//! follow the mod; IDs keep the web's names where saved key bindings refer to them.
+//! Palette commands for the workspace shell, under View, Terminal, Window, Daemon,
+//! Settings and Configuration. IDs stay stable because saved key bindings refer to them.
 
 import { visibleAgentState } from "./services/sessions";
 import { openBesideOrder } from "../views/terminal/terminalMenu";
@@ -14,7 +13,7 @@ import type { Command, CommandChoice } from "../workspace/commands";
 import { setBrowserFullscreen } from "../platform/fullscreen";
 import type { AppContext } from "./context";
 
-/** UI zoom steps (mod `UiScale.Zoom`): snap to the coarse grid, within the web's range. */
+/** UI zoom steps: snap to the coarse grid, within the web's range. */
 const COARSE = 0.25;
 const SCALE_MIN = 0.75;
 const SCALE_MAX = 1.75;
@@ -57,7 +56,7 @@ export function shellCommands(app: AppContext): Command[] {
     const pane = workspace.focusedPane();
     return pane?.view === "terminal" ? pane.props.session : undefined;
   };
-  // Same order and reuse as the terminal menu (mod `OpenBesideSub` shares `OpenBesideOrder`).
+  // Same order and reuse as the terminal menu.
   const besideChoices = (): CommandChoice[] => {
     const current = focusedTerminal();
     const sessions = services.sessions.catalog.value.get() ?? [];
@@ -116,7 +115,7 @@ export function shellCommands(app: AppContext): Command[] {
     { id: "config.toml", title: "Edit config.toml", category: "Configuration", run: openConfigWindow },
   ];
 
-  // One command per Settings page (mod "Settings: Appearance - Terminal").
+  // One command per Settings page ("Settings: Appearance - Terminal").
   for (const page of settingsPages) {
     if (!page.component) continue;
     const parent = page.parent ? settingsPages.find((entry) => entry.id === page.parent)?.label ?? "" : "";

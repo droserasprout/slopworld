@@ -1,4 +1,4 @@
-// Ported from mod/Tests/PagerCommandsTests.cs: the host reader commands must match the mod's.
+// Host reader command lines.
 import { describe, expect, it } from "vitest";
 import {
   diffCommand, editorCommand, fileActionCommand, fileCommand, filePager, highlightEngine, isEditorCommand,

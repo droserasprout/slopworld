@@ -1,4 +1,4 @@
-//! Native Markdown reader (mod `MarkdownPreview`). markdown-it builds the HTML and
+//! Native Markdown reader. markdown-it builds the HTML and
 //! DOMPurify keeps the display subset: no scripts, forms, styles or page classes.
 //! Checkout images load through the daemon as the reader scrolls to them, data
 //! images show as they are, and web images load lazily without a referrer. Links open checkout files in the reader, external pages
@@ -21,7 +21,7 @@ import "./markdown.css";
 
 /** Ids get this prefix so a heading named "body" cannot shadow a page global. */
 const ID_PREFIX = "user-content-";
-/** Checkout images loading at once (mod `MarkdownImageBudget.MaxPending`). */
+/** Checkout images loading at once. */
 const IMAGE_CONCURRENCY = 2;
 
 let purifier: ReturnType<typeof DOMPurify> | undefined;
@@ -100,7 +100,7 @@ export function MarkdownPreview(props: PreviewProps) {
     } else if (reference.kind === "external") {
       void openUrl(app.hub.transport.kind, reference.url).catch(() => showNotice("Could not open the link", "danger"));
     } else if (reference.kind === "local") {
-      // Linked files stay in the checkout's reader, as in the mod; binaries have none.
+      // Linked files stay in the checkout's reader; binaries have none.
       if (!canView(reference.path)) showNotice("Binary local links are not previewable", "danger");
       else openReader(app, { scope: props.target.scope, path: reference.path }, reference.line, props.source);
     }

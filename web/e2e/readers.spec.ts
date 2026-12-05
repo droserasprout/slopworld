@@ -2,7 +2,7 @@ import { appendFile, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
-// The native Markdown and image readers (mod `MarkdownPreview`, `ImagePreview`).
+// The native Markdown and image readers.
 
 test.beforeEach(async ({ page }) => {
   page.on("pageerror", (error) => console.error(error));
@@ -80,7 +80,7 @@ test("Markdown renders GFM, keeps HTML safe, and loads checkout and web images",
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem("reader-copy"))).toContain("- [x]");
   await page.locator(".pane-host:not(.hidden) .reader-toolbar").getByRole("button", { name: "Preview" }).click();
 
-  // The Open row ends with the reader's own controls (mod `Sidebar.OpenFileMenu`).
+  // The Open row ends with the reader's own controls.
   const row = page.getByRole("tree", { name: "Agents" }).getByRole("treeitem", { name: /guide\.md/ });
   await row.click({ button: "right" });
   await expect(page.getByRole("menuitem").last()).toHaveText("Close");
@@ -144,7 +144,7 @@ test("a pager restarts on its changed file in the same pane", async ({ page }) =
   await expect.poll(pager, { timeout: 15_000 }).not.toBe(`${paneId} ${session}`);
   expect((await pager()).split(" ")[0]).toBe(paneId);
 
-  // Saving reader settings offers to restart open pagers with them (mod `ReaderAppearance`).
+  // Saving reader settings offers to restart open pagers with them.
   const refreshed = await pager();
   await page.keyboard.press("Control+`");
   const palette = page.getByRole("dialog", { name: "Command palette" });
@@ -174,7 +174,7 @@ test("stepping sessions with Alt+X from a pager pane stops no session it passes"
   await files.locator(".browse-row").filter({ hasText: "editable.txt" }).click();
   await expect(page.locator(".topbar-context")).toContainText("editable.txt", { timeout: 15_000 });
   const shown = () => page.locator(".topbar-context .topbar-name").textContent();
-  // A reader names its file in the top bar and its Open row, not its session (mod `PanelStatus`).
+  // A reader names its file in the top bar and its Open row, not its session.
   await expect(page.locator(".topbar-context .topbar-name")).toHaveText("editable.txt");
   await expect(page.locator(".topbar-context .topbar-mark")).toHaveClass(/reader-view/);
   await expect(page.locator(".topbar-context")).toHaveAttribute("title", /^editable\.txt\n.*\/editable\.txt\nE2E-Checkout · Main worktree\nSession: /);

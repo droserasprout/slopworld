@@ -3,7 +3,7 @@
 //!
 //! Framework-free. Components read the same inputs through signals and call the
 //! pure policy themselves; commands call `agentRows()`/`openFiles()` on demand.
-//! Navigation follows the mod's `WorkspaceNavigation`: sessions and open files keep
+//! Navigation: sessions and open files keep
 //! separate cursors, and returning to a group resumes at its last target.
 
 import type { Services } from "../../app/services";
@@ -72,7 +72,7 @@ export class SidebarModel {
     workspace.sidebarTabOpen.subscribe(visitTab);
   }
 
-  // ---- view history (mod `Sidebar.Views`) ---------------------------------------
+  // ---- view history ---------------------------------------
 
   /** The sidebar tab a pane belongs to: readers by origin, host readers by intent. */
   tabOf(view: string, props: Readonly<Record<string, string>>): string {
@@ -155,7 +155,7 @@ export class SidebarModel {
     };
   }
 
-  /** Status filter and checkout choice (mod `RuntimeRowVisible`: `SessionChosen`, `PassesStatus`). */
+  /** Status filter and checkout choice. */
   #sessionVisible(): (session: SessionView) => boolean {
     const status = statusFilter(this.services.preferences.layers.get().device);
     const { projects } = this.services;
@@ -209,8 +209,8 @@ export class SidebarModel {
     else if (this.openFiles().some(({ paneId }) => paneId === pane.id)) this.navigation.remember(pane.id, true);
   }
 
-  // Opening a pane unfolds the Open section so the new row is visible (the mod
-  // revealed its open-files pane the same way). Folding by hand keeps panes open.
+  // Opening a pane unfolds the Open section so the new row is visible.
+  // Folding by hand keeps panes open.
   #followOpenFiles(): void {
     const next = new Set(this.openFiles().map(({ paneId }) => paneId));
     const opened = [...next].some((id) => !this.#files.has(id));

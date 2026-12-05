@@ -1,4 +1,4 @@
-//! Git sidebar (mod `GitView`): every shown checkout as a heading with its change
+//! Git sidebar: every shown checkout as a heading with its change
 //! counts, then Staged and Unstaged trees. Status polls every five seconds while a
 //! checkout is unfolded; agents change working trees without telling the client.
 
@@ -52,7 +52,7 @@ export const gitTab: SidebarTab = {
   refresh: refreshAll, folds: gitFolds,
 };
 
-/** Fold all and Refresh (mod `Sidebar.DrawGitActions`). */
+/** Fold all and Refresh. */
 function GitActions() {
   const app = useApp();
   const collapsed = useValue(app.services.git.headings.collapsed);
@@ -80,7 +80,7 @@ function GitTab() {
     && (!heading.parentKey || !headingFolds().has(heading.parentKey))).map((heading) => heading.scope!);
 
   onSettled(() => {
-    // Opening the view reads every unfolded checkout again (mod `GitView.Entered`).
+    // Opening the view reads every unfolded checkout again.
     for (const scope of unfolded()) void git.fetch(scope);
     const timer = setInterval(() => { if (app.hub.connected) git.refreshIfDue(unfolded()); }, 1000);
     return () => clearInterval(timer);
@@ -138,7 +138,7 @@ function checkoutTooltip(repo: GitRepo): string {
   return `${repo.root}\n\n${repo.changed} changed, ${repo.added} insertions(+), ${repo.deleted} deletions(-)`;
 }
 
-/** The cached shortstat in a checkout heading (mod `GitView.CheckoutTail`). */
+/** The cached shortstat in a checkout heading. */
 function checkoutTail(repo: GitRepo): JSX.Element {
   if (repo.changed === 0) return <Figure tone="faint">clean</Figure>;
   return (
@@ -217,7 +217,7 @@ function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number }) {
 const markTone = (status: GitStatus): "faint" | "bad" | "yes" | "warn" =>
   status.unknown || status.untracked ? "faint" : status.unmerged ? "bad" : status.isStaged ? "yes" : "warn";
 
-/** Status mark and line counts (mod `GitView.RowTail`). */
+/** Status mark and line counts. */
 function rowTail(repo: GitRepo, node: GitNode): JSX.Element | undefined {
   if (node.directory || node.section) return;
   const status = node.status;
@@ -238,7 +238,7 @@ function rowTail(repo: GitRepo, node: GitNode): JSX.Element | undefined {
 const canDiscard = (node: GitNode) => !node.staged && !node.directory && !node.section && !node.status.unknown
   && !node.status.unmerged && (node.status.untracked || "MDT".includes(node.status.worktree));
 
-/** Every change offers Diff; present files Edit, viewable ones View (mod `GitView.Acts`). */
+/** Every change offers Diff; present files Edit, viewable ones View. */
 function rowActs(node: GitNode): RowAct[] {
   const acts: RowAct[] = [node.staged ? "unstage" : "stage"];
   if (node.directory || node.section) return acts;
@@ -294,7 +294,7 @@ function runAct(app: AppContext, repo: GitRepo, node: GitNode, action: RowAct): 
 }
 
 
-/** The checkout heading menu (mod `GitView.HeadMenu`). */
+/** The checkout heading menu. */
 function headMenu(app: AppContext, scope: BrowseScope): MenuItem[] {
   const git = app.services.git;
   const items: MenuItem[] = [{ label: "Refresh", run: () => void git.fetch(scope) }];
@@ -321,7 +321,7 @@ function headMenu(app: AppContext, scope: BrowseScope): MenuItem[] {
   return items;
 }
 
-/** A change row's menu (mod `GitView.RowMenu`). */
+/** A change row's menu. */
 function rowMenu(app: AppContext, repo: GitRepo, node: GitNode): MenuItem[] {
   if (node.section) {
     return [node.staged

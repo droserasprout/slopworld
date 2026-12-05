@@ -1,4 +1,4 @@
-//! Shared file classification (mod `FileTypes`); the daemon still owns all file access.
+//! Shared file classification; the daemon still owns all file access.
 
 /** Unknown extensions are offered to the pager; known binary formats are excluded. */
 const BINARY = new Set([

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 /// One active redraw pass plus the latest requested geometry. Repeated sidebar
-/// changes replace pending work rather than enqueue another whole-colony pass.
+/// changes replace pending work rather than enqueue another pass over every session.
 #[derive(Default)]
 pub(crate) struct RedrawQueue {
     running: bool,

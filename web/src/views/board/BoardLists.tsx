@@ -1,4 +1,4 @@
-//! The board's lists (mod `BoardView.Columns`), drawn as Trello-style lists: a header
+//! The board's lists, drawn as Trello-style lists: a header
 //! you drag to reorder, click to rename and open a ⋯ menu on; cards with their key,
 //! title and badges, dragged between and within lists with a placeholder where they
 //! would land; "Add a card" at the foot of each list and "Add another list" after

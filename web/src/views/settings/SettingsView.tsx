@@ -1,4 +1,4 @@
-//! Settings pane: the grouped page list and the selected page (mod `OptionsView`).
+//! Settings pane: the grouped page list and the selected page.
 //! Pages live in `pages/` and are listed in `pages.tsx`.
 
 import { createSignal, For, onSettled, Show } from "solid-js";

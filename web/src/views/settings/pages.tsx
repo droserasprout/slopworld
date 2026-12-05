@@ -1,4 +1,4 @@
-//! The settings page tree, in the mod's order (`ModOptions.TabSpec`).
+//! The settings page tree, in display order.
 //!
 //! Individual pages live in `pages/`. A category opens its first child.
 

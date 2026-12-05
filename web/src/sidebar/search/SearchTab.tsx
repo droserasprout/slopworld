@@ -1,4 +1,4 @@
-//! Search sidebar (mod `SearchView`, `SearchResultTree`): a query with option toggles,
+//! Search sidebar: a query with option toggles,
 //! then results grouped project › checkout › file › match. The daemon runs ripgrep.
 
 import { For, onSettled, Show } from "solid-js";
@@ -19,7 +19,7 @@ import { FoldAction } from "../TabAction";
 import "./search.css";
 import { Icon } from "../../ui/kit/Icon";
 
-/** Every project, checkout and file fold of the current results (mod `ResultTree.SetAllFolded`). */
+/** Every project, checkout and file fold of the current results. */
 function resultKeys(): string[] {
   const groups = currentApp().services.search.results.value.get() ?? [];
   return [...new Set(groups.flatMap((group) => [projectKey(group), group.scope.key,
@@ -39,7 +39,7 @@ export const searchTab: SidebarTab = {
   folds: searchFolds,
 };
 
-/** Fold all (mod `Sidebar.DrawSearchActions`). */
+/** Fold all. */
 function SearchActions() {
   const { services: { search } } = useApp();
   const collapsed = useValue(search.folds.collapsed);
@@ -66,7 +66,7 @@ function SearchTab() {
   const draft = useValue(search.draft);
   let query!: HTMLInputElement;
   onSettled(() => library.items.retain());
-  // The tab focuses its field when it opens (mod `SearchView.Entered`).
+  // The tab focuses its field when it opens.
   onSettled(() => query.focus());
 
   /** Option toggles apply the current draft, query text included. */
@@ -129,7 +129,7 @@ function byFile(matches: readonly SearchMatch[]): [string, SearchMatch[]][] {
   return [...files];
 }
 
-/** The result hierarchy (mod `SearchResultTree.Build`). */
+/** The result hierarchy. */
 function Results() {
   const { services: { search } } = useApp();
   const groups = useValue(search.results.value);
@@ -258,13 +258,13 @@ function MatchRow(props: { target: FileTarget; match: SearchMatch; depth: number
   );
 }
 
-/** The pager at the match's line; an open search reader jumps instead (mod `SearchView.Open`). */
+/** The pager at the match's line; an open search reader jumps instead. */
 function open(app: AppContext, target: FileTarget, line: number, pinned = false): void {
   void viewInPager(app, target, { line, collection: "search", pinned })
     .catch((error: unknown) => fail("Could not open the reader", error));
 }
 
-/** A match or file row's menu (mod `SearchView.Menu`). */
+/** A match or file row's menu. */
 function matchMenu(app: AppContext, target: FileTarget, match: SearchMatch): MenuItem[] {
   const absolute = `${target.scope.root.replace(/\/+$/, "")}/${match.path}`;
   const copy = (text: string) => () => void writeClipboard(app.hub.transport.kind, "clipboard", text)

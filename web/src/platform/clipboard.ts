@@ -134,8 +134,8 @@ export class PasteQueue {
 
 /**
  * Whether a session's agent takes a pasted image: Codex and Claude Code attach the path
- * the daemon stages. Decided by the command preset's app (`claude/recommended`), as
- * the mod's `AgentImagePaste` does; the launch's `agent` is a resolved command line.
+ * the daemon stages. Decided by the command preset's app (`claude/recommended`);
+ * the launch's `agent` is a resolved command line.
  * Host shells and unknown sessions never receive an image.
  */
 export function acceptsImagePaste(session: { host: boolean; launch?: { commandPreset: string } } | undefined): boolean {

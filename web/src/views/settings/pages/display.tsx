@@ -13,8 +13,8 @@ export function DisplaySettings() {
   const error = useValue(windowError);
   const browser = hub.transport.kind === "browser";
   const fullscreen = useValue(browserFullscreen);
-  // A browser's fullscreen is the page's own state, not a saved preference (mod "Use
-  // browser fullscreen"); what it cannot do is greyed out rather than hidden.
+  // A browser's fullscreen is the page's own state, not a saved preference;
+  // what it cannot do is greyed out rather than hidden.
   return <Group title="Window" scope="device">
     {browser
       ? <SettingRow label="Fullscreen" hint={escapeCaptured()

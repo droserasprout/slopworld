@@ -1,4 +1,4 @@
-//! The open card (mod `BoardView.Details`, `BoardView.Links`, `BoardView.Tasks`), as a
+//! The open card, as a
 //! Trello-style card window over the board: the title edited in place, the list it
 //! is in, the assignee, the description, link chips with an editor that suggests
 //! worktrees, tasks and cards, the card's feed, and the card actions (Delegate to

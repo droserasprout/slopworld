@@ -4,8 +4,7 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { expect, test, type Page } from "@playwright/test";
 import { LibraryItemSchema, SessionsReplySchema } from "../src/protocol/gen/slopworld_pb";
 
-// File and Git operations run against the daemon, with the mod's menus
-// (`FilesActions.Menu`, `GitView.HeadMenu` / `RowMenu`) and notices.
+// File and Git operations run against the daemon, through their menus and notices.
 
 const checkout = () => dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!);
 const notice = (page: Page, text: string) => page.locator(".notices .notice-text").filter({ hasText: text });
@@ -151,8 +150,8 @@ test("Library Run starts a host session shown as a compact row under its project
   const entries = page.getByRole("tree", { name: "Library entries" });
   await entries.getByRole("treeitem", { name: "e2e-errand", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Run", exact: true }).click();
-  // The run sits under its project as a compact host row (the mod draws host and
-  // temporary sessions alike), and its terminal opens.
+  // The run sits under its project as a compact host row (host and
+  // temporary sessions look alike), and its terminal opens.
   const errand = agents(page).getByRole("treeitem", { name: /^e2e-errand/ });
   await expect(errand).toHaveClass(/role-(shell|errand)/, { timeout: 15_000 });
   await expect(errand).toHaveAttribute("aria-level", "2");

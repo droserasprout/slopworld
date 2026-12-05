@@ -1,4 +1,4 @@
-//! Installed font identity and menu grouping, matching the mod's FontFamilyIdentity.
+//! Installed font identity and menu grouping.
 
 const aliases: Readonly<Record<string, string>> = {
   caskaydiamono: "cascadiamono",

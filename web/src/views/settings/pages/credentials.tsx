@@ -1,4 +1,4 @@
-//! Integrations › Credentials: provider key file paths (mod `IntegrationsPage`).
+//! Integrations › Credentials: provider key file paths.
 
 import { DaemonForm, type ConfigField } from "../ConfigPage";
 

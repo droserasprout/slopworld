@@ -1,7 +1,7 @@
 //! Sidebar tab registry. Tab IDs are persisted; unknown IDs fall back to the first tab.
 //!
 //! Tabs fill the lower sidebar pane below the always-on tree: Files, Git, Search,
-//! Tasks and Library with the mod's F2–F6 defaults. Register tabs in `sidebar/index.ts`.
+//! Tasks and Library with F2–F6 defaults. Register tabs in `sidebar/index.ts`.
 
 import type { JSX } from "@solidjs/web";
 import type { AppContext } from "../app/context";
@@ -15,11 +15,11 @@ export interface SidebarTab {
   readonly key?: string;
   readonly order: number;
   component(): JSX.Element;
-  /** Icon buttons at the right of the tab's header (mod `SidebarTabDefinition.DrawActions`). */
+  /** Icon buttons at the right of the tab's header. */
   actions?(): JSX.Element;
-  /** View: Refresh Sidebar while this tab is shown (mod `Sidebar.RefreshCurrentView`). */
+  /** View: Refresh Sidebar while this tab is shown. */
   refresh?(app: AppContext): void;
-  /** View: Fold All / Unfold All while this tab is shown (mod `Sidebar.SetAllFolds`). */
+  /** View: Fold All / Unfold All while this tab is shown. */
   readonly folds?: { allFolded(): boolean; setAll(folded: boolean): void };
 }
 

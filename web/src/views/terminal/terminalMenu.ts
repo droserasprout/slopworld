@@ -1,6 +1,6 @@
 //! The terminal pane's context menu (`TerminalPanel.Clipboard.OpenMenu`).
 //!
-//! Same items and order as the mod: a link's actions first when the pointer is on
+//! Order: a link's actions first when the pointer is on
 //! one, then the selection commands, Label, Prompts, Select all, Open beside, Close
 //! pane, and "Back to the live view" while reading history. The Ctrl+click file menu
 //! is separate (`pathMenu.ts`).

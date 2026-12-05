@@ -10,7 +10,7 @@ use clap::Parser;
     version = env!("SLOPWORLD_VERSION")
 )]
 pub(crate) struct Args {
-    /// Run game-free performance benchmarks without loading daemon configuration
+    /// Run performance benchmarks without loading daemon configuration
     #[arg(long)]
     pub perf_bench: bool,
 }

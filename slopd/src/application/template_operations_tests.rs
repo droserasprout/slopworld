@@ -176,7 +176,7 @@ async fn an_instantiated_template_can_still_be_edited_without_live_dependencies(
     .await
     .unwrap();
 
-    // This update matches the mod editor's request format, which omits snapshot fields.
+    // This update matches the client editor's request format, which omits snapshot fields.
     // The manager must restore the instance's private definitions before validation.
     let update = SessionCfg {
         name: "new-agent".into(),

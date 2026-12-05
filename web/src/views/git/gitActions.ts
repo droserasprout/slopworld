@@ -1,4 +1,4 @@
-//! Git mutations shared by the Git sidebar and the palette (mod `GitView.Actions`):
+//! Git mutations shared by the Git sidebar and the palette:
 //! a success notice and a failure notice, the status refresh is the service's.
 
 import type { AppContext } from "../../app/context";
@@ -27,7 +27,7 @@ export function unstageAll(app: AppContext, scope: BrowseScope): void {
   else mutateRepo(app, repo, { case: "unstageAll", value: {} }, "unstaged all changes");
 }
 
-/** Ask for a message, then commit the staged changes (mod `GitCommitDialog`). */
+/** Ask for a message, then commit the staged changes. */
 export function commitStaged(app: AppContext, scope: BrowseScope): void {
   const repo = app.services.git.known(scope.key);
   if (!repo || !hasStaged(repo)) {

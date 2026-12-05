@@ -1,4 +1,4 @@
-//! File paths printed in terminal rows, ported from the mod's `PathScan`.
+//! File paths printed in terminal rows.
 //!
 //! Scanned on Ctrl+press only, never while painting. A hit is only a candidate:
 //! the path menu resolves it against the session's working directory and asks the

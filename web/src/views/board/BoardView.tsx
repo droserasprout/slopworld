@@ -1,4 +1,4 @@
-//! The Board view (mod `BoardView`): a Trello-style board. The toolbar picks the
+//! The Board view: a Trello-style board. The toolbar picks the
 //! board (enabled boards and archives), searches cards, filters by assignee, edits
 //! the key prefix in place and deletes an archive; `BoardLists` draws the lists and
 //! `CardWindow` the open card. The pane props hold the board and the open card, so

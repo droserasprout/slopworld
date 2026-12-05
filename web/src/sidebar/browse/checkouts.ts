@@ -1,5 +1,4 @@
-//! Checkout headings shared by Files, Git and Search (mod `ContentTreeGroup.Checkouts`,
-//! `ContentTreeController` fold state). Pure grouping; each tab draws its own rows.
+//! Checkout headings and their fold state, shared by Files, Git and Search. Pure grouping; each tab draws its own rows.
 
 import { Value } from "../../hub/value";
 import type { BrowseScope } from "../../app/services/projects";
@@ -62,7 +61,7 @@ export function checkoutHeadings(
   return headings;
 }
 
-/** Folded headings and directories; everything starts open, as in the mod. */
+/** Folded headings and directories; everything starts open. */
 export class FoldState {
   readonly collapsed = new Value<ReadonlySet<string>>(new Set());
 

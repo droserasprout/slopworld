@@ -1,5 +1,4 @@
-//! What a reader pane shows of its file, shared by its Open row and the top bar
-//! (mod `PanelStatus`, `SidebarRowRenderer.GhostText`, `ReaderRowChrome`).
+//! What a reader pane shows of its file, shared by its Open row and the top bar.
 //!
 //! Captured reader props own the file identity; the session's label and live title
 //! never name it. A reader is a host pager, editor or diff terminal

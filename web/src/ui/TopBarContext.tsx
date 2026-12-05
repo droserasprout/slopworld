@@ -1,4 +1,4 @@
-//! Top bar context (mod `TopBar.Status`): the focused session's state icon, name and
+//! Top bar context: the focused session's state icon, name and
 //! title, the focused view's icon and title, or the session count and daemon status
 //! when nothing is open. File readers show their file instead of their session
 //! (`PanelStatus`, `readerStatus.ts`). Right-click opens the item's sidebar menu (`StatusMenu`).
@@ -52,7 +52,7 @@ export function TopBarContext() {
     return scopes().find(({ project, worktree }) => project === current.project && worktree === current.worktree)?.name
       ?? current.worktree;
   };
-  // The mod counts every listed session here.
+  // Count every listed session here.
   const count = () => sessions().length;
   const menu = (event: MouseEvent) => {
     const current = pane();

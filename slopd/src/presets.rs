@@ -398,7 +398,7 @@ impl Table {
 
     /// The compiled table without user files.
     /// The settings page distinguishes system presets, user presets, and user overrides.
-    /// This table lets the mod identify each source without examining filenames.
+    /// This table lets clients identify each source without examining filenames.
     pub fn builtins() -> Self {
         let mut t = Self::default();
         for (name, text) in BUILTIN {

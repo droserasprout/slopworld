@@ -1,4 +1,4 @@
-//! Game-free output and ring fixtures shared by the audio owner tests.
+//! Output and ring fixtures shared by the audio owner tests.
 
 use super::playback::{AudioOutput, OutputFactory};
 use super::queue::{self, CHUNK, Consumer, Producer, RING, SendError};

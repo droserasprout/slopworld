@@ -1,4 +1,4 @@
-//! Palette filtering and ordering (mod `PaletteSearch`, `PaletteHistory`) over a
+//! Palette filtering and ordering over a
 //! caller's snapshot. Indices name the caller's rows; running them stays with the
 //! palette.
 
@@ -88,7 +88,7 @@ function recentRank(id: string | undefined, recent: readonly string[]): number {
   return at < 0 ? 0 : recent.length - at;
 }
 
-/** Known IDs only, deduplicated, at most eight (mod `PaletteHistory.Load`). */
+/** Known IDs only, deduplicated, at most eight. */
 export function loadHistory(saved: unknown, known: ReadonlySet<string>): string[] {
   const entries: string[] = [];
   if (!Array.isArray(saved)) return entries;
@@ -99,7 +99,7 @@ export function loadHistory(saved: unknown, known: ReadonlySet<string>): string[
   return entries;
 }
 
-/** Move `id` to the front; null when nothing changed (mod `PaletteHistory.Track`). */
+/** Move `id` to the front; null when nothing changed. */
 export function trackHistory(entries: readonly string[], id: string): string[] | null {
   if (!id || entries[0] === id) return null;
   return [id, ...entries.filter((each) => each !== id)].slice(0, HISTORY_CAPACITY);

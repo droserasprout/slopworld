@@ -1,6 +1,5 @@
-//! Transient notices (mod `UiNotice` / `UiBubble`): confirmations and refused or
-//! failed actions. The mod drew one bubble at the pointer; the web stacks them in
-//! the top-right corner under the top bar. Each stays three seconds, longer while
+//! Transient notices: confirmations and refused or
+//! failed actions, stacked in the top-right corner under the top bar. Each stays three seconds, longer while
 //! hovered, and Close dismisses it early.
 
 import { For } from "solid-js";
@@ -22,7 +21,7 @@ const notices = new Value<readonly Notice[]>([]);
 const timers = new Map<number, ReturnType<typeof setTimeout>>();
 let nextId = 1;
 
-/** Capitalized like the mod's notices, which start with lowercase sentences. */
+/** Capitalized: callers write notices as lowercase sentences. */
 export function showNotice(text: string, tone: NoticeTone = "info"): void {
   const trimmed = text.trim();
   if (!trimmed) return;

@@ -1,4 +1,4 @@
-//! Provider usage in the top bar (mod `UsageReadout.DrawStrip`): one pill with an icon
+//! Provider usage in the top bar: one pill with an icon
 //! and figure per polled window. It opens a card with each window's bar, amount,
 //! reset countdown and status, and a Settings row. Figures come from `usageFormat`.
 

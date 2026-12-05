@@ -1,4 +1,4 @@
-//! Pointer gestures on the board (mod `BoardGesture`, `BoardViewport`): a press on a
+//! Pointer gestures on the board: a press on a
 //! card or a list header becomes a click, or a drag once the mouse travels a few
 //! pixels (touch: after a short hold, so a swipe still scrolls). While dragging, the
 //! controller finds the insertion point from the rendered lists, scrolls the board

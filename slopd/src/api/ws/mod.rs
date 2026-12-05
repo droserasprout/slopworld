@@ -302,7 +302,7 @@ pub(super) async fn ws_upgrade(
     };
     // Offering only the selected protocol makes the client's preference order irrelevant.
     ws.protocols([protocol])
-        // A client image is at most 20 MiB, plus its Protobuf envelope. The mod
+        // A client image is at most 20 MiB, plus its Protobuf envelope. A client
         // sends one binary frame, so the frame limit must match the message limit.
         .max_frame_size(32 * 1024 * 1024)
         .max_message_size(32 * 1024 * 1024)

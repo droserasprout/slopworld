@@ -15,7 +15,7 @@ fn human(secs: u64) -> String {
 
 pub(super) fn report_poll(who: &str, snapshot: &mut Snapshot, transition: PollTransition) {
     // Loud on either edge, because "is the readout live?" is otherwise a question
-    // only the game can answer.
+    // only the client can answer.
     match (&snapshot.error, transition.was_ok) {
         (Some(e), true) => tracing::warn!(
             "{} usage poll failed: {e}. Next try in {}.",
@@ -52,7 +52,7 @@ pub(super) fn report_poll(who: &str, snapshot: &mut Snapshot, transition: PollTr
     }
 }
 
-/// Combine provider snapshots into one resource list for the mod.
+/// Combine provider snapshots into one resource list for clients.
 /// Set `ok` only when every enabled source has current data.
 /// Combine errors so the tooltip identifies unavailable sources.
 /// Exclude disabled sources. Disabling a source is not a failure.

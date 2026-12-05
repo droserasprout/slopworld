@@ -1,4 +1,4 @@
-//! Host-side git snapshot for the game, which cannot enter agent mount namespaces.
+//! Host-side git snapshot for clients, which cannot enter agent mount namespaces.
 //! Collects repository root, porcelain status, and path-limited numstat for the tree.
 
 use std::collections::{HashMap, HashSet};

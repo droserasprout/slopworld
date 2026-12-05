@@ -1,5 +1,5 @@
 //! Each running session has one `SessionEmu` with an `alacritty_terminal` VT engine.
-//! It processes raw bytes from tmux control mode and produces lines with SGR colors for the mod.
+//! It processes raw bytes from tmux control mode and produces lines with SGR colors for the client.
 
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
@@ -39,7 +39,7 @@ impl Dimensions for Dims {
 }
 
 /// `cy == rows` hides the cursor. Rows carry `\x1b[<n>G` (CHA) immediately after wide
-/// glyphs, including at the trimmed tail, to preserve their occupied end for the mod.
+/// glyphs, including at the trimmed tail, to preserve their occupied end for the client.
 #[derive(Clone)]
 pub struct Frame {
     pub lines: Vec<Arc<str>>,

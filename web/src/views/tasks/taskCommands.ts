@@ -1,4 +1,4 @@
-//! Task palette commands (mod `CommandPalette.TaskCommands`): each picks a task from
+//! Task palette commands: each picks a task from
 //! the current board, and Set Status then picks the status.
 
 import type { AppContext } from "../../app/context";

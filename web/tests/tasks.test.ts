@@ -13,7 +13,7 @@ import { dialogueText } from "../src/views/tasks/TaskDetailView";
 type TaskInit = Parameters<typeof create<typeof TaskSchema>>[1];
 const task = (init: TaskInit): Task => create(TaskSchema, { from: "host", to: "alice", status: "queued", ...init });
 
-describe("task semantics (mod TaskInfo)", () => {
+describe("task semantics", () => {
   it("reads unknown statuses as queued and names directions from the host's side", () => {
     expect(taskStatus("WORKING")).toBe("working");
     expect(taskStatus("bogus")).toBe("queued");
@@ -109,7 +109,7 @@ describe("task board filters and selection", () => {
   });
 });
 
-describe("task feed (mod FeedItem)", () => {
+describe("task feed", () => {
   const delegated = task({
     id: "t1", from: "host", to: "alice", body: "Do it", status: "done", createdMs: 1000n, updatedMs: 5000n,
     history: [

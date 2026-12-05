@@ -9,7 +9,7 @@ use axum::http::StatusCode;
 use super::super::{ApiResult, App, err};
 
 pub(crate) async fn jukebox_presets() -> ApiResult<wire::JukeboxCatalog> {
-    // The regular catalog omits URLs before sending data to the mod.
+    // The regular catalog omits URLs before sending data to clients.
     // This editor endpoint requires root and returns the complete user definition for the form.
     let stations = crate::jukebox::Catalog::user_presets()
         .into_iter()

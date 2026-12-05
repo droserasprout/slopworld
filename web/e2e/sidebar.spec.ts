@@ -123,7 +123,7 @@ test("? opens shortcut help outside a terminal", async ({ page }) => {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("Shift+Slash");
   await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toBeVisible();
-  // The sidebar session keys are configurable bindings now, grouped like the mod's.
+  // The sidebar session keys are configurable bindings now, grouped together.
   await expect(page.getByRole("region", { name: "Configurable · Agent" })).toContainText("Duplicate selected agent");
   await expect(page.getByRole("region", { name: "Built-in · Navigation" })).toContainText("Ctrl+sidebar key");
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
