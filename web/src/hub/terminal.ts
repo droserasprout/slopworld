@@ -162,7 +162,8 @@ export class TerminalFeed {
     // The capture's own count places it, even when output parsed after its live sequence.
     const shift = live.scrolled - frame.scrolled;
     this.#rows.add(frame, shift === 0 && frame.seq === live.seq, shift);
-    this.#compose();
+    // Captures fill a missing view; a shown one stays pinned (`TerminalHistory.TryView`).
+    if (!this.#shownAtPosition()) this.#compose();
     this.#pump();
   }
 
@@ -198,8 +199,28 @@ export class TerminalFeed {
     }
     // The reader stays on the same lines while new output scrolls in below.
     if (kept && this.#pos && shift > 0) this.#pos = Math.min(frame.history, this.#maxHistory(), this.#pos + shift);
-    if (this.#pos) this.#compose();
+    // The mod pins the displayed view while output streams (`TerminalHistory`, freeze):
+    // its rows, the live tail included, stay as they were and only move with the scroll.
+    // Rebuilding it would redraw the live rows under unchanged history rows, so a TUI
+    // redrawing its live region would tear the view in two.
+    const shown = this.history.get();
+    if (this.#pos && kept && shown && shift > 0 && shown.off + shift === this.#offset()) {
+      this.history.set({ ...shown, off: shown.off + shift });
+    } else if (this.#pos && !this.#shownAtPosition()) {
+      this.#compose();
+    }
     this.#pump();
+  }
+
+  /** The whole-row history offset of the reading position. */
+  #offset(): number {
+    return Math.ceil(this.#pos - 1e-6);
+  }
+
+  /** Whether the shown view already represents the reading position. */
+  #shownAtPosition(): boolean {
+    const shown = this.history.get();
+    return !!shown && shown.off === this.#offset() && Math.abs((shown.shift ?? 0) - (this.#offset() - this.#pos)) < 1e-6;
   }
 
   resize(size: TerminalSize): void {
@@ -282,7 +303,7 @@ export class TerminalFeed {
   #compose(): void {
     const live = this.live.get();
     if (!live || !this.#pos) return;
-    const off = Math.ceil(this.#pos - 1e-6);
+    const off = this.#offset();
     const shift = off - this.#pos;
     const rows = shift > 0 ? live.rows + 1 : live.rows;
     const lines: string[] = [];

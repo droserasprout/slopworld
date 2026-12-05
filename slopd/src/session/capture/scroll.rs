@@ -81,14 +81,15 @@ impl SessionRuntime {
             return None;
         }
         if snapshot.off == 0
-            || current
-                .screen
-                .as_ref()
-                .is_some_and(|screen| screen.alt_screen || screen.history < snapshot.history)
+            || current.screen.as_ref().is_some_and(|screen| {
+                screen.alt_screen || crate::emu::history_retired(snapshot.scrolled, screen.scrolled)
+            })
         {
-            // This fallback is the current live frame, so keep its own extent
-            // if output has advanced since the snapshot. Clearing history or
-            // entering the alternate screen also retires the captured rows.
+            // Clearing history or entering the alternate screen retires the
+            // captured rows; answer with the current live frame instead. Never
+            // compare extents: output parsed before the snapshot but not yet
+            // committed makes the snapshot's extent larger than the live one's,
+            // and that is the normal state while output streams.
             let mut view = current.screen.clone()?;
             view.request_id = request_id;
             return Some(view);

@@ -184,7 +184,26 @@ describe("history view (TerminalPanel.Scrolling)", () => {
     expect(feed.history.get()?.lines).toEqual(["l98", "l99", "l100", "l101"]);
   });
 
-  it("forgets rows on reflow", () => {
+  it("pins the shown view while the live rows inside it redraw and scroll", () => {
+    const { feed, reply, repaint, output, scrolls } = setup(30, 4);
+    reply();
+    // Two history rows above two live rows.
+    feed.scrollBy(2);
+    const pinned = feed.history.get()!.lines;
+    expect(pinned).toEqual(["l28", "l29", "l30", "l31"]);
+    // A TUI redrawing its live region does not tear the view (TerminalHistory freeze).
+    repaint();
+    expect(feed.history.get()!.lines).toEqual(pinned);
+    output(3);
+    expect(feed.position).toBe(5);
+    expect(feed.history.get()!.lines).toEqual(pinned);
+    // Scrolling builds a fresh view from the rows known now.
+    feed.scrollBy(-4);
+    for (const request of scrolls().slice(1)) reply(request);
+    expect(feed.history.get()!.lines).toEqual(["l32", "l33", "l34", "l35"]);
+  });
+
+    it("forgets rows on reflow", () => {
     const { feed, reply } = setup();
     reply();
     feed.resize({ cols: 30, rows: 4 });
