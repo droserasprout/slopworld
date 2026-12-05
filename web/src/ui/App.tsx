@@ -4,7 +4,7 @@
 import { onSettled, Show } from "solid-js";
 import { useApp } from "../app/context";
 import { openJukeboxMenu } from "../views/jukebox/jukeboxMenu";
-import { openSettings } from "../views/settings/SettingsView";
+import { toggleSettings } from "../views/settings/SettingsView";
 import { Sidebar, SidebarBookmark } from "./Sidebar";
 import { sidebarTabs } from "../sidebar/registry";
 import { TopBarContext } from "./TopBarContext";
@@ -80,7 +80,7 @@ export function App() {
             <button type="button" class="topbar-button" aria-label="Jukebox" title="Jukebox" aria-haspopup="menu"
               onClick={(event) => openJukeboxMenu(app, event.currentTarget)}><Icon slot="music" /></button>
             <button type="button" class="topbar-button" aria-label="Settings" title="Settings"
-              onClick={() => openSettings(app)}><Icon slot="gear" /></button>
+              onClick={() => toggleSettings(app)}><Icon slot="gear" /></button>
             <WorkspaceClock />
           </header>
           <main class={["main", { offline: status().kind !== "connected" }]}>

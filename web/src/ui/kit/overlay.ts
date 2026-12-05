@@ -125,7 +125,10 @@ export function openMenuUnder(element: Element, items: MenuItems, options: { onC
 }
 
 function openMenuAt(at: { x: number; y: number } | Box, items: MenuItems, options: { onClose?: () => void; source?: Element; keepFocus?: boolean }): number {
+  // A second press on the control that opened the menu closes it.
+  const shown = options.source && overlays.get().find((each) => each.kind === "menu" && each.source === options.source);
   closeMenus();
+  if (shown) return shown.id;
   const menu: Overlay = { kind: "menu", id: nextId++, at, items, onClose: options.onClose, source: options.source, keepFocus: options.keepFocus };
   overlays.set([...overlays.get(), menu]);
   return menu.id;
