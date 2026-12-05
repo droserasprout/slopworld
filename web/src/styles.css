@@ -329,6 +329,11 @@ input, textarea, select { font: inherit; color: inherit; }
   border-left: 3px solid var(--accent); border-radius: var(--radius, 4px);
   box-shadow: 0 4px 14px rgb(0 0 0 / 0.35); white-space: pre-line; overflow-wrap: anywhere;
 }
+.bubble {
+  position: fixed; z-index: 61; padding: var(--space-2) var(--space-3); pointer-events: none;
+  background: var(--surface-1); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius-md);
+  box-shadow: var(--shadow); white-space: pre-line; overflow-wrap: anywhere;
+}
 .notice.success { border-left-color: var(--ok, var(--accent)); }
 .notice.danger { border-left-color: var(--danger); }
 .notice-text { flex: 1; min-width: 0; }

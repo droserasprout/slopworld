@@ -102,3 +102,17 @@ test("the palette lists recent commands first and keeps a level's filter when go
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 });
+
+test("the SlopWorld mark's menu and Game: Hint show the persona core's bubble", async ({ page }) => {
+  const bubble = page.locator(".bubble");
+  await page.getByRole("button", { name: "Daemon status" }).click();
+  await page.getByRole("menuitem", { name: "Advice", exact: true }).click();
+  await expect(bubble).toBeVisible();
+  await expect(bubble).not.toHaveText("");
+  await expect(bubble).toBeHidden({ timeout: 5000 });
+  await palette(page, "Game: Hint");
+  await expect(bubble).toBeVisible();
+  const box = (await bubble.boundingBox())!;
+  const mark = (await page.locator(".statusbar-mark").boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(mark.y);
+});
