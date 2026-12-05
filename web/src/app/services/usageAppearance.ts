@@ -11,6 +11,8 @@ export interface UsageIcon {
 
 export const usageIcons: readonly UsageIcon[] = [
   { id: "", label: "Automatic" },
+  { id: "claude", label: "Claude", slot: "usage_claude" },
+  { id: "openai", label: "OpenAI", slot: "usage_openai" },
   { id: "flame", label: "Flame", slot: "usage_flame" },
   { id: "calendar", label: "Calendar", slot: "usage_calendar" },
   { id: "star", label: "Star", slot: "usage_star" },
@@ -27,16 +29,16 @@ export const usageIcons: readonly UsageIcon[] = [
   { id: "rocket", label: "Rocket", slot: "usage_rocket" },
 ];
 
-/** The built-in windows' icons. */
+/** The built-in windows' icons: each provider's mark. */
 const KNOWN: Readonly<Record<string, string>> = {
-  claude_session: "flame",
-  claude_week: "calendar",
-  claude_week_opus: "star",
-  claude_week_sonnet: "gear",
-  claude_week_cowork: "gem",
-  claude_spend: "card",
-  openai_session: "watch",
-  openai_week: "coffee",
+  claude_session: "claude",
+  claude_week: "claude",
+  claude_week_opus: "claude",
+  claude_week_sonnet: "claude",
+  claude_week_cowork: "claude",
+  claude_spend: "claude",
+  openai_session: "openai",
+  openai_week: "openai",
   openrouter_balance: "briefcase",
 };
 

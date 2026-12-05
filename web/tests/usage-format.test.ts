@@ -77,12 +77,14 @@ describe("usage figures", () => {
 });
 
 describe("usage icons", () => {
-  it("keeps built-in icons, honors choices and gives others distinct pool icons", () => {
+  it("gives built-in windows their provider's mark, honors choices and gives others distinct pool icons", () => {
     const slots = usageIconSlots({ usageIcons: { claude_week: "briefcase" } }, ["zz_new", "claude_session"], ["aa_other"]);
-    expect(slots.get("claude_session")).toBe("usage_flame");
+    expect(slots.get("claude_session")).toBe("usage_claude");
+    expect(slots.get("claude_week_opus")).toBe("usage_claude");
+    expect(slots.get("openai_week")).toBe("usage_openai");
     expect(slots.get("claude_week")).toBe("usage_briefcase");
-    // lightbulb first for polled rows; gem is a built-in's, so the next free pool icon.
+    // lightbulb first for polled rows, then the next free pool icon.
     expect(slots.get("zz_new")).toBe("usage_lightbulb");
-    expect(slots.get("aa_other")).toBe("usage_chip");
+    expect(slots.get("aa_other")).toBe("usage_ruby");
   });
 });

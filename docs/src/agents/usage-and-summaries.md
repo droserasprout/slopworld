@@ -26,7 +26,8 @@ Open **Settings > Integrations > Usage** to choose which quota windows and balan
 to poll. Each row has a poll toggle and an optional interval; leave the interval
 blank to use the global value, which defaults to 120 seconds. Provider minimum
 intervals still apply. Polling starts disabled for every row. You can also change
-the row's name and icon.
+the row's name and icon. Claude and OpenAI rows wear their provider's mark until you
+pick another icon.
 
 The global **Show Usage in statusbar** setting starts enabled. A row appears only
 while polling is enabled and its provider has credentials. Turning off global

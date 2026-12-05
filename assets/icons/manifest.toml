@@ -267,6 +267,16 @@ note = "the Board view: columns of cards"
 
 # Usage window icons.
 
+[usage_claude]
+glyph = "cod-claude"
+code = "ec82"
+note = "every Claude window wears the provider's mark; the name and tooltip tell them apart"
+
+[usage_openai]
+glyph = "cod-openai"
+code = "ec81"
+note = "every OpenAI window wears the provider's mark"
+
 [usage_flame]
 glyph = "cod-flame"
 code = "eaf2"
