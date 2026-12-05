@@ -47,7 +47,7 @@ selected highlighter into moor and retain source numbering and line navigation. 
 
 Set date and time formatting under **General > Locale**. The **Auto** time zone uses
 the client's zone, even with a remote daemon. Choose a named zone to override it.
-Changes apply live to clocks and timestamps.
+Changes apply live to timestamps.
 [Calendar timers](../workspace/library.md#timers) use their saved time zone; this
 preference supplies the initial zone for new timers and displays occurrence
 timestamps without changing existing schedules.

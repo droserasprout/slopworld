@@ -88,8 +88,7 @@ export function TopBarContext() {
   createEffect(tabTitle, (title) => { document.title = title; });
 
   return (
-    <span class={["topbar-context", { centered: preferences().device.statusbarSummaryPosition === "center",
-      "clock-centered": preferences().device.statusbarClockPosition === "center" }]} aria-live="polite"
+    <span class={["topbar-context", { centered: preferences().device.statusbarSummaryPosition === "center" }]} aria-live="polite"
       onContextMenu={menu} title={reader()?.tooltip}>
       <Switch>
         <Match when={reader()}>

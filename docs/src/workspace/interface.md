@@ -43,7 +43,7 @@ split panes, and shell choices.
 
 ## Top bar
 
-The top bar shows provider usage, the clock, and contextual session/title/state
+The top bar shows provider usage and contextual session/title/state
 or agent-count/daemon status. The gear opens Settings.
 
 ## Settings
