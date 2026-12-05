@@ -2,6 +2,8 @@
 //! pane, and the row of tab buttons beneath it, which stays at the bottom whether or
 //! not a page is open. F1 focuses the tree; F2–F6 show or hide the tab
 //! pane; Ctrl+B hides the whole column. The tab row starts with the + (Add) button.
+//! On narrow screens the column floats over the workspace and a bookmark on its edge
+//! folds and unfolds it.
 
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { Dynamic } from "@solidjs/web";
@@ -100,6 +102,7 @@ export function Sidebar() {
         }}
         onPointerUp={(event) => stopResize(event, true)} onPointerCancel={(event) => stopResize(event, false)}
         onLostPointerCapture={(event) => stopResize(event, false)} onKeyDown={resizeByKey} />
+      <SidebarBookmark open />
       <button type="button" class={["sidebar-tab", "sidebar-project-filter", { active: projectFilter() !== null }]}
         aria-label="Filter projects" aria-haspopup="menu" id="sidebar-project-filter"
         disabled={!filterReady()} title={!filterReady() ? "Waiting for the project catalog"
@@ -154,5 +157,17 @@ export function Sidebar() {
         </For>
       </nav>
     </aside>
+  );
+}
+
+/** The edge tab that folds the floating sidebar; CSS shows it on narrow screens only. */
+export function SidebarBookmark(props: { open: boolean }) {
+  const app = useApp();
+  return (
+    <button type="button" class={["sidebar-bookmark", { open: props.open }]}
+      aria-label={props.open ? "Fold sidebar" : "Unfold sidebar"} aria-expanded={props.open ? "true" : "false"}
+      title={props.open ? "Fold sidebar" : "Unfold sidebar"} onClick={() => app.workspace.toggleSidebar()}>
+      <Icon slot="chevron_right" />
+    </button>
   );
 }

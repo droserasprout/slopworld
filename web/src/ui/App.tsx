@@ -5,7 +5,7 @@ import { onSettled, Show } from "solid-js";
 import { useApp } from "../app/context";
 import { openJukeboxMenu } from "../views/jukebox/jukeboxMenu";
 import { openSettings } from "../views/settings/SettingsView";
-import { Sidebar } from "./Sidebar";
+import { Sidebar, SidebarBookmark } from "./Sidebar";
 import { sidebarTabs } from "../sidebar/registry";
 import { TopBarContext } from "./TopBarContext";
 import { WorkspaceClock } from "../views/settings/WorkspacePreferences";
@@ -62,7 +62,7 @@ export function App() {
   return (
     <div class="app">
       <div class="body">
-        <Show when={sidebarVisible()}>
+        <Show when={sidebarVisible()} fallback={<SidebarBookmark open={false} />}>
           <Sidebar />
         </Show>
         {/* The sidebar runs full height; the top bar heads the workspace column only. */}

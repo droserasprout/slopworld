@@ -18,6 +18,11 @@ The shared Project filter scopes project-oriented sidebar views. Library has an 
 for Main and worktree selection. Use **+** to add workspace items and
 **View: Toggle Sidebar** in the palette to hide the panel.
 
+On a phone or another narrow screen, the sidebar floats over the workspace. Tap the
+small arrow tab on its edge to fold it away, and tap the tab again to bring it back.
+When the on-screen keyboard opens, the workspace shrinks to the space above it, and a
+terminal fits its rows to that space so the prompt stays in view.
+
 The palette's **Add…** command opens the same choices as **+**. Type to filter each
 level, use Up/Down to select, and press Enter to open a submenu or launch an action.
 Escape returns one level with the previous search and selection preserved;
