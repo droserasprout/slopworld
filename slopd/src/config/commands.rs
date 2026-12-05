@@ -44,10 +44,8 @@ fn resolve_pager_with(command: &str, available: impl Fn(&str) -> bool) -> String
     if command.trim() != AUTO {
         return resolve_bat(command, available);
     }
-    if available("moor") {
-        return "moor".into();
-    }
-    if let Some(bat) = ["bat", "batcat"].into_iter().find(|name| available(name)) {
+    let bat = ["bat", "batcat"].into_iter().find(|name| available(name));
+    if let Some(bat) = bat {
         // Bat still needs a child pager. Never force less when only more is installed.
         if available("less") {
             return format!("{bat} --paging=always --pager 'less -RS --shift=1 --wheel-lines=1'");
@@ -55,6 +53,12 @@ fn resolve_pager_with(command: &str, available: impl Fn(&str) -> bool) -> String
         if available("more") {
             return format!("{bat} --paging=always --pager more");
         }
+    }
+    // Moor pages by itself, so it beats bat without a child pager.
+    if available("moor") {
+        return "moor".into();
+    }
+    if let Some(bat) = bat {
         return format!("{bat} --paging=never");
     }
     if available("less") {

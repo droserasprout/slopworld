@@ -51,9 +51,9 @@ The package leaves per-user configuration, sessions, and game saves intact.
 A user unit under ~/.config/systemd/user takes precedence over the packaged
 unit; remove a previous source installation's unit before enabling this one.
 
-Auto prefers the optional moor pager when installed, then falls back to bat,
-less, or more. The required bat and less packages provide highlighting and paging
-without moor. Explicit tools and custom commands remain available.
+Auto pages with bat through less, from the required bat and less packages. The
+optional moor pager is an explicit choice. Explicit tools and custom commands
+remain available.
 
 The game uses the Wayland clipboard for clipboard and
 PRIMARY selection, including connections to remote daemons.
@@ -63,7 +63,7 @@ Optional integrations
 
 The Suggests field lists optional packages; install those for the features you use.
 
-  moor                  Preferred pager.
+  moor                  Alternative pager.
   highlight             Alternative syntax highlighter.
   python3-pygments      Alternative highlighter (pygmentize).
   libglib2.0-bin        Desktop associations and launching (gio), portal access (gdbus).
