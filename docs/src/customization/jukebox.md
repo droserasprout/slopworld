@@ -66,6 +66,32 @@ In slopweb, choosing Spotify selects **Server** and opens its player. Switching 
 terminal to resume or choose music. **Stop on exit** also applies. Playback and
 Spotify library controls remain in `ncspot`. "Like" button writes only SlopWorld's local likes.
 
+## Spotify on this device via librespot
+
+The web client can play Spotify on the device you are using. It needs Spotify Premium
+and `librespot` installed on the daemon host. The audio is Spotify's own Ogg Vorbis
+stream, passed through the daemon unchanged. It is not decoded and re-encoded on the
+way, so the only lossy step is Spotify's.
+
+1. Install `librespot` on the daemon host.
+2. With output set to **This device**, choose **Tune → Spotify (librespot)**.
+3. The first time, its terminal opens. Open the link it prints, sign in, then paste the
+   address your browser lands on (it fails to load; that is expected) into the terminal.
+   librespot remembers the sign-in.
+4. In any Spotify app, choose the device **SlopWorld (*host*)** and play something.
+
+Spotify apps choose what plays: Previous, Next and Shuffle are theirs. Pause stops this
+device's playback only. The browser trails the Spotify app by a few seconds. **Open
+Spotify device** shows librespot's terminal again. Firefox and Chromium-based browsers
+play the stream; Safari cannot decode Ogg Vorbis.
+
+## Song recognition
+
+**Recognize** identifies the song a radio station plays. The daemon records a short clip
+from the station and sends it to `songrec`, so `songrec` must be installed on the daemon
+host. Recognition works for both outputs. It is not offered for the OST, which already
+names its songs, or for Spotify.
+
 ## Sidecar limitations
 
 Native RimWorld plays the bundled OST in sidecar mode. In slopweb, **This device** also plays browser-supported radio streams through the sidecar. The sidecar needs no speakers for this. Shared audio output, song recognition, and Spotify are unavailable in sidecar mode.

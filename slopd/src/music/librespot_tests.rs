@@ -1,0 +1,77 @@
+use super::*;
+
+fn layout(root: &Path) -> Layout {
+    let dir = root.join("run/slopworld-librespot");
+    Layout {
+        fifo: dir.join("audio.ogg"),
+        event: dir.join("event"),
+        dir,
+        system_cache: root.join("data/librespot"),
+        audio_cache: root.join("cache/librespot"),
+    }
+}
+
+#[test]
+fn the_command_writes_passthrough_ogg_to_the_fifo_and_signs_in_on_the_terminal() {
+    let layout = layout(Path::new("/r o'ot"));
+    let command = layout.command("SlopWorld (tank)");
+    for part in [
+        "librespot ",
+        "--name 'SlopWorld (tank)'",
+        "--backend pipe",
+        "--device '/r o'\\''ot/run/slopworld-librespot/audio.ogg'",
+        "--passthrough",
+        "--bitrate 320",
+        "--enable-oauth",
+        "--oauth-port 0",
+        "--onevent '/r o'\\''ot/run/slopworld-librespot/event'",
+    ] {
+        assert!(command.contains(part), "{part} missing from {command}");
+    }
+}
+
+#[test]
+fn prepare_makes_a_private_fifo_and_an_event_script_that_records_track_changes() {
+    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+    let root = tempfile::tempdir().unwrap();
+    let layout = layout(root.path());
+    layout.prepare().unwrap();
+    // Repeating it keeps the FIFO.
+    layout.prepare().unwrap();
+    assert!(
+        std::fs::metadata(&layout.fifo)
+            .unwrap()
+            .file_type()
+            .is_fifo()
+    );
+    assert_eq!(
+        std::fs::metadata(&layout.dir).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    assert!(!layout.signed_in());
+
+    let run = |event: &str| {
+        let status = std::process::Command::new(&layout.event)
+            .env("PLAYER_EVENT", event)
+            .env("TRACK_ID", "spotify:track:1")
+            .env("NAME", "Song 'quoted'")
+            .env("ARTISTS", "A\nB")
+            .status()
+            .unwrap();
+        assert!(status.success());
+    };
+    run("playing");
+    assert!(!layout.dir.join("track").exists());
+    run("track_changed");
+    let written = std::fs::read(layout.dir.join("track")).unwrap();
+    assert_eq!(written, b"spotify:track:1\0Song 'quoted'\0A\nB\0");
+}
+
+#[test]
+fn prepare_refuses_a_regular_file_where_the_fifo_goes() {
+    let root = tempfile::tempdir().unwrap();
+    let layout = layout(root.path());
+    std::fs::create_dir_all(&layout.dir).unwrap();
+    std::fs::write(&layout.fifo, b"").unwrap();
+    assert!(layout.prepare().is_err());
+}

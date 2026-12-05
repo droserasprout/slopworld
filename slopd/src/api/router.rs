@@ -11,7 +11,7 @@ use crate::fonts::{Store as FontStore, font_catalog, font_object};
 use crate::shared::protocol::routes;
 
 use super::handlers::*;
-use super::radio::{radio, radio_title};
+use super::radio::{self, radio, radio_title};
 use super::ws::ws_upgrade;
 use super::{App, err};
 
@@ -147,6 +147,9 @@ fn root_routes(m: App) -> Router<App> {
         .route(routes::USAGE, get(usage))
         .route(routes::RADIO_RELAY, get(radio))
         .route(routes::RADIO_RELAY_TITLE, get(radio_title))
+        .route(routes::SPOTIFY_RELAY, get(radio::spotify))
+        .route(routes::SPOTIFY_RELAY_TITLE, get(radio::spotify_title))
+        .route(routes::LIBRESPOT, post(librespot))
         .route(routes::AUDIO, get(audio))
         .route(routes::AUDIO_OUTPUTS, get(audio_outputs))
         .route(routes::NCSPOT, post(ncspot))

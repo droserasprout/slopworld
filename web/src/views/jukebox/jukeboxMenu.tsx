@@ -42,7 +42,7 @@ export function jukeboxMenu(app: AppContext): MenuItem[] {
   const server = jukebox.output.get() === "host";
   const playback = jukebox.playback.get();
   const playing = playback.phase === "playing" || playback.phase === "starting";
-  const spotify = server && !!jukebox.shared.value.get()?.selection?.ncspot;
+  const spotify = server ? !!jukebox.shared.value.get()?.selection?.ncspot : jukebox.currentSource() === "spotify";
   const canPlay = jukebox.canPlay.get();
   const items: MenuItem[] = [];
 
@@ -70,7 +70,11 @@ export function jukeboxMenu(app: AppContext): MenuItem[] {
 
   items.push({ label: "Tune", children: () => tuneOptions(app) });
   if (browser) items.push({ label: "Output", children: () => outputOptions(app) });
-  if (spotify && app.hub.capabilities.get()?.ncspot && !jukebox.hidden.get().includes("spotify")) {
+  if (!server && spotify) {
+    if (playback.phase === "starting") items.push({ label: spotifyWaiting(app), disabled: true });
+    items.push({ label: "Open Spotify device", disabled: !jukebox.spotifyDevice.get(),
+      tip: "librespot's terminal: its sign-in and log", run: () => openSession(jukebox.spotifyDevice.get(), true) });
+  } else if (spotify && app.hub.capabilities.get()?.ncspot && !jukebox.hidden.get().includes("spotify")) {
     items.push({ label: "Open Spotify player", run: () => openSpotify(app) });
   } else if (app.hub.capabilities.get()?.songrec) {
     items.push(recognizeRow(app));
@@ -87,6 +91,16 @@ export function jukeboxMenu(app: AppContext): MenuItem[] {
   }
   items.push({ label: "Settings", run: () => openSettings(app, "audio") });
   return items;
+}
+
+/** What to do while librespot has no track: pick its device in a Spotify app. */
+export function spotifyWaiting(app: AppContext): string {
+  return `Waiting for Spotify · choose "SlopWorld (${app.hub.capabilities.get()?.hostname || "daemon"})" in a Spotify app`;
+}
+
+/** Spotify on this device, through librespot. */
+export function playSpotifyHere(app: AppContext): void {
+  void app.services.jukebox.playSpotifyHere((session) => openSession(session, true));
 }
 
 /** `JukeboxMenu.RecognizeRow`: Cancel while running, Retry after a failure. */
@@ -132,7 +146,14 @@ export function tuneOptions(app: AppContext): MenuItem[] {
   const options: MenuItem[] = [];
 
   const spotifyAvailable = !serverUnavailable(app) && !!caps?.ncspot;
-  if ((spotifyAvailable || browser) && !hidden.includes("spotify")) {
+  if (!server && caps?.librespot && !hidden.includes("spotify")) {
+    // This device plays Spotify itself, through librespot on the daemon.
+    options.push({
+      label: mark("Spotify (librespot)", current === "spotify", playing),
+      disabled: jukebox.openingSpotify.get(),
+      run: () => playSpotifyHere(app),
+    });
+  } else if ((spotifyAvailable || browser) && !hidden.includes("spotify")) {
     options.push({
       label: mark(spotifyAvailable ? "Spotify (ncspot)"
         : `Spotify · ${serverUnavailable(app) ?? "ncspot is unavailable"}`, current === "spotify", playing),

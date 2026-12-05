@@ -347,6 +347,12 @@ http:
       path: "/api/ncspot"
       methods: [POST]
       scope: root
+    librespot:
+      protobuf:
+        POST: [RedrawReq, LibrespotResult]
+      path: "/api/librespot"
+      methods: [POST]
+      scope: root
     jukebox:
       protobuf:
         GET: [Empty, JukeboxCatalog]
@@ -488,6 +494,12 @@ http:
       response: Encoded station audio
     radio_relay_title:
       path: "/media/radio/title"
+      response: JSON listener title
+    spotify_relay:
+      path: "/media/spotify"
+      response: Spotify's Ogg Vorbis for one track, relayed from librespot unchanged
+    spotify_relay_title:
+      path: "/media/spotify/title"
       response: JSON listener title
   websocket:
     path: "/ws"

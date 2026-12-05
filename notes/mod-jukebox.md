@@ -110,3 +110,24 @@ Station storage/API edits belong to the daemon; track identity to
 [likes and recognition](mod-jukebox-library.md). See [sources](daemon-files.md),
 [stores](daemon-config-stores.md), and [client transport](mod-client.md).
 User setup belongs to the [Jukebox guide](../docs/src/customization/jukebox.md).
+
+## Web client: Spotify on this device
+
+`music::librespot` runs librespot in a marked host terminal (`@slopworld_librespot`),
+adopted after a daemon restart like ncspot. The terminal only serves the one-time
+OAuth sign-in (`--oauth-port 0` makes librespot ask for the redirect URL on stdin) and
+its log; Spotify apps control playback through Connect. Its output is
+`--backend pipe --passthrough` into a FIFO in `$XDG_RUNTIME_DIR/slopworld-librespot`:
+Spotify's Ogg Vorbis pages, never decoded. `audio::spotify` reads them. librespot
+does not pace passthrough at all (no sound device blocks it), so the reader holds
+itself to playback speed from granule positions, a few seconds ahead. Otherwise
+librespot would race through tracks.
+
+Each track, and each seek, is a new Ogg logical stream. The feed keeps the current
+and previous track and serves one per response (`/media/spotify`). A browser's `follow`
+identity gets the track after the one it was last served; a new listener joins the
+current track a few seconds behind its newest page, with the header pages first.
+`--onevent` writes track details for the title poll. The trap: the reader opens the
+FIFO read-write, because librespot closes its sink on pause and a read-only FIFO would
+then report end of file.
+

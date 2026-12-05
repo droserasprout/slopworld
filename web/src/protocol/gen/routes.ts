@@ -39,6 +39,7 @@ import {
   LabelReqSchema,
   LibraryItemSchema,
   LibraryReplySchema,
+  LibrespotResultSchema,
   OutputResultSchema,
   PathResultSchema,
   PresetRequestSchema,
@@ -378,6 +379,11 @@ export const routes = {
     scope: "root",
     POST: [RedrawReqSchema, SessionResultSchema],
   },
+  librespot: {
+    path: "/api/librespot",
+    scope: "root",
+    POST: [RedrawReqSchema, LibrespotResultSchema],
+  },
   jukebox: {
     path: "/api/jukebox",
     scope: "root",
@@ -493,6 +499,8 @@ export const media = {
   fontObject: "/api/fonts/:hash",
   radioRelay: "/media/radio",
   radioRelayTitle: "/media/radio/title",
+  spotifyRelay: "/media/spotify",
+  spotifyRelayTitle: "/media/spotify/title",
 } as const;
 
 export const enums = {

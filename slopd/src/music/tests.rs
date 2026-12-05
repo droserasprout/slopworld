@@ -145,6 +145,7 @@ impl HostSessions for TestSessions {
     }
     async fn launch(
         &self,
+        _name: &str,
         command: String,
         cols: Option<u16>,
         rows: Option<u16>,
