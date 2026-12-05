@@ -13,5 +13,5 @@ Enter to confirm the latest conversation. If startup never settles, the sequence
 is skipped and the keyboard hold is released. The supported CLIs share this sequence.
 
 Setting and picker instructions belong to [Configuring agents](../docs/src/agents/configuring-agents.md).
-The client keyboard gate belongs to [terminal input](mod-terminal.md); ordered
+The client keyboard gate belongs to terminal input (`web/src/views/terminal/`); ordered
 input ownership belongs to [session state](daemon-session-state.md).

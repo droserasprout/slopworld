@@ -26,15 +26,15 @@ mod-restore:
 mod-restore-tools:
     dotnet tool restore --verbosity quiet
 
-# Format production, test and benchmark C# sources
+# Format production and test C# sources
 [group('mod')]
 mod-format: mod-restore-tools
-    for source in mod/Source/SlopWorld mod/Tests bench/ipc/csharp; do (cd "$source" && dotnet csharpier format --log-level Warning .) || exit "$?"; done
+    for source in mod/Source/SlopWorld mod/Tests; do (cd "$source" && dotnet csharpier format --log-level Warning .) || exit "$?"; done
 
 # Check C# formatting without game assemblies
 [group('mod')]
 mod-lint: mod-restore-tools
-    for source in mod/Source/SlopWorld mod/Tests bench/ipc/csharp; do (cd "$source" && dotnet csharpier check --log-level Warning .) || exit "$?"; done
+    for source in mod/Source/SlopWorld mod/Tests; do (cd "$source" && dotnet csharpier check --log-level Warning .) || exit "$?"; done
 
 
 # Validate Release compilation and native bindings without starting the game

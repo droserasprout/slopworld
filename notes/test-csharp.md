@@ -1,10 +1,9 @@
 # Game-free C# tests
 
-Run `just mod-test`, also included in `just test`. Build and coverage commands belong
+Run `just mod-test`. Build and coverage commands belong
 to [Build from source](../docs/src/development/build.md).
 
-> The mod no longer builds and CI no longer runs these tests (`ci-mod` was removed on
-> 2026-12-05). Tests whose production code was deleted were deleted with it.
+The mod does not build, and CI does not run these tests.
 
 `just mod-coverage` enforces at least 92.38% total line coverage. The gate measures
 linked production sources in the game-free harness, not the entire mod; test files are
@@ -13,25 +12,8 @@ excluded.
 The .NET 10/CoreCLR project explicitly links production sources and supplies substitutes
 for game/Unity dependencies. NUnitLite uses a non-parallel fixture; the harness finds
 test types whose names end in `Tests` and invokes qualifying public static methods.
-Tests cover pure policies and game-free client/transport integration. Individual
+Tests cover the game layer's pure policies and the sprite-sequence reference. Individual
 tests own the detailed behavior inventory.
-
-Palette tests link the production window, execution, keyboard input, search, and history.
-Git/task catalog tests link their production registrations, candidate lists, and stale-target
-guards; final Git/view actions are recorded and task status writes use the recording transport.
-Other registrations are fixture inputs. Native fields/window hosting are substituted and
-settings writes use temporary profiles. Other catalog eligibility, native text focus, and
-rendering remain outside that boundary.
-
-Idle-inhibition integration tests require `dbus-daemon`.
-They start an isolated private bus and fake desktop services; they never acquire
-an inhibitor on the developer's desktop.
-Periodic worker cleanup uses fake leases.
-
-The same project links the production `DaemonHttpTransport` for bounded loopback
-HTTP tests of protocol handling, deadlines, response limits, and host-pumped callbacks.
-Service tests keep a recording `DaemonClient` facade; transport tests own isolated
-transport instances and exercise the real endpoint resolver.
 
 The Harmony runtime fixture patches and restores a managed method using the shipped
 DLL. Substitutes do not verify game target binding or native drawing/input. Test output,
@@ -51,9 +33,6 @@ It also checks the native window-close request and keyboard-dispatch rewrite aga
 IL, including preservation of the native text-edit shortcut path.
 Camera edge-scroll checks verify that both fullscreen rewrites replace only the
 display getter, preserving the game's remaining scrolling logic.
-
-Benchmark workflow belongs to [build commands](build-commands.md) and
-[IPC benchmarks](../bench/ipc/README.md).
 
 Harmony comes from the .NET 10 asset of the pinned Lib.Harmony package.
 The runtime smoke test must exercise patching and unpatching. Test-harness CLR

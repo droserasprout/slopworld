@@ -27,8 +27,6 @@ def test_local_source_snapshot_excludes_build_output_and_keeps_sources(
         'mod/Tests/bin',
         'mod/Tests/obj',
         'bench/ipc/rust/target',
-        'bench/ipc/csharp/bin',
-        'bench/ipc/csharp/obj',
         'bench/terminal-input/tests/http_transport/bin',
         'bench/terminal-input/tests/http_transport/obj',
         'coverage',

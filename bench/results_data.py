@@ -208,7 +208,7 @@ def render(directory, baseline=None, mode="absolute", latest=False, fallback=Non
         lines.insert(-1, "Terminal latency ends at Unity frame end before presentation; it correlates the next changed frame, not verified echo. History samples are consumed movements, not injected wheel ticks.")
         if baseline:
             lines.insert(-1, "Terminal comparisons use the active viewport context and input settings. Background session load can still affect results.")
-    if any(key[0] in ("daemon", "mod", "ipc") for key in data):
+    if any(key[0] in ("daemon", "ipc") for key in data):
         lines.insert(-1, "Game-free p50/p95 values describe warmed benchmark batches. They do not measure game FPS or input-to-display latency.")
     if fallback:
         lines += ["This snapshot combines separately captured phases. Each metric uses one source; current phases replace the same phases in the saved fallback run.",

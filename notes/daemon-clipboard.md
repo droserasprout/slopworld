@@ -51,4 +51,4 @@ Claude Code 2.1.332 likewise reads one bracketed paste holding only absolute ima
 paths and attaches each image. An empty bracketed paste makes it read its own clipboard,
 which the sandbox does not provide. `accepts_image_paths` in `session/capture/images.rs`
 and the terminal panel's `AgentImagePaste` must list the same presets.
-[Terminal input](mod-terminal.md) owns client ordering and delayed run checks.
+Terminal input (`web/src/views/terminal/`) owns client ordering and delayed run checks.

@@ -1,4 +1,4 @@
-# Run daemon, mod, ipc or gamefree benchmarks; pass report CLI options
+# Run daemon, ipc or gamefree benchmarks; pass report CLI options
 [positional-arguments]
 [group('bench')]
 bench-run what='gamefree' *args:
