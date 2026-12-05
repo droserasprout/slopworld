@@ -316,10 +316,39 @@ export class TerminalRenderer {
     let fits = this.#asciiGrid.get(font);
     if (fits === undefined) {
       const sample = "The quick brown fox -> jumps over 0123456789 !=<>[]{}|~_";
-      fits = "textRendering" in ctx && Math.abs(ctx.measureText(sample).width - sample.length * cw) < 0.25;
+      fits = Math.abs(ctx.measureText(sample).width - sample.length * cw) < 0.25
+        && ("textRendering" in ctx || this.#drawsGlyphByGlyph(font, cw));
       this.#asciiGrid.set(font, fits);
     }
     return fits;
+  }
+
+  /**
+   * Without `textRendering` (WebKit) ligatures cannot be turned off, so compare:
+   * pairs that fonts join, drawn as one run and glyph by glyph on the grid, must
+   * leave the same pixels.
+   */
+  #drawsGlyphByGlyph(font: string, cw: number): boolean {
+    const probe = "-> => != == <= >= === www fi ff fl :: // <- |> && || ++ .. 0x ~@ #{";
+    const size = Math.ceil(this.#font.size * 2);
+    const draw = (whole: boolean) => {
+      const layer = this.makeLayer();
+      layer.width = Math.ceil(probe.length * cw);
+      layer.height = size;
+      const ctx = layer.getContext("2d") as LayerContext | null;
+      if (!ctx?.getImageData) return null;
+      ctx.font = font;
+      if ("fontKerning" in ctx) ctx.fontKerning = "none";
+      ctx.textBaseline = "alphabetic";
+      ctx.fillStyle = "#fff";
+      if (whole) ctx.fillText(probe, 0, size * 0.75);
+      else [...probe].forEach((glyph, col) => ctx.fillText(glyph, col * cw, size * 0.75));
+      return ctx.getImageData(0, 0, layer.width, layer.height).data;
+    };
+    const whole = draw(true);
+    const glyphs = draw(false);
+    // Antialiasing may round a few edge pixels apart; a joined glyph changes whole strokes.
+    return !!whole && !!glyphs && whole.length === glyphs.length && whole.every((byte, i) => Math.abs(byte - glyphs[i]!) <= 64);
   }
 
   #paintRunText(run: Run, y: number, color: Theme["fg"]): void {
