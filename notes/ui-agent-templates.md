@@ -1,7 +1,7 @@
 # Agent templates
 
 `web/src/views/agents/` owns the catalog and the shared agent/template editor. The daemon owns persistence, snapshots, instantiation, and
-effective previews. Templates never live in profile settings.
+effective previews.
 
 Pickers prefer captured dependencies, even when absent from current catalogs. Project
 mounts and identity remain contextual. Capture uses saved agent configuration, not

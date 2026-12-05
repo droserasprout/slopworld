@@ -32,8 +32,7 @@ Storage scans publish shallow inventory before sizes and reject replies after
 refresh or disposal. Failure preserves navigation; unknown sizes are not zero.
 Selection follows stable kind/key. Inventory is read-only.
 
-The client does not import the mod's profile settings, keybindings or theme files;
-it starts from its own defaults. Reset removes web preference overrides by key.
+Reset removes web preference overrides by key.
 Daemon form resets edit the draft using the defaults in config metadata. The sidebar
 owns its width through the edge handle and persists it in the device overlay.
 The About inventory comes from `just generate-client-attributions`.

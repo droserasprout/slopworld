@@ -11,13 +11,10 @@ File icons are vendored Material Icon Theme SVGs under `assets/fileicons/`; the 
 client imports them directly and `tools/assets/fileicons.py` refetches them. Filename
 matches precede longest-extension matches.
 
-The mod's remaining textures (robot faces, clown nose, loading font, terminal emoji and
-symbol atlases, application icon) are still baked into `mod/Textures/SlopWorld/`.
 `tools/assets/artwork.py` owns shared fitting and publication without rewriting equal
-bytes. `emoji_render.py` owns bundled Noto/Pango rendering and premultiplied-to-straight
-RGBA conversion. [Shared text](mod-ui-text.md) owns the text atlas.
+bytes. `emoji_render.py` owns bundled Noto/Pango rendering for the icon's rose.
 
-The application icon and docs favicon share the in-memory robot/rose composition;
-the favicon does not read a generated PNG. Use the `generate-appicon`,
-`generate-favicon`, and `generate-icons` just recipes; `generate-all` includes them and
-the text atlases.
+The application icon (`assets/appicon/slopworld.png`) and docs favicon share the
+in-memory robot/rose composition; the favicon does not read a generated PNG. Use the
+`generate-appicon`, `generate-favicon`, and `generate-icons` just recipes;
+`generate-all` includes them.

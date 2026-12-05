@@ -35,7 +35,6 @@
   - [Settings](customization/settings.md)
   - [Audio and jukebox](customization/jukebox.md)
 - [Maintenance]()
-  - [Saves and profiles](maintenance/game-profiles.md)
   - [Storage and caches](maintenance/storage.md)
   - [Backup and recovery](maintenance/backup-and-recovery.md)
   - [Updates and uninstallation](maintenance/updates.md)

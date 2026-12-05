@@ -1,6 +1,6 @@
 # Terminal history
 
-`TerminalHistory` indexes rows relative to the live bottom. Live growth shifts those
+`web/src/terminal/historyRows.ts` indexes rows relative to the live bottom. Live growth shifts those
 coordinates. The live daemon extent bounds scrolling, and local capacity is the
 smaller of the advertised capacity and the client limit. History clear, viewport or
 screen-mode change, run/connection change, or a shift beyond retained range resets
@@ -9,9 +9,7 @@ cached history.
 Every live frame and capture carries `scrolled`, the emulator's count of rows that
 entered history when its rows were read. Place live growth and captures by the
 difference of counts, never by extents, sequences or row overlap: extents stop at the
-retention limit, and a capture can be newer than the live sequence it carries. The web
-client (`web/src/terminal/historyRows.ts`) does this; the mod still uses extents and
-overlap guessing. Old live rows and a delayed live tail do not establish historical
+retention limit, and a capture can be newer than the live sequence it carries. Old live rows and a delayed live tail do not establish historical
 content; gaps require fresh capture.
 
 A shown history view is pinned while output streams: live frames only move its offset

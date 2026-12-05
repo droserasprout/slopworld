@@ -147,11 +147,6 @@ glyph = "cod-heart"
 code = "eb05"
 note = "outline heart for the About row"
 
-[rimworld]
-glyph = "cod-game"
-code = "ec17"
-note = "the vanilla RimWorld settings group"
-
 [add]
 glyph = "cod-add"
 code = "ea60"

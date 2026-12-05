@@ -83,7 +83,7 @@ to an existing agent when it needs that conversation's context; spawn a worker
 when each occurrence should start a separate task.
 
 Timer prompts resolve `{{ random_tip }}` from the shared loading-tip catalog even
-while the game is closed. These unattended draws use unmarked tips.
+while no client is connected. These unattended draws use unmarked tips.
 
 Worker actions create a new one-shot, host-owned worker for each occurrence. The
 selected Prompt supplies its task, with placeholders resolved for the new worker.
@@ -114,7 +114,7 @@ Enable the Timer to schedule it. Its Library menu offers **Enable**, **Disable**
 **Run now**. Run now executes the action even when disabled and leaves the scheduled
 deadline unchanged. Check its details for the last attempt, outcome, and next occurrence.
 
-The daemon schedules Timers independently of the game, checking at approximately
+The daemon schedules Timers independently of clients, checking at approximately
 one-second resolution. Calendar schedules use wall time; delays and intervals use
 elapsed monotonic time, unaffected by system clock corrections. Prompt actions skip
 busy, stopped, shell, and unready targets. Missed calendar minutes are not replayed after downtime;

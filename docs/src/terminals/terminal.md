@@ -5,7 +5,7 @@ user. For a local daemon, use your desktop terminal; for a remote daemon, connec
 to its machine first, for example over SSH.
 The default private socket is `slopworld`; see [Paths and files](../reference/paths.md)
 for socket overrides. Sidecar tmux sessions run inside the container;
-use the [in-game terminal](terminal-interface.md) for those deployments.
+use the [client terminal](terminal-interface.md) for those deployments.
 
 ## Listing sessions
 
@@ -26,7 +26,7 @@ tmux -L slopworld attach -t SESSION_NAME
 ```
 
 This connects your terminal to the selected session's tmux pane.
-Input here goes to the same pane as input in the mod's terminal.
+Input here goes to the same pane as input in the client's terminal.
 Detach with the default tmux prefix, Ctrl+B, followed by D.
 
 ## Reading without attaching
@@ -42,6 +42,6 @@ Add `-e` to include ANSI escape sequences.
 
 ## Stop safely
 
-Use the mod's **Stop** action so the daemon performs its normal cleanup.
+Use the session's **Stop** action so the daemon performs its normal cleanup.
 See [Host shells](host-shells.md) for host-tab
 Stop and Remove behavior, and [Using slopctl](../reference/slopctl.md#logs) for logs.

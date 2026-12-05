@@ -1,6 +1,6 @@
 # Board
 
-Click the chess table beside Settings or in the colony, or press **F10**. The top-bar chess table also opens Board in SlopWeb before a colony is loaded. In **Project Edit → Boards**, check **Enable board**, enter its name and prefix, and click **Save**. Clearing the checkbox hides the board and preserves its cards for later. The picker lists enabled boards and archives. Type in **Search cards** to match keys, titles and descriptions as you type, or choose an assignee beside the board picker. The two filters work together and reset when you switch boards.
+Press **F10** to open Board. In **Project Edit → Boards**, check **Enable board**, enter its name and prefix, and click **Save**. Clearing the checkbox hides the board and preserves its cards for later. The picker lists enabled boards and archives. Type in **Search cards** to match keys, titles and descriptions as you type, or choose an assignee beside the board picker. The two filters work together and reset when you switch boards.
 
 ## Organize work
 

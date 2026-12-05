@@ -1,11 +1,11 @@
 # Interface
 
-SlopWorld adds a coding workspace to RimWorld. Its main parts are the sidebar,
+SlopWorld is a coding workspace. Its main parts are the sidebar,
 active terminal or content view, and top bar.
 
 ## Sidebar
 
-On the map, select an agent and press T or choose **Terminal** from its context
+Select an agent and press T or choose **Terminal** from its context
 menu. With the terminal window open, clicking a session switches to it.
 Drag the grip to resize the sidebar.
 Use the sidebar to switch sessions and browse project work. Session context menus
@@ -39,8 +39,7 @@ split panes, and shell choices.
 ## Top bar
 
 The top bar shows provider usage, the clock, and contextual session/title/state
-or agent-count/daemon status. The gear opens Settings. Jukebox and computer-core
-buttons appear when enabled and their map objects exist.
+or agent-count/daemon status. The gear opens Settings.
 
 ## Settings
 

@@ -13,9 +13,9 @@ sandbox sets this variable to its session name.
 The [environment reference](environment.md)
 covers connection overrides and their precedence.
 
-Use `slopctl --endpoint NAME` to select a saved peer. Manage saved client
-connections with `slopworld connect NAME URL` and list them with `slopworld endpoints`.
-See [Saves and profiles](../maintenance/game-profiles.md) for connection setup.
+Use `slopctl --endpoint NAME` to select a saved peer. Save peers with
+`slopctl endpoint add NAME [URL]` and list them with `slopctl endpoint list`.
+See [Remote connection](../installation/linux.md#remote-connection) for setup.
 
 For one command, use `slopctl --endpoint tank status`. The default
 `--endpoint local` can be omitted.
@@ -27,7 +27,7 @@ for permissions and [Paths and files](paths.md) for endpoint locations.
 
 ## Resolved paths
 
-`slopctl paths config|data|cache|endpoint|profile|game-log` prints a resolved local
+`slopctl paths config|data|cache|endpoint` prints a resolved local
 path without contacting the daemon or creating directories. Add `--sidecar` for
 sidecar defaults. With `--json`, the result is a JSON string.
 
@@ -51,7 +51,7 @@ Use `--` before a literal value that looks like an option.
 
 Changing `daemon.bind` requires a daemon restart. Changing `daemon.token` takes
 effect immediately and invalidates the old token; reconnect saved remote peers
-with `slopworld connect NAME URL` and enter the new token. The daemon updates its
+with `slopctl endpoint add NAME URL` and enter the new token. The daemon updates its
 local endpoint credentials automatically. With `--json`, `set` reports `saved`,
 `restart_required`, and `token_changed` without printing the value.
 
@@ -196,16 +196,13 @@ slopctl peers                                       # sessions visible to this c
 
 ## Logs
 
-`slopctl logs` shows the last 200 lines from the game and daemon.
-Select `game` or `daemon` to limit the source.
+`slopctl logs` shows the last 200 lines of the local daemon log.
 Use `--lines N` to set the line count.
 Use `--follow` to show new output.
 
-For game logs, `slopctl` reads `Player.log`. Set `SLOPWORLD_GAME_LOG` to use another file.
-For daemon logs, it reads the `slopd.service` user journal.
-Set `SLOPWORLD_DAEMON_UNIT` to use another unit. With `--sidecar`, daemon logs
-come from `docker logs` for `SLOPCAR_CONTAINER` (default `slopcar`), and game logs
-default to `<CACHE>/sidecar/Player.log`.
+It reads the `slopd.service` user journal.
+Set `SLOPWORLD_DAEMON_UNIT` to use another unit. With `--sidecar`, logs
+come from `docker logs` for `SLOPCAR_CONTAINER` (default `slopcar`).
 
 ## Machine-readable output
 
@@ -216,17 +213,17 @@ Help and shell completion scripts remain text.
 
 ## Shell completions
 
-`slopctl`, `slopworld`, and `slopcar` print shell completion scripts without
-contacting the daemon, loading a game profile, or discovering Docker:
+`slopctl` and `slopcar` print shell completion scripts without contacting the
+daemon or discovering Docker:
 
 ```sh
 slopctl completions bash
-slopworld completions zsh
+slopctl completions zsh
 slopcar completions fish
 ```
 
 SlopWorld distribution packages install Bash, Zsh, and Fish completions for `slopctl` and
-`slopworld` under `/usr/share`. Source installation with `just daemon-install`
+`slopcar` under `/usr/share`. Source installation with `just daemon-install`
 or `just sidecar-install` installs the corresponding scripts under
 `${XDG_DATA_HOME:-$HOME/.local/share}`. Bash needs bash-completion enabled.
 For Zsh source installs, put the directory on `fpath` before `compinit` in `.zshrc`:
