@@ -82,16 +82,14 @@ export function rowStale(snapshot: UsageSnapshot, row: UsageRow, now: number): b
 }
 
 /**
- * Where now falls in the row's window, as the bar's percent: time elapsed when the bar
- * shows spent, time left when it shows left, so a bar ahead of its tick is ahead of
- * pace. Unknown without the window's length and its reset.
+ * "You're here": the share of the row's window already gone, as the bar's percent, read
+ * left to right like a date in both modes. Unknown without the window's length and reset.
  */
-export function windowTick(snapshot: UsageSnapshot, row: UsageRow, now: number, spent: boolean): number | undefined {
+export function windowTick(snapshot: UsageSnapshot, row: UsageRow, now: number): number | undefined {
   const period = Number(row.window?.periodSecs ?? 0) * 1000;
   const deadline = resetDeadline(snapshot, row);
   if (period <= 0 || deadline === undefined) return undefined;
-  const left = Math.min(1, Math.max(0, (deadline - now) / period));
-  return (spent ? 1 - left : left) * 100;
+  return (1 - Math.min(1, Math.max(0, (deadline - now) / period))) * 100;
 }
 
 /** Why a row's figure can't be trusted: nothing heard yet, or the last poll failed. */

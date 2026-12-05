@@ -35,7 +35,10 @@
 .usage-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--working); }
 .usage-bar.warn > span { background: var(--warning); }
 .usage-bar.danger > span { background: var(--danger); }
-/* "You're here": now within the window, against which the bar reads as ahead of or behind pace. */
+/* Left mode: what is left sits at the end, so the empty start is what is spent, set
+   against the tick like Spent mode's fill. */
+.usage-bar.left > span { margin-left: auto; }
+/* "You're here": today's date within the window, left to right in both modes. */
 .usage-bar-tick {
   position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px;
   background: var(--fg); border-radius: 1px; box-shadow: 0 0 0 1px var(--surface-1);
