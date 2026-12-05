@@ -247,3 +247,22 @@ test("an editor outlives its pane and stops only after confirming", async ({ pag
   await expect.poll(session).toBe("");
   await expect(row).toHaveCount(0);
 });
+
+test("a restored reader pane whose session ended while away closes on connect", async ({ page }) => {
+  type App = { workspace: { open(view: string, props: Record<string, string>): string; layout: { get(): unknown } } };
+  const stale = "e2e-ended-reader";
+  const holds = () => page.evaluate((name) => {
+    const app = (window as unknown as { slopApp: App }).slopApp;
+    return JSON.stringify(app.workspace.layout.get() ?? null).includes(name);
+  }, stale);
+  // A pager pane saved in the layout, whose session the daemon no longer lists.
+  await page.evaluate((name) => {
+    (window as unknown as { slopApp: App }).slopApp.workspace.open("terminal", {
+      session: name, reader: "files", intent: "view", path: "docs/ended.md", label: "ended.md",
+    });
+  }, stale);
+  expect(await holds()).toBe(true);
+  await page.reload();
+  await expect(page.locator(".status")).toHaveText("connected");
+  await expect.poll(holds).toBe(false);
+});
