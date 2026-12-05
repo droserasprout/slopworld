@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collect game-free benchmarks in shared CSVs or render a saved run."""
+"""Collect benchmarks in shared CSVs or render a saved run."""
 
 from __future__ import annotations
 
@@ -28,10 +28,6 @@ DAEMON_LINE = re.compile(
     r"^(?P<name>.+?)\s+p50=(?P<p50>[0-9]+(?:\.[0-9]+)?)\s+"
     r"p95=(?P<p95>[0-9]+(?:\.[0-9]+)?)\s*$"
 )
-CSHARP_LINE = re.compile(
-    r"^(?P<name>.+?)\s+(?P<p50>[0-9]+(?:\.[0-9]+)?)\s+"
-    r"(?P<p95>[0-9]+(?:\.[0-9]+)?)\s+(?P<bytes>[0-9]+(?:\.[0-9]+)?)\s*$"
-)
 
 
 @dataclass
@@ -48,14 +44,13 @@ class Sample:
 def parse_samples(output: str) -> OrderedDict[str, Sample]:
     samples: OrderedDict[str, Sample] = OrderedDict()
     for line in output.splitlines():
-        match = DAEMON_LINE.fullmatch(line) or CSHARP_LINE.fullmatch(line)
+        match = DAEMON_LINE.fullmatch(line)
         if match is None:
             continue
         values = match.groupdict()
         samples[values["name"].strip()] = Sample(
             p50=float(values["p50"]),
             p95=float(values["p95"]),
-            bytes_per_op=float(values["bytes"]) if values.get("bytes") else None,
         )
     return samples
 
@@ -198,9 +193,8 @@ def main() -> int:
             raise ValueError("--fallback-run requires --latest")
         directory = data.run_directory(run_name)
         if args.action == "run":
-            if (directory / "raw" / "repeat-1").exists() or any(
-                    row["suite"] != "terminal" for row in data.read(directory / "metrics.csv")):
-                raise ValueError(f"run already has game-free measurements: {directory}")
+            if (directory / "raw" / "repeat-1").exists() or data.read(directory / "metrics.csv"):
+                raise ValueError(f"run already has measurements: {directory}")
             repeats = args.repeats or (RUNS if args.suite == "gamefree" else 1)
             if repeats < 1:
                 raise ValueError("repeats must be positive")

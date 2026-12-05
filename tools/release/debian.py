@@ -11,7 +11,6 @@ from pathlib import Path
 from tools import ROOT
 from tools.release import staging as shared
 from tools.release.staging import copy_file
-from tools.release.staging import stage_mod
 from tools.utils import run
 
 
@@ -30,7 +29,7 @@ def package(
     architecture: str,
     binary_dir: Path | None = None,
     *,
-    product: str = 'slopworld',
+    product: str,
 ) -> Path:
     if product not in shared.PRODUCTS:
         raise ValueError(f'Unsupported product: {product}')
@@ -48,8 +47,6 @@ def package(
             shared.stage_sidecar(staging, binary_dir or ROOT / 'target/release', revision, version)
         else:
             shared.stage_system(staging, binary_dir or ROOT / 'target/release', product)
-            if product == 'slopworld':
-                stage_mod(staging / 'usr/share/slopworld/SlopWorld', revision, version)
             copy_file(ROOT / 'packaging/debian/README.Debian', staging / f'usr/share/doc/{product}/README.Debian')
             shared.metadata(staging / f'usr/share/doc/{product}', revision, version)
             shared.stage_notices(staging, f'usr/share/doc/{product}/copyright')
@@ -77,7 +74,7 @@ def package(
         control = staging / 'DEBIAN/control'
         control.parent.mkdir()
         control.write_text(
-            (ROOT / ('packaging/debian/control' if product == 'slopworld' else f'packaging/debian/{product}.control'))
+            (ROOT / f'packaging/debian/{product}.control')
             .read_text()
             .format(version=version_field, architecture=architecture, shared_libraries=dependencies)
         )

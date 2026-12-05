@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=SlopWorld
-Exec=slopworld
-Icon=slopworld
-Terminal=false
-Categories=Development;IDE;
-StartupNotify=false
-StartupWMClass=slopworld

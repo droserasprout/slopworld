@@ -124,7 +124,7 @@ def test_ci_does_not_reuse_old_output(bundle: Path, release: gates.Release) -> N
         run.assert_not_called()
 
 
-@pytest.mark.parametrize('failed_stage', [0, 1, 2])
+@pytest.mark.parametrize('failed_stage', [0, 1])
 def test_failed_build_cannot_package(
     tmp_path: Path, release: gates.Release, monkeypatch: pytest.MonkeyPatch, failed_stage: int
 ) -> None:
@@ -139,8 +139,8 @@ def test_failed_build_cannot_package(
         with pytest.raises(subprocess.CalledProcessError):
             ci.build(tmp_path, release)
         package.assert_not_called()
-        if failed_stage == 2:
-            assert run.call_args.args[0][-2:] == ['mod-build', 'rimref']
+        if failed_stage == 1:
+            assert run.call_args.args[0][-1] == 'daemon-build'
 
 
 def test_release_workflow_gates_publication_and_downloads_exact_artifact() -> None:

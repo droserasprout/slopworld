@@ -39,7 +39,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '-h[Print help]' \
 '--help[Print help]' \
-':name:(config data cache endpoint profile game-log)' \
+':name:(config data cache endpoint)' \
 && ret=0
 ;;
 (licenses)

@@ -6,24 +6,9 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from tools.assets import emoji_atlas
 from tools.assets.artwork import fit
-from tools.assets.artwork import from_premultiplied
 from tools.assets.artwork import save_png
 from tools.assets.artwork import silhouette
-
-
-def test_premultiplied_color_is_converted_before_resampling() -> None:
-    # This is Cairo's representation of half-transparent red. Treating it as
-    # straight RGBA before resize incorrectly darkens the atlas edges.
-    pixels = np.zeros((8, 8, 4), dtype=np.uint8)
-    pixels[2:6, 2:6] = [128, 0, 0, 128]
-    rendered = from_premultiplied(pixels)
-    cell = np.asarray(emoji_atlas.bake_one(rendered))
-    visible = cell[..., 3] > 16
-    assert np.all(cell[..., 0][visible] >= 250)
-    assert np.all(cell[..., 1:3][visible] == 0)
-    assert cell[..., 3].max() < 255
 
 
 def test_original_and_silhouette_have_identical_alpha_and_geometry() -> None:

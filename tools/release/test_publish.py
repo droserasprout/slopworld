@@ -1,11 +1,9 @@
-"""Protect release archive contents and failure ordering without game or GitHub access."""
+"""Protect release assets and failure ordering without GitHub access."""
 
 import hashlib
-import os
 import platform
 import shutil
 import subprocess
-import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
@@ -35,90 +33,7 @@ def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(sidecar, 'build', fake_sidecar)
     monkeypatch.setattr(publish, 'ROOT', root)
     monkeypatch.setattr(staging, 'ROOT', root)
-    shutil.copytree(Path(__file__).parents[2] / 'packaging/completions', root / 'packaging/completions')
-
-    def write(name: str, content: bytes = b'release input') -> Path:
-        path = root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content)
-        return path
-
-    for binary in ('slopd', 'slopctl', 'slopworld'):
-        write(f'target/release/{binary}').chmod(0o755)
-    for name in (
-        'slopd/slopd.service',
-        'packaging/slopworld.desktop',
-        'LICENSE',
-        'licenses/dependency.txt',
-    ):
-        write(name)
-    for assembly in staging.MOD_ASSEMBLIES:
-        write(f'mod/Assemblies/{assembly}.dll')
-    tracked = [
-        'mod/About/About.xml',
-        'mod/Defs/Test.xml',
-        'mod/Textures/example.png',
-        'mod/Source/SlopWorld/Test.cs',
-        'mod/Assemblies/Assembly-CSharp.dll',
-    ]
-    for name in tracked:
-        write(name)
-    write('mod/Textures/untracked.png')
-    monkeypatch.setattr(
-        staging, 'run', lambda *args, **kwargs: subprocess.CompletedProcess([], 0, '\0'.join(tracked) + '\0')
-    )
     return root
-
-
-@pytest.mark.parametrize('staged_notices', [False, True])
-def test_archives_include_runtime_licenses_metadata_and_exclude_game_and_local_files(
-    inputs: Path, tmp_path: Path, staged_notices: bool
-) -> None:
-    if staged_notices:
-        (inputs / 'mod/About/LICENSE').write_text('stale license')
-        notices = inputs / 'mod/About/ThirdPartyNotices'
-        notices.mkdir()
-        (notices / 'stale.txt').write_text('stale notice')
-    output = tmp_path / 'release output'
-    assets = publish.package(output, 'a' * 40, '0.1.0-snapshot', notes='Release notes\n')
-    assert (output / 'release-notes.md').read_text() == 'Release notes\n'
-    with zipfile.ZipFile(assets[0]) as archive:
-        names = archive.namelist()
-        assert archive.read('SlopWorld/About/LICENSE') == (inputs / 'LICENSE').read_bytes()
-        assert (
-            archive.read('SlopWorld/About/ThirdPartyNotices/dependency.txt')
-            == (inputs / 'licenses/dependency.txt').read_bytes()
-        )
-        assert 'SlopWorld/About/ThirdPartyNotices/stale.txt' not in names
-        assert 'SlopWorld/Textures/example.png' in names
-        assert archive.read('SlopWorld/VERSION') == b'0.1.0-snapshot\n'
-        assert {Path(name).stem for name in names if name.endswith('.dll')} == set(staging.MOD_ASSEMBLIES)
-        assert not any('Source/' in name or 'untracked' in name for name in names)
-    for line in assets[1].read_text().splitlines():
-        digest, name = line.split('  ')
-        assert digest == hashlib.sha256((output / name).read_bytes()).hexdigest()
-
-
-def test_archive_permissions_are_independent_of_umask_and_source_modes(inputs: Path, tmp_path: Path) -> None:
-    for path in inputs.rglob('*'):
-        path.chmod(0o700 if path.is_dir() else 0o600)
-    previous = os.umask(0o077)
-    try:
-        assets = publish.package(tmp_path / 'output', 'revision', '1.0.0', notes='Release notes\n')
-    finally:
-        os.umask(previous)
-    with zipfile.ZipFile(assets[0]) as archive:
-        assert all((entry.external_attr >> 16) & 0o777 == 0o644 for entry in archive.infolist())
-
-
-def test_missing_runtime_input_preserves_previous_archives(inputs: Path, tmp_path: Path) -> None:
-    output = tmp_path / 'dist'
-    assets = publish.package(output, 'a' * 40, 'snapshot', notes='Release notes\n')
-    original = [asset.read_bytes() for asset in assets]
-    (inputs / 'mod/Assemblies/Tomlyn.dll').unlink()
-    with pytest.raises(ValueError, match='Tomlyn'):
-        publish.package(output, 'b' * 40, 'snapshot-2', notes='Release notes\n')
-    assert [asset.read_bytes() for asset in assets] == original
 
 
 @pytest.mark.parametrize('existing_tag', [False, True])
@@ -240,7 +155,7 @@ def test_packaging_rechecks_checkout_before_publishing_changelog_notes(
             publish.main()
             assert upload.call_args.args[4] == 'v0.0.1'
         validate.assert_called_once_with(release)
-        package.assert_called_once_with(tmp_path, 'revision', '0.0.1', notes='Human notes\n', native_packages=True)
+        package.assert_called_once_with(tmp_path, 'revision', '0.0.1', notes='Human notes\n')
 
 
 def test_native_packages_are_included_in_checksums_and_outputs(inputs: Path, tmp_path: Path) -> None:
@@ -266,9 +181,9 @@ def test_native_packages_are_included_in_checksums_and_outputs(inputs: Path, tmp
             ],
         ),
     ):
-        assets = publish.package(output, 'revision', '1.0.0', notes='Release notes\n', native_packages=True)
+        assets = publish.package(output, 'revision', '1.0.0', notes='Release notes\n')
     names = [path.name for path in assets]
-    assert names[1:10] == [
+    assert names[:6] == [
         f'{product}-1.0.0-{suffix}'
         for suffix in ('x86_64.pkg.tar.zst', 'amd64.deb', 'x86_64.rpm')
         for product in staging.NATIVE_PRODUCTS
@@ -276,7 +191,7 @@ def test_native_packages_are_included_in_checksums_and_outputs(inputs: Path, tmp
     assert names[-2:] == ['install.py', 'SHA256SUMS']
     assert [*names, 'release-notes.md'] == ci.asset_names('1.0.0')
     assert (output / 'install.py').read_bytes() == (inputs / 'tools/host/release_installer.py').read_bytes()
-    assert len(assets[-1].read_text().splitlines()) == 16
+    assert len(assets[-1].read_text().splitlines()) == 12
     for line in assets[-1].read_text().splitlines():
         digest, name = line.split('  ')
         assert digest == hashlib.sha256((output / name).read_bytes()).hexdigest()
@@ -304,9 +219,9 @@ def test_native_package_failure_preserves_entire_previous_release(
         return [native(distribution + f'-{product}.archive')(directory) for product in staging.NATIVE_PRODUCTS]
 
     with patch('tools.release.container.package_native', side_effect=container_package):
-        assets = publish.package(output, 'revision', '1.0.0', notes='Previous notes\n', native_packages=True)
+        assets = publish.package(output, 'revision', '1.0.0', notes='Previous notes\n')
         previous = {path.name: path.read_bytes() for path in (*assets, output / 'release-notes.md')}
         failing = True
         with pytest.raises(ValueError, match='native build failed'):
-            publish.package(output, 'new revision', '1.0.0', notes='New notes\n', native_packages=True)
+            publish.package(output, 'new revision', '1.0.0', notes='New notes\n')
     assert {path.name: path.read_bytes() for path in output.iterdir()} == previous

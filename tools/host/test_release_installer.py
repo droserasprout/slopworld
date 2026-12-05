@@ -75,14 +75,14 @@ def test_unsupported_hosts_fail_before_package_queries(system: str, identifier: 
 
 
 @pytest.mark.parametrize(
-    'distribution,output', [('debian', 'installed\t1.2.3-1'), ('fedora', '1.2.3-1'), ('arch', 'slopworld 1.2.3-1')]
+    'distribution,output', [('debian', 'installed\t1.2.3-1'), ('fedora', '1.2.3-1'), ('arch', 'slopd 1.2.3-1')]
 )
 def test_installed_and_absent_packages(distribution: str, output: str) -> None:
     results = [subprocess.CompletedProcess([], 0, output)] + [subprocess.CompletedProcess([], 1, '')] * (
         len(installer.COMPONENTS) - 1
     )
     with patch('tools.host.release_installer.subprocess.run', side_effect=results):
-        assert installer.installed_versions(installer.Host(distribution, 'amd64', 'Host')) == {'slopworld': '1.2.3-1'}
+        assert installer.installed_versions(installer.Host(distribution, 'amd64', 'Host')) == {'slopd': '1.2.3-1'}
 
 
 def test_removed_debian_package_is_not_installed() -> None:
@@ -101,7 +101,7 @@ def test_query_failure_is_not_treated_as_absence() -> None:
 
 @pytest.mark.parametrize(
     'answers,expected',
-    [(['2', '3', ''], ['slopd', 'slopctl']), (['1', ''], ['slopworld']), (['invalid', '99', 'q'], None), ([''], [])],
+    [(['1', ''], ['slopd', 'slopctl']), (['3', ''], ['slopcar']), (['invalid', '99', 'q'], None), ([''], [])],
 )
 def test_checkboxes_and_required_cli(answers: list[str], expected: list[str] | None) -> None:
     with patch('builtins.input', side_effect=answers):
@@ -109,10 +109,9 @@ def test_checkboxes_and_required_cli(answers: list[str], expected: list[str] | N
 
 
 def test_installed_components_can_all_be_unchecked() -> None:
-    with patch('builtins.input', side_effect=['1', '']):
+    with patch('builtins.input', side_effect=['3', '']):
         assert (
-            installer.select_components(installer.Host('debian', 'amd64', 'Host'), {'slopworld': '1.0.0'}, '1.2.3')
-            == []
+            installer.select_components(installer.Host('debian', 'amd64', 'Host'), {'slopcar': '1.0.0'}, '1.2.3') == []
         )
 
 
@@ -282,9 +281,9 @@ def test_unknown_hosts_require_unambiguous_manager_and_query_tool(commands: list
 @pytest.mark.parametrize(
     'keys,expected',
     [
-        (['down', 'space', 'down', 'space', 'enter'], ['slopd', 'slopctl']),
+        (['space', 'enter'], ['slopd', 'slopctl']),
         (['up', 'space', 'enter'], ['slopcar']),
-        (['space', 'space', 'enter'], []),
+        (['down', 'space', 'space', 'enter'], []),
         (['space', 'escape'], None),
     ],
 )
@@ -310,7 +309,8 @@ def test_terminal_resize_preserves_selection_and_blocks_hidden_confirmation() ->
     screen.getch.side_effect = [ord(' '), 10, curses.KEY_ENTER]
     with patch('curses.curs_set'):
         assert installer.select_terminal(screen, installer.Host('arch', 'amd64', 'CachyOS'), {}, '1.2.3') == [
-            'slopworld'
+            'slopd',
+            'slopctl',
         ]
 
 
@@ -323,16 +323,19 @@ def test_terminal_initialization_failure_uses_numbered_fallback() -> None:
         patch('curses.wrapper', side_effect=curses.error('no terminal')),
         patch('builtins.input', side_effect=['1', '']),
     ):
-        assert installer.select_components(installer.Host('arch', 'amd64', 'CachyOS'), {}, '1.2.3') == ['slopworld']
+        assert installer.select_components(installer.Host('arch', 'amd64', 'CachyOS'), {}, '1.2.3') == [
+            'slopd',
+            'slopctl',
+        ]
 
 
-@pytest.mark.parametrize('answer,removed', [('1', ['slopworld']), ('q', [])])
+@pytest.mark.parametrize('answer,removed', [('3', ['slopcar']), ('q', [])])
 def test_unchecking_installed_package_removes_it_but_cancel_does_not(answer: str, removed: list[str]) -> None:
     with (
         patch('tools.host.release_installer.sys.argv', ['install.py']),
         patch.object(installer, 'release_version', return_value='1.2.3'),
         patch.object(installer, 'detect_host', return_value=installer.Host('arch', 'amd64', 'Host')),
-        patch.object(installer, 'installed_versions', return_value={'slopworld': '1.0.0'}),
+        patch.object(installer, 'installed_versions', return_value={'slopcar': '1.0.0'}),
         patch('builtins.input', side_effect=[answer, '']),
         patch.object(installer, 'fetch_packages') as fetch,
         patch.object(installer, 'remove_packages') as remove,
@@ -383,7 +386,7 @@ def test_cli_removal_is_offline_and_never_opens_menu() -> None:
     with (
         patch('tools.host.release_installer.sys.argv', ['install.py', '--remove', 'slopcar']),
         patch.object(installer, 'detect_host', return_value=installer.Host('arch', 'amd64', 'Host')),
-        patch.object(installer, 'installed_versions', return_value={'slopcar': '1.0.0', 'slopworld': '1.0.0'}),
+        patch.object(installer, 'installed_versions', return_value={'slopcar': '1.0.0', 'slopctl': '1.0.0'}),
         patch.object(installer, 'release_version') as release,
         patch.object(installer, 'select_components') as menu,
         patch.object(installer, 'remove_packages') as remove,
@@ -410,7 +413,7 @@ def test_mixed_cli_changes_install_before_removal_and_propagate_failure(failure:
     with (
         patch(
             'tools.host.release_installer.sys.argv',
-            ['install.py', '--install', 'slopworld', '--remove', 'slopcar', '--version', '1.2.3'],
+            ['install.py', '--install', 'slopctl', '--remove', 'slopcar', '--version', '1.2.3'],
         ),
         patch.object(installer, 'detect_host', return_value=installer.Host('arch', 'amd64', 'Host')),
         patch.object(installer, 'installed_versions', return_value={'slopcar': '1.0.0'}),
@@ -480,7 +483,7 @@ def test_slopcar_cli_changes_leave_native_components_unchanged(distribution: str
     with (
         patch('tools.host.release_installer.sys.argv', ['install.py', action, 'slopcar', '--version', '1.2.3']),
         patch.object(installer, 'detect_host', return_value=host),
-        patch.object(installer, 'installed_versions', return_value={'slopcar': '1.0.0', 'slopworld': '1.0.0'}),
+        patch.object(installer, 'installed_versions', return_value={'slopcar': '1.0.0', 'slopctl': '1.0.0'}),
         patch.object(installer, 'fetch_packages', return_value=[]) as fetch,
         patch.object(installer, 'install_packages'),
         patch.object(installer, 'remove_packages') as remove,

@@ -32,7 +32,7 @@ mod sandbox;
 mod session;
 #[expect(
     dead_code,
-    reason = "the daemon shares path query helpers with the host launchers"
+    reason = "the daemon shares path query helpers with the CLIs"
 )]
 mod shared;
 mod storage;

@@ -27,7 +27,6 @@ if TYPE_CHECKING:
 
 REPOSITORY = 'droserasprout/slopworld'
 COMPONENTS = {
-    'slopworld': 'Game launcher, mod and assets',
     'slopd': 'Native agent daemon (requires slopctl)',
     'slopctl': 'Command-line client',
     'slopcar': 'Docker sidecar launcher',
@@ -379,8 +378,8 @@ def main() -> None:
             packages = fetch_packages(host, version, plan.install, Path(temporary))
             install_packages(host, packages, explicit)
     remove_packages(host, plan.remove, explicit)
-    print('Package changes completed. Game attachment and service setup are separate steps.')
-    print('https://slopworld.space/installation/linux.html#attach-the-mod-and-launch')
+    print('Package changes completed. Service setup is a separate step.')
+    print('https://slopworld.space/installation/linux.html')
 
 
 def connect_piped_terminal() -> None:

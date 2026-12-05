@@ -1,29 +1,26 @@
-//! Log selection, local source commands, and line rendering.
-//! `stream` owns readers, bounded fan-in, and child cancellation/reaping.
+//! Daemon log options, the local source command, and line rendering.
+//! `stream` owns the reader, its bounded queue, and child cancellation/reaping.
 
 use crate::shared::application_paths::Mode;
 use serde_json::json;
 use std::io::{self, Write};
-use std::path::PathBuf;
 use std::process::{Command as ProcessCommand, Stdio};
 
 mod stream;
-use stream::{run_all_logs, run_one_log};
 
 pub(crate) const DEFAULT_LOG_LINES: usize = 200;
 pub(crate) const MAX_LOG_LINES: usize = 100_000;
 const DAEMON_UNIT_ENV: &str = "SLOPWORLD_DAEMON_UNIT";
+/// The `source` of structured lines.
+const SOURCE: &str = "daemon";
 
 #[derive(Clone, Copy, Debug, clap::Args)]
 #[group(id = "log-options", multiple = true)]
 #[command(
-    after_help = "Defaults to the last 200 lines from both sources. --json emits one object per line.\nGame: Player.log or SLOPWORLD_GAME_LOG.\nDaemon: user journal (SLOPWORLD_DAEMON_UNIT), or Docker logs in sidecar mode (SLOPCAR_CONTAINER)."
+    after_help = "Defaults to the last 200 lines. --json emits one object per line.\nReads the user journal (SLOPWORLD_DAEMON_UNIT), or Docker logs in sidecar mode (SLOPCAR_CONTAINER)."
 )]
 pub(crate) struct LogsArgs {
-    /// Log source (defaults to all)
-    #[arg(value_enum)]
-    source: Option<LogName>,
-    /// Maximum recent lines per source
+    /// Maximum recent lines
     #[arg(short = 'n', long, default_value_t = DEFAULT_LOG_LINES, value_parser = parse_log_lines)]
     lines: usize,
     /// Keep reading appended lines
@@ -31,61 +28,23 @@ pub(crate) struct LogsArgs {
     follow: bool,
 }
 
-#[derive(Clone, Copy, Debug, clap::ValueEnum)]
-enum LogName {
-    Game,
-    Daemon,
-    All,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum LogSource {
-    Game,
-    Daemon,
-}
-
-impl LogSource {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Game => "game",
-            Self::Daemon => "daemon",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum LogSelection {
-    One(LogSource),
-    All,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LogsOptions {
     pub(crate) mode: Mode,
-    pub(crate) selection: LogSelection,
     pub(crate) lines: usize,
     pub(crate) follow: bool,
 }
 
 pub(crate) fn run_logs(options: LogsOptions, json: bool) -> Result<(), String> {
-    match options.selection {
-        LogSelection::One(source) => run_one_log(source, options, json),
-        LogSelection::All => run_all_logs(options, json),
-    }
+    stream::run(options, json)
 }
 
 impl LogsOptions {
     pub(crate) fn from_args(args: LogsArgs, mode: Mode) -> Self {
-        let source = args.source.unwrap_or(LogName::All);
         Self {
             mode,
             lines: args.lines,
             follow: args.follow,
-            selection: match source {
-                LogName::Game => LogSelection::One(LogSource::Game),
-                LogName::Daemon => LogSelection::One(LogSource::Daemon),
-                LogName::All => LogSelection::All,
-            },
         }
     }
 }
@@ -112,23 +71,6 @@ fn parse_log_lines(value: &str) -> Result<usize, String> {
     Ok(lines)
 }
 
-fn game_log_path(mode: Mode) -> Result<PathBuf, String> {
-    let path = mode.game_log_path();
-    expand_home(&path.to_string_lossy())
-}
-
-pub(crate) fn expand_home(value: &str) -> Result<PathBuf, String> {
-    if value == "~" || value.starts_with("~/") {
-        let home = dirs::home_dir().ok_or("cannot resolve ~: home directory is unknown")?;
-        return Ok(if value == "~" {
-            home
-        } else {
-            home.join(value.strip_prefix("~/").unwrap_or_default())
-        });
-    }
-    Ok(PathBuf::from(value))
-}
-
 fn daemon_unit() -> String {
     std::env::var(DAEMON_UNIT_ENV)
         .ok()
@@ -136,22 +78,9 @@ fn daemon_unit() -> String {
         .unwrap_or_else(|| "slopd.service".to_string())
 }
 
-pub(crate) fn source_command(
-    source: LogSource,
-    options: LogsOptions,
-) -> Result<ProcessCommand, String> {
-    let mut command = match source {
-        LogSource::Game => {
-            let mut command = ProcessCommand::new("tail");
-            command.arg("--lines").arg(options.lines.to_string());
-            if options.follow {
-                // -F follows the file name so output continues after a RimWorld restart or Player.log replacement.
-                command.arg("--follow=name");
-            }
-            command.arg("--").arg(game_log_path(options.mode)?);
-            command
-        }
-        LogSource::Daemon if options.mode == Mode::Sidecar => {
+pub(crate) fn source_command(options: LogsOptions) -> ProcessCommand {
+    let mut command = match options.mode {
+        Mode::Sidecar => {
             let mut command = ProcessCommand::new("docker");
             command
                 .args(["logs", "--tail"])
@@ -167,7 +96,7 @@ pub(crate) fn source_command(
             );
             command
         }
-        LogSource::Daemon => {
+        Mode::Native => {
             let mut command = ProcessCommand::new("journalctl");
             command
                 .args(["--user", "--no-pager", "--output=short-iso", "--lines"])
@@ -184,7 +113,7 @@ pub(crate) fn source_command(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
-    Ok(command)
+    command
 }
 
 pub(crate) fn clean_log_line(mut line: String) -> String {
@@ -197,19 +126,11 @@ pub(crate) fn clean_log_line(mut line: String) -> String {
     line
 }
 
-pub(crate) fn write_log_line<W: Write>(
-    output: &mut W,
-    source: LogSource,
-    line: &str,
-    prefix: bool,
-    json: bool,
-) -> io::Result<()> {
+pub(crate) fn write_log_line<W: Write>(output: &mut W, line: &str, json: bool) -> io::Result<()> {
     if json {
-        let value = json!({ "source": source.name(), "line": line });
+        let value = json!({ "source": SOURCE, "line": line });
         let encoded = serde_json::to_string(&value).map_err(|e| io::Error::other(e.to_string()))?;
         writeln!(output, "{encoded}")
-    } else if prefix {
-        writeln!(output, "[{}] {line}", source.name())
     } else {
         writeln!(output, "{line}")
     }

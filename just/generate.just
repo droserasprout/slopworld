@@ -1,6 +1,6 @@
-# Regenerate all outputs from reviewed inputs; stage notices last
+# Regenerate all outputs from reviewed inputs
 [group('generate')]
-generate-all: generate-clown-nose generate-completions generate-protocol generate-api-docs generate-loading-font generate-icons generate-emoji-atlas generate-symbol-atlas generate-appicon generate-favicon generate-daemon-licenses generate-client-attributions generate-sidecar-licenses generate-licenses
+generate-all: generate-completions generate-protocol generate-api-docs generate-icons generate-appicon generate-favicon generate-daemon-licenses generate-client-attributions generate-sidecar-licenses
 
 # Generate protocol
 [group('generate')]
@@ -11,11 +11,6 @@ generate-protocol:
 [group('generate')]
 generate-api-docs:
     uv run --locked python -m tools.docs.api_docs
-
-# Generate loading font
-[group('generate')]
-generate-loading-font font='assets/fonts/clacon2.ttf':
-    uv run --locked --extra assets python -m tools.assets.loading_font_atlas --font {{ quote(font) }}
 
 # Generate icons
 [group('generate')]
@@ -47,42 +42,12 @@ generate-client-attributions:
 generate-sidecar-licenses:
     uv run --locked python -m tools.licenses.sidecar_licenses
 
-# Generate licenses
-[group('generate')]
-generate-licenses:
-    uv run --locked python -m tools.licenses.stage_licenses
-
 # Check generated protocol outputs without changing the checkout
 [group('generate')]
 generate-check-protocol:
     uv run --locked python -m tools.protocol.api_contract --check
 
-# Check staged notices against canonical licenses
-[group('generate')]
-generate-check-licenses:
-    uv run --locked python -m tools.licenses.stage_licenses --check
-
-# Generate text emoji artwork and slot metadata together
-[group('generate')]
-generate-emoji-atlas:
-    uv run --locked --extra assets python -m tools.assets.emoji_atlas
-
-# Generate monochrome text-default font symbols
-[group('generate')]
-generate-symbol-atlas:
-    uv run --locked --extra assets python -m tools.assets.symbol_atlas
-
 # Generate Bash, Zsh and Fish completions from the CLI command trees
 [group('generate')]
 generate-completions: daemon-build sidecar-build
-    uv run --locked python -m tools.cli_completions generate slopctl slopworld slopcar
-
-# Generate the geometric agent clown-nose overlay
-[group('generate')]
-generate-clown-nose:
-    uv run --locked --extra assets python -m tools.assets.clown_nose
-
-# Generate agent faceplates in every eye color
-[group('generate')]
-generate-robot-faces facing='both':
-    uv run --locked --extra assets python -m tools.assets.roboface all --facing {{ quote(facing) }}
+    uv run --locked python -m tools.cli_completions generate slopctl slopcar

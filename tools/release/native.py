@@ -59,9 +59,7 @@ def main() -> None:
                 os.environ['JUST_CMD'],
                 'BUILD=release',
                 f'VERSION={version}',
-                'sidecar-build'
-                if args.product == 'slopcar'
-                else ('build' if 'slopworld' in products else 'daemon-build'),
+                'sidecar-build' if args.product == 'slopcar' else 'daemon-build',
             ]
         )
         output = Path(os.environ.get(output_setting, f'dist/{args.distribution}'))

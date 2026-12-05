@@ -1,21 +1,12 @@
 [[sandbox]]
 name = "slopworld-dev"
-description = "SlopWorld builds and game-free tests with read-only game files and shared compiler caches"
-requires = ["ccache", "git", "node", "nuget-cache", "python-cache", "rust-sccache"]
+description = "SlopWorld builds and tests with shared compiler caches"
+requires = ["ccache", "git", "node", "python-cache", "rust-sccache"]
 # Playwright's browsers for the web client's e2e suite; without this they vanish on restart.
 cache = ["~/.cache/ms-playwright"]
-# Game assemblies are build inputs. Installation and live debugging belong to slopworld-debug.
+# Installation and live debugging belong to slopworld-debug.
 # The project directory has separate write access.
 ro = [
-    "$RIMWORLD",
-    "$MANAGED",
-    "$SLOPWORLD_GAME",
-    "~/RimWorld/game",
-    "~/GOG Games/RimWorld/game",
-    "~/.steam/steam/steamapps/common/RimWorld",
-    "~/.local/share/Steam/steamapps/common/RimWorld",
-    # A custom SDK outside the standard dotnet preset must expose its whole root.
-    "$DOTNET_ROOT",
     # Match the native font resolver's user fonts and fontconfig policy.
     "~/.fonts",
     "~/.fonts.conf",
@@ -26,13 +17,9 @@ ro = [
     "$XDG_CONFIG_HOME/fontconfig",
 ]
 env = [
-    "RIMWORLD",
-    "MANAGED",
-    "SLOPWORLD_GAME",
     "BUILD",
     "VERSION",
     "COVERAGE_DIR",
-    "DOTNET_PROCESSOR_COUNT",
     "XDG_CACHE_HOME",
     "XDG_DATA_HOME",
     "XDG_CONFIG_HOME",

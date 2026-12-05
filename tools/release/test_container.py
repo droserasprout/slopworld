@@ -20,10 +20,10 @@ def test_failed_container_preserves_previous_artifacts(
     monkeypatch.setenv('CONTAINER_RUN_ARGS', '')
     output = tmp_path / 'output'
     output.mkdir()
-    generated = 'slopworld_1.0.0-1_amd64.deb' if distribution == 'debian' else 'slopworld-1.0.0-1.x86_64.rpm'
-    published = 'slopworld-1.0.0-amd64.deb' if distribution == 'debian' else 'slopworld-1.0.0-x86_64.rpm'
+    generated = 'slopctl_1.0.0-1_amd64.deb' if distribution == 'debian' else 'slopctl-1.0.0-1.x86_64.rpm'
+    published = 'slopctl-1.0.0-amd64.deb' if distribution == 'debian' else 'slopctl-1.0.0-x86_64.rpm'
     if distribution == 'arch':
-        generated = published = 'slopworld-1.0.0-x86_64.pkg.tar.zst'
+        generated = published = 'slopctl-1.0.0-x86_64.pkg.tar.zst'
     previous = {generated: b'stale package', published: b'previous release'}
     for name, content in previous.items():
         (output / name).write_bytes(content)
@@ -41,7 +41,7 @@ def test_failed_container_preserves_previous_artifacts(
 
     monkeypatch.setattr(container, 'run', run)
     with pytest.raises((subprocess.CalledProcessError, ValueError)):
-        container.package(distribution, output, 'revision', '1.0.0')
+        container.package(distribution, output, 'revision', '1.0.0', product='slopctl')
     assert {path.name: path.read_bytes() for path in output.iterdir()} == previous
 
 
@@ -54,7 +54,7 @@ def test_invalid_version_is_rejected_before_container_io(
 
     monkeypatch.setattr(container, 'run', unexpected)
     with pytest.raises(ValueError, match='version'):
-        container.package(distribution, tmp_path / 'output', 'revision', '../1')
+        container.package(distribution, tmp_path / 'output', 'revision', '../1', product='slopctl')
     assert not (tmp_path / 'output').exists()
 
 
@@ -74,13 +74,13 @@ def test_container_trusts_only_mounted_checkout_and_mounts_external_git_metadata
     monkeypatch.setenv('CONTAINER_BUILD_ARGS', '')
     monkeypatch.setenv('CONTAINER_RUN_ARGS', '')
     generated = (
-        f'slopworld_{version}-1_amd64.deb'
+        f'slopctl_{version}-1_amd64.deb'
         if distribution == 'debian'
-        else f'slopworld-{version.replace("-", ".")}-1.x86_64.rpm'
+        else f'slopctl-{version.replace("-", ".")}-1.x86_64.rpm'
     )
-    published = f'slopworld-{version}-' + ('amd64.deb' if distribution == 'debian' else 'x86_64.rpm')
+    published = f'slopctl-{version}-' + ('amd64.deb' if distribution == 'debian' else 'x86_64.rpm')
     if distribution == 'arch':
-        generated = published = f'slopworld-{version}-x86_64.pkg.tar.zst'
+        generated = published = f'slopctl-{version}-x86_64.pkg.tar.zst'
     calls: list[list[str]] = []
 
     def run(arguments: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
@@ -96,7 +96,7 @@ def test_container_trusts_only_mounted_checkout_and_mounts_external_git_metadata
         return subprocess.CompletedProcess(arguments, 0, '')
 
     monkeypatch.setattr(container, 'run', run)
-    archive = container.package(distribution, output, 'revision', version)
+    archive = container.package(distribution, output, 'revision', version, product='slopctl')
     invocation = calls[-1]
     assert ('--privileged' in invocation) == (distribution == 'arch')
     assert invocation[:4] == ['docker', 'run', '--platform', 'linux/amd64']

@@ -8,4 +8,4 @@ Homepage: https://github.com/droserasprout/slopworld
 Depends: {shared_libraries}
 Suggests: systemd
 Description: Command-line client for local or remote SlopWorld daemons
- Does not require RimWorld or the SlopWorld game client.
+ Talks to slopd over HTTP and WebSocket.

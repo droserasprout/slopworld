@@ -42,10 +42,10 @@ def test_local_build_precedes_packaging(
             package.assert_not_called()
         else:
             native.main()
-            assert commands[-1] == ['just', 'BUILD=release', 'VERSION=1.0.0', 'build']
+            assert commands[-1] == ['just', 'BUILD=release', 'VERSION=1.0.0', 'daemon-build']
             assert package.call_args_list == [
                 call(tmp_path, 'revision', '1.0.0', 'amd64' if distribution == 'debian' else 'x86_64', product=product)
-                for product in ('slopworld', 'slopd', 'slopctl')
+                for product in ('slopd', 'slopctl')
             ]
 
 
@@ -86,5 +86,5 @@ def test_stage_only_uses_supplied_inputs_without_building(
                 tmp_path,
                 product=product,
             )
-            for product in ('slopworld', 'slopd', 'slopctl')
+            for product in ('slopd', 'slopctl')
         ]

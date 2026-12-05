@@ -61,7 +61,6 @@ def preflight(release: gates.Release) -> None:
 
 def asset_names(version: str) -> list[str]:
     return [
-        f'slopworld-{version}-mod.zip',
         *(
             f'{product}-{version}-{suffix}'
             for suffix in ('x86_64.pkg.tar.zst', 'amd64.deb', 'x86_64.rpm')
@@ -114,9 +113,8 @@ def build(output: Path, release: gates.Release) -> None:
     just = [os.environ['JUST_CMD'], 'BUILD=release', f'VERSION={release.version}']
     validate(release)
     for recipes in (
-        ('generate-check-protocol', 'generate-licenses', 'generate-check-licenses', 'docs-build'),
+        ('generate-check-protocol', 'docs-build'),
         ('daemon-build',),
-        ('mod-build', 'rimref'),
     ):
         run([*just, *recipes])
         validate(release)
@@ -130,7 +128,6 @@ def build(output: Path, release: gates.Release) -> None:
         release.revision,
         release.version,
         notes=notes,
-        native_packages=True,
         sidecar_directory=Path(os.environ['SIDECAR_RELEASE_DIR']) if os.environ.get('SIDECAR_RELEASE_DIR') else None,
     )
     validate(release)

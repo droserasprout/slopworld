@@ -60,9 +60,9 @@ def build(release: Release) -> None:
     validate(release)
     for recipes in (
         ('generate-all',),
-        ('lint', 'mod-check-build'),
+        ('lint',),
         ('test',),
-        ('generate-check-protocol', 'generate-check-licenses', 'docs-build'),
+        ('generate-check-protocol', 'docs-build'),
         ('build',),
     ):
         run([*command, *recipes])

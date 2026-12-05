@@ -119,8 +119,6 @@ fn isolated_preset_environment() -> Option<std::path::PathBuf> {
             "JAVA_HOME",
             "DEVELOPER_DIR",
             "SSH_AUTH_SOCK",
-            "SLOPWORLD_PROFILE",
-            "SLOPWORLD_GAME",
         ] {
             command.env(variable, root.join(variable));
         }

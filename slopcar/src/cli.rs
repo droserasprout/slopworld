@@ -26,7 +26,7 @@ enum CliCommand {
     },
     /// Print an application path without Docker or container settings
     Paths {
-        #[arg(value_parser = ["config", "data", "cache", "endpoint", "profile", "game-log"])]
+        #[arg(value_parser = ["config", "data", "cache", "endpoint"])]
         name: String,
     },
     /// Show embedded dependency notices
