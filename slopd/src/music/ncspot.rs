@@ -120,7 +120,7 @@ impl Music {
             self.output_device().is_some() || crate::audio::host_output_available(),
             "No host audio output is available for Spotify."
         );
-        let session = sessions.launch(command, cols, rows).await?;
+        let session = sessions.launch("Spotify", command, cols, rows).await?;
         if let Err(error) = self.tmux.mark_ncspot(&session).await {
             sessions.stop(&session).await?;
             return Err(error);

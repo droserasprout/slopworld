@@ -64,6 +64,7 @@ pub(crate) mod routes {
     pub(crate) const USAGE: &str = "/api/usage";
     pub(crate) const AUDIO: &str = "/api/audio";
     pub(crate) const NCSPOT: &str = "/api/ncspot";
+    pub(crate) const LIBRESPOT: &str = "/api/librespot";
     pub(crate) const JUKEBOX: &str = "/api/jukebox";
     pub(crate) const AUDIO_OUTPUTS: &str = "/api/audio/outputs";
     pub(crate) const JUKEBOX_PRESETS: &str = "/api/jukebox/presets";
@@ -88,6 +89,8 @@ pub(crate) mod routes {
     pub(crate) const FONT_OBJECT: &str = "/api/fonts/:hash";
     pub(crate) const RADIO_RELAY: &str = "/media/radio";
     pub(crate) const RADIO_RELAY_TITLE: &str = "/media/radio/title";
+    pub(crate) const SPOTIFY_RELAY: &str = "/media/spotify";
+    pub(crate) const SPOTIFY_RELAY_TITLE: &str = "/media/spotify/title";
 }
 
 pub(crate) mod events {

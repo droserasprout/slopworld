@@ -12,6 +12,7 @@ use serde::Serialize;
 mod control;
 mod health;
 pub(crate) mod m3u;
+pub(crate) mod ogg;
 mod output_source;
 mod playback;
 pub(crate) use playback::{host_output_available, output_devices, preferred_ids};
@@ -19,6 +20,7 @@ mod queue;
 pub(crate) mod recognize;
 pub(crate) mod relay;
 mod ring;
+pub(crate) mod spotify;
 mod station;
 mod station_http;
 #[cfg(test)]

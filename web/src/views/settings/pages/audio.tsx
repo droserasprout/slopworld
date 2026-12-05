@@ -37,14 +37,16 @@ export function AudioSettings() {
   const host = () => output() === "host";
   const defaultVolume = () => host() ? 1 : 0.5;
   const spotify = () => capabilities()?.ncspot === true;
+  // This device plays Spotify through librespot; the daemon host through ncspot.
+  const spotifyHere = () => !host() && capabilities()?.librespot === true;
   onSettled(() => jukebox.presets.retain());
 
   const sources = () => [
-    { id: "spotify", name: "Spotify", available: spotify() },
+    { id: "spotify", name: "Spotify", available: host() ? spotify() : spotifyHere() },
     ...(catalog() ?? []).map((station) => ({ id: station.id, name: station.metadata?.name || station.id, available: true })),
   ];
   const tune = () => [
-    ...(!hidden().includes("spotify") && host() && spotify() ? [{ value: "spotify", label: "Spotify" }] : []),
+    ...(!hidden().includes("spotify") && (host() ? spotify() : spotifyHere()) ? [{ value: "spotify", label: "Spotify" }] : []),
     ...(catalog() ?? []).filter((station) => !hidden().includes(station.id)).flatMap((station) =>
       station.streams.map((stream) => ({ value: `${station.id}:${stream.key}`,
         label: `${station.metadata?.name || station.id} · ${stream.rate} kbps` }))),
@@ -103,7 +105,8 @@ export function AudioSettings() {
       </Show>
       <SettingRow label="Tune"><Selector label="Tune" value={selection} options={tune()} disabled={!canPlay() || openingSpotify()}
         placeholder="Select source" onChange={(choice) => {
-          if (choice === "spotify") void jukebox.openSpotify((session) => openSession(session, true));
+          if (choice === "spotify" && !host()) void jukebox.playSpotifyHere((session) => openSession(session, true));
+          else if (choice === "spotify") void jukebox.openSpotify((session) => openSession(session, true));
           else {
             const colon = choice.indexOf(":");
             jukebox.playStation(choice.slice(0, colon), choice.slice(colon + 1));

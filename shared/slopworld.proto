@@ -416,6 +416,8 @@ message Capabilities {
   bool shared_audio_transport = 13;
   // songrec is on the daemon's PATH: stations can be recognized from a clip.
   bool songrec = 14;
+  // librespot is on the daemon's PATH: Spotify can play on "This device".
+  bool librespot = 15;
 }
 
 message TerminalCapabilities {
@@ -784,6 +786,13 @@ message TemplateResult {
 message SessionResult {
   bool ok = 1;
   string session = 2;
+}
+
+// The librespot device's terminal, and whether it still waits for a sign-in there.
+message LibrespotResult {
+  bool ok = 1;
+  string session = 2;
+  bool sign_in = 3;
 }
 
 message TaskResult {

@@ -204,7 +204,7 @@ namespace SlopWorld.Wire {
             "AygLMhMuc2xvcHdvcmxkLlVzYWdlUm93EkgKEXNvdXJjZV9mZXRjaGVkX21z",
             "GAogAygLMi0uc2xvcHdvcmxkLlVzYWdlU25hcHNob3QuU291cmNlRmV0Y2hl",
             "ZE1zRW50cnkaNgoUU291cmNlRmV0Y2hlZE1zRW50cnkSCwoDa2V5GAEgASgJ",
-            "Eg0KBXZhbHVlGAIgASgEOgI4AUIICgZfZXJyb3IilgMKDENhcGFiaWxpdGll",
+            "Eg0KBXZhbHVlGAIgASgEOgI4AUIICgZfZXJyb3IiqQMKDENhcGFiaWxpdGll",
             "cxIPCgdydW50aW1lGAEgASgJEhYKDmF1ZGlvX3BsYXliYWNrGAIgASgIEhQK",
             "DGRlc2t0b3Bfb3BlbhgEIAEoCBIaChJwZXJfc2Vzc2lvbl9saW1pdHMYBSAB",
             "KAgSIQoZaG9zdF9uZXR3b3JrX2lzX2NvbnRhaW5lchgGIAEoCBIkChxob3N0",
@@ -212,318 +212,320 @@ namespace SlopWorld.Wire {
             "ASgLMh8uc2xvcHdvcmxkLlRlcm1pbmFsQ2FwYWJpbGl0aWVzEg4KBm5jc3Bv",
             "dBgJIAEoCBIfChJsYW5kbG9ja19hdmFpbGFibGUYCiABKAhIAIgBARIQCgho",
             "b3N0bmFtZRgLIAEoCRITCgtyYWRpb19yZWxheRgMIAEoCBIeChZzaGFyZWRf",
-            "YXVkaW9fdHJhbnNwb3J0GA0gASgIEg8KB3NvbmdyZWMYDiABKAhCFQoTX2xh",
-            "bmRsb2NrX2F2YWlsYWJsZUoECAMQBFIJY2xpcGJvYXJkIngKFFRlcm1pbmFs",
-            "Q2FwYWJpbGl0aWVzEhgKEHNjcm9sbGJhY2tfbGluZXMYASABKA0SEAoIbWlu",
-            "X2NvbHMYAiABKA0SEAoIbWF4X2NvbHMYAyABKA0SEAoIbWluX3Jvd3MYBCAB",
-            "KA0SEAoIbWF4X3Jvd3MYBSABKA0ijwIKBFRhc2sSCgoCaWQYASABKAkSDAoE",
-            "ZnJvbRgCIAEoCRIKCgJ0bxgDIAEoCRIMCgRib2R5GAQgASgJEg4KBnN0YXR1",
-            "cxgFIAEoCRIRCgRub3RlGAYgASgJSACIAQESFAoHc3VtbWFyeRgHIAEoCUgB",
-            "iAEBEhIKCmNyZWF0ZWRfbXMYCCABKAQSEgoKdXBkYXRlZF9tcxgJIAEoBBIq",
-            "CgZ3b3JrZXIYCiABKAsyFS5zbG9wd29ybGQuV29ya2VyVGFza0gCiAEBEiYK",
-            "B2hpc3RvcnkYCyADKAsyFS5zbG9wd29ybGQuVGFza1VwZGF0ZUIHCgVfbm90",
-            "ZUIKCghfc3VtbWFyeUIJCgdfd29ya2VyIl4KClRhc2tVcGRhdGUSDgoGc2Vu",
-            "ZGVyGAEgASgJEg4KBnN0YXR1cxgCIAEoCRIRCgRub3RlGAMgASgJSACIAQES",
-            "FAoMdGltZXN0YW1wX21zGAQgASgEQgcKBV9ub3RlIj4KCldvcmtlclRhc2sS",
-            "DwoHc2Vzc2lvbhgBIAEoCRIOCgZwYXJlbnQYAiABKAkSDwoHZHVyYWJsZRgD",
-            "IAEoCCK1AgoKQXVkaW9TdGF0ZRIPCgdwbGF5aW5nGAEgASgIEhMKBnNvdXJj",
-            "ZRgCIAEoCUgAiAEBEg4KBnZvbHVtZRgDIAEoAhISCgVlcnJvchgEIAEoCUgB",
-            "iAEBEhIKBXRpdGxlGAUgASgJSAKIAQESFAoHc2Vzc2lvbhgGIAEoCUgDiAEB",
-            "EhUKCHN0b3BfYWNrGAcgASgJSASIAQESLAoJc2VsZWN0aW9uGAggASgLMhku",
-            "c2xvcHdvcmxkLkF1ZGlvU2VsZWN0aW9uEg4KBmFjdGl2ZRgJIAEoCBIXCgpy",
-            "ZXF1ZXN0X2lkGAogASgJSAWIAQFCCQoHX3NvdXJjZUIICgZfZXJyb3JCCAoG",
-            "X3RpdGxlQgoKCF9zZXNzaW9uQgsKCV9zdG9wX2Fja0INCgtfcmVxdWVzdF9p",
-            "ZCJECg9TdGF0aW9uTWV0YWRhdGESDAoEbmFtZRgBIAEoCRIOCgZkb25hdGUY",
-            "AiABKAkSEwoLdGl0bGVfcmVnZXgYAyABKAkiSQoNU3RhdGlvblN0cmVhbRIM",
-            "CgRyYXRlGAEgASgNEgsKA2tleRgCIAEoCRILCgN1cmwYAyABKAkSEAoIcGxh",
-            "eWxpc3QYBCABKAgihAEKB1N0YXRpb24SCgoCaWQYASABKAkSFAoMZGVmYXVs",
-            "dF9yYXRlGAIgASgNEiwKCG1ldGFkYXRhGAMgASgLMhouc2xvcHdvcmxkLlN0",
-            "YXRpb25NZXRhZGF0YRIpCgdzdHJlYW1zGAQgAygLMhguc2xvcHdvcmxkLlN0",
-            "YXRpb25TdHJlYW0iNgoOSnVrZWJveENhdGFsb2cSJAoIc3RhdGlvbnMYASAD",
-            "KAsyEi5zbG9wd29ybGQuU3RhdGlvbiJ5CgtKdWtlYm94TGlrZRIKCgJhdBgB",
-            "IAEoCRIOCgZzb3VyY2UYAiABKAkSDgoGYXJ0aXN0GAMgASgJEg0KBXRpdGxl",
-            "GAQgASgJEhcKD29yaWdpbmFsX2FydGlzdBgFIAEoCRIWCg5vcmlnaW5hbF90",
-            "aXRsZRgGIAEoCSJRCgxKdWtlYm94TGlrZXMSJQoFbGlrZXMYASADKAsyFi5z",
-            "bG9wd29ybGQuSnVrZWJveExpa2USDAoEdGV4dBgCIAEoCRIMCgRwYXRoGAMg",
-            "ASgJIjIKEEp1a2Vib3hMaWtlc0VkaXQSDAoEdGV4dBgBIAEoCRIQCghvcmln",
-            "aW5hbBgCIAEoCSIvCgxSZWNvZ25pemVSZXESDwoHc3RhdGlvbhgBIAEoCRIO",
-            "CgZzdHJlYW0YAiABKAkiMAoPUmVjb2duaXplUmVzdWx0Eg4KBmFydGlzdBgB",
-            "IAEoCRINCgV0aXRsZRgCIAEoCSJDCg1DcmVhdGVUYXNrUmVxEg8KAnRvGAEg",
-            "ASgJSACIAQESEQoEYm9keRgCIAEoCUgBiAEBQgUKA190b0IHCgVfYm9keSLc",
-            "AgoOU3Bhd25Xb3JrZXJSZXESFAoHcHJvamVjdBgBIAEoCUgAiAEBEhUKCHRl",
-            "bXBsYXRlGAIgASgJSAGIAQESEQoEYm9keRgDIAEoCUgCiAEBEhQKB2R1cmFi",
-            "bGUYBCABKAhIA4gBARIVCgh3b3JrdHJlZRgFIAEoCUgEiAEBEhkKDG5ld193",
-            "b3JrdHJlZRgGIAEoCEgFiAEBEhEKBGJhc2UYByABKAlIBogBARIaCg13b3Jr",
-            "dHJlZV9uYW1lGAggASgJSAeIAQESEQoEbmFtZRgJIAEoCUgIiAEBQgoKCF9w",
-            "cm9qZWN0QgsKCV90ZW1wbGF0ZUIHCgVfYm9keUIKCghfZHVyYWJsZUILCglf",
-            "d29ya3RyZWVCDwoNX25ld193b3JrdHJlZUIHCgVfYmFzZUIQCg5fd29ya3Ry",
-            "ZWVfbmFtZUIHCgVfbmFtZUoECAoQC1IKcGxhbm5lcl9pZCJLCg1VcGRhdGVU",
-            "YXNrUmVxEhMKBnN0YXR1cxgBIAEoCUgAiAEBEhEKBG5vdGUYAiABKAlIAYgB",
-            "AUIJCgdfc3RhdHVzQgcKBV9ub3RlIh0KDlJlbW92ZVRhc2tzUmVxEgsKA2lk",
-            "cxgBIAMoCSIoCghMYWJlbFJlcRISCgVsYWJlbBgBIAEoCUgAiAEBQggKBl9s",
-            "YWJlbCKiAQoUU2F2ZUFnZW50VGVtcGxhdGVSZXESEQoEbmFtZRgBIAEoCUgA",
-            "iAEBEhgKC2Rlc2NyaXB0aW9uGAIgASgJSAGIAQESEwoGc291cmNlGAMgASgJ",
-            "SAKIAQESFgoJZHVwbGljYXRlGAQgASgJSAOIAQFCBwoFX25hbWVCDgoMX2Rl",
-            "c2NyaXB0aW9uQgkKB19zb3VyY2VCDAoKX2R1cGxpY2F0ZSK0AQoWQ3JlYXRl",
-            "QWdlbnRUZW1wbGF0ZVJlcRIRCgRuYW1lGAEgASgJSACIAQESFAoHcHJvamVj",
-            "dBgCIAEoCUgBiAEBEjAKCW92ZXJyaWRlcxgDIAEoCzIYLnNsb3B3b3JsZC5T",
-            "ZXNzaW9uQ29uZmlnSAKIAQESEgoFc3RhcnQYBCABKAhIA4gBAUIHCgVfbmFt",
-            "ZUIKCghfcHJvamVjdEIMCgpfb3ZlcnJpZGVzQggKBl9zdGFydCKeBAoGUnVu",
-            "UmVxEhEKBGNvbHMYASABKA1IAIgBARIRCgRyb3dzGAIgASgNSAGIAQESFAoH",
-            "cHJvamVjdBgDIAEoCUgCiAEBEhEKBGtpbmQYBCABKAlIA4gBARIUCgdjb21t",
-            "YW5kGAUgASgJSASIAQESEQoEcGF0aBgGIAEoCUgFiAEBEhEKBGhvbGQYByAB",
-            "KAhIBogBARIRCgR0ZXh0GAggASgJSAeIAQESEgoFbGFiZWwYCSABKAlICIgB",
-            "ARIRCgR0ZW1wGAogASgISAmIAQESEwoLcmFuZG9tX3RpcHMYCyADKAkSEQoE",
-            "aG9zdBgMIAEoCEgKiAEBEhsKDmFnZW50X3RlbXBsYXRlGA0gASgJSAuIAQES",
-            "EQoEbGlrZRgOIAEoCUgMiAEBEhUKCHdvcmt0cmVlGA8gASgJSA2IAQESEwoG",
-            "aW50ZW50GBAgASgJSA6IAQESJwoGcmVhZGVyGBYgASgLMhcuc2xvcHdvcmxk",
-            "LlJ1blJlYWRlclJlcUIHCgVfY29sc0IHCgVfcm93c0IKCghfcHJvamVjdEIH",
-            "CgVfa2luZEIKCghfY29tbWFuZEIHCgVfcGF0aEIHCgVfaG9sZEIHCgVfdGV4",
-            "dEIICgZfbGFiZWxCBwoFX3RlbXBCBwoFX2hvc3RCEQoPX2FnZW50X3RlbXBs",
-            "YXRlQgcKBV9saWtlQgsKCV93b3JrdHJlZUIJCgdfaW50ZW50SgQIERAWIo4B",
-            "CgxSdW5SZWFkZXJSZXESEQoEcGF0aBgBIAEoCUgAiAEBEhAKA2tleRgCIAEo",
-            "CUgBiAEBEhIKBXNjb3BlGAMgASgJSAKIAQESEQoEbGluZRgEIAEoDUgDiAEB",
-            "Eg4KBnBpbm5lZBgFIAEoCEIHCgVfcGF0aEIGCgRfa2V5QggKBl9zY29wZUIH",
-            "CgVfbGluZSIhCg9SZWFkZXJQaW5uZWRSZXESDgoGcGlubmVkGAEgASgIIjwK",
-            "DEdpdFNlbGVjdGlvbhIMCgRwYXRoGAEgASgJEhMKBnN0YXR1cxgCIAEoCUgA",
-            "iAEBQgkKB19zdGF0dXMiuwIKDkdpdE11dGF0aW9uUmVxEg8KB3Byb2plY3QY",
-            "ASABKAkSEAoId29ya3RyZWUYAiABKAkSFQoNZXhwZWN0ZWRfcm9vdBgDIAEo",
-            "CRIoCgVzdGFnZRgEIAEoCzIXLnNsb3B3b3JsZC5HaXRTZWxlY3Rpb25IABIq",
-            "Cgd1bnN0YWdlGAUgASgLMhcuc2xvcHdvcmxkLkdpdFNlbGVjdGlvbkgAEioK",
-            "B2Rpc2NhcmQYBiABKAsyFy5zbG9wd29ybGQuR2l0U2VsZWN0aW9uSAASJQoJ",
-            "c3RhZ2VfYWxsGAcgASgLMhAuc2xvcHdvcmxkLkVtcHR5SAASJwoLdW5zdGFn",
-            "ZV9hbGwYCCABKAsyEC5zbG9wd29ybGQuRW1wdHlIABIQCgZjb21taXQYCSAB",
-            "KAlIAEILCglvcGVyYXRpb24irwEKDUZpbGVBY3Rpb25SZXESFQoId29ya3Ry",
-            "ZWUYBSABKAlIAIgBARIUCgdwcm9qZWN0GAEgASgJSAGIAQESEQoEcGF0aBgC",
-            "IAEoCUgCiAEBEhQKB2NvbW1hbmQYAyABKAlIA4gBARIRCgRob3N0GAQgASgI",
-            "SASIAQFCCwoJX3dvcmt0cmVlQgoKCF9wcm9qZWN0QgcKBV9wYXRoQgoKCF9j",
-            "b21tYW5kQgcKBV9ob3N0IisKDUNvcHlQcmVzZXRSZXESEQoEbmFtZRgBIAEo",
-            "CUgAiAEBQgcKBV9uYW1lIiQKFFJlcGxhY2VDb25maWdSZXF1ZXN0EgwKBHRl",
-            "eHQYASABKAkiSwoRUHJvamVjdFByZXZpZXdSZXESEQoEbmFtZRgBIAEoCUgA",
-            "iAEBEhEKBHRlbXAYAiABKAhIAYgBAUIHCgVfbmFtZUIHCgVfdGVtcCKuAQoM",
-            "SGlnaGxpZ2h0UmVxEhEKBHRleHQYASABKAlIAIgBARIVCghsYW5ndWFnZRgC",
-            "IAEoCUgBiAEBEhMKBmVuZ2luZRgDIAEoCUgCiAEBEhIKBXRoZW1lGAQgASgJ",
-            "SAOIAQESFAoHY29tbWFuZBgFIAEoCUgEiAEBQgcKBV90ZXh0QgsKCV9sYW5n",
-            "dWFnZUIJCgdfZW5naW5lQggKBl90aGVtZUIKCghfY29tbWFuZCIxCg9IaWdo",
-            "bGlnaHRUaGVtZXMSDgoGZW5naW5lGAEgASgJEg4KBnRoZW1lcxgCIAMoCSJd",
-            "CgdGaWxlUmVxEhEKBHBhdGgYASABKAlIAIgBARIRCgRuYW1lGAIgASgJSAGI",
-            "AQESEQoEa2luZBgDIAEoCUgCiAEBQgcKBV9wYXRoQgcKBV9uYW1lQgcKBV9r",
-            "aW5kIksKB05hbWVSZXESEQoEbmFtZRgBIAEoCUgAiAEBEhYKCXJvd19kZWx0",
-            "YRgCIAEoCEgBiAEBQgcKBV9uYW1lQgwKCl9yb3dfZGVsdGEiQwoJUmVkcmF3",
-            "UmVxEhEKBGNvbHMYASABKA1IAIgBARIRCgRyb3dzGAIgASgNSAGIAQFCBwoF",
-            "X2NvbHNCBwoFX3Jvd3MijAEKDkF1ZGlvU2VsZWN0aW9uEhQKB3N0YXRpb24Y",
-            "ASABKAlIAIgBARITCgZzdHJlYW0YAiABKAlIAYgBARIOCgZuY3Nwb3QYBCAB",
-            "KAgSEgoFdHJhY2sYBSABKAlIAogBAUIKCghfc3RhdGlvbkIJCgdfc3RyZWFt",
-            "QggKBl90cmFja0oECAMQBFIEZmlsZSLGAQoIUGFzdGVSZXESEQoEbmFtZRgB",
-            "IAEoCUgAiAEBEhEKBHRleHQYAiABKAlIAYgBARIVCgh0cmFjZV9pZBgDIAEo",
-            "CUgCiAEBEhMKBnJ1bl9pZBgFIAEoBEgDiAEBEhcKCmltYWdlX2RhdGEYBiAB",
-            "KAxIBIgBAUIHCgVfbmFtZUIHCgVfdGV4dEILCglfdHJhY2VfaWRCCQoHX3J1",
-            "bl9pZEINCgtfaW1hZ2VfZGF0YUoECAQQBVIQaG9zdF9maWxlX2ltYWdlcyJh",
-            "Cg5QYXN0ZVByb21wdFJlcRIRCgRuYW1lGAEgASgJSACIAQESEwoGcHJvbXB0",
-            "GAIgASgJSAGIAQESEwoLcmFuZG9tX3RpcHMYAyADKAlCBwoFX25hbWVCCQoH",
-            "X3Byb21wdCLcAQoITW91c2VSZXESEQoEbmFtZRgBIAEoCUgAiAEBEhMKBmFj",
-            "dGlvbhgCIAEoCUgBiAEBEhMKBmJ1dHRvbhgDIAEoDUgCiAEBEhAKA2NvbBgE",
-            "IAEoDUgDiAEBEhAKA3JvdxgFIAEoDUgEiAEBEhIKBWNvdW50GAYgASgNSAWI",
-            "AQESFQoIdHJhY2VfaWQYByABKAlIBogBAUIHCgVfbmFtZUIJCgdfYWN0aW9u",
-            "QgkKB19idXR0b25CBgoEX2NvbEIGCgRfcm93QggKBl9jb3VudEILCglfdHJh",
-            "Y2VfaWQiaQoJU2Nyb2xsUmVxEhEKBG5hbWUYASABKAlIAIgBARIQCgNvZmYY",
-            "AiABKA1IAYgBARIXCgpyZXF1ZXN0X2lkGAMgASgESAKIAQFCBwoFX25hbWVC",
-            "BgoEX29mZkINCgtfcmVxdWVzdF9pZCKsAQoHS2V5c1JlcRIRCgRuYW1lGAEg",
-            "ASgJSACIAQESDAoEa2V5cxgCIAMoCRIUCgdsaXRlcmFsGAMgASgISAGIAQES",
-            "FQoIdHJhY2VfaWQYBSABKAlIAogBARITCgZydW5faWQYBiABKARIA4gBAUIH",
-            "CgVfbmFtZUIKCghfbGl0ZXJhbEILCglfdHJhY2VfaWRCCQoHX3J1bl9pZEoE",
-            "CAQQBVILcmFuZG9tX3RpcHMiXwoJUmVzaXplUmVxEhEKBG5hbWUYASABKAlI",
-            "AIgBARIRCgRjb2xzGAIgASgNSAGIAQESEQoEcm93cxgDIAEoDUgCiAEBQgcK",
-            "BV9uYW1lQgcKBV9jb2xzQgcKBV9yb3dzIgcKBUVtcHR5IhYKBUVycm9yEg0K",
-            "BWVycm9yGAEgASgJIhEKA0FjaxIKCgJvaxgBIAEoCCJmCgZIZWFsdGgSCgoC",
-            "b2sYASABKAgSDwoHdmVyc2lvbhgCIAEoCRIQCghob3N0bmFtZRgDIAEoCRIT",
-            "Cgt0bXV4X3NvY2tldBgEIAEoCRIYChBwcm90b2NvbF92ZXJzaW9uGAUgASgN",
-            "IjkKDVNlc3Npb25zUmVwbHkSKAoIc2Vzc2lvbnMYASADKAsyFi5zbG9wd29y",
-            "bGQuU2Vzc2lvblZpZXciNQoNUHJvamVjdHNSZXBseRIkCghwcm9qZWN0cxgB",
-            "IAMoCzISLnNsb3B3b3JsZC5Qcm9qZWN0IjcKDExpYnJhcnlSZXBseRInCgds",
-            "aWJyYXJ5GAEgAygLMhYuc2xvcHdvcmxkLkxpYnJhcnlJdGVtIl8KDlRlbXBs",
-            "YXRlc1JlcGx5EisKCXRlbXBsYXRlcxgBIAMoCzIYLnNsb3B3b3JsZC5BZ2Vu",
-            "dFRlbXBsYXRlEhQKB3Byb2plY3QYAiABKAlIAIgBAUIKCghfcHJvamVjdCJI",
-            "Cg5UZW1wbGF0ZVJlc3VsdBIKCgJvaxgBIAEoCBIqCgh0ZW1wbGF0ZRgCIAEo",
-            "CzIYLnNsb3B3b3JsZC5BZ2VudFRlbXBsYXRlIiwKDVNlc3Npb25SZXN1bHQS",
-            "CgoCb2sYASABKAgSDwoHc2Vzc2lvbhgCIAEoCSIrCgpUYXNrUmVzdWx0Eh0K",
-            "BHRhc2sYASABKAsyDy5zbG9wd29ybGQuVGFzayIsCgpUYXNrc1JlcGx5Eh4K",
-            "BXRhc2tzGAEgAygLMg8uc2xvcHdvcmxkLlRhc2siGgoHUmVtb3ZlZBIPCgdy",
-            "ZW1vdmVkGAEgASgEIlgKDFdvcmtlclJlc3VsdBIdCgR0YXNrGAEgASgLMg8u",
-            "c2xvcHdvcmxkLlRhc2sSKQoGd29ya2VyGAIgASgLMhkuc2xvcHdvcmxkLldv",
-            "cmtlcklkZW50aXR5IlAKDldvcmtlcklkZW50aXR5EgwKBG5hbWUYASABKAkS",
-            "DwoHc2Vzc2lvbhgCIAEoCRIOCgZwYXJlbnQYAyABKAkSDwoHZHVyYWJsZRgE",
-            "IAEoCCIaCgpQYXRoUmVzdWx0EgwKBHBhdGgYASABKAkiNwoKVGV4dFJlc3Vs",
-            "dBIMCgR0ZXh0GAEgASgJEgwKBHBhdGgYAiABKAkSDQoFYnl0ZXMYAyABKAQi",
-            "OAoLSW1hZ2VSZXN1bHQSDAoEcGF0aBgBIAEoCRIMCgRkYXRhGAIgASgMEg0K",
-            "BWJ5dGVzGAMgASgEIioKDE91dHB1dFJlc3VsdBIKCgJvaxgBIAEoCBIOCgZv",
-            "dXRwdXQYAiABKAkicgoMUHJlc2V0c1JlcGx5EgsKA2RpchgDIAEoCRIpCgdw",
-            "cmVzZXRzGAEgAygLMhguc2xvcHdvcmxkLlNhbmRib3hQcmVzZXQSKgoIY29t",
-            "bWFuZHMYAiADKAsyGC5zbG9wd29ybGQuQ29tbWFuZFByZXNldCJSCgpEZXNr",
-            "dG9wQXBwEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSGQoMZGVza3RvcF9m",
-            "aWxlGAMgASgJSACIAQFCDwoNX2Rlc2t0b3BfZmlsZSIwCglBcHBzUmVwbHkS",
-            "IwoEYXBwcxgBIAMoCzIVLnNsb3B3b3JsZC5EZXNrdG9wQXBwIpsBCgtTdG9y",
-            "ZWRTdGF0ZRIMCgRraW5kGAEgASgJEgsKA2tleRgCIAEoCRIUCgdzZXNzaW9u",
-            "GAMgASgJSACIAQESDAoEcGF0aBgEIAEoCRINCgVieXRlcxgFIAEoBBIQCght",
-            "b2RpZmllZBgGIAEoBBIUCgdwcm9qZWN0GAcgASgJSAGIAQFCCgoIX3Nlc3Np",
-            "b25CCgoIX3Byb2plY3QiNwoMU3RvcmVkU3RhdGVzEicKB2VudHJpZXMYASAD",
-            "KAsyFi5zbG9wd29ybGQuU3RvcmVkU3RhdGUiMAoORmlsZVN0YXRSZXN1bHQS",
-            "DwoHaXNfZmlsZRgBIAEoCBINCgVzdGFtcBgCIAEoCSKzAQoMQnJvd3NlUmVz",
-            "dWx0EgwKBHBhdGgYASABKAkSEwoGcGFyZW50GAIgASgJSACIAQESDAoEZGly",
-            "cxgDIAMoCRISCgplbXB0eV9kaXJzGAQgAygJEhcKD2dpdGlnbm9yZWRfZGly",
-            "cxgFIAMoCRINCgVmaWxlcxgGIAMoCRIYChBnaXRpZ25vcmVkX2ZpbGVzGAcg",
-            "AygJEhEKCXRydW5jYXRlZBgIIAEoCEIJCgdfcGFyZW50IkcKC1NlYXJjaE1h",
-            "dGNoEgwKBHBhdGgYASABKAkSDAoEbGluZRgCIAEoBBIOCgZjb2x1bW4YAyAB",
-            "KAQSDAoEdGV4dBgEIAEoCSJYCgxTZWFyY2hSZXN1bHQSDAoEcGF0aBgBIAEo",
-            "CRInCgdtYXRjaGVzGAIgAygLMhYuc2xvcHdvcmxkLlNlYXJjaE1hdGNoEhEK",
-            "CXRydW5jYXRlZBgDIAEoCCKHAQoHR2l0RmlsZRITCgZzb3VyY2UYBSABKAlI",
-            "AIgBARIMCgRwYXRoGAEgASgJEg4KBnN0YXR1cxgCIAEoCRISCgVhZGRlZBgD",
-            "IAEoBEgBiAEBEhQKB2RlbGV0ZWQYBCABKARIAogBAUIJCgdfc291cmNlQggK",
-            "Bl9hZGRlZEIKCghfZGVsZXRlZCLlAQoJR2l0UmVzdWx0EgwKBHJlcG8YASAB",
-            "KAgSDAoEcGF0aBgCIAEoCRIMCgRyb290GAMgASgJEg4KBmJyYW5jaBgEIAEo",
-            "CRIPCgdjaGFuZ2VkGAUgASgEEhIKBWFkZGVkGAYgASgESACIAQESFAoHZGVs",
-            "ZXRlZBgHIAEoBEgBiAEBEhEKCXRydW5jYXRlZBgIIAEoCBIXCg9jb3VudHNf",
-            "Y29tcGxldGUYCSABKAgSIQoFZmlsZXMYCiADKAsyEi5zbG9wd29ybGQuR2l0",
-            "RmlsZUIICgZfYWRkZWRCCgoIX2RlbGV0ZWQilQIKBkNvbmZpZxIhCgZkYWVt",
-            "b24YASABKAsyES5zbG9wd29ybGQuRGFlbW9uEiUKCGRlZmF1bHRzGAIgASgL",
-            "MhMuc2xvcHdvcmxkLkRlZmF1bHRzEiwKCGNvbW1hbmRzGAMgASgLMhouc2xv",
-            "cHdvcmxkLkNvbW1hbmREZWZhdWx0cxIjCgdwcm9qZWN0GAQgAygLMhIuc2xv",
-            "cHdvcmxkLlByb2plY3QSKQoHc2Vzc2lvbhgFIAMoCzIYLnNsb3B3b3JsZC5T",
-            "ZXNzaW9uQ29uZmlnEjEKDWhvc3RfdGVybWluYWwYBiADKAsyGi5zbG9wd29y",
-            "bGQuSG9zdFRlcm1pbmFsQ2ZnSgQIBxAIUgpzdGF0ZV9ydWxlIugBCg5Db25m",
-            "aWdNZXRhZGF0YRIjCghkZWZhdWx0cxgBIAEoCzIRLnNsb3B3b3JsZC5Db25m",
-            "aWcSMwoNdXNhZ2VfY2F0YWxvZxgCIAMoCzIcLnNsb3B3b3JsZC5Vc2FnZUNh",
-            "dGFsb2dFbnRyeRIWCg50ZW1wb3Jhcnlfcm9vdBgDIAEoCRIxCgh0ZXJtaW5h",
-            "bBgEIAEoCzIfLnNsb3B3b3JsZC5UZXJtaW5hbENhcGFiaWxpdGllcxIxCg1h",
-            "dXRvX2NvbW1hbmRzGAUgASgLMhouc2xvcHdvcmxkLkNvbW1hbmREZWZhdWx0",
-            "cyJ6CgxDb25maWdSZXN1bHQSDAoEcGF0aBgBIAEoCRIMCgR0ZXh0GAIgASgJ",
-            "EiEKBnZhbHVlcxgDIAEoCzIRLnNsb3B3b3JsZC5Db25maWcSKwoIbWV0YWRh",
-            "dGEYBCABKAsyGS5zbG9wd29ybGQuQ29uZmlnTWV0YWRhdGEiRwoLQ29uZmln",
-            "UGF0Y2gSKQoGdmFsdWVzGAEgASgLMhkuc2xvcHdvcmxkLkVkaXRhYmxlQ29u",
-            "ZmlnEg0KBXBhdGhzGAIgAygJIv0BChNTYXZlVGVtcGxhdGVSZXF1ZXN0EhEK",
-            "BG5hbWUYASABKAlIAIgBARIYCgtkZXNjcmlwdGlvbhgCIAEoCUgBiAEBEhMK",
-            "BnNvdXJjZRgDIAEoCUgCiAEBEhYKCWR1cGxpY2F0ZRgEIAEoCUgDiAEBEhQK",
-            "B3ZlcnNpb24YBSABKARIBIgBARIyCghkZWZhdWx0cxgHIAEoCzIgLnNsb3B3",
-            "b3JsZC5BZ2VudFRlbXBsYXRlRGVmYXVsdHNCBwoFX25hbWVCDgoMX2Rlc2Ny",
-            "aXB0aW9uQgkKB19zb3VyY2VCDAoKX2R1cGxpY2F0ZUIKCghfdmVyc2lvbkoE",
-            "CAYQByKrAQoIUnVuV2hlcmUSEQoEY29scxgBIAEoDUgAiAEBEhEKBHJvd3MY",
-            "AiABKA1IAYgBARIUCgdwcm9qZWN0GAMgASgJSAKIAQESDAoEdGVtcBgEIAEo",
-            "CBITCgtyYW5kb21fdGlwcxgFIAMoCRIVCgh3b3JrdHJlZRgGIAEoCUgDiAEB",
-            "QgcKBV9jb2xzQgcKBV9yb3dzQgoKCF9wcm9qZWN0QgsKCV93b3JrdHJlZSK2",
-            "AQoWU2V0dGluZ3NQcmV2aWV3UmVxdWVzdBIQCghleGlzdGluZxgBIAEoCRIp",
-            "CgdzZXNzaW9uGAIgASgLMhguc2xvcHdvcmxkLlNlc3Npb25Db25maWcSIwoH",
-            "cHJvamVjdBgDIAEoCzISLnNsb3B3b3JsZC5Qcm9qZWN0EioKCHRlbXBsYXRl",
-            "GAQgASgLMhguc2xvcHdvcmxkLkFnZW50VGVtcGxhdGUSDgoGcmVjaXBlGAUg",
-            "ASgIIi0KDFByZXZpZXdGaWVsZBINCgVsYWJlbBgBIAEoCRIOCgZ2YWx1ZXMY",
-            "AiADKAkiSAoSUHJldmlld0RlZmluaXRpb25zEjIKCGRlZmF1bHRzGAEgASgL",
-            "MiAuc2xvcHdvcmxkLkFnZW50VGVtcGxhdGVEZWZhdWx0cyKeAQoPU2V0dGlu",
-            "Z3NQcmV2aWV3Eg0KBXRpdGxlGAEgASgJEhAKCHN1YnRpdGxlGAIgASgJEg0K",
-            "BW5vdGVzGAMgAygJEicKBmZpZWxkcxgEIAMoCzIXLnNsb3B3b3JsZC5QcmV2",
-            "aWV3RmllbGQSMgoLZGVmaW5pdGlvbnMYBSABKAsyHS5zbG9wd29ybGQuUHJl",
-            "dmlld0RlZmluaXRpb25zIqABCgpMYXVuY2hQbGFuEg8KB3ZlcnNpb24YASAB",
-            "KA0SDwoHc2Vzc2lvbhgCIAEoCRIOCgZsaW1pdHMYAyADKAkSDQoFcGFzdGEY",
-            "BCADKAkSDQoFYndyYXAYBSADKAkSEwoLZW52aXJvbm1lbnQYBiADKAkSDgoG",
-            "bW91bnRzGAcgAygJEg8KB2NvbW1hbmQYCCADKAkSDAoEYXJndhgJIAMoCSJI",
-            "CgtQcm9jZXNzVmlldxILCgNwaWQYASABKA0SDAoEcHBpZBgCIAEoDRIMCgRh",
-            "cmd2GAMgAygJEhAKCGluX3Njb3BlGAQgASgIIn4KDUxpdmVQcm9jZXNzZXMS",
-            "DgoGc3RhdHVzGAEgASgJEhUKCHBhbmVfcGlkGAIgASgNSACIAQESDgoGc291",
-            "cmNlGAMgASgJEikKCXByb2Nlc3NlcxgEIAMoCzIWLnNsb3B3b3JsZC5Qcm9j",
-            "ZXNzVmlld0ILCglfcGFuZV9waWQijwEKDVNhbmRib3hSZXBvcnQSDwoHc2Vz",
-            "c2lvbhgBIAEoCRIMCgRob3N0GAIgASgIEiMKBHBsYW4YAyABKAsyFS5zbG9w",
-            "d29ybGQuTGF1bmNoUGxhbhImCgRsaXZlGAQgASgLMhguc2xvcHdvcmxkLkxp",
-            "dmVQcm9jZXNzZXMSEgoKY29tcGFyaXNvbhgFIAEoCSKcAgoMQXVkaW9SZXF1",
-            "ZXN0EhMKBnZvbHVtZRgDIAEoAkgBiAEBEi4KCXNlbGVjdGlvbhgBIAEoCzIZ",
-            "LnNsb3B3b3JsZC5BdWRpb1NlbGVjdGlvbkgAEiAKBHN0b3AYAiABKAsyEC5z",
-            "bG9wd29ybGQuRW1wdHlIABITCgl0cmFuc3BvcnQYBSABKAlIABIXCgpzdG9w",
-            "X3Rva2VuGAQgASgJSAKIAQESFwoKcmVxdWVzdF9pZBgGIAEoCUgDiAEBEhYK",
-            "DmhpZGRlbl9zb3VyY2VzGAcgAygJEhMKC2tlZXBfdm9sdW1lGAggASgIQggK",
-            "BmNoYW5nZUIJCgdfdm9sdW1lQg0KC19zdG9wX3Rva2VuQg0KC19yZXF1ZXN0",
-            "X2lkIqcDCg1DbGllbnRNZXNzYWdlEiYKBnJlZHJhdxgBIAEoCzIULnNsb3B3",
-            "b3JsZC5SZWRyYXdSZXFIABIhCgNzdWIYAiABKAsyEi5zbG9wd29ybGQuTmFt",
-            "ZVJlcUgAEiMKBXVuc3ViGAMgASgLMhIuc2xvcHdvcmxkLk5hbWVSZXFIABIi",
-            "CgRrZXlzGAQgASgLMhIuc2xvcHdvcmxkLktleXNSZXFIABImCgZyZXNpemUY",
-            "BSABKAsyFC5zbG9wd29ybGQuUmVzaXplUmVxSAASJgoGc2Nyb2xsGAYgASgL",
-            "MhQuc2xvcHdvcmxkLlNjcm9sbFJlcUgAEiQKBW1vdXNlGAcgASgLMhMuc2xv",
-            "cHdvcmxkLk1vdXNlUmVxSAASJAoFcGFzdGUYCCABKAsyEy5zbG9wd29ybGQu",
-            "UGFzdGVSZXFIABIxCgxwYXN0ZV9wcm9tcHQYCSABKAsyGS5zbG9wd29ybGQu",
-            "UGFzdGVQcm9tcHRSZXFIABIoCgVhdWRpbxgKIAEoCzIXLnNsb3B3b3JsZC5B",
-            "dWRpb1JlcXVlc3RIAEIJCgdwYXlsb2FkIjwKDkNsaXBib2FyZFdyaXRlEgwK",
-            "BG5hbWUYASABKAkSDgoGcnVuX2lkGAIgASgEEgwKBHRleHQYAyABKAkiawoR",
-            "Q2xpZW50UHJlZmVyZW5jZXMSEAoIcmV2aXNpb24YASABKAQSEwoLc2hhcmVk",
-            "X2pzb24YAiABKAkSEwoLZGV2aWNlX2pzb24YAyABKAkSGgoSY2FuX2ltcG9y",
-            "dF9wcm9maWxlGAQgASgIIqMBChdDbGllbnRQcmVmZXJlbmNlc1VwZGF0ZRIe",
-            "ChFleHBlY3RlZF9yZXZpc2lvbhgBIAEoBEgAiAEBEhgKC3NoYXJlZF9qc29u",
-            "GAIgASgJSAGIAQESGAoLZGV2aWNlX2pzb24YAyABKAlIAogBAUIUChJfZXhw",
-            "ZWN0ZWRfcmV2aXNpb25CDgoMX3NoYXJlZF9qc29uQg4KDF9kZXZpY2VfanNv",
-            "biJFChdDbGllbnRQcmVmZXJlbmNlc0ltcG9ydBIZCgxwcm9maWxlX3RleHQY",
-            "ASABKAlIAIgBAUIPCg1fcHJvZmlsZV90ZXh0IiwKGENsaWVudFByZWZlcmVu",
-            "Y2VzQ2hhbmdlZBIQCghyZXZpc2lvbhgBIAEoBCI+Cg5Ccm93c2VyUGFpcmlu",
-            "ZxIMCgRjb2RlGAEgASgJEhMKBm9yaWdpbhgCIAEoCUgAiAEBQgkKB19vcmln",
-            "aW4iPwoOQnJvd3NlclNlc3Npb24SCgoCaWQYASABKAkSDQoFbGFiZWwYAiAB",
-            "KAkSEgoKY3JlYXRlZF9tcxgDIAEoBCI+Cg9Ccm93c2VyU2Vzc2lvbnMSKwoI",
-            "c2Vzc2lvbnMYASADKAsyGS5zbG9wd29ybGQuQnJvd3NlclNlc3Npb24i8AMK",
-            "BUV2ZW50Ei8KDGNhcGFiaWxpdGllcxgBIAEoCzIXLnNsb3B3b3JsZC5DYXBh",
-            "YmlsaXRpZXNIABIsCghzZXNzaW9ucxgCIAEoCzIYLnNsb3B3b3JsZC5TZXNz",
-            "aW9uc1JlcGx5SAASLAoIcHJvamVjdHMYAyABKAsyGC5zbG9wd29ybGQuUHJv",
-            "amVjdHNSZXBseUgAEioKB2xpYnJhcnkYBCABKAsyFy5zbG9wd29ybGQuTGli",
-            "cmFyeVJlcGx5SAASJwoGc2NyZWVuGAUgASgLMhUuc2xvcHdvcmxkLlNjcmVl",
-            "blZpZXdIABIpCgV1c2FnZRgGIAEoCzIYLnNsb3B3b3JsZC5Vc2FnZVNuYXBz",
-            "aG90SAASJgoFYXVkaW8YByABKAsyFS5zbG9wd29ybGQuQXVkaW9TdGF0ZUgA",
-            "EiwKB2p1a2Vib3gYCCABKAsyGS5zbG9wd29ybGQuSnVrZWJveENhdGFsb2dI",
-            "ABIuCgljbGlwYm9hcmQYCSABKAsyGS5zbG9wd29ybGQuQ2xpcGJvYXJkV3Jp",
-            "dGVIABJJChpjbGllbnRfcHJlZmVyZW5jZXNfY2hhbmdlZBgKIAEoCzIjLnNs",
-            "b3B3b3JsZC5DbGllbnRQcmVmZXJlbmNlc0NoYW5nZWRIAEIJCgdwYXlsb2Fk",
-            "IncKDVByZXNldFJlcXVlc3QSKwoHc2FuZGJveBgBIAEoCzIYLnNsb3B3b3Js",
-            "ZC5TYW5kYm94UHJlc2V0SAASKwoHY29tbWFuZBgCIAEoCzIYLnNsb3B3b3Js",
-            "ZC5Db21tYW5kUHJlc2V0SABCDAoKZGVmaW5pdGlvbiI/ChRQcm9qZWN0UHJl",
-            "dmlld1Jlc3VsdBIMCgRuYW1lGAEgASgJEgwKBHRlbXAYAiABKAgSCwoDZGly",
-            "GAMgASgJIogBCg5FZGl0YWJsZUNvbmZpZxIhCgZkYWVtb24YASABKAsyES5z",
-            "bG9wd29ybGQuRGFlbW9uEiUKCGRlZmF1bHRzGAIgASgLMhMuc2xvcHdvcmxk",
-            "LkRlZmF1bHRzEiwKCGNvbW1hbmRzGAMgASgLMhouc2xvcHdvcmxkLkNvbW1h",
-            "bmREZWZhdWx0cyIsCg5CaW5hcnlMb2NhdGlvbhIMCgRuYW1lGAEgASgJEgwK",
-            "BHBhdGgYAiABKAkiOwoMV2hlcmVJc1JlcGx5EisKCGJpbmFyaWVzGAEgAygL",
-            "Mhkuc2xvcHdvcmxkLkJpbmFyeUxvY2F0aW9uIuIBCghXb3JrdHJlZRIKCgJp",
-            "ZBgBIAEoCRISCgpwcm9qZWN0X2lkGAIgASgJEgwKBG5hbWUYAyABKAkSDAoE",
-            "cGF0aBgEIAEoCRISCgpyZXBvc2l0b3J5GAUgASgJEg8KB21hbmFnZWQYBiAB",
-            "KAgSFgoOaW5pdGlhbF9icmFuY2gYByABKAkSDAoEYmFzZRgIIAEoCRINCgVw",
-            "aGFzZRgJIAEoCRINCgVlcnJvchgKIAEoCRIOCgZicmFuY2gYCyABKAkSDAoE",
-            "aGVhZBgMIAEoCRITCgthdHRhY2htZW50cxgNIAMoCSI4Cg5Xb3JrdHJlZXNS",
-            "ZXBseRImCgl3b3JrdHJlZXMYASADKAsyEy5zbG9wd29ybGQuV29ya3RyZWUi",
-            "eAoRQ3JlYXRlV29ya3RyZWVSZXESDwoHcHJvamVjdBgBIAEoCRIRCgRuYW1l",
-            "GAIgASgJSACIAQESEQoEYmFzZRgDIAEoCUgBiAEBEhEKBHBhdGgYBCABKAlI",
-            "AogBAUIHCgVfbmFtZUIHCgVfYmFzZUIHCgVfcGF0aCIeCgxXb3JrdHJlZUJh",
-            "c2USDgoGY29tbWl0GAEgASgJIi0KEFRhc2tCYXRjaEZhaWx1cmUSCgoCaWQY",
-            "ASABKAkSDQoFZXJyb3IYAiABKAkiugEKD1Rhc2tCYXRjaFJlc3VsdBIRCglj",
-            "b21taXR0ZWQYASADKAkSEQoJdW5jaGFuZ2VkGAIgAygJEg4KBmFic2VudBgD",
-            "IAMoCRIrCgZmYWlsZWQYBCADKAsyGy5zbG9wd29ybGQuVGFza0JhdGNoRmFp",
-            "bHVyZRITCgt1bmF0dGVtcHRlZBgFIAMoCRIeCgV0YXNrcxgGIAMoCzIPLnNs",
-            "b3B3b3JsZC5UYXNrEg8KB3JlbW92ZWQYByABKAQiNgoTQXVkaW9PdXRwdXRT",
-            "ZXR0aW5ncxIPCgdiYWNrZW5kGAEgASgJEg4KBmRldmljZRgCIAEoCSItChFB",
-            "dWRpb091dHB1dERldmljZRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJIt8B",
-            "CgxBdWRpb091dHB1dHMSLQoHZGV2aWNlcxgBIAMoCzIcLnNsb3B3b3JsZC5B",
-            "dWRpb091dHB1dERldmljZRIaCg1hY3RpdmVfZGV2aWNlGAIgASgJSACIAQES",
-            "PgoMYXV0b19kZXZpY2VzGAMgAygLMiguc2xvcHdvcmxkLkF1ZGlvT3V0cHV0",
-            "cy5BdXRvRGV2aWNlc0VudHJ5GjIKEEF1dG9EZXZpY2VzRW50cnkSCwoDa2V5",
-            "GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4AUIQCg5fYWN0aXZlX2RldmljZSJd",
-            "CgxCb2FyZENhdGFsb2cSJwoGYm9hcmRzGAEgAygLMhcuc2xvcHdvcmxkLlBy",
-            "b2plY3RCb2FyZBIRCgljYW5fd3JpdGUYAiABKAgSEQoJY2FuX2FkbWluGAMg",
-            "ASgIInMKDFByb2plY3RCb2FyZBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJ",
-            "EhAKCGFyY2hpdmVkGAMgASgIEicKB2NvbHVtbnMYBCADKAsyFi5zbG9wd29y",
-            "bGQuQm9hcmRDb2x1bW4SDgoGcHJlZml4GAUgASgJIkwKC0JvYXJkQ29sdW1u",
-            "EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSIwoFY2FyZHMYAyADKAsyFC5z",
-            "bG9wd29ybGQuQm9hcmRDYXJkIuwBCglCb2FyZENhcmQSCgoCaWQYASABKAkS",
-            "DQoFdGl0bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSEAoIYXNzaWdu",
-            "ZWUYBCABKAkSKQoIY29tbWVudHMYBSADKAsyFy5zbG9wd29ybGQuQm9hcmRD",
-            "b21tZW50EiMKBWxpbmtzGAYgAygLMhQuc2xvcHdvcmxkLkJvYXJkTGluaxIp",
-            "CghhY3Rpdml0eRgHIAMoCzIXLnNsb3B3b3JsZC5Cb2FyZENvbW1lbnQSCwoD",
-            "a2V5GAggASgJEhUKDXByZXZpb3VzX2tleXMYCSADKAkiTgoMQm9hcmRDb21t",
-            "ZW50EgoKAmlkGAQgASgDEg4KBmF1dGhvchgBIAEoCRIMCgR0ZXh0GAIgASgJ",
-            "EhQKDHRpbWVzdGFtcF9tcxgDIAEoAyIpCglCb2FyZExpbmsSDAoEa2luZBgB",
-            "IAEoCRIOCgZ0YXJnZXQYAiABKAkipwEKCUJvYXJkRWRpdBIOCgZhY3Rpb24Y",
-            "ASABKAkSDQoFYm9hcmQYAiABKAkSDgoGY29sdW1uGAMgASgJEgwKBGNhcmQY",
-            "BCABKAkSDgoGYmVmb3JlGAUgASgJEgwKBHRleHQYBiABKAkSDAoEa2luZBgH",
-            "IAEoCRIPCgdjb25maXJtGAggASgIEhAKCGVudHJ5X2lkGAkgASgDEg4KBnBy",
-            "ZWZpeBgKIAEoCUIRqgIOU2xvcFdvcmxkLldpcmViBnByb3RvMw=="));
+            "YXVkaW9fdHJhbnNwb3J0GA0gASgIEg8KB3NvbmdyZWMYDiABKAgSEQoJbGli",
+            "cmVzcG90GA8gASgIQhUKE19sYW5kbG9ja19hdmFpbGFibGVKBAgDEARSCWNs",
+            "aXBib2FyZCJ4ChRUZXJtaW5hbENhcGFiaWxpdGllcxIYChBzY3JvbGxiYWNr",
+            "X2xpbmVzGAEgASgNEhAKCG1pbl9jb2xzGAIgASgNEhAKCG1heF9jb2xzGAMg",
+            "ASgNEhAKCG1pbl9yb3dzGAQgASgNEhAKCG1heF9yb3dzGAUgASgNIo8CCgRU",
+            "YXNrEgoKAmlkGAEgASgJEgwKBGZyb20YAiABKAkSCgoCdG8YAyABKAkSDAoE",
+            "Ym9keRgEIAEoCRIOCgZzdGF0dXMYBSABKAkSEQoEbm90ZRgGIAEoCUgAiAEB",
+            "EhQKB3N1bW1hcnkYByABKAlIAYgBARISCgpjcmVhdGVkX21zGAggASgEEhIK",
+            "CnVwZGF0ZWRfbXMYCSABKAQSKgoGd29ya2VyGAogASgLMhUuc2xvcHdvcmxk",
+            "LldvcmtlclRhc2tIAogBARImCgdoaXN0b3J5GAsgAygLMhUuc2xvcHdvcmxk",
+            "LlRhc2tVcGRhdGVCBwoFX25vdGVCCgoIX3N1bW1hcnlCCQoHX3dvcmtlciJe",
+            "CgpUYXNrVXBkYXRlEg4KBnNlbmRlchgBIAEoCRIOCgZzdGF0dXMYAiABKAkS",
+            "EQoEbm90ZRgDIAEoCUgAiAEBEhQKDHRpbWVzdGFtcF9tcxgEIAEoBEIHCgVf",
+            "bm90ZSI+CgpXb3JrZXJUYXNrEg8KB3Nlc3Npb24YASABKAkSDgoGcGFyZW50",
+            "GAIgASgJEg8KB2R1cmFibGUYAyABKAgitQIKCkF1ZGlvU3RhdGUSDwoHcGxh",
+            "eWluZxgBIAEoCBITCgZzb3VyY2UYAiABKAlIAIgBARIOCgZ2b2x1bWUYAyAB",
+            "KAISEgoFZXJyb3IYBCABKAlIAYgBARISCgV0aXRsZRgFIAEoCUgCiAEBEhQK",
+            "B3Nlc3Npb24YBiABKAlIA4gBARIVCghzdG9wX2FjaxgHIAEoCUgEiAEBEiwK",
+            "CXNlbGVjdGlvbhgIIAEoCzIZLnNsb3B3b3JsZC5BdWRpb1NlbGVjdGlvbhIO",
+            "CgZhY3RpdmUYCSABKAgSFwoKcmVxdWVzdF9pZBgKIAEoCUgFiAEBQgkKB19z",
+            "b3VyY2VCCAoGX2Vycm9yQggKBl90aXRsZUIKCghfc2Vzc2lvbkILCglfc3Rv",
+            "cF9hY2tCDQoLX3JlcXVlc3RfaWQiRAoPU3RhdGlvbk1ldGFkYXRhEgwKBG5h",
+            "bWUYASABKAkSDgoGZG9uYXRlGAIgASgJEhMKC3RpdGxlX3JlZ2V4GAMgASgJ",
+            "IkkKDVN0YXRpb25TdHJlYW0SDAoEcmF0ZRgBIAEoDRILCgNrZXkYAiABKAkS",
+            "CwoDdXJsGAMgASgJEhAKCHBsYXlsaXN0GAQgASgIIoQBCgdTdGF0aW9uEgoK",
+            "AmlkGAEgASgJEhQKDGRlZmF1bHRfcmF0ZRgCIAEoDRIsCghtZXRhZGF0YRgD",
+            "IAEoCzIaLnNsb3B3b3JsZC5TdGF0aW9uTWV0YWRhdGESKQoHc3RyZWFtcxgE",
+            "IAMoCzIYLnNsb3B3b3JsZC5TdGF0aW9uU3RyZWFtIjYKDkp1a2Vib3hDYXRh",
+            "bG9nEiQKCHN0YXRpb25zGAEgAygLMhIuc2xvcHdvcmxkLlN0YXRpb24ieQoL",
+            "SnVrZWJveExpa2USCgoCYXQYASABKAkSDgoGc291cmNlGAIgASgJEg4KBmFy",
+            "dGlzdBgDIAEoCRINCgV0aXRsZRgEIAEoCRIXCg9vcmlnaW5hbF9hcnRpc3QY",
+            "BSABKAkSFgoOb3JpZ2luYWxfdGl0bGUYBiABKAkiUQoMSnVrZWJveExpa2Vz",
+            "EiUKBWxpa2VzGAEgAygLMhYuc2xvcHdvcmxkLkp1a2Vib3hMaWtlEgwKBHRl",
+            "eHQYAiABKAkSDAoEcGF0aBgDIAEoCSIyChBKdWtlYm94TGlrZXNFZGl0EgwK",
+            "BHRleHQYASABKAkSEAoIb3JpZ2luYWwYAiABKAkiLwoMUmVjb2duaXplUmVx",
+            "Eg8KB3N0YXRpb24YASABKAkSDgoGc3RyZWFtGAIgASgJIjAKD1JlY29nbml6",
+            "ZVJlc3VsdBIOCgZhcnRpc3QYASABKAkSDQoFdGl0bGUYAiABKAkiQwoNQ3Jl",
+            "YXRlVGFza1JlcRIPCgJ0bxgBIAEoCUgAiAEBEhEKBGJvZHkYAiABKAlIAYgB",
+            "AUIFCgNfdG9CBwoFX2JvZHki3AIKDlNwYXduV29ya2VyUmVxEhQKB3Byb2pl",
+            "Y3QYASABKAlIAIgBARIVCgh0ZW1wbGF0ZRgCIAEoCUgBiAEBEhEKBGJvZHkY",
+            "AyABKAlIAogBARIUCgdkdXJhYmxlGAQgASgISAOIAQESFQoId29ya3RyZWUY",
+            "BSABKAlIBIgBARIZCgxuZXdfd29ya3RyZWUYBiABKAhIBYgBARIRCgRiYXNl",
+            "GAcgASgJSAaIAQESGgoNd29ya3RyZWVfbmFtZRgIIAEoCUgHiAEBEhEKBG5h",
+            "bWUYCSABKAlICIgBAUIKCghfcHJvamVjdEILCglfdGVtcGxhdGVCBwoFX2Jv",
+            "ZHlCCgoIX2R1cmFibGVCCwoJX3dvcmt0cmVlQg8KDV9uZXdfd29ya3RyZWVC",
+            "BwoFX2Jhc2VCEAoOX3dvcmt0cmVlX25hbWVCBwoFX25hbWVKBAgKEAtSCnBs",
+            "YW5uZXJfaWQiSwoNVXBkYXRlVGFza1JlcRITCgZzdGF0dXMYASABKAlIAIgB",
+            "ARIRCgRub3RlGAIgASgJSAGIAQFCCQoHX3N0YXR1c0IHCgVfbm90ZSIdCg5S",
+            "ZW1vdmVUYXNrc1JlcRILCgNpZHMYASADKAkiKAoITGFiZWxSZXESEgoFbGFi",
+            "ZWwYASABKAlIAIgBAUIICgZfbGFiZWwiogEKFFNhdmVBZ2VudFRlbXBsYXRl",
+            "UmVxEhEKBG5hbWUYASABKAlIAIgBARIYCgtkZXNjcmlwdGlvbhgCIAEoCUgB",
+            "iAEBEhMKBnNvdXJjZRgDIAEoCUgCiAEBEhYKCWR1cGxpY2F0ZRgEIAEoCUgD",
+            "iAEBQgcKBV9uYW1lQg4KDF9kZXNjcmlwdGlvbkIJCgdfc291cmNlQgwKCl9k",
+            "dXBsaWNhdGUitAEKFkNyZWF0ZUFnZW50VGVtcGxhdGVSZXESEQoEbmFtZRgB",
+            "IAEoCUgAiAEBEhQKB3Byb2plY3QYAiABKAlIAYgBARIwCglvdmVycmlkZXMY",
+            "AyABKAsyGC5zbG9wd29ybGQuU2Vzc2lvbkNvbmZpZ0gCiAEBEhIKBXN0YXJ0",
+            "GAQgASgISAOIAQFCBwoFX25hbWVCCgoIX3Byb2plY3RCDAoKX292ZXJyaWRl",
+            "c0IICgZfc3RhcnQingQKBlJ1blJlcRIRCgRjb2xzGAEgASgNSACIAQESEQoE",
+            "cm93cxgCIAEoDUgBiAEBEhQKB3Byb2plY3QYAyABKAlIAogBARIRCgRraW5k",
+            "GAQgASgJSAOIAQESFAoHY29tbWFuZBgFIAEoCUgEiAEBEhEKBHBhdGgYBiAB",
+            "KAlIBYgBARIRCgRob2xkGAcgASgISAaIAQESEQoEdGV4dBgIIAEoCUgHiAEB",
+            "EhIKBWxhYmVsGAkgASgJSAiIAQESEQoEdGVtcBgKIAEoCEgJiAEBEhMKC3Jh",
+            "bmRvbV90aXBzGAsgAygJEhEKBGhvc3QYDCABKAhICogBARIbCg5hZ2VudF90",
+            "ZW1wbGF0ZRgNIAEoCUgLiAEBEhEKBGxpa2UYDiABKAlIDIgBARIVCgh3b3Jr",
+            "dHJlZRgPIAEoCUgNiAEBEhMKBmludGVudBgQIAEoCUgOiAEBEicKBnJlYWRl",
+            "chgWIAEoCzIXLnNsb3B3b3JsZC5SdW5SZWFkZXJSZXFCBwoFX2NvbHNCBwoF",
+            "X3Jvd3NCCgoIX3Byb2plY3RCBwoFX2tpbmRCCgoIX2NvbW1hbmRCBwoFX3Bh",
+            "dGhCBwoFX2hvbGRCBwoFX3RleHRCCAoGX2xhYmVsQgcKBV90ZW1wQgcKBV9o",
+            "b3N0QhEKD19hZ2VudF90ZW1wbGF0ZUIHCgVfbGlrZUILCglfd29ya3RyZWVC",
+            "CQoHX2ludGVudEoECBEQFiKOAQoMUnVuUmVhZGVyUmVxEhEKBHBhdGgYASAB",
+            "KAlIAIgBARIQCgNrZXkYAiABKAlIAYgBARISCgVzY29wZRgDIAEoCUgCiAEB",
+            "EhEKBGxpbmUYBCABKA1IA4gBARIOCgZwaW5uZWQYBSABKAhCBwoFX3BhdGhC",
+            "BgoEX2tleUIICgZfc2NvcGVCBwoFX2xpbmUiIQoPUmVhZGVyUGlubmVkUmVx",
+            "Eg4KBnBpbm5lZBgBIAEoCCI8CgxHaXRTZWxlY3Rpb24SDAoEcGF0aBgBIAEo",
+            "CRITCgZzdGF0dXMYAiABKAlIAIgBAUIJCgdfc3RhdHVzIrsCCg5HaXRNdXRh",
+            "dGlvblJlcRIPCgdwcm9qZWN0GAEgASgJEhAKCHdvcmt0cmVlGAIgASgJEhUK",
+            "DWV4cGVjdGVkX3Jvb3QYAyABKAkSKAoFc3RhZ2UYBCABKAsyFy5zbG9wd29y",
+            "bGQuR2l0U2VsZWN0aW9uSAASKgoHdW5zdGFnZRgFIAEoCzIXLnNsb3B3b3Js",
+            "ZC5HaXRTZWxlY3Rpb25IABIqCgdkaXNjYXJkGAYgASgLMhcuc2xvcHdvcmxk",
+            "LkdpdFNlbGVjdGlvbkgAEiUKCXN0YWdlX2FsbBgHIAEoCzIQLnNsb3B3b3Js",
+            "ZC5FbXB0eUgAEicKC3Vuc3RhZ2VfYWxsGAggASgLMhAuc2xvcHdvcmxkLkVt",
+            "cHR5SAASEAoGY29tbWl0GAkgASgJSABCCwoJb3BlcmF0aW9uIq8BCg1GaWxl",
+            "QWN0aW9uUmVxEhUKCHdvcmt0cmVlGAUgASgJSACIAQESFAoHcHJvamVjdBgB",
+            "IAEoCUgBiAEBEhEKBHBhdGgYAiABKAlIAogBARIUCgdjb21tYW5kGAMgASgJ",
+            "SAOIAQESEQoEaG9zdBgEIAEoCEgEiAEBQgsKCV93b3JrdHJlZUIKCghfcHJv",
+            "amVjdEIHCgVfcGF0aEIKCghfY29tbWFuZEIHCgVfaG9zdCIrCg1Db3B5UHJl",
+            "c2V0UmVxEhEKBG5hbWUYASABKAlIAIgBAUIHCgVfbmFtZSIkChRSZXBsYWNl",
+            "Q29uZmlnUmVxdWVzdBIMCgR0ZXh0GAEgASgJIksKEVByb2plY3RQcmV2aWV3",
+            "UmVxEhEKBG5hbWUYASABKAlIAIgBARIRCgR0ZW1wGAIgASgISAGIAQFCBwoF",
+            "X25hbWVCBwoFX3RlbXAirgEKDEhpZ2hsaWdodFJlcRIRCgR0ZXh0GAEgASgJ",
+            "SACIAQESFQoIbGFuZ3VhZ2UYAiABKAlIAYgBARITCgZlbmdpbmUYAyABKAlI",
+            "AogBARISCgV0aGVtZRgEIAEoCUgDiAEBEhQKB2NvbW1hbmQYBSABKAlIBIgB",
+            "AUIHCgVfdGV4dEILCglfbGFuZ3VhZ2VCCQoHX2VuZ2luZUIICgZfdGhlbWVC",
+            "CgoIX2NvbW1hbmQiMQoPSGlnaGxpZ2h0VGhlbWVzEg4KBmVuZ2luZRgBIAEo",
+            "CRIOCgZ0aGVtZXMYAiADKAkiXQoHRmlsZVJlcRIRCgRwYXRoGAEgASgJSACI",
+            "AQESEQoEbmFtZRgCIAEoCUgBiAEBEhEKBGtpbmQYAyABKAlIAogBAUIHCgVf",
+            "cGF0aEIHCgVfbmFtZUIHCgVfa2luZCJLCgdOYW1lUmVxEhEKBG5hbWUYASAB",
+            "KAlIAIgBARIWCglyb3dfZGVsdGEYAiABKAhIAYgBAUIHCgVfbmFtZUIMCgpf",
+            "cm93X2RlbHRhIkMKCVJlZHJhd1JlcRIRCgRjb2xzGAEgASgNSACIAQESEQoE",
+            "cm93cxgCIAEoDUgBiAEBQgcKBV9jb2xzQgcKBV9yb3dzIowBCg5BdWRpb1Nl",
+            "bGVjdGlvbhIUCgdzdGF0aW9uGAEgASgJSACIAQESEwoGc3RyZWFtGAIgASgJ",
+            "SAGIAQESDgoGbmNzcG90GAQgASgIEhIKBXRyYWNrGAUgASgJSAKIAQFCCgoI",
+            "X3N0YXRpb25CCQoHX3N0cmVhbUIICgZfdHJhY2tKBAgDEARSBGZpbGUixgEK",
+            "CFBhc3RlUmVxEhEKBG5hbWUYASABKAlIAIgBARIRCgR0ZXh0GAIgASgJSAGI",
+            "AQESFQoIdHJhY2VfaWQYAyABKAlIAogBARITCgZydW5faWQYBSABKARIA4gB",
+            "ARIXCgppbWFnZV9kYXRhGAYgASgMSASIAQFCBwoFX25hbWVCBwoFX3RleHRC",
+            "CwoJX3RyYWNlX2lkQgkKB19ydW5faWRCDQoLX2ltYWdlX2RhdGFKBAgEEAVS",
+            "EGhvc3RfZmlsZV9pbWFnZXMiYQoOUGFzdGVQcm9tcHRSZXESEQoEbmFtZRgB",
+            "IAEoCUgAiAEBEhMKBnByb21wdBgCIAEoCUgBiAEBEhMKC3JhbmRvbV90aXBz",
+            "GAMgAygJQgcKBV9uYW1lQgkKB19wcm9tcHQi3AEKCE1vdXNlUmVxEhEKBG5h",
+            "bWUYASABKAlIAIgBARITCgZhY3Rpb24YAiABKAlIAYgBARITCgZidXR0b24Y",
+            "AyABKA1IAogBARIQCgNjb2wYBCABKA1IA4gBARIQCgNyb3cYBSABKA1IBIgB",
+            "ARISCgVjb3VudBgGIAEoDUgFiAEBEhUKCHRyYWNlX2lkGAcgASgJSAaIAQFC",
+            "BwoFX25hbWVCCQoHX2FjdGlvbkIJCgdfYnV0dG9uQgYKBF9jb2xCBgoEX3Jv",
+            "d0IICgZfY291bnRCCwoJX3RyYWNlX2lkImkKCVNjcm9sbFJlcRIRCgRuYW1l",
+            "GAEgASgJSACIAQESEAoDb2ZmGAIgASgNSAGIAQESFwoKcmVxdWVzdF9pZBgD",
+            "IAEoBEgCiAEBQgcKBV9uYW1lQgYKBF9vZmZCDQoLX3JlcXVlc3RfaWQirAEK",
+            "B0tleXNSZXESEQoEbmFtZRgBIAEoCUgAiAEBEgwKBGtleXMYAiADKAkSFAoH",
+            "bGl0ZXJhbBgDIAEoCEgBiAEBEhUKCHRyYWNlX2lkGAUgASgJSAKIAQESEwoG",
+            "cnVuX2lkGAYgASgESAOIAQFCBwoFX25hbWVCCgoIX2xpdGVyYWxCCwoJX3Ry",
+            "YWNlX2lkQgkKB19ydW5faWRKBAgEEAVSC3JhbmRvbV90aXBzIl8KCVJlc2l6",
+            "ZVJlcRIRCgRuYW1lGAEgASgJSACIAQESEQoEY29scxgCIAEoDUgBiAEBEhEK",
+            "BHJvd3MYAyABKA1IAogBAUIHCgVfbmFtZUIHCgVfY29sc0IHCgVfcm93cyIH",
+            "CgVFbXB0eSIWCgVFcnJvchINCgVlcnJvchgBIAEoCSIRCgNBY2sSCgoCb2sY",
+            "ASABKAgiZgoGSGVhbHRoEgoKAm9rGAEgASgIEg8KB3ZlcnNpb24YAiABKAkS",
+            "EAoIaG9zdG5hbWUYAyABKAkSEwoLdG11eF9zb2NrZXQYBCABKAkSGAoQcHJv",
+            "dG9jb2xfdmVyc2lvbhgFIAEoDSI5Cg1TZXNzaW9uc1JlcGx5EigKCHNlc3Np",
+            "b25zGAEgAygLMhYuc2xvcHdvcmxkLlNlc3Npb25WaWV3IjUKDVByb2plY3Rz",
+            "UmVwbHkSJAoIcHJvamVjdHMYASADKAsyEi5zbG9wd29ybGQuUHJvamVjdCI3",
+            "CgxMaWJyYXJ5UmVwbHkSJwoHbGlicmFyeRgBIAMoCzIWLnNsb3B3b3JsZC5M",
+            "aWJyYXJ5SXRlbSJfCg5UZW1wbGF0ZXNSZXBseRIrCgl0ZW1wbGF0ZXMYASAD",
+            "KAsyGC5zbG9wd29ybGQuQWdlbnRUZW1wbGF0ZRIUCgdwcm9qZWN0GAIgASgJ",
+            "SACIAQFCCgoIX3Byb2plY3QiSAoOVGVtcGxhdGVSZXN1bHQSCgoCb2sYASAB",
+            "KAgSKgoIdGVtcGxhdGUYAiABKAsyGC5zbG9wd29ybGQuQWdlbnRUZW1wbGF0",
+            "ZSIsCg1TZXNzaW9uUmVzdWx0EgoKAm9rGAEgASgIEg8KB3Nlc3Npb24YAiAB",
+            "KAkiPwoPTGlicmVzcG90UmVzdWx0EgoKAm9rGAEgASgIEg8KB3Nlc3Npb24Y",
+            "AiABKAkSDwoHc2lnbl9pbhgDIAEoCCIrCgpUYXNrUmVzdWx0Eh0KBHRhc2sY",
+            "ASABKAsyDy5zbG9wd29ybGQuVGFzayIsCgpUYXNrc1JlcGx5Eh4KBXRhc2tz",
+            "GAEgAygLMg8uc2xvcHdvcmxkLlRhc2siGgoHUmVtb3ZlZBIPCgdyZW1vdmVk",
+            "GAEgASgEIlgKDFdvcmtlclJlc3VsdBIdCgR0YXNrGAEgASgLMg8uc2xvcHdv",
+            "cmxkLlRhc2sSKQoGd29ya2VyGAIgASgLMhkuc2xvcHdvcmxkLldvcmtlcklk",
+            "ZW50aXR5IlAKDldvcmtlcklkZW50aXR5EgwKBG5hbWUYASABKAkSDwoHc2Vz",
+            "c2lvbhgCIAEoCRIOCgZwYXJlbnQYAyABKAkSDwoHZHVyYWJsZRgEIAEoCCIa",
+            "CgpQYXRoUmVzdWx0EgwKBHBhdGgYASABKAkiNwoKVGV4dFJlc3VsdBIMCgR0",
+            "ZXh0GAEgASgJEgwKBHBhdGgYAiABKAkSDQoFYnl0ZXMYAyABKAQiOAoLSW1h",
+            "Z2VSZXN1bHQSDAoEcGF0aBgBIAEoCRIMCgRkYXRhGAIgASgMEg0KBWJ5dGVz",
+            "GAMgASgEIioKDE91dHB1dFJlc3VsdBIKCgJvaxgBIAEoCBIOCgZvdXRwdXQY",
+            "AiABKAkicgoMUHJlc2V0c1JlcGx5EgsKA2RpchgDIAEoCRIpCgdwcmVzZXRz",
+            "GAEgAygLMhguc2xvcHdvcmxkLlNhbmRib3hQcmVzZXQSKgoIY29tbWFuZHMY",
+            "AiADKAsyGC5zbG9wd29ybGQuQ29tbWFuZFByZXNldCJSCgpEZXNrdG9wQXBw",
+            "EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSGQoMZGVza3RvcF9maWxlGAMg",
+            "ASgJSACIAQFCDwoNX2Rlc2t0b3BfZmlsZSIwCglBcHBzUmVwbHkSIwoEYXBw",
+            "cxgBIAMoCzIVLnNsb3B3b3JsZC5EZXNrdG9wQXBwIpsBCgtTdG9yZWRTdGF0",
+            "ZRIMCgRraW5kGAEgASgJEgsKA2tleRgCIAEoCRIUCgdzZXNzaW9uGAMgASgJ",
+            "SACIAQESDAoEcGF0aBgEIAEoCRINCgVieXRlcxgFIAEoBBIQCghtb2RpZmll",
+            "ZBgGIAEoBBIUCgdwcm9qZWN0GAcgASgJSAGIAQFCCgoIX3Nlc3Npb25CCgoI",
+            "X3Byb2plY3QiNwoMU3RvcmVkU3RhdGVzEicKB2VudHJpZXMYASADKAsyFi5z",
+            "bG9wd29ybGQuU3RvcmVkU3RhdGUiMAoORmlsZVN0YXRSZXN1bHQSDwoHaXNf",
+            "ZmlsZRgBIAEoCBINCgVzdGFtcBgCIAEoCSKzAQoMQnJvd3NlUmVzdWx0EgwK",
+            "BHBhdGgYASABKAkSEwoGcGFyZW50GAIgASgJSACIAQESDAoEZGlycxgDIAMo",
+            "CRISCgplbXB0eV9kaXJzGAQgAygJEhcKD2dpdGlnbm9yZWRfZGlycxgFIAMo",
+            "CRINCgVmaWxlcxgGIAMoCRIYChBnaXRpZ25vcmVkX2ZpbGVzGAcgAygJEhEK",
+            "CXRydW5jYXRlZBgIIAEoCEIJCgdfcGFyZW50IkcKC1NlYXJjaE1hdGNoEgwK",
+            "BHBhdGgYASABKAkSDAoEbGluZRgCIAEoBBIOCgZjb2x1bW4YAyABKAQSDAoE",
+            "dGV4dBgEIAEoCSJYCgxTZWFyY2hSZXN1bHQSDAoEcGF0aBgBIAEoCRInCgdt",
+            "YXRjaGVzGAIgAygLMhYuc2xvcHdvcmxkLlNlYXJjaE1hdGNoEhEKCXRydW5j",
+            "YXRlZBgDIAEoCCKHAQoHR2l0RmlsZRITCgZzb3VyY2UYBSABKAlIAIgBARIM",
+            "CgRwYXRoGAEgASgJEg4KBnN0YXR1cxgCIAEoCRISCgVhZGRlZBgDIAEoBEgB",
+            "iAEBEhQKB2RlbGV0ZWQYBCABKARIAogBAUIJCgdfc291cmNlQggKBl9hZGRl",
+            "ZEIKCghfZGVsZXRlZCLlAQoJR2l0UmVzdWx0EgwKBHJlcG8YASABKAgSDAoE",
+            "cGF0aBgCIAEoCRIMCgRyb290GAMgASgJEg4KBmJyYW5jaBgEIAEoCRIPCgdj",
+            "aGFuZ2VkGAUgASgEEhIKBWFkZGVkGAYgASgESACIAQESFAoHZGVsZXRlZBgH",
+            "IAEoBEgBiAEBEhEKCXRydW5jYXRlZBgIIAEoCBIXCg9jb3VudHNfY29tcGxl",
+            "dGUYCSABKAgSIQoFZmlsZXMYCiADKAsyEi5zbG9wd29ybGQuR2l0RmlsZUII",
+            "CgZfYWRkZWRCCgoIX2RlbGV0ZWQilQIKBkNvbmZpZxIhCgZkYWVtb24YASAB",
+            "KAsyES5zbG9wd29ybGQuRGFlbW9uEiUKCGRlZmF1bHRzGAIgASgLMhMuc2xv",
+            "cHdvcmxkLkRlZmF1bHRzEiwKCGNvbW1hbmRzGAMgASgLMhouc2xvcHdvcmxk",
+            "LkNvbW1hbmREZWZhdWx0cxIjCgdwcm9qZWN0GAQgAygLMhIuc2xvcHdvcmxk",
+            "LlByb2plY3QSKQoHc2Vzc2lvbhgFIAMoCzIYLnNsb3B3b3JsZC5TZXNzaW9u",
+            "Q29uZmlnEjEKDWhvc3RfdGVybWluYWwYBiADKAsyGi5zbG9wd29ybGQuSG9z",
+            "dFRlcm1pbmFsQ2ZnSgQIBxAIUgpzdGF0ZV9ydWxlIugBCg5Db25maWdNZXRh",
+            "ZGF0YRIjCghkZWZhdWx0cxgBIAEoCzIRLnNsb3B3b3JsZC5Db25maWcSMwoN",
+            "dXNhZ2VfY2F0YWxvZxgCIAMoCzIcLnNsb3B3b3JsZC5Vc2FnZUNhdGFsb2dF",
+            "bnRyeRIWCg50ZW1wb3Jhcnlfcm9vdBgDIAEoCRIxCgh0ZXJtaW5hbBgEIAEo",
+            "CzIfLnNsb3B3b3JsZC5UZXJtaW5hbENhcGFiaWxpdGllcxIxCg1hdXRvX2Nv",
+            "bW1hbmRzGAUgASgLMhouc2xvcHdvcmxkLkNvbW1hbmREZWZhdWx0cyJ6CgxD",
+            "b25maWdSZXN1bHQSDAoEcGF0aBgBIAEoCRIMCgR0ZXh0GAIgASgJEiEKBnZh",
+            "bHVlcxgDIAEoCzIRLnNsb3B3b3JsZC5Db25maWcSKwoIbWV0YWRhdGEYBCAB",
+            "KAsyGS5zbG9wd29ybGQuQ29uZmlnTWV0YWRhdGEiRwoLQ29uZmlnUGF0Y2gS",
+            "KQoGdmFsdWVzGAEgASgLMhkuc2xvcHdvcmxkLkVkaXRhYmxlQ29uZmlnEg0K",
+            "BXBhdGhzGAIgAygJIv0BChNTYXZlVGVtcGxhdGVSZXF1ZXN0EhEKBG5hbWUY",
+            "ASABKAlIAIgBARIYCgtkZXNjcmlwdGlvbhgCIAEoCUgBiAEBEhMKBnNvdXJj",
+            "ZRgDIAEoCUgCiAEBEhYKCWR1cGxpY2F0ZRgEIAEoCUgDiAEBEhQKB3ZlcnNp",
+            "b24YBSABKARIBIgBARIyCghkZWZhdWx0cxgHIAEoCzIgLnNsb3B3b3JsZC5B",
+            "Z2VudFRlbXBsYXRlRGVmYXVsdHNCBwoFX25hbWVCDgoMX2Rlc2NyaXB0aW9u",
+            "QgkKB19zb3VyY2VCDAoKX2R1cGxpY2F0ZUIKCghfdmVyc2lvbkoECAYQByKr",
+            "AQoIUnVuV2hlcmUSEQoEY29scxgBIAEoDUgAiAEBEhEKBHJvd3MYAiABKA1I",
+            "AYgBARIUCgdwcm9qZWN0GAMgASgJSAKIAQESDAoEdGVtcBgEIAEoCBITCgty",
+            "YW5kb21fdGlwcxgFIAMoCRIVCgh3b3JrdHJlZRgGIAEoCUgDiAEBQgcKBV9j",
+            "b2xzQgcKBV9yb3dzQgoKCF9wcm9qZWN0QgsKCV93b3JrdHJlZSK2AQoWU2V0",
+            "dGluZ3NQcmV2aWV3UmVxdWVzdBIQCghleGlzdGluZxgBIAEoCRIpCgdzZXNz",
+            "aW9uGAIgASgLMhguc2xvcHdvcmxkLlNlc3Npb25Db25maWcSIwoHcHJvamVj",
+            "dBgDIAEoCzISLnNsb3B3b3JsZC5Qcm9qZWN0EioKCHRlbXBsYXRlGAQgASgL",
+            "Mhguc2xvcHdvcmxkLkFnZW50VGVtcGxhdGUSDgoGcmVjaXBlGAUgASgIIi0K",
+            "DFByZXZpZXdGaWVsZBINCgVsYWJlbBgBIAEoCRIOCgZ2YWx1ZXMYAiADKAki",
+            "SAoSUHJldmlld0RlZmluaXRpb25zEjIKCGRlZmF1bHRzGAEgASgLMiAuc2xv",
+            "cHdvcmxkLkFnZW50VGVtcGxhdGVEZWZhdWx0cyKeAQoPU2V0dGluZ3NQcmV2",
+            "aWV3Eg0KBXRpdGxlGAEgASgJEhAKCHN1YnRpdGxlGAIgASgJEg0KBW5vdGVz",
+            "GAMgAygJEicKBmZpZWxkcxgEIAMoCzIXLnNsb3B3b3JsZC5QcmV2aWV3Rmll",
+            "bGQSMgoLZGVmaW5pdGlvbnMYBSABKAsyHS5zbG9wd29ybGQuUHJldmlld0Rl",
+            "ZmluaXRpb25zIqABCgpMYXVuY2hQbGFuEg8KB3ZlcnNpb24YASABKA0SDwoH",
+            "c2Vzc2lvbhgCIAEoCRIOCgZsaW1pdHMYAyADKAkSDQoFcGFzdGEYBCADKAkS",
+            "DQoFYndyYXAYBSADKAkSEwoLZW52aXJvbm1lbnQYBiADKAkSDgoGbW91bnRz",
+            "GAcgAygJEg8KB2NvbW1hbmQYCCADKAkSDAoEYXJndhgJIAMoCSJICgtQcm9j",
+            "ZXNzVmlldxILCgNwaWQYASABKA0SDAoEcHBpZBgCIAEoDRIMCgRhcmd2GAMg",
+            "AygJEhAKCGluX3Njb3BlGAQgASgIIn4KDUxpdmVQcm9jZXNzZXMSDgoGc3Rh",
+            "dHVzGAEgASgJEhUKCHBhbmVfcGlkGAIgASgNSACIAQESDgoGc291cmNlGAMg",
+            "ASgJEikKCXByb2Nlc3NlcxgEIAMoCzIWLnNsb3B3b3JsZC5Qcm9jZXNzVmll",
+            "d0ILCglfcGFuZV9waWQijwEKDVNhbmRib3hSZXBvcnQSDwoHc2Vzc2lvbhgB",
+            "IAEoCRIMCgRob3N0GAIgASgIEiMKBHBsYW4YAyABKAsyFS5zbG9wd29ybGQu",
+            "TGF1bmNoUGxhbhImCgRsaXZlGAQgASgLMhguc2xvcHdvcmxkLkxpdmVQcm9j",
+            "ZXNzZXMSEgoKY29tcGFyaXNvbhgFIAEoCSKcAgoMQXVkaW9SZXF1ZXN0EhMK",
+            "BnZvbHVtZRgDIAEoAkgBiAEBEi4KCXNlbGVjdGlvbhgBIAEoCzIZLnNsb3B3",
+            "b3JsZC5BdWRpb1NlbGVjdGlvbkgAEiAKBHN0b3AYAiABKAsyEC5zbG9wd29y",
+            "bGQuRW1wdHlIABITCgl0cmFuc3BvcnQYBSABKAlIABIXCgpzdG9wX3Rva2Vu",
+            "GAQgASgJSAKIAQESFwoKcmVxdWVzdF9pZBgGIAEoCUgDiAEBEhYKDmhpZGRl",
+            "bl9zb3VyY2VzGAcgAygJEhMKC2tlZXBfdm9sdW1lGAggASgIQggKBmNoYW5n",
+            "ZUIJCgdfdm9sdW1lQg0KC19zdG9wX3Rva2VuQg0KC19yZXF1ZXN0X2lkIqcD",
+            "Cg1DbGllbnRNZXNzYWdlEiYKBnJlZHJhdxgBIAEoCzIULnNsb3B3b3JsZC5S",
+            "ZWRyYXdSZXFIABIhCgNzdWIYAiABKAsyEi5zbG9wd29ybGQuTmFtZVJlcUgA",
+            "EiMKBXVuc3ViGAMgASgLMhIuc2xvcHdvcmxkLk5hbWVSZXFIABIiCgRrZXlz",
+            "GAQgASgLMhIuc2xvcHdvcmxkLktleXNSZXFIABImCgZyZXNpemUYBSABKAsy",
+            "FC5zbG9wd29ybGQuUmVzaXplUmVxSAASJgoGc2Nyb2xsGAYgASgLMhQuc2xv",
+            "cHdvcmxkLlNjcm9sbFJlcUgAEiQKBW1vdXNlGAcgASgLMhMuc2xvcHdvcmxk",
+            "Lk1vdXNlUmVxSAASJAoFcGFzdGUYCCABKAsyEy5zbG9wd29ybGQuUGFzdGVS",
+            "ZXFIABIxCgxwYXN0ZV9wcm9tcHQYCSABKAsyGS5zbG9wd29ybGQuUGFzdGVQ",
+            "cm9tcHRSZXFIABIoCgVhdWRpbxgKIAEoCzIXLnNsb3B3b3JsZC5BdWRpb1Jl",
+            "cXVlc3RIAEIJCgdwYXlsb2FkIjwKDkNsaXBib2FyZFdyaXRlEgwKBG5hbWUY",
+            "ASABKAkSDgoGcnVuX2lkGAIgASgEEgwKBHRleHQYAyABKAkiawoRQ2xpZW50",
+            "UHJlZmVyZW5jZXMSEAoIcmV2aXNpb24YASABKAQSEwoLc2hhcmVkX2pzb24Y",
+            "AiABKAkSEwoLZGV2aWNlX2pzb24YAyABKAkSGgoSY2FuX2ltcG9ydF9wcm9m",
+            "aWxlGAQgASgIIqMBChdDbGllbnRQcmVmZXJlbmNlc1VwZGF0ZRIeChFleHBl",
+            "Y3RlZF9yZXZpc2lvbhgBIAEoBEgAiAEBEhgKC3NoYXJlZF9qc29uGAIgASgJ",
+            "SAGIAQESGAoLZGV2aWNlX2pzb24YAyABKAlIAogBAUIUChJfZXhwZWN0ZWRf",
+            "cmV2aXNpb25CDgoMX3NoYXJlZF9qc29uQg4KDF9kZXZpY2VfanNvbiJFChdD",
+            "bGllbnRQcmVmZXJlbmNlc0ltcG9ydBIZCgxwcm9maWxlX3RleHQYASABKAlI",
+            "AIgBAUIPCg1fcHJvZmlsZV90ZXh0IiwKGENsaWVudFByZWZlcmVuY2VzQ2hh",
+            "bmdlZBIQCghyZXZpc2lvbhgBIAEoBCI+Cg5Ccm93c2VyUGFpcmluZxIMCgRj",
+            "b2RlGAEgASgJEhMKBm9yaWdpbhgCIAEoCUgAiAEBQgkKB19vcmlnaW4iPwoO",
+            "QnJvd3NlclNlc3Npb24SCgoCaWQYASABKAkSDQoFbGFiZWwYAiABKAkSEgoK",
+            "Y3JlYXRlZF9tcxgDIAEoBCI+Cg9Ccm93c2VyU2Vzc2lvbnMSKwoIc2Vzc2lv",
+            "bnMYASADKAsyGS5zbG9wd29ybGQuQnJvd3NlclNlc3Npb24i8AMKBUV2ZW50",
+            "Ei8KDGNhcGFiaWxpdGllcxgBIAEoCzIXLnNsb3B3b3JsZC5DYXBhYmlsaXRp",
+            "ZXNIABIsCghzZXNzaW9ucxgCIAEoCzIYLnNsb3B3b3JsZC5TZXNzaW9uc1Jl",
+            "cGx5SAASLAoIcHJvamVjdHMYAyABKAsyGC5zbG9wd29ybGQuUHJvamVjdHNS",
+            "ZXBseUgAEioKB2xpYnJhcnkYBCABKAsyFy5zbG9wd29ybGQuTGlicmFyeVJl",
+            "cGx5SAASJwoGc2NyZWVuGAUgASgLMhUuc2xvcHdvcmxkLlNjcmVlblZpZXdI",
+            "ABIpCgV1c2FnZRgGIAEoCzIYLnNsb3B3b3JsZC5Vc2FnZVNuYXBzaG90SAAS",
+            "JgoFYXVkaW8YByABKAsyFS5zbG9wd29ybGQuQXVkaW9TdGF0ZUgAEiwKB2p1",
+            "a2Vib3gYCCABKAsyGS5zbG9wd29ybGQuSnVrZWJveENhdGFsb2dIABIuCglj",
+            "bGlwYm9hcmQYCSABKAsyGS5zbG9wd29ybGQuQ2xpcGJvYXJkV3JpdGVIABJJ",
+            "ChpjbGllbnRfcHJlZmVyZW5jZXNfY2hhbmdlZBgKIAEoCzIjLnNsb3B3b3Js",
+            "ZC5DbGllbnRQcmVmZXJlbmNlc0NoYW5nZWRIAEIJCgdwYXlsb2FkIncKDVBy",
+            "ZXNldFJlcXVlc3QSKwoHc2FuZGJveBgBIAEoCzIYLnNsb3B3b3JsZC5TYW5k",
+            "Ym94UHJlc2V0SAASKwoHY29tbWFuZBgCIAEoCzIYLnNsb3B3b3JsZC5Db21t",
+            "YW5kUHJlc2V0SABCDAoKZGVmaW5pdGlvbiI/ChRQcm9qZWN0UHJldmlld1Jl",
+            "c3VsdBIMCgRuYW1lGAEgASgJEgwKBHRlbXAYAiABKAgSCwoDZGlyGAMgASgJ",
+            "IogBCg5FZGl0YWJsZUNvbmZpZxIhCgZkYWVtb24YASABKAsyES5zbG9wd29y",
+            "bGQuRGFlbW9uEiUKCGRlZmF1bHRzGAIgASgLMhMuc2xvcHdvcmxkLkRlZmF1",
+            "bHRzEiwKCGNvbW1hbmRzGAMgASgLMhouc2xvcHdvcmxkLkNvbW1hbmREZWZh",
+            "dWx0cyIsCg5CaW5hcnlMb2NhdGlvbhIMCgRuYW1lGAEgASgJEgwKBHBhdGgY",
+            "AiABKAkiOwoMV2hlcmVJc1JlcGx5EisKCGJpbmFyaWVzGAEgAygLMhkuc2xv",
+            "cHdvcmxkLkJpbmFyeUxvY2F0aW9uIuIBCghXb3JrdHJlZRIKCgJpZBgBIAEo",
+            "CRISCgpwcm9qZWN0X2lkGAIgASgJEgwKBG5hbWUYAyABKAkSDAoEcGF0aBgE",
+            "IAEoCRISCgpyZXBvc2l0b3J5GAUgASgJEg8KB21hbmFnZWQYBiABKAgSFgoO",
+            "aW5pdGlhbF9icmFuY2gYByABKAkSDAoEYmFzZRgIIAEoCRINCgVwaGFzZRgJ",
+            "IAEoCRINCgVlcnJvchgKIAEoCRIOCgZicmFuY2gYCyABKAkSDAoEaGVhZBgM",
+            "IAEoCRITCgthdHRhY2htZW50cxgNIAMoCSI4Cg5Xb3JrdHJlZXNSZXBseRIm",
+            "Cgl3b3JrdHJlZXMYASADKAsyEy5zbG9wd29ybGQuV29ya3RyZWUieAoRQ3Jl",
+            "YXRlV29ya3RyZWVSZXESDwoHcHJvamVjdBgBIAEoCRIRCgRuYW1lGAIgASgJ",
+            "SACIAQESEQoEYmFzZRgDIAEoCUgBiAEBEhEKBHBhdGgYBCABKAlIAogBAUIH",
+            "CgVfbmFtZUIHCgVfYmFzZUIHCgVfcGF0aCIeCgxXb3JrdHJlZUJhc2USDgoG",
+            "Y29tbWl0GAEgASgJIi0KEFRhc2tCYXRjaEZhaWx1cmUSCgoCaWQYASABKAkS",
+            "DQoFZXJyb3IYAiABKAkiugEKD1Rhc2tCYXRjaFJlc3VsdBIRCgljb21taXR0",
+            "ZWQYASADKAkSEQoJdW5jaGFuZ2VkGAIgAygJEg4KBmFic2VudBgDIAMoCRIr",
+            "CgZmYWlsZWQYBCADKAsyGy5zbG9wd29ybGQuVGFza0JhdGNoRmFpbHVyZRIT",
+            "Cgt1bmF0dGVtcHRlZBgFIAMoCRIeCgV0YXNrcxgGIAMoCzIPLnNsb3B3b3Js",
+            "ZC5UYXNrEg8KB3JlbW92ZWQYByABKAQiNgoTQXVkaW9PdXRwdXRTZXR0aW5n",
+            "cxIPCgdiYWNrZW5kGAEgASgJEg4KBmRldmljZRgCIAEoCSItChFBdWRpb091",
+            "dHB1dERldmljZRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJIt8BCgxBdWRp",
+            "b091dHB1dHMSLQoHZGV2aWNlcxgBIAMoCzIcLnNsb3B3b3JsZC5BdWRpb091",
+            "dHB1dERldmljZRIaCg1hY3RpdmVfZGV2aWNlGAIgASgJSACIAQESPgoMYXV0",
+            "b19kZXZpY2VzGAMgAygLMiguc2xvcHdvcmxkLkF1ZGlvT3V0cHV0cy5BdXRv",
+            "RGV2aWNlc0VudHJ5GjIKEEF1dG9EZXZpY2VzRW50cnkSCwoDa2V5GAEgASgJ",
+            "Eg0KBXZhbHVlGAIgASgJOgI4AUIQCg5fYWN0aXZlX2RldmljZSJdCgxCb2Fy",
+            "ZENhdGFsb2cSJwoGYm9hcmRzGAEgAygLMhcuc2xvcHdvcmxkLlByb2plY3RC",
+            "b2FyZBIRCgljYW5fd3JpdGUYAiABKAgSEQoJY2FuX2FkbWluGAMgASgIInMK",
+            "DFByb2plY3RCb2FyZBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhAKCGFy",
+            "Y2hpdmVkGAMgASgIEicKB2NvbHVtbnMYBCADKAsyFi5zbG9wd29ybGQuQm9h",
+            "cmRDb2x1bW4SDgoGcHJlZml4GAUgASgJIkwKC0JvYXJkQ29sdW1uEgoKAmlk",
+            "GAEgASgJEgwKBG5hbWUYAiABKAkSIwoFY2FyZHMYAyADKAsyFC5zbG9wd29y",
+            "bGQuQm9hcmRDYXJkIuwBCglCb2FyZENhcmQSCgoCaWQYASABKAkSDQoFdGl0",
+            "bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSEAoIYXNzaWduZWUYBCAB",
+            "KAkSKQoIY29tbWVudHMYBSADKAsyFy5zbG9wd29ybGQuQm9hcmRDb21tZW50",
+            "EiMKBWxpbmtzGAYgAygLMhQuc2xvcHdvcmxkLkJvYXJkTGluaxIpCghhY3Rp",
+            "dml0eRgHIAMoCzIXLnNsb3B3b3JsZC5Cb2FyZENvbW1lbnQSCwoDa2V5GAgg",
+            "ASgJEhUKDXByZXZpb3VzX2tleXMYCSADKAkiTgoMQm9hcmRDb21tZW50EgoK",
+            "AmlkGAQgASgDEg4KBmF1dGhvchgBIAEoCRIMCgR0ZXh0GAIgASgJEhQKDHRp",
+            "bWVzdGFtcF9tcxgDIAEoAyIpCglCb2FyZExpbmsSDAoEa2luZBgBIAEoCRIO",
+            "CgZ0YXJnZXQYAiABKAkipwEKCUJvYXJkRWRpdBIOCgZhY3Rpb24YASABKAkS",
+            "DQoFYm9hcmQYAiABKAkSDgoGY29sdW1uGAMgASgJEgwKBGNhcmQYBCABKAkS",
+            "DgoGYmVmb3JlGAUgASgJEgwKBHRleHQYBiABKAkSDAoEa2luZBgHIAEoCRIP",
+            "Cgdjb25maXJtGAggASgIEhAKCGVudHJ5X2lkGAkgASgDEg4KBnByZWZpeBgK",
+            "IAEoCUIRqgIOU2xvcFdvcmxkLldpcmViBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -562,7 +564,7 @@ namespace SlopWorld.Wire {
             new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.UsageCatalogEntry), global::SlopWorld.Wire.UsageCatalogEntry.Parser, new[]{ "Key", "Label", "Provider", "Unit", "Rank", "DefaultPoll" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.UsageRow), global::SlopWorld.Wire.UsageRow.Parser, new[]{ "Key", "Label", "Provider", "Unit", "Rank", "Poll", "Stale", "Window" }, new[]{ "Window" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.UsageSnapshot), global::SlopWorld.Wire.UsageSnapshot.Parser, new[]{ "Ok", "Error", "Plan", "FetchedMs", "Sources", "FailedSources", "Windows", "Catalog", "Rows", "SourceFetchedMs" }, new[]{ "Error" }, null, null, new pbr::GeneratedClrTypeInfo[] { null, }),
-            new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.Capabilities), global::SlopWorld.Wire.Capabilities.Parser, new[]{ "Runtime", "AudioPlayback", "DesktopOpen", "PerSessionLimits", "HostNetworkIsContainer", "HostTerminalsAreContainer", "Terminal", "Ncspot", "LandlockAvailable", "Hostname", "RadioRelay", "SharedAudioTransport", "Songrec" }, new[]{ "LandlockAvailable" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.Capabilities), global::SlopWorld.Wire.Capabilities.Parser, new[]{ "Runtime", "AudioPlayback", "DesktopOpen", "PerSessionLimits", "HostNetworkIsContainer", "HostTerminalsAreContainer", "Terminal", "Ncspot", "LandlockAvailable", "Hostname", "RadioRelay", "SharedAudioTransport", "Songrec", "Librespot" }, new[]{ "LandlockAvailable" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.TerminalCapabilities), global::SlopWorld.Wire.TerminalCapabilities.Parser, new[]{ "ScrollbackLines", "MinCols", "MaxCols", "MinRows", "MaxRows" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.Task), global::SlopWorld.Wire.Task.Parser, new[]{ "Id", "From", "To", "Body", "Status", "Note", "Summary", "CreatedMs", "UpdatedMs", "Worker", "History" }, new[]{ "Note", "Summary", "Worker" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.TaskUpdate), global::SlopWorld.Wire.TaskUpdate.Parser, new[]{ "Sender", "Status", "Note", "TimestampMs" }, new[]{ "Note" }, null, null, null),
@@ -615,6 +617,7 @@ namespace SlopWorld.Wire {
             new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.TemplatesReply), global::SlopWorld.Wire.TemplatesReply.Parser, new[]{ "Templates", "Project" }, new[]{ "Project" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.TemplateResult), global::SlopWorld.Wire.TemplateResult.Parser, new[]{ "Ok", "Template" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.SessionResult), global::SlopWorld.Wire.SessionResult.Parser, new[]{ "Ok", "Session" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.LibrespotResult), global::SlopWorld.Wire.LibrespotResult.Parser, new[]{ "Ok", "Session", "SignIn" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.TaskResult), global::SlopWorld.Wire.TaskResult.Parser, new[]{ "Task" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.TasksReply), global::SlopWorld.Wire.TasksReply.Parser, new[]{ "Tasks" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.Removed), global::SlopWorld.Wire.Removed.Parser, new[]{ "Removed_" }, null, null, null, null),
@@ -17489,6 +17492,7 @@ namespace SlopWorld.Wire {
       radioRelay_ = other.radioRelay_;
       sharedAudioTransport_ = other.sharedAudioTransport_;
       songrec_ = other.songrec_;
+      librespot_ = other.librespot_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -17675,6 +17679,21 @@ namespace SlopWorld.Wire {
       }
     }
 
+    /// <summary>Field number for the "librespot" field.</summary>
+    public const int LibrespotFieldNumber = 15;
+    private bool librespot_;
+    /// <summary>
+    /// librespot is on the daemon's PATH: Spotify can play on "This device".
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Librespot {
+      get { return librespot_; }
+      set {
+        librespot_ = value;
+      }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -17703,6 +17722,7 @@ namespace SlopWorld.Wire {
       if (RadioRelay != other.RadioRelay) return false;
       if (SharedAudioTransport != other.SharedAudioTransport) return false;
       if (Songrec != other.Songrec) return false;
+      if (Librespot != other.Librespot) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -17723,6 +17743,7 @@ namespace SlopWorld.Wire {
       if (RadioRelay != false) hash ^= RadioRelay.GetHashCode();
       if (SharedAudioTransport != false) hash ^= SharedAudioTransport.GetHashCode();
       if (Songrec != false) hash ^= Songrec.GetHashCode();
+      if (Librespot != false) hash ^= Librespot.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -17793,6 +17814,10 @@ namespace SlopWorld.Wire {
         output.WriteRawTag(112);
         output.WriteBool(Songrec);
       }
+      if (Librespot != false) {
+        output.WriteRawTag(120);
+        output.WriteBool(Librespot);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -17855,6 +17880,10 @@ namespace SlopWorld.Wire {
         output.WriteRawTag(112);
         output.WriteBool(Songrec);
       }
+      if (Librespot != false) {
+        output.WriteRawTag(120);
+        output.WriteBool(Librespot);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -17902,6 +17931,9 @@ namespace SlopWorld.Wire {
         size += 1 + 1;
       }
       if (Songrec != false) {
+        size += 1 + 1;
+      }
+      if (Librespot != false) {
         size += 1 + 1;
       }
       if (_unknownFields != null) {
@@ -17957,6 +17989,9 @@ namespace SlopWorld.Wire {
       }
       if (other.Songrec != false) {
         Songrec = other.Songrec;
+      }
+      if (other.Librespot != false) {
+        Librespot = other.Librespot;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -18032,6 +18067,10 @@ namespace SlopWorld.Wire {
             Songrec = input.ReadBool();
             break;
           }
+          case 120: {
+            Librespot = input.ReadBool();
+            break;
+          }
         }
       }
     #endif
@@ -18104,6 +18143,10 @@ namespace SlopWorld.Wire {
           }
           case 112: {
             Songrec = input.ReadBool();
+            break;
+          }
+          case 120: {
+            Librespot = input.ReadBool();
             break;
           }
         }
@@ -34863,6 +34906,281 @@ namespace SlopWorld.Wire {
 
   }
 
+  /// <summary>
+  /// The librespot device's terminal, and whether it still waits for a sign-in there.
+  /// </summary>
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class LibrespotResult : pb::IMessage<LibrespotResult>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<LibrespotResult> _parser = new pb::MessageParser<LibrespotResult>(() => new LibrespotResult());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<LibrespotResult> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[88]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public LibrespotResult() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public LibrespotResult(LibrespotResult other) : this() {
+      ok_ = other.ok_;
+      session_ = other.session_;
+      signIn_ = other.signIn_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public LibrespotResult Clone() {
+      return new LibrespotResult(this);
+    }
+
+    /// <summary>Field number for the "ok" field.</summary>
+    public const int OkFieldNumber = 1;
+    private bool ok_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Ok {
+      get { return ok_; }
+      set {
+        ok_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "session" field.</summary>
+    public const int SessionFieldNumber = 2;
+    private string session_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Session {
+      get { return session_; }
+      set {
+        session_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    /// <summary>Field number for the "sign_in" field.</summary>
+    public const int SignInFieldNumber = 3;
+    private bool signIn_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool SignIn {
+      get { return signIn_; }
+      set {
+        signIn_ = value;
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as LibrespotResult);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(LibrespotResult other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (Ok != other.Ok) return false;
+      if (Session != other.Session) return false;
+      if (SignIn != other.SignIn) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (Ok != false) hash ^= Ok.GetHashCode();
+      if (Session.Length != 0) hash ^= Session.GetHashCode();
+      if (SignIn != false) hash ^= SignIn.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (Ok != false) {
+        output.WriteRawTag(8);
+        output.WriteBool(Ok);
+      }
+      if (Session.Length != 0) {
+        output.WriteRawTag(18);
+        output.WriteString(Session);
+      }
+      if (SignIn != false) {
+        output.WriteRawTag(24);
+        output.WriteBool(SignIn);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (Ok != false) {
+        output.WriteRawTag(8);
+        output.WriteBool(Ok);
+      }
+      if (Session.Length != 0) {
+        output.WriteRawTag(18);
+        output.WriteString(Session);
+      }
+      if (SignIn != false) {
+        output.WriteRawTag(24);
+        output.WriteBool(SignIn);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (Ok != false) {
+        size += 1 + 1;
+      }
+      if (Session.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Session);
+      }
+      if (SignIn != false) {
+        size += 1 + 1;
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(LibrespotResult other) {
+      if (other == null) {
+        return;
+      }
+      if (other.Ok != false) {
+        Ok = other.Ok;
+      }
+      if (other.Session.Length != 0) {
+        Session = other.Session;
+      }
+      if (other.SignIn != false) {
+        SignIn = other.SignIn;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 8: {
+            Ok = input.ReadBool();
+            break;
+          }
+          case 18: {
+            Session = input.ReadString();
+            break;
+          }
+          case 24: {
+            SignIn = input.ReadBool();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 8: {
+            Ok = input.ReadBool();
+            break;
+          }
+          case 18: {
+            Session = input.ReadString();
+            break;
+          }
+          case 24: {
+            SignIn = input.ReadBool();
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TaskResult : pb::IMessage<TaskResult>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -34878,7 +35196,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[88]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[89]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -35085,7 +35403,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[89]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[90]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -35272,7 +35590,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[90]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[91]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -35470,7 +35788,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[91]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[92]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -35723,7 +36041,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[92]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[93]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -36032,7 +36350,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[93]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[94]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -36230,7 +36548,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[94]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[95]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -36502,7 +36820,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[95]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[96]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -36774,7 +37092,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[96]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[97]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -37009,7 +37327,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[97]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[98]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -37259,7 +37577,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[98]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[99]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -37545,7 +37863,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[99]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[100]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -37732,7 +38050,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[100]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[101]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -38180,7 +38498,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[101]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[102]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -38367,7 +38685,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[102]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[103]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -38605,7 +38923,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[103]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[104]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -39021,7 +39339,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[104]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[105]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -39330,7 +39648,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[105]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[106]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -39592,7 +39910,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[106]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[107]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -39987,7 +40305,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[107]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[108]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -40538,7 +40856,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[108]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[109]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -40915,7 +41233,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[109]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[110]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -41277,7 +41595,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[110]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[111]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -41604,7 +41922,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[111]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[112]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -41838,7 +42156,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[112]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[113]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -42303,7 +42621,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[113]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[114]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -42734,7 +43052,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[114]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[115]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -43107,7 +43425,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[115]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[116]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -43331,7 +43649,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[116]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[117]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -43538,7 +43856,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[117]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[118]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -43871,7 +44189,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[118]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[119]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -44288,7 +44606,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[119]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[120]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -44587,7 +44905,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[120]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[121]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -44901,7 +45219,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[121]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[122]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -45266,7 +45584,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[122]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[123]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -45844,7 +46162,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[123]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[124]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -46562,7 +46880,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[124]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[125]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -46834,7 +47152,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[125]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[126]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -47144,7 +47462,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[126]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[127]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -47460,7 +47778,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[127]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[128]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -47672,7 +47990,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[128]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[129]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -47870,7 +48188,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[129]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[130]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -48119,7 +48437,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[130]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[131]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -48391,7 +48709,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[131]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[132]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -48578,7 +48896,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[132]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[133]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -49296,7 +49614,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[133]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[134]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -49590,7 +49908,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[134]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[135]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -49862,7 +50180,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[135]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[136]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -50161,7 +50479,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[136]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[137]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -50396,7 +50714,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[137]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[138]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -50583,7 +50901,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[138]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[139]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -51214,7 +51532,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[139]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[140]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -51401,7 +51719,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[140]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[141]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -51752,7 +52070,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[141]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[142]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -51954,7 +52272,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[142]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[143]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -52189,7 +52507,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[143]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[144]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -52543,7 +52861,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[144]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[145]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -52778,7 +53096,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[145]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[146]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -53013,7 +53331,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[146]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[147]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -53277,7 +53595,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[147]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[148]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -53538,7 +53856,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[148]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[149]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -53873,7 +54191,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[149]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[150]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -54134,7 +54452,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[150]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[151]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -54584,7 +54902,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[151]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[152]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -54893,7 +55211,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[152]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[153]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -55131,7 +55449,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[153]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[154]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]

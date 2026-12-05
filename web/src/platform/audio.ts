@@ -1,5 +1,6 @@
 //! One HTML audio decoder per local playback attempt through the daemon's radio relay,
-//! with its title poll. A playlist stream (the OST) plays one entry per attempt.
+//! with its title poll. A playlist stream (the OST) plays one entry per attempt, and
+//! Spotify (librespot's relayed passthrough) one track per attempt.
 //! Never reuse a decoder across URLs: media events do not identify their original src.
 
 import { Value } from "../hub/value";
@@ -11,7 +12,14 @@ export interface LocalMedia {
   readonly streams: readonly string[];
   /** For a playlist stream: the entry to play. The relay wraps past the end. */
   readonly entry?: number;
+  /** Spotify: the identity the daemon hands each next track to. */
+  readonly follow?: string;
 }
+
+/** The pseudo-station for Spotify on this device; its tracks come from librespot. */
+export const SPOTIFY_STATION = "spotify";
+/** How long to wait before asking again while no Spotify track plays. */
+const SPOTIFY_RETRY_MS = 1000;
 
 export type PlaybackState =
   | { phase: "idle" | "starting" | "gesture" }
@@ -28,6 +36,8 @@ interface Attempt {
 export class LocalPlayback {
   readonly state = new Value<PlaybackState>({ phase: "idle" });
   #attempt: Attempt | undefined;
+  /** A pending Spotify retry; any new play or stop supersedes it. */
+  #retry: ReturnType<typeof setTimeout> | undefined;
   #volume = 0.5;
 
   constructor(
@@ -57,7 +67,8 @@ export class LocalPlayback {
       this.state.set({ phase: "error", message: "This station has no playable streams." });
       return;
     }
-    const playlist = source.entry !== undefined;
+    const spotify = source.follow !== undefined;
+    const playlist = source.entry !== undefined || spotify;
     const audio = this.makeAudio();
     const run: Attempt = { audio, cancel: new AbortController(), listener: this.listenerId() };
     this.#attempt = run;
@@ -74,6 +85,14 @@ export class LocalPlayback {
     const unsupported = "This browser could not decode the selected station.";
     const options = { signal: run.cancel.signal };
     audio.addEventListener("error", () => {
+      // The daemon answers 204 while no track plays: keep waiting for one.
+      if (spotify && audio.error?.code === 4 && ended) {
+        if (this.#attempt !== run) return;
+        this.#release();
+        this.state.set({ phase: "starting" });
+        this.#retry = setTimeout(() => { this.#retry = undefined; ended(); }, SPOTIFY_RETRY_MS);
+        return;
+      }
       const format = audio.error?.code === 3 || audio.error?.code === 4;
       fail(format ? unsupported : "Radio stream unavailable. Press Play to retry.", format);
     }, options);
@@ -92,13 +111,17 @@ export class LocalPlayback {
       if (!audio.ended) fail("Playback paused. Press Play to resume.");
     }, options);
 
-    const query = new URLSearchParams({ station: source.station, stream, listener: run.listener });
-    if (playlist) query.set("entry", String(source.entry));
-    audio.src = media.radioRelay + "?" + query;
+    if (spotify) {
+      audio.src = media.spotifyRelay + "?" + new URLSearchParams({ listener: run.listener, follow: source.follow! });
+    } else {
+      const query = new URLSearchParams({ station: source.station, stream, listener: run.listener });
+      if (playlist) query.set("entry", String(source.entry));
+      audio.src = media.radioRelay + "?" + query;
+    }
     void audio.play().then(() => {
       if (this.#attempt !== run) return;
       this.state.set({ phase: "playing", title: "" });
-      void this.#pollTitle(run);
+      void this.#pollTitle(run, spotify ? media.spotifyRelayTitle : media.radioRelayTitle);
     }, (error: unknown) => {
       if (this.#attempt !== run) return;
       const name = error instanceof Error ? error.name : "";
@@ -112,9 +135,9 @@ export class LocalPlayback {
     });
   }
 
-  async #pollTitle(run: Attempt): Promise<void> {
+  async #pollTitle(run: Attempt, route: string): Promise<void> {
     try {
-      const path = media.radioRelayTitle + "?" + new URLSearchParams({ listener: run.listener });
+      const path = route + "?" + new URLSearchParams({ listener: run.listener });
       const response = await this.fetchTitle(path, {
         signal: run.cancel.signal,
         credentials: "same-origin",
@@ -132,10 +155,12 @@ export class LocalPlayback {
     } catch {
       // Metadata is optional. A stalled or canceled reply must not affect playback.
     }
-    if (this.#attempt === run) run.timer = setTimeout(() => void this.#pollTitle(run), 3000);
+    if (this.#attempt === run) run.timer = setTimeout(() => void this.#pollTitle(run, route), 3000);
   }
 
   #release(): void {
+    clearTimeout(this.#retry);
+    this.#retry = undefined;
     const run = this.#attempt;
     if (!run) return;
     this.#attempt = undefined;

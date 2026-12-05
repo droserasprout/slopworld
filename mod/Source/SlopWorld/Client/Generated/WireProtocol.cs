@@ -64,6 +64,7 @@ namespace SlopWorld
             public const string Usage = "/api/usage";
             public const string Audio = "/api/audio";
             public const string Ncspot = "/api/ncspot";
+            public const string Librespot = "/api/librespot";
             public const string Jukebox = "/api/jukebox";
             public const string AudioOutputs = "/api/audio/outputs";
             public const string JukeboxPresets = "/api/jukebox/presets";
@@ -88,6 +89,8 @@ namespace SlopWorld
             public const string FontObject = "/api/fonts/:hash";
             public const string RadioRelay = "/media/radio";
             public const string RadioRelayTitle = "/media/radio/title";
+            public const string SpotifyRelay = "/media/spotify";
+            public const string SpotifyRelayTitle = "/media/spotify/title";
         }
 
         internal static class Events

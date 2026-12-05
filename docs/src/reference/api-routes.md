@@ -30,6 +30,7 @@ session creation requires root. See [Authorization](api.md#authorization).
 | `DELETE` | `/api/jukebox/presets/:id` | `root-only` | `Empty` | `Ack` |
 | `PUT` | `/api/jukebox/presets/:id` | `root-only` | `Station` | `Ack` |
 | `POST` | `/api/jukebox/recognize` | `root-only` | `RecognizeReq` | `RecognizeResult` |
+| `POST` | `/api/librespot` | `root-only` | `RedrawReq` | `LibrespotResult` |
 | `POST` | `/api/ncspot` | `root-only` | `RedrawReq` | `SessionResult` |
 | `POST` | `/api/timers/:name/run` | `root-only` | `Empty` | `Ack` |
 | `POST` | `/api/timers/preview` | `root-only` | `TimerConfig` | `TimerPreview` |
@@ -94,6 +95,8 @@ session creation requires root. See [Authorization](api.md#authorization).
 | `GET` | `/api/fonts/:hash` | `root-only` | `Empty` | `Content-addressed OpenType font bytes` |
 | `GET` | `/media/radio` | `root-only` | `Empty` | `Encoded station audio` |
 | `GET` | `/media/radio/title` | `root-only` | `Empty` | `JSON listener title` |
+| `GET` | `/media/spotify` | `root-only` | `Empty` | `Spotify's Ogg Vorbis for one track, relayed from librespot unchanged` |
+| `GET` | `/media/spotify/title` | `root-only` | `Empty` | `JSON listener title` |
 
 ## Projects and worktrees
 

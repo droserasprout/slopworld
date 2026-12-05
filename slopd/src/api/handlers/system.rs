@@ -39,6 +39,26 @@ pub(crate) async fn ncspot(
     reply(json!({"ok": true, "session": session}))
 }
 
+/// Start or adopt the librespot device. Its terminal shows the one-time sign-in.
+pub(crate) async fn librespot(
+    State(m): State<App>,
+    super::super::protobuf::Proto(q): super::super::protobuf::Proto<wire::RedrawReq>,
+) -> ApiResult<wire::LibrespotResult> {
+    let size = |n: Option<u32>| {
+        n.map(|n| u16::try_from(n.clamp(1, u32::from(u16::MAX))).unwrap_or(u16::MAX))
+    };
+    let opened = crate::application::MusicOperations::new(&m)
+        .open_librespot(size(q.cols), size(q.rows))
+        .await
+        .map_err(|e| {
+            super::super::err(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                format!("{e:#}"),
+            )
+        })?;
+    reply(json!({"ok": true, "session": opened.session, "sign_in": opened.sign_in}))
+}
+
 #[cfg(test)]
 #[path = "system_tests.rs"]
 mod tests;

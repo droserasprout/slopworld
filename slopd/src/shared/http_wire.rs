@@ -80,6 +80,7 @@ enum ResponseKind {
     JukeboxCatalog,
     JukeboxLikes,
     LibraryReply,
+    LibrespotResult,
     OutputResult,
     PathResult,
     PresetsReply,
@@ -190,6 +191,7 @@ const ROUTES: &[Route] = &[
     ("GET /api/usage", Req::Empty, Resp::UsageSnapshot),
     ("GET /api/audio", Req::Empty, Resp::AudioState),
     ("POST /api/ncspot", Req::RedrawReq, Resp::SessionResult),
+    ("POST /api/librespot", Req::RedrawReq, Resp::LibrespotResult),
     ("GET /api/jukebox", Req::Empty, Resp::JukeboxCatalog),
     ("GET /api/audio/outputs", Req::Empty, Resp::AudioOutputs),
     ("GET /api/jukebox/presets", Req::Empty, Resp::JukeboxCatalog),
@@ -406,6 +408,9 @@ pub(crate) fn decode_response(method: &str, path: &str, value: &[u8]) -> anyhow:
         }
         ResponseKind::JukeboxLikes => Ok(serde_json::to_value(wire::JukeboxLikes::decode(value)?)?),
         ResponseKind::LibraryReply => Ok(serde_json::to_value(wire::LibraryReply::decode(value)?)?),
+        ResponseKind::LibrespotResult => {
+            Ok(serde_json::to_value(wire::LibrespotResult::decode(value)?)?)
+        }
         ResponseKind::OutputResult => Ok(serde_json::to_value(wire::OutputResult::decode(value)?)?),
         ResponseKind::PathResult => Ok(serde_json::to_value(wire::PathResult::decode(value)?)?),
         ResponseKind::PresetsReply => Ok(serde_json::to_value(wire::PresetsReply::decode(value)?)?),
@@ -569,6 +574,7 @@ pub(crate) fn encode_response(method: &str, path: &str, value: Value) -> anyhow:
         ResponseKind::JukeboxCatalog => encode_wire::<wire::JukeboxCatalog>(value),
         ResponseKind::JukeboxLikes => encode_wire::<wire::JukeboxLikes>(value),
         ResponseKind::LibraryReply => encode_wire::<wire::LibraryReply>(value),
+        ResponseKind::LibrespotResult => encode_wire::<wire::LibrespotResult>(value),
         ResponseKind::OutputResult => encode_wire::<wire::OutputResult>(value),
         ResponseKind::PathResult => encode_wire::<wire::PathResult>(value),
         ResponseKind::PresetsReply => encode_wire::<wire::PresetsReply>(value),

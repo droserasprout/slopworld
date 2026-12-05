@@ -4,6 +4,8 @@
 use anyhow::Result;
 use std::future::Future;
 
+mod librespot;
+pub(crate) use librespot::Opened as LibrespotOpened;
 mod navigation;
 mod ncspot;
 mod request;
@@ -17,6 +19,7 @@ pub(crate) trait HostSessions: Sync {
     fn host_sessions(&self) -> impl Future<Output = Vec<String>> + Send;
     fn launch(
         &self,
+        name: &str,
         command: String,
         cols: Option<u16>,
         rows: Option<u16>,
@@ -45,6 +48,9 @@ pub(crate) struct Music {
     // FIFO admission orders source changes, relative transport, and complete snapshots.
     transition: tokio::sync::Mutex<Shared>,
     ncspot: tokio::sync::Mutex<ncspot::Player>,
+    /// The marked librespot terminal, while one runs.
+    librespot: tokio::sync::Mutex<Option<String>>,
+    spotify_feed: std::sync::Arc<crate::audio::spotify::SpotifyFeed>,
 }
 
 impl Music {
@@ -54,7 +60,14 @@ impl Music {
             tmux,
             transition: Default::default(),
             ncspot: Default::default(),
+            librespot: Default::default(),
+            spotify_feed: Default::default(),
         }
+    }
+
+    /// librespot's relayed output, for "This device" listeners.
+    pub(crate) fn spotify_feed(&self) -> &std::sync::Arc<crate::audio::spotify::SpotifyFeed> {
+        &self.spotify_feed
     }
 
     pub(crate) async fn configure_output(&self, settings: crate::config::AudioOutputSettings) {
@@ -95,6 +108,7 @@ impl Music {
         if let Ok(root) = ncspot::runtime() {
             self.recover_ncspot(sessions, &root).await;
         }
+        self.recover_librespot(sessions).await;
     }
 
     pub(crate) async fn open_spotify(

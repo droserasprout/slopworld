@@ -1,10 +1,11 @@
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { JukeboxService, likeStamp, navigate, titleParts } from "../src/app/services/jukebox";
 import { Hub } from "../src/hub/hub";
 import { LocalPlayback } from "../src/platform/audio";
 import {
-  AudioStateSchema, EventSchema, JukeboxCatalogSchema, JukeboxLikeSchema, RecognizeReqSchema, RecognizeResultSchema,
+  AudioStateSchema, EventSchema, JukeboxCatalogSchema, JukeboxLikeSchema, LibrespotResultSchema, RecognizeReqSchema,
+  RecognizeResultSchema,
   SessionResultSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/types";
@@ -55,6 +56,7 @@ class Daemon implements Transport {
 
 class Decoder extends EventTarget {
   src = "";
+  error: { code: number } | null = null;
   volume = 0;
   paused = false;
   released = false;
@@ -374,4 +376,50 @@ it("cancels a recognition without applying its result", async () => {
   reply.resolve(toBinary(RecognizeResultSchema, create(RecognizeResultSchema, { artist: "A", title: "B" })));
   await running;
   expect(jukebox.playback.get().recognized).toBe(false);
+});
+
+it("plays Spotify here one track per response, following on and waiting while nothing plays", async () => {
+  const { hub, jukebox, daemon, made } = await localFixture(stations({ id: "radio", rates: [128] }));
+  daemon.push({ case: "capabilities", value: { audioPlayback: true, radioRelay: true, librespot: true, hostname: "tank" } });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    daemon.answers.set("/api/librespot", Promise.resolve(toBinary(LibrespotResultSchema,
+      create(LibrespotResultSchema, { ok: true, session: "spotify-device", signIn: true }))));
+    const opened: string[] = [];
+    await jukebox.playSpotifyHere((session) => opened.push(session));
+    // A device that still needs its sign-in opens its terminal.
+    expect(opened).toEqual(["spotify-device"]);
+    expect(jukebox.currentSource()).toBe("spotify");
+    await vi.advanceTimersByTimeAsync(0);
+    const first = new URL(made[0]!.src, "http://client");
+    expect(first.pathname).toBe("/media/spotify");
+    const follow = first.searchParams.get("follow");
+    expect(follow).toBeTruthy();
+    expect(jukebox.playback.get()).toMatchObject({ label: "Spotify", spotify: true });
+
+    // The end of a track asks for the next one with the same identity.
+    made[0]!.dispatchEvent(new Event("ended"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(new URL(made[1]!.src, "http://client").searchParams.get("follow")).toBe(follow);
+
+    // 204 (nothing playing) is retried after a pause instead of failing.
+    made[1]!.error = { code: 4 };
+    made[1]!.dispatchEvent(new Event("error"));
+    expect(jukebox.playback.get().phase).toBe("starting");
+    expect(made).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(made).toHaveLength(3);
+
+    // Pausing cancels a pending retry; Spotify apps choose tracks, so Next does nothing here.
+    made[2]!.error = { code: 4 };
+    made[2]!.dispatchEvent(new Event("error"));
+    jukebox.pause();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(made).toHaveLength(3);
+    jukebox.next();
+    expect(made).toHaveLength(3);
+    hub.stop();
+  } finally {
+    vi.useRealTimers();
+  }
 });

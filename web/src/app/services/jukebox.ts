@@ -5,7 +5,7 @@
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
 import { Value } from "../../hub/value";
-import { LocalPlayback, type LocalMedia } from "../../platform/audio";
+import { LocalPlayback, SPOTIFY_STATION, type LocalMedia } from "../../platform/audio";
 import type { AudioState, JukeboxLike, JukeboxLikes, Station } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { describeError, type ClientPayload } from "../../protocol/wire";
@@ -157,6 +157,8 @@ export class JukeboxService {
   readonly notice = new Value("");
   readonly error = new Value("");
   readonly openingSpotify = new Value(false);
+  /** librespot's terminal, once this client started or adopted it. */
+  readonly spotifyDevice = new Value("");
   readonly canPlay = new Value(false);
   readonly playback = new Value<Playback>({
     phase: "idle", label: "", title: "", volume: defaults.volume, raw: "", artist: "", song: "", originalArtist: "",
@@ -204,7 +206,7 @@ export class JukeboxService {
     });
     this.catalog.value.subscribe((stations) => {
       // Keep the saved selection so it plays again once the station returns (`RestoreBrowserCatalog`).
-      if (stations && this.output.get() === "local" && this.#localActive() && !this.#localStation()) {
+      if (stations && this.output.get() === "local" && this.#localActive() && !this.#localSpotify() && !this.#localStation()) {
         this.radio.stop();
         this.error.set("The selected radio stream is no longer in the catalog.");
       }
@@ -294,6 +296,8 @@ export class JukeboxService {
 
   /** `Radio.Navigate`: shared transport on the server; tracks or visible stations here. */
   #navigate(direction: Direction): void {
+    // Spotify apps choose what librespot plays.
+    if (this.#localSpotify()) return;
     if (this.output.get() === "host") {
       if (this.shared.value.get()?.selection?.ncspot) return;
       this.#send({ change: { case: "transport", value: direction }, hiddenSources: [...this.hidden.get()] });
@@ -419,6 +423,52 @@ export class JukeboxService {
     this.notices.set(enabled);
     if (!enabled) this.notice.set("");
     this.#save();
+  }
+
+  /** Spotify on this device: start or adopt librespot, then follow its tracks. Its
+   * terminal opens when it still needs the one-time sign-in. */
+  async playSpotifyHere(openSession: (session: string) => void): Promise<void> {
+    if (this.output.get() !== "local" || !this.hub.connected || !this.hub.capabilities.get()?.librespot) return;
+    if (this.openingSpotify.get()) return;
+    const generation = this.hub.generation;
+    this.#supersede();
+    const revision = this.#revision;
+    const current = () => this.hub.generation === generation && revision === this.#revision;
+    this.muted.set(false);
+    this.openingSpotify.set(true);
+    try {
+      const reply = await this.hub.call("librespot", "POST");
+      if (!current()) return;
+      if (!reply.ok || !reply.session) throw new Error("The daemon did not start the Spotify device.");
+      this.spotifyDevice.set(reply.session);
+      this.selection.set({ station: SPOTIFY_STATION, stream: "librespot" });
+      this.#save();
+      this.#playSpotify();
+      if (reply.signIn) {
+        await this.hub.refreshSessions(generation);
+        if (!current()) return;
+        openSession(reply.session);
+        showNotice("Spotify: open the link in the terminal, sign in, then paste the address you land on there.");
+      } else {
+        showNotice(`Spotify: choose "SlopWorld (${this.hub.capabilities.get()?.hostname || "daemon"})" in a Spotify app.`);
+      }
+    } catch (error) {
+      if (current()) this.error.set(describeError(error));
+    } finally {
+      if (current()) this.openingSpotify.set(false);
+    }
+  }
+
+  /** One response per track; each next one follows on with the same identity. */
+  #playSpotify(follow = crypto.randomUUID()): void {
+    const next = () => {
+      if (this.output.get() === "local" && this.selection.get()?.station === SPOTIFY_STATION) this.#playSpotify(follow);
+    };
+    this.#playLocal({ station: SPOTIFY_STATION, streams: ["librespot"], follow }, next);
+  }
+
+  #localSpotify(): boolean {
+    return this.output.get() === "local" && this.selection.get()?.station === SPOTIFY_STATION;
   }
 
   playStation(station: string, stream: string): void {
@@ -564,6 +614,11 @@ export class JukeboxService {
   }
 
   #playLocalSelection(): void {
+    if (this.#localSpotify()) {
+      if (this.hub.capabilities.get()?.librespot) this.#playSpotify();
+      else this.error.set("Spotify on this device needs librespot on the daemon host.");
+      return;
+    }
     const source = this.#localSource();
     if (source && this.#localStation()) this.playStation(source.station, source.stream);
     else this.error.set("The selected radio stream is unavailable. Choose a source in Tune.");
@@ -601,6 +656,7 @@ export class JukeboxService {
   /** The source this client shows as selected: `spotify`, `station:stream`, or empty. */
   currentSource(): string {
     if (this.output.get() === "local") {
+      if (this.#localSpotify()) return "spotify";
       const source = this.#localSource();
       return source ? sourceKey(source) : "";
     }
@@ -660,13 +716,14 @@ export class JukeboxService {
       selection?.station ? { station: selection.station, stream: selection.stream ?? "" } : undefined);
     } else {
       const state = this.radio.state.get();
-      const source = this.#localSource();
+      const spotify = this.#localSpotify();
+      const source = spotify ? undefined : this.#localSource();
       playback = this.#describe({
         phase: state.phase,
-        label: this.#stationName(source?.station),
+        label: spotify ? "Spotify" : this.#stationName(source?.station),
         volume: this.#volume,
         error: state.phase === "error" ? state.message : undefined,
-      }, state.phase === "playing" ? state.title : "", false, source);
+      }, state.phase === "playing" ? state.title : "", spotify, source);
     }
     this.playback.set(playback);
     const track = playback.phase === "playing" ? playback.title : "";
