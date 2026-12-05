@@ -195,7 +195,7 @@ pub(super) async fn radio_title(
     let title = app
         .services
         .radio_listeners
-        .title(listener)
+        .last_title(listener)
         .ok_or(StatusCode::NOT_FOUND)?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
