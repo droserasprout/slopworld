@@ -10,6 +10,7 @@ import { openSettings } from "../views/settings/SettingsView";
 import { settingsPages } from "../views/settings/pages";
 import { openConfigWindow } from "../views/settings/pages/general";
 import type { Command, CommandChoice } from "../workspace/commands";
+import { setBrowserFullscreen } from "../platform/fullscreen";
 import type { AppContext } from "./context";
 
 /** UI zoom steps (mod `UiScale.Zoom`): snap to the coarse grid, within the web's range. */
@@ -130,6 +131,5 @@ export function toggleFullscreen(app: AppContext): void {
     preferences.set("device", "fullscreen", preferences.layers.get().device.fullscreen === false);
     return;
   }
-  if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
-  else void document.documentElement.requestFullscreen?.().catch(() => undefined);
+  setBrowserFullscreen(!document.fullscreenElement);
 }
