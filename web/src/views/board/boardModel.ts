@@ -76,6 +76,11 @@ export function boardLabel(boards: readonly ProjectBoard[], board: ProjectBoard)
 }
 
 /** The search matches key, former keys, title and description; `null` assignee is anyone. */
+/** The pane's board, else this device's last pick, else the first; a board that has gone falls through. */
+export function shownBoard(boards: readonly ProjectBoard[], pane: string | undefined, remembered: string | undefined): ProjectBoard | undefined {
+  return boards.find((each) => each.id === pane) ?? boards.find((each) => each.id === remembered) ?? boards[0];
+}
+
 export function cardMatches(card: BoardCard, search: string, assignee: string | null): boolean {
   if (assignee !== null && card.assignee !== assignee) return false;
   const query = search.trim().toLowerCase();
