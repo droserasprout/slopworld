@@ -69,6 +69,11 @@ export default defineConfig({
         }
       : undefined,
   },
-  build: { target: "es2022" },
+  build: {
+    target: "es2022",
+    // A live tank deployment rebuilds in place (`vite build --watch` behind SLOPD_WEB_DIR):
+    // keep older hashed assets so open tabs can still load their lazy chunks.
+    emptyOutDir: process.env.SLOPWORLD_KEEP_DIST ? false : undefined,
+  },
   test: { environment: "node", include: ["tests/**/*.test.ts"] },
 });
