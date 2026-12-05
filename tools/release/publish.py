@@ -23,6 +23,53 @@ from tools.utils import log
 from tools.utils import run
 from tools.utils import run_main
 
+# Distributions packaged on each native architecture; Arch Linux is x86_64 only.
+DISTRIBUTIONS = {'amd64': ('arch', 'debian', 'fedora'), 'arm64': ('debian', 'fedora')}
+
+
+def package_names(version: str, architecture: str) -> list[str]:
+    return [
+        container.archive_names(distribution, version, product, architecture)[1]
+        for distribution in DISTRIBUTIONS[architecture]
+        for product in staging.NATIVE_PRODUCTS
+    ]
+
+
+def build_packages(workspace: Path, revision: str, version: str, architecture: str) -> list[str]:
+    return [
+        path.name
+        for distribution in DISTRIBUTIONS[architecture]
+        for path in container.package_native(distribution, workspace, revision, version, architecture)
+    ]
+
+
+def finish(directory: Path, packages: list[str], notes: str) -> list[str]:
+    """Add the installer, checksums and notes around built packages; returns checksummed names."""
+    staging.copy_file(ROOT / 'tools/host/release_installer.py', directory / 'install.py')
+    names = [*packages, 'install.py']
+    checksums = []
+    for name in names:
+        with (directory / name).open('rb') as stream:
+            checksums.append(f'{hashlib.file_digest(stream, "sha256").hexdigest()}  {name}\n')
+    (directory / 'SHA256SUMS').write_text(''.join(checksums))
+    (directory / 'release-notes.md').write_text(notes)
+    return [*names, 'SHA256SUMS']
+
+
+def replace_outputs(workspace: Path, output: Path, names: list[str]) -> list[Path]:
+    for name in names:
+        (workspace / name).replace(output / name)
+    return [output / name for name in names]
+
+
+def package_architecture(output: Path, revision: str, version: str, architecture: str) -> list[Path]:
+    """Build one architecture's native packages; replace outputs only after all succeed."""
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.release-', dir=output) as temporary:
+        workspace = Path(temporary)
+        staging.build_web_bundle(ROOT, version)
+        return replace_outputs(workspace, output, build_packages(workspace, revision, version, architecture))
+
 
 def package(
     output: Path,
@@ -30,27 +77,21 @@ def package(
     version: str,
     *,
     notes: str,
+    architectures: tuple[str, ...] = ('amd64',),
 ) -> list[Path]:
     output.mkdir(parents=True, exist_ok=True)
     # Finish every native package before replacing prepared outputs.
     with tempfile.TemporaryDirectory(prefix='.release-', dir=output) as temporary:
         workspace = Path(temporary)
-        names: list[str] = []
         staging.build_web_bundle(ROOT, version)
-        for distribution in ('arch', 'debian', 'fedora'):
-            names.extend(path.name for path in container.package_native(distribution, workspace, revision, version))
-        staging.copy_file(ROOT / 'tools/host/release_installer.py', workspace / 'install.py')
-        names.append('install.py')
-        checksums = []
-        for name in names:
-            with (workspace / name).open('rb') as stream:
-                checksums.append(f'{hashlib.file_digest(stream, "sha256").hexdigest()}  {name}\n')
-        (workspace / 'SHA256SUMS').write_text(''.join(checksums))
-        (workspace / 'release-notes.md').write_text(notes)
-        names.append('SHA256SUMS')
-        for name in (*names, 'release-notes.md'):
-            (workspace / name).replace(output / name)
-    return [output / name for name in names]
+        packages = [
+            name
+            for architecture in architectures
+            for name in build_packages(workspace, revision, version, architecture)
+        ]
+        names = finish(workspace, packages, notes)
+        replace_outputs(workspace, output, ['release-notes.md'])
+        return replace_outputs(workspace, output, names)
 
 
 def github_json(gh: list[str], endpoint: str) -> dict[str, Any] | None:

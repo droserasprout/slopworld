@@ -45,9 +45,20 @@ jobs:
         run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   rust:
-    name: Rust
+    name: Rust (${{ matrix.arch }})
     needs: revision
-    runs-on: ubuntu-24.04
+    # Native arm64 runs the same tests that gate arm64 release packages.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            coverage: 'true'
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            coverage: 'false'
+    runs-on: ${{ matrix.runner }}
     container:
       image: debian:forky-slim
       # Sandbox tests need nested user namespaces and mounts.
@@ -75,7 +86,7 @@ jobs:
 
       - uses: ./.github/actions/setup-build-tools
         with:
-          coverage: 'true'
+          coverage: ${{ matrix.coverage }}
           protoc: 'true'
 
       - uses: actions-rust-lang/setup-rust-toolchain@v2
@@ -83,7 +94,7 @@ jobs:
           build-warnings: ""
           # rust-cache keys compiler identity and job-level Rust/Cargo flags.
           # Keep coverage-tool/policy changes in the restore prefix too.
-          cache-key: coverage-v1-${{ hashFiles('.github/actions/setup-build-tools/*', 'just/daemon.just', 'rust-toolchain.toml') }}
+          cache-key: ${{ matrix.coverage == 'true' && 'coverage' || 'test' }}-v1-${{ hashFiles('.github/actions/setup-build-tools/*', 'just/daemon.just', 'rust-toolchain.toml') }}
           cache-workspaces: . -> target
 
       - name: Check bubblewrap namespaces in the CI container
@@ -91,14 +102,19 @@ jobs:
           bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev -- /usr/bin/true
 
       - name: Check Rust and collect coverage
+        if: matrix.coverage == 'true'
         run: just ci-rust
 
+      - name: Check and test Rust
+        if: matrix.coverage != 'true'
+        run: just daemon-lint daemon-test
+
       - name: Report coverage
-        if: ${{ !cancelled() && hashFiles('coverage/rust.filtered.cobertura.xml') != '' }}
+        if: ${{ !cancelled() && matrix.coverage == 'true' && hashFiles('coverage/rust.filtered.cobertura.xml') != '' }}
         run: just coverage-summary-rust >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload coverage reports
-        if: ${{ !cancelled() && hashFiles('coverage/rust*.cobertura.xml') != '' }}
+        if: ${{ !cancelled() && matrix.coverage == 'true' && hashFiles('coverage/rust*.cobertura.xml') != '' }}
         uses: actions/upload-artifact@v6
         with:
           name: coverage-rust

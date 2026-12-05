@@ -29,9 +29,11 @@ def package(
     return package_products(distribution, output, revision, version, product=product, architecture=architecture)[0]
 
 
-def package_native(distribution: str, output: Path, revision: str, version: str) -> list[Path]:
+def package_native(
+    distribution: str, output: Path, revision: str, version: str, architecture: str = 'amd64'
+) -> list[Path]:
     """Build once per distribution, then publish the native products together."""
-    return package_products(distribution, output, revision, version, product='native')
+    return package_products(distribution, output, revision, version, product='native', architecture=architecture)
 
 
 def archive_names(distribution: str, version: str, product: str, architecture: str) -> tuple[str, str]:

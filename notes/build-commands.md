@@ -71,7 +71,11 @@ only tracked runtime assets. Build Debian packages
 on the target distribution.
 Container output publishes only after checks pass. Its temporary mount needs 0755
 for Arch's mapped build UID. Disable SELinux relabeling of repositories/worktree metadata.
-Release packages are amd64; the container image is multi-architecture and built
+Hosted releases build packages per architecture on native runners (Debian and Fedora
+on amd64 and arm64, Arch on amd64; `publish.DISTRIBUTIONS`), then one job adds the
+installer, checksums, notes and manifest. Local releases package amd64 only. The
+installer's asset names must match `publish.package_names`. The container image is
+multi-architecture and built
 by `.github/workflows/image.yml` (`just docker-image` locally).
 Packages leave user-service lifecycle to the user.
 
