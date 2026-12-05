@@ -49,3 +49,10 @@ CREATE TABLE IF NOT EXISTS checklist_items (
     text TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS checklist_card ON checklist_items(card, sequence);
+-- Pictures pasted into cards. `data` is last so snapshot reads that skip it stay on the row's first pages.
+CREATE TABLE IF NOT EXISTS attachments (
+    id TEXT PRIMARY KEY NOT NULL, card TEXT NOT NULL REFERENCES cards ON DELETE CASCADE,
+    name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, author TEXT NOT NULL,
+    timestamp_ms INTEGER NOT NULL, data BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS attachments_card ON attachments(card, timestamp_ms);

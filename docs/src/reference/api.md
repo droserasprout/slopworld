@@ -181,8 +181,12 @@ Storage requests may finish after the client disconnects.
 | `add-check` | `card`, item text in `text` |
 | `check`, `uncheck`, `remove-check` | `card`, checklist item ID in `entry_id` |
 | `edit-check` | `card`, checklist item ID in `entry_id`, replacement `text` |
+| `attach` | `card`, image bytes in `data`, `image/png`, `image/jpeg`, `image/gif` or `image/webp` in `kind`, optional file name in `text`. At most 10 MiB. |
+| `detach` | `card`, attachment ID in `text` |
 | `remove-card` | `card` |
 | `delete-archive` | `confirm` set to true |
+
+`GET /api/boards/attachments/:id` returns a `BoardAttachmentData` with the picture's MIME type and bytes. It needs board Read access, and an attachment on a board outside the caller's selection answers 404. Cards list attachment metadata only.
 
 Archived boards support browsing, moving a card out, and confirmed permanent deletion. Project removal archives the board. Moving to Done only changes the card’s position.
 

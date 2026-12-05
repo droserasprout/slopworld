@@ -1228,6 +1228,20 @@ message BoardCard {
   repeated string labels = 11;
   // In list order.
   repeated BoardCheckItem checklist = 12;
+  // Oldest first. Fetch the bytes through board_attachment.
+  repeated BoardAttachment attachments = 13;
+}
+message BoardAttachment {
+  string id = 1;
+  string name = 2;
+  string mime = 3;
+  int64 size = 4;
+  string author = 5;
+  int64 timestamp_ms = 6;
+}
+message BoardAttachmentData {
+  string mime = 1;
+  bytes data = 2;
 }
 message BoardCheckItem {
   int64 id = 1;
@@ -1256,4 +1270,6 @@ message BoardEdit {
   bool confirm = 8;
   int64 entry_id = 9;
   string prefix = 10;
+  // Image bytes for attach; kind is the MIME type and text the file name.
+  bytes data = 11;
 }

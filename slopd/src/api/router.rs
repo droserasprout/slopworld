@@ -18,6 +18,7 @@ use super::{App, err};
 pub(crate) fn router(m: App) -> Router {
     scoped_routes(m.clone())
         .merge(shared_routes(m.clone()))
+        .merge(board_routes(m.clone()))
         .merge(snapshot_routes(m.clone()))
         .merge(root_routes(m.clone()))
         .merge(followup_routes())
@@ -74,7 +75,6 @@ fn shared_routes(m: App) -> Router<App> {
     // These handlers keep session identity fixed but do not mutate it. Sharing the guard
     // allows terminal input while Git checkout or task persistence is in progress.
     Router::new()
-        .route(routes::BOARDS, get(get_boards).post(edit_board))
         .route(routes::HEALTH, get(health))
         .route(
             routes::TASKS,
@@ -89,6 +89,18 @@ fn shared_routes(m: App) -> Router<App> {
         .route(routes::WORKTREE_PREVIEW, post(preview_worktree))
         .route(routes::WORKTREES, get(list_worktrees).post(create_worktree))
         .layer(middleware::from_fn_with_state(m, shared_request))
+}
+
+fn board_routes(m: App) -> Router<App> {
+    // Shared like `shared_routes`. A board edit may carry a pasted picture, so the body
+    // limit sits outside `bounded_request`, which buffers the body before routing.
+    Router::new()
+        .route(routes::BOARDS, get(get_boards).post(edit_board))
+        .route(routes::BOARD_ATTACHMENT, get(get_attachment))
+        .layer(middleware::from_fn_with_state(m, shared_request))
+        .layer(axum::extract::DefaultBodyLimit::max(
+            crate::application::boards::ATTACHMENT_LIMIT + 64 * 1024,
+        ))
 }
 
 fn root_routes(m: App) -> Router<App> {

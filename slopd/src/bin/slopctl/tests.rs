@@ -1401,6 +1401,61 @@ fn worker_spawn_accepts_custom_name_before_task_text() {
 }
 
 #[test]
+fn board_pictures_upload_by_extension_and_save_to_a_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let shot = dir.path().join("Shot.PNG");
+    std::fs::write(&shot, [137, 80, 78, 71]).unwrap();
+    let (endpoint, server) = serve("200 OK", r#"{"boards":[]}"#);
+    let Command::Remote(cmd) = parse_command(&words(&format!(
+        "board attach root SW-42 {}",
+        shot.display()
+    )))
+    .unwrap() else {
+        panic!("expected board command")
+    };
+    cmd.run(&endpoint, "agent", true).unwrap();
+    let request = server.join().unwrap().unwrap();
+    let body: Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(body["action"], "attach");
+    assert_eq!(body["kind"], "image/png");
+    assert_eq!(body["text"], "Shot.PNG");
+    assert_eq!(body["data"], json!([137, 80, 78, 71]));
+
+    let text = dir.path().join("notes.txt");
+    std::fs::write(&text, "x").unwrap();
+    let Command::Remote(cmd) = parse_command(&words(&format!(
+        "board attach root SW-42 {}",
+        text.display()
+    )))
+    .unwrap() else {
+        panic!("expected board command")
+    };
+    let (endpoint, _server) = serve("200 OK", r#"{"boards":[]}"#);
+    assert!(
+        cmd.run(&endpoint, "agent", true)
+            .unwrap_err()
+            .contains(".png")
+    );
+
+    let saved = dir.path().join("out.png");
+    let (endpoint, server) = serve("200 OK", r#"{"mime":"image/png","data":[1,2,3]}"#);
+    let Command::Remote(cmd) =
+        parse_command(&words(&format!("board attachment a/b {}", saved.display()))).unwrap()
+    else {
+        panic!("expected board command")
+    };
+    cmd.run(&endpoint, "agent", true).unwrap();
+    assert!(
+        server
+            .join()
+            .unwrap()
+            .unwrap()
+            .starts_with("GET /api/boards/attachments/a%2Fb ")
+    );
+    assert_eq!(std::fs::read(&saved).unwrap(), [1, 2, 3]);
+}
+
+#[test]
 fn board_card_metadata_commands_send_their_actions() {
     for (words_, action, text, entry) in [
         ("priority root SW-42 high", "priority", "high", None),

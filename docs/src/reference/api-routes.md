@@ -16,6 +16,7 @@ session creation requires root. See [Authorization](api.md#authorization).
 | `GET` | `/api/audio/outputs` | `root-only` | `Empty` | `AudioOutputs` |
 | `GET` | `/api/boards` | `scoped` | `Empty` | `BoardCatalog` |
 | `POST` | `/api/boards` | `scoped` | `BoardEdit` | `BoardCatalog` |
+| `GET` | `/api/boards/attachments/:id` | `scoped` | `Empty` | `BoardAttachmentData` |
 | `GET` | `/api/capabilities` | `root-only` | `Empty` | `Capabilities` |
 | `GET` | `/api/client/preferences/:device` | `root-only` | `Empty` | `ClientPreferences` |
 | `PUT` | `/api/client/preferences/:device` | `root-only` | `ClientPreferencesUpdate` | `ClientPreferences` |

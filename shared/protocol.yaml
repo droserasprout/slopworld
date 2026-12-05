@@ -12,6 +12,12 @@ http:
       path: "/api/boards"
       methods: [GET, POST]
       scope: scoped
+    board_attachment:
+      protobuf:
+        GET: [Empty, BoardAttachmentData]
+      path: "/api/boards/attachments/:id"
+      methods: [GET]
+      scope: scoped
     health:
       protobuf:
         GET: [Empty, Health]

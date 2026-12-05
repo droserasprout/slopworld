@@ -11,6 +11,7 @@ namespace SlopWorld
         internal static class Routes
         {
             public const string Boards = "/api/boards";
+            public const string BoardAttachment = "/api/boards/attachments/:id";
             public const string Health = "/api/health";
             public const string Sessions = "/api/sessions";
             public const string Session = "/api/sessions/:name";

@@ -1,6 +1,7 @@
 //! Read the ordered board tree inside the same transaction as its mutation.
 use crate::shared::wire::{
-    BoardCard, BoardCatalog, BoardCheckItem, BoardColumn, BoardComment, BoardLink, ProjectBoard,
+    BoardAttachment, BoardCard, BoardCatalog, BoardCheckItem, BoardColumn, BoardComment, BoardLink,
+    ProjectBoard,
 };
 use rusqlite::{Params, Result, Row, Transaction};
 
@@ -119,6 +120,21 @@ fn card_details(tx: &Transaction<'_>, card: &mut BoardCard) -> Result<()> {
             })
         },
     )?;
+    card.attachments = rows(
+        tx,
+        "SELECT id,name,mime,size,author,timestamp_ms FROM attachments WHERE card=? ORDER BY timestamp_ms,id",
+        [&card.id],
+        |r| {
+            Ok(BoardAttachment {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                mime: r.get(2)?,
+                size: r.get(3)?,
+                author: r.get(4)?,
+                timestamp_ms: r.get(5)?,
+            })
+        },
+    )?;
     card.links = rows(
         tx,
         "SELECT kind,target FROM links WHERE card=? ORDER BY kind,target",
@@ -140,4 +156,28 @@ fn discussion_entry(row: &Row<'_>) -> Result<BoardComment> {
         timestamp_ms: row.get(2)?,
         id: row.get(3)?,
     })
+}
+
+/// One attachment's owning board and bytes, unless its board is hidden or it is gone.
+pub(super) fn attachment(
+    tx: &Transaction<'_>,
+    id: &str,
+) -> Result<Option<(String, crate::shared::wire::BoardAttachmentData)>> {
+    use rusqlite::OptionalExtension;
+    tx.query_row(
+        "SELECT columns.board,attachments.mime,attachments.data FROM attachments
+         JOIN cards ON cards.id=attachments.card JOIN columns ON columns.id=cards.col
+         JOIN boards ON boards.id=columns.board WHERE attachments.id=? AND boards.archived!=2",
+        [id],
+        |r| {
+            Ok((
+                r.get(0)?,
+                crate::shared::wire::BoardAttachmentData {
+                    mime: r.get(1)?,
+                    data: r.get(2)?,
+                },
+            ))
+        },
+    )
+    .optional()
 }
