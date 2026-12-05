@@ -17,10 +17,10 @@ compact test summaries visible.
 The root Cargo workspace owns the lockfile, release profile and Rust lint selections.
 Each member inherits `workspace.lints`. Clippy thresholds and test allowances live
 in the root `clippy.toml`. Cargo writes binaries under the checkout's `target/`.
-`slopcar/` owns Linux containers and their host launcher.
+`docker/` owns the daemon container image and compose file.
 
 Shell completion scripts in `packaging/completions/` are generated from the
-`slopctl` and `slopcar` command trees by `just generate-completions`. `tools/cli_completions.py` owns
+`slopctl` command tree by `just generate-completions`. `tools/cli_completions.py` owns
 shell install paths; source installs and release staging consume those scripts.
 CLI integration tests check that packaged scripts match the current trees.
 Python tooling tests exercise Zsh tab completion when Zsh is installed; tooling CI
@@ -54,8 +54,8 @@ under `bench/results/`.
 
 `tools/release/staging.py` owns product payloads. Native distribution builds compile
 once and emit two packages: `slopd` owns the daemon and service and depends on
-`slopctl`; `slopctl` owns the independent CLI and its completions. `slopcar` is an
-independent sidecar package.
+`slopctl`; `slopctl` owns the independent CLI and its completions. The container image is
+separate ([sidecar](ops-sidecar.md)).
 Packages have disjoint file ownership and retain coordinated versions. Each
 native product carries the SlopWorld `LICENSE` under its own documentation/license
 path; third-party [attribution](core-attribution.md) lives on the About page.
@@ -67,12 +67,8 @@ only tracked runtime assets. Build Debian packages
 on the target distribution.
 Container output publishes only after checks pass. Its temporary mount needs 0755
 for Arch's mapped build UID. Disable SELinux relabeling of repositories/worktree metadata.
-Sidecar releases build distro packages on native amd64/arm64 runners in
-matching-architecture containers. `release-sidecar` builds one architecture;
-`package-sidecar` builds a standalone launcher package on the current distribution.
-The final release bundle includes their checksums and attestations alongside the
-native packages. Local all-architecture releases require configured container
-emulation when the requested architecture differs from the host.
+Release packages are amd64; the container image is multi-architecture and built
+by `.github/workflows/image.yml` (`just docker-image` locally).
 Packages leave user-service lifecycle to the user.
 
 `bench/runner.py` owns build/run subprocesses.

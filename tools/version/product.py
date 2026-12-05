@@ -23,9 +23,7 @@ class VersionFile:
 
 FILES = (
     VersionFile('slopd/Cargo.toml', r'^version = "(?P<version>[^"\n]+)"$'),
-    VersionFile('slopcar/Cargo.toml', r'^version = "(?P<version>[^"\n]+)"$'),
     VersionFile('Cargo.lock', r'^name = "slopd"\nversion = "(?P<version>[^"\n]+)"$'),
-    VersionFile('Cargo.lock', r'^name = "slopcar"\nversion = "(?P<version>[^"\n]+)"$'),
     VersionFile('packaging/arch/PKGBUILD.git', r'^pkgver=(?P<version>[^\n]+)$', '.r0.gHEAD'),
     VersionFile('packaging/arch/PKGBUILD.local', r'^pkgver=(?P<version>[^\n]+)$'),
 )

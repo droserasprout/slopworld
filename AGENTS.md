@@ -3,7 +3,7 @@
 SlopWorld is a workspace for live coding agents. The Rust daemon, `slopd`, controls
 sessions, tmux, sandboxes, and terminal emulation. The TypeScript client in `web/` runs in
 browsers and a Tauri desktop shell, and talks to the daemon through HTTP and WebSocket.
-`slopcar/` packages the Linux daemon for sidecar use.
+`docker/` packages the Linux daemon as a container (sidecar mode).
 
 ## Working rules
 

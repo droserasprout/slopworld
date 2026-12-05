@@ -20,7 +20,7 @@ from tools.version.resolve import from_git
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('distribution', choices=('arch', 'debian', 'fedora'))
-    parser.add_argument('--product', choices=('native', *staging.PRODUCTS), default='native')
+    parser.add_argument('--product', choices=('native', *staging.NATIVE_PRODUCTS), default='native')
     parser.add_argument('--stage-only', action='store_true')
     parser.add_argument('--binary-dir', type=Path)
     parser.add_argument('--output', type=Path)
@@ -59,7 +59,7 @@ def main() -> None:
                 os.environ['JUST_CMD'],
                 'BUILD=release',
                 f'VERSION={version}',
-                'sidecar-build' if args.product == 'slopcar' else 'daemon-build',
+                'daemon-build',
             ]
         )
         output = Path(os.environ.get(output_setting, f'dist/{args.distribution}'))

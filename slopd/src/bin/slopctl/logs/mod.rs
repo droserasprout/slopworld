@@ -17,7 +17,7 @@ const SOURCE: &str = "daemon";
 #[derive(Clone, Copy, Debug, clap::Args)]
 #[group(id = "log-options", multiple = true)]
 #[command(
-    after_help = "Defaults to the last 200 lines. --json emits one object per line.\nReads the user journal (SLOPWORLD_DAEMON_UNIT), or Docker logs in sidecar mode (SLOPCAR_CONTAINER)."
+    after_help = "Defaults to the last 200 lines. --json emits one object per line.\nReads the user journal (SLOPWORLD_DAEMON_UNIT), or Docker logs in sidecar mode (SLOPD_CONTAINER)."
 )]
 pub(crate) struct LogsArgs {
     /// Maximum recent lines
@@ -89,10 +89,10 @@ pub(crate) fn source_command(options: LogsOptions) -> ProcessCommand {
                 command.arg("--follow");
             }
             command.arg(
-                std::env::var("SLOPCAR_CONTAINER")
+                std::env::var("SLOPD_CONTAINER")
                     .ok()
                     .filter(|value| !value.is_empty())
-                    .unwrap_or_else(|| "slopcar".into()),
+                    .unwrap_or_else(|| "slopd".into()),
             );
             command
         }

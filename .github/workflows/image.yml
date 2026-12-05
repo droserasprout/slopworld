@@ -1,4 +1,4 @@
-name: Sidecar image
+name: Container image
 
 on:
   workflow_call:
@@ -33,7 +33,7 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          image="ghcr.io/${OWNER,,}/slopcar"
+          image="ghcr.io/${OWNER,,}/slopd"
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             [[ "$GITHUB_REF" == refs/heads/main ]] || exit 1
             version="$(python3 -m tools.version.metadata "$RELEASE_TAG")"
@@ -59,14 +59,14 @@ jobs:
       id-token: write
     with:
       context: .
-      file: slopcar/Dockerfile
+      file: docker/Dockerfile
       output: image
       push: true
       platforms: linux/amd64,linux/arm64
       distribute: true
       cache: true
       # Keep signed caches separate from entries written by the previous builder.
-      cache-scope: slopcar-signed-v1
+      cache-scope: slopd-signed-v1
       cache-mode: max
       sign: 'true'
       build-args: |
@@ -75,6 +75,7 @@ jobs:
       meta-tags: |
         type=raw,value=sha-${{ github.sha }}
         type=raw,value=${{ needs.prepare.outputs.version }}
+        type=raw,value=latest,enable=${{ github.event_name != 'workflow_dispatch' }}
       meta-flavor: latest=false
       labels: |
         org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}

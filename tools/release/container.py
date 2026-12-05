@@ -52,7 +52,7 @@ def archive_names(distribution: str, version: str, product: str, architecture: s
 def package_products(
     distribution: str, output: Path, revision: str, version: str, *, product: str, architecture: str = 'amd64'
 ) -> list[Path]:
-    if product not in ('native', *staging.PRODUCTS) or architecture not in ('amd64', 'arm64'):
+    if product not in ('native', *staging.NATIVE_PRODUCTS) or architecture not in ('amd64', 'arm64'):
         raise ValueError('Unsupported product or architecture')
     products = staging.NATIVE_PRODUCTS if product == 'native' else (product,)
     names = [archive_names(distribution, version, name, architecture) for name in products]
@@ -125,9 +125,7 @@ def compile_package(
         mounts.extend(['--volume', f'{common}:{common}:ro'])
     # Compile against the target distribution and architecture while the checkout stays read-only.
     binary_dir = '/build/target/release'
-    compile_command = (
-        f'cargo build --manifest-path {"slopcar" if product == "slopcar" else "slopd"}/Cargo.toml --release --locked; '
-    )
+    compile_command = 'cargo build --manifest-path slopd/Cargo.toml --release --locked; '
     run(
         [
             *container,
@@ -164,7 +162,7 @@ def compile_package(
             '-euc',
             (
                 compile_command
-                + f'python3 -m pytest tools/release/test_{distribution}.py tools/release/test_sidecar.py -q -p no:cacheprovider; '
+                + f'python3 -m pytest tools/release/test_{distribution}.py -q -p no:cacheprovider; '
                 + f'python3 -m tools.release.native {distribution} --product {product} --stage-only --binary-dir {binary_dir} '
                 '--output /output --revision "$1" --version "$2"'
             ),

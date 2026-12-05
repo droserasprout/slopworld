@@ -30,7 +30,7 @@ def package(
     *,
     product: str,
 ) -> Path:
-    if product not in shared.PRODUCTS:
+    if product not in shared.NATIVE_PRODUCTS:
         raise ValueError(f'Unsupported product: {product}')
     version_field = rpm_version(version)
     if architecture not in ('x86_64', 'aarch64'):
@@ -45,12 +45,7 @@ def package(
         tempfile.TemporaryDirectory(prefix='slopworld-rpm-', dir='/tmp') as temporary,
     ):
         workspace = Path(temporary)
-        if product == 'slopcar':
-            shared.stage_sidecar(
-                workspace / 'SOURCES/payload', binary_dir or ROOT / 'target/release', revision, version
-            )
-        else:
-            stage_payload(workspace / 'SOURCES/payload', revision, version, binary_dir, product)
+        stage_payload(workspace / 'SOURCES/payload', revision, version, binary_dir, product)
         archive = build_archive(
             workspace, version_field, architecture, destination.name, source_date_epoch(revision), product=product
         )

@@ -29,7 +29,6 @@ REPOSITORY = 'droserasprout/slopworld'
 COMPONENTS = {
     'slopd': 'Native agent daemon (requires slopctl)',
     'slopctl': 'Command-line client',
-    'slopcar': 'Docker sidecar launcher',
 }
 MANAGERS = {'debian': 'apt', 'fedora': 'dnf', 'arch': 'pacman'}
 
@@ -46,9 +45,7 @@ class Host:
         return f'{component}-{version}-{suffix[self.distribution]}'
 
     def components(self) -> list[str]:
-        if self.architecture == 'amd64':
-            return list(COMPONENTS)
-        return ['slopcar'] if self.distribution != 'arch' else []
+        return list(COMPONENTS) if self.architecture == 'amd64' else []
 
 
 def detect_host() -> Host:

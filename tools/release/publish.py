@@ -17,7 +17,6 @@ from tools import ROOT
 from tools.release import changelog
 from tools.release import container
 from tools.release import gates
-from tools.release import sidecar
 from tools.release import staging
 from tools.utils import command
 from tools.utils import log
@@ -31,7 +30,6 @@ def package(
     version: str,
     *,
     notes: str,
-    sidecar_directory: Path | None = None,
 ) -> list[Path]:
     output.mkdir(parents=True, exist_ok=True)
     # Finish every native package before replacing prepared outputs.
@@ -40,13 +38,6 @@ def package(
         names: list[str] = []
         for distribution in ('arch', 'debian', 'fedora'):
             names.extend(path.name for path in container.package_native(distribution, workspace, revision, version))
-        for architecture in sidecar.ARCHITECTURES:
-            if sidecar_directory is None:
-                sidecar.build(workspace, revision, version, architecture)
-            else:
-                for name in sidecar.asset_names(version, architecture):
-                    staging.copy_file(sidecar_directory / name, workspace / name)
-            names.extend(sidecar.asset_names(version, architecture))
         staging.copy_file(ROOT / 'tools/host/release_installer.py', workspace / 'install.py')
         names.append('install.py')
         checksums = []

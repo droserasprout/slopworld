@@ -29,7 +29,7 @@ def package(
     *,
     product: str,
 ) -> Path:
-    if product not in staging.PRODUCTS:
+    if product not in staging.NATIVE_PRODUCTS:
         raise ValueError(f'Unsupported product: {product}')
     arch_version(version)
     if architecture != 'x86_64':
@@ -53,26 +53,18 @@ def package(
 
 def build_archive(workspace: Path, version: str, binary_dir: Path, *, revision: str = '', product: str) -> Path:
     payload = workspace / 'payload'
-    if product == 'slopcar':
-        staging.stage_sidecar(payload, binary_dir, revision, version)
-    else:
-        staging.stage_system(payload, binary_dir, product)
-        staging.copy_file(ROOT / 'README.md', payload / f'usr/share/doc/{product}/README.md')
-        staging.metadata(payload / f'usr/share/doc/{product}', revision, version)
-        staging.stage_notices(payload, f'usr/share/licenses/{product}/LICENSE')
-    if product != 'slopcar':
-        staging.copy_file(ROOT / 'packaging/arch/packages.sh', workspace / 'packages.sh')
+    staging.stage_system(payload, binary_dir, product)
+    staging.copy_file(ROOT / 'README.md', payload / f'usr/share/doc/{product}/README.md')
+    staging.metadata(payload / f'usr/share/doc/{product}', revision, version)
+    staging.stage_notices(payload, f'usr/share/licenses/{product}/LICENSE')
+    staging.copy_file(ROOT / 'packaging/arch/packages.sh', workspace / 'packages.sh')
     # The metadata stays owned by PKGBUILD.local. The trusted
     # repository file is sourced by Bash, as it is for ordinary makepkg builds.
     (workspace / 'PKGBUILD').write_text(
-        f'source "$RELEASE_SOURCE/packaging/arch/{"PKGBUILD.slopcar" if product == "slopcar" else "PKGBUILD.local"}"\n'
+        'source "$RELEASE_SOURCE/packaging/arch/PKGBUILD.local"\n'
         'unset -f pkgver prepare build check package_slopd package_slopctl\n'
-        + (
-            f'unset pkgname\npkgname={product}\npkgbase={product}\n_package_metadata {product}\n'
-            if product != 'slopcar'
-            else ''
-        )
-        + 'pkgver="$RELEASE_VERSION"\n'
+        f'unset pkgname\npkgname={product}\npkgbase={product}\n_package_metadata {product}\n'
+        'pkgver="$RELEASE_VERSION"\n'
         'package() { cp -r --preserve=mode,timestamps "$startdir/payload/." "$pkgdir/"; }\n'
     )
     environment = os.environ.copy()

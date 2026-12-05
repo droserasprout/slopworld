@@ -1,50 +1,36 @@
 # Linux sidecar architecture boundary
 
-Clients talk to a Linux `slopcar` container running the daemon, tmux, and agent
-sandboxes. The worker depends on Linux Bubblewrap/pasta. Container images support
-amd64/arm64.
+Clients talk to a Linux container running the daemon, tmux, and agent sandboxes.
+The worker depends on Linux Bubblewrap/pasta. Images support amd64/arm64.
 
-`slopcar/` owns container tooling; its independent Rust crate owns the host launcher
-and embeds the seccomp policy. Image builds still need a checkout.
-`slopcar/src/cli.rs` owns the Clap command tree and generated help. It preserves
-credential mount order across read-only/read-write options and forwards every
-argument after `logs` verbatim to Docker; use `slopcar help logs` for CLI help.
-Local help, completions, notices, and paths bypass container settings and Docker discovery.
-Mount policy and filesystem validation remain in their execution owners.
+`docker/` owns the container: `Dockerfile` (build context: the repository root),
+`compose.yaml` (security flags, mounts, limits, port), `seccomp.json`, and the
+image's `entrypoint.sh` and `doctor.sh`. Users run
+Docker Compose. `.dockerignore` at the root lists the build inputs.
 
-Image builds are explicit. The default image is the published tag matching the
-launcher crate version. Doctor and fresh starts pull the selected `SLOPCAR_IMAGE`
-only when absent, preserving installed/custom images and agent CLIs. Invalid mount
-plans fail before pulls or persistent-state creation.
+The image builds the web client in a node stage and embeds it into the release
+`slopd` (`SLOPWORLD_DIST`), so the container serves the client on its port.
+`.github/workflows/image.yml` publishes `ghcr.io/<owner>/slopd` with the release
+version and `latest` tags; `compose.yaml` pulls it unless the user builds.
 
-`tools/release/sidecar.py` coordinates independent distro packages; native package
-format owners stage a separate `slopcar` product through `staging.stage_sidecar`.
-It contains no `slopd` binary or systemd unit; the daemon runs from the container image.
-Hosted native-architecture jobs
-hand packages to the final release job for checksums and attestations. The minimum
-host-library support baseline is Debian 13; `packaging/debian/Dockerfile` owns that
-build environment. Other formats use native builders and dependency discovery.
-Do not introduce an older-libc or musl compatibility target. Docker/kernel sandbox
-capabilities remain separate from the library baseline.
+The entrypoint starts as root only to apply `PUID`/`PGID` to the `slop` account
+(without recursive chowns of mounts) and refuse a mounted Docker socket. The
+state binds use `create_host_path: false`, so Docker never creates them as root. It then drops
+every capability with `setpriv` and re-executes itself as `slop`. Unprivileged, it
+seeds `config.toml` (`bind = 0.0.0.0:$SLOPD_PORT`, random token) when missing,
+rejects a config for another port, and runs `slopd-doctor` before `slopd`: a
+host without nested Bubblewrap/pasta fails at start, not at the first agent.
+Shells and health checks must explicitly select `slop`, since Docker's container
+user is root.
 
-Host storage uses the common application roots and explicit sidecar mode;
-`shared/application_paths.rs` owns selection. Host root overrides select mount
-sources and never become container environment paths. Workspace paths match on
-host/container. Container mount/security policy belongs to
-[slopcar](../slopcar/README.md), and setup/lifecycle to
-[sidecar](../docs/src/installation/sidecar.md).
-The launcher supplies Linux host IDs through `PUID`/`PGID`. The root entrypoint
-updates ordinary account databases, then drops
-privileges and capabilities before running the daemon or doctor as `slop`.
-The writable container root and minimal startup capabilities belong to the sidecar
-security policy. Shells and health checks must explicitly select `slop`, since
-Docker's configured container user is root. Persistent directories retain mode
-0700 and tmpfs ownership matches the selected application credentials. Account
-initialization must not recursively chown mounted credentials or state.
-Container replacement ends tmux processes while
-persistent private state remains;
-this differs from daemon-only redeployment.
+Mount safety is documentation, not code: compose.yaml comments and the
+[sidecar guide](../docs/src/installation/sidecar.md) say to mount workspaces at
+their host paths and never `/`, the whole home, the state directories or a Docker
+socket. The default state mounts are the host paths `shared/application_paths.rs`
+resolves for sidecar mode, so `slopctl --sidecar` finds the token. Container
+replacement ends tmux processes while persistent private state remains.
 
-Sidecar capabilities disable desktop opening, audio playback, and per-session limits.
-Clipboard operations, including PRIMARY and image reads, belong to the client. Daemon radio, OST and Spotify playback is unavailable; browser clients still play
-the OST and radio locally through the relay.
+`SLOPD_RUNTIME=sidecar` disables desktop opening, daemon audio playback, and
+per-session limits (the container is the budget). Clipboard operations belong to
+the client. Browser clients still play the OST and radio locally through the relay.
+`slopctl --sidecar logs` reads `docker logs` of `SLOPD_CONTAINER` (default `slopd`).

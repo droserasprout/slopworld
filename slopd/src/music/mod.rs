@@ -199,8 +199,8 @@ impl Music {
         };
         if let Some(source) = source.as_deref() {
             anyhow::ensure!(
-                !crate::runtime::is_slopcar(),
-                "Server audio output is unavailable in slopcar."
+                !crate::runtime::is_sidecar(),
+                "Server audio output is unavailable in sidecar mode."
             );
             self.stop_ncspot(sessions).await?;
             self.audio.play(source, gain);

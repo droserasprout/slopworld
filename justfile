@@ -33,7 +33,7 @@ install: daemon-install
 # Install Bash, Zsh and Fish completions for all clients into user data directories
 [group('Build and run')]
 install-completions:
-    uv run --locked python -m tools.cli_completions install slopctl slopcar
+    uv run --locked python -m tools.cli_completions install slopctl
 
 # Remove ordinary build and coverage output
 [group('Build and run')]
@@ -46,15 +46,15 @@ uninstall: daemon-uninstall cli-uninstall
 
 # Format Python and Rust sources
 [group('Check and fix')]
-format: bench-format sidecar-format tools-format daemon-format
+format: bench-format tools-format daemon-format
 
 # Check sources without rewriting them
 [group('Check and fix')]
-lint: bench-lint sidecar-lint tools-lint daemon-lint client-lint
+lint: bench-lint tools-lint daemon-lint client-lint
 
 # Run regular tests
 [group('Check and fix')]
-test: daemon-test sidecar-test test-tools client-test
+test: daemon-test test-tools client-test
 
 # Run all Python, pager and benchmark-helper tests
 [group('Check and fix')]
@@ -74,7 +74,7 @@ import 'just/package.just'
 import 'just/image.just'
 import 'just/docs.just'
 import 'just/bench.just'
-import 'just/sidecar.just'
+import 'just/docker.just'
 
 # Restore reviewed Python tool locks
 [group('Maintain')]
@@ -82,4 +82,4 @@ deps-restore: tools-restore
 
 # Update every dependency graph, then regenerate notices
 [group('Maintain')]
-deps-update: deps-update-tools deps-update-rust generate-client-attributions generate-sidecar-licenses
+deps-update: deps-update-tools deps-update-rust generate-client-attributions

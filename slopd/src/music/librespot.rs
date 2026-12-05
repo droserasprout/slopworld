@@ -23,7 +23,7 @@ pub(crate) struct Layout {
 impl Layout {
     pub(crate) fn resolve() -> Result<Self> {
         anyhow::ensure!(
-            cfg!(target_os = "linux") && !crate::runtime::is_slopcar(),
+            cfg!(target_os = "linux") && !crate::runtime::is_sidecar(),
             "Spotify on this device requires a native Linux daemon"
         );
         let dir = dirs::runtime_dir()

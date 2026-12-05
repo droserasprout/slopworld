@@ -13,7 +13,7 @@ const groups = [
   { title: "Tauri desktop crates", entries: attributions.desktop },
   { title: "Client runtime packages", entries: attributions.npm },
   { title: "Shipped artwork and fonts", entries: attributions.assets },
-  { title: "Tools bundled in slopcar", entries: attributions.tools },
+  { title: "Tools bundled in the sidecar image", entries: attributions.tools },
 ] as const;
 
 interface Component {

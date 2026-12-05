@@ -147,7 +147,7 @@ def test_release_workflow_gates_publication_and_downloads_exact_artifact() -> No
     workflow = yaml.load((ROOT / '.github/workflows/release.yml').read_text(), Loader=yaml.BaseLoader)
     jobs = workflow['jobs']
     assert jobs['test']['with']['ref'] == '${{ needs.prepare.outputs.commit }}'
-    assert set(jobs['package']['needs']) == {'prepare', 'test', 'sidecar'}
+    assert set(jobs['package']['needs']) == {'prepare', 'test'}
     assert set(jobs['publish']['needs']) == {'prepare', 'package', 'image'}
     for name in ('publish', 'image'):
         assert jobs[name]['if'] == "needs.prepare.outputs.mode == 'release'"

@@ -250,7 +250,7 @@ async fn absent_systemctl_preserves_a_manually_started_daemons_environment() {
 #[tokio::test]
 async fn sidecar_does_not_query_the_host_user_manager() {
     let Some(root) = crate::test_support::isolated_with_env(|command, root| {
-        command.env("PATH", root).env("SLOPD_RUNTIME", "slopcar");
+        command.env("PATH", root).env("SLOPD_RUNTIME", "sidecar");
     }) else {
         return;
     };

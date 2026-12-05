@@ -39,7 +39,6 @@ prepare() {
     --exclude=./dist
     --exclude=./coverage
     --exclude=./slopd/target
-    --exclude=./slopcar/target
     --exclude=./bench/ipc/rust/target
     '--exclude=./packaging/arch/*.pkg.tar.*'
   )

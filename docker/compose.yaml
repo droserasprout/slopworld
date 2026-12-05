@@ -1,0 +1,77 @@
+# SlopWorld daemon in a container (sidecar mode). Guide: docs/src/installation/sidecar.md
+#
+#   cp .env.example .env    # set PUID/PGID to `id -u`/`id -g`
+#   docker compose up -d
+#
+# Clients on the host connect to 127.0.0.1:${SLOPD_PORT}; `slopctl --sidecar` finds
+# the token under the config directory mounted below.
+name: slopworld
+
+services:
+  slopd:
+    image: ghcr.io/droserasprout/slopd:${SLOPD_VERSION:-latest}
+    # `docker compose build` builds the image from this checkout instead.
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: ${SLOPD_CONTAINER:-slopd}
+    hostname: sidecar
+    restart: unless-stopped
+    stop_grace_period: 15s
+
+    # The entrypoint starts as root only to set up the `slop` account, then drops
+    # every capability. Nested Bubblewrap and pasta need the seccomp profile,
+    # unconfined /proc and /sys paths, and /dev/net/tun.
+    user: "0:0"
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, SETPCAP]
+    security_opt:
+      - seccomp=seccomp.json
+      - systempaths=unconfined
+    devices: [/dev/net/tun]
+
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      SLOPD_PORT: ${SLOPD_PORT:-7718}
+    ports:
+      - 127.0.0.1:${SLOPD_PORT:-7718}:${SLOPD_PORT:-7718}
+    extra_hosts: [host.docker.internal:host-gateway]
+
+    # The whole container is the agents' resource budget; per-agent limits are
+    # unavailable in sidecar mode.
+    mem_limit: ${SLOPD_MEMORY:-8g}
+    cpus: ${SLOPD_CPUS:-4}
+    pids_limit: ${SLOPD_PIDS_LIMIT:-4096}
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,exec,size=1g,mode=1777,uid=${PUID:-1000},gid=${PGID:-1000}
+      - /run:rw,nosuid,nodev,noexec,size=16m,mode=0755,uid=${PUID:-1000},gid=${PGID:-1000}
+      - /home/slop/.cache:rw,nosuid,nodev,exec,size=1g,mode=0700,uid=${PUID:-1000},gid=${PGID:-1000}
+
+    volumes:
+      # Daemon config and state. These host paths are where `slopctl --sidecar`
+      # looks; keep them unless you also point SLOPD_CONFIG_ROOT/SLOPD_DATA there.
+      # Create both first (see .env.example): Docker would create them as root.
+      - type: bind
+        source: ${XDG_CONFIG_HOME:-${HOME}/.config}/slopworld/sidecar
+        target: /home/slop/.config/slopworld
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${XDG_DATA_HOME:-${HOME}/.local/share}/slopworld/sidecar/daemon
+        target: /home/slop/.local/share/slopworld
+        bind: { create_host_path: false }
+
+      # Workspaces: mount each project at the same absolute path it has on the
+      # host; clients and the daemon exchange these paths. Never mount `/`, your
+      # whole home, the two directories above, or a Docker socket.
+      # - /home/me/src/project:/home/me/src/project
+
+      # Agent CLI logins, below /home/slop. Share the whole config directory:
+      # - ${HOME}/.codex:/home/slop/.codex
+      # - ${HOME}/.claude:/home/slop/.claude
+      # - ${HOME}/.claude.json:/home/slop/.claude.json
+      # or only the credentials, read-only:
+      # - ${HOME}/.codex/auth.json:/home/slop/.codex/auth.json:ro
+      # - ${HOME}/.claude/.credentials.json:/home/slop/.claude/.credentials.json:ro

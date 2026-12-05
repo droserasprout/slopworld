@@ -3,17 +3,11 @@
 
 export BIN := env("BIN", env("HOME") + '/.local/bin')
 export UNITS := env("UNITS", env("HOME") + '/.config/systemd/user')
-# Optional recipe overrides; binaries own default paths and mode selection.
-export SLOPCAR_PORT := env("SLOPCAR_PORT", '7718')
-export SLOPCAR_CONTAINER := env("SLOPCAR_CONTAINER", 'slopcar')
-# Resolve from this shared file for every platform namespace.
-export SLOPCAR_WORKSPACE := env("SLOPCAR_WORKSPACE", absolute_path(source_directory() / '..'))
 
 # Which half of the split every build, install and run target follows.
 export BUILD := env("BUILD", 'debug')
 build_mode := if BUILD =~ '^(debug|release)$' { BUILD } else { error('BUILD must be exactly debug or release; got ' + BUILD) }
 export CARGOFLAGS := if build_mode == 'release' { '--release' } else { '' }
-export SLOPCAR := env("SLOPCAR", 'target/' + build_mode + '/slopcar')
 export TARGET := 'target/' + build_mode
 export SLOPCTL := TARGET + '/slopctl'
 # Share eligible compiler results while retaining per-checkout Cargo build state.

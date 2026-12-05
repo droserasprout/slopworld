@@ -53,43 +53,8 @@ jobs:
     with:
       ref: ${{ needs.prepare.outputs.commit }}
 
-  sidecar:
-    needs: [prepare, test]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - architecture: amd64
-            runner: ubuntu-24.04
-          - architecture: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    env:
-      CONTAINER: docker
-      RELEASE_REVISION: ${{ needs.test.outputs.commit }}
-      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-      RELEASE_MODE: ${{ needs.prepare.outputs.mode }}
-      SIDECAR_RELEASE_DIR: dist/sidecar
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ needs.prepare.outputs.commit }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: ./.github/actions/setup-build-tools
-      - name: Build sidecar native packages
-        env:
-          ARCHITECTURE: ${{ matrix.architecture }}
-        run: just release-sidecar "$ARCHITECTURE"
-      - uses: actions/upload-artifact@v6
-        with:
-          name: slopcar-${{ needs.prepare.outputs.commit }}-${{ matrix.architecture }}
-          path: dist/sidecar/*
-          if-no-files-found: error
-          retention-days: 30
-
   package:
-    needs: [prepare, test, sidecar]
+    needs: [prepare, test]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -102,7 +67,6 @@ jobs:
       RELEASE_REVISION: ${{ needs.test.outputs.commit }}
       RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       MODE: ${{ needs.prepare.outputs.mode }}
-      SIDECAR_RELEASE_DIR: dist/sidecar
     steps:
       - uses: actions/checkout@v5
         with:
@@ -124,12 +88,6 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: mdbook@0.5.4
-      - name: Download sidecar builds from this run
-        uses: actions/download-artifact@v7
-        with:
-          pattern: slopcar-${{ needs.prepare.outputs.commit }}-*
-          path: dist/sidecar
-          merge-multiple: true
       - name: Build native packages
         run: just release-ci-package "$MODE"
       - name: Attest exact release files

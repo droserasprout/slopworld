@@ -31,7 +31,7 @@ def package(
     *,
     product: str,
 ) -> Path:
-    if product not in shared.PRODUCTS:
+    if product not in shared.NATIVE_PRODUCTS:
         raise ValueError(f'Unsupported product: {product}')
     version_field = debian_version(version)
     if architecture not in ('amd64', 'arm64'):
@@ -43,13 +43,10 @@ def package(
     with tempfile.TemporaryDirectory(prefix='.debian-', dir=output) as temporary:
         workspace = Path(temporary)
         staging = workspace / product
-        if product == 'slopcar':
-            shared.stage_sidecar(staging, binary_dir or ROOT / 'target/release', revision, version)
-        else:
-            shared.stage_system(staging, binary_dir or ROOT / 'target/release', product)
-            copy_file(ROOT / 'packaging/debian/README.Debian', staging / f'usr/share/doc/{product}/README.Debian')
-            shared.metadata(staging / f'usr/share/doc/{product}', revision, version)
-            shared.stage_notices(staging, f'usr/share/doc/{product}/copyright')
+        shared.stage_system(staging, binary_dir or ROOT / 'target/release', product)
+        copy_file(ROOT / 'packaging/debian/README.Debian', staging / f'usr/share/doc/{product}/README.Debian')
+        shared.metadata(staging / f'usr/share/doc/{product}', revision, version)
+        shared.stage_notices(staging, f'usr/share/doc/{product}/copyright')
         # dpkg-shlibdeps requires a source control file even for binary-only staging.
         source_control = workspace / 'debian/control'
         source_control.parent.mkdir()

@@ -202,7 +202,7 @@ Use `--follow` to show new output.
 
 It reads the `slopd.service` user journal.
 Set `SLOPWORLD_DAEMON_UNIT` to use another unit. With `--sidecar`, logs
-come from `docker logs` for `SLOPCAR_CONTAINER` (default `slopcar`).
+come from `docker logs` for `SLOPD_CONTAINER` (default `slopd`).
 
 ## Machine-readable output
 
@@ -213,18 +213,17 @@ Help and shell completion scripts remain text.
 
 ## Shell completions
 
-`slopctl` and `slopcar` print shell completion scripts without contacting the
-daemon or discovering Docker:
+`slopctl` prints shell completion scripts without contacting the daemon:
 
 ```sh
 slopctl completions bash
 slopctl completions zsh
-slopcar completions fish
+slopctl completions fish
 ```
 
-SlopWorld distribution packages install Bash, Zsh, and Fish completions for `slopctl` and
-`slopcar` under `/usr/share`. Source installation with `just daemon-install`
-or `just sidecar-install` installs the corresponding scripts under
+SlopWorld distribution packages install Bash, Zsh, and Fish completions for `slopctl`
+under `/usr/share`. Source installation with `just daemon-install`
+installs the scripts under
 `${XDG_DATA_HOME:-$HOME/.local/share}`. Bash needs bash-completion enabled.
 For Zsh source installs, put the directory on `fpath` before `compinit` in `.zshrc`:
 

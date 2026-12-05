@@ -35,8 +35,6 @@ def test_file_and_explicit_invocations_preserve_input(arguments: list[str]) -> N
     'identifier,machine,distribution,components',
     [
         ('ubuntu', 'x86_64', 'debian', list(installer.COMPONENTS)),
-        ('debian', 'aarch64', 'debian', ['slopcar']),
-        ('fedora', 'arm64', 'fedora', ['slopcar']),
         ('arch', 'x86_64', 'arch', list(installer.COMPONENTS)),
     ],
 )
@@ -59,6 +57,7 @@ def test_host_selects_only_shipped_components(
     [
         ('Darwin', 'arch', 'x86_64'),
         ('Linux', 'arch', 'aarch64'),
+        ('Linux', 'debian', 'aarch64'),
         ('Linux', 'unknown', 'x86_64'),
         ('Linux', 'debian', 'riscv64'),
     ],
@@ -101,7 +100,7 @@ def test_query_failure_is_not_treated_as_absence() -> None:
 
 @pytest.mark.parametrize(
     'answers,expected',
-    [(['1', ''], ['slopd', 'slopctl']), (['3', ''], ['slopcar']), (['invalid', '99', 'q'], None), ([''], [])],
+    [(['1', ''], ['slopd', 'slopctl']), (['2', ''], ['slopctl']), (['invalid', '99', 'q'], None), ([''], [])],
 )
 def test_checkboxes_and_required_cli(answers: list[str], expected: list[str] | None) -> None:
     with patch('builtins.input', side_effect=answers):
@@ -109,9 +108,9 @@ def test_checkboxes_and_required_cli(answers: list[str], expected: list[str] | N
 
 
 def test_installed_components_can_all_be_unchecked() -> None:
-    with patch('builtins.input', side_effect=['3', '']):
+    with patch('builtins.input', side_effect=['2', '']):
         assert (
-            installer.select_components(installer.Host('debian', 'amd64', 'Host'), {'slopcar': '1.0.0'}, '1.2.3') == []
+            installer.select_components(installer.Host('debian', 'amd64', 'Host'), {'slopctl': '1.0.0'}, '1.2.3') == []
         )
 
 
@@ -282,7 +281,7 @@ def test_unknown_hosts_require_unambiguous_manager_and_query_tool(commands: list
     'keys,expected',
     [
         (['space', 'enter'], ['slopd', 'slopctl']),
-        (['up', 'space', 'enter'], ['slopcar']),
+        (['up', 'space', 'enter'], ['slopctl']),
         (['down', 'space', 'space', 'enter'], []),
         (['space', 'escape'], None),
     ],
@@ -329,13 +328,13 @@ def test_terminal_initialization_failure_uses_numbered_fallback() -> None:
         ]
 
 
-@pytest.mark.parametrize('answer,removed', [('3', ['slopcar']), ('q', [])])
+@pytest.mark.parametrize('answer,removed', [('2', ['slopctl']), ('q', [])])
 def test_unchecking_installed_package_removes_it_but_cancel_does_not(answer: str, removed: list[str]) -> None:
     with (
         patch('tools.host.release_installer.sys.argv', ['install.py']),
         patch.object(installer, 'release_version', return_value='1.2.3'),
         patch.object(installer, 'detect_host', return_value=installer.Host('arch', 'amd64', 'Host')),
-        patch.object(installer, 'installed_versions', return_value={'slopcar': '1.0.0'}),
+        patch.object(installer, 'installed_versions', return_value={'slopctl': '1.0.0'}),
         patch('builtins.input', side_effect=[answer, '']),
         patch.object(installer, 'fetch_packages') as fetch,
         patch.object(installer, 'remove_packages') as remove,
@@ -353,7 +352,6 @@ def test_unchecking_installed_package_removes_it_but_cancel_does_not(answer: str
     [
         (['slopd'], [], installer.Plan(['slopd', 'slopctl'], [])),
         ([], ['slopd', 'slopctl'], installer.Plan([], ['slopd', 'slopctl'])),
-        ([], ['slopcar'], installer.Plan([], [])),
     ],
 )
 def test_cli_plan_dependencies_and_absent_removals(
@@ -384,9 +382,9 @@ def test_noninteractive_mode_requires_explicit_actions(arguments: list[str]) -> 
 
 def test_cli_removal_is_offline_and_never_opens_menu() -> None:
     with (
-        patch('tools.host.release_installer.sys.argv', ['install.py', '--remove', 'slopcar']),
+        patch('tools.host.release_installer.sys.argv', ['install.py', '--remove', 'slopd']),
         patch.object(installer, 'detect_host', return_value=installer.Host('arch', 'amd64', 'Host')),
-        patch.object(installer, 'installed_versions', return_value={'slopcar': '1.0.0', 'slopctl': '1.0.0'}),
+        patch.object(installer, 'installed_versions', return_value={'slopd': '1.0.0', 'slopctl': '1.0.0'}),
         patch.object(installer, 'release_version') as release,
         patch.object(installer, 'select_components') as menu,
         patch.object(installer, 'remove_packages') as remove,
@@ -394,7 +392,7 @@ def test_cli_removal_is_offline_and_never_opens_menu() -> None:
         installer.main()
     release.assert_not_called()
     menu.assert_not_called()
-    assert remove.call_args.args[1:] == (['slopcar'], True)
+    assert remove.call_args.args[1:] == (['slopd'], True)
 
 
 @pytest.mark.parametrize('failure', ['', 'fetch', 'install', 'remove'])
@@ -413,10 +411,10 @@ def test_mixed_cli_changes_install_before_removal_and_propagate_failure(failure:
     with (
         patch(
             'tools.host.release_installer.sys.argv',
-            ['install.py', '--install', 'slopctl', '--remove', 'slopcar', '--version', '1.2.3'],
+            ['install.py', '--install', 'slopctl', '--remove', 'slopd', '--version', '1.2.3'],
         ),
         patch.object(installer, 'detect_host', return_value=installer.Host('arch', 'amd64', 'Host')),
-        patch.object(installer, 'installed_versions', return_value={'slopcar': '1.0.0'}),
+        patch.object(installer, 'installed_versions', return_value={'slopd': '1.0.0'}),
         patch.object(installer, 'fetch_packages', side_effect=fetch),
         patch.object(installer, 'install_packages', side_effect=lambda *args: stage('install')),
         patch.object(installer, 'remove_packages', side_effect=lambda *args: stage('remove')),
@@ -474,26 +472,3 @@ def test_cli_install_never_prompts_for_sudo_or_package_input() -> None:
     run.assert_called_once_with(
         ['sudo', '-n', 'pacman', '-U', '/tmp/package', '--noconfirm'], check=True, stdin=subprocess.DEVNULL
     )
-
-
-@pytest.mark.parametrize('distribution', ['arch', 'debian', 'fedora'])
-@pytest.mark.parametrize('action', ['--install', '--remove'])
-def test_slopcar_cli_changes_leave_native_components_unchanged(distribution: str, action: str) -> None:
-    host = installer.Host(distribution, 'amd64', 'Host')
-    with (
-        patch('tools.host.release_installer.sys.argv', ['install.py', action, 'slopcar', '--version', '1.2.3']),
-        patch.object(installer, 'detect_host', return_value=host),
-        patch.object(installer, 'installed_versions', return_value={'slopcar': '1.0.0', 'slopctl': '1.0.0'}),
-        patch.object(installer, 'fetch_packages', return_value=[]) as fetch,
-        patch.object(installer, 'install_packages'),
-        patch.object(installer, 'remove_packages') as remove,
-        patch.object(installer, 'select_components') as menu,
-    ):
-        installer.main()
-    menu.assert_not_called()
-    if action == '--install':
-        assert fetch.call_args.args[:3] == (host, '1.2.3', ['slopcar'])
-        assert remove.call_args.args[1] == []
-    else:
-        fetch.assert_not_called()
-        assert remove.call_args.args[1] == ['slopcar']

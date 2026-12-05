@@ -21,11 +21,6 @@ _package-build what:
 package-test what:
     "$CONTAINER" run ${CONTAINER_RUN_ARGS} $(if [ {{ quote(what) }} = arch ]; then echo --privileged; fi) --rm --security-opt label=disable --volume "$PWD:$PWD:ro" --workdir "$PWD" "slopworld-{{ what }}-release" python3 -m pytest "tools/release/test_{{ what }}.py" -q -p no:cacheprovider
 
-# Build an independent slopcar package on the selected distribution
-[group('package')]
-package-sidecar distribution:
-    uv run --locked python -m tools.release.native {{ quote(distribution) }} --product slopcar
-
 # Build one independently installable product on the selected distribution
 [group('package')]
 package-product distribution product:

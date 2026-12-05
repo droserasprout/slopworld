@@ -1,6 +1,6 @@
 # Regenerate all outputs from reviewed inputs
 [group('generate')]
-generate-all: generate-completions generate-protocol generate-api-docs generate-icons generate-appicon generate-favicon generate-client-attributions generate-sidecar-licenses
+generate-all: generate-completions generate-protocol generate-api-docs generate-icons generate-appicon generate-favicon generate-client-attributions
 
 # Generate protocol
 [group('generate')]
@@ -32,11 +32,6 @@ generate-favicon:
 generate-client-attributions:
     uv run --locked python -m tools.licenses.client_attributions
 
-# Generate sidecar licenses
-[group('generate')]
-generate-sidecar-licenses:
-    uv run --locked python -m tools.licenses.sidecar_licenses
-
 # Check generated protocol outputs without changing the checkout
 [group('generate')]
 generate-check-protocol:
@@ -44,5 +39,5 @@ generate-check-protocol:
 
 # Generate Bash, Zsh and Fish completions from the CLI command trees
 [group('generate')]
-generate-completions: daemon-build sidecar-build
-    uv run --locked python -m tools.cli_completions generate slopctl slopcar
+generate-completions: daemon-build
+    uv run --locked python -m tools.cli_completions generate slopctl

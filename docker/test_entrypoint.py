@@ -7,6 +7,15 @@ from pathlib import Path
 
 import pytest
 
+PRIVILEGED = {
+    'id': '/usr/bin/id',
+    'groupmod': '/usr/sbin/groupmod',
+    'usermod': '/usr/sbin/usermod',
+    'chown': '/usr/bin/chown',
+    'grep': '/usr/bin/grep',
+    'setpriv': '/usr/bin/setpriv',
+}
+
 
 @pytest.fixture
 def startup(tmp_path):
@@ -19,6 +28,8 @@ def startup(tmp_path):
         'if name == "id":\n'
         '    print(os.environ.get("TEST_UID", "0"))\n'
         '    sys.exit(0)\n'
+        'if name == "grep":\n'
+        '    sys.exit(0 if os.environ.get("TEST_SOCKET") else 1)\n'
         'with open(os.environ["TEST_LOG"], "a") as stream:\n'
         '    stream.write(json.dumps([name, *sys.argv[1:]]) + "\\n")\n'
         'if name == os.environ.get("TEST_FAIL"):\n'
@@ -29,23 +40,34 @@ def startup(tmp_path):
         '    os.execv("/bin/sh", ["sh", *command])\n'
     )
     helper.chmod(0o755)
-    for name in ('id', 'groupmod', 'usermod', 'chown', 'setpriv', 'slopcar-doctor'):
+    # Privileged doubles stay off PATH so the unprivileged phase uses real tools.
+    privileged = tmp_path / 'privileged'
+    privileged.mkdir()
+    for name in PRIVILEGED:
+        (privileged / name).symlink_to(helper)
+    for name in ('slopd-doctor', 'slopd'):
         (tmp_path / name).symlink_to(helper)
-    # Replace only the absolute privileged tool paths with isolated test doubles.
+    config = tmp_path / 'config'
+    data = tmp_path / 'data'
+    config.mkdir()
+    data.mkdir()
+    # Replace only absolute tool and state paths with isolated test doubles.
     script = tmp_path / 'entrypoint.sh'
     source = Path(__file__).with_name('entrypoint.sh').read_text()
-    for name in ('id', 'groupmod', 'usermod', 'chown', 'setpriv'):
-        directory = '/usr/sbin' if name in ('groupmod', 'usermod') else '/usr/bin'
-        source = source.replace(f'{directory}/{name}', str(tmp_path / name))
+    for name, path in PRIVILEGED.items():
+        source = source.replace(path, str(privileged / name))
+    source = source.replace('/usr/local/bin/slopd-doctor', str(tmp_path / 'slopd-doctor'))
+    source = source.replace('/home/slop/.config/slopworld', str(config))
+    source = source.replace('/home/slop/.local/share/slopworld', str(data))
     script.write_text(source)
     log = tmp_path / 'calls'
 
-    def run(**settings):
-        env = {key: value for key, value in os.environ.items() if key not in ('PUID', 'PGID')}
+    def run(*command, **settings):
+        env = {key: value for key, value in os.environ.items() if key not in ('PUID', 'PGID', 'SLOPD_PORT')}
         env.update(PATH=f'{tmp_path}:{env["PATH"]}', TEST_LOG=str(log), **settings)
         log.write_text('')
         result = subprocess.run(
-            ['sh', str(script), 'slopcar-doctor', 'argument with spaces'],
+            ['sh', str(script), *(command or ('slopd-doctor', 'argument with spaces'))],
             env=env,
             text=True,
             capture_output=True,
@@ -53,6 +75,7 @@ def startup(tmp_path):
         )
         return result, [json.loads(line) for line in log.read_text().splitlines()]
 
+    run.config = config
     return run
 
 
@@ -78,14 +101,21 @@ def test_startup_and_restart_drop_privileges_before_doctor(startup, settings):
             '--ambient-caps=-all',
         ):
             assert flag in calls[4]
-        assert calls[5:] == [['slopcar-doctor', 'argument with spaces']]
+        assert calls[5:] == [['slopd-doctor', 'argument with spaces']]
+
+
+def test_a_mounted_docker_socket_stops_startup(startup):
+    result, calls = startup(TEST_SOCKET='1')
+    assert result.returncode != 0
+    assert 'Docker socket' in result.stderr
+    assert calls == []
 
 
 @pytest.mark.parametrize('settings', [{'PUID': '0'}, {'PUID': '000'}, {'PUID': '-1'}, {'PGID': 'bad'}])
 def test_invalid_identity_stops_before_account_changes(startup, settings):
     result, calls = startup(**settings)
     assert result.returncode != 0
-    assert 'slopcar:' in result.stderr
+    assert 'slopd-entrypoint:' in result.stderr
     assert calls == []
 
 
@@ -94,4 +124,33 @@ def test_failed_initialization_never_launches_application(startup, command):
     result, calls = startup(TEST_FAIL=command)
     assert result.returncode == 19
     assert calls[-1][0] == command
-    assert not any(call[0] == 'slopcar-doctor' for call in calls)
+    assert not any(call[0] == 'slopd-doctor' for call in calls)
+
+
+def test_first_start_seeds_config_then_checks_the_runtime_before_the_daemon(startup):
+    result, calls = startup('slopd', SLOPD_PORT='7719')
+    assert result.returncode == 0, result.stderr
+    text = (startup.config / 'config.toml').read_text()
+    assert 'bind = "0.0.0.0:7719"' in text
+    token = text.split('token = "')[1].split('"')[0]
+    assert len(token) == 64
+    assert (startup.config / 'config.toml').stat().st_mode & 0o777 == 0o600
+    assert [call[0] for call in calls[-2:]] == ['slopd-doctor', 'slopd']
+    # A restart keeps the existing token.
+    startup('slopd', SLOPD_PORT='7719')
+    assert (startup.config / 'config.toml').read_text() == text
+
+
+def test_a_config_for_another_port_stops_startup(startup):
+    (startup.config / 'config.toml').write_text('[daemon]\nbind = "0.0.0.0:7718"\ntoken = "t"\n')
+    result, calls = startup('slopd', SLOPD_PORT='7719')
+    assert result.returncode != 0
+    assert 'another port' in result.stderr
+    assert not any(call[0] == 'slopd' for call in calls)
+
+
+def test_a_failed_runtime_check_never_starts_the_daemon(startup):
+    result, calls = startup('slopd', TEST_FAIL='slopd-doctor')
+    assert result.returncode != 0
+    assert 'sandbox runtime check failed' in result.stderr
+    assert not any(call[0] == 'slopd' for call in calls)

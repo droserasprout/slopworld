@@ -4,9 +4,10 @@ The [paths reference](../docs/src/reference/paths.md) owns locations, overrides,
 permissions, and the private tmux socket name.
 
 `shared/application_paths.rs` resolves independent application config/data/cache
-roots for the daemon, CLI, and host slopcar. Home-relative overrides expand in the
+roots for the daemon and CLI. Home-relative overrides expand in the
 resolver before any consumer receives them. Sidecar mode derives host config and
-daemon data paths below those roots; container mount targets remain fixed. Read-only
+daemon data paths below those roots, which `docker/compose.yaml` mounts at fixed
+container targets. Read-only
 `paths` commands expose the resolver to recipes without requiring a daemon or Docker.
 `paths.rs` supplies daemon test overrides and canonical comparison of paths with
 missing suffixes; sandbox guards reuse that comparison so existing symlink aliases

@@ -11,13 +11,8 @@ options take precedence where available. Build recipe settings belong to
 | Variable | Read by | Default | Effect |
 | --- | --- | --- | --- |
 | `OPENROUTER_API_KEY` | Daemon | None | Key for prompt summaries and OpenRouter balance polling when no key file is configured. |
-| `SLOPCAR_CONTAINER` | `slopcar`, `slopctl --sidecar logs` | `slopcar` | Sidecar container name. |
-| `SLOPCAR_CPUS` | `slopcar` | `4` | Container CPU limit. |
-| `SLOPCAR_IMAGE` | `slopcar` | `ghcr.io/droserasprout/slopcar:<launcher version>` | Container image to build or run; start/doctor pull it only when absent. |
-| `SLOPCAR_MEMORY` | `slopcar` | `8g` | Container memory limit. |
-| `SLOPCAR_PIDS_LIMIT` | `slopcar` | `4096` | Container process limit. |
-| `SLOPCAR_PORT` | `slopcar` | `7718` | Loopback host port and initial daemon bind port. |
 | `SLOPD_CACHE` | Daemon, CLI | XDG cache directory | Application cache root.[^paths] |
+| `SLOPD_CONTAINER` | `slopctl --sidecar logs`, compose | `slopd` | Sidecar container name. |
 | `SLOPD_CONFIG_ROOT` | Daemon, CLI | XDG config directory | Configuration root for settings, catalogs, and endpoint discovery.[^paths] |
 | `SLOPD_CREDITS_URL` | Daemon | `https://openrouter.ai/api/v1/credits` | OpenRouter balance endpoint. |
 | `SLOPD_DATA` | Daemon, CLI | XDG data directory | Data root for workspace state, and jukebox likes.[^paths] |
@@ -36,9 +31,8 @@ options take precedence where available. Build recipe settings belong to
 | `SLOPWORLD_TASK_ID` | `slopctl` | Set for workers | Task ID used when a task command omits it. |
 
 [^paths]: Use absolute paths and the same roots for processes sharing an installation.
-    Host `slopcar` also reads these roots and derives its paths beneath them;
-    container paths stay fixed.
-    See [Sidecar mode](../installation/sidecar.md).
+    The sidecar's compose file mounts the default roots; see
+    [Sidecar mode](../installation/sidecar.md).
 
 [^connection]: The daemon publishes the local descriptor; `slopctl endpoint add` stores
     named endpoints without changing the default `local` endpoint. `--endpoint NAME` overrides environment

@@ -40,7 +40,7 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
 """
         )
         stub.chmod(0o755)
-        for tool in ('cargo', 'uv', 'container', 'sidecar'):
+        for tool in ('cargo', 'uv', 'container'):
             (self.directory / tool).symlink_to(stub)
         self.env = os.environ.copy()
         # Make results independent of the caller's selected build/profile/tool settings.
@@ -98,8 +98,8 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
                 )
                 self.assertEqual(checkout['with']['ref'], '${{ needs.revision.outputs.commit }}')
 
-    def test_sidecar_tests_preserve_rust_test_arguments(self) -> None:
-        self.run_recipe('sidecar-test', '--', '--skip', 'filter with spaces')
+    def test_daemon_tests_preserve_rust_test_arguments(self) -> None:
+        self.run_recipe('daemon-test', '--', '--skip', 'filter with spaces')
         (cargo,) = self.calls('cargo')
         self.assertEqual(cargo['args'][-3:], ['--', '--skip', 'filter with spaces'])
 
@@ -133,12 +133,15 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         (call,) = self.calls('uv')
         self.assertEqual(call['args'][-6:], ['--suite', 'daemon', '--build', 'release', '--run', 'trial with spaces'])
 
-    def test_sidecar_image_builds_its_launcher_and_preserves_source_path(self) -> None:
-        self.run_recipe(f'SLOPCAR={self.directory / "sidecar"}', 'sidecar-image')
-        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
-        self.assertEqual([call['tool'] for call in calls], ['cargo', 'sidecar'])
-        self.assertEqual(calls[0]['cwd'], str(ROOT / 'slopcar'))
-        self.assertEqual(calls[1]['args'], ['build', '--source', str(ROOT)])
+    def test_docker_image_builds_from_the_checkout_root(self) -> None:
+        self.env['CONTAINER'] = 'container'
+        self.run_recipe('docker-image', 'slopd:test')
+        (call,) = self.calls('container')
+        self.assertEqual(call['cwd'], str(ROOT))
+        self.assertEqual(call['args'][0], 'build')
+        self.assertEqual(call['args'][-1], '.')
+        self.assertIn('docker/Dockerfile', call['args'])
+        self.assertIn('slopd:test', call['args'])
 
     def test_distribution_recipes_pass_the_distribution_to_their_tools(self) -> None:
         for distribution in ('arch', 'debian', 'fedora'):
@@ -159,10 +162,6 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         for what in ('arch', 'debian', 'fedora'):
             self.assertIn(what, help_text)
         self.assertFalse(self.log.exists())
-        self.env['RECIPE_TEST_FAIL'] = 'cargo'
-        self.run_recipe(f'SLOPCAR={self.directory / "sidecar"}', 'sidecar-image', success=False)
-        self.assertEqual(len(self.calls('cargo')), 1)
-        self.assertEqual(self.calls('sidecar'), [])
 
     def test_release_build_uses_environment_and_command_override(self) -> None:
         self.env['BUILD'] = 'debug'
@@ -201,15 +200,12 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         self.run_recipe('generate-all')
         modules = [call['args'][call['args'].index('-m') + 1] for call in self.calls('uv')]
         self.assertEqual(modules[0], 'tools.cli_completions')
-        self.assertEqual(modules[-1], 'tools.licenses.sidecar_licenses')
+        self.assertEqual(modules[-1], 'tools.licenses.client_attributions')
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
-        self.assertEqual([call['tool'] for call in calls[:3]], ['cargo', 'cargo', 'uv'])
+        self.assertEqual([call['tool'] for call in calls[:2]], ['cargo', 'uv'])
         self.assertEqual(
             [(Path(call['cwd']).name, call['args']) for call in self.calls('cargo')],
-            [
-                ('slopd', ['build', '--quiet', '--locked']),
-                ('slopcar', ['build', '--quiet', '--locked']),
-            ],
+            [('slopd', ['build', '--quiet', '--locked'])],
         )
         for module in ('tools.assets.appicon', 'tools.licenses.client_attributions'):
             self.assertIn(module, modules)
@@ -222,10 +218,7 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         self.assertEqual(cargo['args'], ['update'])
         uv = self.calls('uv')
         self.assertEqual(uv[0]['args'], ['lock', '--upgrade'])
-        self.assertEqual(
-            [call['args'][-1] for call in uv[-2:]],
-            ['tools.licenses.client_attributions', 'tools.licenses.sidecar_licenses'],
-        )
+        self.assertEqual(uv[-1]['args'][-1], 'tools.licenses.client_attributions')
 
     def test_failed_relock_does_not_publish_new_notices(self) -> None:
         self.env['RECIPE_TEST_FAIL'] = 'cargo'
@@ -247,7 +240,6 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
             'tools.assets.appicon',
             'tools.assets.favicon',
             'tools.licenses.client_attributions',
-            'tools.licenses.sidecar_licenses',
         )
         for command in (
             ('build',),

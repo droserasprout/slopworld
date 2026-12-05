@@ -49,7 +49,7 @@ isort = { force-single-line = true, known-first-party = ["tools"] }
 quote-style = "single"
 
 [tool.pytest.ini_options]
-testpaths = ["tools", "slopcar", "bench"]
+testpaths = ["tools", "docker", "bench"]
 # Tests import checkout modules.
 pythonpath = ["."]
 addopts = ["-ra", "--import-mode=importlib"]

@@ -72,17 +72,16 @@ Setting an endpoint override does not select sidecar mode.
 
 | Path | Override | Description |
 | --- | --- | --- |
-| `<CONFIG>/sidecar/` | under `SLOPD_CONFIG_ROOT` | Sidecar configuration, catalogs, and `endpoints/local.toml`. |
-| `<DATA>/sidecar/daemon/` | under `SLOPD_DATA` | Persistent container daemon state. |
+| `<CONFIG>/sidecar/` | `compose.yaml` volume | Sidecar configuration, catalogs, and `endpoints/local.toml`. |
+| `<DATA>/sidecar/daemon/` | `compose.yaml` volume | Persistent container daemon state. |
 
 `SLOPD_ENDPOINT` overrides descriptor discovery for clients in either mode.
 The container writes its descriptor in the mounted sidecar configuration directory.
-`slopcar paths endpoint` prints that host location; `paths config`, `data`, and `cache`
-print the other resolved host paths without starting Docker or creating directories.
-`slopctl` offers the same `paths` command;
-add `--sidecar` to select these defaults.
+`slopctl --sidecar paths endpoint` prints that host location; `paths config` and
+`data` print the other resolved host paths without starting Docker or creating
+directories.
 
-The host config and daemon-data directories are mounted at
+`docker/compose.yaml` mounts the default host config and daemon-data directories at
 `/home/slop/.config/slopworld` and `/home/slop/.local/share/slopworld` inside the
-container. Host root overrides select mount sources; they are not forwarded as
-container paths. Container cache is temporary and disappears with the container.
+container. If you set `SLOPD_CONFIG_ROOT` or `SLOPD_DATA` for `slopctl`, change the
+two volumes to match. Container cache is temporary and disappears with the container.
