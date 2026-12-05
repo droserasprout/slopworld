@@ -27,7 +27,7 @@ Handwritten types use `SlopWorld`; generated protobuf types use `SlopWorld.Wire`
 | `UI/Workspace/`, `UI/Sidebar/` | Panel placement, host chrome, and sidebar navigation. See [workspace](ui-dynamic-layout-architecture.md) and [sidebar](mod-sidebar.md). |
 | `UI/Browsing/`, `UI/Readers/`, `UI/Views/` | Shared scopes/trees, reader lifetime, and feature views. See [readers](mod-file-readers.md). |
 | `UI/Forms/`, `UI/Dialogs/`, `UI/Async/` | Reusable fields, window lifetimes, and request guards. Callers own validation and transport. See [focus](ui-focus.md) and [dialogs](mod-ui-windows.md). |
-| `UI/Terminal/` | Terminal input, rendering, history, and links. Path recognition belongs to `UI/Utilities/`; see [terminal](mod-terminal.md). |
+| `UI/Terminal/` | Terminal rendering and the panel. Input, history and links were deleted on 2026-12-05 after the TS client covered them (`web/src/hub/terminal.ts`, `web/src/terminal/`, `web/src/views/terminal/`); see [terminal](mod-terminal.md). |
 | `UI/Settings/` | Settings pages and drafts. See [apply boundaries](ui-settings.md). |
 
 Game-free source linking belongs to [C# tests](test-csharp.md) and

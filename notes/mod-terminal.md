@@ -1,5 +1,7 @@
 # Terminal ownership and input
 
+> **Partly retired 2026-12-05.** `UI/Terminal/{Input,History,Links}` were deleted after the TS client in `web/` reached verified parity (e2e `workspace.spec.ts`, `terminal-history.test.ts`). Rendering and `TerminalPanel` remain as reference.
+
 `WorkspaceWindow` hosts controls; `TerminalSplit` holds distinct panels.
 `TerminalPanel` owns rendering, history, subscriptions, caches, and input.
 Retained frames, scroll positions, and history caches are pruned against session
