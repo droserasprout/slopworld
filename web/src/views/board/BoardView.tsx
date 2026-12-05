@@ -47,7 +47,17 @@ function BoardView(props: ViewProps) {
   createEffect(() => props.visible(), (visible) => visible ? service.watch() : undefined);
 
   const boards = () => catalog()?.boards ?? [];
-  const board = createMemo(() => boards().find((each) => each.id === props.pane.props.board) ?? boards()[0]);
+  // A pane without a board (reopened, or a new layout) restores this device's last pick.
+  const preferences = useValue(app.services.preferences.layers);
+  const remembered = () => {
+    const id = preferences().device.lastBoard;
+    return typeof id === "string" ? id : undefined;
+  };
+  const remember = (id: string) => app.services.preferences.set("device", "lastBoard", id);
+  const board = createMemo(() => {
+    const id = props.pane.props.board || remembered();
+    return boards().find((each) => each.id === id) ?? boards()[0];
+  });
   const openCard = createMemo(() => {
     const id = props.pane.props.card;
     return id ? allCards(boards()).find(({ card }) => card.id === id) : undefined;
@@ -66,6 +76,7 @@ function BoardView(props: ViewProps) {
     if (searchField) searchField.value = "";
     setAssignee(null);
     setPrefixing(false);
+    remember(id);
     app.workspace.setProps(props.pane.id, { board: id, card: "" });
   };
   const showCard = (boardId: string, cardId: string) => {
@@ -73,6 +84,7 @@ function BoardView(props: ViewProps) {
       setSearch("");
       if (searchField) searchField.value = "";
       setAssignee(null);
+      remember(boardId);
     }
     app.workspace.setProps(props.pane.id, { board: boardId, card: cardId });
   };
@@ -132,7 +144,10 @@ function BoardView(props: ViewProps) {
     if (!found) {
       setError("The open card was removed.");
       closeCard();
-    } else if (found.board.id !== shown) app.workspace.setProps(props.pane.id, { board: found.board.id });
+    } else if (found.board.id !== shown) {
+      remember(found.board.id);
+      app.workspace.setProps(props.pane.id, { board: found.board.id });
+    }
   });
   onSettled(() => {
     // Enter or Space on a focused card opens it (`CardTile`).
@@ -163,7 +178,7 @@ function BoardView(props: ViewProps) {
     if (!current) return [];
     return [
       { value: null, label: "All assignees" },
-      ...assigneeChoices(current, sessions().map((session) => ({ name: session.name, worker: !!session.worker })))
+      ...assigneeChoices(current, sessions())
         .map((choice) => ({ value: choice.value as string | null, label: choice.label })),
     ];
   };

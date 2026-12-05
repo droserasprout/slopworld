@@ -58,18 +58,23 @@ export function CardWindow(props: {
   const linkedTasks = () => (tasks() ?? []).filter((task) =>
     props.card.links.some((link) => link.kind === "task" && link.target === task.id));
 
+  // Drafts are null until edited and shown over the card's value. A derived signal
+  // would recompute from each polled card snapshot and drop text mid-edit.
   // The title saves on Enter or when it loses focus; Escape puts it back.
-  const [title, setTitle] = createSignal(() => props.card.title);
+  const [titleDraft, setTitleDraft] = createSignal<string | null>(null);
+  const title = () => titleDraft() ?? props.card.title;
+  const setTitle = (text: string | null) => setTitleDraft(text === props.card.title ? null : text);
   const saveTitle = () => {
+    // Another change is in flight: keep the draft for the next Enter or blur.
+    if (props.busy) return;
     const text = title().trim();
-    if (!text || text === props.card.title) {
-      setTitle(props.card.title);
-      return;
-    }
-    quiet({ action: "title", text });
+    setTitleDraft(null);
+    if (text && text !== props.card.title) quiet({ action: "title", text });
   };
 
-  const [description, setDescription] = createSignal(() => props.card.description);
+  const [descriptionDraft, setDescriptionDraft] = createSignal<string | null>(null);
+  const description = () => descriptionDraft() ?? props.card.description;
+  const setDescription = (text: string | null) => setDescriptionDraft(text);
   const [describing, setDescribing] = createSignal(false);
 
   const attach = (task: string) => {
@@ -132,7 +137,7 @@ export function CardWindow(props: {
           <button type="button" class="board-icon-button card-window-close" aria-label="Close card" title="Close (Esc)"
             onClick={props.close}><Icon slot="cross" /></button>
           <Show when={props.writable} fallback={<h2 class="card-window-title">{props.card.title}</h2>}>
-            <textarea class="card-window-title editable" rows={1} aria-label="Card title" value={title()} disabled={!editable()}
+            <textarea class="card-window-title editable" rows={1} aria-label="Card title" value={title()} readonly={props.busy}
               onInput={(event) => { setTitle(event.currentTarget.value); grow(event.currentTarget); }}
               ref={(element) => queueMicrotask(() => grow(element))}
               onKeyDown={(event) => {
@@ -141,7 +146,7 @@ export function CardWindow(props: {
                   event.currentTarget.blur();
                 } else if (event.key === "Escape") {
                   event.preventDefault();
-                  setTitle(props.card.title);
+                  setTitle(null);
                   event.currentTarget.value = props.card.title;
                   event.currentTarget.blur();
                 }
@@ -159,7 +164,7 @@ export function CardWindow(props: {
             <Show when={editable()} fallback={<span class="card-window-chip">{assigneeLabel(props.card.assignee)}</span>}>
               <Selector label="Assigned to" value={() => props.card.assignee} placeholder={assigneeLabel(props.card.assignee)}
                 onChange={(assignee) => { if (assignee !== props.card.assignee) quiet({ action: "assign", text: assignee }); }}
-                options={() => assigneeChoices(props.board, sessions().map((session) => ({ name: session.name, worker: !!session.worker })))} />
+                options={() => assigneeChoices(props.board, sessions())} />
             </Show>
           </div>
         </header>
@@ -182,14 +187,14 @@ export function CardWindow(props: {
                     onKeyDown={(event) => {
                       if (event.key === "Escape") {
                         event.preventDefault();
-                        setDescription(props.card.description);
+                        setDescription(null);
                         setDescribing(false);
                       }
                     }} />
                   <div class="board-entry-actions">
                     <button type="button" class="btn primary" disabled={props.busy || description() === props.card.description}
-                      onClick={() => void save({ action: "describe", text: description() }).then(() => setDescribing(false), () => {})}>Save</button>
-                    <button type="button" class="btn plain" onClick={() => { setDescription(props.card.description); setDescribing(false); }}>Cancel</button>
+                      onClick={() => void save({ action: "describe", text: description() }).then(() => { setDescription(null); setDescribing(false); }, () => {})}>Save</button>
+                    <button type="button" class="btn plain" onClick={() => { setDescription(null); setDescribing(false); }}>Cancel</button>
                   </div>
                 </Show>
               </Show>

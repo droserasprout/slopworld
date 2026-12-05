@@ -1,7 +1,7 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import {
-  BoardCardSchema, BoardColumnSchema, BoardLinkSchema, ProjectBoardSchema, TaskSchema,
+  BoardCardSchema, BoardColumnSchema, BoardLinkSchema, ProjectBoardSchema, SessionViewSchema, TaskSchema,
   type BoardCard, type ProjectBoard,
 } from "../src/protocol/gen/slopworld_pb";
 import {
@@ -9,6 +9,7 @@ import {
   linkSuggestions, resolveCard, storedTarget, suggestionText, type LinkContext,
 } from "../src/views/board/boardModel";
 
+const session = (fields: MessageInitShape<typeof SessionViewSchema>) => create(SessionViewSchema, fields);
 const card = (id: string, fields: MessageInitShape<typeof BoardCardSchema> = {}): BoardCard =>
   create(BoardCardSchema, { id, key: id.toUpperCase(), title: `Title ${id}`, ...fields });
 
@@ -83,9 +84,22 @@ describe("assignees and labels", () => {
 
   it("lists Unassigned, You, agents before workers, then names only on cards", () => {
     const sample = board("b", { todo: [card("a", { assignee: "zed" }), card("b", { assignee: "alice" })] });
-    const choices = assigneeChoices(sample, [{ name: "w1", worker: true }, { name: "bob", worker: false }, { name: "alice", worker: false }]);
+    const choices = assigneeChoices(sample, [session({ name: "w1", worker: { enabled: true } }), session({ name: "bob", worker: { enabled: false } }), session({ name: "alice" })]);
     expect(choices.map((choice) => choice.label))
       .toEqual(["Unassigned", "You", "Agent · alice", "Agent · bob", "Worker · w1", "zed"]);
+  });
+
+  it("offers only agents and workers, classified as the sidebar does", () => {
+    // The wire always carries a worker view object; its presence alone is not a worker.
+    const choices = assigneeChoices(board("b", {}), [
+      session({ name: "infra-ol", worker: { enabled: false } }),
+      session({ name: "w2", ephemeral: true, worker: { enabled: true } }),
+      session({ name: "depot-zsh", host: true }),
+      session({ name: "2c397e31cff0911d", host: true, ephemeral: true, launch: { cmd: "make" } }),
+      session({ name: "Spotify-device", ephemeral: true }),
+      session({ name: "notes", intent: "view" }),
+    ]);
+    expect(choices.map((choice) => choice.label)).toEqual(["Unassigned", "You", "Agent · infra-ol", "Worker · w2"]);
   });
 
   it("adds the board ID only when another board shares the name", () => {
