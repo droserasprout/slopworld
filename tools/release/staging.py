@@ -1,32 +1,14 @@
-"""Own distribution allowlists, common system payloads, notices, and file permissions.
-
-Release mods select tracked assets; source snapshots select whole asset directories
-in source_mod. Both use these runtime DLL and asset-directory allowlists.
-"""
+"""Own distribution product lists, common system payloads, notices, and file permissions."""
 
 import shutil
 from pathlib import Path
 
 from tools import ROOT
 from tools import cli_completions
-from tools.utils import run
 
-NATIVE_PRODUCTS = ('slopworld', 'slopd', 'slopctl')
+NATIVE_PRODUCTS = ('slopd', 'slopctl')
 PRODUCTS = (*NATIVE_PRODUCTS, 'slopcar')
 BINARIES = NATIVE_PRODUCTS
-
-
-MOD_DIRECTORIES = ('About', 'Defs', 'Patches', 'Textures')
-MOD_ASSEMBLIES = (
-    'SlopWorld',
-    '0Harmony',
-    'Google.Protobuf',
-    'AngleSharp',
-    'Markdig',
-    'Newtonsoft.Json',
-    'Tomlyn',
-    'Tmds.DBus.Protocol',
-)
 
 
 def copy_file(source: Path, destination: Path) -> None:
@@ -41,21 +23,7 @@ def metadata(directory: Path, revision: str, version: str) -> None:
     (directory / 'VERSION').write_text(version + '\n')
 
 
-def stage_mod(mod: Path, revision: str, version: str) -> None:
-    """Stage only distributable mod assets and runtime assemblies for all packagers."""
-    tracked = run(['git', 'ls-files', '-z', '--', 'mod'], cwd=ROOT, capture_output=True, text=True).stdout.split('\0')
-    for name in filter(None, tracked):
-        relative = Path(name).relative_to('mod')
-        if relative.parts[0] in MOD_DIRECTORIES:
-            copy_file(ROOT / name, mod / relative)
-    for assembly in MOD_ASSEMBLIES:
-        copy_file(ROOT / 'mod/Assemblies' / f'{assembly}.dll', mod / 'Assemblies' / f'{assembly}.dll')
-    copy_file(ROOT / 'LICENSE', mod / 'About/LICENSE')
-    shutil.copytree(ROOT / 'licenses', mod / 'About/ThirdPartyNotices')
-    metadata(mod, revision, version)
-
-
-def stage_system(payload: Path, binary_dir: Path, product: str = 'slopworld') -> None:
+def stage_system(payload: Path, binary_dir: Path, product: str) -> None:
     """Stage one native product; no file is owned by two packages."""
     if product not in NATIVE_PRODUCTS:
         raise ValueError(f'Unsupported native product: {product}')
@@ -68,15 +36,9 @@ def stage_system(payload: Path, binary_dir: Path, product: str = 'slopworld') ->
         unit = payload / 'usr/lib/systemd/user/slopd.service'
         copy_file(ROOT / 'slopd/slopd.service', unit)
         unit.write_text(unit.read_text().replace('%h/.local/bin/slopd', '/usr/bin/slopd'))
-    if product == 'slopworld':
-        for source, destination in (
-            ('packaging/slopworld.desktop', 'usr/share/applications/slopworld.desktop'),
-            ('mod/Textures/SlopWorld/SlopWorld_icon.png', 'usr/share/icons/hicolor/128x128/apps/slopworld.png'),
-        ):
-            copy_file(ROOT / source, payload / destination)
 
 
-def stage_notices(payload: Path, copyright_path: str = 'usr/share/licenses/slopworld/LICENSE') -> None:
+def stage_notices(payload: Path, copyright_path: str) -> None:
     destination = payload / copyright_path
     copy_file(ROOT / 'LICENSE', destination)
     shutil.copytree(ROOT / 'licenses', destination.parent / 'third-party')
@@ -89,7 +51,7 @@ def normalize_permissions(directory: Path, binaries: Path, executables: tuple[Pa
 
 
 def stage_sidecar(payload: Path, binary_dir: Path, revision: str, version: str) -> None:
-    """Stage the independent host launcher without daemon, game, or service files."""
+    """Stage the independent host launcher without daemon or service files."""
     copy_file(binary_dir / 'slopcar', payload / 'usr/bin/slopcar')
     cli_completions.stage(ROOT / 'packaging/completions', payload / 'usr/share', ('slopcar',))
     notices = payload / 'usr/share/licenses/slopcar'

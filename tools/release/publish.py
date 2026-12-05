@@ -1,7 +1,6 @@
 """Package Linux releases and publish versioned GitHub releases.
 
 Recipes own compiler settings; this module owns staging and publication ordering.
-Only tracked mod assets and explicitly named runtime DLLs enter the mod archive.
 """
 
 import argparse
@@ -11,7 +10,6 @@ import os
 import platform
 import subprocess
 import tempfile
-import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -33,38 +31,24 @@ def package(
     version: str,
     *,
     notes: str,
-    native_packages: bool = False,
     sidecar_directory: Path | None = None,
 ) -> list[Path]:
-    mod_name = f'slopworld-{version}-mod.zip'
     output.mkdir(parents=True, exist_ok=True)
-    # Finish every archive and native package before replacing prepared outputs.
+    # Finish every native package before replacing prepared outputs.
     with tempfile.TemporaryDirectory(prefix='.release-', dir=output) as temporary:
         workspace = Path(temporary)
-        mod = workspace / 'SlopWorld'
-        staging.stage_mod(mod, revision, version)
-
-        # The game mod remains a ZIP; executable distribution belongs to native packages.
-        staging.normalize_permissions(mod, mod / 'bin')
-
-        with zipfile.ZipFile(workspace / mod_name, 'w', zipfile.ZIP_DEFLATED) as archive:
-            for source in sorted(mod.rglob('*')):
-                if source.is_file():
-                    archive.write(source, source.relative_to(workspace))
-        names = [mod_name]
-        if native_packages:
-            for distribution in ('arch', 'debian', 'fedora'):
-                names.extend(path.name for path in container.package_native(distribution, workspace, revision, version))
-            for architecture in sidecar.ARCHITECTURES:
-                if sidecar_directory is None:
-                    sidecar.build(workspace, revision, version, architecture)
-                else:
-                    for name in sidecar.asset_names(version, architecture):
-                        staging.copy_file(sidecar_directory / name, workspace / name)
-                names.extend(sidecar.asset_names(version, architecture))
-        if native_packages:
-            staging.copy_file(ROOT / 'tools/host/release_installer.py', workspace / 'install.py')
-            names.append('install.py')
+        names: list[str] = []
+        for distribution in ('arch', 'debian', 'fedora'):
+            names.extend(path.name for path in container.package_native(distribution, workspace, revision, version))
+        for architecture in sidecar.ARCHITECTURES:
+            if sidecar_directory is None:
+                sidecar.build(workspace, revision, version, architecture)
+            else:
+                for name in sidecar.asset_names(version, architecture):
+                    staging.copy_file(sidecar_directory / name, workspace / name)
+            names.extend(sidecar.asset_names(version, architecture))
+        staging.copy_file(ROOT / 'tools/host/release_installer.py', workspace / 'install.py')
+        names.append('install.py')
         checksums = []
         for name in names:
             with (workspace / name).open('rb') as stream:
@@ -157,7 +141,7 @@ def main() -> None:
     output = Path(os.environ.get('RELEASE_DIR') or f'dist/{version}')
     if not output.is_absolute():
         output = ROOT / output
-    assets = package(output, release.revision, version, notes=notes, native_packages=True)
+    assets = package(output, release.revision, version, notes=notes)
     gates.validate(release)
     log(f'Release packages: {output}')
     if args.action == 'publish':

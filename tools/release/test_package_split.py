@@ -27,14 +27,6 @@ def test_native_packages_have_disjoint_files_and_role_dependencies(
     owned: dict[str, set[str]] = {}
     metadata: dict[str, str] = {}
 
-    def stage_mod(path: Path, revision: str, version: str) -> None:
-        path.mkdir(parents=True)
-        staging.metadata(path, revision, version)
-
-    if distribution != 'arch':
-        monkeypatch.setattr(module, 'stage_mod', stage_mod)
-    monkeypatch.setattr(staging, 'stage_mod', stage_mod)
-
     def run(arguments: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if arguments[0] == 'dpkg-shlibdeps':
             assert [Path(arg).name for arg in arguments[2:]] == [product]
@@ -69,14 +61,12 @@ def test_native_packages_have_disjoint_files_and_role_dependencies(
         else:
             return subprocess.CompletedProcess(arguments, 0, '')
         assert [path.name for path in (payload / 'usr/bin').iterdir()] == [product]
-        assert (payload / 'usr/share/slopworld/SlopWorld').exists() == (product == 'slopworld')
         unit = payload / 'usr/lib/systemd/user/slopd.service'
         assert unit.exists() == (product == 'slopd')
         if product == 'slopd':
             assert '/usr/bin/slopd' in unit.read_text()
             assert '%h/.local/bin/slopd' not in unit.read_text()
-        for cli in ('slopworld', 'slopctl'):
-            assert (payload / f'usr/share/bash-completion/completions/{cli}').exists() == (cli == product)
+        assert (payload / 'usr/share/bash-completion/completions/slopctl').exists() == (product == 'slopctl')
         owned[product] = {str(path.relative_to(payload)) for path in (payload / 'usr').rglob('*') if path.is_file()}
         assert any(product in path and path.endswith(('LICENSE', 'copyright')) for path in owned[product])
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -90,15 +80,11 @@ def test_native_packages_have_disjoint_files_and_role_dependencies(
         binary.write_bytes(b'binary fixture')
         module.package(tmp_path / 'output', 'revision', '1.2.3', machine, binary_dir, product=product)
         binary.unlink()
-    assert not (
-        owned['slopworld'] & owned['slopd'] | owned['slopworld'] & owned['slopctl'] | owned['slopd'] & owned['slopctl']
-    )
+    assert not owned['slopd'] & owned['slopctl']
     assert 'slopctl' in metadata['slopd'] and 'tmux' in metadata['slopd']
-    assert 'bubblewrap' not in metadata['slopworld']
-    assert 'wl-clipboard' in metadata['slopworld']
     # Descriptions may mention a daemon, so check dependency lines rather than all metadata.
     cli_dependencies = [line for line in metadata['slopctl'].splitlines() if line.startswith(('Depends:', 'Requires:'))]
-    assert not any(name in line for line in cli_dependencies for name in ('slopd', 'slopworld', 'tmux'))
+    assert not any(name in line for line in cli_dependencies for name in ('slopd', 'tmux'))
 
 
 @pytest.mark.parametrize('distribution', ['arch', 'debian', 'fedora'])
@@ -125,7 +111,7 @@ def test_native_set_compiles_once_and_validates_all_outputs_before_replacement(
         with pytest.raises(ValueError, match='slopctl'):
             container.package_native(distribution, output, 'revision', '1.0.0')
     else:
-        assert len(container.package_native(distribution, output, 'revision', '1.0.0')) == 3
+        assert len(container.package_native(distribution, output, 'revision', '1.0.0')) == 2
     assert calls == [{'product': 'native', 'architecture': 'amd64'}]
     assert {path.read_bytes() for path in output.iterdir()} == ({b'previous'} if missing else {b'new'})
 
@@ -140,7 +126,6 @@ def test_real_arch_server_and_cli_archives(tmp_path: Path, product: str) -> None
     archive = arch.package(tmp_path / 'output', 'revision', '1.0.0', 'x86_64', binary_dir, product=product)
     contents = subprocess.run(['bsdtar', '-tf', str(archive)], check=True, capture_output=True, text=True).stdout
     assert f'usr/bin/{product}' in contents
-    assert 'usr/share/slopworld/SlopWorld' not in contents
     assert ('usr/lib/systemd/user/slopd.service' in contents) == (product == 'slopd')
     metadata = subprocess.run(
         ['bsdtar', '-xOf', str(archive), '.PKGINFO'], check=True, capture_output=True, text=True
@@ -153,7 +138,7 @@ def test_real_arch_server_and_cli_archives(tmp_path: Path, product: str) -> None
 def test_arch_source_metadata_exposes_each_products_dependencies(tmp_path: Path, variant: str, suffix: str) -> None:
     if not shutil.which('makepkg'):
         pytest.skip('makepkg is required')
-    for name in (f'PKGBUILD.{variant}', 'packages.sh', 'slopworld.install'):
+    for name in (f'PKGBUILD.{variant}', 'packages.sh'):
         shutil.copyfile(ROOT / 'packaging/arch' / name, tmp_path / name)
     result = subprocess.run(
         ['makepkg', '-p', f'PKGBUILD.{variant}', '--printsrcinfo'],
@@ -165,6 +150,5 @@ def test_arch_source_metadata_exposes_each_products_dependencies(tmp_path: Path,
     sections = {section.splitlines()[0]: section for section in result.split('pkgname = ')[1:]}
     assert set(sections) == {product + suffix for product in staging.NATIVE_PRODUCTS}
     assert 'depends = slopctl' + suffix in sections['slopd' + suffix]
-    assert 'depends = wl-clipboard' in sections['slopworld' + suffix]
     assert 'depends = tmux>=3.7' in sections['slopd' + suffix]
     assert 'depends = slopd' not in sections['slopctl' + suffix]

@@ -1,6 +1,6 @@
 # Shared CI dependency groups; imported into the root namespace.
 
-# Run all game-free CI checks
+# Run all CI checks
 [group('Check and fix')]
 ci: ci-tools ci-rust
 

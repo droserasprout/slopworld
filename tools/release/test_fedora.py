@@ -1,4 +1,4 @@
-"""Check RPM contents, dependencies, and atomic publication without the game."""
+"""Check RPM contents, dependencies, and atomic publication."""
 
 import platform
 import shutil
@@ -40,30 +40,21 @@ def package_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(fedora, 'ROOT', root)
     monkeypatch.setattr(release_staging, 'ROOT', root)
     shutil.copytree(Path(__file__).parents[2] / 'packaging/completions', root / 'packaging/completions')
-    for source in ('slopworld.spec', 'README.Fedora'):
+    for source in ('slopctl.spec', 'README.Fedora'):
         target = root / 'packaging/fedora' / source
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text((Path(__file__).parents[2] / 'packaging/fedora' / source).read_text())
     files = {
         'slopd/slopd.service': 'ExecStart=%h/.local/bin/slopd\nKillMode=process\n',
-        'packaging/slopworld.desktop': '[Desktop Entry]\nExec=slopworld\n',
-        'mod/Textures/SlopWorld/SlopWorld_icon.png': 'icon fixture',
         'LICENSE': 'license',
         'licenses/NOTICE.txt': 'notice',
     }
     for binary in release_staging.BINARIES:
         files[f'target/release/{binary}'] = 'binary fixture'
-    for assembly in release_staging.MOD_ASSEMBLIES:
-        files[f'mod/Assemblies/{assembly}.dll'] = 'assembly fixture'
     for name, content in files.items():
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content)
-    monkeypatch.setattr(
-        release_staging,
-        'run',
-        lambda *args, **kwargs: subprocess.CompletedProcess([], 0, 'mod/Textures/SlopWorld/SlopWorld_icon.png\0'),
-    )
     return root
 
 
@@ -80,31 +71,29 @@ def test_system_layout_permissions_and_snapshot_version(
         workspace = Path(arguments[5].removeprefix('_topdir '))
         assert arguments[7] == 'slopworld_version 0.1.0.20261005.abcdef'
         payload = workspace / 'SOURCES/payload'
-        for binary in ('slopworld',):
-            assert (payload / 'usr/bin' / binary).stat().st_mode & 0o777 == 0o755
+        assert (payload / 'usr/bin/slopctl').stat().st_mode & 0o777 == 0o755
         assert not (payload / 'usr/lib/systemd').exists()
-        mod = payload / 'usr/share/slopworld/SlopWorld'
-        assert (mod / 'VERSION').read_text() == '0.1.0-20261005-abcdef\n'
-        assert (mod / 'REVISION').read_text() == 'revision\n'
-        assert {p.stem for p in (mod / 'Assemblies').iterdir()} == set(release_staging.MOD_ASSEMBLIES)
+        documentation = payload / 'usr/share/doc/slopctl'
+        assert (documentation / 'VERSION').read_text() == '0.1.0-20261005-abcdef\n'
+        assert (documentation / 'REVISION').read_text() == 'revision\n'
         for name in (
-            'usr/share/licenses/slopworld/LICENSE',
-            'usr/share/licenses/slopworld/third-party/NOTICE.txt',
-            'usr/share/doc/slopworld/README.Fedora',
-            'usr/share/applications/slopworld.desktop',
-            'usr/share/icons/hicolor/128x128/apps/slopworld.png',
-            'usr/share/slopworld/SlopWorld/About/ThirdPartyNotices/NOTICE.txt',
+            'usr/share/licenses/slopctl/LICENSE',
+            'usr/share/licenses/slopctl/third-party/NOTICE.txt',
+            'usr/share/doc/slopctl/README.Fedora',
+            'usr/share/bash-completion/completions/slopctl',
         ):
             assert (payload / name).is_file()
-        assert all(p.stat().st_mode & 0o777 == 0o644 for p in mod.rglob('*') if p.is_file())
-        archive = workspace / f'RPMS/{architecture}/slopworld-0.1.0.20261005.abcdef-1.{architecture}.rpm'
+        assert all(p.stat().st_mode & 0o777 == 0o644 for p in documentation.rglob('*') if p.is_file())
+        archive = workspace / f'RPMS/{architecture}/slopctl-0.1.0.20261005.abcdef-1.{architecture}.rpm'
         archive.parent.mkdir(parents=True)
         archive.write_bytes(b'rpm fixture')
         return subprocess.CompletedProcess(arguments, 0, '')
 
     monkeypatch.setattr(fedora, 'run', run)
-    result = fedora.package(tmp_path / 'output with spaces', 'revision', '0.1.0-20261005-abcdef', architecture)
-    assert result.name == f'slopworld-0.1.0.20261005.abcdef-1.{architecture}.rpm'
+    result = fedora.package(
+        tmp_path / 'output with spaces', 'revision', '0.1.0-20261005-abcdef', architecture, product='slopctl'
+    )
+    assert result.name == f'slopctl-0.1.0.20261005.abcdef-1.{architecture}.rpm'
     assert result.read_bytes() == b'rpm fixture'
 
 
@@ -114,10 +103,10 @@ def test_failed_package_preserves_previous_output(
 ) -> None:
     output = tmp_path / 'output'
     output.mkdir()
-    previous = output / 'slopworld-1.0.0-1.x86_64.rpm'
+    previous = output / 'slopctl-1.0.0-1.x86_64.rpm'
     previous.write_bytes(b'previous package')
     if failure == 'input':
-        (package_inputs / 'mod/Assemblies/Tomlyn.dll').unlink()
+        (package_inputs / 'target/release/slopctl').unlink()
 
     def run(arguments: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if failure == 'build' or arguments[0] == 'rpm':
@@ -132,7 +121,7 @@ def test_failed_package_preserves_previous_output(
 
     monkeypatch.setattr(fedora, 'run', run)
     with pytest.raises((ValueError, subprocess.CalledProcessError)):
-        fedora.package(output, 'revision', '1.0.0', 'x86_64')
+        fedora.package(output, 'revision', '1.0.0', 'x86_64', product='slopctl')
     assert previous.read_bytes() == b'previous package'
     assert list(output.iterdir()) == [previous]
 
@@ -145,7 +134,7 @@ def test_invalid_upstream_versions_are_rejected(version: str) -> None:
 
 def test_unsupported_architecture_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match='architecture'):
-        fedora.package(tmp_path, 'revision', '1.0.0', 'noarch')
+        fedora.package(tmp_path, 'revision', '1.0.0', 'noarch', product='slopctl')
     assert not list(tmp_path.iterdir())
 
 
@@ -158,7 +147,7 @@ def test_real_rpm_archive_round_trip(package_inputs: Path, tmp_path: Path) -> No
     # Native ELF fixtures exercise library discovery without compiling Rust.
     for binary in release_staging.BINARIES:
         shutil.copyfile('/bin/true', package_inputs / 'target/release' / binary)
-    archive = fedora.package(tmp_path / 'output with spaces', 'revision', '1.0.0', architecture)
+    archive = fedora.package(tmp_path / 'output with spaces', 'revision', '1.0.0', architecture, product='slopctl')
     metadata = execute(
         ['rpm', '-qp', '--queryformat', '%{VERSION} %{RELEASE} %{ARCH}', str(archive)],
         capture_output=True,
@@ -171,9 +160,8 @@ def test_real_rpm_archive_round_trip(package_inputs: Path, tmp_path: Path) -> No
     assert build_time == '1792454400'
     requires = execute(['rpm', '-qp', '--requires', str(archive)], capture_output=True, text=True).stdout
     assert 'libc.so.6' in requires
-    assert 'wl-clipboard' in requires.splitlines()
+    assert 'systemd' not in requires.splitlines()
     assert not any(dependency in requires for dependency in ('bubblewrap', 'passt', 'tmux'))
-    assert 'mono' not in requires.lower()
     assert not execute(['rpm', '-qp', '--scripts', str(archive)], capture_output=True, text=True).stdout.strip()
     owners = execute(
         ['rpm', '-qp', '--queryformat', '[%{FILEUSERNAME}:%{FILEGROUPNAME}\n]', str(archive)],
@@ -186,8 +174,7 @@ def test_real_rpm_archive_round_trip(package_inputs: Path, tmp_path: Path) -> No
     # Separate commands expose conversion and extraction failures.
     payload = execute(['rpm2cpio', str(archive)], capture_output=True).stdout
     execute(['cpio', '-idm', '--quiet'], cwd=extracted, input=payload, capture_output=True)
-    mod = extracted / 'usr/share/slopworld/SlopWorld'
-    assert (mod / 'VERSION').read_text() == '1.0.0\n'
-    assert (mod / 'About/ThirdPartyNotices/NOTICE.txt').is_file()
-    assert (extracted / 'usr/bin/slopworld').stat().st_mode & 0o777 == 0o755
+    assert (extracted / 'usr/share/doc/slopctl/VERSION').read_text() == '1.0.0\n'
+    assert (extracted / 'usr/share/licenses/slopctl/third-party/NOTICE.txt').is_file()
+    assert (extracted / 'usr/bin/slopctl').stat().st_mode & 0o777 == 0o755
     assert not (extracted / 'usr/lib/systemd').exists()

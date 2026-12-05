@@ -1,4 +1,4 @@
-"""Generate Rust and C# bindings from the shared wire protocol.
+"""Generate Rust bindings from the shared wire protocol.
 
 Rust code owns daemon defaults and usage policy.
 The API exposes these values as read models.

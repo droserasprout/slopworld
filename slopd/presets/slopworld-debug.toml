@@ -1,34 +1,17 @@
 [[sandbox]]
 name = "slopworld-debug"
-description = "Full SlopWorld game and mod development: game files, profile, displays, devices, desktop services, diagnostics and build caches"
+description = "Full SlopWorld development: installed binaries, displays, devices, desktop services, diagnostics and build caches"
 warning_level = "host_control"
 requires = ["slopworld-dev", "docker", "systemd", "wayland"]
-# These paths are writable so the debug agent can build and install the mod, run the game, and edit the profile.
+# These paths are writable so the debug agent can install and restart the daemon and its tools.
 # The project directory has separate write access.
 rw = [
-    # Recipe overrides remain existing-only binds, including file-valued LOG.
+    # Recipe overrides remain existing-only binds.
     "$BIN",
     "$UNITS",
-    "$MODS",
-    "$PROFILE",
-    "$LOG",
-    "$SLOPWORLD_PROFILE",
-    "$SLOPD_DATA/profiles",
-    "$XDG_DATA_HOME/slopworld/profiles",
-    "~/.local/share/slopworld/profiles",
-    "$RIMWORLD",
-    "$SLOPWORLD_GAME",
-    "~/RimWorld/game",
-    "~/GOG Games/RimWorld/game",
-    "~/.steam/steam/steamapps/common/RimWorld",
-    "~/.local/share/Steam/steamapps/common/RimWorld",
-    "$SLOPWORLD_GAME_LOG",
-    "$SLOPD_CACHE/Player.log",
-    "$XDG_CACHE_HOME/slopworld/Player.log",
-    "~/.cache/slopworld/Player.log",
     "~/.local/bin",
     "~/.config/systemd/user",
-    # Sidecar game profiles and durable state use subdirectories of the data root.
+    # Sidecar durable state uses subdirectories of the data root.
     # Its configuration remains protected; Docker owns container configuration.
     "$SLOPD_DATA/sidecar",
     "$XDG_DATA_HOME/slopworld/sidecar",
@@ -63,15 +46,10 @@ tmux = true
 # Bind native and sidecar config.toml and endpoints/local.toml read-only for diagnostics.
 # This generated mount is an exception to the ordinary preset path restriction.
 daemon_config = true
-escapes = "Can use the daemon root credential, control host terminals, start processes outside the sandbox, and modify host game files and profiles"
+escapes = "Can use the daemon root credential, control host terminals, start processes outside the sandbox, and replace installed binaries and user services"
 env = [
     "BIN",
     "UNITS",
-    "MODS",
-    "PROFILE",
-    "LOG",
-    "SLOPWORLD_PROFILE",
-    "SLOPWORLD_GAME_LOG",
     "SLOPWORLD_DAEMON_UNIT",
     "SLOPD_CONFIG_ROOT",
     "SLOPD_DATA",

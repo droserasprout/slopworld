@@ -16,7 +16,7 @@ Requires: (moby-engine or docker-ce-cli)
 %description
 Manages the container, workspace and credential mounts, and persistent state.
 Requires access to a running local Docker engine. Does not install the native
-SlopWorld daemon, game mod, or agent CLIs.
+SlopWorld daemon or agent CLIs.
 
 %install
 mkdir -p "%{buildroot}"

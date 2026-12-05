@@ -41,9 +41,3 @@ sidecar-clean:
 [group('sidecar')]
 sidecar-doctor: sidecar-build
     "$SLOPCAR" doctor
-
-# Rebuild and redeploy before each game launch
-[positional-arguments]
-[group('sidecar')]
-sidecar-devloop *args: sidecar-build
-    uv run --locked python -m slopcar.devloop --workspace "$SLOPCAR_WORKSPACE" "$@"

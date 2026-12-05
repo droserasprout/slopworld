@@ -388,7 +388,7 @@ _slopcar() {
             return 0
             ;;
         slopcar__subcmd__paths)
-            opts="-h --help config data cache endpoint profile game-log"
+            opts="-h --help config data cache endpoint"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

@@ -1,6 +1,3 @@
-# Private mod assemblies must not create system dependencies or providers.
-%global __requires_exclude_from ^/usr/share/slopworld/.*$
-%global __provides_exclude_from ^/usr/share/slopworld/.*$
 %global debug_package %{nil}
 # Release binaries are stripped; omit build-id links.
 %global _build_id_links none
@@ -20,7 +17,7 @@ Suggests: systemd
 
 %description
 Command-line client for local or remote SlopWorld daemons.
-Does not require RimWorld or the SlopWorld game client.
+Talks to slopd over HTTP and WebSocket.
 
 %install
 mkdir -p "%{buildroot}"

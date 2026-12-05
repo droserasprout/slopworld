@@ -9,7 +9,7 @@ from tools import ROOT
 from tools.utils import run
 from tools.utils import run_main
 
-CLIENTS = ('slopctl', 'slopworld', 'slopcar')
+CLIENTS = ('slopctl', 'slopcar')
 SHELLS = ('bash', 'zsh', 'fish')
 
 

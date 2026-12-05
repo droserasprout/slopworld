@@ -23,14 +23,14 @@ def package(
     revision: str,
     version: str,
     *,
-    product: str = 'slopworld',
+    product: str,
     architecture: str = 'amd64',
 ) -> Path:
     return package_products(distribution, output, revision, version, product=product, architecture=architecture)[0]
 
 
 def package_native(distribution: str, output: Path, revision: str, version: str) -> list[Path]:
-    """Build once per distribution, then publish the three native products together."""
+    """Build once per distribution, then publish the native products together."""
     return package_products(distribution, output, revision, version, product='native')
 
 
@@ -86,7 +86,7 @@ def compile_package(
     revision: str,
     version: str,
     *,
-    product: str = 'slopworld',
+    product: str,
     architecture: str = 'amd64',
 ) -> None:
     container = command('CONTAINER', 'podman')

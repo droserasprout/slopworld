@@ -38,13 +38,3 @@ shared/*
 !LICENSE
 !licenses/
 !licenses/**
-
-!mod/
-mod/*
-!mod/Sounds/
-mod/Sounds/*
-!mod/Sounds/SlopWorld/
-mod/Sounds/SlopWorld/*
-!mod/Sounds/SlopWorld/OST/
-mod/Sounds/SlopWorld/OST/*
-!mod/Sounds/SlopWorld/OST/*.ogg

@@ -9,4 +9,4 @@ Homepage: https://github.com/droserasprout/slopworld
 Description: Host launcher for the SlopWorld Linux sidecar
  Manages the container, workspace and credential mounts, and persistent state.
  Requires access to a running local Docker engine. Does not install the native
- SlopWorld daemon, game mod, or agent CLIs.
+ SlopWorld daemon or agent CLIs.

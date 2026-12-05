@@ -50,8 +50,8 @@ quote-style = "single"
 
 [tool.pytest.ini_options]
 testpaths = ["tools", "slopcar", "bench"]
-# Tests import checkout modules; terminal benchmark scripts also import siblings.
-pythonpath = [".", "bench/terminal-input"]
+# Tests import checkout modules.
+pythonpath = ["."]
 addopts = ["-ra", "--import-mode=importlib"]
 
 [tool.coverage.run]
