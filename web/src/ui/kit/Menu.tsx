@@ -32,6 +32,7 @@ export function MenuFrame(props: { overlay: MenuOverlay }) {
     close: () => {
       clearTimeout(hoverTimer);
       closeOverlay(overlay.id);
+      if (overlay.keepFocus) return;
       if (previousFocus?.isConnected && previousFocus !== document.body) previousFocus.focus();
       else app.workspace.requestFocus();
     },
@@ -61,7 +62,7 @@ export function MenuFrame(props: { overlay: MenuOverlay }) {
     // that turns visible unpainted until hovered.
     if (!focused && panels[0]) {
       focused = true;
-      panels[0].focus();
+      if (!overlay.keepFocus) panels[0].focus();
     }
     if (tree.keyboard) {
       const level = tree.active;

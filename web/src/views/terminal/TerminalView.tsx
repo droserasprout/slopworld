@@ -602,7 +602,9 @@ function TerminalView(props: ViewProps) {
             };
             return (
               <div class="terminal-bubble" role="toolbar" aria-label="Touch actions" style={{ left: `${left}px`, top: `${top}px` }}
-                onPointerDown={(event) => event.stopPropagation()} onContextMenu={(event) => event.preventDefault()}>
+                onPointerDown={(event) => event.stopPropagation()} onContextMenu={(event) => event.preventDefault()}
+                // A pressed button would take focus from the input and drop the soft keyboard.
+                onMouseDown={(event) => event.preventDefault()}>
                 {shown.kind === "hold"
                   ? <button type="button" title="Select" aria-label="Select" onClick={act(() => pointer.touchSelect())}>
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6M9 20h6M12 4v16M5 9v6M19 9v6" /></svg>
