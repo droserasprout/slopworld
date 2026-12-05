@@ -86,12 +86,22 @@ export function MenuFrame(props: { overlay: MenuOverlay }) {
       width = window.innerWidth;
       tree.closeTree();
     };
+    // The root takes focus a frame after it opens, and whatever opened it (a closing
+    // palette) may move focus after that. Escape still dismisses the menu from there.
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || root.contains(document.activeElement)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      tree.closeTree();
+    };
     window.addEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", escape, true);
     window.addEventListener("resize", resize);
     return () => {
       clearTimeout(hoverTimer);
       unsubscribe();
       window.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("keydown", escape, true);
       window.removeEventListener("resize", resize);
     };
   });
