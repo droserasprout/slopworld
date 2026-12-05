@@ -17,7 +17,7 @@ import { findView } from "../../workspace/layout";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { BoardDrag, type DragDrop } from "./boardDrag";
 import { BoardLists, InlineEntry } from "./BoardLists";
-import { allCards, assigneeChoices, assigneeLabel, boardColumns, boardLabel, type PendingMove } from "./boardModel";
+import { allCards, assigneeChoices, assigneeLabel, boardColumns, boardLabel, shownBoard, type PendingMove } from "./boardModel";
 import { CardWindow } from "./CardWindow";
 import "./board.css";
 
@@ -54,10 +54,7 @@ function BoardView(props: ViewProps) {
     return typeof id === "string" ? id : undefined;
   };
   const remember = (id: string) => app.services.preferences.set("device", "lastBoard", id);
-  const board = createMemo(() => {
-    const id = props.pane.props.board || remembered();
-    return boards().find((each) => each.id === id) ?? boards()[0];
-  });
+  const board = createMemo(() => shownBoard(boards(), props.pane.props.board, remembered()));
   const openCard = createMemo(() => {
     const id = props.pane.props.card;
     return id ? allCards(boards()).find(({ card }) => card.id === id) : undefined;

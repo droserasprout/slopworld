@@ -7,7 +7,7 @@ import {
 import {
   assigneeChoices, assigneeLabel, boardColumns, boardLabel, cardMatches, checklistProgress, initials, labelHue,
   labelSuggestions, priorityLabel, linkKinds, linkLabel, linkReady,
-  linkSuggestions, resolveCard, storedTarget, suggestionText, type LinkContext,
+  linkSuggestions, resolveCard, shownBoard, storedTarget, suggestionText, type LinkContext,
 } from "../src/views/board/boardModel";
 
 const session = (fields: MessageInitShape<typeof SessionViewSchema>) => create(SessionViewSchema, fields);
@@ -209,5 +209,23 @@ describe("labels, priority and checklist", () => {
     expect(priorityLabel("urgent")).toBe("Urgent");
     const checked = card("c", { checklist: [{ id: 1n, text: "x", done: true }, { id: 2n, text: "y" }] });
     expect(checklistProgress(checked)).toEqual({ done: 1, total: 2 });
+  });
+});
+
+describe("shown board", () => {
+  const boards = [board("a", {}), board("b", {}), board("c", {})];
+  const shown = (pane?: string, remembered?: string) => shownBoard(boards, pane, remembered)?.id;
+
+  it("prefers the pane's board, then this device's last pick, then the first", () => {
+    expect(shown("c", "b")).toBe("c");
+    expect(shown(undefined, "b")).toBe("b");
+    expect(shown("", "b")).toBe("b");
+    expect(shown()).toBe("a");
+  });
+
+  it("falls through a board that has gone", () => {
+    expect(shown("gone", "b")).toBe("b");
+    expect(shown("gone", "gone too")).toBe("a");
+    expect(shownBoard([], "a", "b")).toBeUndefined();
   });
 });

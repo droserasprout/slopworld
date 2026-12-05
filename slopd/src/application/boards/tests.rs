@@ -487,3 +487,59 @@ async fn priority_column_is_added_to_existing_stores() {
     // Preparing fails if the column is missing.
     db.prepare("SELECT priority FROM cards").unwrap();
 }
+
+#[test]
+fn pictures_need_a_supported_type_and_leave_with_their_card() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    let tx = db.transaction().unwrap();
+    ensure_board(&tx, "root", "Root", "root").unwrap();
+    let mut edit = BoardEdit {
+        board: "root".into(),
+        action: "add-card".into(),
+        column: snapshot::read(&tx).unwrap().boards[0].columns[0].id.clone(),
+        text: "Shot".into(),
+        ..Default::default()
+    };
+    edits::apply(&tx, &edit, "host").unwrap();
+    edit.card = snapshot::read(&tx).unwrap().boards[0].columns[0].cards[0]
+        .id
+        .clone();
+    let apply = |edit: &BoardEdit| edits::apply(&tx, edit, "host");
+    let stored = |tx: &Transaction<'_>| -> i64 {
+        tx.query_row("SELECT COUNT(*) FROM attachments", [], |r| r.get(0))
+            .unwrap()
+    };
+
+    edit.action = "attach".into();
+    edit.text = "  ".into();
+    edit.kind = "image/svg+xml".into();
+    edit.data = b"<svg/>".to_vec();
+    apply(&edit).unwrap_err();
+    edit.kind = "image/png".into();
+    edit.data.clear();
+    apply(&edit).unwrap_err();
+    edit.data = vec![1, 2, 3];
+    apply(&edit).unwrap();
+
+    let card = snapshot::read(&tx).unwrap().boards[0].columns[0].cards[0].clone();
+    let picture = &card.attachments[0];
+    assert_eq!(
+        (picture.name.as_str(), picture.mime.as_str(), picture.size),
+        ("Pasted image", "image/png", 3)
+    );
+    assert_eq!(card.activity.last().unwrap().text, "Attached a picture");
+
+    edit.action = "detach".into();
+    edit.text = picture.id.clone();
+    apply(&edit).unwrap();
+    apply(&edit).unwrap_err();
+    assert_eq!(stored(&tx), 0);
+
+    edit.action = "attach".into();
+    edit.text = "again.png".into();
+    apply(&edit).unwrap();
+    edit.action = "remove-card".into();
+    apply(&edit).unwrap();
+    assert_eq!(stored(&tx), 0);
+}

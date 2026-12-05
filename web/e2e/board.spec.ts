@@ -119,3 +119,118 @@ test("the board adds, drags, searches and edits cards", async ({ page }) => {
   await expect(window).toBeHidden();
   await expect(card("Second card")).toBeHidden();
 });
+
+/** A 1×1 transparent PNG. */
+const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+/** Paste a picture, optionally with text as office apps copy it, onto `target`. */
+async function pastePicture(target: Locator, name: string, text?: string): Promise<void> {
+  await target.evaluate((element, [png, name, text]) => {
+    const data = new DataTransfer();
+    if (text) data.setData("text/plain", text);
+    const bytes = Uint8Array.from(atob(png), (char) => char.charCodeAt(0));
+    data.items.add(new File([bytes], name, { type: "image/png" }));
+    element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, [PIXEL, name, text ?? ""] as const);
+}
+
+test("the card window edits priority, labels, checklist and pictures", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(url());
+  await expect(page.locator(".status")).toHaveText("connected");
+  await enableBoard(page);
+
+  await page.keyboard.press("F10");
+  const view = page.getByRole("region", { name: "Board", exact: true });
+  const list = view.getByRole("region", { name: "Backlog", exact: true });
+  const tile = (title: string) => view.getByRole("button", { name: new RegExp(`^E2E-\\d+ ${title}$`) });
+  await list.getByRole("button", { name: "Add a card" }).click();
+  const entry = list.getByRole("textbox", { name: "Enter a title for this card…" });
+  for (const title of ["Labelled card", "Metadata card"]) {
+    await entry.fill(title);
+    await entry.press("Enter");
+    await expect(tile(title)).toBeVisible();
+  }
+  await entry.press("Escape");
+
+  // A label on one card is offered on the next, once per case-insensitive name.
+  await tile("Labelled card").click();
+  const window = page.getByRole("dialog", { name: /^Card E2E-\d+$/ });
+  const labels = window.getByRole("region", { name: "Labels" });
+  await labels.getByRole("button", { name: "Add label" }).click();
+  await labels.getByRole("textbox", { name: "Label" }).fill("Frontend");
+  await labels.getByRole("textbox", { name: "Label" }).press("Enter");
+  await expect(labels.getByRole("button", { name: "Remove label Frontend" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(window).toBeHidden();
+
+  await tile("Metadata card").click();
+  await expect(window).toBeVisible();
+  await labels.getByRole("button", { name: "Add label" }).click();
+  await labels.getByRole("textbox", { name: "Label" }).fill("front");
+  await labels.getByRole("listbox", { name: "Labels on this board" }).getByRole("option", { name: "Frontend" }).click();
+  await expect(labels.getByRole("button", { name: "Remove label Frontend" })).toBeVisible();
+  const field = labels.getByRole("textbox", { name: "Label" });
+  await field.fill("bug");
+  await field.press("Enter");
+  await field.fill("BUG");
+  await field.press("Enter");
+  await expect(labels.getByRole("button", { name: /^Remove label / })).toHaveCount(2);
+  await labels.getByRole("button", { name: "Remove label Frontend" }).click();
+  await expect(labels.getByRole("button", { name: /^Remove label / })).toHaveCount(1);
+  await labels.getByRole("button", { name: "Done" }).click();
+
+  await window.getByRole("button", { name: "Priority" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Urgent", exact: true }).click();
+  await expect(window.getByRole("button", { name: "Priority" })).toContainText("Urgent");
+
+  // The checklist field stays open for the next item; items check, rename and go.
+  const checklist = window.getByRole("region", { name: "Checklist" });
+  await checklist.getByRole("button", { name: "Add an item" }).click();
+  const item = checklist.getByRole("textbox", { name: "Checklist item" });
+  for (const text of ["Schema", "Wire", "Docs"]) {
+    await item.fill(text);
+    await item.press("Enter");
+    await expect(checklist.getByRole("checkbox", { name: `Check ${text}` })).toBeVisible();
+  }
+  await checklist.getByRole("button", { name: "Cancel" }).click();
+  // The box shows the saved state until the daemon answers.
+  await checklist.getByRole("checkbox", { name: "Check Schema" }).click();
+  await expect(checklist.getByRole("checkbox", { name: "Uncheck Schema" })).toBeChecked();
+  await checklist.getByRole("button", { name: "Remove Docs" }).click();
+  await expect(checklist.getByRole("progressbar", { name: "Checklist progress" })).toHaveAttribute("aria-valuemax", "2");
+  await expect(checklist.getByRole("progressbar", { name: "Checklist progress" })).toHaveAttribute("aria-valuenow", "1");
+  await expect(checklist).toContainText("50%");
+
+  // A picture pasted into a text field with its text stays a text paste; anywhere else it attaches.
+  const pictures = window.getByRole("region", { name: "Pictures" });
+  await pastePicture(window.getByRole("textbox", { name: "Comment" }), "office.png", "Quarterly numbers");
+  await pastePicture(window, "screen.png");
+  const thumbnail = pictures.getByRole("button", { name: "Open screen.png" });
+  await expect(thumbnail).toBeEnabled();
+  await expect(pictures.getByRole("button", { name: /^Open / })).toHaveCount(1);
+  await thumbnail.click();
+  const viewer = page.getByRole("dialog", { name: "screen.png" });
+  await expect(viewer.getByRole("img", { name: "screen.png" })).toBeVisible();
+  // Escape closes the picture, not the card.
+  await page.keyboard.press("Escape");
+  await expect(viewer).toBeHidden();
+  await expect(window).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(window).toBeHidden();
+  const card = tile("Metadata card");
+  await expect(card.locator(".board-label")).toHaveText(["bug"]);
+  await expect(card.getByTitle("Urgent priority")).toBeVisible();
+  await expect(card.getByTitle("1 of 2 checklist items done")).toBeVisible();
+  await view.getByRole("searchbox", { name: "Search cards" }).fill("BUG");
+  await expect(card).toBeVisible();
+  await expect(tile("Labelled card")).toBeHidden();
+  await view.getByRole("searchbox", { name: "Search cards" }).fill("");
+
+  // Removing the picture leaves the card without one.
+  await card.click();
+  await pictures.getByRole("button", { name: "Remove screen.png" }).click();
+  await expect(pictures.getByRole("button", { name: /^Open / })).toHaveCount(0);
+});
