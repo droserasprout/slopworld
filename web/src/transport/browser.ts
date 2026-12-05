@@ -3,8 +3,8 @@
 
 import { DaemonHttpError, type DaemonSocket, type HttpMethod, type SocketHandlers, type Transport } from "./types";
 import { SESSION_HEADER } from "../protocol/gen/routes";
+import { DEFLATE_PROTOCOL, MessageInflater, PROTOCOL } from "./socketDeflate";
 
-const PROTOCOL = "slopworld.protobuf.v2";
 const CONNECT_TIMEOUT_MS = 5000;
 
 export class BrowserTransport implements Transport {
@@ -46,9 +46,11 @@ export class BrowserTransport implements Transport {
 
     const url = new URL("/ws", location.href);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    const socket = new WebSocket(url, PROTOCOL);
+    // The daemon compresses its messages when offered the deflate protocol.
+    const socket = new WebSocket(url, [DEFLATE_PROTOCOL, PROTOCOL]);
     socket.binaryType = "arraybuffer";
     return new Promise((resolve, reject) => {
+      let inflater: MessageInflater | undefined;
       let open = false;
       let done = false;
       const timer = setTimeout(() => socket.close(), CONNECT_TIMEOUT_MS);
@@ -66,6 +68,7 @@ export class BrowserTransport implements Transport {
         }
         clearTimeout(timer);
         open = true;
+        if (socket.protocol === DEFLATE_PROTOCOL) inflater = new MessageInflater();
         resolve({
           health: healthReply,
           send: (bytes) => {
@@ -75,7 +78,19 @@ export class BrowserTransport implements Transport {
         });
       };
       socket.onmessage = (event) => {
-        if (!done && event.data instanceof ArrayBuffer) handlers.message(new Uint8Array(event.data));
+        if (done || !(event.data instanceof ArrayBuffer)) return;
+        let message: Uint8Array = new Uint8Array(event.data);
+        if (inflater) {
+          try {
+            message = inflater.inflate(message);
+          } catch (error) {
+            // A lost or corrupt segment desynchronizes the stream: start a new socket.
+            finish(`compressed stream failed: ${error instanceof Error ? error.message : String(error)}`);
+            socket.close();
+            return;
+          }
+        }
+        handlers.message(message);
       };
       socket.onerror = () => finish("socket error");
       socket.onclose = (event) => finish(event.reason || `socket closed (${event.code})`);
