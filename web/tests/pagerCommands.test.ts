@@ -31,7 +31,7 @@ describe("pager commands", () => {
     expect(highlightEngine(command)).toBe("bat");
     expect(themedCommand(command, "ansi")).toContain("--theme='ansi'");
     expect(filePager(command, true)).toContain("--style=numbers");
-    expect(pipePager(command)).toContain("--strip-ansi=never");
+    expect(pipePager(command)).toContain("--language=txt");
     const launch = pagerCommand(command, "", "/a", 42);
     expect(launch).toContain("LESS='-RSc +42'");
     expect(launch.endsWith(" '/a'")).toBe(true);
@@ -73,7 +73,7 @@ describe("pager commands", () => {
     expect(filePager("bat --style=numbers -- {file}", false))
       .toBe("bat --style=numbers --style=plain --decorations=never --wrap=never --pager 'less -RS --shift=1 --wheel-lines=1' -- {file}");
     expect(pipePager("bat --paging=always --style=numbers").endsWith(
-      "--style=plain --decorations=never --color=never --language=txt --strip-ansi=never --wrap=never --pager 'less -RS --shift=1 --wheel-lines=1'",
+      "--style=plain --decorations=never --color=never --language=txt --wrap=never --pager 'less -RS --shift=1 --wheel-lines=1'",
     )).toBe(true);
     expect(filePager("bat --pager 'less -R'", true)).not.toContain("less -RS");
     const first = diffCommand("git diff HEAD", "bat --paging=always", true);
@@ -86,7 +86,7 @@ describe("pager commands", () => {
   it("diff pager overrides replace safely", () => {
     expect(pipePager("less -- {file}")).toBe("less -+N -S --shift=1 --wheel-lines=1 --");
     expect(pipePager("bat -- {file}"))
-      .toBe("bat --style=plain --decorations=never --color=never --language=txt --strip-ansi=never --wrap=never --pager 'less -RS --shift=1 --wheel-lines=1' --");
+      .toBe("bat --style=plain --decorations=never --color=never --language=txt --wrap=never --pager 'less -RS --shift=1 --wheel-lines=1' --");
     const first = diffCommand("git diff -- 'file name'", "less --prompt=it's");
     expect(diffCommand(first, "less -N")).toBe(
       "env LESSANSIENDCHARS=mK DELTA_PAGER='less -N -+N -S --shift=1 --wheel-lines=1' git -c delta.line-numbers=true -c delta.max-line-length=0 -c delta.max-syntax-highlighting-length=0 diff -- 'file name'",

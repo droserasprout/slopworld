@@ -134,7 +134,8 @@ export function pipePager(pager: string | null | undefined): string {
   switch (fileName(executable(command, "less"))) {
     case "bat":
     case "batcat":
-      return batOptions(command, "--style=plain --decorations=never --color=never --language=txt --strip-ansi=never --wrap=never");
+      // Plain text keeps delta's escapes without --strip-ansi, which bat 0.24 (Ubuntu 24.04) lacks.
+      return batOptions(command, "--style=plain --decorations=never --color=never --language=txt --wrap=never");
     case "less":
       return options(command, "-+N -S " + LESS_SCROLL);
     case "moor":
