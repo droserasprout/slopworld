@@ -105,6 +105,7 @@ def test_container_trusts_only_mounted_checkout_and_mounts_external_git_metadata
     assert 'GIT_CONFIG_COUNT=1' in environments
     assert 'GIT_CONFIG_KEY_0=safe.directory' in environments
     assert f'GIT_CONFIG_VALUE_0={root}' in environments
+    assert f'SLOPWORLD_DIST={root}/dist/web' in environments
     assert f'{root}:{root}:ro' in invocation
     assert (f'{common}:{common}:ro' in invocation) == linked_worktree
     assert archive.name == published

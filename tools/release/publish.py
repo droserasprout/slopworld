@@ -36,6 +36,7 @@ def package(
     with tempfile.TemporaryDirectory(prefix='.release-', dir=output) as temporary:
         workspace = Path(temporary)
         names: list[str] = []
+        staging.build_web_bundle(ROOT, version)
         for distribution in ('arch', 'debian', 'fedora'):
             names.extend(path.name for path in container.package_native(distribution, workspace, revision, version))
         staging.copy_file(ROOT / 'tools/host/release_installer.py', workspace / 'install.py')

@@ -150,6 +150,8 @@ def compile_package(
             f'SLOPWORLD_BUILD_VERSION={version}',
             '--env',
             'CARGO_TARGET_DIR=/build/target',
+            '--env',
+            f'SLOPWORLD_DIST={root / staging.WEB_BUNDLE}',
             # Container and checkout owners may differ. Trust only this checkout.
             '--env',
             'GIT_CONFIG_COUNT=1',

@@ -56,6 +56,10 @@ under `bench/results/`.
 once and emit two packages: `slopd` owns the daemon and service and depends on
 `slopctl`; `slopctl` owns the independent CLI and its completions. The container image is
 separate ([sidecar](ops-sidecar.md)).
+Release `slopd` embeds the web client. Packaging builds it with `client-bundle` into an
+emptied `dist/web` and passes that path as `SLOPWORLD_DIST`; the build script fails when
+the named bundle has no `index.html`. Never package from `web/dist`: live deployments
+rebuild it in place (`SLOPWORLD_KEEP_DIST`) and it accumulates old hashed assets.
 Packages have disjoint file ownership and retain coordinated versions. Each
 native product carries the SlopWorld `LICENSE` under its own documentation/license
 path; third-party [attribution](core-attribution.md) lives on the About page.

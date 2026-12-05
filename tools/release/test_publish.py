@@ -164,6 +164,7 @@ def test_native_packages_are_included_in_checksums_and_outputs(inputs: Path, tmp
         return build
 
     with (
+        patch('tools.release.staging.build_web_bundle'),
         patch(
             'tools.release.container.package_native',
             side_effect=lambda distribution, directory, *args: [
@@ -212,7 +213,10 @@ def test_native_package_failure_preserves_entire_previous_release(
             raise ValueError('native build failed')
         return [native(distribution + f'-{product}.archive')(directory) for product in staging.NATIVE_PRODUCTS]
 
-    with patch('tools.release.container.package_native', side_effect=container_package):
+    with (
+        patch('tools.release.staging.build_web_bundle'),
+        patch('tools.release.container.package_native', side_effect=container_package),
+    ):
         assets = publish.package(output, 'revision', '1.0.0', notes='Previous notes\n')
         previous = {path.name: path.read_bytes() for path in (*assets, output / 'release-notes.md')}
         failing = True

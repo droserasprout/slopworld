@@ -19,6 +19,8 @@ def test_local_source_snapshot_excludes_build_output_and_keeps_sources(tmp_path:
         'slopd/target',
         'bench/ipc/rust/target',
         'coverage',
+        'web/dist',
+        'web/node_modules',
     )
     kept = ('slopd/src/bin/slopctl.rs', 'web/src/main.ts', 'bench/ipc/rust/src/main.rs')
     for name in (*[f'{directory}/cached-output' for directory in excluded], *kept):
@@ -32,7 +34,7 @@ def test_local_source_snapshot_excludes_build_output_and_keeps_sources(tmp_path:
             (
                 'startdir="$1/packaging/arch"; srcdir="$startdir/src"; pkgdir="$startdir/pkg"; '
                 'source "$startdir/PKGBUILD.local"; '
-                'python() { printf "1.0.0\\n"; }; cargo() { :; }; uv() { :; }; prepare'
+                'python() { printf "1.0.0\\n"; }; cargo() { :; }; uv() { :; }; just() { :; }; prepare'
             ),
             'snapshot-test',
             str(root),

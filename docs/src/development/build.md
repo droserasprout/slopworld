@@ -55,9 +55,13 @@ To compile without installing, choose a target:
 | `just build` | Daemon and CLI |
 | `just daemon-build` | Daemon and CLI |
 | `just client-build` | Client bundle in `web/dist` |
+| `just client-bundle DIR` | Client bundle in an emptied `DIR`, for `SLOPWORLD_DIST` |
 | `just docker-image` | Sidecar container image `slopd:local` from `docker/Dockerfile` (uses `CONTAINER`, default `podman`) |
 
 Builds use Debug mode by default. Use `just BUILD=release build` for Release.
+A Release `slopd` embeds the web client: the bundle in `SLOPWORLD_DIST` if set (the build
+fails when it lacks `index.html`), else `web/dist` if built. Debug builds serve `web/dist`
+from disk.
 Run `just clean` to remove build and coverage output.
 
 Run `just` for common commands, `just --list` for all recipes, or `just --show daemon-build` to inspect one.
