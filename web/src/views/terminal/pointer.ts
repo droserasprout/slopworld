@@ -414,7 +414,8 @@ export class TerminalPointer {
     if (!bubble) return;
     this.#touchSelecting = false;
     this.#showBubble(null);
-    this.#openMenu(bubble.clientX, bubble.clientY);
+    // Focusing the input here would raise the soft keyboard under the menu.
+    this.#openMenu(bubble.clientX, bubble.clientY, false);
   }
 
   menu(event: MouseEvent): void {
@@ -426,8 +427,8 @@ export class TerminalPointer {
     this.#openMenu(event.clientX, event.clientY);
   }
 
-  #openMenu(clientX: number, clientY: number): void {
-    this.pane.focus();
+  #openMenu(clientX: number, clientY: number, focus = true): void {
+    if (focus) this.pane.focus();
     const frame = this.pane.shown();
     const feed = this.pane.feed();
     const revision = feed?.reset.get();
