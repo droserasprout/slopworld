@@ -4,14 +4,14 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Pair with SlopWorld</title>
-    <link rel="stylesheet" href="/pair/style.css">
-    <script defer src="/pair/pair.js"></script>
+    <link rel="stylesheet" href="pair/style.css">
+    <script defer src="pair/pair.js"></script>
   </head>
   <body>
     <main>
       <h1>Pair with SlopWorld</h1>
       <p>Run <code>slopctl web pair</code> and enter the one-time code.</p>
-      <form method="post" action="/pair/exchange">
+      <form method="post" action="pair/exchange">
         <label for="code">Pairing code</label>
         <input id="code" name="code" required autocomplete="one-time-code" inputmode="numeric" spellcheck="false" maxlength="6" pattern="[0-9]{6}">
         <button type="submit">Pair this browser</button>

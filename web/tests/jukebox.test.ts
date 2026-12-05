@@ -151,9 +151,9 @@ it("releases local streams on output switch and disconnect, ignoring a canceled 
   jukebox.setVolume(0.28);
   jukebox.playStation("station", "main");
   await settle();
-  expect(decoders[0]!.src).toContain("/media/radio?station=station&stream=main&listener=");
+  expect(decoders[0]!.src).toContain("media/radio?station=station&stream=main&listener=");
   expect(decoders[0]!.volume).toBe(0.28);
-  expect(requests[0]!.url).toContain("/media/radio/title?listener=");
+  expect(requests[0]!.url).toContain("media/radio/title?listener=");
   expect(jukebox.playback.get().phase).toBe("playing");
   expect(daemon.sent).toEqual([]);
   jukebox.setOutput("host");

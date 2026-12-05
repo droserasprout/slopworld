@@ -22,8 +22,7 @@ pub(crate) async fn mint_browser_pairing(
         .ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, "pairing codes unavailable"))?;
     Ok(Proto(wire::BrowserPairing {
         code,
-        origin: crate::api::browser_auth::configured_origin()
-            .map(|url| url.origin().ascii_serialization()),
+        url: crate::api::browser_auth::public_url().map(String::from),
     }))
 }
 

@@ -4,6 +4,7 @@
 import { DaemonHttpError, type DaemonSocket, type HttpMethod, type SocketHandlers, type Transport } from "./types";
 import { SESSION_HEADER } from "../protocol/gen/routes";
 import { DEFLATE_PROTOCOL, MessageInflater, PROTOCOL } from "./socketDeflate";
+import { daemonPath } from "./daemonPath";
 
 const CONNECT_TIMEOUT_MS = 5000;
 
@@ -13,7 +14,7 @@ export class BrowserTransport implements Transport {
   async http(method: HttpMethod, path: string, body?: Uint8Array, keepalive?: boolean, caller?: string, signal?: AbortSignal): Promise<Uint8Array> {
     const headers = new Headers({ "content-type": "application/x-protobuf" });
     if (caller) headers.set(SESSION_HEADER, caller);
-    const response = await fetch(path, {
+    const response = await fetch(daemonPath(path), {
       method,
       keepalive,
       headers,
@@ -29,7 +30,7 @@ export class BrowserTransport implements Transport {
 
   async connect(handlers: SocketHandlers): Promise<DaemonSocket> {
     // Browsers hide the HTTP status of a failed WebSocket upgrade.
-    const health = await fetch("/api/health", {
+    const health = await fetch(daemonPath("/api/health"), {
       cache: "no-store",
       headers: { "content-type": "application/x-protobuf" },
       credentials: "same-origin",
@@ -37,14 +38,14 @@ export class BrowserTransport implements Transport {
       signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS),
     });
     if (health.status === 401 && !import.meta.env.DEV) {
-      location.replace("/pair");
+      location.replace(daemonPath("/pair"));
     }
     if (!health.ok) {
       throw new Error(`Daemon authentication check failed (HTTP ${health.status})`);
     }
     const healthReply = new Uint8Array(await health.arrayBuffer());
 
-    const url = new URL("/ws", location.href);
+    const url = new URL(daemonPath("/ws"), location.href);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     // The daemon compresses its messages when offered the deflate protocol.
     const socket = new WebSocket(url, [DEFLATE_PROTOCOL, PROTOCOL]);

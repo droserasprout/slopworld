@@ -25,7 +25,7 @@ it("registers the daemon's ordered coverage and eagerly loads only the primary f
   vi.stubGlobal("fetch", get);
 
   const chain = await browserFontFallbacks("Selected Font", 1);
-  expect(get).toHaveBeenCalledWith("/api/fonts?family=Selected+Font", {
+  expect(get).toHaveBeenCalledWith("api/fonts?family=Selected+Font", {
     credentials: "same-origin", redirect: "error",
   });
   expect(chain).toEqual([alias(primary), alias(fallback)]);

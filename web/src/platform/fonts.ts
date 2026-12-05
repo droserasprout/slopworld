@@ -4,6 +4,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Value } from "../hub/value";
 import { media } from "../protocol/gen/routes";
+import { daemonPath } from "../transport/daemonPath";
 import type { FontSpec } from "../terminal/renderer";
 import type { ClipboardHost } from "./clipboard";
 
@@ -124,7 +125,7 @@ export function browserFontFallbacks(family: string, generation: number): Promis
   const cached = browserCatalogs.get(family);
   if (cached) return cached;
   const query = new URLSearchParams({ family });
-  const loading = fetch(`${media.fontCatalog}?${query}`, {
+  const loading = fetch(`${daemonPath(media.fontCatalog)}?${query}`, {
     credentials: "same-origin", redirect: "error",
   }).then(async (response) => {
     if (!response.ok) throw new Error(`Font catalog HTTP ${response.status}`);
@@ -151,7 +152,7 @@ export interface InstalledFont {
 
 export async function installedFonts(hub: import("../hub/hub").Hub): Promise<readonly InstalledFont[]> {
   if (hub.transport.kind === "tauri") return invoke<InstalledFont[]>("window_installed_fonts");
-  const response = await fetch(media.fontCatalog, { credentials: "same-origin", redirect: "error", cache: "no-store" });
+  const response = await fetch(daemonPath(media.fontCatalog), { credentials: "same-origin", redirect: "error", cache: "no-store" });
   if (!response.ok) throw new Error(`Font catalog HTTP ${response.status}`);
   const catalog = await response.json() as { families: InstalledFont[] };
   return catalog.families;

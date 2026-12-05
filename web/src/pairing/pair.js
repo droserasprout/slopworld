@@ -18,7 +18,7 @@ form.addEventListener("submit", async (event) => {
       credentials: "same-origin",
       redirect: "error",
     });
-    if (response.ok) location.replace("/");
+    if (response.ok) location.replace("./");
     else message.textContent = "Pairing failed. Check the code or generate a new one.";
   } catch {
     message.textContent = "Could not reach the daemon. Try again.";
