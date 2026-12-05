@@ -24,12 +24,26 @@ export interface CellMetrics {
 
 export interface FontSpec {
   readonly family: string;
+  /** The family list for emoji presentation: color emoji faces before `family`. */
+  readonly emoji?: string;
   /** CSS pixels. */
   readonly size: number;
   readonly lineHeight?: number;
 }
 
 const PARSE_CACHE_LIMIT = 4096;
+const EMOJI_REQUEST = /\u200d|\ufe0f|\u20e3|\p{Emoji_Modifier}|\p{Regional_Indicator}{2}|[\u{e0020}-\u{e007f}]/u;
+const EMOJI_DEFAULT = /^\p{Emoji_Presentation}/u;
+
+/**
+ * Whether a glyph or cluster asks for emoji presentation: a selector, joiner, keycap,
+ * skin tone, flag pair or tag sequence, or an emoji-default base without VS15.
+ * Text-default symbols such as `↔` stay on the terminal font.
+ */
+export function wantsEmoji(glyph: string): boolean {
+  if (glyph.includes("\ufe0e")) return false;
+  return EMOJI_REQUEST.test(glyph) || EMOJI_DEFAULT.test(glyph);
+}
 const PRINTABLE_ASCII = /^[\x20-\x7e]*$/;
 
 type Layer = HTMLCanvasElement | OffscreenCanvas;
@@ -335,8 +349,24 @@ export class TerminalRenderer {
     this.#fillGlyph(run.text.normalize("NFC"), run.col * cw, y + baseline, run.cells * cw);
   }
 
-  /** Draw within `room` pixels, shrinking uniformly when the font's advance is wider. */
+  /**
+   * Draw within `room` pixels, shrinking uniformly when the font's advance is wider.
+   * Emoji draw with the color faces first: fallback text fonts carry monochrome
+   * glyphs for some emoji bases, which would also split a joined sequence.
+   */
   #fillGlyph(glyph: string, x: number, y: number, room: number): void {
+    const ctx = this.#ctx;
+    if (this.#font.emoji && wantsEmoji(glyph)) {
+      const font = ctx.font;
+      ctx.font = `${this.#font.size}px ${this.#font.emoji}`;
+      this.#fitGlyph(glyph, x, y, room);
+      ctx.font = font;
+      return;
+    }
+    this.#fitGlyph(glyph, x, y, room);
+  }
+
+  #fitGlyph(glyph: string, x: number, y: number, room: number): void {
     const ctx = this.#ctx;
     const key = ctx.font + "\0" + glyph;
     let advance = this.#advances.get(key);
