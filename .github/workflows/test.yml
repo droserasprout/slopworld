@@ -202,3 +202,12 @@ jobs:
 
       - name: Run browser smoke tests against a private daemon
         run: just client-e2e-browser --with-deps && just client-e2e
+
+      - name: Upload browser test failures
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: e2e-results
+          path: web/e2e-results/
+          if-no-files-found: ignore
+          retention-days: 7
