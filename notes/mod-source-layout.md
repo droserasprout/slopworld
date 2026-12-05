@@ -2,6 +2,13 @@
 
 Paths are relative to `mod/Source/SlopWorld/`. Directories group responsibilities,
 not assemblies; the SDK project discovers production C# sources recursively.
+
+The mod no longer builds. On 2026-12-05 the folders the TS client fully reimplements were
+deleted (`Client/` except `Generated/`, `Transport/MessageInflater.cs` and `Daemon/Endpoint.cs`;
+`UI/Async`, `UI/CommandPalette`, `UI/Fonts`, `UI/MarkdownPreview`, `UI/Scrolling`, `UI/Sessions`,
+`UI/Usage`, `UI/Views/Board`, `UI/Views/Tasks`, most of `UI/Workspace`; platform fonts, clipboard,
+windowing and idle inhibition). Rows below that name them are history. What remains is
+kept as the reference for rows still open in the parity ledger.
 Handwritten types use `SlopWorld`; generated protobuf types use `SlopWorld.Wire`.
 
 | Area | Responsibility |

@@ -1,5 +1,7 @@
 # Mod client ownership
 
+> **Retired 2026-12-05.** The mod code this note describes was deleted after the TS client in `web/` reached verified parity. Its rules now live in `web/src/` (see the module headers there); keep this note only as history until the mod is gone.
+
 `Client/SessionHub/` owns connection lifetime, cross-service subscriptions, and rename
 handoffs. Feature services own their state and operations. Catalog models receive
 collections from callers rather than reading the hub. `Endpoint` reads the selected

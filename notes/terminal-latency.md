@@ -1,5 +1,7 @@
 # Terminal latency
 
+> **Retired 2026-12-05.** The mod code this note describes was deleted after the TS client in `web/` reached verified parity. Its rules now live in `web/src/` (see the module headers there); keep this note only as history until the mod is gone.
+
 `Client/Diagnostics/` owns request correlation, bounded samples, and the main-thread
 log queue. `PerfTrace` is game-free; `PerfTraceReport` adds frame/game context and
 publication. Transport uses only the collector. The frame hook writes
