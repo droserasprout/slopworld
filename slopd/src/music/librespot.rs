@@ -87,10 +87,12 @@ impl Layout {
         ]
         .join(" ");
         // The terminal closes with librespot; on failure keep it open so the error, such
-        // as a rejected sign-in code, stays readable.
-        format!(
+        // as a rejected sign-in code, stays readable. Host commands are split into words
+        // and run without a shell, so the wrapper needs its own.
+        let script = format!(
             "{librespot}; status=$?; [ \"$status\" -eq 0 ] || {{ printf '\\nlibrespot exited with status %s. Press Enter to close.\\n' \"$status\"; read -r _; }}"
-        )
+        );
+        format!("sh -c {}", quote(&script))
     }
 }
 

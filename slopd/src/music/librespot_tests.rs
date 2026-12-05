@@ -14,7 +14,7 @@ fn layout(root: &Path) -> Layout {
 #[test]
 fn the_command_writes_passthrough_ogg_to_the_fifo_and_signs_in_on_the_terminal() {
     let layout = layout(Path::new("/r o'ot"));
-    let command = layout.command("SlopWorld (tank)");
+    let command = words(&layout.command("SlopWorld (tank)")).remove(2);
     for part in [
         "librespot ",
         "--name 'SlopWorld (tank)'",
@@ -76,10 +76,25 @@ fn prepare_refuses_a_regular_file_where_the_fifo_goes() {
     assert!(layout.prepare().is_err());
 }
 
+/// The command as the daemon runs host commands: split into words, no shell.
+fn words(command: &str) -> Vec<String> {
+    crate::sandbox::shell_split(command).unwrap()
+}
+
+#[test]
+fn the_command_runs_through_one_shell_word_that_tmux_cannot_split() {
+    let argv = words(&layout(Path::new("/r o'ot")).command("SlopWorld (tank)"));
+    assert_eq!(argv.len(), 3);
+    assert_eq!(&argv[..2], ["sh", "-c"]);
+    // tmux takes an argument ending in ';' as a command separator.
+    assert!(argv.iter().all(|arg| !arg.ends_with(';')));
+    assert!(argv[2].starts_with("librespot --name 'SlopWorld (tank)' "));
+}
+
 #[test]
 fn a_failed_librespot_keeps_its_terminal_open_to_show_the_error() {
-    let command = layout(Path::new("/root")).command("SlopWorld");
-    let (player, wrapper) = command.split_once("; status=$?").unwrap();
+    let argv = words(&layout(Path::new("/root")).command("SlopWorld"));
+    let (player, wrapper) = argv[2].split_once("; status=$?").unwrap();
     assert!(player.starts_with("librespot "));
     // Run the wrapper after a stand-in that fails: it reports the status and waits for
     // Enter (stdin is empty here, so `read` returns at once).
