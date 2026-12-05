@@ -5,6 +5,7 @@ import { createSignal, For, onSettled, Show } from "solid-js";
 import type { AppContext } from "../../app/context";
 import { useApp } from "../../app/context";
 import { Value } from "../../hub/value";
+import { findView } from "../../workspace/layout";
 import { Status } from "../../ui/kit/Fields";
 import { useValue } from "../../ui/reactive";
 import type { ViewDefinition } from "../registry";
@@ -29,6 +30,14 @@ const requestedPage = new Value<PageRequest | undefined>(undefined);
 export function openSettings(app: AppContext, page?: PageId, newPreset = false): void {
   if (page) requestedPage.set({ page, newPreset });
   app.workspace.open("settings", {}, { reuseBy: [] });
+}
+
+/** The top bar's gear: open Settings, or close it when it is already open. */
+export function toggleSettings(app: AppContext): void {
+  const layout = app.workspace.layout.get();
+  const settings = layout && findView(layout, "settings");
+  if (settings) app.workspace.close(settings.id);
+  else openSettings(app);
 }
 
 export function openAgentStorage(app: AppContext, agent: string): void {

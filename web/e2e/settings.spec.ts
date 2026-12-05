@@ -61,3 +61,20 @@ test("Display's Fullscreen drives browser fullscreen and Escape stays with the p
   await fullscreen.click();
   await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
 });
+
+test("a second press on the top bar's Jukebox or Settings button closes what the first opened", async ({ page }) => {
+  await page.goto(process.env.SLOPWORLD_E2E_URL!);
+  await expect(page.locator(".status")).toHaveText("connected");
+  const jukebox = page.locator(".topbar").getByRole("button", { name: "Jukebox", exact: true });
+  await jukebox.click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await jukebox.click();
+  await expect(page.getByRole("menu")).toBeHidden();
+
+  const settings = page.locator(".topbar").getByRole("button", { name: "Settings", exact: true });
+  const colorMode = page.getByRole("button", { name: "Color mode", exact: true });
+  await settings.click();
+  await expect(colorMode).toBeVisible();
+  await settings.click();
+  await expect(colorMode).toBeHidden();
+});
