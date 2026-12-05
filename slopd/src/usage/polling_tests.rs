@@ -99,6 +99,7 @@ async fn failed_poll_joins_keep_previous_usage_and_aggregate_as_stale() {
             amount: None,
             limit: None,
             resets_in: None,
+            period_secs: None,
         }],
         ..Default::default()
     };
@@ -185,6 +186,8 @@ async fn polling_laps_preserve_failure_deadlines_and_publish_placeholder_toggles
     let (first, _) = pollers.poll_once(&config.daemon).await;
     assert_eq!(pollers.providers[0].poller.due, due);
     assert_eq!(pollers.providers[0].poller.fails, 1);
+    // Clients age each provider's rows against its own cadence.
+    assert_eq!(first.source_poll_secs.get("anthropic"), Some(&600));
     assert!(
         first
             .rows
@@ -211,6 +214,7 @@ async fn polling_laps_preserve_failure_deadlines_and_publish_placeholder_toggles
     let (published, _) = pollers.poll_once(&config.daemon).await;
     assert_eq!(pollers.providers[0].poller.due, due);
     assert_eq!(pollers.providers[0].poller.fails, 1);
+    assert_eq!(published.source_poll_secs.get("anthropic"), Some(&300));
     let session = published
         .rows
         .iter()

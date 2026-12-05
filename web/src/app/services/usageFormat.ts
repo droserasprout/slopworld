@@ -69,13 +69,29 @@ export function resetText(snapshot: UsageSnapshot, row: UsageRow, now: number): 
 }
 
 /**
- * A row is stale when the daemon marks it or its provider failed. A daemon without
- * per-provider status (or an old snapshot) falls back to the row's age.
+ * A row is stale when the daemon marks it or its provider failed. Without a failure
+ * report it is stale once it has missed a poll: older than twice its provider's poll
+ * interval (Anthropic never polls under five minutes), and never sooner than the mod's
+ * 150 s, which is also the whole rule for a daemon that sends no intervals.
  */
 export function rowStale(snapshot: UsageSnapshot, row: UsageRow, now: number): boolean {
   if (row.stale || snapshot.failedSources.includes(row.provider)) return true;
   const fetched = fetchedAt(snapshot, row);
-  return snapshot.failedSources.length === 0 && fetched > 0 && now - fetched > STALE_AFTER_MS;
+  const interval = Number(snapshot.sourcePollSecs[row.provider] ?? 0) * 1000;
+  return snapshot.failedSources.length === 0 && fetched > 0 && now - fetched > Math.max(STALE_AFTER_MS, 2 * interval);
+}
+
+/**
+ * Where now falls in the row's window, as the bar's percent: time elapsed when the bar
+ * shows spent, time left when it shows left, so a bar ahead of its tick is ahead of
+ * pace. Unknown without the window's length and its reset.
+ */
+export function windowTick(snapshot: UsageSnapshot, row: UsageRow, now: number, spent: boolean): number | undefined {
+  const period = Number(row.window?.periodSecs ?? 0) * 1000;
+  const deadline = resetDeadline(snapshot, row);
+  if (period <= 0 || deadline === undefined) return undefined;
+  const left = Math.min(1, Math.max(0, (deadline - now) / period));
+  return (spent ? 1 - left : left) * 100;
 }
 
 /** Why a row's figure can't be trusted: nothing heard yet, or the last poll failed. */

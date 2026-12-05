@@ -6,7 +6,7 @@ import { createSignal, For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import { usageIconSlots, usageName } from "../../app/services/usageAppearance";
 import {
-  amountText, chipText, footerText, resetText, rowProblem, rowStale, shownPercent, statusLines, usageTone,
+  amountText, chipText, footerText, resetText, rowProblem, rowStale, shownPercent, statusLines, usageTone, windowTick,
 } from "../../app/services/usageFormat";
 import type { UsageRow } from "../../protocol/gen/slopworld_pb";
 import { openSettings } from "../../views/settings/SettingsView";
@@ -90,6 +90,7 @@ function UsageCardRow(props: { row: UsageRow; name: string; spent: boolean; stal
   const snapshot = useValue(usage.value);
   const window = () => props.row.window;
   const percent = () => window() ? shownPercent(window()!, props.spent) : 0;
+  const tick = () => { const shown = snapshot(); return shown ? windowTick(shown, props.row, props.now, props.spent) : undefined; };
   return (
     <section class={["usage-card-row", { stale: props.stale }]} aria-label={props.name}>
       <header>
@@ -103,6 +104,10 @@ function UsageCardRow(props: { row: UsageRow; name: string; spent: boolean; stal
           <div class={["usage-bar", usageTone(shown())]} role="meter" aria-valuemin="0" aria-valuemax="100"
             aria-valuenow={Math.round(percent())} aria-label={`${props.name} ${props.spent ? "spent" : "left"}`}>
             <span style={{ width: `${Math.min(100, Math.max(0, percent()))}%` }} />
+            <Show when={tick() !== undefined}>
+              <i class="usage-bar-tick" style={{ left: `${tick()}%` }}
+                title={`You're here: ${Math.round(tick()!)}% of the window ${props.spent ? "gone" : "left"}`} />
+            </Show>
           </div>
         )}
       </Show>

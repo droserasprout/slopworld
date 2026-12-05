@@ -363,6 +363,8 @@ message UsageWindow {
   optional float amount = 5;
   optional float limit = 6;
   optional uint64 resets_in = 7;
+  // The window's whole length when the provider states it (5 h, 7 d).
+  optional uint64 period_secs = 8;
 }
 
 message UsageCatalogEntry {
@@ -396,6 +398,8 @@ message UsageSnapshot {
   repeated UsageCatalogEntry catalog = 8;
   repeated UsageRow rows = 9;
   map<string, uint64> source_fetched_ms = 10;
+  // Each enabled provider's poll interval, so clients age its rows against its own cadence.
+  map<string, uint64> source_poll_secs = 11;
 }
 
 message Capabilities {

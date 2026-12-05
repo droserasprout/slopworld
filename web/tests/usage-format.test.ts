@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { usageIconSlots } from "../src/app/services/usageAppearance";
 import {
-  amountText, chipText, footerText, resetText, rowProblem, rowStale, span, statusLines, UNSAID,
+  amountText, chipText, footerText, resetText, rowProblem, rowStale, span, statusLines, UNSAID, windowTick,
 } from "../src/app/services/usageFormat";
 import { UsageRowSchema, UsageSnapshotSchema, UsageWindowSchema } from "../src/protocol/gen/slopworld_pb";
 
@@ -47,6 +47,33 @@ describe("usage figures", () => {
     expect(rowStale(old(), row, 1000 + 100_000)).toBe(false);
     expect(rowStale(old(), row, 1000 + 200_000)).toBe(true);
     expect(footerText(old(), 1000 + 120_000)).toBe("Refreshed 2m ago");
+  });
+
+  it("waits for a missed poll at the provider's own interval before calling a row stale", () => {
+    const row = create(UsageRowSchema, { key: "claude_session", provider: "anthropic", poll: true, window: pct(5) });
+    // Anthropic polls every 300 s at the fastest: a 4-minute-old figure is current.
+    const snapshot = create(UsageSnapshotSchema, { fetchedMs: 1000n, sourcePollSecs: { anthropic: 300n }, rows: [row] });
+    expect(rowStale(snapshot, row, 1000 + 240_000)).toBe(false);
+    expect(rowStale(snapshot, row, 1000 + 500_000)).toBe(false);
+    expect(rowStale(snapshot, row, 1000 + 601_000)).toBe(true);
+    // A fast poller still gets the mod's 150 s floor.
+    const fast = create(UsageSnapshotSchema, { fetchedMs: 1000n, sourcePollSecs: { anthropic: 10n }, rows: [row] });
+    expect(rowStale(fast, row, 1000 + 100_000)).toBe(false);
+    expect(rowStale(fast, row, 1000 + 151_000)).toBe(true);
+  });
+
+  it("puts the you're-here tick at the time gone or left in the window", () => {
+    const fiveHours = 5n * 3600n;
+    const row = create(UsageRowSchema, {
+      key: "claude_session", provider: "anthropic", window: { ...pct(30), resetsIn: 3600n, periodSecs: fiveHours },
+    });
+    const snapshot = create(UsageSnapshotSchema, { sourceFetchedMs: { anthropic: 1_000_000n }, rows: [row] });
+    // One hour of five left: 80% of the window gone, 20% left.
+    expect(windowTick(snapshot, row, 1_000_000, true)).toBeCloseTo(80);
+    expect(windowTick(snapshot, row, 1_000_000, false)).toBeCloseTo(20);
+    expect(windowTick(snapshot, row, 1_000_000 + 7_200_000, true)).toBe(100);
+    const unknown = create(UsageRowSchema, { ...row, window: { ...row.window!, periodSecs: undefined } });
+    expect(windowTick(snapshot, unknown, 1_000_000, true)).toBeUndefined();
   });
 });
 

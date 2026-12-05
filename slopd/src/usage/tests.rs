@@ -18,6 +18,7 @@ fn a_source_switched_off_is_not_the_same_readout() {
             amount: None,
             limit: None,
             resets_in: None,
+            period_secs: None,
         }],
         ..Default::default()
     };
