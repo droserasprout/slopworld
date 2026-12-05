@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn playlist_skips_unreadable_tracks_and_publishes_only_a_playable_title() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../mod/Sounds/SlopWorld/silent.ogg");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/silent.ogg");
     let first = open_file(&path).unwrap();
     let format = AudioFormat {
         channels: first.channels(),

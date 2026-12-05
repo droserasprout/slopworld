@@ -10,7 +10,6 @@ const MOD_DIRS: &[&str] = &[
     "About",
     "Defs",
     "Patches",
-    "Sounds",
     "Textures",
     "Themes",
     "Assemblies",

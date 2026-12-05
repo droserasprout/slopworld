@@ -84,7 +84,7 @@ Install a Linux binary package from the
 
 | Package | Contents | Install on |
 | --- | --- | --- |
-| `slopworld` | Game launcher, mod, assets and OST | Game desktop |
+| `slopworld` | Game launcher, mod and assets | Game desktop |
 | `slopweb` | Browser workspace launcher and mod assets | Host with a local RimWorld installation |
 | `slopd` | Daemon and user service; requires `slopctl` | Native agent server |
 | `slopctl` | CLI for local or remote daemons | Server, administration machine, or CI |

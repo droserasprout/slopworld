@@ -37,7 +37,7 @@ The transition guard owns the resumable source and gain. The publication timer a
 a bundled track after its committed mixer input drains. Pausing releases playback and
 keeps the selection available to the next client. Snapshot reads never apply ncspot gain.
 
-`mod/Defs/Songs.xml` owns native OST identity and order. The daemon bundles no music:
+Nothing bundles music any more (`mod/Sounds` and `Songs.xml` were deleted on 2026-12-05):
 its catalog lists a built-in `ost` station whose stream is the book-hosted
 `docs/src/ost/ost.m3u` (republish the book after changing the tracks). Any m3u stream
 is a playlist: the shared player walks it in order; relay listeners open one entry per
@@ -84,7 +84,7 @@ deadline: continuous traffic or playback backpressure must not force reconnects.
 Catalog reload failure retains the valid snapshot for retry. Mutation errors distinguish
 saved disk changes from failed activation so repaired definitions can activate later.
 
-Native OST playback uses the bundled SongDefs. Switching from a daemon source to
+Native OST playback used the bundled SongDefs (deleted). Switching from a daemon source to
 native OST waits for the current stop-token acknowledgement. Selection changes and
 disconnects revoke the acknowledgement. Browser local playback has no shared
 handoff. Its media element plays authored OST or encoded station audio from the

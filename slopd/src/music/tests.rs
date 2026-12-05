@@ -77,7 +77,7 @@ fn save_station(id: &str, url: &str) {
 /// other path answers with that Ogg file. Returns the base URL.
 fn serve_playlist_fixture() -> String {
     use std::io::{BufRead, BufReader, Write};
-    let ogg = include_bytes!("../../../mod/Sounds/SlopWorld/silent.ogg");
+    let ogg = include_bytes!("../../testdata/silent.ogg");
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {

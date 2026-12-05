@@ -3,8 +3,8 @@
 Open the map jukebox or status-bar jukebox control. The OST is a built-in source;
 **Settings > Audio > Sources** controls its visibility.
 
-Native RimWorld always plays the bundled OST locally. The daemon plays radio and Spotify.
-Switching back to OST waits for the daemon to stop, so the two players do not overlap.
+The OST is streamed from the online book (`ost/ost.m3u`); no package bundles it.
+The daemon plays radio, the OST and Spotify.
 
 In slopweb, open **Jukebox → Output** to choose where you hear music.
 
@@ -94,7 +94,7 @@ names its songs, or for Spotify.
 
 ## Sidecar limitations
 
-Native RimWorld plays the bundled OST in sidecar mode. In slopweb, **This device** also plays browser-supported radio streams through the sidecar. The sidecar needs no speakers for this. Shared audio output, song recognition, and Spotify are unavailable in sidecar mode.
+In slopweb, **This device** plays the OST and browser-supported radio streams through the sidecar. The sidecar needs no speakers for this. Shared audio output, song recognition, and Spotify are unavailable in sidecar mode.
 
 ## Radio output
 
