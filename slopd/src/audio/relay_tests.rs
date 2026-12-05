@@ -172,3 +172,50 @@ async fn a_playlist_serves_the_chosen_entry_under_its_title_and_wraps() {
         assert_eq!(bytes, path.as_bytes());
     }
 }
+
+#[tokio::test]
+async fn a_finished_entry_keeps_its_title_for_the_listener_until_the_id_is_reused() {
+    let base = playlist_server().await;
+    let listeners = Arc::new(Listeners::default());
+    let id = Uuid::new_v4();
+    let (_, body) = listeners
+        .open(id, format!("{base}/list.m3u"), Some(1), pending())
+        .await
+        .unwrap();
+    // The browser downloads the whole entry, then plays it for minutes.
+    Box::pin(body).for_each(|_| async {}).await;
+    wait_for_release(&listeners, id).await;
+    assert_eq!(listeners.last_title(id), Some(Some("Second song".into())));
+    assert_eq!(listeners.last_title(Uuid::new_v4()), None);
+    let again = listeners.register(id).unwrap();
+    assert_eq!(listeners.last_title(id), Some(None));
+    drop(again);
+    assert_eq!(listeners.last_title(id), None);
+}
+
+#[test]
+fn a_disconnected_listener_leaves_no_title() {
+    let listeners = Arc::new(Listeners::default());
+    let id = Uuid::new_v4();
+    let registration = listeners.register(id).unwrap();
+    *registration.listener.title.lock().unwrap() = Some("live".into());
+    drop(registration);
+    assert_eq!(listeners.last_title(id), None);
+}
+
+#[test]
+fn finished_titles_are_bounded() {
+    let listeners = Arc::new(Listeners::default());
+    let first = Uuid::new_v4();
+    for id in std::iter::once(first).chain((0..MAX_LISTENERS).map(|_| Uuid::new_v4())) {
+        let registration = listeners.register(id).unwrap();
+        *registration.listener.title.lock().unwrap() = Some("song".into());
+        registration
+            .listener
+            .delivered
+            .store(true, Ordering::Release);
+        drop(registration);
+    }
+    assert_eq!(listeners.finished.lock().unwrap().len(), MAX_LISTENERS);
+    assert_eq!(listeners.last_title(first), None);
+}
