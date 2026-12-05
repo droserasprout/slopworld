@@ -1,5 +1,7 @@
 # Mod usage boundary
 
+> **Retired 2026-12-05.** The mod code this note describes was deleted after the TS client in `web/` reached verified parity. Its rules now live in `web/src/` (see the module headers there); keep this note only as history until the mod is gone.
+
 `Client/Usage/UsageInfo.cs` anchors row ages and reset countdowns to each provider's
 last-good poll. Repeated snapshots of the same poll retain the monotonic anchor;
 the aggregate failure timestamp does not replace it.

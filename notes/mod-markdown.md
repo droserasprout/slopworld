@@ -1,5 +1,7 @@
 # Native Markdown
 
+> **Retired 2026-12-05.** The mod code this note describes was deleted after the TS client in `web/` reached verified parity. Its rules now live in `web/src/` (see the module headers there); keep this note only as history until the mod is gone.
+
 `UI/MarkdownPreview/` owns parsing, resources, layout, drawing, and selection for
 Files and inline previews. Inline bodies need no file read, though highlighting may
 still use the daemon. [Readers](mod-file-readers.md) owns replacement lifetime.
