@@ -218,12 +218,22 @@ export default async function setup() {
     const vitePort = await freePort();
     const url = `http://${loopback}:${vitePort}`;
     // The daemon writes its descriptor before serving requests.
-    vite = start(process.execPath, ["node_modules/vite/bin/vite.js", "--config", "e2e/vite.config.ts"], {
+    const viteEnv = {
       ...env,
       SLOPWORLD_E2E_VITE_CACHE: join(root, "vite"),
       SLOPWORLD_ENDPOINT: endpoint,
       SLOPWORLD_PORT: String(vitePort),
-    });
+    };
+    const preview = !!process.env.SLOPWORLD_E2E_PREVIEW;
+    if (preview) {
+      const build = spawn(process.execPath, ["node_modules/vite/bin/vite.js", "build", "--config", "e2e/vite.config.ts"], {
+        cwd: clientDir, env: viteEnv, stdio: "inherit",
+      });
+      const [code] = await once(build, "exit");
+      if (code !== 0) throw new Error("vite build failed");
+    }
+    vite = start(process.execPath,
+      ["node_modules/vite/bin/vite.js", ...(preview ? ["preview"] : []), "--config", "e2e/vite.config.ts"], viteEnv);
     await ready(vite, `${url}/api/health`);
     await once(control.listen(socket), "listening");
     process.env.SLOPWORLD_E2E_URL = url;
