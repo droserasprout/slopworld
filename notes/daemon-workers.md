@@ -54,7 +54,7 @@ Restart requires saved launch configuration and rejects one-shot workers and run
 viewers before stopping them. Stop, forget, and restart retain guards through cleanup
 after disconnect.
 
-See [redeploy](daemon-redeploy.md) for adoption, [sidebar](mod-sidebar.md) for hierarchy,
+See [redeploy](daemon-redeploy.md) for adoption, `web/src/sidebar/tree/` for hierarchy,
 [Workers settings](../docs/src/customization/settings.md#workers) for prompt policy,
 and [slopctl](../docs/src/reference/slopctl.md) for commands.
 

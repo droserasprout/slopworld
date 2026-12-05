@@ -287,7 +287,6 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
                 'mod/Dependencies/Runtime.csproj',
                 'mod/Source/SlopWorld/SlopWorld.csproj',
                 'mod/Tests/SlopWorld.Tests.csproj',
-                'bench/ipc/csharp/IpcBench.csproj',
             ],
         )
         self.assertTrue(all('--force-evaluate' in call['args'] for call in dotnet))
@@ -320,7 +319,6 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         folders = [
             'mod/Source/SlopWorld',
             'mod/Tests',
-            'bench/ipc/csharp',
         ]
         for operation in ('format', 'lint'):
             with self.subTest(operation=operation):

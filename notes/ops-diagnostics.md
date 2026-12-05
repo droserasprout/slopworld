@@ -2,8 +2,7 @@
 
 [slopctl](../docs/src/reference/slopctl.md) owns log/status commands;
 [troubleshooting](../docs/src/resources/troubleshooting.md) owns connection diagnosis.
-[Terminal latency](terminal-latency.md) explains trace and benchmark limits;
-[capture](daemon-terminal-capture.md) owns exit evidence and reader recovery.
+[Capture](daemon-terminal-capture.md) owns exit evidence and reader recovery.
 
 The `slopd` systemd service uses `Type=simple`: readiness requires a listener, not active status.
 Its unit sets `SLOPD_LOG`; shell exports do not change the service filter. Sidecar logs

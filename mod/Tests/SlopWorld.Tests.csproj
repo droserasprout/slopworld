@@ -19,21 +19,16 @@
     <Compile Include="../Source/SlopWorld/Patches/Eco/RenderLoopRewrite.cs" />
     <EmbeddedResource Include="../../shared/loading-tips.txt" LogicalName="SlopWorld.LoadingTips" />
     <EmbeddedResource Include="../../assets/unicode/emoji-test.txt" LogicalName="SlopWorld.EmojiTests" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/TerminalSelectionGeometry.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/TerminalFontFallbacks.cs" />
     <Compile Include="../Source/SlopWorld/UI/Display/CrtVignettePixels.cs" />
     <Compile Include="../Source/SlopWorld/UI/Display/CrtVignetteWork.cs" />
     <Compile Include="../Source/SlopWorld/UI/Cursor/CursorAnimation.cs" />
     <Compile Include="../Source/SlopWorld/Patches/Chrome/NativeText.cs" />
     <Compile Include="../Source/SlopWorld/Patches/Chrome/NativeKeyDispatch.cs" />
     <Compile Include="../Source/SlopWorld/Patches/Chrome/SwapchainAcquireTimeout.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/TerminalCachePaint.cs" />
     <Compile Include="../Source/SlopWorld/Bootstrap/ModProfile.cs" />
     <Compile Include="../Source/SlopWorld/Bootstrap/ProfileAudioDefaults.cs" />
     <Compile Include="../Source/SlopWorld/Bootstrap/ProfileRefusal.cs" />
     <Compile Include="../Source/SlopWorld/UI/MenuBackground/BandedNoiseRow.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/TerminalPanel/TerminalPanel.Sizing.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/TerminalPanel/TerminalPanel.State.cs" />
     <Compile Include="../Source/SlopWorld/Sim/Lifecycle/QuitInterceptor.cs" />
     <Compile Include="../Source/SlopWorld/Patches/LoadingScreen/LoadingScreen.Tips.cs" />
     <Compile Include="../Source/SlopWorld/Patches/LoadingScreen/LoadingTipSelection.cs" />
@@ -77,22 +72,18 @@
     <Compile Include="../Source/SlopWorld/Settings/ProfileSettings.cs" Link="Source/Settings/ProfileSettings.cs" />
     <Compile Include="../Source/SlopWorld/Settings/ModSettingsStore.cs" Link="Source/Settings/ModSettingsStore.cs" />
     <Compile Include="../Source/SlopWorld/Settings/ModSettings.cs" Link="Source/Settings/ModSettings.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/TerminalPanelGeometry.cs" Link="Source/UI/Terminal/Rendering/TerminalPanelGeometry.cs" />
     <Compile Include="../Source/SlopWorld/Settings/VisualEffectsMode.cs" />
     <Compile Include="../Source/SlopWorld/Settings/FramePolicy.cs" Link="Source/Settings/FramePolicy.cs" />
     <Compile Include="../Source/SlopWorld/Sim/Lifecycle/PeriodicWork.cs" Link="Source/Sim/Lifecycle/PeriodicWork.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/TerminalRepaint.cs" Link="Source/UI/Terminal/Rendering/TerminalRepaint.cs" />
     <!-- Keep the tests independent of the game-bound mod assembly. -->
     <Compile Include="../Source/SlopWorld/Serialization/Toml.cs" Link="Source/Serialization/Toml.cs" />
     <Compile Include="../Source/SlopWorld/Bootstrap/ApplicationPaths.cs" />
     <Compile Include="../Source/SlopWorld/Bootstrap/AudioSizeCache.cs" />
     <Compile Include="../Source/SlopWorld/Bootstrap/DeferredStartupActions.cs" />
     <Compile Include="../Source/SlopWorld/Client/Generated/*.cs" Link="Source/Client/Generated/%(Filename)%(Extension)" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/Sgr.cs" Link="Source/UI/Terminal/Rendering/Sgr.cs" />
     <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/SgrRun.cs" Link="Source/UI/Terminal/Rendering/SgrRun.cs" />
     <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/TerminalSpriteSequences.cs" Link="Source/UI/Terminal/Rendering/TerminalSpriteSequences.cs" />
     <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/TerminalColumns.cs" Link="Source/UI/Terminal/Rendering/TerminalColumns.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/TerminalRunCache.cs" Link="Source/UI/Terminal/Rendering/TerminalRunCache.cs" />
     <Compile Include="../Source/SlopWorld/UI/Text/TextSymbolRenderer.cs" />
     <Compile Include="../Source/SlopWorld/UI/Text/TextSpriteGeometry.cs" />
     <Compile Include="../Source/SlopWorld/UI/Text/TextAtlas.cs" />

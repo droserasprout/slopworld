@@ -36,7 +36,7 @@ pumping. Writer completion stops new intake and cancels commands waiting for adm
 admitted commands retain their guards through effects and cleanup before the socket and
 terminal subscriptions are released. Send
 timeout/failure and broadcast lag close the socket so reconnect restores catalogs
-as well as terminal state. [Client ownership](mod-client.md) covers handoffs.
+as well as terminal state.
 Deleting or renaming a session retires its watch generation and wakes socket intake to release
 the subscription. A reused name requires a fresh subscription; stopping a retained
 session preserves its subscriptions.
@@ -45,7 +45,7 @@ Terminal rows carry SGR/OSC styling and CHA columns. Scalars normally advance on
 cell; private `CSI <scalar-count>;<cell-width> z` introduces a complete multi-scalar cell; counts
 are bounded by remaining payload, not a fixed cluster size. CHA after a wide glyph
 retains its occupied end even at a trimmed tail. Parsing, sprite joins, selection,
-and copy preserve daemon columns and original text. See [rendering](mod-terminal-rendering.md).
+and copy preserve daemon columns and original text.
 
 Application OSC 52 copies use root-only `clipboard` control events, filtered by current
 terminal subscriptions and carrying a run ID. The client writes its desktop selection.

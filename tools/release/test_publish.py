@@ -57,7 +57,7 @@ def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     tracked = [
         'mod/About/About.xml',
         'mod/Defs/Test.xml',
-        'mod/Themes/example.toml',
+        'mod/Textures/example.png',
         'mod/Source/SlopWorld/Test.cs',
         'mod/Assemblies/Assembly-CSharp.dll',
     ]
@@ -90,7 +90,7 @@ def test_archives_include_runtime_licenses_metadata_and_exclude_game_and_local_f
             == (inputs / 'licenses/dependency.txt').read_bytes()
         )
         assert 'SlopWorld/About/ThirdPartyNotices/stale.txt' not in names
-        assert 'SlopWorld/Themes/example.toml' in names
+        assert 'SlopWorld/Textures/example.png' in names
         assert archive.read('SlopWorld/VERSION') == b'0.1.0-snapshot\n'
         assert {Path(name).stem for name in names if name.endswith('.dll')} == set(staging.MOD_ASSEMBLIES)
         assert not any('Source/' in name or 'untracked' in name for name in names)

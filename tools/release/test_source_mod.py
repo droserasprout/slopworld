@@ -27,7 +27,7 @@ def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.mark.parametrize('staged_notices', [False, True])
-def test_source_mod_includes_themes_and_canonical_notices_and_excludes_stray_assemblies(
+def test_source_mod_includes_textures_and_canonical_notices_and_excludes_stray_assemblies(
     inputs: Path, tmp_path: Path, staged_notices: bool
 ) -> None:
     for name in ('Assembly-CSharp.dll', 'UnityEngine.CoreModule.dll', 'local.dll'):
@@ -39,7 +39,7 @@ def test_source_mod_includes_themes_and_canonical_notices_and_excludes_stray_ass
         (notices / 'stale.txt').write_text('stale notice')
     destination = tmp_path / 'package/mod'
     source_mod.stage(destination)
-    assert (destination / 'Themes/asset').read_text() == 'Themes'
+    assert (destination / 'Textures/asset').read_text() == 'Textures'
     assert {path.name for path in (destination / 'Assemblies').iterdir()} == {
         f'{assembly}.dll' for assembly in staging.MOD_ASSEMBLIES
     }

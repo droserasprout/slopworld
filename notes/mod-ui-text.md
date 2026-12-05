@@ -1,6 +1,7 @@
 # Shared UI text
 
-> Only the terminal sprite owners remain (`TextAtlas`, `TextSprite*`, `TextSymbol*`), kept for the sprite-sequence decision. The rest of `UI/Text/` was deleted on 2026-12-05; the TS client uses native browser text.
+`UI/Text/` holds only the sprite owners (`TextAtlas`, `TextSprite*`, `TextSymbol*`), the
+reference for the terminal sprite-sequence port. The web client uses native browser text.
 
 `UI/Text/` owns sprite-aware label measurement, truncation, and rendering. These
 operations preserve catalog keys and plain text elements; drawing clips positioned
@@ -47,13 +48,6 @@ drawing together and suppress native tag recognition only for literal text.
 Field drawing, hit testing, and cursor geometry always use literal text; tooltip
 cursor geometry follows its label style. Scopes restore thread-local policy on
 exception and nested calls without rewriting strings or selection offsets.
-
-Plain labels use the native text path. `PlainStatusLabel` and its height helper
-share native wrapping; catalog keys remain literal text in these APIs.
-`UiText.Paragraph` owns plain paragraph drawing and spacing; `SizedStyle` owns
-explicit-size native font styles, falling back to the native size when unspecified.
-Editable field ownership belongs to [focus](ui-focus.md), and control composition
-to [shared chrome](mod-ui-chrome.md).
 
 `tools/assets/emoji_atlas.py` writes atlas artwork and `TextSpriteData.cs` together
 through `just generate-emoji-atlas`. Rendering and artwork fitting belong to the

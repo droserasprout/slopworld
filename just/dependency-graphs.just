@@ -14,4 +14,3 @@ deps-update-mod:
     dotnet restore mod/Dependencies/Runtime.csproj --force-evaluate -p:RestoreLockedMode=false
     dotnet restore mod/Source/SlopWorld/SlopWorld.csproj --force-evaluate -p:RestoreLockedMode=false
     dotnet restore mod/Tests/SlopWorld.Tests.csproj --force-evaluate -p:RestoreLockedMode=false
-    dotnet restore bench/ipc/csharp/IpcBench.csproj --force-evaluate -p:RestoreLockedMode=false

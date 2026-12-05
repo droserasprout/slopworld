@@ -11,7 +11,6 @@ const MOD_DIRS: &[&str] = &[
     "Defs",
     "Patches",
     "Textures",
-    "Themes",
     "Assemblies",
 ];
 

@@ -26,4 +26,4 @@ map identity weakly. Draw an opaque black base beneath shifted layers, including
 beneath terminals: input can close a terminal after world draws have queued.
 
 Memory logs describe replacement work, not texture savings; allocation and deferred
-destruction make process deltas ambiguous. See [diagnostics](terminal-latency.md).
+destruction make process deltas ambiguous. See [diagnostics](ops-diagnostics.md).

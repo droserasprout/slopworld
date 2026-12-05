@@ -31,4 +31,4 @@ Returning live retains indexed rows. Tab reuse requires matching run, viewport,
 connection, and screen mode; pending requests do not survive the switch. A pinned
 scroll snapshot freezes its rows while the cache can warm and live growth translates
 its anchor. Returning live releases it. Selection/copy belongs to
-[terminal input](mod-terminal.md).
+`web/src/terminal/selection.ts`.

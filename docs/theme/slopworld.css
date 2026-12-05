@@ -323,7 +323,7 @@ html:not(.js) #mdbook-search-toggle {
     display: none;
 }
 
-/* SlopWorld Warm: mod/Themes/UI and mod/Themes/Terminal own the palette. */
+/* SlopWorld Warm: web/src/ui/themes/builtins.json owns the palette. */
 .slopworld, html:not(.js) {
     --bg: #221b11;
     --fg: #d3cbb8;

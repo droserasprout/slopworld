@@ -19,5 +19,5 @@ stopped tab. Renames retain identity, and loading never allocates replacement ID
 The last observed directory supplies the next launch path.
 
 See [configuration](daemon-config-stores.md), [lifecycle](daemon-session-lifecycle.md),
-and [sidebar titles](mod-sidebar.md). User actions belong to
+and sidebar titles (`web/src/sidebar/tree/`). User actions belong to
 [Host shells](../docs/src/terminals/host-shells.md).
