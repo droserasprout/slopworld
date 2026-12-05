@@ -414,8 +414,8 @@ export class TerminalPointer {
     if (!bubble) return;
     this.#touchSelecting = false;
     this.#showBubble(null);
-    // Focusing the input here would raise the soft keyboard under the menu.
-    this.#openMenu(bubble.clientX, bubble.clientY, false);
+    // The menu leaves focus alone: the soft keyboard stays as it was, up or down.
+    this.#openMenu(bubble.clientX, bubble.clientY, true);
   }
 
   menu(event: MouseEvent): void {
@@ -427,14 +427,14 @@ export class TerminalPointer {
     this.#openMenu(event.clientX, event.clientY);
   }
 
-  #openMenu(clientX: number, clientY: number, focus = true): void {
-    if (focus) this.pane.focus();
+  #openMenu(clientX: number, clientY: number, touch = false): void {
+    if (!touch) this.pane.focus();
     const frame = this.pane.shown();
     const feed = this.pane.feed();
     const revision = feed?.reset.get();
     const current = (run: () => void) => () => {
       if (this.pane.feed() !== feed || feed?.reset.get() !== revision) return;
-      this.pane.focus();
+      if (!touch) this.pane.focus();
       run();
     };
     const items = this.pane.menu({
@@ -444,6 +444,6 @@ export class TerminalPointer {
       copySelection: () => { this.copy(); },
       selectAll: () => this.selectAll(),
     });
-    openMenu(clientX, clientY, items);
+    openMenu(clientX, clientY, items, { keepFocus: touch });
   }
 }

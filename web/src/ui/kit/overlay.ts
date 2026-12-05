@@ -72,6 +72,8 @@ export type Overlay =
       readonly onClose?: () => void;
       /** The control that opened it; a press there is the control's to handle (it closes). */
       readonly source?: Element;
+      /** Leave focus where it is, so a touch menu keeps the soft keyboard up. */
+      readonly keepFocus?: boolean;
     }
   | {
       readonly kind: "dialog";
@@ -112,7 +114,7 @@ export function closeMenus(): void {
 }
 
 /** Open a menu at a point. A new menu replaces any open one. Returns its id. */
-export function openMenu(x: number, y: number, items: MenuItems, options: { onClose?: () => void } = {}): number {
+export function openMenu(x: number, y: number, items: MenuItems, options: { onClose?: () => void; keepFocus?: boolean } = {}): number {
   return openMenuAt({ x, y }, items, options);
 }
 
@@ -122,9 +124,9 @@ export function openMenuUnder(element: Element, items: MenuItems, options: { onC
   return openMenuAt({ x: box.left, y: box.top, width: box.width, height: box.height }, items, { ...options, source: element });
 }
 
-function openMenuAt(at: { x: number; y: number } | Box, items: MenuItems, options: { onClose?: () => void; source?: Element }): number {
+function openMenuAt(at: { x: number; y: number } | Box, items: MenuItems, options: { onClose?: () => void; source?: Element; keepFocus?: boolean }): number {
   closeMenus();
-  const menu: Overlay = { kind: "menu", id: nextId++, at, items, onClose: options.onClose, source: options.source };
+  const menu: Overlay = { kind: "menu", id: nextId++, at, items, onClose: options.onClose, source: options.source, keepFocus: options.keepFocus };
   overlays.set([...overlays.get(), menu]);
   return menu.id;
 }
