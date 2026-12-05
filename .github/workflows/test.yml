@@ -169,10 +169,19 @@ jobs:
         with:
           ref: ${{ needs.revision.outputs.commit }}
 
-      - name: Install daemon build and fixture dependencies
+      - name: Install daemon build and runtime dependencies
+        # The specs drive a real daemon: sandboxed agents (Bubblewrap, pasta), search
+        # (ripgrep) and the code and diff readers (bat, delta, less).
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libasound2-dev libdbus-1-dev tmux
+          sudo apt-get install -y --no-install-recommends libasound2-dev libdbus-1-dev \
+            tmux bubblewrap passt ripgrep bat git-delta less
+
+      - name: Allow unprivileged user namespaces for Bubblewrap
+        # Ubuntu's AppArmor policy denies them by default.
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev -- /usr/bin/true
 
       - uses: ./.github/actions/setup-build-tools
         with:
