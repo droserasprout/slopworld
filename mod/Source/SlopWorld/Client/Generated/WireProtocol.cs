@@ -68,6 +68,8 @@ namespace SlopWorld
             public const string AudioOutputs = "/api/audio/outputs";
             public const string JukeboxPresets = "/api/jukebox/presets";
             public const string JukeboxPreset = "/api/jukebox/presets/:id";
+            public const string JukeboxLikes = "/api/jukebox/likes";
+            public const string JukeboxRecognize = "/api/jukebox/recognize";
             public const string Browse = "/api/browse";
             public const string FileStat = "/api/files/stat";
             public const string Read = "/api/read";

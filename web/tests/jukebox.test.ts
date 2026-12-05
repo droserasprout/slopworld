@@ -1,10 +1,11 @@
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { expect, it } from "vitest";
-import { JukeboxService, navigate } from "../src/app/services/jukebox";
+import { JukeboxService, likeStamp, navigate, titleParts } from "../src/app/services/jukebox";
 import { Hub } from "../src/hub/hub";
 import { LocalPlayback } from "../src/platform/audio";
 import {
-  AudioStateSchema, EventSchema, JukeboxCatalogSchema, SessionResultSchema,
+  AudioStateSchema, EventSchema, JukeboxCatalogSchema, JukeboxLikeSchema, RecognizeReqSchema, RecognizeResultSchema,
+  SessionResultSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/types";
 import { fromBinaryClient } from "./support";
@@ -26,9 +27,11 @@ class Daemon implements Transport {
   readonly reads: string[] = [];
   readonly answers = new Map<string, Promise<Uint8Array>>();
   readonly sockets: SocketHandlers[] = [];
+  readonly bodies = new Map<string, Uint8Array>();
 
-  async http(_method: string, path: string): Promise<Uint8Array> {
+  async http(_method: string, path: string, body?: Uint8Array): Promise<Uint8Array> {
     this.reads.push(path);
+    if (body) this.bodies.set(path, body);
     return this.answers.get(path) ?? new Uint8Array();
   }
 
@@ -298,4 +301,77 @@ it("navigates like RadioNavigation.Index: wraps, and shuffle never repeats", () 
   expect(navigate(3, -1, "previous")).toBe(2);
   expect(navigate(0, 0, "next")).toBe(-1);
   for (const roll of [0, 0.4, 0.99]) expect(navigate(3, 1, "shuffle", () => roll)).not.toBe(1);
+});
+
+it("formats a station title with its regex, case-insensitive, needing both groups", () => {
+  const regex = "^(?<artist>.+?) - (?<title>.+)$";
+  expect(titleParts(regex, " Air - La Femme d'Argent ")).toEqual({ artist: "Air", title: "La Femme d'Argent" });
+  expect(titleParts("^(?<ARTIST>x)", "x")).toBeUndefined();
+  expect(titleParts(regex, "no separator")).toBeUndefined();
+  expect(titleParts("(", "anything")).toBeUndefined();
+  expect(likeStamp(new Date(Date.UTC(2026, 11, 4, 10, 5, 7, 123)))).toBe("2026-12-04T10:05:07Z");
+});
+
+async function playingStation() {
+  const fixtureState = await fixture();
+  const { daemon, jukebox } = fixtureState;
+  daemon.answers.set("/api/jukebox", Promise.resolve(toBinary(JukeboxCatalogSchema, create(JukeboxCatalogSchema, {
+    stations: [{ id: "station", metadata: { name: "Station", titleRegex: "^(?<artist>.+?) - (?<title>.+)$" }, defaultRate: 128,
+      streams: [{ key: "main", rate: 128 }] }],
+  }))));
+  await jukebox.catalog.refresh();
+  const audio = (title: string) => daemon.push({ case: "audio", value: {
+    playing: true, active: true, title, selection: { station: "station", stream: "main" },
+  } });
+  audio("Raw Artist - Raw Song");
+  return { ...fixtureState, audio };
+}
+
+it("likes the formatted parts and keeps the station's own values as the original", async () => {
+  const { daemon, jukebox } = await playingStation();
+  expect(jukebox.playback.get().title).toBe("Raw Artist - Raw Song");
+  await jukebox.like();
+  const like = fromBinary(JukeboxLikeSchema, daemon.bodies.get("/api/jukebox/likes")!);
+  expect(like).toMatchObject({ source: "Station", artist: "Raw Artist", title: "Raw Song",
+    originalArtist: "Raw Artist", originalTitle: "Raw Artist - Raw Song" });
+});
+
+it("applies a recognition only while the same track plays, and likes the recognized song", async () => {
+  const { daemon, jukebox, audio } = await playingStation();
+  const reply = deferred<Uint8Array>();
+  daemon.answers.set("/api/jukebox/recognize", reply.promise);
+  const running = jukebox.recognize();
+  expect(jukebox.recognition.get().running).toBe(true);
+  expect(fromBinary(RecognizeReqSchema, daemon.bodies.get("/api/jukebox/recognize")!))
+    .toMatchObject({ station: "station", stream: "main" });
+  reply.resolve(toBinary(RecognizeResultSchema, create(RecognizeResultSchema, { artist: "Real", title: "Song" })));
+  await running;
+  expect(jukebox.playback.get()).toMatchObject({ title: "Real - Song", recognized: true });
+  await jukebox.like();
+  expect(fromBinary(JukeboxLikeSchema, daemon.bodies.get("/api/jukebox/likes")!))
+    .toMatchObject({ artist: "Real", title: "Song", originalTitle: "Raw Artist - Raw Song" });
+
+  // The next track drops the recognized song; a late result for the old one is refused.
+  audio("Next - Track");
+  expect(jukebox.playback.get()).toMatchObject({ title: "Next - Track", recognized: false });
+  const late = deferred<Uint8Array>();
+  daemon.answers.set("/api/jukebox/recognize", late.promise);
+  const stale = jukebox.recognize();
+  audio("Third - Track");
+  late.resolve(toBinary(RecognizeResultSchema, create(RecognizeResultSchema, { artist: "Old", title: "Result" })));
+  await stale;
+  expect(jukebox.playback.get()).toMatchObject({ title: "Third - Track", recognized: false });
+  expect(jukebox.recognition.get()).toEqual({ running: false, error: "track changed before recognition finished" });
+});
+
+it("cancels a recognition without applying its result", async () => {
+  const { daemon, jukebox } = await playingStation();
+  const reply = deferred<Uint8Array>();
+  daemon.answers.set("/api/jukebox/recognize", reply.promise);
+  const running = jukebox.recognize();
+  jukebox.cancelRecognition();
+  expect(jukebox.recognition.get()).toEqual({ running: false, error: "" });
+  reply.resolve(toBinary(RecognizeResultSchema, create(RecognizeResultSchema, { artist: "A", title: "B" })));
+  await running;
+  expect(jukebox.playback.get().recognized).toBe(false);
 });

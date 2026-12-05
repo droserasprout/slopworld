@@ -1,12 +1,11 @@
 //! Jukebox palette commands (mod `CommandPalette.Commands` Jukebox rows). They drive
-//! the same service and rows as the jukebox menu. Recognize and Edit Likes are not
-//! here: the daemon has no recognition route and web likes are not a TOML file.
+//! the same service and rows as the jukebox menu.
 
 import type { AppContext } from "../../app/context";
-import { openDialog, type MenuItem } from "../../ui/kit/overlay";
+import type { MenuItem } from "../../ui/kit/overlay";
 import { openPaletteAt } from "../../ui/CommandPalette";
 import type { Command, CommandChoice } from "../../workspace/commands";
-import { JukeboxHistory } from "../settings/pages/audio";
+import { openJukeboxHistory, openLikesEditor } from "./JukeboxHistory";
 import { openSpotify, serverUnavailable, tuneOptions } from "./jukeboxMenu";
 
 /** Menu rows as palette rows; submenus become nested levels. */
@@ -25,6 +24,11 @@ export function jukeboxCommands(app: AppContext): Command[] {
   const spotifyAvailable = () => !serverUnavailable(app) && !!app.hub.capabilities.get()?.ncspot && !jukebox.hidden.get().includes("spotify");
   const tune = () => choices(tuneOptions(app));
   const device = () => preferences.layers.get().device;
+  const recognizable = () => {
+    const playback = jukebox.playback.get();
+    return !!app.hub.capabilities.get()?.songrec && !jukebox.recognition.get().running
+      && playback.phase === "playing" && !playback.spotify && !playback.playlist;
+  };
   return [
     { id: "jukebox.previous", title: "Previous", category: "Jukebox", enabled: () => !spotify(), run: () => jukebox.previous() },
     { id: "jukebox.next", title: "Next", category: "Jukebox", enabled: () => !spotify(), run: () => jukebox.next() },
@@ -35,11 +39,17 @@ export function jukeboxCommands(app: AppContext): Command[] {
       id: "jukebox.tune", title: "Tune", category: "Jukebox", children: tune,
       run: () => openPaletteAt(app, { title: "Jukebox: Tune", command: "jukebox.tune", entries: tune }),
     },
-    { id: "jukebox.like", title: "Like", category: "Jukebox", run: () => jukebox.like() },
+    { id: "jukebox.like", title: "Like", category: "Jukebox", run: () => void jukebox.like() },
+    { id: "jukebox.history", title: "History", category: "Jukebox", run: openJukeboxHistory },
     {
-      id: "jukebox.history", title: "History", category: "Jukebox",
-      run: () => openDialog("Jukebox history", () => <JukeboxHistory />, { wide: true }),
+      id: "jukebox.recognize", title: "Recognize", category: "Jukebox", enabled: recognizable,
+      run: () => void jukebox.recognize(),
     },
+    {
+      id: "jukebox.cancel-recognition", title: "Cancel recognition", category: "Jukebox",
+      enabled: () => jukebox.recognition.get().running, run: () => jukebox.cancelRecognition(),
+    },
+    { id: "jukebox.edit-likes", title: "Edit Likes", category: "Jukebox", run: () => void openLikesEditor(app) },
     {
       id: "jukebox.stop-on-exit", title: "Toggle Stop on Exit", category: "Jukebox",
       run: () => preferences.set("device", "radioStopOnExit", device().radioStopOnExit === false),

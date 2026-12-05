@@ -159,6 +159,13 @@ fn root_routes(m: App) -> Router<App> {
             routes::JUKEBOX_PRESET,
             put(update_jukebox_preset).delete(delete_jukebox_preset),
         )
+        .route(
+            routes::JUKEBOX_LIKES,
+            get(jukebox_likes)
+                .post(add_jukebox_like)
+                .put(edit_jukebox_likes),
+        )
+        .route(routes::JUKEBOX_RECOGNIZE, post(recognize_song))
         .route(routes::BROWSE, get(browse))
         .route(routes::READ, get(read_file))
         .route(routes::FILE_STAT, get(file_stat))

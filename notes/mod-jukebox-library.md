@@ -23,3 +23,20 @@ modes to [jukebox](mod-jukebox.md), and user workflow to the [Jukebox guide](../
 OST export and installation tooling own filenames and SongDef updates. Native track
 snapshots display the artist as `terry fail` and omit file extensions and trailing
 export dates from titles; likes use that same normalized identity.
+
+## Web client
+
+The web client keeps likes on the daemon, in the same `jukebox.toml` under the data
+root that the native mod appended to (`slopd/src/jukebox_likes.rs`, routes
+`/api/jukebox/likes`). The daemon only appends, reads and replaces the document;
+`JukeboxService` captures what a like records. Editor saves send the text they
+opened, and the daemon refuses with 409 if the file changed meanwhile. Likes an
+older web build kept in browser storage are imported once on connect.
+
+Recognition runs on the daemon (`slopd/src/audio/recognize.rs`): it records about
+14 s from a fresh connection to the station (so Ogg streams start with their
+headers) and runs `songrec audio-file-to-recognized-song`. It never listens to a
+sound device, so it works for both outputs. The request stays open while it runs;
+cancelling closes it, which drops the recording and kills songrec. The client
+still owns eligibility (playing, not Spotify, not a playlist like the OST) and
+drops a result whose track changed. `Capabilities.songrec` gates the row.
