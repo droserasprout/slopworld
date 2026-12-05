@@ -4,7 +4,8 @@
 //! suggestions.
 
 import { HOST, taskStatus, taskSummary } from "../../app/services/tasks";
-import type { BoardCard, BoardLink, ProjectBoard, Task } from "../../protocol/gen/slopworld_pb";
+import type { BoardCard, BoardLink, ProjectBoard, SessionView, Task } from "../../protocol/gen/slopworld_pb";
+import { isReaderSession, sessionRole } from "../../sidebar/tree/policy";
 
 /** Link kinds the editor always offers, before any kinds the board already uses. */
 export const LINK_KINDS = ["worktree", "task", "card", "branch", "file", "url"] as const;
@@ -34,12 +35,12 @@ export function assigneeLabel(name: string): string {
 }
 
 /**
- * Assignee choices (`AssigneeOptions`): Unassigned, You, live sessions (agents before
- * workers, then by name), then names already on the board's cards.
+ * Assignee choices (`AssigneeOptions`): Unassigned, You, agents before workers (by
+ * name), then names already on the board's cards.
  */
 export function assigneeChoices(
   board: ProjectBoard,
-  sessions: readonly { readonly name: string; readonly worker: boolean }[],
+  sessions: readonly SessionView[],
 ): Choice[] {
   const choices: Choice[] = [];
   const seen = new Set<string>();
@@ -50,7 +51,13 @@ export function assigneeChoices(
   };
   add("", "Unassigned");
   add(HOST, "You");
-  for (const session of [...sessions].sort((a, b) => Number(a.worker) - Number(b.worker) || compare(a.name, b.name))) {
+  // Only agents and workers take cards, classified as the sidebar does: host shells,
+  // errands and file readers are sessions too, but nobody to assign work to.
+  const assignable = sessions
+    .filter((session) => !isReaderSession(session))
+    .map((session) => ({ name: session.name, worker: sessionRole(session) === "worker", role: sessionRole(session) }))
+    .filter(({ role }) => role === "agent" || role === "worker");
+  for (const session of assignable.sort((a, b) => Number(a.worker) - Number(b.worker) || compare(a.name, b.name))) {
     add(session.name, `${session.worker ? "Worker" : "Agent"} · ${session.name}`);
   }
   const named = new Set(board.columns.flatMap((column) => column.cards.map((card) => card.assignee)));
