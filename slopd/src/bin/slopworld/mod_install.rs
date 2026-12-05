@@ -6,13 +6,7 @@ use std::path::{Path, PathBuf};
 
 const DEFAULT_SOURCE: &str = "/usr/share/slopworld/SlopWorld";
 const MOD_NAME: &str = "SlopWorld";
-const MOD_DIRS: &[&str] = &[
-    "About",
-    "Defs",
-    "Patches",
-    "Textures",
-    "Assemblies",
-];
+const MOD_DIRS: &[&str] = &["About", "Defs", "Patches", "Textures", "Assemblies"];
 
 use super::cli::{ModCommand, ModOptions as Args};
 

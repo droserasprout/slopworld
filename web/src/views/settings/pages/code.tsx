@@ -69,7 +69,7 @@ export function Reader() {
   };
   const fields = (): readonly ConfigField[] => [
     { path: "commands.pager", label: "Pager", custom: true, options: options(
-      ["auto", autoLabel("pager")], ["moor", "moor"], ["bat --paging=always", "bat"], ["less", "less"], ["more", "more"]) },
+      ["auto", autoLabel("pager")], ["bat --paging=always", "bat"], ["moor", "moor"], ["less", "less"], ["more", "more"]) },
     { path: "commands.highlighter", label: "Syntax highlighter", custom: true, options: options(
       ["auto", autoLabel("highlighter")], ["highlight --out-format=xterm256", "highlight"],
       ["pygmentize -f terminal256 -O style=monokai", "Pygments"],

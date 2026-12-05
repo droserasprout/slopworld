@@ -51,11 +51,10 @@ Under **Appearance > Code**, **Auto** selects from tools installed on the daemon
 host. Installing or removing tools can change that selection; choose an explicit
 tool or custom command when you need it to stay fixed.
 
-Moor is optional and preferred by Auto when installed on the daemon host. It preserves diff
-backgrounds during horizontal scrolling. File views stream the selected highlighter
-into moor and retain source numbering and line navigation.
-When Auto selects bat as the pager, bat uses less or more to page its output;
-without either, it prints directly. Save and restart active readers after a change.
+Auto prefers bat as the pager. Bat uses less or more to page its output; without
+either, Auto selects moor when it is installed, and bat otherwise prints directly.
+Moor preserves diff backgrounds during horizontal scrolling. File views stream the
+selected highlighter into moor and retain source numbering and line navigation. Save and restart active readers after a change.
 
 ## Date and time
 
