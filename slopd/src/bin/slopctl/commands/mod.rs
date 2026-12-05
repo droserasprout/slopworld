@@ -7,7 +7,6 @@ pub(crate) use board::BoardArgs;
 mod common;
 mod config;
 mod diagnostics;
-mod prefs;
 mod project;
 mod task;
 mod templates;
@@ -21,7 +20,6 @@ pub(crate) use agent::AgentAction;
 #[cfg(test)]
 pub(crate) use agent::run_agent_create;
 pub(crate) use config::ConfigArgs;
-pub(crate) use prefs::PrefsCommand;
 pub(crate) use project::ProjectArgs;
 pub(crate) use task::task_id_from_env;
 pub(crate) use task::{InboxFilter, UpdateAction};
@@ -38,7 +36,6 @@ pub(crate) enum RemoteCommand {
     Config(config::ConfigArgs),
     Worktree(worktree::WorktreeArgs),
     Web(WebCommand),
-    Prefs(PrefsCommand),
     Delegate {
         card: Option<String>,
         to: String,
@@ -106,7 +103,6 @@ impl RemoteCommand {
             Self::Config(args) => config::run(endpoint, session, json_output, args),
             Self::Worktree(args) => worktree::run(endpoint, session, json_output, args),
             Self::Web(command) => command.run(endpoint, session, json_output),
-            Self::Prefs(command) => command.run(endpoint, session, json_output),
             Self::Delegate { to, body, card } => {
                 task::run_delegate(endpoint, session, json_output, &to, &body, card.as_deref())
             }

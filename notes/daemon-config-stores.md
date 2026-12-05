@@ -42,9 +42,8 @@ retains the configuration scope that authorized it.
 `application/client_preferences.rs` owns the independent client preference
 document under the configuration root. Its shared layer and device overlays use
 one persisted revision, with atomic replacement before accepted state and the
-invalidation event publish. A profile import seeds shared values and device
-defaults once, before explicit settings are stored. The client owns preference
-JSON and overlay rules.
+invalidation event publish. The client owns preference JSON and overlay rules.
+Nothing imports the mod's profile: the TS client starts from its own defaults.
 
 Use production stores and transaction owners in fixtures. See [projects](daemon-projects.md),
 [worktrees](daemon-worktrees.md), [lifecycle](daemon-session-lifecycle.md), and

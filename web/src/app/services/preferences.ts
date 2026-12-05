@@ -43,7 +43,6 @@ function deviceId(): string {
 
 export class PreferencesService {
   readonly layers: Value<Layers>;
-  readonly canImport = new Value(false);
   readonly revision = new Value<bigint | null>(null);
   readonly error = new Value<string | null>(null);
   readonly device: string;
@@ -74,7 +73,6 @@ export class PreferencesService {
       this.#refresh = true;
       this.#latest = 0n;
       this.revision.set(null);
-      this.canImport.set(false);
       void this.#sync();
     });
     hub.on("clientPreferencesChanged", ({ revision }) => {
@@ -84,16 +82,6 @@ export class PreferencesService {
       void this.#sync();
     });
     if (hub.connected) void this.#sync();
-  }
-
-  async importProfile(profileText?: string): Promise<void> {
-    if (!this.hub.connected || !this.canImport.get()) throw new Error("The profile importer is only available before preferences are saved.");
-    const generation = this.hub.generation;
-    await this.hub.call("clientPreferencesImport", "POST", { body: { profileText } });
-    if (this.hub.generation === generation) {
-      this.#refresh = true;
-      await this.#sync();
-    }
   }
 
   set(scope: Scope, key: string, value: unknown): void {
@@ -129,7 +117,6 @@ export class PreferencesService {
     };
     this.#publish();
     this.revision.set(reply.revision);
-    this.canImport.set(reply.canImportProfile);
   }
 
   async #sync(): Promise<void> {

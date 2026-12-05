@@ -24,7 +24,6 @@ enum RequestKind {
     AgentPermissionsReq,
     AgentTemplate,
     BoardEdit,
-    ClientPreferencesImport,
     ClientPreferencesUpdate,
     ConfigPatch,
     CopyPresetReq,
@@ -221,11 +220,6 @@ const ROUTES: &[Route] = &[
     ("GET /api/search", Req::Empty, Resp::SearchResult),
     ("GET /api/git", Req::Empty, Resp::GitResult),
     ("POST /api/git", Req::GitMutationReq, Resp::Ack),
-    (
-        "POST /api/client/preferences/import",
-        Req::ClientPreferencesImport,
-        Resp::Ack,
-    ),
     ("POST /api/web/pair", Req::Empty, Resp::BrowserPairing),
     ("GET /api/web/sessions", Req::Empty, Resp::BrowserSessions),
     (
@@ -344,7 +338,6 @@ pub(crate) fn encode_request(method: &str, path: &str, value: Value) -> anyhow::
         RequestKind::AgentPermissionsReq => encode_wire::<wire::AgentPermissionsReq>(value),
         RequestKind::AgentTemplate => encode_wire::<wire::AgentTemplate>(value),
         RequestKind::BoardEdit => encode_wire::<wire::BoardEdit>(value),
-        RequestKind::ClientPreferencesImport => encode_wire::<wire::ClientPreferencesImport>(value),
         RequestKind::ClientPreferencesUpdate => encode_wire::<wire::ClientPreferencesUpdate>(value),
         RequestKind::ConfigPatch => encode_wire::<wire::ConfigPatch>(value),
         RequestKind::CopyPresetReq => encode_wire::<wire::CopyPresetReq>(value),
@@ -484,9 +477,6 @@ pub(crate) fn decode_request(method: &str, path: &str, value: &[u8]) -> anyhow::
             Ok(serde_json::to_value(wire::AgentTemplate::decode(value)?)?)
         }
         RequestKind::BoardEdit => Ok(serde_json::to_value(wire::BoardEdit::decode(value)?)?),
-        RequestKind::ClientPreferencesImport => Ok(serde_json::to_value(
-            wire::ClientPreferencesImport::decode(value)?,
-        )?),
         RequestKind::ClientPreferencesUpdate => Ok(serde_json::to_value(
             wire::ClientPreferencesUpdate::decode(value)?,
         )?),

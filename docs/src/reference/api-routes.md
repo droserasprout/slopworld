@@ -20,7 +20,6 @@ session creation requires root. See [Authorization](api.md#authorization).
 | `GET` | `/api/capabilities` | `root-only` | `Empty` | `Capabilities` |
 | `GET` | `/api/client/preferences/:device` | `root-only` | `Empty` | `ClientPreferences` |
 | `PUT` | `/api/client/preferences/:device` | `root-only` | `ClientPreferencesUpdate` | `ClientPreferences` |
-| `POST` | `/api/client/preferences/import` | `root-only` | `ClientPreferencesImport` | `Ack` |
 | `GET` | `/api/health` | `scoped` | `Empty` | `Health` |
 | `GET` | `/api/jukebox` | `root-only` | `Empty` | `JukeboxCatalog` |
 | `GET` | `/api/jukebox/likes` | `root-only` | `Empty` | `JukeboxLikes` |

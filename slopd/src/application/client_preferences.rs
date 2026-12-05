@@ -1,15 +1,13 @@
 //! Accepted client preferences and atomic persistence for their shared and device layers.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 use anyhow::{Context, Result};
 
 use super::{Event, EventPublisher};
-mod import;
 use crate::shared::wire;
-pub(crate) use import::{ImportError, ProjectIds};
 
 pub(crate) const DOCUMENT_LIMIT: usize = 256 * 1024;
 const DEVICE_LIMIT: usize = 64;
@@ -17,16 +15,8 @@ const DEVICE_LIMIT: usize = 64;
 #[derive(Clone, Default, serde::Deserialize, serde::Serialize)]
 struct Preferences {
     revision: u64,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    profile_imported: bool,
     shared: serde_json::Map<String, serde_json::Value>,
-    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
-    device_defaults: serde_json::Map<String, serde_json::Value>,
     devices: BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
-    // Old stores retained sparse device overrides. A written device document is
-    // now a full snapshot, so removing an imported key stays removed.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    device_snapshots: BTreeSet<String>,
 }
 
 pub(crate) struct Store {
@@ -82,42 +72,6 @@ impl Store {
         self.with_accepted(|accepted| Ok(accepted.view(device)))
     }
 
-    pub(crate) fn import(
-        &self,
-        profile_text: Option<&str>,
-        projects: &ProjectIds,
-    ) -> Result<wire::Ack, ImportError> {
-        let (shared, device_defaults) = import::read(profile_text, projects)?;
-        self.with_accepted(|accepted| {
-            if !accepted.can_import() {
-                return Err(SaveError::Conflict);
-            }
-            let mut next = accepted.clone();
-            next.revision = next_revision(accepted.revision)?;
-            next.profile_imported = true;
-            next.shared = shared;
-            next.device_defaults = device_defaults;
-            next.device_snapshots.clear();
-            if let Some(workspace) = next
-                .device_defaults
-                .get("workspace")
-                .and_then(serde_json::Value::as_object)
-            {
-                for overlay in next.devices.values_mut() {
-                    if let Some(saved) = overlay
-                        .get_mut("workspace")
-                        .and_then(serde_json::Value::as_object_mut)
-                    {
-                        saved.extend(workspace.clone());
-                    }
-                }
-            }
-            self.commit(accepted, next)?;
-            Ok(wire::Ack { ok: true })
-        })
-        .map_err(ImportError::Save)
-    }
-
     fn commit(&self, accepted: &mut Preferences, next: Preferences) -> Result<(), SaveError> {
         let encoded =
             serde_json::to_string(&next).map_err(|error| SaveError::Storage(error.into()))?;
@@ -148,23 +102,16 @@ impl Store {
                 next.shared = shared;
             }
             if let Some(overlay) = overlay {
-                if overlay.is_empty() && next.device_defaults.is_empty() {
+                if overlay.is_empty() {
                     next.devices.remove(device);
-                    next.device_snapshots.remove(device);
                 } else {
                     next.devices.insert(device.to_owned(), overlay);
-                    if !next.device_defaults.is_empty() {
-                        next.device_snapshots.insert(device.to_owned());
-                    }
                 }
             }
             if next.devices.len() > DEVICE_LIMIT {
                 return Err(SaveError::Invalid);
             }
-            if next.shared == accepted.shared
-                && next.devices == accepted.devices
-                && next.device_snapshots == accepted.device_snapshots
-            {
+            if next.shared == accepted.shared && next.devices == accepted.devices {
                 return Ok(accepted.view(device));
             }
             next.revision = next_revision(accepted.revision)?;
@@ -181,31 +128,12 @@ fn next_revision(revision: u64) -> Result<u64, SaveError> {
 }
 
 impl Preferences {
-    fn can_import(&self) -> bool {
-        // Opening Settings records device workspace focus before the user can choose Import.
-        !self.profile_imported
-            && self.shared.is_empty()
-            && self.device_defaults.is_empty()
-            && self
-                .devices
-                .values()
-                .all(|device| device.keys().all(|key| key == "workspace"))
-    }
-
     fn view(&self, device: &str) -> wire::ClientPreferences {
-        let mut overlay = if self.device_snapshots.contains(device) {
-            serde_json::Map::new()
-        } else {
-            self.device_defaults.clone()
-        };
-        if let Some(device) = self.devices.get(device) {
-            overlay.extend(device.clone());
-        }
+        let overlay = self.devices.get(device).cloned().unwrap_or_default();
         wire::ClientPreferences {
             revision: self.revision,
             shared_json: serde_json::Value::Object(self.shared.clone()).to_string(),
             device_json: serde_json::Value::Object(overlay).to_string(),
-            can_import_profile: self.can_import(),
         }
     }
 }

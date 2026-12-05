@@ -15,7 +15,7 @@ C#+WASM slopweb product. The migration plan is
 | `../slopd/src/api/web_bundle.rs` | Browser bundle delivery. `SLOPD_WEB_DIR` selects a served directory. Debug builds default to `dist`. Release builds embed the output when built after `just client-build`. Set `SLOPD_WEB_ORIGIN` to the HTTPS origin when serving behind a reverse proxy. |
 | `../slopd/src/fonts/` | Authenticated `/api/fonts` discovery, ordered fallback coverage, and immutable OpenType objects cached by content hash. |
 | `../slopd/src/application/client_preferences.rs` | Shared preferences and per-device overlays. `GET /api/client/preferences/{device}` returns both layers and their revision. PUT replaces each supplied JSON object at the expected revision. `clientPreferencesChanged` tells clients to refetch. |
-| `src/app/services/preferences.ts`, `src/views/settings/` | Preference synchronization, Settings pages and isolated daemon configuration drafts. `slopctl prefs import [PATH]` or the first-run Settings prompt imports mod profile TOML or XML once. |
+| `src/app/services/preferences.ts`, `src/views/settings/` | Preference synchronization, Settings pages and isolated daemon configuration drafts. |
 | `src/ui/themes/` | Built-in and imported version-one UI and terminal themes, shell tokens, and the system color-mode adapter. |
 | `src/hub/` | Framework-free connection coordinator. `hub.ts` owns generations, reconnect, socket events (`hub.on(kind)`), typed calls (`hub.call(route, method, {params, query, body})`) and terminal feeds. `resource.ts` is the reusable stale-safe daemon value. |
 | `src/app/` | Long-lived owners: `context.ts` (`useApp()`, `currentApp()`), `services.ts` (one service per daemon area), `commands.ts` (workspace commands). |

@@ -456,12 +456,6 @@ http:
       path: "/api/git"
       methods: [GET, POST]
       scope: root
-    client_preferences_import:
-      protobuf:
-        POST: [ClientPreferencesImport, Ack]
-      path: "/api/client/preferences/import"
-      methods: [POST]
-      scope: root
     client_preferences:
       protobuf:
         GET: [Empty, ClientPreferences]

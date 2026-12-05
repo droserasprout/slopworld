@@ -149,10 +149,6 @@ fn root_routes(m: App) -> Router<App> {
             routes::CLIENT_PREFERENCES,
             get(get_client_preferences).put(put_client_preferences),
         )
-        .route(
-            routes::CLIENT_PREFERENCES_IMPORT,
-            post(import_client_preferences),
-        )
         .route(routes::WEB_PAIR, post(mint_browser_pairing))
         .route(routes::WEB_SESSIONS, get(list_browser_sessions))
         .route(routes::WEB_SESSION, delete(revoke_browser_session))
