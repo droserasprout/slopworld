@@ -32,7 +32,7 @@ export function watchBundleUpdates(offer: () => void): () => void {
     if (offered || checking || document.hidden) return;
     checking = true;
     try {
-      const response = await fetch("/", { cache: "no-store", credentials: "same-origin", redirect: "error" });
+      const response = await fetch("./", { cache: "no-store", credentials: "same-origin", redirect: "error" });
       const served = response.ok ? servedEntry(await response.text()) : undefined;
       if (served && served !== running) {
         offered = true;

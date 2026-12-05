@@ -29,12 +29,8 @@ impl WebCommand {
                 )?;
                 let pairing: wire::BrowserPairing =
                     serde_json::from_value(response).map_err(|error| error.to_string())?;
-                let origin = pairing.origin.as_deref().unwrap_or(&endpoint.url);
-                let url = format!(
-                    "{}/pair#code={}",
-                    origin.trim_end_matches('/'),
-                    pairing.code
-                );
+                let base = pairing.url.as_deref().unwrap_or(&endpoint.url);
+                let url = format!("{}/pair#code={}", base.trim_end_matches('/'), pairing.code);
                 if json {
                     println!(
                         "{}",

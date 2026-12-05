@@ -11,7 +11,9 @@ use super::App;
 use crate::application::browser_sessions::{BrowserLease, SESSION_TTL};
 
 const COOKIE: &str = "slopworld_browser";
-const ORIGIN_ENV: &str = "SLOPD_WEB_ORIGIN";
+/// The public URL browsers open; it may carry a path when a proxy serves the client
+/// below one, such as `https://example.org/slopworld/`.
+const URL_ENV: &str = "SLOPD_WEB_URL";
 
 pub(crate) fn public_routes(app: App) -> Router {
     Router::new()
@@ -130,9 +132,30 @@ fn is_loopback(url: &Url) -> bool {
     }
 }
 
-pub(crate) fn configured_origin() -> Option<Url> {
-    let url = parse_origin(&std::env::var(ORIGIN_ENV).ok()?)?;
-    (url.scheme() == "https" || is_loopback(&url)).then_some(url)
+/// The configured public URL, its path ending in `/`.
+pub(crate) fn public_url() -> Option<Url> {
+    parse_public_url(&std::env::var(URL_ENV).ok()?)
+}
+
+fn parse_public_url(value: &str) -> Option<Url> {
+    let mut url = Url::parse(value).ok()?;
+    let valid = (url.scheme() == "https" || (url.scheme() == "http" && is_loopback(&url)))
+        && url.host().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none();
+    if !valid {
+        return None;
+    }
+    if !url.path().ends_with('/') {
+        url.set_path(&format!("{}/", url.path()));
+    }
+    Some(url)
+}
+
+fn configured_origin() -> Option<Url> {
+    parse_origin(&public_url()?.origin().ascii_serialization())
 }
 
 fn header_origin(headers: &HeaderMap) -> Option<Url> {

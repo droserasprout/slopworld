@@ -32,6 +32,8 @@ const daemon = endpoint();
 
 export default defineConfig({
   plugins: [solid()],
+  // Page-relative asset URLs, so a proxy can serve the bundle below a path.
+  base: "./",
   define: {
     __CLIENT_VERSION__: JSON.stringify(process.env.SLOPWORLD_BUILD_VERSION ??
       JSON.parse(readFileSync(new URL("./src-tauri/tauri.conf.json", import.meta.url), "utf8")).version),

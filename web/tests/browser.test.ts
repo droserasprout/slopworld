@@ -10,7 +10,7 @@ describe("browser transport", () => {
 
     const transport = new BrowserTransport();
     expect(await transport.http("GET", "/api/health")).toEqual(Uint8Array.of(42));
-    expect(request).toHaveBeenCalledWith("/api/health", expect.objectContaining({
+    expect(request).toHaveBeenCalledWith("api/health", expect.objectContaining({
       credentials: "same-origin",
       redirect: "error",
     }));

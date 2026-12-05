@@ -5,6 +5,7 @@
 
 import { Value } from "../hub/value";
 import { media } from "../protocol/gen/routes";
+import { daemonPath } from "../transport/daemonPath";
 
 export interface LocalMedia {
   readonly station: string;
@@ -113,16 +114,16 @@ export class LocalPlayback {
     }, options);
 
     if (spotify) {
-      audio.src = media.spotifyRelay + "?" + new URLSearchParams({ listener: run.listener, follow: source.follow! });
+      audio.src = daemonPath(media.spotifyRelay) + "?" + new URLSearchParams({ listener: run.listener, follow: source.follow! });
     } else {
       const query = new URLSearchParams({ station: source.station, stream, listener: run.listener });
       if (playlist) query.set("entry", String(source.entry));
-      audio.src = media.radioRelay + "?" + query;
+      audio.src = daemonPath(media.radioRelay) + "?" + query;
     }
     void audio.play().then(() => {
       if (this.#attempt !== run) return;
       this.state.set({ phase: "playing", title: "" });
-      void this.#pollTitle(run, spotify ? media.spotifyRelayTitle : media.radioRelayTitle);
+      void this.#pollTitle(run, daemonPath(spotify ? media.spotifyRelayTitle : media.radioRelayTitle));
     }, (error: unknown) => {
       if (this.#attempt !== run) return;
       const name = error instanceof Error ? error.name : "";

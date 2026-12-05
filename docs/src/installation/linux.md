@@ -202,6 +202,18 @@ The clients send HTTP requests to `/slopd-demo/api/…` and open the WebSocket a
 `/slopd-demo/ws`. Configure the proxy to strip `/slopd-demo` when forwarding both
 routes to the daemon.
 
+### Browser access
+
+The daemon also serves the web client. A browser pairs once: run `slopctl web pair`
+on the server, then open the printed link, or open the client and enter the
+six-digit code within five minutes. The browser keeps a session cookie;
+`slopctl web list` shows paired browsers and `slopctl web revoke ID` signs one out.
+
+Behind an HTTPS reverse proxy, set `SLOPD_WEB_URL` in the daemon's environment to the
+public address, for example `https://example.org/slopworld/`. The client may live under
+a path: it resolves `api/`, `ws`, `pair` and `media/` relative to its page, so strip
+the path prefix when forwarding to the daemon.
+
 ### Standalone CLI
 
 Install only `slopctl` on an administration machine or CI runner. Set `SLOPD_URL`

@@ -24,6 +24,7 @@ options take precedence where available. Build recipe settings belong to
 | `SLOPD_TOKEN` | `slopctl` | Descriptor token | Root or scoped token paired with `SLOPD_URL`.[^connection] |
 | `SLOPD_URL` | `slopctl` | Descriptor URL | Daemon URL override; requires `SLOPD_TOKEN`.[^connection] |
 | `SLOPD_USAGE_URL` | Daemon | `https://api.anthropic.com/api/oauth/usage` | Anthropic usage endpoint. |
+| `SLOPD_WEB_URL` | Daemon | None | Public HTTPS URL of the browser client behind a reverse proxy, such as `https://example.org/slopworld/`. Browsers from its origin may pair, and `slopctl web pair` prints links under it. |
 | `SLOPWORLD_DAEMON_UNIT` | `slopctl logs` | `slopd.service` | Systemd user unit to read. |
 | `SLOPWORLD_DEBUG` | Daemon | Disabled | Enables performance and terminal-latency instrumentation with `1` or `true` (case-insensitive). |
 | `SLOPWORLD_PROJECT` | Session commands | Set by daemon | Project name supplied to agent and host-shell processes; the default for `slopctl --project` options. |

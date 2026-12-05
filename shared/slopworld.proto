@@ -1102,7 +1102,8 @@ message ClientPreferencesChanged {
 
 message BrowserPairing {
   string code = 1;
-  optional string origin = 2;
+  // The daemon's public web URL (`SLOPD_WEB_URL`), when configured.
+  optional string url = 2;
 }
 
 message BrowserSession {
