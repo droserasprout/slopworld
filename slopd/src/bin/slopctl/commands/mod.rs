@@ -3,6 +3,7 @@
 
 mod agent;
 mod board;
+mod board_text;
 pub(crate) use board::BoardArgs;
 mod common;
 mod config;
@@ -119,7 +120,7 @@ impl RemoteCommand {
             ),
             Self::AgentAction(action) => action.run(endpoint, session, json_output),
             Self::Project(args) => project::run(endpoint, session, json_output, args),
-            Self::Board(args) => board::run(endpoint, session, args),
+            Self::Board(args) => board::run(endpoint, session, json_output, args),
             Self::AgentCreate {
                 name,
                 project,

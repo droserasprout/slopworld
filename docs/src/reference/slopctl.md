@@ -115,7 +115,7 @@ Stdout (including `--json`) contains only the final task result.
 
 ## Board
 
-Use `slopctl board list` for board IDs and `slopctl board show BOARD` for ordered columns and card IDs. Show defaults to the first visible board. Use `slopctl board --help` for all mutations. In `move-card BOARD COLUMN CARD --before OTHER_CARD`, the board and column are the destination. Omit `--before` to append. See [Board](../workspace/board.md) for a collaboration example.
+Cards are named by key (`SW-42`), an earlier key or ID; boards and columns by name or ID. `slopctl board show` prints the columns and cards of the only active board, or of `show BOARD` when there are several; `--assignee me` and `--label NAME` narrow it. `slopctl board card SW-42` shows one card with its checklist, links, pictures and comment IDs; add `--activity` for the log. Edits print the card they changed, for example `slopctl board move-card SW-42 Review --before SW-40`. Text arguments are the rest of the line, so `slopctl board comment SW-42 Ready for review` needs no quotes. Board and column commands take `--board NAME` when several boards are active. `--json` prints the wire shapes instead. Use `slopctl board --help` for every command. See [Board](../workspace/board.md) for a collaboration example.
 
 ## Projects
 
