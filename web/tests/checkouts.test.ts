@@ -44,6 +44,7 @@ describe("reader tools", () => {
     );
     expect(tools).toEqual({ pager: "moor", highlighter: "bat --color=always", editor: "nvim" });
     expect(effectiveTools({ pager: "less" }, { pager: "moor" }).pager).toBe("less");
+    expect(effectiveTools({ editor: " auto" }, { editor: "nano" }).editor).toBe("nano");
   });
 
   it("follows Debian's batcat only when Auto found it", () => {

@@ -30,7 +30,7 @@ impl CommandDefaults {
     pub(crate) fn resolved(&self) -> Self {
         Self {
             pager: resolve_pager(&self.pager),
-            editor: self.editor.clone(),
+            editor: resolve_editor(&self.editor),
             highlighter: resolve_highlighter(&self.highlighter),
         }
     }
@@ -65,6 +65,22 @@ fn resolve_pager_with(command: &str, available: impl Fn(&str) -> bool) -> String
         return "less".into();
     }
     "more".into()
+}
+
+fn resolve_editor(command: &str) -> String {
+    resolve_editor_with(command, available)
+}
+
+// Auto takes the first installed editor; vi is the POSIX last resort.
+fn resolve_editor_with(command: &str, available: impl Fn(&str) -> bool) -> String {
+    if command.trim() != AUTO {
+        return command.to_owned();
+    }
+    ["micro", "nano", "vim", "vi"]
+        .into_iter()
+        .find(|name| available(name))
+        .unwrap_or("vi")
+        .into()
 }
 
 pub(crate) fn resolve_highlighter(command: &str) -> String {

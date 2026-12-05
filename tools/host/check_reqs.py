@@ -37,9 +37,6 @@ def main() -> int:
     missing += commands('default shell', 'bash')
     missing += commands('Wayland clipboard reads', 'wl-paste')
     missing += commands('Wayland clipboard writes', 'wl-copy')
-    missing += commands('interactive pager', 'less')
-    missing += commands('default pager and syntax highlighting', 'bat', 'batcat')
-    missing += commands('default editor', 'micro')
     missing += commands('desktop application associations', 'gio')
     missing += commands('native application chooser', 'gdbus')
     library = next(
@@ -64,6 +61,9 @@ def main() -> int:
     missing += commands('agent CLI (one of)', 'claude', 'codex', 'opencode', 'pi')
 
     print('Optional: integrations')
+    commands('Auto pager', 'less', required=False)
+    commands('Auto pager and syntax highlighting', 'bat', 'batcat', required=False)
+    commands('Auto editor', 'micro', required=False)
     commands('alternative syntax highlighter', 'highlight', 'pygmentize', required=False)
     commands('Rust compiler cache', 'sccache', required=False)
 

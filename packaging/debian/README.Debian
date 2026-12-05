@@ -38,14 +38,15 @@ The package leaves per-user configuration and sessions intact.
 A user unit under ~/.config/systemd/user takes precedence over the packaged
 unit; remove a previous source installation's unit before enabling this one.
 
-Auto pages with bat through less, from the required bat and less packages. The
-optional moor pager is an explicit choice. Explicit tools and custom commands
-remain available.
+Auto pages with bat through less and edits with micro, from the recommended bat,
+less, and micro packages. Without them, Auto pages with more and edits with
+nano, vim, or vi. The optional moor pager is an explicit choice. Explicit tools
+and custom commands remain available.
 
 Optional integrations
 ---------------------
 
-The Suggests field lists optional packages; install those for the features you use.
+The Suggests field lists further optional packages; install those for the features you use.
 
   moor                  Alternative pager.
   highlight             Alternative syntax highlighter.

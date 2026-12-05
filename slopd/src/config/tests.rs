@@ -561,7 +561,7 @@ fn assembled_config_view_round_trips_through_toml() {
         Some("manual title")
     );
     assert_eq!(back.commands.pager, "auto");
-    assert_eq!(back.commands.editor, "micro");
+    assert_eq!(back.commands.editor, "auto");
 }
 
 #[test]

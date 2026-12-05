@@ -150,6 +150,8 @@ describe("pager commands", () => {
     expect(editorCommand("micro", "/f", 5)).toBe("micro -clipboard terminal '/f' +5");
     expect(editorCommand("micro -clipboard internal", "/f")).toBe("micro -clipboard internal -- '/f'");
     expect(editorCommand("code -g {file}:{line}", "/f", 5)).toBe("code -g '/f':5");
+    expect(editorCommand("nano", "/f", 5)).toBe("nano +5 -- '/f'");
+    expect(editorCommand("vi", "/f")).toBe("vi -- '/f'");
   });
 
   it("recognizes configured pager and editor commands", () => {

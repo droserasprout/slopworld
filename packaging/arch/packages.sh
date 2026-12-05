@@ -1,8 +1,9 @@
 # Shared runtime metadata and payload ownership for native source/release packages.
 _slopd_desc="SlopWorld session daemon"
-_slopd_depends=('gcc-libs' 'glibc' 'alsa-lib' 'bash' 'bat' 'bubblewrap' 'dbus' 'git'
-  'less' 'micro' 'passt' 'ripgrep' 'systemd' 'tmux>=3.7')
-_slopd_optional=('rtkit: audio scheduling' 'highlight: syntax highlighter' 'moor: pager'
+_slopd_depends=('gcc-libs' 'glibc' 'alsa-lib' 'bash' 'bubblewrap' 'dbus' 'git'
+  'passt' 'ripgrep' 'systemd' 'tmux>=3.7')
+_slopd_optional=('bat: highlighter and pager' 'less: pager' 'micro: editor'
+  'rtkit: audio scheduling' 'highlight: syntax highlighter' 'moor: pager'
   'ncspot: Spotify playback' 'procps-ng: process inspection' 'python-pygments: highlighter')
 _slopctl_desc="Command-line client for local or remote SlopWorld daemons"
 _slopctl_depends=('gcc-libs' 'glibc')
