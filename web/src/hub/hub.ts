@@ -297,7 +297,14 @@ export class Hub {
     for (const feed of this.#feeds.values()) {
       const run = runs.get(feed.name);
       const changed = feed.runId !== undefined && feed.runId !== run;
+      // The daemon retires a pane's watchers when its run ends, so a feed that outlives
+      // the run (an open tab on an exited session) subscribes again to the next run.
+      const started = run !== undefined && run !== feed.runId;
       feed.setRun(run);
+      if (started) {
+        this.#live?.deltas.forget(feed.name);
+        this.#send({ case: "sub", value: { name: feed.name, rowDelta: true } });
+      }
       if (changed) {
         this.#terminalTitle(feed.name, "");
         feed.flushSize();
