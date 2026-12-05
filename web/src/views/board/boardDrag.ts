@@ -111,20 +111,32 @@ export class BoardDrag {
       e.stopPropagation();
       this.cancel();
     };
-    // Once a touch drag starts, the page must not scroll under it.
+    // The pressed item leaves its slot once dragged, and its touches keep targeting it
+    // there: a listener on the board would no longer hear them.
     const touchMove = (e: TouchEvent) => { if (this.active) e.preventDefault(); };
+    if (touch) element.addEventListener("touchmove", touchMove, { passive: false });
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", cancel);
     window.addEventListener("keydown", key, true);
-    window.addEventListener("touchmove", touchMove, { passive: false });
     this.#detach = () => {
+      element.removeEventListener("touchmove", touchMove);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
       window.removeEventListener("keydown", key, true);
-      window.removeEventListener("touchmove", touchMove);
     };
+  }
+
+  /**
+   * Keep the board still under a touch drag: the finger moves the card alone. A
+   * blocking listener must cover the board before the touch starts, or the browser
+   * pans without waiting for the press's own listener to cancel the move.
+   */
+  holdTouch(element: HTMLElement): () => void {
+    const touchMove = (e: TouchEvent) => { if (this.active) e.preventDefault(); };
+    element.addEventListener("touchmove", touchMove, { passive: false });
+    return () => element.removeEventListener("touchmove", touchMove);
   }
 
   /** Drop the gesture without moving anything. */
