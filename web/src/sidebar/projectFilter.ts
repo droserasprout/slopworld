@@ -10,7 +10,7 @@ export function openProjectFilter(projects: ProjectsService, anchor: Element): v
   openMenuUnder(anchor, () => projectFilterItems(projects));
 }
 
-export function projectFilterItems(projects: ProjectsService): MenuItem[] {
+function projectFilterItems(projects: ProjectsService): MenuItem[] {
   const filter = projects.projectFilter.get();
   const entries = (projects.catalog.value.get() ?? [])
     .filter(({ project }) => project.id && project.name)

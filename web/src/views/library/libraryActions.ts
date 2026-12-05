@@ -66,7 +66,7 @@ export function runItem(app: AppContext, item: LibraryItem, where: { project?: s
 }
 
 /** Every project, then a temporary one (`LibraryActions.WhereOptions`). */
-export function whereItems(app: AppContext, item: LibraryItem): MenuItem[] {
+function whereItems(app: AppContext, item: LibraryItem): MenuItem[] {
   const projects = (app.services.projects.catalog.value.get() ?? []).map(({ project }) => project);
   return [
     ...projects.map(
@@ -79,7 +79,7 @@ export function whereItems(app: AppContext, item: LibraryItem): MenuItem[] {
   ];
 }
 
-export function toggleTimer(app: AppContext, item: LibraryItem): void {
+function toggleTimer(app: AppContext, item: LibraryItem): void {
   if (!item.timer) return;
   void app.services.library
     .save({ ...item, timer: { ...item.timer, enabled: !item.timer.enabled } }, item.name)
@@ -97,7 +97,7 @@ export function removeItem(app: AppContext, item: LibraryItem): void {
   );
 }
 
-export function itemMenu(app: AppContext, item: LibraryItem): MenuItem[] {
+function itemMenu(app: AppContext, item: LibraryItem): MenuItem[] {
   const items: MenuItem[] = [];
   if (item.kind === "timer" && item.timer) {
     items.push({ label: "Run now", run: () => runItem(app, item) });
@@ -113,7 +113,7 @@ export function itemMenu(app: AppContext, item: LibraryItem): MenuItem[] {
   return items;
 }
 
-export function removeTemplate(app: AppContext, template: AgentTemplate): void {
+function removeTemplate(app: AppContext, template: AgentTemplate): void {
   confirmDialog(
     `Remove template '${template.name}'? Existing agents keep their snapshots.`,
     () => {
@@ -123,7 +123,7 @@ export function removeTemplate(app: AppContext, template: AgentTemplate): void {
   );
 }
 
-export function templateMenu(app: AppContext, template: AgentTemplate): MenuItem[] {
+function templateMenu(app: AppContext, template: AgentTemplate): MenuItem[] {
   return [
     { label: "Create agent", run: () => openAgentFromTemplate(template) },
     { label: "Edit", run: () => openTemplateEditor(template) },
@@ -132,7 +132,7 @@ export function templateMenu(app: AppContext, template: AgentTemplate): MenuItem
   ];
 }
 
-export function projectMenu(app: AppContext, value: Project): MenuItem[] {
+function projectMenu(app: AppContext, value: Project): MenuItem[] {
   return [
     { label: "Edit", run: () => editProject(value) },
     { label: "Duplicate", run: () => editProject(value, undefined, "general", true) },
@@ -154,7 +154,7 @@ function projectWorktrees(app: AppContext, name: string): void {
   if (value) editProject(value, undefined, "worktrees");
 }
 
-export function worktreeMenu(
+function worktreeMenu(
   app: AppContext,
   projectName: string,
   tree: { id: string; name: string; attachments: readonly string[] },
@@ -212,7 +212,7 @@ function removePreset(
 }
 
 /** The row's ⋯ / right-click menu; presets have none. */
-export function rowMenu(app: AppContext, target: LibraryTarget): MenuItem[] {
+function rowMenu(app: AppContext, target: LibraryTarget): MenuItem[] {
   switch (target.kind) {
     case "item":
       return itemMenu(app, target.item);

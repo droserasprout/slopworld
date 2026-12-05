@@ -47,7 +47,7 @@ function filterChanged(): void {
   if (selectedKey.get()?.startsWith("action:")) selectedKey.set(null);
 }
 
-export function resetLibraryProjectFilter(): void {
+function resetLibraryProjectFilter(): void {
   projectFilter.selectAll();
   filterChanged();
 }

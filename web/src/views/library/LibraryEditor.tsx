@@ -42,7 +42,7 @@ export function editLibraryItem(
   );
 }
 
-export function timerDate(at: bigint): string {
+function timerDate(at: bigint): string {
   return new Date(Number(at) * 1000).toLocaleString();
 }
 

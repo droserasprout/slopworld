@@ -46,7 +46,7 @@ export async function readClipboard(host: ClipboardHost, selection: ClipboardSel
 }
 
 /** Image types the daemon imports for an agent (`sandbox/images.rs`), in preference order. */
-export const PASTE_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+const PASTE_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
 /** The daemon's import limit. */
 export const MAX_PASTE_IMAGE_BYTES = 20 * 1024 * 1024;
 

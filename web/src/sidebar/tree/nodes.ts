@@ -86,16 +86,3 @@ export function flatten(roots: readonly TreeNode[], folded: ReadonlySet<string>)
 export function sessionOrder(rows: readonly FlatRow[]): string[] {
   return rows.flatMap(({ node }) => (node.kind === "session" ? [node.name] : []));
 }
-
-/** Every node id in the tree, folded or not. */
-export function nodeIds(roots: readonly TreeNode[]): Set<string> {
-  const ids = new Set<string>();
-  const walk = (nodes: readonly TreeNode[]) => {
-    for (const node of nodes) {
-      ids.add(node.id);
-      walk(node.children);
-    }
-  };
-  walk(roots);
-  return ids;
-}

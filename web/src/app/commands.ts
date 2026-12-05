@@ -29,7 +29,7 @@ import { shellCommands } from "./shellCommands";
 import { randomTip } from "./tips";
 
 /** Focus is somewhere keys are text: a field, an editor, or a terminal's input. */
-export function typingTarget(element: Element | null = document.activeElement): boolean {
+function typingTarget(element: Element | null = document.activeElement): boolean {
   if (!(element instanceof HTMLElement)) return false;
   return element.isContentEditable || element.matches("input, textarea, select");
 }
@@ -38,7 +38,7 @@ export function typingTarget(element: Element | null = document.activeElement): 
  * F12: leave a focused terminal by closing its pane;
  * otherwise show the sidebar's session, the last visited one, or any live one.
  */
-export function toggleTerminal(app: AppContext): void {
+function toggleTerminal(app: AppContext): void {
   const { workspace, sidebar } = app;
   const pane = workspace.focusedPane();
   if (pane?.view === "terminal") {

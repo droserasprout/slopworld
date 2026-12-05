@@ -39,7 +39,7 @@ export const MAIN_CATEGORIES: readonly Category[] = [
 export const NO_PROJECT = "(no project)";
 
 /** Manifest icon slots a row draws. */
-export type RowIcon = "agents" | "terminal" | "files" | "library" | "git" | "shield";
+type RowIcon = "agents" | "terminal" | "files" | "library" | "git" | "shield";
 
 /** What a row stands for; actions resolve against this snapshot, not a later lookup. */
 export type LibraryTarget =
@@ -82,7 +82,7 @@ export function runnable(item: LibraryItem): boolean {
   );
 }
 
-export function itemCategory(item: LibraryItem): Category {
+function itemCategory(item: LibraryItem): Category {
   return item.kind === "shell"
     ? CATEGORY.shell
     : item.kind === "timer"
@@ -100,7 +100,7 @@ const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensiti
 /** Ordinal (code unit) comparison for Library entries. */
 const ordinal = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-export function passesProject(filter: FilterSelection<string>, project: string | undefined): boolean {
+function passesProject(filter: FilterSelection<string>, project: string | undefined): boolean {
   return filter.contains(project || NO_PROJECT);
 }
 
@@ -111,11 +111,11 @@ export function projectFilterLabel(filter: FilterSelection<string>): string {
   return selected.length === 0 ? "No projects" : selected.length === 1 ? selected[0]! : `${selected.length} projects`;
 }
 
-export function treeName(tree: Worktree): string {
+function treeName(tree: Worktree): string {
   return tree.id === "main" ? "main" : tree.name || tree.id;
 }
 
-export function presetLabel(name: string | undefined, source: string | undefined): string {
+function presetLabel(name: string | undefined, source: string | undefined): string {
   return (name ?? "") + (source === "override" ? "  (override)" : "");
 }
 
@@ -241,7 +241,7 @@ const FILE_MODES: Record<string, string> = {
 };
 
 /** Where an errand runs, in the few words a row has (`LibraryView.Where`). */
-export function where(item: LibraryItem): string {
+function where(item: LibraryItem): string {
   return item.link === "temp"
     ? "a temporary project"
     : item.link === "ask"

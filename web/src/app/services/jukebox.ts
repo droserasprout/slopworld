@@ -15,7 +15,7 @@ import { readLocal, writeLocal } from "./preferences";
 type Output = "host" | "local";
 type StationSelection = { station: string; stream: string };
 /** The built-in station that plays the soundtrack playlist (`jukebox::OST_STATION`). */
-export const OST_STATION = "ost";
+const OST_STATION = "ost";
 type Direction = "previous" | "next" | "shuffle";
 type Preset = RequestOf<"jukeboxPresets", "POST">;
 type AudioCommand = Extract<ClientPayload, { case: "audio" }>["value"];

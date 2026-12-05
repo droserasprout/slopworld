@@ -50,7 +50,7 @@ export function span(seconds: number): string {
 }
 
 /** When the provider last answered for this row, in epoch ms, or 0 when never. */
-export function fetchedAt(snapshot: UsageSnapshot, row: UsageRow): number {
+function fetchedAt(snapshot: UsageSnapshot, row: UsageRow): number {
   return Number(snapshot.sourceFetchedMs[row.provider] ?? snapshot.fetchedMs);
 }
 

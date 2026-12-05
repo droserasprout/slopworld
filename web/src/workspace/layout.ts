@@ -8,7 +8,7 @@
 //! directly contains a split in its own direction, sizes are positive and sum to 1,
 //! groups are non-empty and `active` points at one of their panes.
 
-export type Direction = "row" | "column";
+type Direction = "row" | "column";
 
 export interface PaneRef {
   readonly id: string;
@@ -35,7 +35,7 @@ export type LayoutNode = Group | Split;
 export type Side = "left" | "right" | "up" | "down";
 
 let counter = 0;
-export function newId(prefix: string): string {
+function newId(prefix: string): string {
   counter++;
   return `${prefix}-${Date.now().toString(36)}-${counter.toString(36)}`;
 }
@@ -89,7 +89,7 @@ function mapGroups(node: LayoutNode, fn: (g: Group) => LayoutNode | null): Layou
   return { ...node, children, sizes };
 }
 
-export function normalize(node: LayoutNode | null): LayoutNode | null {
+function normalize(node: LayoutNode | null): LayoutNode | null {
   if (!node) return null;
   if (node.kind === "group") {
     if (node.panes.length === 0) return null;
@@ -216,7 +216,7 @@ export function resizeSplit(root: LayoutNode, splitId: string, sizes: readonly n
 
 // ---- geometry for keyboard navigation -------------------------------------------
 
-export interface Rect {
+interface Rect {
   x: number;
   y: number;
   w: number;
@@ -224,7 +224,7 @@ export interface Rect {
 }
 
 /** Unit-square rectangles for each group, used for directional focus moves. */
-export function groupRects(node: LayoutNode, rect: Rect = { x: 0, y: 0, w: 1, h: 1 }): Map<string, Rect> {
+function groupRects(node: LayoutNode, rect: Rect = { x: 0, y: 0, w: 1, h: 1 }): Map<string, Rect> {
   const out = new Map<string, Rect>();
   if (node.kind === "group") {
     out.set(node.id, rect);

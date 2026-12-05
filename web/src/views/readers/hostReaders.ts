@@ -14,7 +14,7 @@ import { findPane, groups, type LayoutNode } from "../../workspace/layout";
 import { openFileView } from "./targets";
 
 export type ReaderCollection = "files" | "search";
-export type ReaderIntent = "view" | "search" | "edit" | "diff";
+type ReaderIntent = "view" | "search" | "edit" | "diff";
 
 /** Readers whose pane owns the session's lifetime. */
 const OWNED = new Set<string>(["view", "search", "diff"]);

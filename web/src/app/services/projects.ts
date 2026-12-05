@@ -37,8 +37,6 @@ interface ProjectEntry {
   error?: string;
 }
 
-export { scopeKey };
-
 /** Checkout choices are this browser's. */
 const choicesStorage = "slopworld.browse-scopes.v2";
 function savedChoices(): ScopeChoices {

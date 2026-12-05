@@ -21,7 +21,7 @@ export interface PaletteLevel {
   /** The command this level belongs to, for recent-command history. */
   readonly command?: string;
 }
-export const paletteStart = new Value<PaletteLevel | null>(null);
+const paletteStart = new Value<PaletteLevel | null>(null);
 
 /** Open the palette at `level`, or move an open palette there. */
 export function openPaletteAt(app: AppContext, level: PaletteLevel): void {
@@ -94,12 +94,12 @@ const GROUP_ORDER = [
 ];
 
 /** The row text: "Category: Title" unless the command names its own label. */
-export function commandLabel(command: Command): string {
+function commandLabel(command: Command): string {
   return command.label ?? (command.category ? `${command.category}: ${command.title}` : command.title);
 }
 
 /** The heading a command lists under without a filter. */
-export function commandGroup(command: Command): string {
+function commandGroup(command: Command): string {
   return command.group ?? command.category ?? "General";
 }
 

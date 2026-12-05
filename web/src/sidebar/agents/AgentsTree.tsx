@@ -51,7 +51,7 @@ export function openSession(name: string, newTab: boolean): void {
 // ---- presentation ------------------------------------------------------------
 
 /** Age of the current state: <1m, 12m, 3h, 2d. */
-export function stateAge(session: SessionView, now: number): string {
+function stateAge(session: SessionView, now: number): string {
   if (!session.runtime?.alive) return "";
   const since = Number(session.runtime.stateSince ?? 0n);
   if (since <= 0) return "";
@@ -64,7 +64,7 @@ export function stateAge(session: SessionView, now: number): string {
 }
 
 /** Autostart, resume, host network, persistent /tmp. */
-export function indicators(session: SessionView): string {
+function indicators(session: SessionView): string {
   const launch = session.launch;
   if (!launch) return "";
   return (

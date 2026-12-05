@@ -52,7 +52,7 @@ export interface MenuItem {
   run?(): void;
 }
 
-export interface MenuButton {
+interface MenuButton {
   readonly icon: IconSlot;
   readonly tip: string;
   readonly disabled?: boolean;
@@ -89,7 +89,7 @@ export type Overlay =
       render(close: () => void): JSX.Element;
     };
 
-export type DialogMinSize = "initial" | { readonly width: number; readonly height: number };
+type DialogMinSize = "initial" | { readonly width: number; readonly height: number };
 
 export interface DialogOptions {
   readonly wide?: boolean;
@@ -109,7 +109,7 @@ export function closeOverlay(id: number): void {
 }
 
 /** Close every menu, e.g. before the screen they belong to is replaced (`UiMenu.CloseAll`). */
-export function closeMenus(): void {
+function closeMenus(): void {
   for (const overlay of overlays.get()) if (overlay.kind === "menu") closeOverlay(overlay.id);
 }
 

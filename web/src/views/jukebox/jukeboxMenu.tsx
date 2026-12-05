@@ -11,7 +11,7 @@ import { openSettings } from "../settings/SettingsView";
 import { openJukeboxHistory } from "./JukeboxHistory";
 
 /** The browser's product name for the Output row (`workspace-audio.js` in slopweb). */
-export function browserName(agent = globalThis.navigator?.userAgent ?? ""): string {
+function browserName(agent = globalThis.navigator?.userAgent ?? ""): string {
   if (/Edg(?:e|A|iOS)?\//.test(agent)) return "Edge";
   if (/OPR\//.test(agent)) return "Opera";
   if (/Firefox\/|FxiOS\//.test(agent)) return "Firefox";
@@ -36,7 +36,7 @@ export function serverUnavailable(app: AppContext): string | undefined {
   return undefined;
 }
 
-export function jukeboxMenu(app: AppContext): MenuItem[] {
+function jukeboxMenu(app: AppContext): MenuItem[] {
   const { jukebox } = app.services;
   const browser = app.hub.transport.kind === "browser";
   const server = jukebox.output.get() === "host";
@@ -104,12 +104,12 @@ export function jukeboxMenu(app: AppContext): MenuItem[] {
 }
 
 /** What to do while librespot has no track: pick its device in a Spotify app. */
-export function spotifyWaiting(app: AppContext): string {
+function spotifyWaiting(app: AppContext): string {
   return `Waiting for Spotify · choose "SlopWorld (${app.hub.capabilities.get()?.hostname || "daemon"})" in a Spotify app`;
 }
 
 /** Spotify on this device, through librespot. */
-export function playSpotifyHere(app: AppContext): void {
+function playSpotifyHere(app: AppContext): void {
   void app.services.jukebox.playSpotifyHere((session) => openSession(session, true));
 }
 

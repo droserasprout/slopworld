@@ -8,11 +8,7 @@ import type { MenuItem } from "./overlay";
 
 /** How long the pointer rests on a row before its submenu opens (`UiMenu.OpenDelay`). */
 export const SUBMENU_DELAY_MS = 180;
-/** Root menus stop growing here (`UiMenu.MaxW`); submenus may use the screen. */
-export const MENU_MAX_WIDTH = 300;
-export const MENU_MIN_WIDTH = 160;
-/** A menu is never taller than this share of the screen; it scrolls instead. */
-export const MENU_MAX_SCREEN = 0.6;
+const MENU_MIN_WIDTH = 160;
 
 export interface Box {
   readonly x: number;
@@ -50,7 +46,7 @@ export function isChecked(item: MenuItem): boolean | undefined {
 }
 
 /** The first selectable row from `start`, stepping and wrapping; -1 when there is none. */
-export function findSelectable(items: readonly MenuItem[], start: number, step: 1 | -1): number {
+function findSelectable(items: readonly MenuItem[], start: number, step: 1 | -1): number {
   const count = items.length;
   for (let n = 0; n < count; n++) {
     const i = (((start + step * n) % count) + count) % count;

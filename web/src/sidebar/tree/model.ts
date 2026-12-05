@@ -16,7 +16,7 @@ import { ViewHistory, type ViewLocation } from "./history";
 import { type FlatRow, flatten, OPEN_SECTION, sessionOrder, type ViewNode } from "./nodes";
 import { type AgentTreeInput, openViewNodes, workspaceTree } from "./policy";
 
-export function statusFilter(device: Readonly<Record<string, unknown>>): (session: SessionView) => boolean {
+function statusFilter(device: Readonly<Record<string, unknown>>): (session: SessionView) => boolean {
   const mask = parseAgentStatus(device.sidebarAgentStatus);
   return (session) => matchesStatus(mask, session);
 }

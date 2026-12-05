@@ -217,12 +217,7 @@ function List(props: {
 }
 
 /** A card on its list: key, title, and badges for comments, links and the assignee. */
-export function CardTile(props: {
-  card: BoardCard;
-  draggable: boolean;
-  drag?: BoardDrag;
-  ghost?: boolean;
-}): JSX.Element {
+function CardTile(props: { card: BoardCard; draggable: boolean; drag?: BoardDrag; ghost?: boolean }): JSX.Element {
   let element!: HTMLLIElement;
   const comments = () => props.card.comments.length;
   const links = () => props.card.links.length;

@@ -5,7 +5,7 @@ import { createEffect, createSignal, Show } from "solid-js";
 import { Status } from "../../ui/kit/Fields";
 
 /** The type to label bytes with: sniffed from the header, SVG by name (it has none). */
-export function imageMime(bytes: Uint8Array, name: string): string {
+function imageMime(bytes: Uint8Array, name: string): string {
   const at = (offset: number, text: string) =>
     [...text].every((char, index) => bytes[offset + index] === char.charCodeAt(0));
   if (bytes[0] === 0x89 && at(1, "PNG")) return "image/png";

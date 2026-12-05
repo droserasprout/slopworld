@@ -71,12 +71,12 @@ export function words(command: string | null | undefined): CommandWord[] {
   return result;
 }
 
-export function executable(value: string | null | undefined, fallback = ""): string {
+function executable(value: string | null | undefined, fallback = ""): string {
   return words(app(value, fallback))[0]?.value ?? "";
 }
 
 /** Insert options before an unquoted `--` or placeholder word, else append them. */
-export function insertOptions(command: string, options: string, placeholder: string): string {
+function insertOptions(command: string, options: string, placeholder: string): string {
   const list = words(command);
   for (let i = 1; i < list.length; i++) {
     const word = list[i]!;

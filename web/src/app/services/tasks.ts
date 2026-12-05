@@ -52,7 +52,7 @@ export function oneLine(text: string | undefined): string {
 }
 
 /** Row text: the daemon's summary, else the body cut at 160 characters. */
-export const SUMMARY_CHARS = 160;
+const SUMMARY_CHARS = 160;
 export function taskSummary(task: Task): string {
   if (task.summary?.trim()) return oneLine(task.summary);
   const one = oneLine(task.body);

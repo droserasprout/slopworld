@@ -18,16 +18,16 @@ export function openJukeboxHistory(): void {
 }
 
 /** The station's own provenance as one line (`JukeboxHistory.Entry.Original`). */
-export function originalLine(like: Pick<JukeboxLike, "originalArtist" | "originalTitle">): string {
+function originalLine(like: Pick<JukeboxLike, "originalArtist" | "originalTitle">): string {
   return like.originalArtist ? `${like.originalArtist} - ${like.originalTitle}` : like.originalTitle;
 }
 
 /** "Artist - Title", or the title alone (`JukeboxHistory.Entry.Line`). */
-export function likeLine(like: Pick<JukeboxLike, "artist" | "title">): string {
+function likeLine(like: Pick<JukeboxLike, "artist" | "title">): string {
   return like.artist ? `${like.artist} - ${like.title}` : like.title;
 }
 
-export function JukeboxHistory() {
+function JukeboxHistory() {
   const app = useApp();
   const { jukebox, preferences } = app.services;
   const likes = useValue(jukebox.likes.value);

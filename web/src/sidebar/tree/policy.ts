@@ -216,7 +216,7 @@ export function openViewNodes(layout: LayoutNode | null, filesOnly = true): View
 }
 
 /** Pane props for an editor session, as `hostReaders.launch` opened it. */
-export function editorPaneProps(session: SessionView): Record<string, string> {
+function editorPaneProps(session: SessionView): Record<string, string> {
   const reader = session.reader;
   return {
     session: session.name,
@@ -236,7 +236,7 @@ export function editorPaneProps(session: SessionView): Record<string, string> {
  * listed from their sessions: an editor outlives its
  * pane, so one without a pane stays here (with no pane id) until it is stopped.
  */
-export function openSection(layout: LayoutNode | null, sessions: readonly SessionView[] = []): SectionNode | null {
+function openSection(layout: LayoutNode | null, sessions: readonly SessionView[] = []): SectionNode | null {
   const children = openViewNodes(layout, false);
   const shown = new Set(children.map(({ props }) => props.session).filter(Boolean));
   for (const session of sessions) {

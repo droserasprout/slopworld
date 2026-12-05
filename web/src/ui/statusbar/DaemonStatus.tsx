@@ -12,7 +12,7 @@ import { type MenuItem, openMenuUnder } from "../kit/overlay";
 import { useValue } from "../reactive";
 import logo from "./slopworld.png";
 
-export function connectionText(status: ConnectionStatus): string {
+function connectionText(status: ConnectionStatus): string {
   switch (status.kind) {
     case "connected":
       return "connected";

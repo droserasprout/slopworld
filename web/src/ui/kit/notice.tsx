@@ -34,7 +34,7 @@ export function showNotice(text: string, tone: NoticeTone = "info"): void {
   schedule(notice.id);
 }
 
-export function dismissNotice(id: number): void {
+function dismissNotice(id: number): void {
   stop(id);
   notices.set(notices.get().filter((each) => each.id !== id));
 }

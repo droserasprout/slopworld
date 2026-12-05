@@ -80,7 +80,7 @@ export function creationEntries(app: AppContext): CreationEntry[] {
   ];
 }
 
-export function libraryCreationEntries(): CreationEntry[] {
+function libraryCreationEntries(): CreationEntry[] {
   return [
     { label: "Agent template", run: () => openTemplateEditor() },
     ...libraryKinds.map(({ label, value }) => ({

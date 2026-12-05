@@ -11,7 +11,7 @@ import { Inflate } from "fflate";
 export const PROTOCOL = "slopworld.protobuf.v2";
 export const DEFLATE_PROTOCOL = "slopworld.protobuf.v2.deflate";
 /** The daemon's and the desktop shell's per-message limit. */
-export const MAX_MESSAGE = 32 * 1024 * 1024;
+const MAX_MESSAGE = 32 * 1024 * 1024;
 
 const SYNC_TAIL = new Uint8Array([0, 0, 0xff, 0xff]);
 

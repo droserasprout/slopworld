@@ -42,7 +42,7 @@ export interface Frame {
 
 export class DeltaError extends Error {}
 
-export function isLive(view: ScreenView): boolean {
+function isLive(view: ScreenView): boolean {
   return view.off === 0 && view.requestId === 0n && view.name.length > 0;
 }
 

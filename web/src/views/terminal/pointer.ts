@@ -36,7 +36,7 @@ interface Pane {
 }
 
 /** What the pointer knows when the menu opens; the pane adds the session actions. */
-export interface MenuParts {
+interface MenuParts {
   readonly url?: string;
   readonly selection: string | null;
   readonly current: (run: () => void) => () => void;

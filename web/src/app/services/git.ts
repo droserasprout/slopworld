@@ -202,7 +202,7 @@ export function repoFile(repo: GitRepo, path: string, staged?: boolean): GitFile
 }
 
 /** A path relative to the repository root, or undefined outside it. */
-export function relOf(repo: GitRepo, abs: string): string | undefined {
+function relOf(repo: GitRepo, abs: string): string | undefined {
   const root = repo.root;
   if (!root || !abs) return;
   if (root === "/") return abs.startsWith("/") && abs.length > 1 ? abs.slice(1) : undefined;

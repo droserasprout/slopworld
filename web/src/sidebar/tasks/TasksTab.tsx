@@ -34,7 +34,7 @@ const selection = new TaskSelection();
 const revision = new Value(0);
 const changed = () => revision.set(revision.get() + 1);
 
-export function resetTaskFilters(): void {
+function resetTaskFilters(): void {
   filters.clear();
   changed();
 }

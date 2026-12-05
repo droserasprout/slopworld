@@ -10,7 +10,7 @@ export const clientUpdate = new Value(false);
 const INTERVAL_MS = 10_000;
 const ENTRY = /\/assets\/index-[\w-]+\.js/;
 
-export function currentEntry(doc: Pick<Document, "querySelectorAll"> = document): string | undefined {
+function currentEntry(doc: Pick<Document, "querySelectorAll"> = document): string | undefined {
   for (const script of doc.querySelectorAll<HTMLScriptElement>("script[type=module][src]")) {
     const entry = ENTRY.exec(new URL(script.src, location.href).pathname)?.[0];
     if (entry) return entry;

@@ -78,7 +78,7 @@ plain browsers.
 ```sh
 just client-install
 just client-test       # unit tests
-just client-lint       # typecheck, Biome format and lint, ESLint promise and switch checks
+just client-lint       # typecheck, Biome, ESLint promise and switch checks, Knip dead code
 just client-format     # Biome format and safe lint fixes
 just client-dev        # browser mode; Vite proxies /api and /ws with the token
 just client-tauri      # desktop shell (needs webkit2gtk-4.1)

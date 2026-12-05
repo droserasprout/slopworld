@@ -184,7 +184,7 @@ export function shellCommands(app: AppContext): Command[] {
 
 /** Tauri toggles the window preference that `bindWindow` applies; a browser uses the
  * Fullscreen API on the document (it must run from the key or click itself). */
-export function toggleFullscreen(app: AppContext): void {
+function toggleFullscreen(app: AppContext): void {
   if (app.hub.transport.kind !== "browser") {
     const preferences = app.services.preferences;
     preferences.set("device", "fullscreen", preferences.layers.get().device.fullscreen === false);

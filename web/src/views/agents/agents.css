@@ -117,31 +117,3 @@ small.agent-meta {
   color: var(--warning);
   margin-left: auto;
 }
-.agent-status-badge {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-1);
-  border-radius: var(--radius-sm);
-  padding: 0 var(--space-2);
-  color: var(--status-color, var(--fg-muted));
-  background: var(--surface-2);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-}
-.agent-status-badge.compact {
-  background: transparent;
-  padding: 0;
-}
-.agent-status-badge.working {
-  --status-color: var(--working);
-}
-.agent-status-badge.idle {
-  --status-color: var(--idle);
-}
-.agent-status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}

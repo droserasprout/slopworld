@@ -58,7 +58,7 @@ export function configFields(config: Config, descriptors: readonly ConfigField[]
   );
 }
 
-export function configDefaults(config: Config | undefined, fields: readonly ConfigField[]): Fields {
+function configDefaults(config: Config | undefined, fields: readonly ConfigField[]): Fields {
   return Object.fromEntries(
     fields.flatMap((field) => {
       const raw = field.factoryValue

@@ -12,7 +12,7 @@ export interface ViewLocation {
 
 const MAX_ENTRIES = 64;
 
-export function sameLocation(a: ViewLocation, b: ViewLocation): boolean {
+function sameLocation(a: ViewLocation, b: ViewLocation): boolean {
   if (a.tab !== b.tab || a.view !== b.view) return false;
   const left = a.props ?? {};
   const right = b.props ?? {};

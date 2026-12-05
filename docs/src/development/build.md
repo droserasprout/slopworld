@@ -96,7 +96,8 @@ For documentation changes, run `just docs-build`. See
 Prefix each recipe with `just`. Python formatting uses 120 columns, single quotes, and sorted imports.
 Biome formats the client at 120 columns with two-space indents and sorted imports; `web/biome.json`
 lists the generated files it skips and the lint rules turned off. `client-lint` also runs ESLint for
-the type-aware checks Biome lacks: unhandled promises and switches that miss a case.
+the type-aware checks Biome lacks: unhandled promises and switches that miss a case. Knip then rejects
+unused files, exports and dependencies; `web/knip.json` names the entries it cannot discover.
 
 `just test-tools` also checks pager integration.
 Use `just tools-test-pager` for pager checks alone.

@@ -7,7 +7,7 @@ import type { BoardCard, BoardLink, ProjectBoard, SessionView, Task } from "../.
 import { isReaderSession, sessionRole } from "../../sidebar/tree/policy";
 
 /** Link kinds the editor always offers, before any kinds the board already uses. */
-export const LINK_KINDS = ["worktree", "task", "card", "branch", "file", "url"] as const;
+const LINK_KINDS = ["worktree", "task", "card", "branch", "file", "url"] as const;
 
 /** A column as the board draws it: the filtered and optimistically moved cards. */
 export interface ColumnView {

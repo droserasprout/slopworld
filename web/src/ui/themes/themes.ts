@@ -140,12 +140,12 @@ export function palettes(shared: PreferenceLayer, kind: "ui" | "terminal"): Pale
 export const DEFAULT_THEME = "slopworld-calm";
 
 /** The UI scheme id in effect: the stored choice, else the default. */
-export function uiThemeId(shared: PreferenceLayer): unknown {
+function uiThemeId(shared: PreferenceLayer): unknown {
   return shared.uiTheme ?? DEFAULT_THEME;
 }
 
 /** The terminal scheme id in effect: the stored choice, the UI's for "match-ui", else the default. */
-export function terminalThemeId(shared: PreferenceLayer): unknown {
+function terminalThemeId(shared: PreferenceLayer): unknown {
   return shared.terminalTheme === "match-ui" ? uiThemeId(shared) : (shared.terminalTheme ?? DEFAULT_THEME);
 }
 

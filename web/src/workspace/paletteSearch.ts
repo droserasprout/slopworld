@@ -6,7 +6,7 @@ import { fuzzyMatch } from "./fuzzy";
 
 /** A hidden ID match costs this much against a label match. */
 const ID_COST = 80;
-export const HISTORY_CAPACITY = 8;
+const HISTORY_CAPACITY = 8;
 
 export interface SearchEntry {
   readonly label: string;
