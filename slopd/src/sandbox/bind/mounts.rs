@@ -102,24 +102,34 @@ pub(super) fn push_capability_binds(a: &mut Vec<String>, bind: &BindContext<'_>)
     }
 }
 
-/// Persistent `/tmp` overrides workspace mounts that cover `/tmp`.
+/// Persistent `/tmp` overrides workspace mounts that cover `/tmp`; mounts inside it stay.
 /// Debug sockets and private-preset mounts are applied afterward.
 pub(super) fn push_persistent_tmp(
     a: &mut Vec<String>,
     bind: &BindContext<'_>,
+    mounts: &[ResolvedMount],
 ) -> anyhow::Result<()> {
     if bind.s.persistent_tmp {
         let path = persistent_tmp_path(bind.s)?;
         push_args(a, &["--bind", &path.to_string_lossy(), "/tmp"]);
-        // The persistent parent hides earlier preset sockets and other /tmp data.
-        // Reapply descendants in their original precedence, before private overlays.
+        // The persistent parent hides earlier preset sockets, project mounts (a
+        // temporary project lives under /tmp) and other /tmp data. Reapply those
+        // descendants, before private overlays.
+        let under_tmp = |path: &str| {
+            Path::new(path) != Path::new("/tmp") && Path::new(path).starts_with("/tmp")
+        };
+        // Project mounts first: preset paths inside a project (sockets, private
+        // overlays) were already more specific than the project directory.
+        for mount in mounts.iter().filter(|m| under_tmp(&m.guest_dir)) {
+            push_mount(a, mount);
+        }
         for (flag, paths) in [
             ("--ro-bind", bind.ro),
             ("--bind", bind.rw),
             ("--dev-bind", bind.dev),
         ] {
             for path in paths {
-                if Path::new(path) != Path::new("/tmp") && Path::new(path).starts_with("/tmp") {
+                if under_tmp(path) {
                     push_args(a, &[flag, path, path]);
                 }
             }
@@ -159,12 +169,14 @@ pub(super) fn push_private_binds(
 /// Apply the resolved project mounts.
 pub(super) fn push_mounts(a: &mut Vec<String>, mounts: &[ResolvedMount]) {
     for m in mounts {
-        match m.mode {
-            MountMode::Ro => push_args(a, &["--ro-bind", &m.host_dir, &m.guest_dir]),
-            MountMode::Rw | MountMode::Cache => {
-                push_args(a, &["--bind", &m.host_dir, &m.guest_dir])
-            }
-        }
+        push_mount(a, m);
+    }
+}
+
+fn push_mount(a: &mut Vec<String>, m: &ResolvedMount) {
+    match m.mode {
+        MountMode::Ro => push_args(a, &["--ro-bind", &m.host_dir, &m.guest_dir]),
+        MountMode::Rw | MountMode::Cache => push_args(a, &["--bind", &m.host_dir, &m.guest_dir]),
     }
 }
 
