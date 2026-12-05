@@ -81,7 +81,6 @@ pub(crate) mod routes {
     pub(crate) const FILES: &str = "/api/files";
     pub(crate) const SEARCH: &str = "/api/search";
     pub(crate) const GIT: &str = "/api/git";
-    pub(crate) const CLIENT_PREFERENCES_IMPORT: &str = "/api/client/preferences/import";
     pub(crate) const CLIENT_PREFERENCES: &str = "/api/client/preferences/:device";
     pub(crate) const WEB_PAIR: &str = "/api/web/pair";
     pub(crate) const WEB_SESSIONS: &str = "/api/web/sessions";

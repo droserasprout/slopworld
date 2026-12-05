@@ -81,7 +81,6 @@ namespace SlopWorld
             public const string Files = "/api/files";
             public const string Search = "/api/search";
             public const string Git = "/api/git";
-            public const string ClientPreferencesImport = "/api/client/preferences/import";
             public const string ClientPreferences = "/api/client/preferences/:device";
             public const string WebPair = "/api/web/pair";
             public const string WebSessions = "/api/web/sessions";

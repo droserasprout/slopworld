@@ -68,26 +68,10 @@ page or preset. The desktop bridge binds HTTP requests to the same descriptor as
 the live socket and supplies an opaque endpoint identity. A different endpoint
 clears draft values. Reconnecting to the same descriptor keeps them.
 
-The existing profile importer preserves theme, highlighter, station, and usage
-icon IDs. Custom theme files still need to be imported on the corresponding
-Appearance page. The mod's sidebar layout does not correspond to the web tree's
-panes. Import maps the sidebar tab, visibility, width, project folds, open-file
-fold, and hidden/ignored and agent-state filters. The project filter
-(`sidebarFilter`) names projects; the import handler resolves those names to the
-IDs the client filter keeps, from the configuration it reads inside the import
-operation, and drops names without a project. It omits the game-only
-open-file split ratio (`sidebarFilesOpenFraction`), the mod's checkout choices
-(`sidebarWorktrees`, browser-local in the client), and
-`commandPaletteHistory`, which contains a different command inventory.
+The client does not import the mod's profile settings, keybindings or theme files;
+it starts from its own defaults.
 
-`autoConnect` is specific to a game that can run independently of the daemon.
-`statusbarGM`, `cursor`, `cursorGrayscale`, `temperatureUnit`,
-`ecoMode`, `ecoDim`, `displayMode`, `foregroundFps`, `vsync`, and
-`visualEffects` refer to game interfaces or rendering. They are omitted.
-RimWorld KeyPrefs are stored separately and do not use web shortcut IDs.
-
-Reset removes web preference overrides by key. Legacy sparse device documents
-still inherit imported settings until the device saves its first complete snapshot.
+Reset removes web preference overrides by key.
 Daemon form resets edit the draft using the defaults in config metadata. The sidebar
 owns its width through the edge handle and persists it in the device overlay.
 The About inventory comes from `just generate-client-attributions`.

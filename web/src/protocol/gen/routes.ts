@@ -15,7 +15,6 @@ import {
   BrowserSessionsSchema,
   CapabilitiesSchema,
   ClientPreferencesSchema,
-  ClientPreferencesImportSchema,
   ClientPreferencesUpdateSchema,
   ConfigPatchSchema,
   ConfigResultSchema,
@@ -471,11 +470,6 @@ export const routes = {
     scope: "root",
     GET: [EmptySchema, GitResultSchema],
     POST: [GitMutationReqSchema, AckSchema],
-  },
-  clientPreferencesImport: {
-    path: "/api/client/preferences/import",
-    scope: "root",
-    POST: [ClientPreferencesImportSchema, AckSchema],
   },
   clientPreferences: {
     path: "/api/client/preferences/:device",

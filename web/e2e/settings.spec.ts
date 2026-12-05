@@ -11,12 +11,6 @@ test("Settings changes reach a second device while the layout and sidebar stay l
     await expect(other.locator(".status")).toHaveText("connected");
 
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    const upload = page.getByLabel("Upload settings file");
-    await expect(upload).toBeVisible();
-    await upload.setInputFiles({
-      name: "SlopWorld.toml", mimeType: "text/plain", buffer: Buffer.from("fontSize = 14\n"),
-    });
-    await expect(upload).toHaveCount(0);
 
     // SlopWorld Calm is the default and always dark; color mode switches the
     // built-in SlopWorld palette.

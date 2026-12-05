@@ -115,8 +115,7 @@ test("the code reader follows the shared line-number and bat theme settings", as
     await expect.poll(async () => (await screen(page, numbered.session)).some((row) => /^\s*1\s+original$/.test(row)),
       { timeout: 15_000 }).toBe(true);
   } finally {
-    // The daemon config is shared by later specs, and any shared preference left set
-    // closes the Settings import offer that settings.spec.ts expects.
+    // The daemon config and shared preferences are shared by later specs.
     await codeSettings(page);
     await settings.getByRole("checkbox", { name: "Show line numbers" }).check();
     const theme = settings.getByRole("button", { name: "Syntax theme", exact: true });

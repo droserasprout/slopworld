@@ -55,8 +55,7 @@ export function pickerCommand<T>(app: AppContext, spec: {
 }
 
 /**
- * Recent command IDs, newest first, kept by this browser. Not a synced preference:
- * the first saved preference closes the one-time profile importer.
+ * Recent command IDs, newest first, kept by this browser, not a synced preference.
  */
 const HISTORY_KEY = "slopworld.palette.history";
 /** Rows a PgUp / PgDn moves. */
