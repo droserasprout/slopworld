@@ -260,7 +260,7 @@ fn board_cli_edits_are_transactional_and_survive_restart() {
     daemon.ready();
     let board = |daemon: &Daemon, args: &[&str]| -> serde_json::Value {
         let output = Command::new(env!("CARGO_BIN_EXE_slopctl"))
-            .arg("board")
+            .args(["--json", "board"])
             .args(args)
             .env("SLOPD_URL", format!("http://{}", daemon.address))
             .env("SLOPD_TOKEN", "lifecycle-secret")
@@ -289,22 +289,24 @@ fn board_cli_edits_are_transactional_and_survive_restart() {
             .as_slice(),
         )
         .unwrap();
-    let added = board(&daemon, &["add-column", project, "Review"]);
-    let columns = added["boards"][0]["columns"].as_array().unwrap();
+    // Columns go by name and cards by key; edits answer with what they changed.
+    let added = board(&daemon, &["add-column", "Review"]);
+    let columns = added["columns"].as_array().unwrap();
     let backlog = columns[0]["id"].as_str().unwrap();
     let review = columns[4]["id"].as_str().unwrap();
-    let added = board(&daemon, &["add-card", project, backlog, "Check protocol"]);
-    let card = added["boards"][0]["columns"][0]["cards"][0]["id"]
-        .as_str()
-        .unwrap();
-    board(&daemon, &["assign", project, card, "reviewer"]);
-    board(&daemon, &["link", project, card, "worktree", "checkout"]);
-    board(&daemon, &["comment", project, card, "Ready"]);
-    board(&daemon, &["move-card", project, review, card]);
-    board(
+    let added = board(
         &daemon,
-        &["move-column", project, review, "--before", backlog],
+        &["add-card", "--board", "Repo", backlog, "Check", "protocol"],
     );
+    assert_eq!(added["title"], "Check protocol");
+    let card = added["id"].as_str().unwrap();
+    let key = added["key"].as_str().unwrap();
+    board(&daemon, &["assign", key, "reviewer"]);
+    board(&daemon, &["link", key, "worktree", "checkout"]);
+    board(&daemon, &["comment", key, "Ready"]);
+    let moved = board(&daemon, &["move-card", key, "review"]);
+    assert_eq!(moved["column"], "Review");
+    board(&daemon, &["move-column", "Review", "--before", backlog]);
     // Inspect through an independent connection while the daemon is live.
     {
         let db = rusqlite::Connection::open(daemon.root.join("data/boards.sqlite3")).unwrap();
