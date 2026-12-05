@@ -93,7 +93,10 @@ export function MarkdownPreview(props: PreviewProps) {
     const reference = resolveReference(props.target.path, link.getAttribute("href") ?? "");
     if (reference.kind === "anchor") {
       const id = reference.id.startsWith(ID_PREFIX) ? reference.id : ID_PREFIX + reference.id;
-      root.querySelector(`[id="${CSS.escape(id)}"], a[name="${CSS.escape(id)}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      root.querySelector(`[id="${CSS.escape(id)}"], a[name="${CSS.escape(id)}"]`)?.scrollIntoView({
+        // The OS "reduce motion" setting jumps instead.
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start",
+      });
     } else if (reference.kind === "external") {
       void openUrl(app.hub.transport.kind, reference.url).catch(() => showNotice("Could not open the link", "danger"));
     } else if (reference.kind === "local") {
