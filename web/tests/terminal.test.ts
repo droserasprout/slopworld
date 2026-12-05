@@ -244,8 +244,10 @@ describe("renderer and latency", () => {
     const grid = (advance: number) => {
       const ctx = {
         fillRect: vi.fn(), fillText: vi.fn(), drawImage: vi.fn(), textRendering: "auto", font: "",
-        measureText: vi.fn((text: string) => ({ width: text.length * advance })),
+        // CJK advances two cells: it never joins a one-cell batch.
+        measureText: vi.fn((text: string) => ({ width: [...text].reduce((sum, ch) => sum + (ch > "\u3000" ? 2 : 1), 0) * advance })),
         setTransform: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
+        translate: vi.fn(), scale: vi.fn(),
       };
       const canvas = () => ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
       new TerminalRenderer(canvas(), defaultTheme, { family: "monospace", size: 14 }, canvas).paint(frame(["ab->cd", "日本"]), false);
@@ -253,6 +255,18 @@ describe("renderer and latency", () => {
     };
     // Monospace: the ASCII row is one call; the wide glyphs stay one call each.
     expect(grid(8)).toEqual(["ab->cd", "日", "本"]);
+  });
+
+  it("draws one-cell symbols beside ASCII in one call and fits wider ones alone", () => {
+    const ctx = {
+      fillRect: vi.fn(), fillText: vi.fn(), drawImage: vi.fn(), textRendering: "auto", font: "",
+      measureText: vi.fn((text: string) => ({ width: [...text].reduce((sum, ch) => sum + (ch === "⏺" ? 12 : 8), 0) })),
+      setTransform: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
+      translate: vi.fn(), scale: vi.fn(),
+    };
+    const canvas = () => ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
+    new TerminalRenderer(canvas(), defaultTheme, { family: "monospace", size: 14 }, canvas).paint(frame(["│ ab │⏺ ok"]), false);
+    expect(ctx.fillText.mock.calls.map((call) => call[0])).toEqual(["│ ab │", "⏺", " ok"]);
   });
 
   it("without textRendering, draws a run in one call only when the font joins no glyphs", () => {
