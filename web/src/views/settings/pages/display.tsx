@@ -10,10 +10,12 @@ export function DisplaySettings() {
   const { hub } = useApp();
   const c = controls();
   const error = useValue(windowError);
-  if (hub.transport.kind === "browser") return <p>Window controls are available in the desktop app.</p>;
+  // A browser shows the controls greyed out rather than an empty page.
+  const browser = hub.transport.kind === "browser";
+  const hint = browser ? "Available in the desktop app." : undefined;
   return <Group title="Window" scope="device">
-    {c.check("device", "fullscreen", "Fullscreen", true)}
-    {c.check("device", "inhibitScreensaver", "Inhibit screensaver", true)}
+    {c.check("device", "fullscreen", "Fullscreen", true, hint, browser)}
+    {c.check("device", "inhibitScreensaver", "Inhibit screensaver", true, hint, browser)}
     <Status error={error()} />
   </Group>;
 }
