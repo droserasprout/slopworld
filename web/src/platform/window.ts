@@ -9,6 +9,11 @@ import { bindBrowserFullscreen } from "./fullscreen";
 
 export const windowError = new Value("");
 
+/** WebKit's inspector for the desktop window. */
+export function openDevtools(): void {
+  invoke("window_open_devtools").catch((error) => windowError.set(describeError(error)));
+}
+
 export function bindWindow(app: AppContext): void {
   const { hub, services: { preferences, jukebox } } = app;
   const stop = () => {

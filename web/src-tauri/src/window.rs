@@ -1,4 +1,4 @@
-//! Apply GTK idle inhibition for the desktop window.
+//! Apply GTK idle inhibition for the desktop window, and open its inspector.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -44,6 +44,12 @@ fn set_idle_inhibit(window: &tauri::WebviewWindow, enabled: bool) -> Result<(), 
         cookie.store(0, Ordering::Relaxed);
     }
     Ok(())
+}
+
+/// WebKit's inspector, for profiling the webview itself (the `devtools` feature).
+#[tauri::command]
+pub fn window_open_devtools(window: tauri::WebviewWindow) {
+    window.open_devtools();
 }
 
 #[derive(serde::Serialize)]
