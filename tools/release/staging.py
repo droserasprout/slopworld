@@ -41,7 +41,6 @@ def stage_system(payload: Path, binary_dir: Path, product: str) -> None:
 def stage_notices(payload: Path, copyright_path: str) -> None:
     destination = payload / copyright_path
     copy_file(ROOT / 'LICENSE', destination)
-    shutil.copytree(ROOT / 'licenses', destination.parent / 'third-party')
 
 
 def normalize_permissions(directory: Path, binaries: Path, executables: tuple[Path, ...] = ()) -> None:
@@ -56,7 +55,7 @@ def stage_sidecar(payload: Path, binary_dir: Path, revision: str, version: str) 
     cli_completions.stage(ROOT / 'packaging/completions', payload / 'usr/share', ('slopcar',))
     notices = payload / 'usr/share/licenses/slopcar'
     copy_file(ROOT / 'LICENSE', notices / 'LICENSE')
-    copy_file(ROOT / 'licenses/slopcar/THIRD-PARTY-NOTICES.txt', notices / 'THIRD-PARTY-NOTICES.txt')
+    copy_file(ROOT / 'slopcar/THIRD-PARTY-NOTICES.txt', notices / 'THIRD-PARTY-NOTICES.txt')
     documentation = payload / 'usr/share/doc/slopcar'
     copy_file(ROOT / 'slopcar/README.md', documentation / 'README.md')
     metadata(documentation, revision, version)

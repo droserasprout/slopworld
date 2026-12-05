@@ -77,7 +77,6 @@ COPY --from=runtime / /
 COPY --from=build --chmod=755 /build/target/release/slopd /usr/local/bin/slopd
 COPY --from=build --chmod=755 /build/target/release/slopctl /usr/local/bin/slopctl
 COPY LICENSE /usr/share/licenses/slopworld/LICENSE
-COPY licenses/ /usr/share/licenses/slopworld/third-party/
 
 COPY --chmod=755 slopcar/entrypoint.sh /usr/local/bin/slopcar-entrypoint
 COPY --chmod=755 slopcar/doctor.sh /usr/local/bin/slopcar-doctor

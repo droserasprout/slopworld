@@ -47,7 +47,6 @@ def package_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     files = {
         'slopd/slopd.service': 'ExecStart=%h/.local/bin/slopd\nKillMode=process\n',
         'LICENSE': 'license',
-        'licenses/NOTICE.txt': 'notice',
     }
     for binary in release_staging.BINARIES:
         files[f'target/release/{binary}'] = 'binary fixture'
@@ -78,7 +77,6 @@ def test_system_layout_permissions_and_snapshot_version(
         assert (documentation / 'REVISION').read_text() == 'revision\n'
         for name in (
             'usr/share/licenses/slopctl/LICENSE',
-            'usr/share/licenses/slopctl/third-party/NOTICE.txt',
             'usr/share/doc/slopctl/README.Fedora',
             'usr/share/bash-completion/completions/slopctl',
         ):
@@ -175,6 +173,6 @@ def test_real_rpm_archive_round_trip(package_inputs: Path, tmp_path: Path) -> No
     payload = execute(['rpm2cpio', str(archive)], capture_output=True).stdout
     execute(['cpio', '-idm', '--quiet'], cwd=extracted, input=payload, capture_output=True)
     assert (extracted / 'usr/share/doc/slopctl/VERSION').read_text() == '1.0.0\n'
-    assert (extracted / 'usr/share/licenses/slopctl/third-party/NOTICE.txt').is_file()
+    assert (extracted / 'usr/share/licenses/slopctl/LICENSE').is_file()
     assert (extracted / 'usr/bin/slopctl').stat().st_mode & 0o777 == 0o755
     assert not (extracted / 'usr/lib/systemd').exists()

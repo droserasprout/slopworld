@@ -3,7 +3,7 @@
 //! The daemon's emulator already resolved the screen, so a row only carries SGR colour
 //! escapes, CHA column markers, private `CSI <scalars>;<cells> z` cluster markers and
 //! OSC 8 links. Daemon columns own glyph widths: never re-derive them from Unicode
-//! tables or font metrics. Ported from the RimWorld client's `Sgr.cs`.
+//! tables or font metrics.
 
 import type { Theme, Rgb } from "./theme";
 

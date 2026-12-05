@@ -56,7 +56,7 @@ note = "small on purpose - this is Codicons' inline status dot, and the sidebar'
 [agents]
 glyph = "cod-robot"
 code = "ec20"
-note = "An actual robot. RobotFace_south is a colored pawn faceplate. A flat tint makes it a blob at this size."
+note = "An actual robot."
 
 [files]
 glyph = "cod-folder"
@@ -84,7 +84,7 @@ note = "open book for the Library's saved items and presets"
 [usage]
 glyph = "cod-credit_card"
 code = "eac9"
-note = "the Usage options row, which used to draw a lump of ThingDefOf.Silver: money, but the game's money, on a page about what an API bills"
+note = "the Usage options row"
 
 [link]
 glyph = "cod-link"
@@ -173,9 +173,9 @@ note = "ginger checkout silhouette; individually fitted within the action-icon m
 [collapse_all]
 glyph = "cod-collapse_all"
 code = "eac5"
-note = "the web sidebar's Fold all header action; the mod used RimWorld's TexButton.Collapse"
+note = "the web sidebar's Fold all header action"
 
 [expand_all]
 glyph = "cod-expand_all"
 code = "eb95"
-note = "the web sidebar's Unfold all header action; the mod used RimWorld's TexButton.Reveal"
+note = "the web sidebar's Unfold all header action"

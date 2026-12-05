@@ -97,7 +97,7 @@ def main() -> None:
         ]
         body = '\n\n'.join(bodies)
         sections.append(f'{header}\n\n{body}')
-    destination = ROOT / 'licenses/slopcar/THIRD-PARTY-NOTICES.txt'
+    destination = ROOT / 'slopcar/THIRD-PARTY-NOTICES.txt'
     destination.parent.mkdir(parents=True, exist_ok=True)
     content = '\n\n'.join(sections) + '\n'
     if not destination.exists() or destination.read_text(encoding='utf-8') != content:

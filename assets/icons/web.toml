@@ -88,8 +88,7 @@ glyph = "cod-project"
 code = "eb30"
 note = "the Board view: columns of cards"
 
-# Usage window icons (mod `UsageReadout.Icons`): one Codicon per RimWorld item the mod
-# drew, so saved and imported choices keep their item IDs.
+# Usage window icons.
 
 [usage_flame]
 glyph = "cod-flame"

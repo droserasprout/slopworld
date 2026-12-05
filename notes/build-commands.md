@@ -57,13 +57,13 @@ once and emit two packages: `slopd` owns the daemon and service and depends on
 `slopctl`; `slopctl` owns the independent CLI and its completions. `slopcar` is an
 independent sidecar package.
 Packages have disjoint file ownership and retain coordinated versions. Each
-native product carries canonical notices under its own documentation/license
-path; notice inventories remain conservative while the Rust crate is shared.
+native product carries the SlopWorld `LICENSE` under its own documentation/license
+path; third-party [attribution](core-attribution.md) lives on the About page.
 Arch runtime metadata and source payload ownership live in `packaging/arch/packages.sh`.
 Source installs mirror these owners: `daemon-install` includes `cli-install`, and
 `daemon-uninstall` retains the CLI.
 The root `install`/`uninstall` recipes combine native components. Package
-only tracked runtime assets and [notices](core-attribution.md). Build Debian packages
+only tracked runtime assets. Build Debian packages
 on the target distribution.
 Container output publishes only after checks pass. Its temporary mount needs 0755
 for Arch's mapped build UID. Disable SELinux relabeling of repositories/worktree metadata.

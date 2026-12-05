@@ -7,8 +7,6 @@ To run the daemon in a container, see [Sidecar mode](../installation/sidecar.md)
 
 ## Prepare your tools
 
-<img src="../images/quickstart-binaries.jpg" alt="Binaries settings showing detected command tools and desktop integrations, with missing tools marked not found" align="right" width="280">
-
 Install the optional CLI tools you want to use on the machine running the daemon. In sidecar mode, that means inside the container.
 
 Common choices include the following tools.
@@ -22,8 +20,6 @@ Common choices include the following tools.
 To launch another CLI, add a [custom command preset](../workspace/command-presets.md#custom-presets).
 
 ## Prepare the workspace
-
-<img src="../images/quickstart-code-settings.jpg" alt="Code appearance settings with pager, syntax highlighter, line numbers, and theme" align="right" width="280">
 
 The sidebar holds your agents, files, and Git changes. Select an agent, then
 press T or choose **Terminal** from its context menu. With the terminal window
@@ -54,11 +50,6 @@ restarting, and removing the terminal tab.
 Press **F12** to toggle the terminal. Press **?** on the main screen for keyboard shortcuts.
 
 ## Add a project
-
-<div class="screenshot-stack">
-<img src="../images/quickstart-add-project.jpg" alt="Sidebar add menu with Project highlighted" width="280">
-<img src="../images/quickstart-project-settings.jpg" alt="Project settings with a name and repository directory filled in, ready to save" width="280">
-</div>
 
 1. Open **[+] > Project** in the sidebar.
 2. Give the project a name and set its directory to the absolute path of your repository on the host (or inside the container if you're in sidecar mode).

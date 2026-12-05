@@ -82,4 +82,4 @@ deps-restore: tools-restore
 
 # Update every dependency graph, then regenerate notices
 [group('Maintain')]
-deps-update: deps-update-tools deps-update-rust generate-daemon-licenses generate-sidecar-licenses
+deps-update: deps-update-tools deps-update-rust generate-client-attributions generate-sidecar-licenses

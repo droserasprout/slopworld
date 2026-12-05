@@ -78,10 +78,10 @@ describe("usage figures", () => {
 
 describe("usage icons", () => {
   it("keeps built-in icons, honors choices and gives others distinct pool icons", () => {
-    const slots = usageIconSlots({ usageIcons: { claude_week: "Gold" } }, ["zz_new", "claude_session"], ["aa_other"]);
+    const slots = usageIconSlots({ usageIcons: { claude_week: "briefcase" } }, ["zz_new", "claude_session"], ["aa_other"]);
     expect(slots.get("claude_session")).toBe("usage_flame");
     expect(slots.get("claude_week")).toBe("usage_briefcase");
-    // Uranium first for polled rows; Jade is a built-in's, so the next free pool icon.
+    // lightbulb first for polled rows; gem is a built-in's, so the next free pool icon.
     expect(slots.get("zz_new")).toBe("usage_lightbulb");
     expect(slots.get("aa_other")).toBe("usage_chip");
   });
