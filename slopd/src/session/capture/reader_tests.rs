@@ -685,6 +685,34 @@ fn snapshot_seed_restores_primary_history_cursor_and_title() {
 }
 
 #[test]
+fn snapshot_seed_leaves_no_row_colours_on_later_rows_or_the_pen() {
+    // tmux ends a captured row with its colours still set and starts the next from default.
+    let mut seeded = SessionEmu::new(20, 3);
+    seed_emulator(
+        &mut seeded,
+        &crate::tmux::Screen {
+            bracketed_paste: false,
+            mouse: Default::default(),
+            lines: vec![
+                "\x1b[42mgreen".into(),
+                "plain".into(),
+                "\x1b[44mblue".into(),
+            ],
+            cx: 5,
+            cy: 1,
+            title: String::new(),
+            alt_screen: false,
+        },
+        3,
+    );
+    // An application that wrote with its default pen keeps writing without an SGR.
+    seeded.feed(b"!");
+    let mut direct = SessionEmu::new(20, 3);
+    direct.feed(b"\x1b[42mgreen\x1b[0m\r\nplain!\r\n\x1b[44mblue\x1b[0m");
+    assert_eq!(seeded.render().lines, direct.render().lines);
+}
+
+#[test]
 fn snapshot_seed_keeps_primary_history_out_of_alternate_screen() {
     let mut emu = SessionEmu::new(20, 2);
     seed_emulator(

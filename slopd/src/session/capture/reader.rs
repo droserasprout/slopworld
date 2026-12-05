@@ -240,6 +240,10 @@ impl DrawSchedule {
     }
 }
 
+/// tmux starts every captured line from default attributes and may end one with colours
+/// still set, so reset before each CRLF; CRLF starts the next line in column zero.
+const LINE_BREAK: &str = "\x1b[0m\r\n";
+
 // Adapt tmux's combined history/viewport snapshot to the emulator's separate buffers.
 fn seed_emulator(e: &mut SessionEmu, cap: &crate::tmux::Screen, rows: u16) {
     let mut seed = String::new();
@@ -249,9 +253,8 @@ fn seed_emulator(e: &mut SessionEmu, cap: &crate::tmux::Screen, rows: u16) {
         if split > 0 {
             // CUP homes the cursor; SGR 0 resets text attributes before replaying history.
             seed.push_str("\x1b[H\x1b[0m");
-            // CRLF starts each captured line in column zero, advancing or scrolling the grid.
-            seed.push_str(&cap.lines.get(..split).unwrap_or_default().join("\r\n"));
-            seed.push_str("\r\n");
+            seed.push_str(&cap.lines.get(..split).unwrap_or_default().join(LINE_BREAK));
+            seed.push_str(LINE_BREAK);
         }
         // DECSET 1049 saves the primary cursor and enters a cleared alternate screen.
         seed.push_str("\x1b[?1049h");
@@ -261,8 +264,10 @@ fn seed_emulator(e: &mut SessionEmu, cap: &crate::tmux::Screen, rows: u16) {
     };
     // Start the visible content at home with default text attributes.
     seed.push_str("\x1b[H\x1b[0m");
-    // CRLF preserves captured line boundaries without carrying the previous column.
-    seed.push_str(&visible.join("\r\n"));
+    seed.push_str(&visible.join(LINE_BREAK));
+    // The application's pen is not captured. Leave the default rather than the last row's
+    // colours, or cells it writes later, assuming its own pen, take those colours.
+    seed.push_str("\x1b[0m");
     // CUP restores the cursor using one-based row and column coordinates.
     seed.push_str(&format!("\x1b[{};{}H", cap.cy + 1, cap.cx + 1));
     if cap.bracketed_paste {
