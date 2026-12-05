@@ -9,7 +9,7 @@ import { toFrame } from "../src/terminal/frames";
 import { TerminalLatency } from "../src/terminal/latency";
 import { linkAt, urlAt } from "../src/terminal/links";
 import { PendingScroll, TerminalWheel } from "../src/terminal/mouse";
-import { TerminalRenderer } from "../src/terminal/renderer";
+import { TerminalRenderer, wantsEmoji } from "../src/terminal/renderer";
 import { Selection } from "../src/terminal/selection";
 import { defaultTheme } from "../src/terminal/theme";
 
@@ -255,6 +255,34 @@ describe("renderer and latency", () => {
     expect(grid(8)).toEqual(["ab->cd", "日", "本"]);
   });
 
+  it("draws emoji presentation with the color faces first and keeps a joined sequence whole", () => {
+    const ctx = {
+      fillRect: vi.fn(), drawImage: vi.fn(), textRendering: "auto", font: "",
+      measureText: vi.fn(() => ({ width: 8 })),
+      setTransform: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
+      fillText: vi.fn(),
+    };
+    const drawn: [string, string][] = [];
+    ctx.fillText.mockImplementation((text: string) => drawn.push([text, ctx.font]));
+    const canvas = () => ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
+    const font = { family: '"Mono", monospace', emoji: '"Noto Color Emoji", "Mono", monospace', size: 14 };
+    // A wide default-emoji base, a ZWJ cluster from the daemon, then a text-default arrow.
+    new TerminalRenderer(canvas(), defaultTheme, font, canvas)
+      .paint(frame(["😐\x1b[3G\x1b[4;2z😶\u200d🌫\ufe0f\x1b[5G↔"]), false);
+    expect(drawn).toEqual([
+      ["😐", '14px "Noto Color Emoji", "Mono", monospace'],
+      ["😶\u200d🌫\ufe0f", '14px "Noto Color Emoji", "Mono", monospace'],
+      ["↔", '14px "Mono", monospace'],
+    ]);
+  });
+
+  it("asks for emoji presentation only where Unicode does", () => {
+    for (const glyph of ["😐", "😶\u200d🌫\ufe0f", "🙂\u200d↔", "☺\ufe0f", "1\ufe0f\u20e3", "👍🏽", "🇫🇷", "🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}"]) {
+      expect(wantsEmoji(glyph), glyph).toBe(true);
+    }
+    for (const glyph of ["↔", "☺", "😐\ufe0e", "©", "a", "界"]) expect(wantsEmoji(glyph), glyph).toBe(false);
+  });
+
   it("scrolls history by moving painted rows, and between lines without painting", () => {
     const { ctx, renderer } = mockRenderer();
     const lines = ["a", "b", "c", "d"];
@@ -292,6 +320,11 @@ describe("renderer and latency", () => {
     const font = terminalFontSpec({ family: 'Space "Mono"', size: 16 }, ["Noto Sans Mono", "Noto Sans Mono"]);
     expect(font.family).toContain('"Space \\22 Mono\\22 "');
     expect(font.family.match(/"Noto Sans Mono"/g)).toHaveLength(1);
+  });
+
+  it("puts color emoji faces before the terminal font for emoji presentation", () => {
+    const font = terminalFontSpec({ family: "Mono", size: 14 }, ["DejaVu Sans", "Twemoji"]);
+    expect(font.emoji).toBe(`"Twemoji", "Noto Color Emoji", ${font.family}`);
   });
 });
 

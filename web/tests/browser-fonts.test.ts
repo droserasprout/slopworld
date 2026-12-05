@@ -4,8 +4,8 @@ import { browserFontFallbacks, terminalFontSpec } from "../src/platform/fonts";
 afterEach(() => vi.unstubAllGlobals());
 
 const primary = { hash: "a".repeat(64), coverage: [[0x20, 0x7e]] };
-const fallback = { hash: "b".repeat(64), coverage: [[0x1f600, 0x1f600]] };
-const alias = (font: typeof primary) => `slop-${font.hash}`;
+const fallback = { family: "Noto Color Emoji", hash: "b".repeat(64), coverage: [[0x1f600, 0x1f600]] };
+const alias = (font: { hash: string; family?: string }) => `slop-${font.family?.includes("Emoji") ? "emoji-" : ""}${font.hash}`;
 
 it("registers the daemon's ordered coverage and eagerly loads only the primary font", async () => {
   const add = vi.fn();
@@ -34,8 +34,11 @@ it("registers the daemon's ordered coverage and eagerly loads only the primary f
     source: `url("/api/fonts/${fallback.hash}")`,
     descriptors: { unicodeRange: "U+1f600" },
   });
-  expect(terminalFontSpec({ family: "Selected Font", size: 14 }, chain, "browser").family)
-    .toMatch(new RegExp(`^"${alias(primary)}", "${alias(fallback)}", "Selected Font"`));
+  const spec = terminalFontSpec({ family: "Selected Font", size: 14 }, chain, "browser");
+  expect(spec.family).toMatch(new RegExp(`^"${alias(primary)}", "${alias(fallback)}", "Selected Font"`));
+  // The daemon's emoji face leads emoji presentation; its alias keeps that role.
+  expect(alias(fallback)).toBe(`slop-emoji-${fallback.hash}`);
+  expect(spec.emoji).toMatch(new RegExp(`^"${alias(fallback)}", "Noto Color Emoji", "${alias(primary)}"`));
 });
 
 it("drops a stale catalog and retries an unavailable catalog after reconnect", async () => {

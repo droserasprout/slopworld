@@ -43,6 +43,8 @@ export function setTerminalFont(preference: Partial<TerminalFontPreference>): vo
 }
 
 const fallback = ["JetBrainsMono Nerd Font Mono", "JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono", "Noto Color Emoji"];
+/** Color emoji families, by name; daemon faces carry `emoji` in their alias. */
+const isEmojiFamily = (name: string) => /emoji/i.test(name);
 const nativeFallbacks = new Map<string, Promise<readonly string[]>>();
 
 export function terminalFontSpec(preference: TerminalFontPreference, resolved: readonly string[] = [], host: ClipboardHost = "tauri"): FontSpec {
@@ -51,8 +53,9 @@ export function terminalFontSpec(preference: TerminalFontPreference, resolved: r
     ...fallback,
   ].filter(Boolean))];
   // Quote font names and escape CSS string delimiters.
-  const family = names.map((name) => `"${name.replace(/["\\\r\n\f]/g, (char) => `\\${char.charCodeAt(0).toString(16)} `)}"`).join(", ");
-  return { size: preference.size, family: `${family}, monospace` };
+  const quote = (list: readonly string[]) => list.map((name) => `"${name.replace(/["\\\r\n\f]/g, (char) => `\\${char.charCodeAt(0).toString(16)} `)}"`).join(", ");
+  const family = `${quote(names)}, monospace`;
+  return { size: preference.size, family, emoji: `${quote(names.filter(isEmojiFamily))}, ${family}` };
 }
 
 export function systemFontFallbacks(host: ClipboardHost, family: string): Promise<readonly string[]> {
@@ -81,6 +84,7 @@ export function watchPixelRatio(changed: () => void): () => void {
 }
 
 interface BrowserFont {
+  readonly family?: string;
   readonly hash: string;
   readonly coverage: readonly (readonly [number, number])[];
 }
@@ -97,7 +101,9 @@ function registerFace(font: BrowserFont): FontFace {
     return first === last ? `U+${start}` : `U+${start}-${last.toString(16)}`;
   }).join(", ");
   const url = media.fontObject.replace(":hash", font.hash);
-  const face = new FontFace(`slop-${font.hash}`, `url("${url}")`, { unicodeRange: range });
+  // The alias keeps the emoji role visible to `terminalFontSpec`.
+  const alias = isEmojiFamily(font.family ?? "") ? `slop-emoji-${font.hash}` : `slop-${font.hash}`;
+  const face = new FontFace(alias, `url("${url}")`, { unicodeRange: range });
   document.fonts.add(face);
   browserFaces.set(font.hash, face);
   return face;
