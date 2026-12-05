@@ -194,8 +194,8 @@ const SCROLL_HEADROOM: usize = 1_000;
 /// can capture a later screen than the live sequence it carries. The difference of
 /// two counts, read from the same emulator state as each snapshot's rows, is the
 /// distance without either problem. A burst the grid could not measure, or history
-/// that was discarded rather than scrolled, advances it by `UNMEASURED`, which is
-/// more than any client keeps: clients restart their history rows.
+/// that was discarded rather than scrolled, or reflowed by a resize, advances it by
+/// `UNMEASURED`, which is more than any client keeps: clients restart their history rows.
 #[derive(Default)]
 struct Scrolled(u64);
 
@@ -220,6 +220,11 @@ impl Scrolled {
             _ => 0,
         };
         self.0 = self.0.saturating_add(grown);
+    }
+
+    /// History rows were rewritten in place: no earlier count locates them.
+    fn discard(&mut self) {
+        self.0 = self.0.saturating_add(Self::UNMEASURED);
     }
 }
 
@@ -493,7 +498,10 @@ impl SessionEmu {
         {
             self.term.grid_mut().clear_history();
         }
-        // A shrink pushes rows into history. Clients restart on a new size anyway.
+        // Reflow rewrites history rows. A client that saw the size change restarts on
+        // it, but one whose frames skipped a size and back (another client resized the
+        // session meanwhile) would keep rows that no longer line up.
+        self.scrolled.discard();
         self.trim_history();
     }
 
