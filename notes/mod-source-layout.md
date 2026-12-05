@@ -28,7 +28,7 @@ Handwritten types use `SlopWorld`; generated protobuf types use `SlopWorld.Wire`
 | `UI/Browsing/`, `UI/Readers/`, `UI/Views/` | Shared scopes/trees, reader lifetime, and feature views. See [readers](mod-file-readers.md). |
 | `UI/Forms/`, `UI/Dialogs/`, `UI/Async/` | Reusable fields, window lifetimes, and request guards. Callers own validation and transport. See [focus](ui-focus.md) and [dialogs](mod-ui-windows.md). |
 | `UI/Terminal/` | Terminal rendering and the panel. Input, history and links were deleted on 2026-12-05 after the TS client covered them (`web/src/hub/terminal.ts`, `web/src/terminal/`, `web/src/views/terminal/`); see [terminal](mod-terminal.md). |
-| `UI/Settings/` | Settings pages and drafts. See [apply boundaries](ui-settings.md). |
+| `UI/Settings/` | Deleted on 2026-12-05 after the Audio page comparison; the pages live in `web/src/views/settings/`. `Settings/` stays while kept jukebox and terminal code reads it. |
 
 Game-free source linking belongs to [C# tests](test-csharp.md) and
 [IPC benchmarks](../bench/ipc/README.md).

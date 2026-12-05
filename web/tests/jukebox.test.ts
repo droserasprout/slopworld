@@ -445,3 +445,11 @@ it("plays Spotify here one track per response, following on and waiting while no
     vi.useRealTimers();
   }
 });
+
+it("labels audio devices like the mod: system routes by name, others by name and id", async () => {
+  const { deviceLabel } = await import("../src/views/settings/pages/audio");
+  expect(deviceLabel({ id: "pulse", name: "pulse" })).toBe("PulseAudio");
+  expect(deviceLabel({ id: "default" })).toBe("System default");
+  expect(deviceLabel({ id: "hw:1,0", name: "hw:1,0" })).toBe("hw:1,0");
+  expect(deviceLabel({ id: "alsa_output.usb", name: "USB DAC" })).toBe("USB DAC (alsa_output.usb)");
+});
