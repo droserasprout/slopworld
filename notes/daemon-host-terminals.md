@@ -2,7 +2,7 @@
 
 Saved host shells are restartable sidebar tabs, separate from sandboxed agents and
 [temporary errands](daemon-library.md). Their records retain identity, project, last
-observed directory, and autostart policy. They have no colonist or private sandbox
+observed directory, and autostart policy. They have no private sandbox
 state; exit evidence goes to the daemon journal.
 
 `application/host_records.rs` owns registration and path edits through shared
