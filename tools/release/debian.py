@@ -11,7 +11,6 @@ from pathlib import Path
 from tools import ROOT
 from tools.release import staging as shared
 from tools.release.staging import copy_file
-from tools.release.staging import stage_mod
 from tools.utils import run
 
 
@@ -30,9 +29,9 @@ def package(
     architecture: str,
     binary_dir: Path | None = None,
     *,
-    product: str = 'slopworld',
+    product: str,
 ) -> Path:
-    if product not in shared.PRODUCTS:
+    if product not in shared.NATIVE_PRODUCTS:
         raise ValueError(f'Unsupported product: {product}')
     version_field = debian_version(version)
     if architecture not in ('amd64', 'arm64'):
@@ -44,22 +43,15 @@ def package(
     with tempfile.TemporaryDirectory(prefix='.debian-', dir=output) as temporary:
         workspace = Path(temporary)
         staging = workspace / product
-        if product == 'slopcar':
-            shared.stage_sidecar(staging, binary_dir or ROOT / 'target/release', revision, version)
-        elif product == 'slopweb':
-            shared.stage_slopweb(staging, revision, version, binary_dir)
-        else:
-            shared.stage_system(staging, binary_dir or ROOT / 'target/release', product)
-            if product == 'slopworld':
-                stage_mod(staging / 'usr/share/slopworld/SlopWorld', revision, version)
-            copy_file(ROOT / 'packaging/debian/README.Debian', staging / f'usr/share/doc/{product}/README.Debian')
-            shared.metadata(staging / f'usr/share/doc/{product}', revision, version)
-            shared.stage_notices(staging, f'usr/share/doc/{product}/copyright')
+        shared.stage_system(staging, binary_dir or ROOT / 'target/release', product)
+        copy_file(ROOT / 'packaging/debian/README.Debian', staging / f'usr/share/doc/{product}/README.Debian')
+        shared.metadata(staging / f'usr/share/doc/{product}', revision, version)
+        shared.stage_notices(staging, f'usr/share/doc/{product}/copyright')
         # dpkg-shlibdeps requires a source control file even for binary-only staging.
         source_control = workspace / 'debian/control'
         source_control.parent.mkdir()
         source_control.write_text(f'Source: {product}\n\nPackage: {product}\nArchitecture: any\n')
-        binary = staging / ('usr/share/slopweb/slopweb-host' if product == 'slopweb' else f'usr/bin/{product}')
+        binary = staging / f'usr/bin/{product}'
         result = run(
             ['dpkg-shlibdeps', '-O', str(binary)],
             cwd=workspace,
@@ -79,7 +71,7 @@ def package(
         control = staging / 'DEBIAN/control'
         control.parent.mkdir()
         control.write_text(
-            (ROOT / ('packaging/debian/control' if product == 'slopworld' else f'packaging/debian/{product}.control'))
+            (ROOT / f'packaging/debian/{product}.control')
             .read_text()
             .format(version=version_field, architecture=architecture, shared_libraries=dependencies)
         )

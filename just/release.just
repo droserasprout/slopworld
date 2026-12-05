@@ -20,11 +20,18 @@ release-package:
 release-ci-prepare mode='release':
     uv run --locked python -m tools.release.ci prepare {{ if mode == 'preview' { '--preview' } else { '' } }}
 
-# Build release packages after the workflow's tests pass
+# Build one architecture's release packages after the workflow's tests pass
+[arg('mode', pattern='^(release|preview)$')]
+[arg('arch', pattern='^(amd64|arm64)$')]
+[group('release')]
+release-ci-package mode='release' arch='amd64':
+    uv run --locked python -m tools.release.ci package --arch {{ arch }} {{ if mode == 'preview' { '--preview' } else { '' } }}
+
+# Add the installer, checksums, notes and manifest to every architecture's packages
 [arg('mode', pattern='^(release|preview)$')]
 [group('release')]
-release-ci-package mode='release':
-    uv run --locked python -m tools.release.ci package {{ if mode == 'preview' { '--preview' } else { '' } }}
+release-ci-assemble mode='release':
+    uv run --locked python -m tools.release.ci assemble {{ if mode == 'preview' { '--preview' } else { '' } }}
 
 # Verify downloaded checksums and identity without compiling
 [arg('mode', pattern='^(release|preview)$')]
@@ -37,7 +44,3 @@ release-ci-verify mode='release':
 release-ci-publish:
     uv run --locked python -m tools.release.ci publish
 
-# Build separate sidecar distro packages for one Linux architecture
-[group('release')]
-release-sidecar architecture='amd64':
-    uv run --locked python -m tools.release.sidecar {{ quote(architecture) }}

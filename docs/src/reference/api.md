@@ -10,7 +10,7 @@ for fields. This page covers transport and behavior beyond the schema.
 
 Read the URL and token from the [endpoint file](paths.md#daemon-configuration).
 Send `x-slop-token` on HTTP requests and the WebSocket upgrade request.
-Use protocol version 2 and upgrade the daemon, mod, and CLI together.
+Use protocol version 2 and upgrade the daemon, client, and CLI together.
 HTTP has no version negotiation; WebSocket requires `slopworld.protobuf.v2`
 or its compressed variant.
 
@@ -42,8 +42,7 @@ receives HTTP 409. Closing the response releases this listener's station socket.
 
 `GET /media/radio/title?listener=UUID` returns JSON with the current ICY `title`
 (string or null). HTTP 404 means the listener is absent. Both endpoints require root
-authorization. In slopweb, use the same paths prefixed with `/host`. The same-origin
-host supplies the daemon credential.
+authorization.
 
 ## WebSocket
 
@@ -87,7 +86,7 @@ Catalogs arrive on connect and again when changed.
 ### Audio state
 
 Audio state contains `playing`, `source`, `volume`, `error`, `title`, and optional
-`session`. Station titles come from ICY metadata; stream URLs are not sent to the mod.
+`session`. Station titles come from ICY metadata; stream URLs are not sent to clients.
 
 A volume-only write or source selection defaults to zero gain when `volume` is
 absent. With `shared_audio_transport` advertised, a client can set `keep_volume`
@@ -176,8 +175,17 @@ Storage requests may finish after the client disconnects.
 | `move-card` | `card`, destination `column`, optional card ID in `before` |
 | `title`, `describe`, `assign`, `comment` | `card`, value in `text`. Empty assignment clears the assignee. Comments use the authenticated author. |
 | `link`, `unlink` | `card`, resource `kind`, target in `text` |
+| `priority` | `card`, `low`, `medium`, `high` or `urgent` in `text`; empty clears it |
+| `label`, `unlabel` | `card`, label in `text`. Labels match case-insensitively and hold at most 40 characters. |
+| `add-check` | `card`, item text in `text` |
+| `check`, `uncheck`, `remove-check` | `card`, checklist item ID in `entry_id` |
+| `edit-check` | `card`, checklist item ID in `entry_id`, replacement `text` |
+| `attach` | `card`, image bytes in `data`, `image/png`, `image/jpeg`, `image/gif` or `image/webp` in `kind`, optional file name in `text`. At most 10 MiB. |
+| `detach` | `card`, attachment ID in `text` |
 | `remove-card` | `card` |
 | `delete-archive` | `confirm` set to true |
+
+`GET /api/boards/attachments/:id` returns a `BoardAttachmentData` with the picture's MIME type and bytes. It needs board Read access, and an attachment on a board outside the caller's selection answers 404. Cards list attachment metadata only.
 
 Archived boards support browsing, moving a card out, and confirmed permanent deletion. Project removal archives the board. Moving to Done only changes the card’s position.
 

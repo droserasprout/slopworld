@@ -14,7 +14,8 @@ warning_level = "host_control"
 escapes = "Agents can change Claude Code hooks and MCP servers, which run in other agents and in host Claude Code"
 # Create the directory on first launch so a first login inside an agent persists.
 cache = ["~/.claude"]
-# Claude Code rewrites this file in place when it is a bind mount.
+# Claude Code rewrites this file in place when it is a bind mount. Launch creates
+# it as `{}` when missing (`sandbox/claude.rs`), so first-run setup persists.
 rw = ["~/.claude.json"]
 # Claude Code stores temporary work in /tmp/claude-0/; keep it across restarts.
 private = ["~/.claude/projects", "/tmp/claude-0"]

@@ -4,11 +4,13 @@
 use anyhow::Result;
 use std::future::Future;
 
+mod librespot;
+pub(crate) use librespot::Opened as LibrespotOpened;
 mod navigation;
 mod ncspot;
 mod request;
 pub(crate) use request::AudioReq;
-use request::{Change, Direction, Reply, Source};
+use request::{Change, Reply, Source};
 
 /// Session lifecycle operations needed by the managed Spotify player.
 /// Implementations retain their normal lifecycle guards and rollback behavior,
@@ -17,6 +19,7 @@ pub(crate) trait HostSessions: Sync {
     fn host_sessions(&self) -> impl Future<Output = Vec<String>> + Send;
     fn launch(
         &self,
+        name: &str,
         command: String,
         cols: Option<u16>,
         rows: Option<u16>,
@@ -45,6 +48,9 @@ pub(crate) struct Music {
     // FIFO admission orders source changes, relative transport, and complete snapshots.
     transition: tokio::sync::Mutex<Shared>,
     ncspot: tokio::sync::Mutex<ncspot::Player>,
+    /// The marked librespot terminal, while one runs.
+    librespot: tokio::sync::Mutex<Option<String>>,
+    spotify_feed: std::sync::Arc<crate::audio::spotify::SpotifyFeed>,
 }
 
 impl Music {
@@ -54,7 +60,14 @@ impl Music {
             tmux,
             transition: Default::default(),
             ncspot: Default::default(),
+            librespot: Default::default(),
+            spotify_feed: Default::default(),
         }
+    }
+
+    /// librespot's relayed output, for "This device" listeners.
+    pub(crate) fn spotify_feed(&self) -> &std::sync::Arc<crate::audio::spotify::SpotifyFeed> {
+        &self.spotify_feed
     }
 
     pub(crate) async fn configure_output(&self, settings: crate::config::AudioOutputSettings) {
@@ -84,21 +97,10 @@ impl Music {
         state
     }
 
-    // Only the publication timer advances drained tracks. Snapshot reads and
-    // client connections never issue playback commands.
+    // The publication timer's read. Snapshot reads and client connections never issue
+    // playback commands; playlists advance inside the audio feeder.
     pub(crate) async fn poll(&self) -> crate::audio::AudioState {
-        let mut shared = self.transition.lock().await;
-        if let Some(completed) = self.audio.completed_track()
-            && matches!(&shared.selection, Some(Source::Track(track)) if track == &completed)
-            && let Ok(next) = Direction::Next.track(Some(&completed))
-        {
-            self.audio
-                .play(&format!("{}{next}", crate::ost::PREFIX), shared.volume);
-            shared.selection = Some(Source::Track(next));
-            if let Err(error) = self.audio.flush().await {
-                self.audio.reject(format!("{error:#}"));
-            }
-        }
+        let shared = self.transition.lock().await;
         self.snapshot(&shared, true).await
     }
 
@@ -106,6 +108,7 @@ impl Music {
         if let Ok(root) = ncspot::runtime() {
             self.recover_ncspot(sessions, &root).await;
         }
+        self.recover_librespot(sessions).await;
     }
 
     pub(crate) async fn open_spotify(
@@ -178,7 +181,7 @@ impl Music {
             }
             Change::Play => match &shared.selection {
                 Some(current) => current.clone(),
-                None => Source::Track(Direction::Next.track(None)?),
+                None => Source::ost(&crate::jukebox::catalog())?,
             },
             Change::Navigate(direction, hidden) => direction.navigate(
                 shared.selection.as_ref(),
@@ -193,15 +196,11 @@ impl Music {
                 None
             }
             Source::Station { station, stream } => Some(resolve_station(station, stream)?),
-            Source::Track(track) => {
-                crate::ost::bytes(track)?;
-                Some(format!("{}{track}", crate::ost::PREFIX))
-            }
         };
         if let Some(source) = source.as_deref() {
             anyhow::ensure!(
-                !crate::runtime::is_slopcar(),
-                "Server audio output is unavailable in slopcar."
+                !crate::runtime::is_sidecar(),
+                "Server audio output is unavailable in sidecar mode."
             );
             self.stop_ncspot(sessions).await?;
             self.audio.play(source, gain);

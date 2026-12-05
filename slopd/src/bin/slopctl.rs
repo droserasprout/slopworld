@@ -10,6 +10,8 @@ mod cli_styles;
 mod cli;
 #[path = "slopctl/commands/mod.rs"]
 mod commands;
+#[path = "slopctl/endpoints.rs"]
+mod endpoints;
 #[path = "slopctl/format.rs"]
 mod format;
 #[path = "slopctl/http.rs"]
@@ -64,6 +66,10 @@ fn run() -> Result<(), StyledStr> {
             print!("{script}");
             return Ok(());
         }
+        Command::EndpointAdd { name, url } => {
+            return endpoints::register(mode, &name, url.as_deref()).map_err(Into::into);
+        }
+        Command::EndpointList => return endpoints::print_list(mode).map_err(Into::into),
         Command::Paths { name } => {
             let path = mode.query(&name, named_endpoint.as_deref())?;
             if json {

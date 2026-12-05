@@ -16,17 +16,28 @@ session creation requires root. See [Authorization](api.md#authorization).
 | `GET` | `/api/audio/outputs` | `root-only` | `Empty` | `AudioOutputs` |
 | `GET` | `/api/boards` | `scoped` | `Empty` | `BoardCatalog` |
 | `POST` | `/api/boards` | `scoped` | `BoardEdit` | `BoardCatalog` |
+| `GET` | `/api/boards/attachments/:id` | `scoped` | `Empty` | `BoardAttachmentData` |
 | `GET` | `/api/capabilities` | `root-only` | `Empty` | `Capabilities` |
+| `GET` | `/api/client/preferences/:device` | `root-only` | `Empty` | `ClientPreferences` |
+| `PUT` | `/api/client/preferences/:device` | `root-only` | `ClientPreferencesUpdate` | `ClientPreferences` |
 | `GET` | `/api/health` | `scoped` | `Empty` | `Health` |
 | `GET` | `/api/jukebox` | `root-only` | `Empty` | `JukeboxCatalog` |
+| `GET` | `/api/jukebox/likes` | `root-only` | `Empty` | `JukeboxLikes` |
+| `POST` | `/api/jukebox/likes` | `root-only` | `JukeboxLike` | `Ack` |
+| `PUT` | `/api/jukebox/likes` | `root-only` | `JukeboxLikesEdit` | `Ack` |
 | `GET` | `/api/jukebox/presets` | `root-only` | `Empty` | `JukeboxCatalog` |
 | `POST` | `/api/jukebox/presets` | `root-only` | `Station` | `Ack` |
 | `DELETE` | `/api/jukebox/presets/:id` | `root-only` | `Empty` | `Ack` |
 | `PUT` | `/api/jukebox/presets/:id` | `root-only` | `Station` | `Ack` |
+| `POST` | `/api/jukebox/recognize` | `root-only` | `RecognizeReq` | `RecognizeResult` |
+| `POST` | `/api/librespot` | `root-only` | `RedrawReq` | `LibrespotResult` |
 | `POST` | `/api/ncspot` | `root-only` | `RedrawReq` | `SessionResult` |
 | `POST` | `/api/timers/:name/run` | `root-only` | `Empty` | `Ack` |
 | `POST` | `/api/timers/preview` | `root-only` | `TimerConfig` | `TimerPreview` |
 | `GET` | `/api/usage` | `root-only` | `Empty` | `UsageSnapshot` |
+| `POST` | `/api/web/pair` | `root-only` | `Empty` | `BrowserPairing` |
+| `GET` | `/api/web/sessions` | `root-only` | `Empty` | `BrowserSessions` |
+| `DELETE` | `/api/web/sessions/:id` | `root-only` | `Empty` | `Ack` |
 | `GET` | `/api/whereis` | `root-only` | `Empty` | `WhereIsReply` |
 
 ## Workspace and files
@@ -75,6 +86,17 @@ session creation requires root. See [Authorization](api.md#authorization).
 | `POST` | `/api/library/:name/run` | `root-only` | `RunWhere` | `SessionResult` |
 | `GET` | `/api/open-apps` | `root-only` | `Empty` | `AppsReply` |
 | `POST` | `/api/run` | `root-only` | `RunReq` | `SessionResult` |
+
+## Radio relay
+
+| Method | Path | Route access group | Request body | Response |
+| --- | --- | --- | --- | --- |
+| `GET` | `/api/fonts` | `root-only` | `Empty` | `JSON installed font families, ordered fallbacks and Unicode coverage` |
+| `GET` | `/api/fonts/:hash` | `root-only` | `Empty` | `Content-addressed OpenType font bytes` |
+| `GET` | `/media/radio` | `root-only` | `Empty` | `Encoded station audio` |
+| `GET` | `/media/radio/title` | `root-only` | `Empty` | `JSON listener title` |
+| `GET` | `/media/spotify` | `root-only` | `Empty` | `Spotify's Ogg Vorbis for one track, relayed from librespot unchanged` |
+| `GET` | `/media/spotify/title` | `root-only` | `Empty` | `JSON listener title` |
 
 ## Projects and worktrees
 
@@ -137,13 +159,6 @@ session creation requires root. See [Authorization](api.md#authorization).
 | `PUT` | `/api/templates/:name` | `root-only` | `AgentTemplate` | `TemplateResult` |
 | `POST` | `/api/templates/:name/create` | `root-only` | `CreateAgentTemplateReq` | `SessionResult` |
 | `GET` | `/api/templates/spawnable` | `scoped` | `Empty` | `TemplatesReply` |
-
-## Radio relay
-
-| Method | Path | Route access group | Request body | Response |
-| --- | --- | --- | --- | --- |
-| `GET` | `/media/radio` | `root-only` | `Empty` | `Encoded station audio` |
-| `GET` | `/media/radio/title` | `root-only` | `Empty` | `JSON listener title` |
 
 ## WebSocket
 

@@ -389,7 +389,12 @@ impl Workers {
             .project(&project)
             .context("prepared worker project disappeared")?;
         let (worktree, mut allocated) = match checkout {
-            WorkerCheckout::Existing(id) => {
+            WorkerCheckout::Existing(selector) => {
+                let id = crate::worktrees::resolution::selected_id(
+                    &self.sessions.worktree_records(),
+                    p,
+                    &selector,
+                )?;
                 self.sessions.resolve_worktree(p, &id).await?;
                 (id, None)
             }

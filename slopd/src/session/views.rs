@@ -13,11 +13,11 @@ impl SessionRuntime {
         let mut out: Vec<SessionView> = live
             .values()
             .map(|l| {
-                let p = projects
-                    .get(l.cfg.project.as_str())
-                    .or_else(|| temp.get(&l.cfg.project));
-                // Temporary projects supply host-shell directories without creating sidebar groups.
-                let display_project = if l.role.is_host() && temp.contains_key(&l.cfg.project) {
+                let configured = projects.get(l.cfg.project.as_str());
+                let p = configured.or_else(|| temp.get(&l.cfg.project));
+                // Only configured projects group host shells. A surviving tmux pane
+                // can still carry a temporary project name after restart.
+                let display_project = if l.role.is_host() && configured.is_none() {
                     String::new()
                 } else {
                     l.cfg.project.clone()

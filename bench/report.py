@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collect game-free benchmarks in shared CSVs or render a saved run."""
+"""Collect benchmarks in shared CSVs or render a saved run."""
 
 from __future__ import annotations
 
@@ -28,10 +28,6 @@ DAEMON_LINE = re.compile(
     r"^(?P<name>.+?)\s+p50=(?P<p50>[0-9]+(?:\.[0-9]+)?)\s+"
     r"p95=(?P<p95>[0-9]+(?:\.[0-9]+)?)\s*$"
 )
-CSHARP_LINE = re.compile(
-    r"^(?P<name>.+?)\s+(?P<p50>[0-9]+(?:\.[0-9]+)?)\s+"
-    r"(?P<p95>[0-9]+(?:\.[0-9]+)?)\s+(?P<bytes>[0-9]+(?:\.[0-9]+)?)\s*$"
-)
 
 
 @dataclass
@@ -48,14 +44,13 @@ class Sample:
 def parse_samples(output: str) -> OrderedDict[str, Sample]:
     samples: OrderedDict[str, Sample] = OrderedDict()
     for line in output.splitlines():
-        match = DAEMON_LINE.fullmatch(line) or CSHARP_LINE.fullmatch(line)
+        match = DAEMON_LINE.fullmatch(line)
         if match is None:
             continue
         values = match.groupdict()
         samples[values["name"].strip()] = Sample(
             p50=float(values["p50"]),
             p95=float(values["p95"]),
-            bytes_per_op=float(values["bytes"]) if values.get("bytes") else None,
         )
     return samples
 
@@ -93,29 +88,29 @@ def run_bench(build: str, run_number: int, raw_path: Path, suite="gamefree") -> 
 
     samples = parse_samples("".join(output))
     if not samples and suite != "ipc":
-        raise RuntimeError(f"benchmark run {run_number} produced no daemon/C# measurements")
+        raise RuntimeError(f"benchmark run {run_number} produced no daemon measurements")
     if suite not in ("gamefree", "ipc"):
         shutil.rmtree(temporary)
         return samples
-    for runtime in ("net10", "rust"):
-        path = repeat_path / "ipc" / f"{runtime}.csv"
-        with path.open() as stream:
-            rows = list(csv.DictReader(stream))
-        lanes = ("protobuf-encode", "protobuf-decode") if runtime == "rust" else ("protobuf-receive", "protobuf-queue1", "protobuf-burst8")
-        expected = {(fixture, lane) for fixture in ("plain", "ansi", "unicode", "large") for lane in lanes}
-        actual = {(row["fixture"], row["lane"]) for row in rows}
-        if len(rows) != len(expected) or actual != expected:
-            raise RuntimeError(
-                f"{runtime} IPC benchmark produced {len(rows)} rows, expected {len(expected)}; "
-                f"missing: {sorted(expected - actual)}; unexpected: {sorted(actual - expected)}"
-            )
-        for row in rows:
-            name = f"IPC/{runtime}/{row['fixture']}/{row['lane']}"
-            if name in samples:
-                raise RuntimeError(f"duplicate benchmark: {name}")
-            samples[name] = Sample(float(row["p50_us"]), float(row["p95_us"]),
-                float(row["allocated_bytes"]) if "allocated_bytes" in row else None,
-                float(row["wire_bytes"]))
+    # The IPC lane writes CSV beside the run log instead of printing samples.
+    path = repeat_path / "ipc" / "rust.csv"
+    with path.open() as stream:
+        rows = list(csv.DictReader(stream))
+    lanes = ("protobuf-encode", "protobuf-decode")
+    expected = {(fixture, lane) for fixture in ("plain", "ansi", "unicode", "large") for lane in lanes}
+    actual = {(row["fixture"], row["lane"]) for row in rows}
+    if len(rows) != len(expected) or actual != expected:
+        raise RuntimeError(
+            f"Rust IPC benchmark produced {len(rows)} rows, expected {len(expected)}; "
+            f"missing: {sorted(expected - actual)}; unexpected: {sorted(actual - expected)}"
+        )
+    for row in rows:
+        name = f"IPC/rust/{row['fixture']}/{row['lane']}"
+        if name in samples:
+            raise RuntimeError(f"duplicate benchmark: {name}")
+        samples[name] = Sample(float(row["p50_us"]), float(row["p95_us"]),
+            float(row["allocated_bytes"]) if "allocated_bytes" in row else None,
+            float(row["wire_bytes"]))
     shutil.rmtree(temporary)
     return samples
 
@@ -165,7 +160,7 @@ def commit_hash() -> str:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("run", "report"))
-    parser.add_argument("--suite", choices=("gamefree", "daemon", "mod", "ipc"), default="gamefree")
+    parser.add_argument("--suite", choices=("gamefree", "daemon", "ipc"), default="gamefree")
     parser.add_argument("--run", help="directory name under bench/results (default: UTC timestamp for run)")
     parser.add_argument("--baseline", help="run name for a comparison report")
     parser.add_argument("--mode", choices=("absolute", "relative"), default="absolute")
@@ -198,9 +193,8 @@ def main() -> int:
             raise ValueError("--fallback-run requires --latest")
         directory = data.run_directory(run_name)
         if args.action == "run":
-            if (directory / "raw" / "repeat-1").exists() or any(
-                    row["suite"] != "terminal" for row in data.read(directory / "metrics.csv")):
-                raise ValueError(f"run already has game-free measurements: {directory}")
+            if (directory / "raw" / "repeat-1").exists() or data.read(directory / "metrics.csv"):
+                raise ValueError(f"run already has measurements: {directory}")
             repeats = args.repeats or (RUNS if args.suite == "gamefree" else 1)
             if repeats < 1:
                 raise ValueError("repeats must be positive")
@@ -221,7 +215,7 @@ def main() -> int:
                 summarize_runs(runs)
             for number, samples in enumerate(runs, start=1):
                 for name, sample in samples.items():
-                    suite = "ipc" if name.startswith("IPC/") else ("mod" if sample.bytes_per_op is not None else "daemon")
+                    suite = "ipc" if name.startswith("IPC/") else "daemon"
                     for stat, value in (("p50", sample.p50), ("p95", sample.p95)):
                         data.add_metric(directory, suite, "", name, "duration", stat, "us", number, value)
                     if sample.bytes_per_op is not None:

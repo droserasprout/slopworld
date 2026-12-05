@@ -113,6 +113,7 @@ def api_routes(files: dict[Path, str] | None = None) -> list[Route]:
                 'followup_routes',
                 'scoped_routes',
                 'shared_routes',
+                'board_routes',
                 'snapshot_routes',
             }:
                 raise ValueError(f'unknown API route family: {family}')

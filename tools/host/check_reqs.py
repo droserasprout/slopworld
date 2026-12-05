@@ -2,7 +2,6 @@
 """Print required and optional host dependencies; fail only for missing requirements."""
 
 import importlib.util
-import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -20,37 +19,24 @@ def commands(label: str, *names: str, required: bool = True) -> int:
 
 def main() -> int:
     missing = 0
-    game = Path(os.environ['RIMWORLD']) if os.environ.get('RIMWORLD') else None
 
     print('Required: build dependencies')
     missing += commands('Python environment manager', 'uv')
     missing += commands('recipe runner', 'just')
     missing += commands('Rust/Cargo', 'cargo')
-    missing += commands('.NET SDK', 'dotnet')
-    managed = Path(os.environ.get('MANAGED', str(game))) if game else None
-    for assembly in ('Assembly-CSharp.dll', 'UnityStubs.dll', 'Waylith.dll'):
-        path = managed / assembly if managed else None
-        missing += report(f'RimWorld reference: {assembly}', str(path) if path and path.is_file() else None)
+    missing += commands('Node.js package manager', 'npm')
 
     print('Required: runtime dependencies')
-    path = game / 'RimWorld' if game else None
-    missing += report(
-        'native RimWorld executable', str(path) if path and path.is_file() and os.access(path, os.X_OK) else None
-    )
     missing += commands('session multiplexer', 'tmux')
     missing += commands('sandbox isolation', 'bwrap')
     missing += commands('private networking', 'pasta')
     missing += commands('user service control', 'systemctl')
     missing += commands('user scopes', 'systemd-run')
-    missing += commands('game process lookup', 'pgrep')
     missing += commands('workspace search', 'rg')
     missing += commands('Git view', 'git')
     missing += commands('default shell', 'bash')
     missing += commands('Wayland clipboard reads', 'wl-paste')
     missing += commands('Wayland clipboard writes', 'wl-copy')
-    missing += commands('interactive pager', 'less')
-    missing += commands('default pager and syntax highlighting', 'bat', 'batcat')
-    missing += commands('default editor', 'micro')
     missing += commands('desktop application associations', 'gio')
     missing += commands('native application chooser', 'gdbus')
     library = next(
@@ -75,6 +61,9 @@ def main() -> int:
     missing += commands('agent CLI (one of)', 'claude', 'codex', 'opencode', 'pi')
 
     print('Optional: integrations')
+    commands('Auto pager', 'less', required=False)
+    commands('Auto pager and syntax highlighting', 'bat', 'batcat', required=False)
+    commands('Auto editor', 'micro', required=False)
     commands('alternative syntax highlighter', 'highlight', 'pygmentize', required=False)
     commands('Rust compiler cache', 'sccache', required=False)
 

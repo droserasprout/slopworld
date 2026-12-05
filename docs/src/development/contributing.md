@@ -3,7 +3,7 @@
 ## Repository layout
 
 `slopd/` contains the Rust daemon and host CLIs.
-`mod/` contains the C# mod, assets, and tests that run without the game.
+`web/` contains the TypeScript client and its Tauri desktop shell.
 Shared Python tools form the `tools` package, grouped by responsibility with tests
 beside their owners. The root justfile exposes flat, prefixed recipes and aggregates; `just/` owns
 the component recipes and specialist menus.
@@ -14,7 +14,6 @@ User documentation is in `docs/`. Implementation notes are in `notes/`.
 Use the justfile for project commands. See [Build from source](build.md) for
 setup, build modes, formatting, tests, and coverage. Before you finish code changes, run the relevant tests.
 Run `just lint` to check formatting, static analysis and Clippy warnings.
-Run `just mod-check-build` to check C# compiler warnings against game assemblies.
 
 Do not use pull requests.
 See the [house rules](https://github.com/droserasprout/slopworld/blob/main/notes/core-house-rules.md).

@@ -18,7 +18,7 @@ fn a_live_child_with_closed_stdout_remains_cancelable_while_reaping() {
     let (waiting, waiting_receiver) = mpsc::sync_channel(1);
     let worker = thread::spawn(move || {
         let mut waiting = Some(waiting);
-        drop(done.send(wait_child_observed(&waiter, LogSource::Game, || {
+        drop(done.send(wait_child_observed(&waiter, || {
             if let Some(waiting) = waiting.take() {
                 waiting.send(()).unwrap();
             }
@@ -48,16 +48,16 @@ fn a_live_child_with_closed_stdout_remains_cancelable_while_reaping() {
 }
 
 #[test]
-fn a_full_fan_in_queue_releases_its_worker_when_receiver_drops() {
+fn a_full_queue_releases_its_worker_when_receiver_drops() {
     // Zero capacity forces the first line to wait for the consumer.
     let (sender, receiver) = mpsc::sync_channel(0);
     let mut command = Command::new("sh");
     command
         .args(["-c", "printf 'first\nsecond\n'; exec sleep 30"])
         .stdout(Stdio::piped());
-    let (child, worker) = spawn_command(LogSource::Game, command, sender, false).unwrap();
+    let (child, worker) = spawn_command(command, sender, false).unwrap();
     assert!(
-        matches!(receiver.recv_timeout(Duration::from_secs(2)).unwrap(), LogEvent::Line(LogSource::Game, line) if line == "first")
+        matches!(receiver.recv_timeout(Duration::from_secs(2)).unwrap(), LogEvent::Line(line) if line == "first")
     );
     drop(receiver);
     let (done, done_receiver) = mpsc::channel();
@@ -74,23 +74,21 @@ fn a_full_fan_in_queue_releases_its_worker_when_receiver_drops() {
 
 #[test]
 fn container_stdout_and_stderr_share_structured_output_and_completion() {
-    let (sender, receiver) = mpsc::sync_channel(FAN_IN_CAPACITY);
+    let (sender, receiver) = mpsc::sync_channel(QUEUE_CAPACITY);
     let mut command = Command::new("sh");
     command.args(["-c", "printf 'normal\\n'; printf 'crash\\n' >&2"]);
-    let (child, worker) = spawn_command(LogSource::Daemon, command, sender, true).unwrap();
+    let (child, worker) = spawn_command(command, sender, true).unwrap();
     let mut output = Vec::new();
     for expected in ["normal", "crash"] {
-        let LogEvent::Line(source, line) = receiver.recv_timeout(Duration::from_secs(2)).unwrap()
-        else {
+        let LogEvent::Line(line) = receiver.recv_timeout(Duration::from_secs(2)).unwrap() else {
             panic!("both streams must be read before completion");
         };
-        assert_eq!(source, LogSource::Daemon);
         assert_eq!(line, expected);
-        write_log_line(&mut output, source, &line, true, true).unwrap();
+        write_log_line(&mut output, &line, true).unwrap();
     }
     assert!(matches!(
         receiver.recv_timeout(Duration::from_secs(2)).unwrap(),
-        LogEvent::Finished(LogSource::Daemon, Ok(()))
+        LogEvent::Finished(Ok(()))
     ));
     worker.join().unwrap();
     assert!(child.lock().unwrap().try_wait().unwrap().is_some());
@@ -113,9 +111,9 @@ fn captured_stderr_is_cancelled_when_a_full_queue_loses_its_receiver() {
     let (sender, receiver) = mpsc::sync_channel(0);
     let mut command = Command::new("sh");
     command.args(["-c", "printf 'first\\nsecond\\n' >&2; exec sleep 30"]);
-    let (child, worker) = spawn_command(LogSource::Daemon, command, sender, true).unwrap();
+    let (child, worker) = spawn_command(command, sender, true).unwrap();
     assert!(
-        matches!(receiver.recv_timeout(Duration::from_secs(2)).unwrap(), LogEvent::Line(LogSource::Daemon, line) if line == "first")
+        matches!(receiver.recv_timeout(Duration::from_secs(2)).unwrap(), LogEvent::Line(line) if line == "first")
     );
     drop(receiver);
     let (done, done_receiver) = mpsc::channel();

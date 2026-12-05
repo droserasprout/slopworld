@@ -11,7 +11,9 @@ attachments remain live after requester cancellation.
 
 Tmux answers terminal queries; the mirror must not send duplicate replies to shell
 input. Screens may coalesce, but bytes and history replies stay complete. History
-replies retain sequence/extent for delayed translation. Clear and screen-mode changes
+replies carry `scrolled` from the same emulator state as their rows (`emu::Scrolled`);
+the grid holds headroom above the offered scrollback so each feed is measured, then
+trimmed. Clear and screen-mode changes
 invalidate history; scroll snapshots cannot consume bells. Titles and newly latched
 bells publish even without changed text. Scheduling consumes dirty state; rendering
 executes the selected action. OSC 52 publication validates the reader identity and hands off to subscribed clients
@@ -44,7 +46,7 @@ pending identity under the session boundary; reset or success retires retries.
 Tmux metadata restores temporary-reader intent and source identity. Native previews
 have no process to adopt. Startup seeding/repaint belongs to [redeploy](daemon-redeploy.md);
 role transitions to [lifecycle](daemon-session-lifecycle.md), activity to
-[state](daemon-session-state.md), and client history to [terminal](mod-terminal.md).
+[state](daemon-session-state.md), and client history to [terminal history](ui-terminal-history.md).
 
 The private tmux server and emulator must agree on emoji cell widths. Both use
 the same two-cell width for tmux's text-default emoji-base overrides (including

@@ -7,16 +7,18 @@ use axum::routing::{delete, get, post, put};
 use axum::{Extension, Router};
 
 use crate::credentials::Cap;
+use crate::fonts::{Store as FontStore, font_catalog, font_object};
 use crate::shared::protocol::routes;
 
 use super::handlers::*;
-use super::radio::{radio, radio_title};
+use super::radio::{self, radio, radio_title};
 use super::ws::ws_upgrade;
 use super::{App, err};
 
 pub(crate) fn router(m: App) -> Router {
     scoped_routes(m.clone())
         .merge(shared_routes(m.clone()))
+        .merge(board_routes(m.clone()))
         .merge(snapshot_routes(m.clone()))
         .merge(root_routes(m.clone()))
         .merge(followup_routes())
@@ -73,7 +75,6 @@ fn shared_routes(m: App) -> Router<App> {
     // These handlers keep session identity fixed but do not mutate it. Sharing the guard
     // allows terminal input while Git checkout or task persistence is in progress.
     Router::new()
-        .route(routes::BOARDS, get(get_boards).post(edit_board))
         .route(routes::HEALTH, get(health))
         .route(
             routes::TASKS,
@@ -90,8 +91,21 @@ fn shared_routes(m: App) -> Router<App> {
         .layer(middleware::from_fn_with_state(m, shared_request))
 }
 
+fn board_routes(m: App) -> Router<App> {
+    // Shared like `shared_routes`. A board edit may carry a pasted picture, so the body
+    // limit sits outside `bounded_request`, which buffers the body before routing.
+    Router::new()
+        .route(routes::BOARDS, get(get_boards).post(edit_board))
+        .route(routes::BOARD_ATTACHMENT, get(get_attachment))
+        .layer(middleware::from_fn_with_state(m, shared_request))
+        .layer(axum::extract::DefaultBodyLimit::max(
+            crate::application::boards::ATTACHMENT_LIMIT + 64 * 1024,
+        ))
+}
+
 fn root_routes(m: App) -> Router<App> {
     // Host controls and configuration default to root-only access.
+    let fonts = FontStore::system();
     Router::new()
         .route(routes::AGENT_PERMISSIONS, put(set_agent_permissions))
         .route(routes::SESSION_UPDATE, put(update))
@@ -131,9 +145,19 @@ fn root_routes(m: App) -> Router<App> {
         .route(routes::CONFIG, get(get_config))
         .route(routes::CONFIG, put(put_config))
         .route(routes::CONFIG_PATCH, put(put_config_patch))
+        .route(
+            routes::CLIENT_PREFERENCES,
+            get(get_client_preferences).put(put_client_preferences),
+        )
+        .route(routes::WEB_PAIR, post(mint_browser_pairing))
+        .route(routes::WEB_SESSIONS, get(list_browser_sessions))
+        .route(routes::WEB_SESSION, delete(revoke_browser_session))
         .route(routes::USAGE, get(usage))
         .route(routes::RADIO_RELAY, get(radio))
         .route(routes::RADIO_RELAY_TITLE, get(radio_title))
+        .route(routes::SPOTIFY_RELAY, get(radio::spotify))
+        .route(routes::SPOTIFY_RELAY_TITLE, get(radio::spotify_title))
+        .route(routes::LIBRESPOT, post(librespot))
         .route(routes::AUDIO, get(audio))
         .route(routes::AUDIO_OUTPUTS, get(audio_outputs))
         .route(routes::NCSPOT, post(ncspot))
@@ -146,6 +170,13 @@ fn root_routes(m: App) -> Router<App> {
             routes::JUKEBOX_PRESET,
             put(update_jukebox_preset).delete(delete_jukebox_preset),
         )
+        .route(
+            routes::JUKEBOX_LIKES,
+            get(jukebox_likes)
+                .post(add_jukebox_like)
+                .put(edit_jukebox_likes),
+        )
+        .route(routes::JUKEBOX_RECOGNIZE, post(recognize_song))
         .route(routes::BROWSE, get(browse))
         .route(routes::READ, get(read_file))
         .route(routes::FILE_STAT, get(file_stat))
@@ -158,6 +189,14 @@ fn root_routes(m: App) -> Router<App> {
         )
         .route(routes::SEARCH, get(search))
         .route(routes::GIT, get(git_status).post(git_mutation))
+        .route(
+            routes::FONT_CATALOG,
+            get(font_catalog).layer(Extension(fonts.clone())),
+        )
+        .route(
+            routes::FONT_OBJECT,
+            get(font_object).layer(Extension(fonts)),
+        )
         .layer(middleware::from_fn_with_state(m, require_root))
 }
 
@@ -203,7 +242,7 @@ async fn bounded_request(m: App, req: Request, next: Next, shared: bool) -> Resp
     }
 }
 
-/// The default-deny half of the API: everything but the session read/drive routes is the mod's.
+/// The default-deny half of the API: everything but the session read/drive routes is the client's.
 /// Therefore, a scoped grant gets 403 here before a handler runs. The capability was resolved and
 /// hung on the request by `auth`, which is the outer layer, so it is always present by now.
 async fn require_root(

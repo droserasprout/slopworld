@@ -10,7 +10,7 @@ use axum::{
 };
 
 /// Return a project's changed files for the Git view.
-/// The game cannot run `git` inside agent mount namespaces.
+/// Clients cannot run `git` inside agent mount namespaces.
 /// Paths outside repositories return 200 with `repo: false`.
 pub(crate) async fn git_status(
     State(_m): State<App>,

@@ -1,7 +1,6 @@
 """Generate or check the wire contract without publishing partial generation."""
 
 import argparse
-import subprocess
 import tempfile
 from pathlib import Path
 
@@ -12,12 +11,6 @@ from tools.protocol import wire_contract
 
 
 def generate(destination: Path) -> None:
-    csharp = destination / 'mod/Source/SlopWorld/Client/Generated'
-    csharp.mkdir(parents=True)
-    subprocess.run(
-        ['protoc', '-I', str(ROOT / 'shared'), f'--csharp_out={csharp}', str(ROOT / 'shared/slopworld.proto')],
-        check=True,
-    )
     for path, content in wire_contract.outputs(wire_contract.load()).items():
         write_if_changed(destination / path.relative_to(ROOT), content.encode())
     protobuf_http.main(destination)

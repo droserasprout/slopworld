@@ -18,7 +18,7 @@ pub(super) struct Player {
 
 pub(super) fn runtime() -> Result<PathBuf> {
     anyhow::ensure!(
-        cfg!(target_os = "linux") && !crate::runtime::is_slopcar(),
+        cfg!(target_os = "linux") && !crate::runtime::is_sidecar(),
         "ncspot playback requires a native Linux daemon"
     );
     dirs::runtime_dir().context("ncspot requires XDG_RUNTIME_DIR")
@@ -120,7 +120,7 @@ impl Music {
             self.output_device().is_some() || crate::audio::host_output_available(),
             "No host audio output is available for Spotify."
         );
-        let session = sessions.launch(command, cols, rows).await?;
+        let session = sessions.launch("Spotify", command, cols, rows).await?;
         if let Err(error) = self.tmux.mark_ncspot(&session).await {
             sessions.stop(&session).await?;
             return Err(error);

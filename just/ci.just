@@ -1,21 +1,13 @@
 # Shared CI dependency groups; imported into the root namespace.
 
-# Run all game-free CI checks
+# Run all CI checks
 [group('Check and fix')]
-ci: ci-tools ci-rust ci-mod ci-web
+ci: ci-tools ci-rust
 
-# Check daemon, sidecar and IPC benchmark Rust, collecting daemon coverage
+# Check daemon and IPC benchmark Rust, collecting daemon coverage
 [group('CI')]
-ci-rust: bench-lint daemon-lint daemon-coverage sidecar-lint sidecar-test
+ci-rust: bench-lint daemon-lint daemon-coverage
 
-# Check generated files and Python, pager, sidecar and benchmark tooling
+# Check generated files and Python, pager, container entrypoint and benchmark tooling
 [group('CI')]
 ci-tools: generate-check-protocol tools-lint test-tools
-
-# Compile against pinned references, check C# formatting and collect game-free coverage
-[group('CI')]
-ci-mod: mod-lint (mod-build 'rimref' 'release' 'true') mod-coverage
-
-# Check slopweb tooling and game-free Node/managed contracts without launching a browser
-[group('CI')]
-ci-web: mod-restore-tools web-host-build web-lint web-host-test web-local-fonts-build web-test-runtime

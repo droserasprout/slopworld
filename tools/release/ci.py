@@ -15,8 +15,6 @@ from tools import ROOT
 from tools.release import changelog
 from tools.release import gates
 from tools.release import publish
-from tools.release import sidecar
-from tools.release import staging
 from tools.utils import command
 from tools.utils import log
 from tools.utils import run
@@ -59,20 +57,16 @@ def preflight(release: gates.Release) -> None:
         raise ValueError('Remote release tag is missing or does not match the workflow commit.')
 
 
+# Each architecture builds on its own native runner; one job assembles the release.
+ARCHITECTURES = ('amd64', 'arm64')
+
+
+def package_names(version: str) -> list[str]:
+    return [name for architecture in ARCHITECTURES for name in publish.package_names(version, architecture)]
+
+
 def asset_names(version: str) -> list[str]:
-    return [
-        f'slopworld-{version}-mod.zip',
-        *(
-            f'{product}-{version}-{suffix}'
-            for suffix in ('x86_64.pkg.tar.zst', 'amd64.deb', 'x86_64.rpm')
-            for product in staging.NATIVE_PRODUCTS
-        ),
-        *(f'slopweb-{version}-{suffix}' for suffix in ('x86_64.pkg.tar.zst', 'amd64.deb', 'x86_64.rpm')),
-        *(name for architecture in sidecar.ARCHITECTURES for name in sidecar.asset_names(version, architecture)),
-        'install.py',
-        'SHA256SUMS',
-        'release-notes.md',
-    ]
+    return [*package_names(version), 'install.py', 'SHA256SUMS', 'release-notes.md']
 
 
 def digest(path: Path) -> str:
@@ -108,33 +102,38 @@ def verify(output: Path, release: gates.Release) -> list[Path]:
     return [output / name for name in (*names, 'release.json')]
 
 
-def build(output: Path, release: gates.Release) -> None:
+def build(output: Path, release: gates.Release, architecture: str) -> None:
+    """Build one architecture's packages on its native runner."""
     # A fresh bundle prevents an old package or attestation from entering a new run.
     if output.exists() and any(output.iterdir()):
         raise ValueError('Release output must be empty; use a fresh directory.')
-    just = [os.environ['JUST_CMD'], 'BUILD=release', f'VERSION={release.version}']
     validate(release)
-    for recipes in (
-        ('generate-check-protocol', 'generate-licenses', 'generate-check-licenses', 'docs-build'),
-        ('daemon-build',),
-        ('mod-build', 'rimref'),
-        ('web-build',),
-    ):
-        run([*just, *recipes])
-        validate(release)
+    if architecture == 'amd64':
+        just = [os.environ['JUST_CMD'], 'BUILD=release', f'VERSION={release.version}']
+        for recipes in (
+            ('generate-check-protocol', 'docs-build'),
+            ('daemon-build',),
+        ):
+            run([*just, *recipes])
+            validate(release)
+    publish.package_architecture(output, release.revision, release.version, architecture)
+    validate(release)
+    if {path.name for path in output.iterdir()} != set(publish.package_names(release.version, architecture)):
+        raise ValueError(f'{architecture} packages are missing or unexpected.')
+
+
+def assemble(output: Path, release: gates.Release) -> None:
+    """Wrap every architecture's packages in the installer, checksums, notes and manifest."""
+    if {path.name for path in output.iterdir()} != set(package_names(release.version)):
+        raise ValueError('Package artifacts are missing or unexpected.')
+    for name in package_names(release.version):
+        digest(output / name)
     notes = (
         changelog.description(ROOT / 'CHANGELOG.md', release.version)
         if release.tag
         else f'Preview of {release.revision}; not a published release.\n'
     )
-    publish.package(
-        output,
-        release.revision,
-        release.version,
-        notes=notes,
-        native_packages=True,
-        sidecar_directory=Path(os.environ['SIDECAR_RELEASE_DIR']) if os.environ.get('SIDECAR_RELEASE_DIR') else None,
-    )
+    publish.finish(output, package_names(release.version), notes)
     validate(release)
     (output / 'release.json').write_text(json.dumps(manifest(output, release), indent=2) + '\n')
     verify(output, release)
@@ -172,8 +171,9 @@ def upload(output: Path, release: gates.Release) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('prepare', 'package', 'verify', 'publish'))
+    parser.add_argument('action', choices=('prepare', 'package', 'assemble', 'verify', 'publish'))
     parser.add_argument('--preview', action='store_true')
+    parser.add_argument('--arch', choices=ARCHITECTURES, default='amd64', help='Native architecture to package')
     args = parser.parse_args()
     release = identity(args.preview)
     if args.action == 'prepare':
@@ -188,7 +188,9 @@ def main() -> None:
         return
     output = Path(os.environ.get('RELEASE_DIR') or 'dist/release').resolve()
     if args.action == 'package':
-        build(output, release)
+        build(output, release, args.arch)
+    elif args.action == 'assemble':
+        assemble(output, release)
     elif args.action == 'verify':
         verify(output, release)
     else:

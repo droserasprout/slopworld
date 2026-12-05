@@ -674,7 +674,11 @@ fn snapshot_seed_restores_primary_history_cursor_and_title() {
     assert_eq!(frame.title, "restored title");
     assert!(frame.lines.join("\n").contains("first"));
     assert!(frame.lines.join("\n").contains("second"));
-    let (grid, achieved, _, _title) = emu.scroll_snapshot(1);
+    let crate::emu::ScrollSnapshot {
+        grid,
+        off: achieved,
+        ..
+    } = emu.scroll_snapshot(1);
     assert_eq!(achieved, 1);
     let history = crate::emu::serialize_grid_rows(&grid);
     assert!(history[0].contains("history"));

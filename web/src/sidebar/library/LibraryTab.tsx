@@ -1,0 +1,244 @@
+//! Library sidebar tab: a search field and type selector, then
+//! foldable sections in type order, and a details pane for the selected row with
+//! its buttons. Click selects; right-click selects and opens the row menu. The + bar at
+//! the foot of the sidebar owns creation.
+
+import { createMemo, For, onSettled, Show } from "solid-js";
+import { useApp, type AppContext } from "../../app/context";
+import { Value } from "../../hub/value";
+import { formatLocal } from "../../platform/locale";
+import { Button, Select, TextInput } from "../../ui/kit/Fields";
+import { Icon } from "../../ui/kit/Icon";
+import { fail } from "../../ui/kit/failure";
+import { openMenuUnder, type MenuItem } from "../../ui/kit/overlay";
+import { useValue } from "../../ui/reactive";
+import {
+  openRowMenu, primaryAction, secondaryAction, setTemporaryRoot,
+} from "../../views/library/libraryActions";
+import { HeadingRow, NoteRow } from "../browse/BrowseRows";
+import { FilterSelection } from "../filterSelection";
+import type { SidebarTab } from "../registry";
+import { TabAction } from "../TabAction";
+import {
+  buildSections, CATEGORY_ORDER, hasMenu, MAIN_CATEGORIES, NO_PROJECT, projectFilterLabel, rowDetails, rowTooltip,
+  type LibraryRow,
+} from "./libraryModel";
+import "../browse/browse.css";
+import "./library.css";
+
+// View state outlives the tab; folds are in memory only.
+const projectFilter = new FilterSelection<string>();
+const folded = new Value<ReadonlySet<string>>(new Set());
+const filterRevision = new Value(0);
+const selectedKey = new Value<string | null>(null);
+const query = new Value("");
+const kind = new Value("");
+/** Section keys in the last build, for Fold all. */
+let shownSections: readonly string[] = [];
+
+function filterChanged(): void {
+  filterRevision.set(filterRevision.get() + 1);
+  // Catalog rows ("action:") are selected only while visible.
+  if (selectedKey.get()?.startsWith("action:")) selectedKey.set(null);
+}
+
+export function resetLibraryProjectFilter(): void {
+  projectFilter.selectAll();
+  filterChanged();
+}
+
+function projectNames(app: AppContext): string[] {
+  return (app.services.projects.catalog.value.get() ?? []).flatMap(({ project }) => project.name ? [project.name] : [])
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+function projectFilterItems(app: AppContext): MenuItem[] {
+  const all = () => [...projectNames(app), NO_PROJECT];
+  const toggle = (key: string) => {
+    projectFilter.toggle(key, all());
+    filterChanged();
+  };
+  return [
+    { label: "All projects", checked: () => projectFilter.allSelected, keepOpen: true, run: () => { projectFilter.toggleAll(); filterChanged(); } },
+    ...all().map((key): MenuItem => ({ label: key, checked: () => projectFilter.contains(key), keepOpen: true, run: () => toggle(key) })),
+  ];
+}
+
+export function refreshLibrary(app: AppContext): Promise<void> {
+  const { projects, library, launchCatalog } = app.services;
+  return Promise.all([projects.catalog.refresh(), library.items.refresh(), launchCatalog.templates.refresh(), launchCatalog.presets.refresh()])
+    .then(() => undefined);
+}
+
+const allFolded = () => shownSections.length > 0 && shownSections.every((key) => folded.get().has(key));
+
+function setAllFolded(value: boolean): void {
+  folded.set(value ? new Set([...shownSections, ...MAIN_CATEGORIES]) : new Set());
+}
+
+function LibraryActions() {
+  const app = useApp();
+  const foldState = useValue(folded);
+  const revision = useValue(filterRevision);
+  const isFolded = () => (foldState(), allFolded());
+  const filtering = () => (revision(), !projectFilter.allSelected);
+  return (
+    <>
+      <TabAction icon={isFolded() ? "expand_all" : "collapse_all"} tip={isFolded() ? "Unfold all." : "Fold all."} run={() => setAllFolded(!isFolded())} />
+      <TabAction icon="filter" active={filtering()}
+        tip={filtering() ? `Showing ${projectFilterLabel(projectFilter)} in Library. Click to change the project filter.`
+          : "Library shows every project. Click to filter the list."}
+        reset={resetLibraryProjectFilter} run={(anchor) => openMenuUnder(anchor, () => projectFilterItems(app))} />
+      <TabAction icon="refresh" tip="Refresh the Library data."
+        run={() => void refreshLibrary(app).catch((error) => fail("Refresh the Library", error))} />
+    </>
+  );
+}
+
+function LibraryTab() {
+  const app = useApp();
+  const { library, launchCatalog, projects, preferences } = app.services;
+  const items = useValue(library.items.value);
+  const itemsError = useValue(library.items.error);
+  const templates = useValue(launchCatalog.templates.value);
+  const templatesError = useValue(launchCatalog.templates.error);
+  const presets = useValue(launchCatalog.presets.value);
+  const presetsError = useValue(launchCatalog.presets.error);
+  const catalog = useValue(projects.catalog.value);
+  const catalogError = useValue(projects.catalog.error);
+  const status = useValue(app.hub.status);
+  const layers = useValue(preferences.layers);
+  const revision = useValue(filterRevision);
+  const foldState = useValue(folded);
+  const selected = useValue(selectedKey);
+  const search = useValue(query);
+  const type = useValue(kind);
+  let list!: HTMLDivElement;
+
+  onSettled(() => {
+    const releases = [library.watch(), launchCatalog.presets.retain(), projects.catalog.retain()];
+    // Entering the tab reads every source again.
+    void refreshLibrary(app).catch(() => {});
+    void app.hub.call("config", "GET").then((reply) => setTemporaryRoot(reply.metadata?.temporaryRoot ?? ""), () => {});
+    return () => { for (const release of releases) release(); };
+  });
+
+  const sections = createMemo(() => {
+    revision();
+    const built = buildSections({
+      items: items() ?? [], templates: templates() ?? [],
+      projects: (catalog() ?? []).map(({ project, worktrees }) => ({ project, worktrees })),
+      sandboxPresets: presets()?.presets ?? [], appPresets: presets()?.commands ?? [],
+      query: search(), kind: type(), projectFilter,
+    });
+    shownSections = built.map(({ key }) => key);
+    return built;
+  });
+  const selectedRow = createMemo(() => {
+    const key = selected();
+    if (!key) return undefined;
+    for (const section of sections()) for (const row of section.rows) if (row.key === key) return row;
+    return undefined;
+  });
+
+  const stamp = (seconds: bigint) => formatLocal(new Date(Number(seconds) * 1000), layers().device);
+  // Worktree errors show only while the Worktrees section can list them.
+  const error = () => {
+    const worktreeError = !type() || type() === "Worktrees"
+      ? (catalog() ?? []).find((entry) => entry.error && projectFilter.contains(entry.project.name ?? ""))
+      : undefined;
+    return itemsError() ?? templatesError() ?? presetsError() ?? catalogError()
+      ?? (worktreeError ? `${worktreeError.project.name}: ${worktreeError.error}` : null);
+  };
+  const empty = () => status().kind !== "connected" ? `daemon ${status().kind}`
+    : search() || type() ? "No matching entries."
+    : !projectFilter.allSelected ? `No library entries in ${projectFilterLabel(projectFilter)}.`
+    : "No library entries yet. Press + at the foot of the panel.";
+
+  const click = (event: MouseEvent, row: LibraryRow) => {
+    if (event.button === 0 || hasMenu(row.target)) selectedKey.set(row.key);
+    if (event.button === 2) {
+      event.preventDefault();
+      openRowMenu(app, row.target, { x: event.clientX, y: event.clientY });
+    }
+  };
+  const toggleFold = (key: string) => {
+    const next = new Set(folded.get());
+    if (!next.delete(key)) next.add(key);
+    folded.set(next);
+  };
+
+  return (
+    <section class="library-sidebar" aria-label="Library">
+      <div class="library-tools">
+        <TextInput type="search" label="Search library" placeholder="Search library" value={search()}
+          onInput={(value) => { query.set(value); list.scrollTop = 0; }} />
+        <Select value={() => type()} onChange={(value) => { kind.set(value); list.scrollTop = 0; }}
+          options={[{ value: "", label: "All types" }, ...CATEGORY_ORDER.map((value) => ({ value, label: value }))]} />
+      </div>
+      <Show when={error()}>
+        {(message) => (
+          <div class="library-error" title={message()}>
+            <span role="alert">{message()}</span>
+            <Button kind="plain" onClick={() => void refreshLibrary(app).catch(() => {})}>Retry</Button>
+          </div>
+        )}
+      </Show>
+      <div class="library-list" ref={list} role="tree" aria-label="Library entries">
+        <Show when={sections().length} fallback={<NoteRow>{empty()}</NoteRow>}>
+          <For each={sections()} keyed={(section) => section.key}>
+            {(section) => (
+              <>
+                <HeadingRow label={section().key} depth={0} collapsed={foldState().has(section().key)} tooltip={section().key}
+                  tail={<span class="browse-figure faint">{section().rows.length}</span>} onToggle={() => toggleFold(section().key)} />
+                <Show when={!foldState().has(section().key)}>
+                  <For each={section().rows} keyed={(row) => row.key}>
+                    {(row) => (
+                      <div class={["browse-row", "library-row", { selected: selected() === row().key }]} role="treeitem"
+                        aria-selected={selected() === row().key ? "true" : "false"} title={rowTooltip(row(), stamp)}
+                        onClick={(event) => click(event, row())} onContextMenu={(event) => click(event, row())}>
+                        <Icon slot={row().icon} class="browse-icon library-icon" />
+                        <span class="browse-label">{row().label}</span>
+                      </div>
+                    )}
+                  </For>
+                </Show>
+              </>
+            )}
+          </For>
+        </Show>
+      </div>
+      <Show when={selectedRow()} keyed>
+        {(row) => {
+          const details = () => rowDetails(row.target, stamp);
+          return (
+            <div class="library-details" aria-label={`Details: ${row.label}`} role="region">
+              <div class="library-detail-lines" title={details().tooltip}>
+                <For each={details().lines}>{(line) => <p>{line}</p>}</For>
+              </div>
+              <Button kind="primary" onClick={() => primaryAction(app, row.target)}>{details().primary}</Button>
+              <div class="library-detail-row">
+                <Show when={details().secondary}>
+                  <Button onClick={() => secondaryAction(app, row.target)}>{details().secondary}</Button>
+                </Show>
+                <Show when={details().more}>
+                  <Button kind="plain" title="More actions" onClick={(event) => {
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    openRowMenu(app, row.target, { x: rect.left, y: rect.bottom });
+                  }}><Icon slot="ellipsis" /></Button>
+                </Show>
+              </div>
+            </div>
+          );
+        }}
+      </Show>
+    </section>
+  );
+}
+
+export const libraryTab: SidebarTab = {
+  id: "library", title: "Library", icon: "library", key: "F6", order: 6, component: LibraryTab, actions: LibraryActions,
+  refresh: (app) => { app.commands.run("library.refresh"); },
+  folds: { allFolded, setAll: setAllFolded },
+};
+

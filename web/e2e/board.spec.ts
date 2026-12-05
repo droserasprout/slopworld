@@ -1,0 +1,278 @@
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { BoardEditSchema, ProjectsReplySchema } from "../src/protocol/gen/slopworld_pb";
+
+// The Board view: lists and cards, inline adds, drag to move cards
+// and lists, search, and the card window with its title, description, links and feed.
+
+const url = () => process.env.SLOPWORLD_E2E_URL!;
+
+async function enableBoard(page: Page): Promise<void> {
+  const projects = await page.request.get(`${url()}/api/projects`);
+  expect(projects.ok(), await projects.text()).toBe(true);
+  const project = fromBinary(ProjectsReplySchema, await projects.body()).projects.find((each) => each.name === "E2E-Checkout");
+  expect(project?.id).toBeTruthy();
+  const enabled = await page.request.post(`${url()}/api/boards`, {
+    headers: { "content-type": "application/x-protobuf" },
+    data: Buffer.from(toBinary(BoardEditSchema, create(BoardEditSchema, {
+      action: "enable-board", board: project!.id!, text: "E2E Board", prefix: "E2E",
+    }))),
+  });
+  expect(enabled.ok(), await enabled.text()).toBe(true);
+}
+
+/** Drag with real pointer moves, in steps, as a person would. */
+async function drag(page: Page, from: Locator, to: Locator, where: "top" | "center" = "center"): Promise<void> {
+  const start = (await from.boundingBox())!;
+  const end = (await to.boundingBox())!;
+  await page.mouse.move(start.x + start.width / 2, start.y + Math.min(12, start.height / 2));
+  await page.mouse.down();
+  const y = where === "top" ? end.y + 4 : end.y + end.height / 2;
+  await page.mouse.move(end.x + end.width / 2, y, { steps: 12 });
+  await page.mouse.up();
+}
+
+test("the board adds, drags, searches and edits cards", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(url());
+  await expect(page.locator(".status")).toHaveText("connected");
+  await enableBoard(page);
+
+  await page.keyboard.press("F10");
+  const view = page.getByRole("region", { name: "Board", exact: true });
+  const list = (name: string) => view.getByRole("region", { name, exact: true });
+  const card = (title: string) => view.getByRole("button", { name: new RegExp(`^E2E-\\d+ ${title}$`) });
+  await expect(list("Backlog")).toBeVisible();
+  await expect(list("Done")).toBeVisible();
+
+  // Add a card keeps the field open for the next one; Escape closes it.
+  await list("Backlog").getByRole("button", { name: "Add a card" }).click();
+  const entry = list("Backlog").getByRole("textbox", { name: "Enter a title for this card…" });
+  await entry.fill("First card");
+  await entry.press("Enter");
+  await expect(card("First card")).toBeVisible();
+  await expect(entry).toHaveValue("");
+  await entry.fill("Second card");
+  await entry.press("Enter");
+  await expect(card("Second card")).toBeVisible();
+  await entry.press("Escape");
+  await expect(entry).toBeHidden();
+
+  // Drag a card into another list.
+  await drag(page, card("Second card"), list("Done"));
+  await expect(list("Done").getByRole("button", { name: /Second card$/ })).toBeVisible();
+  await expect(list("Backlog").getByRole("button", { name: /Second card$/ })).toBeHidden();
+
+  // Drag a list by its header to the front.
+  await drag(page, list("Done").locator(".board-list-head"), list("Backlog").locator(".board-list-head"));
+  await expect(view.locator("[data-column]").first()).toHaveAttribute("aria-label", "Done");
+
+  // Rename a list in place.
+  await list("Ready").getByRole("heading", { name: "Ready" }).click();
+  const rename = list("Ready").getByRole("textbox", { name: "List name" });
+  await rename.fill("Up next");
+  await rename.press("Enter");
+  await expect(list("Up next")).toBeVisible();
+
+  // Search narrows the cards and shows the matching count.
+  await view.getByRole("searchbox", { name: "Search cards" }).fill("first");
+  await expect(card("First card")).toBeVisible();
+  await expect(card("Second card")).toBeHidden();
+  await view.getByRole("searchbox", { name: "Search cards" }).fill("");
+  await expect(card("Second card")).toBeVisible();
+
+  // The card window edits the title, description and links, and posts to the feed.
+  await card("First card").click();
+  const window = page.getByRole("dialog", { name: /^Card E2E-\d+$/ });
+  await expect(window).toBeVisible();
+  const title = window.getByRole("textbox", { name: "Card title" });
+  await title.fill("Renamed card");
+  await title.press("Enter");
+  await expect(card("Renamed card")).toBeVisible();
+
+  await window.getByRole("button", { name: "Add a more detailed description…" }).click();
+  await window.getByRole("textbox", { name: "Description" }).fill("Steps to reproduce");
+  await window.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(window.getByRole("button", { name: "Steps to reproduce" })).toBeVisible();
+
+  await window.getByRole("button", { name: "Add link" }).click();
+  const value = window.getByRole("textbox", { name: "Link value" });
+  await window.getByRole("button", { name: "Link kind" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "url", exact: true }).click();
+  await value.fill("https://example.com/e2e");
+  await value.press("Enter");
+  await expect(window.getByRole("link", { name: "https://example.com/e2e" })).toBeVisible();
+
+  await window.getByRole("textbox", { name: "Comment" }).fill("Looks good");
+  await window.getByRole("button", { name: "Post" }).click();
+  await expect(window.getByText("Looks good")).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(window).toBeHidden();
+  await expect(card("Renamed card").getByTitle("1 comment")).toBeVisible();
+  await expect(card("Renamed card").getByTitle("1 link")).toBeVisible();
+
+  // Delete card asks first.
+  await card("Second card").click();
+  await window.getByRole("button", { name: "Delete card…" }).click();
+  await page.getByRole("dialog", { name: "Delete card" }).getByRole("button", { name: "Delete card" }).click();
+  await expect(window).toBeHidden();
+  await expect(card("Second card")).toBeHidden();
+});
+
+/** A 1×1 transparent PNG. */
+const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+/** Paste a picture, optionally with text as office apps copy it, onto `target`. */
+async function pastePicture(target: Locator, name: string, text?: string): Promise<void> {
+  await target.evaluate((element, [png, name, text]) => {
+    const data = new DataTransfer();
+    if (text) data.setData("text/plain", text);
+    const bytes = Uint8Array.from(atob(png), (char) => char.charCodeAt(0));
+    data.items.add(new File([bytes], name, { type: "image/png" }));
+    element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, [PIXEL, name, text ?? ""] as const);
+}
+
+test("the card window edits priority, labels, checklist and pictures", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(url());
+  await expect(page.locator(".status")).toHaveText("connected");
+  await enableBoard(page);
+
+  await page.keyboard.press("F10");
+  const view = page.getByRole("region", { name: "Board", exact: true });
+  const list = view.getByRole("region", { name: "Backlog", exact: true });
+  const tile = (title: string) => view.getByRole("button", { name: new RegExp(`^E2E-\\d+ ${title}$`) });
+  await list.getByRole("button", { name: "Add a card" }).click();
+  const entry = list.getByRole("textbox", { name: "Enter a title for this card…" });
+  for (const title of ["Labelled card", "Metadata card"]) {
+    await entry.fill(title);
+    await entry.press("Enter");
+    await expect(tile(title)).toBeVisible();
+  }
+  await entry.press("Escape");
+
+  // A label on one card is offered on the next, once per case-insensitive name.
+  await tile("Labelled card").click();
+  const window = page.getByRole("dialog", { name: /^Card E2E-\d+$/ });
+  const labels = window.getByRole("region", { name: "Labels" });
+  await labels.getByRole("button", { name: "Add label" }).click();
+  await labels.getByRole("textbox", { name: "Label" }).fill("Frontend");
+  await labels.getByRole("textbox", { name: "Label" }).press("Enter");
+  await expect(labels.getByRole("button", { name: "Remove label Frontend" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(window).toBeHidden();
+
+  await tile("Metadata card").click();
+  await expect(window).toBeVisible();
+  await labels.getByRole("button", { name: "Add label" }).click();
+  await labels.getByRole("textbox", { name: "Label" }).fill("front");
+  await labels.getByRole("listbox", { name: "Labels on this board" }).getByRole("option", { name: "Frontend" }).click();
+  await expect(labels.getByRole("button", { name: "Remove label Frontend" })).toBeVisible();
+  const field = labels.getByRole("textbox", { name: "Label" });
+  await field.fill("bug");
+  await field.press("Enter");
+  await field.fill("BUG");
+  await field.press("Enter");
+  await expect(labels.getByRole("button", { name: /^Remove label / })).toHaveCount(2);
+  await labels.getByRole("button", { name: "Remove label Frontend" }).click();
+  await expect(labels.getByRole("button", { name: /^Remove label / })).toHaveCount(1);
+  await labels.getByRole("button", { name: "Done" }).click();
+
+  await window.getByRole("button", { name: "Priority" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Urgent", exact: true }).click();
+  await expect(window.getByRole("button", { name: "Priority" })).toContainText("Urgent");
+
+  // The checklist field stays open for the next item; items check, rename and go.
+  const checklist = window.getByRole("region", { name: "Checklist" });
+  await checklist.getByRole("button", { name: "Add an item" }).click();
+  const item = checklist.getByRole("textbox", { name: "Checklist item" });
+  for (const text of ["Schema", "Wire", "Docs"]) {
+    await item.fill(text);
+    await item.press("Enter");
+    await expect(checklist.getByRole("checkbox", { name: `Check ${text}` })).toBeVisible();
+  }
+  await checklist.getByRole("button", { name: "Cancel" }).click();
+  // The box shows the saved state until the daemon answers.
+  await checklist.getByRole("checkbox", { name: "Check Schema" }).click();
+  await expect(checklist.getByRole("checkbox", { name: "Uncheck Schema" })).toBeChecked();
+  await checklist.getByRole("button", { name: "Remove Docs" }).click();
+  await expect(checklist.getByRole("progressbar", { name: "Checklist progress" })).toHaveAttribute("aria-valuemax", "2");
+  await expect(checklist.getByRole("progressbar", { name: "Checklist progress" })).toHaveAttribute("aria-valuenow", "1");
+  await expect(checklist).toContainText("50%");
+
+  // A picture pasted into a text field with its text stays a text paste; anywhere else it attaches.
+  const pictures = window.getByRole("region", { name: "Pictures" });
+  await pastePicture(window.getByRole("textbox", { name: "Comment" }), "office.png", "Quarterly numbers");
+  await pastePicture(window, "screen.png");
+  const thumbnail = pictures.getByRole("button", { name: "Open screen.png" });
+  await expect(thumbnail).toBeEnabled();
+  await expect(pictures.getByRole("button", { name: /^Open / })).toHaveCount(1);
+  await thumbnail.click();
+  const viewer = page.getByRole("dialog", { name: "screen.png" });
+  await expect(viewer.getByRole("img", { name: "screen.png" })).toBeVisible();
+  // Escape closes the picture, not the card.
+  await page.keyboard.press("Escape");
+  await expect(viewer).toBeHidden();
+  await expect(window).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(window).toBeHidden();
+  const card = tile("Metadata card");
+  await expect(card.locator(".board-label")).toHaveText(["bug"]);
+  await expect(card.getByTitle("Urgent priority")).toBeVisible();
+  await expect(card.getByTitle("1 of 2 checklist items done")).toBeVisible();
+  await view.getByRole("searchbox", { name: "Search cards" }).fill("BUG");
+  await expect(card).toBeVisible();
+  await expect(tile("Labelled card")).toBeHidden();
+  await view.getByRole("searchbox", { name: "Search cards" }).fill("");
+
+  // Removing the picture leaves the card without one.
+  await card.click();
+  await pictures.getByRole("button", { name: "Remove screen.png" }).click();
+  await expect(pictures.getByRole("button", { name: /^Open / })).toHaveCount(0);
+});
+
+test.describe("on a touchscreen", () => {
+  test.use({ hasTouch: true });
+
+  test("a held card follows the finger while the board stays put", async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 800 });
+    await page.goto(url());
+    await expect(page.locator(".status")).toHaveText("connected");
+    await enableBoard(page);
+    await page.keyboard.press("F10");
+    const view = page.getByRole("region", { name: "Board", exact: true });
+    const first = view.locator("[data-column]").first();
+    const title = `Touch ${Date.now().toString(36)}`;
+    await first.getByRole("button", { name: "Add a card" }).click();
+    const entry = first.getByRole("textbox", { name: "Enter a title for this card…" });
+    await entry.fill(title);
+    await entry.press("Enter");
+    await entry.press("Escape");
+    const card = view.getByRole("button", { name: new RegExp(`^E2E-\\d+ ${title}$`) });
+    await expect(card).toBeVisible();
+
+    const lists = view.locator(".board-lists");
+    expect(await lists.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+    await lists.evaluate((element) => { element.scrollLeft = 0; });
+    const box = (await card.boundingBox())!;
+    const cdp = await page.context().newCDPSession(page);
+    let point = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    await page.waitForTimeout(450);
+    await expect(view.locator(".board-ghost")).toBeVisible();
+    // Leftward swipes would pan the board right if it moved with the finger.
+    for (let step = 0; step < 8; step++) {
+      point = { x: point.x - 8, y: point.y + 10 };
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [point] });
+    }
+    expect(await lists.evaluate((element) => element.scrollLeft)).toBe(0);
+    await expect(view.locator(".board-ghost")).toBeVisible();
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(view.locator(".board-ghost")).toBeHidden();
+    await expect(first.getByRole("button", { name: new RegExp(`${title}$`) })).toBeVisible();
+  });
+});

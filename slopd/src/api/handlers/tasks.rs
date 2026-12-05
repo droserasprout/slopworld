@@ -259,7 +259,7 @@ pub(crate) async fn one_task(
     let who = task_identity(&m, &cap, &headers).await?;
     // The operator can already list every task. Opening one from Planner or the
     // host task board must use the same visibility, including agent-to-agent work.
-    let task = if matches!(cap, Cap::Root) && who == crate::tasks::HOST {
+    let task = if cap.may_create() && who == crate::tasks::HOST {
         m.sessions.task_store().task_any_async(&id).await
     } else {
         m.sessions.task_store().task_for_async(&who, &id).await

@@ -1,6 +1,7 @@
 //! SQLite owns board membership, ordering and card metadata. Accepted project IDs
 //! supply board liveness. No board operation controls a session or a worktree.
 mod edits;
+pub(crate) use edits::ATTACHMENT_LIMIT;
 mod snapshot;
 use crate::shared::wire;
 use anyhow::{Context, Result};
@@ -41,6 +42,16 @@ impl Store {
             Ok(snapshot::read_filtered(tx, Some(&task))?)
         })
         .await
+    }
+
+    /// An attachment with the board that owns it, for the caller's visibility check.
+    pub(crate) async fn attachment(
+        &self,
+        projects: Vec<(String, String)>,
+        id: String,
+    ) -> Result<Option<(String, wire::BoardAttachmentData)>> {
+        self.transaction(projects, move |tx| Ok(snapshot::attachment(tx, &id)?))
+            .await
     }
 
     /// Lifecycle callers only need the identities still reserved by this store.
@@ -99,6 +110,18 @@ impl Store {
                 tx.execute_batch("UPDATE boards SET archived=2 WHERE archived=0 AND NOT EXISTS
                     (SELECT 1 FROM columns JOIN cards ON cards.col=columns.id WHERE columns.board=boards.id);
                     PRAGMA user_version=2;")?;
+            }
+            if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 2 {
+                // Stores created before priority lack the column; new ones get it from schema.sql.
+                let has_priority: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM pragma_table_info('cards') WHERE name='priority')",
+                    [],
+                    |r| r.get(0),
+                )?;
+                if !has_priority {
+                    tx.execute("ALTER TABLE cards ADD COLUMN priority TEXT NOT NULL DEFAULT ''", [])?;
+                }
+                tx.execute_batch("PRAGMA user_version=3;")?;
             }
             reconcile(&tx, &projects)?;
             let result = operation(&tx)?;

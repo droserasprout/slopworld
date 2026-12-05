@@ -1,0 +1,28 @@
+[package]
+name = "slopworld"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone until the prototype graduates; keeps Tauri out of the root workspace lock.
+[workspace]
+
+[lib]
+name = "slopworld_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.7.5", features = [] }
+
+[dependencies]
+anyhow = "1"
+flate2 = "1"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+gtk = "=0.18.2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "=2.12.6", features = ["devtools"] }
+tokio = { version = "1", features = ["sync", "time", "fs", "macros"] }
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-native-roots"] }
+toml = "0.8"
+url = "2"

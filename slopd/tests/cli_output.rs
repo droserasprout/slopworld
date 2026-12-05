@@ -3,10 +3,7 @@
 #[path = "support/cli_output.rs"]
 mod support;
 
-const CLIENTS: &[&str] = &[
-    env!("CARGO_BIN_EXE_slopctl"),
-    env!("CARGO_BIN_EXE_slopworld"),
-];
+const CLIENTS: &[&str] = &[env!("CARGO_BIN_EXE_slopctl")];
 
 #[test]
 fn help_and_errors_preserve_styling_and_respect_no_color() {
@@ -18,9 +15,6 @@ fn help_and_errors_preserve_styling_and_respect_no_color() {
         support::assert_diagnostic(env!("CARGO_BIN_EXE_slopctl"), args, true, "Usage:");
     }
     support::assert_diagnostic(env!("CARGO_BIN_EXE_slopctl"), &["task"], false, "Usage:");
-    for args in [&["mod"][..], &["profile", "init", "--help"]] {
-        support::assert_diagnostic(env!("CARGO_BIN_EXE_slopworld"), args, true, "Usage:");
-    }
 }
 
 #[test]

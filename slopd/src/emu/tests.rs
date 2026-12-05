@@ -179,13 +179,21 @@ fn inline_header_insertion_does_not_expose_initial_blank_padding() {
     let live = e.render();
     assert_eq!(live.history, 0);
     assert!(live.lines[0].contains("one"));
-    let (_, achieved, history, _) = e.scroll_snapshot(1);
+    let ScrollSnapshot {
+        off: achieved,
+        history,
+        ..
+    } = e.scroll_snapshot(1);
     assert_eq!((achieved, history), (0, 0));
     assert_eq!(e.render().content_hash, live.content_hash);
 
     e.feed(b"\x1b[12;1Htail\r\nnext");
     assert_eq!(e.render().history, 1, "real output becomes accessible");
-    let (_, achieved, history, _) = e.scroll_snapshot(100);
+    let ScrollSnapshot {
+        off: achieved,
+        history,
+        ..
+    } = e.scroll_snapshot(100);
     assert_eq!(
         (achieved, history),
         (1, 1),
@@ -774,6 +782,21 @@ fn takes_the_title_the_app_states() {
 }
 
 #[test]
+fn kitty_payloads_never_enter_osc_or_tmux_titles() {
+    let mut e = SessionEmu::new(40, 2);
+    e.feed(b"\x1b]0;opus\x1b_Gi=31;");
+    e.feed(b"image\x1b");
+    e.feed(b"\\ ready\x07");
+    assert_eq!(e.render().title, "opus ready");
+
+    e.feed(b"\x1bkbuild\x1b_Gjunk\x1b\\ ready\x1b\\visible");
+    let frame = e.render();
+    assert_eq!(frame.title, "build ready");
+    assert!(frame.lines.iter().any(|line| line.contains("visible")));
+    assert!(frame.lines.iter().all(|line| !line.contains("junk")));
+}
+
+#[test]
 fn takes_tmux_titles_without_printing_them() {
     let mut e = SessionEmu::new(40, 2);
     e.feed(b"\x1bkec");
@@ -1033,7 +1056,12 @@ fn resizing_an_initial_capture_preserves_real_history() {
     assert_eq!(e.render().history, 1);
 
     e.resize(20, rows - 1);
-    let (grid, offset, history, _title) = e.scroll_snapshot(2);
+    let ScrollSnapshot {
+        grid,
+        off: offset,
+        history,
+        ..
+    } = e.scroll_snapshot(2);
     assert_eq!((offset, history), (2, 2));
     let lines = crate::emu::serialize_grid_rows(&grid);
     assert!(lines[0].contains("line-0"));
@@ -1061,7 +1089,7 @@ fn structural_terminal_operations_refresh_cached_rows_and_history() {
         let rows: Vec<_> = frame.lines.iter().map(|row| strip_sgr(row)).collect();
         assert_eq!(rows, expected, "{name}");
         assert_eq!(frame.history, *history, "{name}");
-        let (_, _, snapshot_history, _) = emu.scroll_snapshot(100);
+        let snapshot_history = emu.scroll_snapshot(100).history;
         assert_eq!(snapshot_history, *history, "{name}");
         assert_same_frame(&emu.render(), &frame);
     }
@@ -1086,4 +1114,89 @@ fn structural_terminal_operations_retire_a_completed_pager_prompt() {
         emu.feed(sequence);
         assert!(!emu.pager_prompt(), "{sequence:?}");
     }
+}
+
+#[test]
+fn scrolled_counts_identical_rows_exactly_past_the_scrollback_limit() {
+    let mut e = SessionEmu::new(20, 4);
+    // Fill past the limit with rows a screen-overlap guess cannot tell apart.
+    for _ in 0..SCROLLBACK + 50 {
+        e.feed(b"same\r\n");
+    }
+    let at_limit = e.render();
+    assert_eq!(
+        e.history_lines(),
+        SCROLLBACK,
+        "history stays at the offered limit"
+    );
+    for chunk in [1usize, 3, 7, SCROLL_HEADROOM - 1] {
+        e.feed(&b"same\r\n".repeat(chunk));
+        assert_eq!(e.history_lines(), SCROLLBACK);
+    }
+    let later = e.render();
+    assert_eq!(later.history, at_limit.history);
+    assert_eq!(
+        later.scrolled - at_limit.scrolled,
+        (1 + 3 + 7 + SCROLL_HEADROOM - 1) as u64
+    );
+}
+
+#[test]
+fn scrolled_jumps_when_history_is_discarded_or_a_burst_overflows() {
+    let mut e = SessionEmu::new(20, 4);
+    e.feed(b"a\r\nb\r\nc\r\nd\r\ne\r\n");
+    let before = e.render().scrolled;
+    assert_eq!(before, 2);
+    e.feed(b"\x1b[3J");
+    assert_eq!(e.render().scrolled - before, Scrolled::UNMEASURED);
+
+    let before = e.render().scrolled;
+    e.feed(&b"x\r\n".repeat(SCROLLBACK + SCROLL_HEADROOM + 10));
+    assert_eq!(e.render().scrolled - before, Scrolled::UNMEASURED);
+    assert_eq!(e.history_lines(), SCROLLBACK);
+}
+
+#[test]
+fn scrolled_jumps_when_a_resize_round_trip_reflows_history() {
+    let mut e = SessionEmu::new(20, 3);
+    e.feed(b"0123456789abcdefghij\r\nb\r\nc\r\nd\r\ne");
+    let before = e.render().scrolled;
+    e.resize(10, 3);
+    e.resize(20, 3);
+    let after = e.render();
+    assert_eq!(after.lines.len(), 3);
+    assert!(crate::emu::history_retired(before, after.scrolled));
+
+    // An unchanged size rewrites nothing.
+    e.resize(20, 3);
+    assert_eq!(e.render().scrolled, after.scrolled);
+}
+
+#[test]
+fn scrolled_ignores_alternate_screen_and_subregion_scrolls() {
+    let mut e = SessionEmu::new(20, 4);
+    e.feed(b"a\r\nb\r\nc\r\nd\r\ne\r\n");
+    let before = e.render().scrolled;
+    // A scroll region below the top rotates rows without creating history.
+    e.feed(b"\x1b[2;4r\x1b[4;1H\n\n\n\x1b[r");
+    assert_eq!(e.render().scrolled, before);
+    e.feed(b"\x1b[?1049h\r\n\r\n\r\n\r\n\r\n");
+    assert_eq!(e.render().scrolled, before);
+    e.feed(b"\x1b[?1049l");
+    assert_eq!(e.render().scrolled, before);
+}
+
+#[test]
+fn scroll_snapshot_carries_the_count_of_its_own_rows() {
+    let mut e = SessionEmu::new(20, 3);
+    for line in 0..10 {
+        e.feed(format!("line-{line}\r\n").as_bytes());
+    }
+    let live = e.render();
+    // Output parsed after the live frame is already in the snapshot.
+    e.feed(b"line-10\r\nline-11\r\n");
+    let snapshot = e.scroll_snapshot(2);
+    assert_eq!(snapshot.scrolled - live.scrolled, 2);
+    let rows = crate::emu::serialize_grid_rows(&snapshot.grid);
+    assert!(rows[0].contains("line-8"), "{rows:?}");
 }

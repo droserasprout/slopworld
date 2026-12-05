@@ -9,7 +9,7 @@ pub(crate) struct FileStat {
     pub(crate) stamp: String,
 }
 
-/// Limit preview response size to bound memory use in the daemon and game.
+/// Limit preview response size to bound memory use in the daemon and client.
 /// Generated documents can exceed the size needed for a UI preview.
 pub(crate) const READ_LIMIT_BYTES: usize = 512 * 1024;
 pub(crate) const READ_LIMIT: u64 = READ_LIMIT_BYTES as u64;

@@ -149,6 +149,7 @@ fn merged_usage_preserves_each_providers_last_good_timestamp() {
             amount: None,
             limit: None,
             resets_in: Some(100),
+            period_secs: None,
         }],
         ..Default::default()
     };

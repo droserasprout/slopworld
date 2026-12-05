@@ -49,7 +49,7 @@ and duration parsing.
 computes occurrence eligibility, claim identity and watermark, deadline advancement,
 and action snapshots without side effects. `runtime` owns activation anchors, `records` owns
 durable claims, and `status` owns read-only views.
-Maintenance checks timers without a game client. Configuration
+Maintenance checks timers without a connected client. Configuration
 commit/reload reconciles activation while retaining the session operation guard, so
 rapid disable/enable edits cannot disappear between checks. The lock order is session
 operation, then timer runtime gate; status projection takes only the timer gate.
@@ -69,7 +69,7 @@ execution because worker/launch commits can reconcile timer activation; the sess
 operation remains held. Runtime status stays out of Library configuration. Invalid
 disk schedules are skipped without blocking other Timers.
 
-The mod resolves its existing time-zone preference to an explicit zone when creating a
+The client resolves its time-zone preference to an explicit zone when creating a
 calendar timer; daemon scheduling never depends on client display preferences. Named
 zones use Jiff and the daemon's zone database, with a bundled fallback for minimal
 sidecar images. Calendar DST gaps skip; folds use the

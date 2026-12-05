@@ -11,7 +11,7 @@ use axum::{
     http::StatusCode,
 };
 
-/// Supply directory listings for project selection and the Files tree without direct host filesystem access from the mod.
+/// Supply directory listings for project selection and the Files tree without direct host filesystem access from the client.
 /// Always include directories. Include files only when requested.
 pub(crate) async fn browse(
     State(_m): State<App>,

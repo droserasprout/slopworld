@@ -1,7 +1,6 @@
 """Package Linux releases and publish versioned GitHub releases.
 
 Recipes own compiler settings; this module owns staging and publication ordering.
-Only tracked mod assets and explicitly named runtime DLLs enter the mod archive.
 """
 
 import argparse
@@ -11,7 +10,6 @@ import os
 import platform
 import subprocess
 import tempfile
-import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -19,12 +17,58 @@ from tools import ROOT
 from tools.release import changelog
 from tools.release import container
 from tools.release import gates
-from tools.release import sidecar
 from tools.release import staging
 from tools.utils import command
 from tools.utils import log
 from tools.utils import run
 from tools.utils import run_main
+
+# Distributions packaged on each native architecture; Arch Linux is x86_64 only.
+DISTRIBUTIONS = {'amd64': ('arch', 'debian', 'fedora'), 'arm64': ('debian', 'fedora')}
+
+
+def package_names(version: str, architecture: str) -> list[str]:
+    return [
+        container.archive_names(distribution, version, product, architecture)[1]
+        for distribution in DISTRIBUTIONS[architecture]
+        for product in staging.NATIVE_PRODUCTS
+    ]
+
+
+def build_packages(workspace: Path, revision: str, version: str, architecture: str) -> list[str]:
+    return [
+        path.name
+        for distribution in DISTRIBUTIONS[architecture]
+        for path in container.package_native(distribution, workspace, revision, version, architecture)
+    ]
+
+
+def finish(directory: Path, packages: list[str], notes: str) -> list[str]:
+    """Add the installer, checksums and notes around built packages; returns checksummed names."""
+    staging.copy_file(ROOT / 'tools/host/release_installer.py', directory / 'install.py')
+    names = [*packages, 'install.py']
+    checksums = []
+    for name in names:
+        with (directory / name).open('rb') as stream:
+            checksums.append(f'{hashlib.file_digest(stream, "sha256").hexdigest()}  {name}\n')
+    (directory / 'SHA256SUMS').write_text(''.join(checksums))
+    (directory / 'release-notes.md').write_text(notes)
+    return [*names, 'SHA256SUMS']
+
+
+def replace_outputs(workspace: Path, output: Path, names: list[str]) -> list[Path]:
+    for name in names:
+        (workspace / name).replace(output / name)
+    return [output / name for name in names]
+
+
+def package_architecture(output: Path, revision: str, version: str, architecture: str) -> list[Path]:
+    """Build one architecture's native packages; replace outputs only after all succeed."""
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.release-', dir=output) as temporary:
+        workspace = Path(temporary)
+        staging.build_web_bundle(ROOT, version)
+        return replace_outputs(workspace, output, build_packages(workspace, revision, version, architecture))
 
 
 def package(
@@ -33,50 +77,21 @@ def package(
     version: str,
     *,
     notes: str,
-    native_packages: bool = False,
-    sidecar_directory: Path | None = None,
+    architectures: tuple[str, ...] = ('amd64',),
 ) -> list[Path]:
-    mod_name = f'slopworld-{version}-mod.zip'
     output.mkdir(parents=True, exist_ok=True)
-    # Finish every archive and native package before replacing prepared outputs.
+    # Finish every native package before replacing prepared outputs.
     with tempfile.TemporaryDirectory(prefix='.release-', dir=output) as temporary:
         workspace = Path(temporary)
-        mod = workspace / 'SlopWorld'
-        staging.stage_mod(mod, revision, version)
-
-        # The game mod remains a ZIP; executable distribution belongs to native packages.
-        staging.normalize_permissions(mod, mod / 'bin')
-
-        with zipfile.ZipFile(workspace / mod_name, 'w', zipfile.ZIP_DEFLATED) as archive:
-            for source in sorted(mod.rglob('*')):
-                if source.is_file():
-                    archive.write(source, source.relative_to(workspace))
-        names = [mod_name]
-        if native_packages:
-            for distribution in ('arch', 'debian', 'fedora'):
-                names.extend(path.name for path in container.package_native(distribution, workspace, revision, version))
-            for distribution in ('arch', 'debian', 'fedora'):
-                names.append(container.package(distribution, workspace, revision, version, product='slopweb').name)
-            for architecture in sidecar.ARCHITECTURES:
-                if sidecar_directory is None:
-                    sidecar.build(workspace, revision, version, architecture)
-                else:
-                    for name in sidecar.asset_names(version, architecture):
-                        staging.copy_file(sidecar_directory / name, workspace / name)
-                names.extend(sidecar.asset_names(version, architecture))
-        if native_packages:
-            staging.copy_file(ROOT / 'tools/host/release_installer.py', workspace / 'install.py')
-            names.append('install.py')
-        checksums = []
-        for name in names:
-            with (workspace / name).open('rb') as stream:
-                checksums.append(f'{hashlib.file_digest(stream, "sha256").hexdigest()}  {name}\n')
-        (workspace / 'SHA256SUMS').write_text(''.join(checksums))
-        (workspace / 'release-notes.md').write_text(notes)
-        names.append('SHA256SUMS')
-        for name in (*names, 'release-notes.md'):
-            (workspace / name).replace(output / name)
-    return [output / name for name in names]
+        staging.build_web_bundle(ROOT, version)
+        packages = [
+            name
+            for architecture in architectures
+            for name in build_packages(workspace, revision, version, architecture)
+        ]
+        names = finish(workspace, packages, notes)
+        replace_outputs(workspace, output, ['release-notes.md'])
+        return replace_outputs(workspace, output, names)
 
 
 def github_json(gh: list[str], endpoint: str) -> dict[str, Any] | None:
@@ -159,7 +174,7 @@ def main() -> None:
     output = Path(os.environ.get('RELEASE_DIR') or f'dist/{version}')
     if not output.is_absolute():
         output = ROOT / output
-    assets = package(output, release.revision, version, notes=notes, native_packages=True)
+    assets = package(output, release.revision, version, notes=notes)
     gates.validate(release)
     log(f'Release packages: {output}')
     if args.action == 'publish':

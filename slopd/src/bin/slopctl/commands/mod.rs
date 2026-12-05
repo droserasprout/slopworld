@@ -10,6 +10,7 @@ mod diagnostics;
 mod project;
 mod task;
 mod templates;
+mod web;
 mod worker;
 mod worktree;
 
@@ -24,6 +25,7 @@ pub(crate) use task::task_id_from_env;
 pub(crate) use task::{InboxFilter, UpdateAction};
 #[cfg(test)]
 pub(crate) use task::{task_is_terminal, wait_for_task};
+pub(crate) use web::WebCommand;
 pub(crate) use worker::SpawnArgs;
 #[cfg(test)]
 pub(crate) use worker::run_spawn;
@@ -33,6 +35,7 @@ pub(crate) use worktree::WorktreeArgs;
 pub(crate) enum RemoteCommand {
     Config(config::ConfigArgs),
     Worktree(worktree::WorktreeArgs),
+    Web(WebCommand),
     Delegate {
         card: Option<String>,
         to: String,
@@ -99,6 +102,7 @@ impl RemoteCommand {
         match self {
             Self::Config(args) => config::run(endpoint, session, json_output, args),
             Self::Worktree(args) => worktree::run(endpoint, session, json_output, args),
+            Self::Web(command) => command.run(endpoint, session, json_output),
             Self::Delegate { to, body, card } => {
                 task::run_delegate(endpoint, session, json_output, &to, &body, card.as_deref())
             }

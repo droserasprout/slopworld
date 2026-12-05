@@ -393,7 +393,7 @@ fn names(ev: &EventMessage) -> Vec<String> {
     }
 }
 
-/// Root is the mod: every event reaches it, and a session list is handed on whole.
+/// Root is the client: every event reaches it, and a session list is handed on whole.
 #[tokio::test]
 async fn root_sees_every_event_unfiltered() {
     let sessions = message(Event::Sessions {
@@ -470,6 +470,7 @@ async fn screens_require_a_live_grant_for_the_named_session() {
         cy: 0,
         off: 0,
         history: 0,
+        scrolled: 0,
         cursor_shape: 0,
         cursor_blink: false,
         app_mouse: false,
@@ -647,6 +648,7 @@ fn screen(name: &str, seq: u64) -> ScreenView {
         cy: 0,
         off: 0,
         history: 0,
+        scrolled: 0,
         cursor_shape: 0,
         cursor_blink: false,
         app_mouse: false,

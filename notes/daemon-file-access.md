@@ -21,4 +21,4 @@ commands that deliberately create a new session or process group escape this bou
 
 Previews, highlighting, and directory browsing require root capability. Omitting a
 preview root permits unscoped reads; browsing does not use preview scopes.
-[Files UI](mod-ui-files.md) owns captured roots and reader identity.
+The Files UI (`web/src/sidebar/files/`) owns captured roots and reader identity.

@@ -156,12 +156,18 @@ impl UsagePollers {
         }
 
         // Resolve every lap: config toggles also affect placeholders with no retained windows.
-        let out = merge(
+        let mut out = merge(
             self.providers
                 .iter()
                 .map(|provider| (provider.source, &provider.poller.snap)),
             d,
         );
+        out.source_poll_secs = self
+            .providers
+            .iter()
+            .filter(|provider| provider_enabled(d, provider.source))
+            .filter_map(|provider| Some((provider.source.to_owned(), provider.poller.interval?)))
+            .collect();
 
         let due = self
             .providers

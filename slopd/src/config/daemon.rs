@@ -201,7 +201,7 @@ impl Default for Defaults {
     }
 }
 
-/// Host applications that the mod uses for temporary file actions.
+/// Host applications that the client uses for temporary file actions.
 /// Split command templates into arguments without a shell.
 /// The client expands `{file}` and `{line}` where supported.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -224,7 +224,7 @@ fn default_pager() -> String {
 }
 
 fn default_editor() -> String {
-    "micro".into()
+    "auto".into()
 }
 
 fn default_highlighter() -> String {

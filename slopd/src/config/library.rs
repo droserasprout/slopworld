@@ -126,7 +126,7 @@ pub struct TimerStatus {
     pub state: String,
 }
 
-/// Trigger policy is evaluated by the daemon, independently of game time.
+/// Trigger policy is evaluated by the daemon on wall-clock time.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TimerCfg {
     #[serde(default)]

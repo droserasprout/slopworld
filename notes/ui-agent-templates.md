@@ -1,0 +1,20 @@
+# Agent templates
+
+`web/src/views/agents/` owns the catalog and the shared agent/template editor. The daemon owns persistence, snapshots, instantiation, and
+effective previews.
+
+Pickers prefer captured dependencies, even when absent from current catalogs. Project
+mounts and identity remain contextual. Capture uses saved agent configuration, not
+unsaved editor fields; workers cannot be captured. Failed saves retain drafts.
+
+The effective preview invalidates on draft, catalog, or connection changes. Catalog
+GET revisions reject stale replies; there is no pushed template-snapshot handler.
+See [daemon templates](daemon-agent-templates.md) for contracts and
+[Configuring agents](../docs/src/agents/configuring-agents.md) for editing.
+
+The shared Workers tab owns a deep-copied portable policy in agent/template drafts.
+Delegation defaults off; its template picker uses the full catalog. Settings > Agents >
+Workers owns only the global initial prompt.
+Worker editors also expose captured relationship access through a separate root-only
+endpoint. Worker launch settings and names are read-only in this editor. Workers
+without a bound parent ID show their settings and reject relationship edits.

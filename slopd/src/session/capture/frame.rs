@@ -347,6 +347,7 @@ fn commit_screen(
             rows: previous.rows,
             off: 0,
             history: frame.history,
+            scrolled: frame.scrolled,
             request_id: 0,
         },
         frame,

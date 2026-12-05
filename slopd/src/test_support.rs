@@ -1,4 +1,4 @@
-//! Own isolated test processes and temporary tmux socket lifetimes.
+//! Own isolated test processes, temporary tmux socket lifetimes and host-independent Git.
 use std::path::PathBuf;
 
 /// Own the socket directory until every test client and recovery handle is done.
@@ -159,4 +159,41 @@ pub(crate) fn isolated_worker_runtime() -> Option<std::path::PathBuf> {
         paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
         command.env("PATH", std::env::join_paths(paths).unwrap());
     })
+}
+
+/// Keep the host's Git configuration out of a test's Git process: no global or system
+/// config (signing, hooks, excludes, aliases), no inherited repository overrides, and a
+/// fixed identity. Daemon Git spawners apply this too in test builds.
+pub(crate) fn isolate_git(command: &mut std::process::Command) {
+    for key in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_COMMON_DIR",
+        "GIT_CONFIG",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_CONFIG_COUNT",
+    ] {
+        command.env_remove(key);
+    }
+    command
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_NAME", "SlopWorld Test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+        .env("GIT_COMMITTER_NAME", "SlopWorld Test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.invalid");
+}
+
+/// A `git` command for test fixtures, isolated from the host's Git configuration.
+pub(crate) fn git() -> std::process::Command {
+    let mut command = std::process::Command::new("git");
+    isolate_git(&mut command);
+    command
+}
+
+/// The Tokio form of [`git`].
+pub(crate) fn async_git() -> tokio::process::Command {
+    tokio::process::Command::from(git())
 }

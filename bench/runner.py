@@ -10,10 +10,6 @@ from tools.utils import run
 from tools.utils import run_main
 
 
-def configuration() -> str:
-    return 'Release' if os.environ['BUILD'] == 'release' else 'Debug'
-
-
 def rust_binary(directory: Path, name: str) -> Path:
     target = os.environ.get('CARGO_TARGET_DIR')
     output = directory / target if target else ROOT / 'target'
@@ -21,19 +17,6 @@ def rust_binary(directory: Path, name: str) -> Path:
 
 
 def build_ipc() -> None:
-    run(
-        [
-            'dotnet',
-            'build',
-            'bench/ipc/csharp/IpcBench.csproj',
-            '--configuration',
-            configuration(),
-            '--verbosity',
-            'quiet',
-            '-p:RestoreLockedMode=true',
-        ],
-        cwd=ROOT,
-    )
     run(
         ['cargo', 'build', '--quiet', *shlex.split(os.environ.get('CARGOFLAGS', ''))],
         cwd=ROOT / 'bench/ipc/rust',
@@ -58,21 +41,12 @@ def run_ipc() -> None:
                 stdin=source,
                 stdout=destination,
             )
-    csharp = ROOT / 'bench/ipc/csharp/bin' / configuration()
-    dotnet = ['dotnet', str(csharp / 'net10.0/IpcBench.dll')]
-    runtimes = (
-        ('net10', dotnet),
-        ('rust', [str(rust_binary(ROOT / 'bench/ipc/rust', 'slopworld-ipc-bench'))]),
-    )
-    for runtime, arguments in runtimes:
-        with (output / f'{runtime}.csv').open('w') as stream:
-            run(
-                [*arguments, str(fixtures)],
-                cwd=ROOT / 'bench/ipc/rust' if runtime == 'rust' else ROOT,
-                env={**os.environ, 'DOTNET_TieredCompilation': '0'},
-                stdout=stream,
-            )
-    run([*dotnet, '--verify', str(fixtures)], cwd=ROOT)
+    with (output / 'rust.csv').open('w') as stream:
+        run(
+            [str(rust_binary(ROOT / 'bench/ipc/rust', 'slopworld-ipc-bench')), str(fixtures)],
+            cwd=ROOT / 'bench/ipc/rust',
+            stdout=stream,
+        )
 
 
 def build(suite: str = 'gamefree') -> None:
@@ -88,33 +62,6 @@ def build(suite: str = 'gamefree') -> None:
             ],
             cwd=ROOT / 'slopd',
         )
-    if suite in ('gamefree', 'mod'):
-        run(
-            [
-                'dotnet',
-                'build',
-                'mod/Dependencies/Runtime.csproj',
-                '--configuration',
-                'Release',
-                '--verbosity',
-                'quiet',
-                '-p:RestoreLockedMode=true',
-            ],
-            cwd=ROOT,
-        )
-        run(
-            [
-                'dotnet',
-                'build',
-                'mod/Tests/SlopWorld.Tests.csproj',
-                '--configuration',
-                configuration(),
-                '--verbosity',
-                'quiet',
-                '-p:RestoreLockedMode=true',
-            ],
-            cwd=ROOT,
-        )
     if suite in ('gamefree', 'ipc'):
         build_ipc()
 
@@ -122,22 +69,6 @@ def build(suite: str = 'gamefree') -> None:
 def run_suite(suite: str) -> None:
     if suite in ('gamefree', 'daemon'):
         run([str(rust_binary(ROOT / 'slopd', 'slopd')), '--perf-bench'], cwd=ROOT / 'slopd')
-    if suite in ('gamefree', 'mod'):
-        run(
-            [
-                'dotnet',
-                'run',
-                '--project',
-                'mod/Tests/SlopWorld.Tests.csproj',
-                '--configuration',
-                configuration(),
-                '--no-build',
-                '--',
-                '--perf-bench',
-            ],
-            cwd=ROOT,
-            env={**os.environ, 'DOTNET_TieredCompilation': '0'},
-        )
     if suite in ('gamefree', 'ipc'):
         run_ipc()
 
@@ -145,7 +76,7 @@ def run_suite(suite: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('build', 'run'))
-    parser.add_argument('suite', choices=('gamefree', 'daemon', 'mod', 'ipc'), nargs='?', default='gamefree')
+    parser.add_argument('suite', choices=('gamefree', 'daemon', 'ipc'), nargs='?', default='gamefree')
     args = parser.parse_args()
     if args.action == 'build':
         build(args.suite)

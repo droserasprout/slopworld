@@ -3,7 +3,7 @@
 
 use super::commands::{
     AgentAction, BoardArgs, ConfigArgs, InboxFilter, ProjectArgs, RemoteCommand, SpawnArgs,
-    UpdateAction, WorktreeArgs,
+    UpdateAction, WebCommand, WorktreeArgs,
 };
 use super::logs::{LogsArgs, LogsOptions};
 use super::shared::application_paths::{self, Mode};
@@ -14,6 +14,8 @@ use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 pub(crate) enum Command {
     Help { usage: StyledStr },
     Completions { script: String },
+    EndpointAdd { name: String, url: Option<String> },
+    EndpointList,
     Paths { name: String },
     Logs { options: LogsOptions },
     Remote(RemoteCommand),
@@ -25,7 +27,7 @@ pub(crate) enum Command {
     styles = crate::cli_styles::styles(),
     about = "Delegate work and inspect SlopWorld diagnostics",
     version = env!("SLOPWORLD_VERSION"),
-    after_long_help = "Connection precedence: --endpoint, SLOPD_URL/SLOPD_TOKEN, SLOPD_ENDPOINT, local.\nManage peers with slopworld connect NAME [URL] and slopworld endpoints.\nSLOPWORLD_SESSION identifies the caller (default: host; requires the root token).\nSLOPWORLD_PROJECT supplies the default for --project.\nSLOPWORLD_TASK_ID supplies the current task ID.\n\nKeep the task ID returned by task delegate or worker spawn, then run task wait ID.\nWait has no short timeout; do not poll task, inbox, or status while it waits."
+    after_long_help = "Connection precedence: --endpoint, SLOPD_URL/SLOPD_TOKEN, SLOPD_ENDPOINT, local.\nSave peers with slopctl endpoint add NAME [URL]; list them with slopctl endpoint list.\nSLOPWORLD_SESSION identifies the caller (default: host; requires the root token).\nSLOPWORLD_PROJECT supplies the default for --project.\nSLOPWORLD_TASK_ID supplies the current task ID.\n\nKeep the task ID returned by task delegate or worker spawn, then run task wait ID.\nWait has no short timeout; do not poll task, inbox, or status while it waits."
 )]
 struct Cli {
     /// Print JSON instead of human-readable output
@@ -34,7 +36,7 @@ struct Cli {
     /// Select the sidecar endpoint and log sources
     #[arg(long, global = true, help_heading = "Connection")]
     sidecar: bool,
-    /// Select endpoints/NAME.toml and its automatic game profile
+    /// Select endpoints/NAME.toml
     #[arg(long, global = true, value_parser = endpoint_name, help_heading = "Connection")]
     endpoint: Option<String>,
     #[command(subcommand)]
@@ -82,8 +84,14 @@ enum CliCommand {
         after_help = "KEY uses dotted paths; escape dots in map keys as ~1 and tildes as ~0.\nString settings take literal text; other types take JSON.\nOnly individual values under daemon, defaults and commands can be set.\nToken reads are redacted. Changing daemon.token invalidates the old token; reconnect saved peers.\nChanging daemon.bind takes effect after restarting the daemon."
     )]
     Config(ConfigArgs),
-    /// Read local game and daemon logs, even while the daemon is down
+    /// Pair browsers and manage browser sessions (requires the root token)
+    #[command(subcommand)]
+    Web(WebCommand),
+    /// Read local daemon logs, even while the daemon is down
     Logs(LogsArgs),
+    /// Save and list remote daemon endpoints without contacting the default daemon
+    #[command(subcommand)]
+    Endpoint(EndpointCommand),
     /// Print an absolute application path without contacting the daemon
     Paths {
         #[arg(value_enum)]
@@ -97,8 +105,18 @@ enum PathName {
     Data,
     Cache,
     Endpoint,
-    Profile,
-    GameLog,
+}
+
+#[derive(Debug, Subcommand)]
+enum EndpointCommand {
+    /// Verify a remote daemon and save it as endpoints/NAME.toml; prompt for its key if needed
+    Add {
+        #[arg(value_parser = endpoint_name)]
+        name: String,
+        url: Option<String>,
+    },
+    /// List saved endpoint names and URLs
+    List,
 }
 
 impl PathName {
@@ -108,8 +126,6 @@ impl PathName {
             Self::Data => "data",
             Self::Cache => "cache",
             Self::Endpoint => "endpoint",
-            Self::Profile => "profile",
-            Self::GameLog => "game-log",
         }
     }
 }
@@ -135,7 +151,7 @@ struct SpawnOptions {
     /// Remove the worker session on exit
     #[arg(long)]
     one_shot: bool,
-    /// Attach an existing worktree
+    /// Attach an existing worktree by ID or name
     #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
     worktree: Option<String>,
     /// Task text, including all following words and flags
@@ -319,8 +335,17 @@ pub(crate) fn parse_with_project(
     } else {
         Mode::Native
     };
+    let command = cli.command.resolve(task_id, mode)?;
+    // Registration names its peer itself; listing reads every saved one.
+    if cli.endpoint.is_some()
+        && matches!(command, Command::EndpointAdd { .. } | Command::EndpointList)
+    {
+        return Err(
+            "--endpoint selects a peer for other commands, not endpoint add or list".into(),
+        );
+    }
     Ok(Parsed {
-        command: cli.command.resolve(task_id, mode)?,
+        command,
         mode,
         endpoint: cli.endpoint,
         json: cli.json,
@@ -368,6 +393,7 @@ impl CliCommand {
             }
             Self::Worktree(args) => RemoteCommand::Worktree(args),
             Self::Config(args) => RemoteCommand::Config(args),
+            Self::Web(command) => RemoteCommand::Web(command),
             Self::Peers => RemoteCommand::Peers,
             Self::Status => RemoteCommand::Status,
             Self::Paths { name } => {
@@ -375,6 +401,10 @@ impl CliCommand {
                     name: name.name().into(),
                 });
             }
+            Self::Endpoint(EndpointCommand::Add { name, url }) => {
+                return Ok(Command::EndpointAdd { name, url });
+            }
+            Self::Endpoint(EndpointCommand::List) => return Ok(Command::EndpointList),
             Self::Logs(args) => {
                 return Ok(Command::Logs {
                     options: LogsOptions::from_args(args, mode),

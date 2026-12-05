@@ -79,6 +79,7 @@ fn all_catalog_and_discovered_rows_require_explicit_opt_in() {
             amount: None,
             limit: None,
             resets_in: None,
+            period_secs: None,
         }]),
         ..Default::default()
     };

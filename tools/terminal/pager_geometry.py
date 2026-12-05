@@ -1,4 +1,4 @@
-"""Exercise pager startup and line navigation in an isolated tmux server without the game."""
+"""Exercise pager startup and line navigation in an isolated tmux server without a client."""
 
 import pathlib
 import re
@@ -113,7 +113,7 @@ def main() -> None:
         long_emoji.write_text('\n'.join(source_rows) + '\n')
 
         def start(name: str, path: pathlib.Path) -> None:
-            # Match the mod's LessEnv and the daemon's supplied startup geometry.
+            # Match the daemon's supplied startup geometry.
             tmux(
                 'new-session',
                 '-d',

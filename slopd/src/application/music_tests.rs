@@ -6,7 +6,13 @@ impl crate::music::HostSessions for NoHosts {
     async fn host_sessions(&self) -> Vec<String> {
         panic!("unexpected host listing")
     }
-    async fn launch(&self, _: String, _: Option<u16>, _: Option<u16>) -> anyhow::Result<String> {
+    async fn launch(
+        &self,
+        _: &str,
+        _: String,
+        _: Option<u16>,
+        _: Option<u16>,
+    ) -> anyhow::Result<String> {
         panic!("unexpected host launch")
     }
     async fn stop(&self, _: &str) -> anyhow::Result<()> {

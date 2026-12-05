@@ -1,0 +1,80 @@
+//! Shared controls for agent, host shell, and worker launch dialogs.
+
+import { For, onSettled, Show } from "solid-js";
+import { useApp } from "../../app/context";
+import type { Resource } from "../../hub/resource";
+import { Field, Select } from "../../ui/kit/Fields";
+import { useValue } from "../../ui/reactive";
+
+export function useResource<T>(resource: Resource<T>) {
+  onSettled(() => resource.retain());
+  return useValue(resource.value);
+}
+
+export function ProjectField(props: {
+  value: string | undefined;
+  onChange: (project: string) => void;
+  optional?: boolean;
+  onCreate?: () => void;
+  label?: string;
+}) {
+  const { catalog } = useApp().services.projects;
+  const data = useValue(catalog.value);
+  const projects = () => data()?.map(({ project }) => project);
+  const error = useValue(catalog.error);
+  return (
+    <Field label={props.label ?? "Project"} error={error()}>
+      <Select value={() => props.value ?? ""} onChange={(name) => {
+        if (name === "@new") props.onCreate?.();
+        else props.onChange(name);
+      }} options={[
+        { value: "", label: props.optional ? (props.label ? "None" : "Default directory") : "Choose a project" },
+        ...(props.value && !projects()?.some((project) => project.name === props.value)
+          ? [{ value: props.value, label: props.value }]
+          : []),
+        ...(projects() ?? []).flatMap(({ name }) => name ? [{ value: name, label: name }] : []),
+        ...(props.onCreate ? [{ value: "@new", label: "Create new project" }] : []),
+      ]} />
+    </Field>
+  );
+}
+
+export function WorktreeField(props: {
+  project: string;
+  value: string;
+  onChange: (worktree: string) => void;
+  allowNew?: boolean;
+}) {
+  const entries = useValue(useApp().services.projects.catalog.value);
+  const entry = () => entries()?.find(({ project }) => project.name === props.project);
+  const worktrees = () => entry()?.worktrees.filter(({ id }) => id !== "main");
+  return (
+    <Field label="Worktree" error={entry()?.error}>
+      <Select value={() => props.value} onChange={props.onChange} options={[
+        { value: "", label: "Main checkout" },
+        ...(worktrees() ?? []).filter((tree) => tree.phase === "ready" || tree.id === props.value).map((tree) => ({
+          value: tree.id, label: tree.branch ? `${tree.name} · ${tree.branch}` : tree.name,
+        })),
+        ...(props.allowNew ? [{ value: "@new", label: "Create a worktree" }] : []),
+        ...(props.value && props.value !== "@new" && !worktrees()?.some((tree) => tree.id === props.value)
+          ? [{ value: props.value, label: props.value }]
+          : []),
+      ]} />
+    </Field>
+  );
+}
+
+export function ProjectMounts(props: { project: string }) {
+  const projects = useValue(useApp().services.projects.catalog.value);
+  const mounts = () => projects()?.find(({ project }) => project.name === props.project)?.project.mounts ?? [];
+  return (
+    <Show when={mounts().length > 0}>
+      <details class="agent-mounts">
+        <summary>Project mounts ({mounts().length})</summary>
+        <ul>
+          <For each={mounts()}>{(mount) => <li>{mount.from} → {mount.to} ({mount.mode})</li>}</For>
+        </ul>
+      </details>
+    </Show>
+  );
+}

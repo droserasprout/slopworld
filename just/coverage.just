@@ -1,10 +1,10 @@
-# Collect Python, Rust and C# coverage
+# Collect Python and Rust coverage
 [group('Check and fix')]
-coverage: tools-coverage daemon-coverage mod-coverage
+coverage: tools-coverage daemon-coverage
 
 # Summarize saved coverage reports
 [group('Check and fix')]
-coverage-summary: _coverage-summary-python coverage-summary-rust coverage-summary-mod
+coverage-summary: _coverage-summary-python coverage-summary-rust
 
 [private]
 _coverage-summary-python:
@@ -15,11 +15,6 @@ _coverage-summary-python:
 coverage-summary-rust:
     uv run --locked python -m tools.coverage.coverage_summary "${COVERAGE_DIR}/rust.cobertura.xml" 'Rust (default scope)'
     uv run --locked python -m tools.coverage.coverage_summary "${COVERAGE_DIR}/rust.filtered.cobertura.xml" 'Rust (excluding test/generated/benchmark files)'
-
-# Summarize saved game-free C# coverage
-[private]
-coverage-summary-mod:
-    uv run --locked python -m tools.coverage.coverage_summary "${COVERAGE_DIR}/csharp.cobertura.xml" 'C#'
 
 # Remove coverage output
 [private]

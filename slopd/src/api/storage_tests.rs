@@ -30,10 +30,7 @@ impl Fixture {
             ..Default::default()
         });
         let app = super::router(owner.clone())
-            .layer(middleware::from_fn_with_state(
-                owner.config_authority.clone(),
-                crate::auth,
-            ))
+            .layer(middleware::from_fn_with_state(owner.clone(), crate::auth))
             .layer(middleware::from_fn(super::protobuf::normalize_errors));
         let private = crate::sandbox::state_dir(&session).unwrap();
         std::fs::create_dir_all(&private).unwrap();

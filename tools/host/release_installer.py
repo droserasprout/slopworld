@@ -27,11 +27,8 @@ if TYPE_CHECKING:
 
 REPOSITORY = 'droserasprout/slopworld'
 COMPONENTS = {
-    'slopworld': 'Game launcher, mod and assets',
     'slopd': 'Native agent daemon (requires slopctl)',
     'slopctl': 'Command-line client',
-    'slopcar': 'Docker sidecar launcher',
-    'slopweb': 'Browser workspace (requires a local RimWorld installation)',
 }
 MANAGERS = {'debian': 'apt', 'fedora': 'dnf', 'arch': 'pacman'}
 
@@ -48,9 +45,9 @@ class Host:
         return f'{component}-{version}-{suffix[self.distribution]}'
 
     def components(self) -> list[str]:
-        if self.architecture == 'amd64':
-            return list(COMPONENTS)
-        return ['slopcar'] if self.distribution != 'arch' else []
+        # Arch Linux packages are x86_64 only; Debian and Fedora also ship arm64.
+        shipped = self.architecture == 'amd64' or self.distribution != 'arch'
+        return list(COMPONENTS) if shipped else []
 
 
 def detect_host() -> Host:
@@ -380,8 +377,8 @@ def main() -> None:
             packages = fetch_packages(host, version, plan.install, Path(temporary))
             install_packages(host, packages, explicit)
     remove_packages(host, plan.remove, explicit)
-    print('Package changes completed. Game attachment and service setup are separate steps.')
-    print('https://slopworld.space/installation/linux.html#attach-the-mod-and-launch')
+    print('Package changes completed. Service setup is a separate step.')
+    print('https://slopworld.space/installation/linux.html')
 
 
 def connect_piped_terminal() -> None:

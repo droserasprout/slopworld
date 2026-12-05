@@ -1,3 +1,4 @@
+use super::request::Direction;
 use super::*;
 use crate::shared::wire::{AudioRequest, AudioSelection, audio_request::Change as WireChange};
 use std::sync::{
@@ -41,6 +42,73 @@ fn track(id: &str, volume: Option<f32>) -> AudioReq {
     )
 }
 
+/// Select a station's `main` stream; without `volume` it keeps the shared gain.
+fn station(id: &str, volume: Option<f32>) -> AudioReq {
+    AudioRequest {
+        change: Some(WireChange::Selection(AudioSelection {
+            station: Some(id.into()),
+            stream: Some("main".into()),
+            ..Default::default()
+        })),
+        volume,
+        keep_volume: volume.is_none(),
+        ..Default::default()
+    }
+    .into()
+}
+
+/// Save one single-stream user station into the isolated configuration root.
+fn save_station(id: &str, url: &str) {
+    crate::jukebox::save_user(crate::jukebox::Station {
+        id: id.into(),
+        default_rate: 128,
+        metadata: crate::jukebox::Metadata::default(),
+        streams: vec![crate::jukebox::Stream {
+            rate: 128,
+            key: "main".into(),
+            url: url.into(),
+        }],
+    })
+    .unwrap();
+    crate::jukebox::reload().unwrap();
+}
+
+/// A local HTTP server: `/list.m3u` names `silent.ogg` with the title "Silent", and any
+/// other path answers with that Ogg file. Returns the base URL.
+fn serve_playlist_fixture() -> String {
+    use std::io::{BufRead, BufReader, Write};
+    let ogg = include_bytes!("../../testdata/silent.ogg");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut line = String::new();
+            if BufReader::new(&stream).read_line(&mut line).is_err() {
+                continue;
+            }
+            let (kind, body): (&str, &[u8]) = if line.contains("/list.m3u") {
+                (
+                    "audio/x-mpegurl",
+                    b"#EXTM3U\n#EXTINF:-1,Silent\nsilent.ogg\n",
+                )
+            } else {
+                ("audio/ogg", ogg)
+            };
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            drop(
+                stream
+                    .write_all(head.as_bytes())
+                    .and_then(|()| stream.write_all(body)),
+            );
+        }
+    });
+    base
+}
+
 fn stop(token: Option<&str>) -> AudioReq {
     AudioRequest {
         change: Some(WireChange::Stop(Default::default())),
@@ -77,6 +145,7 @@ impl HostSessions for TestSessions {
     }
     async fn launch(
         &self,
+        _name: &str,
         command: String,
         cols: Option<u16>,
         rows: Option<u16>,
@@ -248,6 +317,7 @@ fn player_runtime(with_output: bool) -> Option<std::path::PathBuf> {
         command
             .env("PATH", std::env::join_paths(paths).unwrap())
             .env("XDG_RUNTIME_DIR", root)
+            .env("SLOPD_CONFIG_ROOT", root.join("config"))
             .env_remove("SLOPD_RUNTIME");
     })
 }
@@ -388,50 +458,65 @@ fn station_selection_resolves_catalog_keys_before_playback() {
 }
 
 #[tokio::test]
-async fn paused_track_survives_connections_and_queued_navigation_uses_latest_selection() {
-    let Some(_) = crate::test_support::isolated_with_env(|command, _| {
-        command.env_remove("SLOPD_RUNTIME");
+async fn paused_selection_survives_connections_and_queued_navigation_uses_latest_selection() {
+    let Some(_) = crate::test_support::isolated_with_env(|command, root| {
+        command
+            .env("SLOPD_CONFIG_ROOT", root.join("config"))
+            .env_remove("SLOPD_RUNTIME");
     }) else {
         return;
     };
+    let base = serve_playlist_fixture();
+    save_station("one", &format!("{base}/one.ogg"));
+    save_station("two", &format!("{base}/list.m3u"));
     let owner = crate::test_support::TmuxSocket::new();
     let tmux = crate::tmux::Tmux::new(&owner.path);
     let sessions = TestSessions::new(Vec::new(), tmux.clone());
     let mut music = Music::new(tmux);
     music.audio = crate::audio::Audio::simulated();
     music.select(&sessions, request(None, Some(0.37))).await;
-    music.select(&sessions, transport("ost", None)).await;
+    music.select(&sessions, station("one", None)).await;
     let admitted = music.transition.lock().await;
-    let next = music.select(&sessions, transport("next", Some(0.99)));
+    // The catalog lists the built-in OST first; hide it so `next` moves from one to two.
+    let next = music.select(
+        &sessions,
+        AudioRequest {
+            change: Some(WireChange::Transport("next".into())),
+            volume: Some(0.99),
+            hidden_sources: vec![crate::jukebox::OST_STATION.into()],
+            ..Default::default()
+        }
+        .into(),
+    );
     let pause = music.select(&sessions, transport("pause", None));
     tokio::pin!(next, pause);
-    // Both clients have sent commands while still observing the first track.
+    // Both clients have sent commands while still observing the first station.
     assert!(futures::poll!(next.as_mut()).is_pending());
     assert!(futures::poll!(pause.as_mut()).is_pending());
     drop(admitted);
     assert!(next.await.is_none());
     assert!(pause.await.is_none());
     let paused = music.state().await;
-    let second = crate::ost::tracks().nth(1).unwrap();
     assert_eq!(
-        paused.selection.as_ref().unwrap().track.as_deref(),
-        Some(second)
+        paused.selection.as_ref().unwrap().station.as_deref(),
+        Some("two")
     );
     assert!(!paused.active && !paused.playing && paused.source.is_none() && paused.error.is_none());
     assert_eq!(paused.volume.to_bits(), 0.37_f32.to_bits());
     assert_eq!(music.poll().await, paused);
-    let invalid = music
-        .select(&sessions, track("../../game.ogg", None))
+    let retired = music
+        .select(&sessions, track("pace-20261012", None))
         .await
         .unwrap();
-    assert!(invalid.error.unwrap().contains("Unknown OST track"));
+    assert!(retired.error.unwrap().contains("\"ost\" station"));
     assert_eq!(music.state().await, paused);
     music.select(&sessions, transport("play", None)).await;
+    // The playlist's first entry plays under its #EXTINF title.
     let resumed = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             let state = music.state().await;
             assert!(state.error.is_none(), "{state:?}");
-            if state.playing {
+            if state.playing && state.title.is_some() {
                 return state;
             }
             tokio::task::yield_now().await;
@@ -442,7 +527,8 @@ async fn paused_track_survives_connections_and_queued_navigation_uses_latest_sel
     assert!(resumed.active);
     assert_eq!(resumed.selection, paused.selection);
     assert_eq!(resumed.volume.to_bits(), paused.volume.to_bits());
-    assert_eq!(resumed.source, Some(format!("ost:{second}")));
+    assert_eq!(resumed.source, Some(format!("{base}/list.m3u")));
+    assert_eq!(resumed.title.as_deref(), Some("Silent"));
 }
 
 #[test]
@@ -502,8 +588,9 @@ async fn spotify_without_output_leaves_the_resumable_selection_and_gain_intact()
     let sessions = TestSessions::new(Vec::new(), tmux.clone());
     let mut music = Music::new(tmux);
     music.audio = crate::audio::Audio::simulated();
+    save_station("fixture", "http://127.0.0.1:9/closed.ogg");
     music
-        .select(&sessions, track("pace-20261012", Some(0.41)))
+        .select(&sessions, station("fixture", Some(0.41)))
         .await;
     music.select(&sessions, transport("pause", None)).await;
     let paused = music.state().await;

@@ -1,12 +1,11 @@
 """Package the native release build with makepkg and the existing Arch metadata.
 
-Source PKGBUILDs own dependencies and user hooks. This module replaces their
+Source PKGBUILDs own dependencies. This module replaces their
 build stages with an already validated release payload; it never installs it.
 """
 
 import os
 import re
-import shutil
 import tempfile
 from pathlib import Path
 
@@ -28,10 +27,9 @@ def package(
     architecture: str,
     binary_dir: Path | None = None,
     *,
-    mod: Path | None = None,
-    product: str = 'slopworld',
+    product: str,
 ) -> Path:
-    if product not in staging.PRODUCTS:
+    if product not in staging.NATIVE_PRODUCTS:
         raise ValueError(f'Unsupported product: {product}')
     arch_version(version)
     if architecture != 'x86_64':
@@ -41,14 +39,10 @@ def package(
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.arch-', dir=output) as temporary:
         workspace = Path(temporary)
-        if mod is None and product == 'slopworld':
-            mod = workspace / 'mod'
-            staging.stage_mod(mod, revision, version)
         archive = build_archive(
             workspace,
             version,
-            binary_dir or ROOT / ('slopweb/out' if product == 'slopweb' else 'target/release'),
-            mod,
+            binary_dir or ROOT / 'target/release',
             revision=revision,
             product=product,
         )
@@ -57,36 +51,20 @@ def package(
     return destination
 
 
-def build_archive(
-    workspace: Path, version: str, binary_dir: Path, mod: Path | None, *, revision: str = '', product: str = 'slopworld'
-) -> Path:
+def build_archive(workspace: Path, version: str, binary_dir: Path, *, revision: str = '', product: str) -> Path:
     payload = workspace / 'payload'
-    if product == 'slopcar':
-        staging.stage_sidecar(payload, binary_dir, revision, version)
-    elif product == 'slopweb':
-        staging.stage_slopweb(payload, revision, version, binary_dir)
-    else:
-        staging.stage_system(payload, binary_dir, product)
-        if product == 'slopworld':
-            assert mod is not None
-            shutil.copytree(mod, payload / 'usr/share/slopworld/SlopWorld')
-            staging.copy_file(ROOT / 'packaging/arch/slopworld.install', workspace / 'slopworld.install')
-        staging.copy_file(ROOT / 'README.md', payload / f'usr/share/doc/{product}/README.md')
-        staging.metadata(payload / f'usr/share/doc/{product}', revision, version)
-        staging.stage_notices(payload, f'usr/share/licenses/{product}/LICENSE')
-    if product not in ('slopcar', 'slopweb'):
-        staging.copy_file(ROOT / 'packaging/arch/packages.sh', workspace / 'packages.sh')
-    # The metadata and install hook stay owned by PKGBUILD.local. The trusted
+    staging.stage_system(payload, binary_dir, product)
+    staging.copy_file(ROOT / 'README.md', payload / f'usr/share/doc/{product}/README.md')
+    staging.metadata(payload / f'usr/share/doc/{product}', revision, version)
+    staging.stage_notices(payload, f'usr/share/licenses/{product}/LICENSE')
+    staging.copy_file(ROOT / 'packaging/arch/packages.sh', workspace / 'packages.sh')
+    # The metadata stays owned by PKGBUILD.local. The trusted
     # repository file is sourced by Bash, as it is for ordinary makepkg builds.
     (workspace / 'PKGBUILD').write_text(
-        f'source "$RELEASE_SOURCE/packaging/arch/{"PKGBUILD." + product if product in ("slopcar", "slopweb") else "PKGBUILD.local"}"\n'
-        'unset -f pkgver prepare build check package_slopworld package_slopd package_slopctl\n'
-        + (
-            f'unset pkgname\npkgname={product}\npkgbase={product}\n_package_metadata {product}\n'
-            if product not in ('slopcar', 'slopweb')
-            else ''
-        )
-        + 'pkgver="$RELEASE_VERSION"\n'
+        'source "$RELEASE_SOURCE/packaging/arch/PKGBUILD.local"\n'
+        'unset -f pkgver prepare build check package_slopd package_slopctl\n'
+        f'unset pkgname\npkgname={product}\npkgbase={product}\n_package_metadata {product}\n'
+        'pkgver="$RELEASE_VERSION"\n'
         'package() { cp -r --preserve=mode,timestamps "$startdir/payload/." "$pkgdir/"; }\n'
     )
     environment = os.environ.copy()
@@ -100,11 +78,7 @@ def build_archive(
     arguments = ['makepkg', '--nodeps', '--force']
     # makepkg deliberately refuses root. A user namespace gives it an ordinary
     # UID while keeping repository inputs read-only and writes inside staging.
-    staging.normalize_permissions(
-        workspace,
-        payload / 'usr/bin',
-        (payload / 'usr/share/slopweb/slopweb-host',) if product == 'slopweb' else (),
-    )
+    staging.normalize_permissions(workspace, payload / 'usr/bin')
     if os.geteuid() == 0:
         scratch = workspace / 'tmp'
         scratch.mkdir()

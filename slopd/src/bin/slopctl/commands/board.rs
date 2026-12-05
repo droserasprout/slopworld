@@ -116,11 +116,86 @@ pub(crate) enum BoardArgs {
         kind: String,
         target: String,
     },
+    #[command(flatten)]
+    Metadata(CardMetadataArgs),
+    #[command(flatten)]
+    Pictures(AttachmentArgs),
     /// Permanently delete an archived board and its remaining cards
     DeleteArchive {
         board: String,
         #[arg(long, required = true)]
         confirm: bool,
+    },
+}
+
+/// Pictures attached to cards.
+#[derive(Debug, PartialEq, Eq, clap::Subcommand)]
+pub(crate) enum AttachmentArgs {
+    /// Attach a PNG, JPEG, GIF or WebP picture to a card
+    Attach {
+        board: String,
+        card: String,
+        file: std::path::PathBuf,
+    },
+    Detach {
+        board: String,
+        card: String,
+        attachment: String,
+    },
+    /// Save an attachment's picture; IDs are in the card's attachments
+    Attachment {
+        id: String,
+        output: std::path::PathBuf,
+    },
+}
+
+/// Priority, label and checklist edits on one card.
+#[derive(Debug, PartialEq, Eq, clap::Subcommand)]
+pub(crate) enum CardMetadataArgs {
+    /// Set the priority: low, medium, high or urgent; omit it to clear
+    Priority {
+        board: String,
+        card: String,
+        #[arg(value_parser = ["low", "medium", "high", "urgent"])]
+        level: Option<String>,
+    },
+    Label {
+        board: String,
+        card: String,
+        name: String,
+    },
+    Unlabel {
+        board: String,
+        card: String,
+        name: String,
+    },
+    /// Append a checklist item
+    CheckAdd {
+        board: String,
+        card: String,
+        text: String,
+    },
+    /// Mark a checklist item done; IDs are in the card's checklist
+    Check {
+        board: String,
+        card: String,
+        item: i64,
+    },
+    Uncheck {
+        board: String,
+        card: String,
+        item: i64,
+    },
+    CheckEdit {
+        board: String,
+        card: String,
+        item: i64,
+        text: String,
+    },
+    CheckRemove {
+        board: String,
+        card: String,
+        item: i64,
     },
 }
 
@@ -213,10 +288,16 @@ pub(super) fn run(endpoint: &Endpoint, session: &str, args: BoardArgs) -> Result
             kind,
             target,
         } => json!({"action":"unlink","board":board,"card":card,"kind":kind,"text":target}),
+        Metadata(args) => metadata_body(args),
+        Pictures(args) => return pictures(endpoint, session, args),
         DeleteArchive { board, confirm } => {
             json!({"action":"delete-archive","board":board,"confirm":confirm})
         }
     };
+    post(endpoint, session, body)
+}
+
+fn post(endpoint: &Endpoint, session: &str, body: Value) -> Result<(), String> {
     print_json(&request(
         endpoint,
         session,
@@ -225,6 +306,90 @@ pub(super) fn run(endpoint: &Endpoint, session: &str, args: BoardArgs) -> Result
         Some(body),
     )?);
     Ok(())
+}
+
+fn pictures(endpoint: &Endpoint, session: &str, args: AttachmentArgs) -> Result<(), String> {
+    match args {
+        AttachmentArgs::Attach { board, card, file } => {
+            let mime =
+                picture_type(&file).ok_or("attach a .png, .jpg, .jpeg, .gif or .webp file")?;
+            let data = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+            let name = file
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            post(
+                endpoint,
+                session,
+                json!({"action":"attach","board":board,"card":card,"kind":mime,"text":name,"data":data}),
+            )
+        }
+        AttachmentArgs::Detach {
+            board,
+            card,
+            attachment,
+        } => post(
+            endpoint,
+            session,
+            json!({"action":"detach","board":board,"card":card,"text":attachment}),
+        ),
+        AttachmentArgs::Attachment { id, output } => {
+            let path =
+                routes::BOARD_ATTACHMENT.replace(":id", &super::common::encode_component(&id));
+            let reply = request(endpoint, session, "GET", &path, None)?;
+            let picture: crate::shared::wire::BoardAttachmentData =
+                serde_json::from_value(reply).map_err(|e| e.to_string())?;
+            std::fs::write(&output, &picture.data)
+                .map_err(|e| format!("{}: {e}", output.display()))?;
+            print_json(&json!({"path":output,"mime":picture.mime,"bytes":picture.data.len()}));
+            Ok(())
+        }
+    }
+}
+
+/// The daemon accepts these image types only; pick one from the extension.
+fn picture_type(file: &std::path::Path) -> Option<&'static str> {
+    let extension = file.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match extension.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        _ => return None,
+    })
+}
+
+fn metadata_body(args: CardMetadataArgs) -> Value {
+    use CardMetadataArgs::*;
+    match args {
+        Priority { board, card, level } => {
+            json!({"action":"priority","board":board,"card":card,"text":level.unwrap_or_default()})
+        }
+        Label { board, card, name } => {
+            json!({"action":"label","board":board,"card":card,"text":name})
+        }
+        Unlabel { board, card, name } => {
+            json!({"action":"unlabel","board":board,"card":card,"text":name})
+        }
+        CheckAdd { board, card, text } => {
+            json!({"action":"add-check","board":board,"card":card,"text":text})
+        }
+        Check { board, card, item } => {
+            json!({"action":"check","board":board,"card":card,"entry_id":item})
+        }
+        Uncheck { board, card, item } => {
+            json!({"action":"uncheck","board":board,"card":card,"entry_id":item})
+        }
+        CheckEdit {
+            board,
+            card,
+            item,
+            text,
+        } => json!({"action":"edit-check","board":board,"card":card,"entry_id":item,"text":text}),
+        CheckRemove { board, card, item } => {
+            json!({"action":"remove-check","board":board,"card":card,"entry_id":item})
+        }
+    }
 }
 
 fn writable_card_board(

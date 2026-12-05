@@ -1,6 +1,6 @@
 # Input and panes
 
-On the map, clicking an agent in the **Agents** sidebar selects its pawn. Press T
+Select an agent in the **Agents** sidebar, then press T
 or choose **Terminal** from the session's context menu to open its terminal.
 With the terminal window open, clicking a sidebar session switches to it.
 F12 opens or closes the terminal window. Closing the window leaves the session

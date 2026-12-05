@@ -31,6 +31,7 @@ impl crate::music::HostSessions for MusicOperations<'_> {
 
     async fn launch(
         &self,
+        name: &str,
         command: String,
         cols: Option<u16>,
         rows: Option<u16>,
@@ -38,7 +39,7 @@ impl crate::music::HostSessions for MusicOperations<'_> {
         self.launches
             .run_launch(LaunchRequest {
                 content: LaunchContent {
-                    name: "Spotify".into(),
+                    name: name.into(),
                     kind: LibraryItemKind::Shell,
                     command: Some(command),
                     text: String::new(),
@@ -66,6 +67,14 @@ impl MusicOperations<'_> {
         rows: Option<u16>,
     ) -> Result<String> {
         self.music.open_spotify(self, cols, rows).await
+    }
+
+    pub(crate) async fn open_librespot(
+        &self,
+        cols: Option<u16>,
+        rows: Option<u16>,
+    ) -> Result<crate::music::LibrespotOpened> {
+        self.music.open_librespot(self, cols, rows).await
     }
 
     pub(crate) async fn select_music(

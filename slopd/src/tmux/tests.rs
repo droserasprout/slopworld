@@ -153,7 +153,7 @@ impl Drop for PasteFixture {
     }
 }
 
-// Exercise the real transport against an isolated server, without starting the game.
+// Exercise the real transport against an isolated server, without a client.
 #[tokio::test]
 async fn paste_follows_the_current_application_mode() {
     use super::Tmux;
@@ -277,7 +277,11 @@ async fn wait_for_pane_title(tmux: &super::Tmux, expected: &str) {
 fn a_title_cannot_carry_an_escape() {
     // Remove the newline that display-message adds after the title.
     assert_eq!(clean_title("Add status labels\n"), "Add status labels");
-    assert_eq!(clean_title("\x1b]0;other\x07here"), "]0;otherhere");
+    assert_eq!(clean_title("\x1b]0;other\x07here"), "here");
+    assert_eq!(
+        clean_title("opus\x1b_Gi=31;image\x1b\\ ready"),
+        "opus ready"
+    );
     assert_eq!(clean_title(""), "");
 }
 

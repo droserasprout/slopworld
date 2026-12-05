@@ -1,7 +1,0 @@
-# Project metadata keeps its existing layout.
-**/*.csproj
-**/bin/**
-**/obj/**
-mod/Source/SlopWorld/Client/Generated/**
-mod/Source/SlopWorld/UI/Text/TextSpriteData.cs
-mod/Source/SlopWorld/UI/Text/TextSymbolData.cs

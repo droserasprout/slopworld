@@ -35,8 +35,28 @@ pub(super) enum Change {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Source {
     Station { station: String, stream: String },
-    Track(String),
     Spotify,
+}
+
+impl Source {
+    /// The built-in OST station at its default stream (`transport: "ost"`).
+    pub(super) fn ost(catalog: &crate::jukebox::Catalog) -> Result<Self> {
+        let station = catalog
+            .stations
+            .iter()
+            .find(|station| station.id == crate::jukebox::OST_STATION)
+            .ok_or_else(|| anyhow::anyhow!("The OST station is not in the jukebox catalog."))?;
+        let stream = station
+            .streams
+            .iter()
+            .find(|stream| stream.rate == station.default_rate)
+            .or_else(|| station.streams.first())
+            .ok_or_else(|| anyhow::anyhow!("The OST station has no streams."))?;
+        Ok(Self::Station {
+            station: station.id.clone(),
+            stream: stream.key.clone(),
+        })
+    }
 }
 
 impl From<&Source> for AudioSelection {
@@ -47,7 +67,6 @@ impl From<&Source> for AudioSelection {
                 value.station = Some(station.clone());
                 value.stream = Some(stream.clone());
             }
-            Source::Track(track) => value.track = Some(track.clone()),
             Source::Spotify => value.ncspot = true,
         }
         value
@@ -101,7 +120,7 @@ impl Change {
         let direction = match action {
             "play" => return Ok(Self::Play),
             "pause" => return Ok(Self::Stop),
-            "ost" => return Ok(Self::Select(Source::Track(Direction::Next.track(None)?))),
+            "ost" => return Ok(Self::Select(Source::ost(&crate::jukebox::catalog())?)),
             "previous" => Direction::Previous,
             "next" => Direction::Next,
             "shuffle" => Direction::Shuffle,
@@ -123,9 +142,11 @@ impl TryFrom<AudioSelection> for Source {
         ) {
             (true, None, None, None) => Source::Spotify,
             (true, ..) => bail!("Select ncspot or another audio source, not both."),
-            (false, Some(track), None, None) => Source::Track(track),
+            (false, Some(_), ..) => {
+                bail!("The OST is the \"ost\" station now; select it like any station.")
+            }
             (false, None, Some(station), Some(stream)) => Source::Station { station, stream },
-            _ => bail!("Select a station and stream, or a bundled OST track."),
+            _ => bail!("Select a station and stream."),
         };
         Ok(source)
     }

@@ -12,7 +12,7 @@ name = "codex"
 description = "Codex configuration and credentials shared with the host; private conversations"
 warning_level = "host_control"
 escapes = "Agents can change Codex MCP servers and notify commands, which run in other agents and in host Codex"
-# SlopWorld uploads clipboard images from the game desktop; no sandbox display access is needed.
+# SlopWorld uploads clipboard images from the client; no sandbox display access is needed.
 requires = []
 # Create the directory on first launch so a first login inside an agent persists.
 cache = ["~/.codex"]

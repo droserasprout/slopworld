@@ -1,7 +1,7 @@
 use super::*;
 
 /// A change to `sources` must trigger an update even when usage values stay the same.
-/// The mod uses this list to determine which sources to display.
+/// The client uses this list to determine which sources to display.
 /// A change to `fetched_ms` alone must not trigger an update.
 #[test]
 fn a_source_switched_off_is_not_the_same_readout() {
@@ -18,6 +18,7 @@ fn a_source_switched_off_is_not_the_same_readout() {
             amount: None,
             limit: None,
             resets_in: None,
+            period_secs: None,
         }],
         ..Default::default()
     };

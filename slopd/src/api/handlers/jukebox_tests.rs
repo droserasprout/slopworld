@@ -82,9 +82,9 @@ async fn mutations_report_reload_failure_and_recover_after_definition_repair() {
         assert!(error.contains("saved to disk"), "{error}");
         assert!(error.contains("broken.toml"), "{error}");
         assert_no_preset_event(&mut events);
-        assert_eq!(crate::jukebox::catalog().stations.len(), 1);
+        assert_eq!(user_stations().len(), 1);
         if method == "PUT" {
-            assert_eq!(crate::jukebox::catalog().stations[0].metadata.name, "Radio");
+            assert_eq!(user_stations()[0].metadata.name, "Radio");
             assert!(
                 std::fs::read_to_string(root.join("jukebox/radio.toml"))
                     .unwrap()
@@ -115,12 +115,9 @@ async fn mutations_report_reload_failure_and_recover_after_definition_repair() {
                 .unwrap()
         );
         if method == "PUT" {
-            assert_eq!(
-                crate::jukebox::catalog().stations[0].metadata.name,
-                "Updated Radio"
-            );
+            assert_eq!(user_stations()[0].metadata.name, "Updated Radio");
         } else {
-            assert!(crate::jukebox::catalog().stations.is_empty());
+            assert!(user_stations().is_empty());
         }
     }
 }
@@ -171,6 +168,15 @@ async fn preset_routes_persist_reload_validate_and_protect_stream_urls() {
     update_and_delete_preset(&app, &mut events, &mut station, path, &root).await;
     assert_storage_errors(&app, &station, path, &root).await;
     std::fs::remove_dir_all(manager.sessions.cfg_path().parent().unwrap()).unwrap();
+}
+
+/// The live catalog without the built-in stations listed ahead of user definitions.
+fn user_stations() -> Vec<crate::jukebox::Station> {
+    crate::jukebox::catalog()
+        .stations
+        .into_iter()
+        .filter(|station| station.id != crate::jukebox::OST_STATION)
+        .collect()
 }
 
 fn radio_station() -> wire::Station {
@@ -362,7 +368,7 @@ async fn update_and_delete_preset(
     assert_preset_event(events);
     assert_eq!(request(app, "DELETE", path, None).await.0, StatusCode::OK);
     assert!(!root.join("jukebox/radio.toml").exists());
-    assert!(crate::jukebox::catalog().stations.is_empty());
+    assert!(user_stations().is_empty());
     assert_preset_event(events);
     let (status, bytes) = request(app, "DELETE", path, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);

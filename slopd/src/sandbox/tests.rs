@@ -284,6 +284,53 @@ fn preparation_uses_captured_presets_like_the_launch_plan() {
 }
 
 #[test]
+fn a_missing_private_source_still_gets_its_own_copy_on_first_launch() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    // A first-run agent: its transcript directory does not exist on the host yet. It must
+    // be private from this launch on, not only once some other process creates it.
+    // Outside /tmp: the old rule only made fresh copies for tmpfs paths. The host path
+    // is never created, so it need not be writable.
+    let root = std::path::PathBuf::from(format!("/nonexistent-slopd-{}", uuid::Uuid::new_v4()));
+    let host = root.join("projects");
+    let state_id = uuid::Uuid::new_v4().to_string();
+    let s = SessionCfg {
+        name: "first-run".into(),
+        state_id: state_id.clone(),
+        project: "p".into(),
+        sandbox: vec!["transcripts".into()],
+        sandbox_snapshots: vec![SandboxPreset {
+            name: "transcripts".into(),
+            private: vec![host.to_string_lossy().into_owned()],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let p = ProjectCfg {
+        name: "p".into(),
+        dir: "/tmp".into(),
+        ..Default::default()
+    };
+    let cfg = Config::default();
+    let table = s.preset_table();
+    let presets = crate::sandbox::presets_for(&cfg, &s, &p, &table).unwrap();
+    crate::sandbox::network::prepare(&cfg, &s, &p, &presets).expect("preparation");
+
+    let copy = private_path(&state_id, host.to_string_lossy().as_ref()).unwrap();
+    assert!(copy.is_dir(), "no private copy for a missing source");
+    assert!(!host.exists(), "preparation must not create the host path");
+    let argv = build_argv(&cfg, &s, &p).unwrap();
+    let mounted = argv.windows(3).any(|w| {
+        w[0] == "--bind" && w[1] == copy.to_string_lossy() && w[2] == host.to_string_lossy()
+    });
+    assert!(mounted, "private copy is not mounted: {argv:?}");
+
+    assert!(!root.exists());
+    std::fs::remove_dir_all(state_dir(&s).unwrap()).unwrap();
+}
+
+#[test]
 fn stored_state_keys_cannot_escape_or_name_the_trash_root() {
     let root = Path::new("/tmp/state-root");
     assert_eq!(direct_child(root, "one").unwrap(), root.join("one"));

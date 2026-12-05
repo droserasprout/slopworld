@@ -35,7 +35,7 @@ impl Environment {
         let mut environment = Self::inherited();
         // Containers have no native desktop manager. Missing/older systemd, a headless
         // login, or an unavailable user bus retain the caller's inherited environment.
-        if !crate::runtime::is_slopcar()
+        if !crate::runtime::is_sidecar()
             && let Ok(manager) = manager_environment().await
         {
             environment.refresh_desktop(&manager);

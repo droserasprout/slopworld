@@ -39,7 +39,7 @@ pub fn cache_path(_config: &Path) -> PathBuf {
 
 /// A small cache for successful prompt summaries. Cache failures do not prevent operation.
 /// Store a stable digest as the key instead of the prompt text.
-/// Reuse cached titles after daemon and game restarts.
+/// Reuse cached titles after daemon and client restarts.
 pub struct SummaryCache {
     shared: Arc<(Mutex<Pending>, Condvar)>,
     writer: Option<std::thread::JoinHandle<()>>,

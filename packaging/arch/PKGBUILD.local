@@ -3,25 +3,20 @@
 # Builds the working tree this file sits in. From packaging/arch:
 #
 #   makepkg -p PKGBUILD.local -si
-#
-# The mod half links against the game's own assemblies, so RIMWORLD must point at
-# a real Linux install (default ~/.local/share/Steam/steamapps/common/RimWorld, override in the environment).
 
 pkgbase=slopworld
-pkgname=('slopworld' 'slopd' 'slopctl')
+pkgname=('slopd' 'slopctl')
 pkgver=0.2.1
 pkgrel=1
-pkgdesc="RimWorld with the colony sim replaced by live AI coding agents"
+pkgdesc="SlopWorld session daemon and command-line client"
 arch=('x86_64')
 url="https://github.com/droserasprout/slopworld"
 license=('MIT')
-makedepends=('cargo' 'git' 'dotnet-sdk' 'lld' 'just' 'protobuf' 'python' 'uv' 'alsa-lib' 'dbus' 'systemd')
+makedepends=('cargo' 'git' 'lld' 'just' 'nodejs' 'npm' 'protobuf' 'python' 'uv' 'alsa-lib' 'dbus' 'systemd')
 options=('!strip' '!debug')
 source=()
 source "$startdir/packages.sh"
 
-: "${RIMWORLD:=$HOME/.local/share/Steam/steamapps/common/RimWorld}"
-_managed="${MANAGED:-$RIMWORLD}"
 _src="$(realpath "$startdir/../..")"
 
 pkgver() {
@@ -32,10 +27,6 @@ pkgver() {
 }
 
 prepare() {
-  [ -f "$_managed/Assembly-CSharp.dll" ] || {
-    echo "no RimWorld install at $RIMWORLD; set RIMWORLD=<path>" >&2
-    return 1
-  }
   # makepkg's own directories sit inside the tree being copied, this file living
   # in it, so the copy has to be told to walk around them or it walks into
   # itself. tar rather than cp, which has no way to say that.
@@ -46,21 +37,11 @@ prepare() {
     --exclude=./priv
     --exclude=./target
     --exclude=./dist
+    --exclude=./web/dist
+    --exclude=./web/node_modules
     --exclude=./coverage
     --exclude=./slopd/target
-    --exclude=./slopcar/target
-    --exclude=./mod/Source/SlopWorld/obj
-    --exclude=./mod/Source/SlopWorld/bin
-    --exclude=./mod/Dependencies/obj
-    --exclude=./mod/Dependencies/bin
-    --exclude=./mod/Tests/obj
-    --exclude=./mod/Tests/bin
     --exclude=./bench/ipc/rust/target
-    --exclude=./bench/ipc/csharp/obj
-    --exclude=./bench/ipc/csharp/bin
-    --exclude=./bench/terminal-input/tests/http_transport/obj
-    --exclude=./bench/terminal-input/tests/http_transport/bin
-    --exclude=./mod/Assemblies/SlopWorld.dll
     '--exclude=./packaging/arch/*.pkg.tar.*'
   )
   local _d
@@ -74,12 +55,13 @@ prepare() {
   (set -o pipefail; tar -C "$_src" -cf - "${_skip[@]}" . | tar -C "$srcdir/slopworld" -xf -)
   # The snapshot has no Git metadata. Capture its version from the source checkout
   # once so pkgver, build and check cannot disagree after a checkout or date change.
-  (cd "$_src" && python -m tools.version.mod_version) \
+  (cd "$_src" && python -m tools.version.build_version) \
     > "$srcdir/slopworld/.slopworld-build-version"
   cd "$srcdir/slopworld" || return
   export RUSTUP_TOOLCHAIN=stable
   cargo fetch --manifest-path slopd/Cargo.toml --locked
   uv sync --locked --no-python-downloads
+  just client-install
 }
 
 build() {
@@ -87,7 +69,10 @@ build() {
   local _version
   _version="$(cat .slopworld-build-version)"
   export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR="$PWD/target" SLOPWORLD_BUILD_VERSION="$_version"
-  UV_OFFLINE=true just BUILD=release CARGOFLAGS='--release --frozen' VERSION="$_version" RIMWORLD="$RIMWORLD" build
+  # slopd embeds the client; build it fresh rather than reuse a checkout's web/dist.
+  just VERSION="$_version" client-bundle "$PWD/dist/web"
+  export SLOPWORLD_DIST="$PWD/dist/web"
+  UV_OFFLINE=true just BUILD=release CARGOFLAGS='--release --frozen' VERSION="$_version" build
 }
 
 check() {
@@ -97,16 +82,6 @@ check() {
   export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR="$PWD/target" SLOPWORLD_BUILD_VERSION="$_version"
   cd slopd || return
   cargo test --release --frozen
-}
-
-package_slopworld() {
-  pkgdesc="${_slopworld_desc}"
-  depends=("${_slopworld_depends[@]}")
-  optdepends=("${_slopworld_optional[@]}")
-  provides=()
-  conflicts=('slopworld-git')
-  install=slopworld.install
-  _package_native slopworld
 }
 
 package_slopd() {

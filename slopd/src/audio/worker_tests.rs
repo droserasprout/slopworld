@@ -103,7 +103,7 @@ fn recovering_worker() -> (AudioWorker, Receiver<WorkerMsg>, Arc<AtomicUsize>) {
     let control = Arc::new(Control::new());
     let generation = 0;
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../mod/Sounds/SlopWorld/silent.ogg")
+        .join("testdata/silent.ogg")
         .to_string_lossy()
         .into_owned();
     control

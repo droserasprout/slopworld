@@ -16,7 +16,7 @@ use std::fmt;
 use crate::config::{Config, DnsConfig, Limits, NetworkMode, ProjectCfg, SessionCfg};
 use crate::presets::{CommandPreset, SandboxPreset};
 
-// The mod JSON reader uses double-precision numbers. Serialization and parsing must preserve token values exactly.
+// JSON readers in clients use double-precision numbers. Serialization and parsing must preserve token values exactly.
 const MAX_VERSION: u64 = (1 << 53) - 1;
 
 /// The daemon-owned personal template store. Each template is a TOML file in the committed generation, with the
