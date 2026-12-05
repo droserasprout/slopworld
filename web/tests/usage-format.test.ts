@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
-import { usageIconSlots } from "../src/app/services/usageAppearance";
+import { usageIconGroups, usageIconSlots } from "../src/app/services/usageAppearance";
 import {
   amountText, chipText, footerText, resetText, rowProblem, rowStale, span, statusLines, UNSAID, windowTick,
 } from "../src/app/services/usageFormat";
@@ -86,5 +86,20 @@ describe("usage icons", () => {
     // lightbulb first for polled rows, then the next free pool icon.
     expect(slots.get("zz_new")).toBe("usage_lightbulb");
     expect(slots.get("aa_other")).toBe("usage_ruby");
+  });
+});
+
+describe("usage chips", () => {
+  it("puts windows that share an icon in the chip of the first one", () => {
+    const slots: Record<string, "usage_claude" | "usage_openai" | undefined> = {
+      claude_session: "usage_claude", openai_week: "usage_openai", claude_week: "usage_claude", loose: undefined, other: undefined,
+    };
+    const groups = usageIconGroups(Object.keys(slots), (key) => slots[key]);
+    expect(groups).toEqual([
+      { slot: "usage_claude", rows: ["claude_session", "claude_week"] },
+      { slot: "usage_openai", rows: ["openai_week"] },
+      { slot: undefined, rows: ["loose"] },
+      { slot: undefined, rows: ["other"] },
+    ]);
   });
 });

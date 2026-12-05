@@ -1,10 +1,10 @@
-//! Provider usage in the top bar: one pill with an icon
-//! and figure per polled window. It opens a card with each window's bar, amount,
-//! reset countdown and status, and a Settings row. Figures come from `usageFormat`.
+//! Provider usage in the top bar: one pill with a chip per icon, holding the figures of
+//! the polled windows that wear it, such as a provider's session and weekly. It opens a
+//! card with each window's bar, amount, reset countdown and status, and a Settings row. Figures come from `usageFormat`.
 
 import { createSignal, For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
-import { usageIconSlots, usageName } from "../../app/services/usageAppearance";
+import { usageIconGroups, usageIconSlots, usageName } from "../../app/services/usageAppearance";
 import {
   amountText, chipText, footerText, resetText, rowProblem, rowStale, shownPercent, statusLines, usageTone, windowTick,
 } from "../../app/services/usageFormat";
@@ -46,6 +46,7 @@ export function UsageWidget() {
   const spent = () => device().usageSpent === true;
   const rows = () => device().statusbarUsage === false ? [] : (snapshot()?.rows ?? []).filter(({ poll }) => poll);
   const icons = () => usageIconSlots(device(), rows().map(({ key }) => key), (snapshot()?.catalog ?? []).map(({ key }) => key));
+  const groups = () => { const slots = icons(); return usageIconGroups(rows(), (row) => slots.get(row.key)); };
   const name = (row: UsageRow) => usageName(device(), row.key) || row.label;
   const stale = (row: UsageRow) => status().kind !== "connected" || (!!snapshot() && rowStale(snapshot()!, row, now()));
   const tip = (row: UsageRow) => {
@@ -59,11 +60,20 @@ export function UsageWidget() {
       <div class="usage-widget" ref={root}>
         <button type="button" class="usage-pill" aria-haspopup="dialog" aria-expanded={open() ? "true" : "false"}
           aria-label="Usage" onClick={() => setOpen(!open())}>
-          <For each={rows()} keyed={(row) => row.key}>
-            {(row) => (
-              <span class={["usage-chip", { stale: stale(row()), unsaid: !row().window }]} title={tip(row())}>
-                <Show when={icons().get(row().key)}>{(slot) => <Icon slot={slot()} />}</Show>
-                <span class="usage-chip-figure">{chipText(row().window, spent())}</span>
+          <For each={groups()} keyed={(group) => group.slot ?? group.rows[0]!.key}>
+            {(group) => (
+              <span class="usage-chip">
+                <Show when={group().slot}>{(slot) => <Icon slot={slot()} />}</Show>
+                <For each={group().rows} keyed={(row) => row.key}>
+                  {(row, index) => (
+                    <>
+                      <Show when={index() > 0}><i class="usage-chip-sep" aria-hidden="true" /></Show>
+                      <span class={["usage-chip-figure", { stale: stale(row()), unsaid: !row().window }]} title={tip(row())}>
+                        {chipText(row().window, spent())}
+                      </span>
+                    </>
+                  )}
+                </For>
               </span>
             )}
           </For>

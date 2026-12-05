@@ -9,9 +9,11 @@
 .usage-pill:hover, .usage-pill[aria-expanded="true"] { background: var(--surface-3); }
 
 .usage-chip { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
-.usage-chip.stale { opacity: 0.55; }
-.usage-chip.unsaid { opacity: 0.4; }
 .usage-chip-figure { font-weight: 600; }
+.usage-chip-figure.stale { opacity: 0.55; }
+.usage-chip-figure.unsaid { opacity: 0.4; }
+/* Splits the figures of windows that share an icon. */
+.usage-chip-sep { align-self: center; width: 2px; height: 2px; border-radius: 50%; background: var(--fg-faint); }
 
 .usage-card {
   position: absolute; top: calc(100% + 6px); right: 0; z-index: 40;

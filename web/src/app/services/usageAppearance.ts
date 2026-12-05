@@ -79,6 +79,25 @@ export function usageIconSlots(device: PreferenceLayer, active: readonly string[
   return new Map([...assigned].map(([key, id]) => [key, slotOf(id)]));
 }
 
+/**
+ * Rows that wear the same icon share one top-bar chip, such as a provider's session
+ * and weekly windows. Groups keep the order of their first row; rows without an icon
+ * stand alone.
+ */
+export function usageIconGroups<T>(rows: readonly T[], slot: (row: T) => IconSlot | undefined): { slot?: IconSlot; rows: T[] }[] {
+  const groups: { slot?: IconSlot; rows: T[] }[] = [];
+  const bySlot = new Map<IconSlot, { slot?: IconSlot; rows: T[] }>();
+  for (const row of rows) {
+    const icon = slot(row);
+    const group = icon && bySlot.get(icon);
+    if (group) { group.rows.push(row); continue; }
+    const created = { slot: icon, rows: [row] };
+    if (icon) bySlot.set(icon, created);
+    groups.push(created);
+  }
+  return groups;
+}
+
 /** The device's own name for a window, or empty. */
 export function usageName(device: PreferenceLayer, key: string): string {
   const name = object(device.usageNames)[key];
