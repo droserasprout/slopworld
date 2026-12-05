@@ -23,6 +23,11 @@ export interface Frame {
   readonly title: string;
   /** Scrollback lines available above the live screen. */
   readonly history: number;
+  /**
+   * Rows scrolled into history when these rows were read: the difference between two
+   * frames is how far the screen moved between them, past the scrollback limit too.
+   */
+  readonly scrolled: number;
   /** History offset this frame shows; 0 is the live screen. */
   readonly off: number;
   readonly requestId: bigint;
@@ -101,6 +106,7 @@ export function toFrame(view: ScreenView, lines: readonly string[], previous?: F
     altScreen: view.altScreen,
     title: view.title,
     history: view.history ?? previous?.history ?? 0,
+    scrolled: Number(view.scrolled),
     off: view.off,
     requestId: view.requestId,
     lines,

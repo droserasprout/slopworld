@@ -7,57 +7,17 @@
 //! history replies are overlapping viewport snapshots; indexing their rows lets one
 //! prefetched reply serve many local scroll positions.
 //!
-//! The scroll amount comes from the live frames. Below the daemon's scrollback limit
-//! the history extent says exactly how far the screen scrolled. Once the scrollback
-//! is full its extent stops growing, so an overlap between consecutive screens stands
-//! in for it, and only an actual scroll (never a repaint) moves the coordinates.
+//! The scroll amount comes from the daemon: each frame carries the count of rows that
+//! had scrolled into history when its rows were read, so two frames' difference is
+//! exact, at the scrollback limit too and for a capture taken after the live frame.
 
 import type { Frame } from "./frames";
 
 /** Rows that scrolled into history between two consecutive live frames. */
-export function liveShift(previous: Frame | null, next: Frame, scrollbackLimit: number | undefined): number {
+export function liveShift(previous: Frame | null, next: Frame): number {
   if (!previous || next.off !== 0 || next.seq <= previous.seq || previous.altScreen || next.altScreen) return 0;
-  const historyShift = next.history > previous.history ? next.history - previous.history : 0;
-  // Before the limit the extent is authoritative, even unchanged: a TUI repaint can match
-  // a suffix of blank or prompt rows without scrolling.
-  if (scrollbackLimit === undefined || next.history < scrollbackLimit) return historyShift;
-  return Math.max(historyShift, verticalShift(previous.lines, next.lines, previous.rows, next.rows, previous.cy));
-}
-
-/**
- * How far the screen scrolled, from the old rows' tail reappearing at the new top
- * (`ScreenBuf.VerticalShift`). Precise for small shifts; a burst that scrolls a whole
- * screen leaves no overlap and reads as 0.
- */
-export function verticalShift(before: readonly string[], after: readonly string[], beforeRows: number,
-  afterRows: number, beforeCy: number): number {
-  if (beforeRows < 2 || beforeRows !== afterRows || before.length !== after.length || before.length < beforeRows ||
-      beforeCy < beforeRows - 1 || before[beforeRows - 1] === after[afterRows - 1]) return 0;
-  // A real scroll changes some row above the bottom; an edit to a repeated line
-  // ("", for example) would otherwise look like one.
-  let changedAbove = false;
-  for (let row = 0; row < afterRows - 1; row++) {
-    if (before[row] !== after[row]) {
-      changedAbove = true;
-      break;
-    }
-  }
-  if (!changedAbove) return 0;
-  // Longest old suffix equal to a new prefix (KMP over rows).
-  const prefix = new Array<number>(beforeRows).fill(0);
-  let matched = 0;
-  for (let row = 1; row < beforeRows; row++) {
-    while (matched > 0 && after[row] !== after[matched]) matched = prefix[matched - 1]!;
-    if (after[row] === after[matched]) matched++;
-    prefix[row] = matched;
-  }
-  matched = 0;
-  // Skip the old first row: a zero shift is not a scroll.
-  for (let row = 1; row < beforeRows; row++) {
-    while (matched > 0 && before[row] !== after[matched]) matched = prefix[matched - 1]!;
-    if (before[row] === after[matched]) matched++;
-  }
-  return matched === 0 ? 0 : beforeRows - matched;
+  // The count only falls for a new emulator; treat it like lost history.
+  return next.scrolled >= previous.scrolled ? next.scrolled - previous.scrolled : Number.MAX_SAFE_INTEGER;
 }
 
 export class HistoryRows {
@@ -114,11 +74,12 @@ export class HistoryRows {
 
   /**
    * Index a history reply. `captureShift` is how far the screen scrolled between the
-   * capture and the current live frame: `off` belongs to capture time.
+   * capture and the current live frame: `off` belongs to capture time. It is negative
+   * for a capture newer than the live frame; its rows below the live top wait for it.
    */
   add(frame: Frame, current: boolean, captureShift: number): void {
     if (!this.#same(frame)) return;
-    this.#index(frame, Math.max(0, frame.off + captureShift), current);
+    this.#index(frame, frame.off + captureShift, current);
   }
 
   #index(frame: Frame, off: number, includeLive: boolean): void {

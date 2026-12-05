@@ -471,6 +471,7 @@ async fn retick_moves_a_quiet_working_session_to_idle() {
         cy: 0,
         off: 0,
         history: 0,
+        scrolled: 0,
         cursor_shape: 0,
         cursor_blink: false,
         app_mouse: false,

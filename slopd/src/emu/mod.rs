@@ -50,6 +50,8 @@ pub struct Frame {
     pub activity_hash: u64,
     /// Number of rows currently available above the primary live viewport.
     pub history: u32,
+    /// Rows scrolled into primary history so far; see `Scrolled`.
+    pub scrolled: u64,
     pub cx: u16,
     pub cy: u16,
     /// 0 = block, 1 = underline, 2 = beam.
@@ -150,6 +152,17 @@ impl EventListener for SideSink {
     }
 }
 
+/// Scrollback rows captured at one emulator state.
+pub struct ScrollSnapshot {
+    pub grid: Vec<Vec<Slot>>,
+    /// The offset reached, limited to the available history.
+    pub off: u32,
+    pub history: u32,
+    /// `Frame::scrolled` at the capture; it locates the rows without the live sequence.
+    pub scrolled: u64,
+    pub title: String,
+}
+
 pub struct SessionEmu {
     term: Term<SideSink>,
     parser: Processor,
@@ -159,12 +172,50 @@ pub struct SessionEmu {
     side: Arc<Mutex<Side>>,
     render_cache: RenderCache,
     history_extent_cache: Option<u32>,
+    scrolled: Scrolled,
     redraw_clear: bool,
     pager_prompt: bool,
     overflow_tail: Option<handler::OverflowTail>,
 }
 
 const TMUX_TITLE_MAX: usize = 512;
+
+/// Scrollback offered to clients, matching tmux's pane history.
+const SCROLLBACK: usize = crate::tmux::SCROLLBACK_LINES as usize;
+/// Rows the grid may hold above `SCROLLBACK` while one feed is parsed. Each feed
+/// is measured, then trimmed back to `SCROLLBACK`. Alacritty keeps up to 1000 spare
+/// rows allocated, so trimming within that never reallocates.
+const SCROLL_HEADROOM: usize = 1_000;
+
+/// An exact, monotonic count of rows that scrolled into primary history.
+///
+/// Clients place history rows by how far the screen moved between two snapshots.
+/// The history extent stops growing at the scrollback limit, and a scrollback reply
+/// can capture a later screen than the live sequence it carries. The difference of
+/// two counts, read from the same emulator state as each snapshot's rows, is the
+/// distance without either problem. A burst the grid could not measure, or history
+/// that was discarded rather than scrolled, advances it by `UNMEASURED`, which is
+/// more than any client keeps: clients restart their history rows.
+#[derive(Default)]
+struct Scrolled(u64);
+
+impl Scrolled {
+    const UNMEASURED: u64 = (SCROLLBACK + SCROLL_HEADROOM + u16::MAX as usize) as u64;
+
+    /// Account for one parsed feed from the primary grid's history before and after.
+    /// `None` is the alternate screen, which has no history of its own.
+    fn feed(&mut self, before: Option<usize>, after: Option<usize>, reset: bool) {
+        let grown = match (before, after) {
+            _ if reset => Self::UNMEASURED,
+            // The grid stopped growing: rows beyond the headroom were dropped uncounted.
+            (Some(_), Some(after)) if after >= SCROLLBACK + SCROLL_HEADROOM => Self::UNMEASURED,
+            (Some(before), Some(after)) => after.saturating_sub(before) as u64,
+            // Entering or leaving the alternate screen restarts client history anyway.
+            _ => 0,
+        };
+        self.0 = self.0.saturating_add(grown);
+    }
+}
 
 impl SessionEmu {
     pub fn new(cols: u16, rows: u16) -> Self {
@@ -178,6 +229,7 @@ impl SessionEmu {
                 shape: CursorShape::Block,
                 blinking: true,
             },
+            scrolling_history: SCROLLBACK + SCROLL_HEADROOM,
             ..Config::default()
         };
         let side = Arc::new(Mutex::new(Side::default()));
@@ -191,6 +243,7 @@ impl SessionEmu {
             side,
             render_cache: RenderCache::new(),
             history_extent_cache: None,
+            scrolled: Scrolled::default(),
             redraw_clear: false,
             pager_prompt: false,
             overflow_tail: None,
@@ -308,20 +361,41 @@ impl SessionEmu {
         if !bytes.is_empty() {
             self.pager_prompt = false;
             let mut history_dirty = false;
+            let mut history_reset = false;
+            let before = self.primary_history();
             self.parser.advance(
                 &mut handler::Mirror {
                     term: &mut self.term,
                     cache: &mut self.render_cache,
                     history_dirty: &mut history_dirty,
+                    history_reset: &mut history_reset,
                     redraw_clear: &mut self.redraw_clear,
                     pager_prompt: &mut self.pager_prompt,
                     overflow_tail: &mut self.overflow_tail,
                 },
                 bytes,
             );
+            self.scrolled
+                .feed(before, self.primary_history(), history_reset);
+            self.trim_history();
             if history_dirty {
                 self.history_extent_cache = None;
             }
+        }
+    }
+
+    /// Primary-screen history rows; `None` while the alternate grid is active.
+    fn primary_history(&self) -> Option<usize> {
+        (!self.term.mode().contains(TermMode::ALT_SCREEN)).then(|| self.history_lines())
+    }
+
+    /// Drop the oldest rows beyond `SCROLLBACK`, restoring the headroom for the next feed.
+    fn trim_history(&mut self) {
+        if self.primary_history().is_some_and(|rows| rows > SCROLLBACK) {
+            let grid = self.term.grid_mut();
+            grid.update_history(SCROLLBACK);
+            grid.update_history(SCROLLBACK + SCROLL_HEADROOM);
+            self.history_extent_cache = None;
         }
     }
 
@@ -413,6 +487,8 @@ impl SessionEmu {
         {
             self.term.grid_mut().clear_history();
         }
+        // A shrink pushes rows into history. Clients restart on a new size anyway.
+        self.trim_history();
     }
 
     pub fn render(&mut self) -> Frame {
@@ -479,8 +555,8 @@ impl SessionEmu {
     }
 
     /// Capture history with a hidden cursor, then restore the live view.
-    /// Return the actual offset, limited to the available history.
-    pub fn scroll_snapshot(&mut self, off: u32) -> (Vec<Vec<Slot>>, u32, u32, String) {
+    /// The offset is limited to the available history.
+    pub fn scroll_snapshot(&mut self, off: u32) -> ScrollSnapshot {
         // The protocol offset is u32, but the alacritty grid uses signed offsets.
         // Limit the offset to i32::MAX lines before conversion.
         let history = self.history_extent();
@@ -492,7 +568,13 @@ impl SessionEmu {
         let title = self.title();
         self.term.scroll_display(Scroll::Bottom);
         self.render_cache.invalidate();
-        (grid, achieved, history, title)
+        ScrollSnapshot {
+            grid,
+            off: achieved,
+            history,
+            scrolled: self.scrolled.0,
+            title,
+        }
     }
 
     fn capture_visible_grid(&self) -> Vec<Vec<Slot>> {
@@ -590,6 +672,7 @@ impl SessionEmu {
             activity_hash: self.render_cache.activity_hash,
             lines: self.render_cache.lines.clone(),
             history: self.history_extent(),
+            scrolled: self.scrolled.0,
             cx,
             cy,
             cursor_shape,

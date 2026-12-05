@@ -19,7 +19,8 @@ socket. tungstenite 0.24 rejects offer lists that contain spaces.
 A subscription with `row_delta` opts that pane into live row deltas on this socket.
 `api/ws/deltas.rs` keeps the last delivered live frame per pane and stages each
 projection under the writer lock, committing it only after the sink accepts the
-message. A delta carries `base_seq`, an upward `shift`, and the changed rows; history
+message. A delta carries `base_seq`, an upward `shift`, and the changed rows. The `shift` is only
+the cheapest encoding; how far the screen scrolled is `scrolled`. History
 replies, geometry changes, and the first frame after (re)subscribing stay complete.
 The web host relays deltas unchanged, so a browser receives them too. Clients must apply
 deltas in arrival order before dropping superseded frames: the mod expands them in

@@ -117,6 +117,9 @@ pub struct ScreenView {
     pub off: u32,
     #[serde(default)]
     pub history: u32,
+    // Rows scrolled into history when these rows were read (`emu::Frame::scrolled`).
+    #[serde(default)]
+    pub scrolled: u64,
     // Cursor appearance and application input modes.
     #[serde(default)]
     pub cursor_shape: u8,
@@ -148,6 +151,8 @@ pub(crate) struct FrameViewArgs<'a> {
     pub(crate) rows: u16,
     pub(crate) off: u32,
     pub(crate) history: u32,
+    /// Read from the same emulator state as the rows.
+    pub(crate) scrolled: u64,
     pub(crate) request_id: u64,
 }
 
@@ -161,6 +166,7 @@ impl ScreenView {
             rows,
             off,
             history,
+            scrolled,
             request_id,
         } = args;
         Self {
@@ -173,6 +179,7 @@ impl ScreenView {
             cy: frame.cy,
             off,
             history,
+            scrolled,
             request_id,
             cursor_shape: frame.cursor_shape,
             cursor_blink: frame.cursor_blink,
@@ -197,6 +204,7 @@ impl ScreenView {
             rows,
             off,
             history,
+            scrolled,
             request_id,
         } = args;
         Self {
@@ -209,6 +217,7 @@ impl ScreenView {
             cy: rows,
             off,
             history,
+            scrolled,
             cursor_shape: 0,
             cursor_blink: false,
             app_mouse: false,
