@@ -6,7 +6,7 @@ To run the daemon in Docker, see [Sidecar mode](sidecar.md).
 
 ## Requirements
 
-- **Native daemon:** x86_64 Linux with systemd user services and scopes. The package manager installs Bubblewrap, passt, and tmux 3.7 or newer. A dedicated daemon host can run headless.
+- **Native daemon:** x86_64 Linux with systemd user services and scopes. The package manager installs Bubblewrap, passt, ripgrep, Git, and tmux 3.7 or newer, and by default the recommended bat, less, and micro for paging, highlighting, and editing. Without them, Auto falls back to `more` and the first editor found (`nano`, `vim`, or `vi`). A dedicated daemon host can run headless.
 
 ## Interactive installer
 

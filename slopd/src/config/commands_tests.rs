@@ -23,6 +23,20 @@ fn automatic_pager_prefers_bat_then_moor_and_preserves_explicit_commands() {
 }
 
 #[test]
+fn automatic_editor_takes_the_first_installed_and_keeps_explicit_commands() {
+    assert_eq!(resolve_editor_with("auto", |_| true), "micro");
+    assert_eq!(resolve_editor_with(" auto ", |name| name == "nano"), "nano");
+    assert_eq!(
+        resolve_editor_with("auto", |name| ["vim", "vi"].contains(&name)),
+        "vim"
+    );
+    assert_eq!(resolve_editor_with("auto", |_| false), "vi");
+    for command in ["micro", "emacsclient -c", "/opt/nvim"] {
+        assert_eq!(resolve_editor_with(command, |_| false), command);
+    }
+}
+
+#[test]
 fn explicit_bat_resolves_the_host_alias_without_rewriting_arguments() {
     let debian = |name: &str| name == "batcat";
     for (command, expected) in [

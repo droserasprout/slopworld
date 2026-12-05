@@ -275,10 +275,10 @@ function moorCommand(pager: string, highlighter: string, file: string, line: num
   return "env PAGER_LABEL=" + quote(file) + " sh -c " + quote(h + ' | exec "$@"') + " slopworld-pager " + command;
 }
 
-/** micro's +LINE follows the file, so the editor skips `fileCommand`'s `-- FILE` form. */
+/** micro's +LINE follows the file, so micro skips `fileCommand`'s `+LINE -- FILE` form. */
 export function editorCommand(editor: string | null | undefined, file: string, line = 0): string {
   const template = microTerminalClipboard(app(editor, "micro"));
-  if (line < 1) return fileCommand(template, "micro", file);
+  if (line < 1 || fileName(executable(template, "micro")) !== "micro") return fileCommand(template, "micro", file, line);
   const hasFile = template.includes("{file}");
   const hasLine = template.includes("{line}");
   let command = template.replaceAll("{file}", quote(file)).replaceAll("{line}", String(line));

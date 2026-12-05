@@ -224,7 +224,7 @@ fn default_pager() -> String {
 }
 
 fn default_editor() -> String {
-    "micro".into()
+    "auto".into()
 }
 
 fn default_highlighter() -> String {

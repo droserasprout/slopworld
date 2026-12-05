@@ -27,15 +27,16 @@ export function resolveBat(command: string, autoHighlighter: string): string {
 /** Editable choices (including Auto) resolved to the daemon's host commands. */
 export function effectiveTools(
   commands: { pager?: string; highlighter?: string; editor?: string } | undefined,
-  auto: { pager?: string; highlighter?: string } | undefined,
+  auto: { pager?: string; highlighter?: string; editor?: string } | undefined,
 ): ReaderTools {
   const pager = commands?.pager ?? "";
   const highlighter = commands?.highlighter ?? "";
+  const editor = commands?.editor ?? "";
   const autoHighlighter = auto?.highlighter ?? "";
   return {
     pager: pager.trim() === "auto" ? auto?.pager ?? pager : resolveBat(pager, autoHighlighter),
     highlighter: highlighter.trim() === "auto" ? auto?.highlighter ?? highlighter : resolveBat(highlighter, autoHighlighter),
-    editor: commands?.editor ?? "",
+    editor: editor.trim() === "auto" ? auto?.editor ?? editor : editor,
   };
 }
 
