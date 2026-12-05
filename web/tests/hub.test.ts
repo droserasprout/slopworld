@@ -89,6 +89,28 @@ describe("Hub", () => {
     expect(kinds).toContain("sub");
   });
 
+  it("subscribes an open terminal again when its session starts a new run", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock());
+    hub.start();
+    await tick();
+    const { handlers, sent } = transport.sockets[0]!;
+    const runs = (runId?: bigint) => handlers.message(toBinary(EventSchema, create(EventSchema, {
+      payload: { case: "sessions", value: { sessions: [{ name: "device", runtime: runId === undefined ? undefined : { runId } }] } },
+    })));
+    const subs = () => sent.map((b) => fromBinaryClient(b).payload).filter((p) => p.case === "sub").length;
+    runs(1n);
+    hub.openTerminal("device");
+    expect(subs()).toBe(1);
+    runs(1n);
+    expect(subs()).toBe(1);
+    // The run exits while the tab stays open; the daemon retires its watchers.
+    runs();
+    expect(subs()).toBe(1);
+    runs(2n);
+    expect(subs()).toBe(2);
+  });
+
   it("reconnects on a desynchronized screen delta", async () => {
     const transport = new FakeTransport();
     const clock = new FakeClock();
