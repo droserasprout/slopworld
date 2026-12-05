@@ -1,6 +1,7 @@
 // Agent, template, worker and project editors against the private daemon
 // (`EditSessionDialog`, `SaveAgentTemplateDialog`, `SpawnWorkerDialog`, `EditProjectDialog`).
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -335,6 +336,20 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
   await renamed.getByRole("button", { name: "Remove" }).click();
   await page.getByRole("dialog", { name: "Remove worktree" }).getByRole("button", { name: "Remove worktree" }).click();
   await expect(renamed).toHaveCount(0, { timeout: 15_000 });
+  // An external checkout is registered, then unregistered with its files kept.
+  const external = join(root, "editor-external");
+  await git("worktree", "add", "--quiet", "--detach", external);
+  await edit.getByRole("button", { name: "Add", exact: true }).click();
+  const register = page.getByRole("dialog", { name: "Add existing worktree" });
+  await input(register, "Existing worktree path").fill(external);
+  await register.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(register).toHaveCount(0);
+  const outside = rows.filter({ hasText: external });
+  await expect(outside.getByRole("button", { name: "Unregister" })).toHaveAttribute("title", "Unregister this worktree (keep files)");
+  await outside.getByRole("button", { name: "Unregister" }).click();
+  await page.getByRole("dialog", { name: "Unregister worktree" }).getByRole("button", { name: "Unregister worktree" }).click();
+  await expect(outside).toHaveCount(0, { timeout: 15_000 });
+  expect(existsSync(join(external, "README"))).toBe(true);
   await edit.getByRole("button", { name: "Save", exact: true }).click();
   await expect(edit).toHaveCount(0);
   const boards = await (await page.request.get(base() + "/api/boards")).body();
