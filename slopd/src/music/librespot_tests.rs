@@ -75,3 +75,28 @@ fn prepare_refuses_a_regular_file_where_the_fifo_goes() {
     std::fs::write(&layout.fifo, b"").unwrap();
     assert!(layout.prepare().is_err());
 }
+
+#[test]
+fn a_failed_librespot_keeps_its_terminal_open_to_show_the_error() {
+    let command = layout(Path::new("/root")).command("SlopWorld");
+    let (player, wrapper) = command.split_once("; status=$?").unwrap();
+    assert!(player.starts_with("librespot "));
+    // Run the wrapper after a stand-in that fails: it reports the status and waits for
+    // Enter (stdin is empty here, so `read` returns at once).
+    let output = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!("(exit 3); status=$?{wrapper}"))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "\nlibrespot exited with status 3. Press Enter to close.\n"
+    );
+    let success = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!("true; status=$?{wrapper}"))
+        .output()
+        .unwrap();
+    assert!(success.stdout.is_empty());
+}
