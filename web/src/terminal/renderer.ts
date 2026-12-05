@@ -364,46 +364,77 @@ export class TerminalRenderer {
       return;
     }
     if (isNarrowRun(run)) {
+      // Glyphs that advance exactly one cell share one call, like an ASCII run;
+      // the rest are placed and fitted one by one.
       let col = run.col;
+      let batch = "";
+      let batchCol = col;
+      const flush = () => {
+        if (batch.trim()) ctx.fillText(batch, batchCol * cw, y + baseline);
+        batch = "";
+      };
       for (let i = 0; i < run.text.length; ) {
         const units = scalarUnits(run.text, i);
         const glyph = run.text.slice(i, i + units);
-        if (glyph !== " ") this.#fillGlyph(glyph, col * cw, y + baseline, cw);
+        if (this.#fillsOneCell(glyph, font, cw)) {
+          if (!batch) batchCol = col;
+          batch += glyph;
+        } else {
+          flush();
+          this.#fillGlyph(glyph, font, col * cw, y + baseline, cw);
+        }
         col++;
         i += units;
       }
+      flush();
       return;
     }
     // One wide glyph or cluster spanning `cells`.
-    this.#fillGlyph(run.text.normalize("NFC"), run.col * cw, y + baseline, run.cells * cw);
+    this.#fillGlyph(run.text.normalize("NFC"), font, run.col * cw, y + baseline, run.cells * cw);
+  }
+
+  /**
+   * Whether `glyph` can join a one-call batch: its advance is the cell width, it is
+   * not drawn with the emoji faces, and ASCII only where the font joins no glyphs.
+   */
+  #fillsOneCell(glyph: string, font: string, cw: number): boolean {
+    if (glyph.length === 1 && glyph < "\x7f") return glyph === " " || this.#asciiFits(font, cw);
+    return !(this.#font.emoji && wantsEmoji(glyph)) && Math.abs(this.#advance(glyph, font) - cw) < 0.01;
+  }
+
+  /** The glyph's advance in `font`, the string last set on the context. */
+  #advance(glyph: string, font: string): number {
+    const key = font + "\0" + glyph;
+    let advance = this.#advances.get(key);
+    if (advance === undefined) {
+      advance = this.#ctx.measureText(glyph).width;
+      if (this.#advances.size >= PARSE_CACHE_LIMIT) this.#advances.delete(this.#advances.keys().next().value!);
+      this.#advances.set(key, advance);
+    }
+    return advance;
   }
 
   /**
    * Draw within `room` pixels, shrinking uniformly when the font's advance is wider.
    * Emoji draw with the color faces first: fallback text fonts carry monochrome
    * glyphs for some emoji bases, which would also split a joined sequence.
+   * `font` is the string set on the context: reading `ctx.font` back serializes it.
    */
-  #fillGlyph(glyph: string, x: number, y: number, room: number): void {
+  #fillGlyph(glyph: string, font: string, x: number, y: number, room: number): void {
     const ctx = this.#ctx;
     if (this.#font.emoji && wantsEmoji(glyph)) {
-      const font = ctx.font;
-      ctx.font = `${this.#font.size}px ${this.#font.emoji}`;
-      this.#fitGlyph(glyph, x, y, room);
+      const emoji = `${this.#font.size}px ${this.#font.emoji}`;
+      ctx.font = emoji;
+      this.#fitGlyph(glyph, emoji, x, y, room);
       ctx.font = font;
       return;
     }
-    this.#fitGlyph(glyph, x, y, room);
+    this.#fitGlyph(glyph, font, x, y, room);
   }
 
-  #fitGlyph(glyph: string, x: number, y: number, room: number): void {
+  #fitGlyph(glyph: string, font: string, x: number, y: number, room: number): void {
     const ctx = this.#ctx;
-    const key = ctx.font + "\0" + glyph;
-    let advance = this.#advances.get(key);
-    if (advance === undefined) {
-      advance = ctx.measureText(glyph).width;
-      if (this.#advances.size >= PARSE_CACHE_LIMIT) this.#advances.delete(this.#advances.keys().next().value!);
-      this.#advances.set(key, advance);
-    }
+    const advance = this.#advance(glyph, font);
     if (advance <= room + 0.5) {
       ctx.fillText(glyph, x, y);
       return;
@@ -452,8 +483,9 @@ export class TerminalRenderer {
         const glyph = wide ? under.text : glyphAt(under, cx);
         if (!glyph || glyph === " ") break;
         ctx.fillStyle = css(this.#theme.cursorText);
-        ctx.font = this.#fontString(under.bold);
-        this.#fillGlyph(glyph, col * cw, y + baseline, cells * cw);
+        const font = this.#fontString(under.bold);
+        ctx.font = font;
+        this.#fillGlyph(glyph, font, col * cw, y + baseline, cells * cw);
       }
     }
     ctx.restore();
