@@ -1,4 +1,4 @@
-//! Terminal colour scheme. The default matches the RimWorld client's scheme.
+//! Terminal colour scheme.
 
 export type Rgb = readonly [number, number, number];
 

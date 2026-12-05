@@ -1,7 +1,7 @@
-//! Task reader (mod `TaskDetailView` with `BoardView.TaskFeed`): direction and status,
+//! Task reader: direction and status,
 //! the feed of a linked board card or of the task alone, and the task's actions.
 //! Task entries removed from a feed stay hidden through the shared preference
-//! `taskFeedDismissals` (mod `TaskFeedDismissals`, kept in the save).
+//! `taskFeedDismissals`.
 
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";

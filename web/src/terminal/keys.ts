@@ -1,8 +1,7 @@
 //! Keyboard events to tmux key names.
 //!
 //! Named keys and Ctrl/Alt chords go out as tmux key names; printable text goes out
-//! literally through the input element so IME composition and layouts work. Ported
-//! from the RimWorld client's `TerminalInputController.MapKey`.
+//! literally through the input element so IME composition and layouts work.
 
 export interface KeyChord {
   readonly key: string;

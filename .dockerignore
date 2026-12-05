@@ -36,5 +36,3 @@ shared/*
 !shared/loading-tips.txt
 
 !LICENSE
-!licenses/
-!licenses/**

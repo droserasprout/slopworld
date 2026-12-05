@@ -4,8 +4,7 @@ Usage: uv run --locked python -m tools.assets.fileicons
 
 Downloads every icon named in assets/fileicons/manifest.toml into
 assets/fileicons/svg. The web client imports those SVG files directly, so builds
-never need network access. Review licenses/material-icon-theme/LICENSE.txt when
-you update the SVG files.
+never need network access.
 """
 
 import sys

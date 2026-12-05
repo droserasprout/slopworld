@@ -4,7 +4,7 @@
 mod cli_completions;
 #[path = "../../slopd/src/shared/cli_styles.rs"]
 mod cli_styles;
-const NOTICES: &str = include_str!("../../licenses/slopcar/THIRD-PARTY-NOTICES.txt");
+const NOTICES: &str = include_str!("../THIRD-PARTY-NOTICES.txt");
 
 #[path = "../../slopd/src/shared/application_paths.rs"]
 #[cfg_attr(

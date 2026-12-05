@@ -4,7 +4,6 @@
 
 <h1 align="center">SlopWorld</h1>
 
-<img src="docs/src/images/screenshot.jpg" alt="SlopWorld workspace" width="320" align="right">
 
 SlopWorld is an IDE and terminal multiplexer for coding agents.
 
@@ -18,7 +17,6 @@ SlopWorld is an IDE and terminal multiplexer for coding agents.
 
 ## What's inside
 
-<img src="docs/src/images/introduction-terminal.jpg" alt="Codex session in SlopWorld with the terminal context menu open" width="240" align="right">
 
 - **Alacritty** for [terminal emulation](https://slopworld.space/terminals/terminal-interface.html).
 - **tmux** for [multiplexing and persistent sessions](https://slopworld.space/terminals/terminal.html).
@@ -33,7 +31,6 @@ From a shell, use [`slopctl`](https://slopworld.space/reference/slopctl.html) to
 
 ## Get started
 
-<img src="docs/src/images/introduction-work.jpg" alt="SlopWorld terminal showing a code diff beneath a tooltip about automated work" width="240" align="right">
 
 See the [Linux installation guide](https://slopworld.space/installation/linux.html) for local and remote daemons. To run the daemon in Docker, see [experimental sidecar mode](https://slopworld.space/installation/sidecar.html).
 
@@ -43,7 +40,6 @@ Get Arch, Debian/Ubuntu, and Fedora packages from [GitHub Releases](https://gith
 
 ### From source
 
-<img src="docs/src/images/introduction-sidebar.jpg" alt="SlopWorld project and agent sidebar with the session context menu open" width="160" align="right">
 
 Install the [`just`](https://github.com/casey/just#installation) command runner
 and the other [build prerequisites](https://slopworld.space/development/build.html#prerequisites).
@@ -56,9 +52,6 @@ just install
 
 ## License
 
-<img src="docs/src/images/introduction-footer.jpg" alt="SlopWorld agents gathered in a landscape filled with glowing lights" width="240" align="right">
 
-SlopWorld is licensed under [MIT](LICENSE). Bundled third-party components
-and assets retain their own [licenses and attribution](licenses/README.md).
-
-> “Portions of the materials used to create this content/mod are trademarks and/or copyrighted works of Ludeon Studios Inc. All rights reserved by Ludeon. This content/mod is not official and is not endorsed by Ludeon.”
+SlopWorld is licensed under [MIT](LICENSE). Third-party components and their
+licenses are listed in Settings → About.

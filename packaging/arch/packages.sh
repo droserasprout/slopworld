@@ -34,5 +34,4 @@ _package_native() {
   fi
   install -Dm644 README.md "$pkgdir/usr/share/doc/$product/README.md"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$product/LICENSE"
-  cp -r licenses "$pkgdir/usr/share/licenses/$product/third-party"
 }

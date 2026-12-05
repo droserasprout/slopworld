@@ -10,4 +10,4 @@ BoardView polls only while open. Mutations invalidate earlier reads. BoardView o
 
 See the [Board guide](../docs/src/workspace/board.md) and [API contract](../docs/src/reference/api.md#project-boards).
 
-Removing a task entry dismisses it across card and task feeds in the colony save. The daemon retains task history.
+Removing a task entry dismisses it across card and task feeds through the shared client preference `taskFeedDismissals`. The daemon retains task history.

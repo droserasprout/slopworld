@@ -21,7 +21,7 @@ export interface FeedItem {
   /** A board comment or activity entry. */
   readonly entry?: BoardComment;
   readonly activity?: boolean;
-  /** Task entries are dismissed locally by this key (`TaskFeedDismissals`). */
+  /** Task entries are dismissed locally by this key (`taskFeedDismissals`). */
   readonly taskEntryKey?: string;
 }
 

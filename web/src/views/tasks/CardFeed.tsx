@@ -2,7 +2,7 @@
 //! `BoardView.Discussion`): All / Comments / Status changes, the comment box (Post, or
 //! Save while editing a comment), and the entries with their ⋯ menus. Board entries
 //! are edited or deleted by admins; task entries are removed from the feed locally
-//! through the shared preference `taskFeedDismissals` (mod `TaskFeedDismissals`).
+//! through the shared preference `taskFeedDismissals`.
 
 import { createMemo, createSignal, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";

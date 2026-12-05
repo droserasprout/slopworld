@@ -63,9 +63,6 @@ def test_real_arch_package_metadata_and_safe_payload(tmp_path: Path, monkeypatch
         staging.copy_file(Path('/bin/true'), root / 'target/release' / name)
     (root / 'slopd').mkdir()
     (root / 'slopd/slopd.service').write_text('ExecStart=%h/.local/bin/slopd\nKillMode=process\n')
-    notices = root / 'licenses'
-    notices.mkdir()
-    (notices / 'NOTICE.txt').write_text('fixture notice')
     output = root / 'dist/output'
     output.mkdir(parents=True)
     archive = arch.package(output, 'revision', '1.0.0', 'x86_64', product='slopctl')

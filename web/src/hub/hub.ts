@@ -3,7 +3,7 @@
 //! Owns the connection lifetime, its generation, catalog freshness and terminal
 //! subscriptions. Transports own bytes and credentials; views own presentation.
 //!
-//! Ordering rules carried over from the RimWorld client:
+//! Ordering rules:
 //! - Every socket callback checks its generation, so a late result from a replaced
 //!   connection cannot touch current state.
 //! - Capabilities reset to unknown on reconnect.

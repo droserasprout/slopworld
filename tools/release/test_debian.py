@@ -25,7 +25,6 @@ def package_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     files = {
         'slopd/slopd.service': 'ExecStart=%h/.local/bin/slopd\nKillMode=process\n',
         'LICENSE': 'license',
-        'licenses/NOTICE.txt': 'notice',
     }
     for binary in release_staging.BINARIES:
         files[f'target/release/{binary}'] = 'binary fixture'
@@ -62,7 +61,6 @@ def test_package_system_paths_permissions_dependencies_and_metadata(
         assert (documentation / 'VERSION').read_text() == '0.1.0-20261005-abcdef\n'
         assert (documentation / 'REVISION').read_text() == 'revision\n'
         assert (documentation / 'copyright').is_file()
-        assert (documentation / 'third-party/NOTICE.txt').is_file()
         assert all(p.stat().st_mode & 0o777 == 0o644 for p in documentation.rglob('*') if p.is_file())
         Path(arguments[4]).write_bytes(b'deb archive fixture')
         return None

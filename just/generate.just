@@ -1,6 +1,6 @@
 # Regenerate all outputs from reviewed inputs
 [group('generate')]
-generate-all: generate-completions generate-protocol generate-api-docs generate-icons generate-appicon generate-favicon generate-daemon-licenses generate-client-attributions generate-sidecar-licenses
+generate-all: generate-completions generate-protocol generate-api-docs generate-icons generate-appicon generate-favicon generate-client-attributions generate-sidecar-licenses
 
 # Generate protocol
 [group('generate')]
@@ -26,11 +26,6 @@ generate-appicon:
 [group('generate')]
 generate-favicon:
     uv run --locked --extra assets python -m tools.assets.favicon
-
-# Generate daemon licenses
-[group('generate')]
-generate-daemon-licenses:
-    uv run --locked python -m tools.licenses.rust_licenses
 
 # Generate third-party attributions for the desktop and web About page
 [group('generate')]

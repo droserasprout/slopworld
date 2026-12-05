@@ -1,6 +1,4 @@
-//! Usage window names and icons (mod `UsageReadout.Icons`). Choices are this device's
-//! preferences; IDs are the mod's RimWorld item names so imported choices keep working,
-//! drawn here as Codicons.
+//! Usage window names and icons. Choices are this device's preferences.
 
 import type { IconSlot } from "../../ui/kit/Icon";
 import { object, type PreferenceLayer } from "./preferences";
@@ -13,37 +11,37 @@ export interface UsageIcon {
 
 export const usageIcons: readonly UsageIcon[] = [
   { id: "", label: "Automatic" },
-  { id: "WoodLog", label: "Flame", slot: "usage_flame" },
-  { id: "Steel", label: "Calendar", slot: "usage_calendar" },
-  { id: "Plasteel", label: "Star", slot: "usage_star" },
-  { id: "ComponentIndustrial", label: "Gear", slot: "gear" },
-  { id: "ComponentSpacer", label: "Chip", slot: "usage_chip" },
-  { id: "Jade", label: "Gem", slot: "usage_ruby" },
-  { id: "Silver", label: "Card", slot: "usage" },
-  { id: "Gold", label: "Briefcase", slot: "usage_briefcase" },
-  { id: "SmokeleafJoint", label: "Watch", slot: "usage_watch" },
-  { id: "Beer", label: "Coffee", slot: "usage_coffee" },
-  { id: "Uranium", label: "Light bulb", slot: "usage_lightbulb" },
-  { id: "MedicineIndustrial", label: "Pulse", slot: "usage_pulse" },
-  { id: "AIPersonaCore", label: "Sparkle", slot: "usage_sparkle" },
-  { id: "Chemfuel", label: "Rocket", slot: "usage_rocket" },
+  { id: "flame", label: "Flame", slot: "usage_flame" },
+  { id: "calendar", label: "Calendar", slot: "usage_calendar" },
+  { id: "star", label: "Star", slot: "usage_star" },
+  { id: "gear", label: "Gear", slot: "gear" },
+  { id: "chip", label: "Chip", slot: "usage_chip" },
+  { id: "gem", label: "Gem", slot: "usage_ruby" },
+  { id: "card", label: "Card", slot: "usage" },
+  { id: "briefcase", label: "Briefcase", slot: "usage_briefcase" },
+  { id: "watch", label: "Watch", slot: "usage_watch" },
+  { id: "coffee", label: "Coffee", slot: "usage_coffee" },
+  { id: "lightbulb", label: "Light bulb", slot: "usage_lightbulb" },
+  { id: "pulse", label: "Pulse", slot: "usage_pulse" },
+  { id: "sparkle", label: "Sparkle", slot: "usage_sparkle" },
+  { id: "rocket", label: "Rocket", slot: "usage_rocket" },
 ];
 
-/** The built-in windows' icons (`UsageReadout.Known`). */
+/** The built-in windows' icons. */
 const KNOWN: Readonly<Record<string, string>> = {
-  claude_session: "WoodLog",
-  claude_week: "Steel",
-  claude_week_opus: "Plasteel",
-  claude_week_sonnet: "ComponentIndustrial",
-  claude_week_cowork: "Jade",
-  claude_spend: "Silver",
-  openai_session: "SmokeleafJoint",
-  openai_week: "Beer",
-  openrouter_balance: "Gold",
+  claude_session: "flame",
+  claude_week: "calendar",
+  claude_week_opus: "star",
+  claude_week_sonnet: "gear",
+  claude_week_cowork: "gem",
+  claude_spend: "card",
+  openai_session: "watch",
+  openai_week: "coffee",
+  openrouter_balance: "briefcase",
 };
 
-/** Fallbacks for other windows, only so no two rows share an icon (`UsageReadout.Pool`). */
-const POOL = ["Uranium", "Jade", "ComponentSpacer", "MedicineIndustrial", "WoodLog"];
+/** Fallbacks for other windows, only so no two rows share an icon. */
+const POOL = ["lightbulb", "gem", "chip", "pulse", "flame"];
 
 const slotOf = (id: string | undefined) => usageIcons.find((icon) => icon.id && icon.id === id)?.slot;
 

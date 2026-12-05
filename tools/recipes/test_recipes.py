@@ -211,7 +211,7 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
                 ('slopcar', ['build', '--quiet', '--locked']),
             ],
         )
-        for module in ('tools.assets.appicon', 'tools.licenses.rust_licenses'):
+        for module in ('tools.assets.appicon', 'tools.licenses.client_attributions'):
             self.assertIn(module, modules)
         self.assertFalse(any('lock' in call['args'] for call in self.calls('uv')))
 
@@ -224,7 +224,7 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         self.assertEqual(uv[0]['args'], ['lock', '--upgrade'])
         self.assertEqual(
             [call['args'][-1] for call in uv[-2:]],
-            ['tools.licenses.rust_licenses', 'tools.licenses.sidecar_licenses'],
+            ['tools.licenses.client_attributions', 'tools.licenses.sidecar_licenses'],
         )
 
     def test_failed_relock_does_not_publish_new_notices(self) -> None:
@@ -246,7 +246,7 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
             'tools.docs.api_docs',
             'tools.assets.appicon',
             'tools.assets.favicon',
-            'tools.licenses.rust_licenses',
+            'tools.licenses.client_attributions',
             'tools.licenses.sidecar_licenses',
         )
         for command in (

@@ -36,8 +36,6 @@ without that priority if the request fails; the daemon journal records the failu
 
 ## Internet radio
 
-<img src="../images/jukebox-menu.jpg" alt="Jukebox menu with playback controls and radio sources" align="right" width="280">
-
 Add a radio station with **Settings > Audio > Add source**. Edit or remove sources
 in the Sources table. ICY metadata supplies the track display. Pausing a station releases its stream at the selected output.
 
