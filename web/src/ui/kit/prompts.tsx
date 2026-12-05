@@ -161,10 +161,6 @@ export function browseDirectory(hub: Hub, start: string, pick: (path: string) =>
 }
 
 /** Read-only daemon directory explorer. */
-export function exploreDirectory(hub: Hub, start: string): () => void {
-  return openDialog("Explore directory", (close) => <BrowseForm hub={hub} start={start} close={close} />, { resizable: true });
-}
-
 interface Listing {
   path: string;
   parent?: string;

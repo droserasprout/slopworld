@@ -51,6 +51,12 @@ export class FilesService {
     this.projects.scopes.subscribe(() => this.refresh());
   }
 
+  /** Root Files at a storage folder (mod `FilesBrowser.FocusDirectory`); a reveal returns to the checkouts. */
+  focusStorage(path: string, label: string): void {
+    this.focus.set(null);
+    this.projects.focusStorage(path, label);
+  }
+
   #path(target: FileTarget): { current: BrowseScope; path: string } {
     const current = this.projects.current(target.scope);
     const path = checkoutPath(current.root, target.path);
@@ -73,6 +79,8 @@ export class FilesService {
   /** Open the folders down to `target` in Files and mark it focused. */
   reveal(target: FileTarget): void {
     const { scope, path } = target;
+    // A reveal supersedes a focused storage folder (`FilesStore.ClearFocus`).
+    if (!scope.key.startsWith("storage:")) this.projects.storageFocus.set(null);
     this.projects.includeCheckout(scope.project, scope.worktree);
     const expanded = new Set(this.expanded.get());
     const parts = path ? path.split("/") : [];

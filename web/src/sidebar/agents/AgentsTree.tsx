@@ -410,7 +410,7 @@ function dismissView(app: AppContext, node: ViewNode): void {
 
 function ViewRow(props: { node: ViewNode; current: boolean; cursor: boolean; onPick: () => void }) {
   const app = useApp();
-  const scopes = useValue(app.services.projects.scopes);
+  const scopes = useValue(app.services.projects.knownScopes);
   const definition = () => viewDefinition(props.node.view);
   const title = () => definition()?.title(props.node.props) ?? props.node.view;
   const preview = () => props.node.collection !== null && !props.node.pinned;

@@ -256,6 +256,27 @@ describe("shared checkout browsing", () => {
     expect(projects.selected.get()).toHaveLength(1);
   });
 
+  it("lists a focused storage folder until a checkout reveal replaces it", async () => {
+    const { transport, projects, files } = await setup();
+    const [main] = projects.scopes.get();
+    files.focusStorage("/state/agents/dev", "dev");
+    const storage = projects.storageFocus.get()!;
+    expect(storage).toMatchObject({ key: "storage:/state/agents/dev", label: "dev", project: "" });
+    expect(projects.knownScopes.get()).toEqual([main, storage]);
+    // Storage stays out of the browse selection that Git and Search follow.
+    expect(projects.selected.get()).toEqual([main]);
+    const listing = files.listing({ scope: storage, path: "" });
+    const release = listing.retain();
+    await tick();
+    expect(transport.directories).toEqual(["/state/agents/dev"]);
+    release();
+
+    files.reveal({ scope: main!, path: "src" });
+    expect(projects.storageFocus.get()).toBeNull();
+    expect(projects.knownScopes.get()).toEqual([main]);
+    expect(() => projects.current(storage)).toThrow("no longer shown");
+  });
+
   it("loads only retained directories and refreshes after a failed write", async () => {
     const { transport, projects, files } = await setup();
     const scope = projects.selected.get()[0]!;

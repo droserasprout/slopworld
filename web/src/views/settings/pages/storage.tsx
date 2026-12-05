@@ -7,7 +7,7 @@ import { Resource } from "../../../hub/resource";
 import type { StoredState } from "../../../protocol/gen/slopworld_pb";
 import { describeError } from "../../../protocol/wire";
 import { Button, Status } from "../../../ui/kit/Fields";
-import { confirmDialog, exploreDirectory } from "../../../ui/kit/prompts";
+import { confirmDialog } from "../../../ui/kit/prompts";
 import { Table, type Column } from "../../../ui/kit/Selector";
 import { useValue } from "../../../ui/reactive";
 import { formatLocal } from "../../../platform/locale";
@@ -23,7 +23,8 @@ function humanSize(bytes: bigint): string {
 export function StorageSettings(props: { agent: Value<string> }) {
   const agent = useValue(props.agent);
   let section!: HTMLElement;
-  const { hub, services: { preferences } } = useApp();
+  const app = useApp();
+  const { hub, services: { preferences } } = app;
   const storage = new Resource(hub, { load: (hub) => hub.call("state", "GET", { query: { sizes: false } }) });
   const size = new Resource(hub, { load: (hub) => hub.call("state", "GET", { query: { sizes: true } }) });
   const value = useValue(storage.value);
@@ -83,7 +84,11 @@ export function StorageSettings(props: { agent: Value<string> }) {
     </> },
     { label: "Size", width: 130, cell: bytes },
     { label: "Actions", width: 220, cell: (entry) => <div class="settings-actions">
-      <Button disabled={unavailable() || !entry.path} onClick={() => exploreDirectory(hub, entry.path)}>Explore</Button>
+      <Button disabled={unavailable() || !entry.path} onClick={() => {
+        // Files shows the folder as its only root, as the mod's Explore does.
+        app.services.files.focusStorage(entry.path, entry.project ?? entry.session ?? entry.key);
+        app.workspace.showSidebarTab("files");
+      }}>Explore</Button>
       <Show when={entry.kind === "active" && entry.session}>
         {(session) => <Button disabled={unavailable()} kind="danger" onClick={() => confirm(
           `Reset private state for ${session()}? The daemon stops the session and moves its state to trash.`,
