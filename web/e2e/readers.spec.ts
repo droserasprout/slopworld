@@ -196,7 +196,7 @@ test("stepping sessions with Alt+X from a pager pane stops no session it passes"
   expect(await alive(passed)).toBe(true);
 });
 
-test("an editor outlives its pane and stops only from its row menu", async ({ page }) => {
+test("an editor outlives its pane and stops only after confirming", async ({ page }) => {
   if (await page.getByRole("region", { name: "Files" }).count() === 0) await page.keyboard.press("F2");
   const files = page.getByRole("region", { name: "Files" });
   const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
@@ -220,13 +220,16 @@ test("an editor outlives its pane and stops only from its row menu", async ({ pa
   }, name);
   await expect.poll(alive).toBe(true);
 
-  // Closing the pane keeps the editor running and listed; middle-click leaves it alone.
+  // Closing the pane keeps the editor running and listed; middle-click asks before stopping it.
   // Earlier specs leave a pager row for the same file; the title tells the editor apart.
-  const row = page.getByRole("tree", { name: "Agents" }).locator('.role-view[title*="Editor. Stop it from the menu."]').filter({ hasText: "editable.txt" });
+  const row = page.getByRole("tree", { name: "Agents" }).locator('.role-view[title*="Editor. Middle-click or Delete to stop it."]').filter({ hasText: "editable.txt" });
   await expect(row).toHaveCount(1);
   await page.keyboard.press("Shift+Escape");
   await expect.poll(session).toBe("");
   await row.click({ button: "middle" });
+  const kept = page.getByRole("dialog", { name: "Confirm" });
+  await expect(kept).toContainText("Unsaved work will be lost.");
+  await kept.getByRole("button", { name: "Cancel" }).click();
   await expect(row).toBeVisible();
   expect(await alive()).toBe(true);
   // Clicking the paneless editor row gives its session a pane again.
