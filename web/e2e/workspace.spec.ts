@@ -373,3 +373,32 @@ test("a saved project shell starts again with the daemon when its tmux session i
     await removeSession(page, shell);
   }
 });
+
+test.describe("on a touchscreen", () => {
+  test.use({ hasTouch: true });
+
+  test("the long-press menu stays open without raising the soft keyboard", async ({ page }) => {
+    await openShell(page);
+    await page.locator(".topbar-button[aria-label='Settings']").focus();
+    const box = (await page.locator(".terminal-body:visible").boundingBox())!;
+    const point = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    const actions = page.getByRole("toolbar", { name: "Touch actions" });
+    await expect(actions).toBeVisible();
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await actions.getByRole("button", { name: "Menu" }).tap();
+
+    const menu = page.getByRole("menu");
+    await expect(menu).toBeVisible();
+    await expect(terminalInput(page)).not.toBeFocused();
+    // The keyboard changes only the height, which keeps the menu; turning the screen closes it.
+    const { width, height } = page.viewportSize()!;
+    await page.setViewportSize({ width, height: height - 200 });
+    await page.waitForTimeout(200);
+    await expect(menu).toBeVisible();
+    await page.setViewportSize({ width: width - 100, height });
+    await expect(menu).toBeHidden();
+    await page.setViewportSize({ width, height });
+  });
+});

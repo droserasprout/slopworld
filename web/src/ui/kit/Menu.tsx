@@ -78,7 +78,13 @@ export function MenuFrame(props: { overlay: MenuOverlay }) {
       if (root.contains(e.target as Node) || overlay.source?.contains(e.target as Node)) return;
       tree.closeTree();
     };
-    const resize = () => tree.closeTree();
+    // The soft keyboard changes only the height: keep the menu and fit it again.
+    let width = window.innerWidth;
+    const resize = () => {
+      if (window.innerWidth === width) return requestAnimationFrame(layout);
+      width = window.innerWidth;
+      tree.closeTree();
+    };
     window.addEventListener("pointerdown", away, true);
     window.addEventListener("resize", resize);
     return () => {
