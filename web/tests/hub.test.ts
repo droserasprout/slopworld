@@ -111,6 +111,32 @@ describe("Hub", () => {
     expect(subs()).toBe(2);
   });
 
+  it("holds terminal input on a new socket until its session list names the run", async () => {
+    const transport = new FakeTransport();
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    const runs = (socket: number, runId: bigint) => transport.sockets[socket]!.handlers.message(toBinary(EventSchema, create(EventSchema, {
+      payload: { case: "sessions", value: { sessions: [{ name: "shell", runtime: { runId } }] } },
+    })));
+    runs(0, 3n);
+    const { feed } = hub.openTerminal("shell");
+    // A restarted daemon numbers the surviving run afresh.
+    transport.sockets[0]!.handlers.closed("restart");
+    clock.fire();
+    await tick();
+    const input = () => transport.sockets[1]!.sent.map((b) => fromBinaryClient(b).payload)
+      .filter((p) => p.case === "keys" || p.case === "paste");
+    expect(feed.keys(["e"], true)).toBe(true);
+    feed.paste("cho");
+    expect(input()).toEqual([]);
+    runs(1, 0n);
+    expect(input().map((p) => [p.case, p.value.runId])).toEqual([["keys", 0n], ["paste", 0n]]);
+    feed.keys(["!"], true);
+    expect(input().at(-1)?.value.runId).toBe(0n);
+  });
+
   it("reconnects on a desynchronized screen delta", async () => {
     const transport = new FakeTransport();
     const clock = new FakeClock();

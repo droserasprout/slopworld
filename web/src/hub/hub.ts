@@ -48,6 +48,11 @@ interface Live {
   readonly generation: number;
   readonly socket: DaemonSocket;
   readonly deltas: LiveDeltas;
+  /**
+   * Terminal input sent before this socket's first session list. A restarted daemon
+   * numbers runs afresh and drops input naming the old run, so it waits for the new one.
+   */
+  held: ClientPayload[] | null;
 }
 
 export class Hub {
@@ -123,7 +128,7 @@ export class Hub {
     }
 
     // Commit the connection, then restore everything that belongs to a socket.
-    this.#live = { generation, socket, deltas: new LiveDeltas() };
+    this.#live = { generation, socket, deltas: new LiveDeltas(), held: [] };
     if (this.endpointIdentity.get() !== socket.endpointIdentity) {
       this.health.set(null);
       this.endpointIdentity.set(socket.endpointIdentity);
@@ -220,6 +225,7 @@ export class Hub {
         // A push is newer than any HTTP read already in flight.
         this.#catalogRevision++;
         this.#publishSessions(payload.value.sessions);
+        this.#releaseInput(live);
         break;
       case "screen":
         this.#screen(live, payload.value);
@@ -381,7 +387,26 @@ export class Hub {
   #send(payload: ClientPayload): boolean {
     const live = this.#live;
     if (!live) return false;
+    if (live.held && (payload?.case === "keys" || payload?.case === "paste")) {
+      live.held.push(payload);
+      return true;
+    }
     live.socket.send(encodeClient(payload));
     return true;
+  }
+
+  #runOf(name: string | undefined): bigint | undefined {
+    return this.#feeds.get(name ?? "")?.runId;
+  }
+
+  /** Send the input held for this socket's first session list, naming the runs it reported. */
+  #releaseInput(live: Live): void {
+    const held = live.held;
+    live.held = null;
+    for (const payload of held ?? []) {
+      if (payload?.case === "keys") payload.value.runId = this.#runOf(payload.value.name);
+      else if (payload?.case === "paste") payload.value.runId = this.#runOf(payload.value.name);
+      live.socket.send(encodeClient(payload));
+    }
   }
 }
