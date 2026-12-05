@@ -648,6 +648,41 @@ _arguments "${_arguments_options[@]}" : \
 ':item:_default' \
 && ret=0
 ;;
+(attach)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':board:_default' \
+':card:_default' \
+':file:_files' \
+&& ret=0
+;;
+(detach)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':board:_default' \
+':card:_default' \
+':attachment:_default' \
+&& ret=0
+;;
+(attachment)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':id:_default' \
+':output:_files' \
+&& ret=0
+;;
 (delete-archive)
 _arguments "${_arguments_options[@]}" : \
 '--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
@@ -780,6 +815,18 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (check-remove)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(attach)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(detach)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(attachment)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1718,6 +1765,18 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(attach)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(detach)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(attachment)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (delete-archive)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -2112,6 +2171,9 @@ _slopctl__subcmd__board_commands() {
 'uncheck:' \
 'check-edit:' \
 'check-remove:' \
+'attach:Attach a PNG, JPEG, GIF or WebP picture to a card' \
+'detach:' \
+'attachment:Save an attachment'\''s picture; IDs are in the card'\''s attachments' \
 'delete-archive:Permanently delete an archived board and its remaining cards' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -2131,6 +2193,16 @@ _slopctl__subcmd__board__subcmd__add-column_commands() {
 _slopctl__subcmd__board__subcmd__assign_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board assign commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__attach_commands] )) ||
+_slopctl__subcmd__board__subcmd__attach_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board attach commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__attachment_commands] )) ||
+_slopctl__subcmd__board__subcmd__attachment_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board attachment commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__check_commands] )) ||
 _slopctl__subcmd__board__subcmd__check_commands() {
@@ -2166,6 +2238,11 @@ _slopctl__subcmd__board__subcmd__delete-archive_commands() {
 _slopctl__subcmd__board__subcmd__describe_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board describe commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__detach_commands] )) ||
+_slopctl__subcmd__board__subcmd__detach_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board detach commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__edit-comment_commands] )) ||
 _slopctl__subcmd__board__subcmd__edit-comment_commands() {
@@ -2203,6 +2280,9 @@ _slopctl__subcmd__board__subcmd__help_commands() {
 'uncheck:' \
 'check-edit:' \
 'check-remove:' \
+'attach:Attach a PNG, JPEG, GIF or WebP picture to a card' \
+'detach:' \
+'attachment:Save an attachment'\''s picture; IDs are in the card'\''s attachments' \
 'delete-archive:Permanently delete an archived board and its remaining cards' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -2222,6 +2302,16 @@ _slopctl__subcmd__board__subcmd__help__subcmd__add-column_commands() {
 _slopctl__subcmd__board__subcmd__help__subcmd__assign_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board help assign commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__attach_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__attach_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help attach commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__attachment_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__attachment_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help attachment commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__check_commands] )) ||
 _slopctl__subcmd__board__subcmd__help__subcmd__check_commands() {
@@ -2257,6 +2347,11 @@ _slopctl__subcmd__board__subcmd__help__subcmd__delete-archive_commands() {
 _slopctl__subcmd__board__subcmd__help__subcmd__describe_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board help describe commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__detach_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__detach_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help detach commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__edit-comment_commands] )) ||
 _slopctl__subcmd__board__subcmd__help__subcmd__edit-comment_commands() {
@@ -2592,6 +2687,9 @@ _slopctl__subcmd__help__subcmd__board_commands() {
 'uncheck:' \
 'check-edit:' \
 'check-remove:' \
+'attach:Attach a PNG, JPEG, GIF or WebP picture to a card' \
+'detach:' \
+'attachment:Save an attachment'\''s picture; IDs are in the card'\''s attachments' \
 'delete-archive:Permanently delete an archived board and its remaining cards' \
     )
     _describe -t commands 'slopctl help board commands' commands "$@"
@@ -2610,6 +2708,16 @@ _slopctl__subcmd__help__subcmd__board__subcmd__add-column_commands() {
 _slopctl__subcmd__help__subcmd__board__subcmd__assign_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help board assign commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__attach_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__attach_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board attach commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__attachment_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__attachment_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board attachment commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__check_commands] )) ||
 _slopctl__subcmd__help__subcmd__board__subcmd__check_commands() {
@@ -2645,6 +2753,11 @@ _slopctl__subcmd__help__subcmd__board__subcmd__delete-archive_commands() {
 _slopctl__subcmd__help__subcmd__board__subcmd__describe_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help board describe commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__detach_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__detach_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board detach commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__edit-comment_commands] )) ||
 _slopctl__subcmd__help__subcmd__board__subcmd__edit-comment_commands() {

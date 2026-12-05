@@ -1,6 +1,7 @@
 //! SQLite owns board membership, ordering and card metadata. Accepted project IDs
 //! supply board liveness. No board operation controls a session or a worktree.
 mod edits;
+pub(crate) use edits::ATTACHMENT_LIMIT;
 mod snapshot;
 use crate::shared::wire;
 use anyhow::{Context, Result};
@@ -41,6 +42,16 @@ impl Store {
             Ok(snapshot::read_filtered(tx, Some(&task))?)
         })
         .await
+    }
+
+    /// An attachment with the board that owns it, for the caller's visibility check.
+    pub(crate) async fn attachment(
+        &self,
+        projects: Vec<(String, String)>,
+        id: String,
+    ) -> Result<Option<(String, wire::BoardAttachmentData)>> {
+        self.transaction(projects, move |tx| Ok(snapshot::attachment(tx, &id)?))
+            .await
     }
 
     /// Lifecycle callers only need the identities still reserved by this store.

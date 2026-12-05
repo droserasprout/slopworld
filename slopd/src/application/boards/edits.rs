@@ -235,6 +235,8 @@ fn edit_card(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
         }
         "priority" | "label" | "unlabel" | "add-check" | "check" | "uncheck" | "edit-check"
         | "remove-check" => edit_metadata(tx, e)?,
+        "attach" => attach(tx, e, author)?,
+        "detach" => detach(tx, e)?,
         _ => bail!("unknown board action"),
     }
     let activity = match e.action.as_str() {
@@ -248,6 +250,8 @@ fn edit_card(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
         "label" => "Added a label",
         "unlabel" => "Removed a label",
         "check" => "Completed a checklist item",
+        "attach" => "Attached a picture",
+        "detach" => "Removed a picture",
         _ => return Ok(()),
     };
     if tx.changes() > 0 {
@@ -321,6 +325,55 @@ fn edit_metadata(tx: &Transaction<'_>, e: &BoardEdit) -> Result<()> {
         }
         _ => bail!("unknown board action"),
     }
+    Ok(())
+}
+
+/// Largest accepted attachment. The board route raises its body limit to fit it.
+pub(crate) const ATTACHMENT_LIMIT: usize = 10 * 1024 * 1024;
+/// Image types browsers render inline; anything else could run as a document.
+const ATTACHMENT_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+fn detach(tx: &Transaction<'_>, e: &BoardEdit) -> Result<()> {
+    ensure!(
+        tx.execute(
+            "DELETE FROM attachments WHERE card=? AND id=?",
+            params![e.card, e.text],
+        )? == 1,
+        "attachment no longer exists"
+    );
+    Ok(())
+}
+
+fn attach(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
+    ensure!(
+        ATTACHMENT_TYPES.contains(&e.kind.as_str()),
+        "attachments must be PNG, JPEG, GIF or WebP images"
+    );
+    ensure!(!e.data.is_empty(), "attachment is empty");
+    ensure!(
+        e.data.len() <= ATTACHMENT_LIMIT,
+        "attachments are at most {} MiB",
+        ATTACHMENT_LIMIT / (1024 * 1024)
+    );
+    let name = e.text.trim();
+    let name = if name.is_empty() {
+        "Pasted image"
+    } else {
+        name
+    };
+    tx.execute(
+        "INSERT INTO attachments(id,card,name,mime,size,author,timestamp_ms,data)
+         VALUES(?,?,?,?,?,?,CAST(unixepoch('subsec')*1000 AS INTEGER),?)",
+        params![
+            uuid::Uuid::new_v4().to_string(),
+            e.card,
+            name.chars().take(200).collect::<String>(),
+            e.kind,
+            i64::try_from(e.data.len())?,
+            author,
+            e.data
+        ],
+    )?;
     Ok(())
 }
 

@@ -65,6 +65,7 @@ enum ResponseKind {
     AppsReply,
     AudioOutputs,
     AudioState,
+    BoardAttachmentData,
     BoardCatalog,
     BrowseResult,
     BrowserPairing,
@@ -227,6 +228,11 @@ const ROUTES: &[Route] = &[
     ),
     ("POST /api/web/pair", Req::Empty, Resp::BrowserPairing),
     ("GET /api/web/sessions", Req::Empty, Resp::BrowserSessions),
+    (
+        "GET /api/boards/attachments/:id",
+        Req::Empty,
+        Resp::BoardAttachmentData,
+    ),
     ("GET /api/sessions/:name", Req::Empty, Resp::SessionView),
     ("DELETE /api/sessions/:name", Req::Empty, Resp::Ack),
     ("PUT /api/sessions/:name", Req::SessionConfig, Resp::Ack),
@@ -381,6 +387,9 @@ pub(crate) fn decode_response(method: &str, path: &str, value: &[u8]) -> anyhow:
         ResponseKind::AppsReply => Ok(serde_json::to_value(wire::AppsReply::decode(value)?)?),
         ResponseKind::AudioOutputs => Ok(serde_json::to_value(wire::AudioOutputs::decode(value)?)?),
         ResponseKind::AudioState => Ok(serde_json::to_value(wire::AudioState::decode(value)?)?),
+        ResponseKind::BoardAttachmentData => Ok(serde_json::to_value(
+            wire::BoardAttachmentData::decode(value)?,
+        )?),
         ResponseKind::BoardCatalog => Ok(serde_json::to_value(wire::BoardCatalog::decode(value)?)?),
         ResponseKind::BrowseResult => Ok(serde_json::to_value(wire::BrowseResult::decode(value)?)?),
         ResponseKind::BrowserPairing => {
@@ -559,6 +568,7 @@ pub(crate) fn encode_response(method: &str, path: &str, value: Value) -> anyhow:
         ResponseKind::AppsReply => encode_wire::<wire::AppsReply>(value),
         ResponseKind::AudioOutputs => encode_wire::<wire::AudioOutputs>(value),
         ResponseKind::AudioState => encode_wire::<wire::AudioState>(value),
+        ResponseKind::BoardAttachmentData => encode_wire::<wire::BoardAttachmentData>(value),
         ResponseKind::BoardCatalog => encode_wire::<wire::BoardCatalog>(value),
         ResponseKind::BrowseResult => encode_wire::<wire::BrowseResult>(value),
         ResponseKind::BrowserPairing => encode_wire::<wire::BrowserPairing>(value),

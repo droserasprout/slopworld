@@ -7,6 +7,7 @@ import {
   AppsReplySchema,
   AudioOutputsSchema,
   AudioStateSchema,
+  BoardAttachmentDataSchema,
   BoardCatalogSchema,
   BoardEditSchema,
   BrowseResultSchema,
@@ -96,6 +97,11 @@ export const routes = {
     scope: "scoped",
     GET: [EmptySchema, BoardCatalogSchema],
     POST: [BoardEditSchema, BoardCatalogSchema],
+  },
+  boardAttachment: {
+    path: "/api/boards/attachments/:id",
+    scope: "scoped",
+    GET: [EmptySchema, BoardAttachmentDataSchema],
   },
   health: {
     path: "/api/health",

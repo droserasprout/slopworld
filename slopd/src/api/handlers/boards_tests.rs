@@ -375,9 +375,98 @@ fn card_metadata_edits_need_write_but_entry_removal_needs_admin() {
         "uncheck",
         "edit-check",
         "remove-check",
+        "attach",
+        "detach",
     ] {
         assert_eq!(access(action), BoardAccess::Write, "{action}");
     }
     assert_eq!(access("remove-comment"), BoardAccess::Admin);
     assert_eq!(required_access(None), BoardAccess::Read);
+}
+
+/// POST an encoded edit directly: pictures are too large to build as JSON values.
+async fn post_edit(app: &App, cap: &Cap, edit: &wire::BoardEdit) -> StatusCode {
+    use prost::Message;
+    crate::api::router(app.clone())
+        .layer(Extension(cap.clone()))
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(routes::BOARDS)
+                .header("content-type", http_wire::CONTENT_TYPE)
+                .body(Body::from(edit.encode_to_vec()))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .status()
+}
+
+#[tokio::test]
+async fn pictures_above_the_default_body_limit_round_trip_for_readers_of_their_board() {
+    let app = board_app().await;
+    let reviewer = scoped("reviewer");
+    let root = call(&app, &Cap::Root, None).await;
+    for board in root["boards"].as_array().unwrap() {
+        let add = json!({"board":board["id"],"action":"add-card","column":board["columns"][0]["id"],"text":"shot"});
+        call(&app, &Cap::Root, Some(add)).await;
+    }
+    let picture = |board: &str, card: &str, kind: &str, data: Vec<u8>| wire::BoardEdit {
+        action: "attach".into(),
+        board: board.into(),
+        card: card.into(),
+        kind: kind.into(),
+        text: "screen.png".into(),
+        data,
+        ..Default::default()
+    };
+    let large = vec![7u8; 3 * 1024 * 1024];
+    let own = picture("0000000000000001", "Another-1", "image/png", large.clone());
+    assert_eq!(post_edit(&app, &reviewer, &own).await, StatusCode::OK);
+    let hidden = picture("0000000000000002", "root-1", "image/png", vec![1, 2, 3]);
+    assert_eq!(post_edit(&app, &Cap::Root, &hidden).await, StatusCode::OK);
+    let mut script = own.clone();
+    script.kind = "text/html".into();
+    assert_eq!(
+        post_edit(&app, &reviewer, &script).await,
+        StatusCode::CONFLICT
+    );
+    let too_large = picture(
+        "0000000000000001",
+        "Another-1",
+        "image/png",
+        vec![0; crate::application::boards::ATTACHMENT_LIMIT + 1],
+    );
+    assert_ne!(post_edit(&app, &reviewer, &too_large).await, StatusCode::OK);
+
+    let catalog = call(&app, &Cap::Root, None).await;
+    let attachment_id = |board: usize| {
+        let attachments = &catalog["boards"][board]["columns"][0]["cards"][0]["attachments"];
+        assert_eq!(attachments.as_array().unwrap().len(), 1);
+        attachments[0]["id"].as_str().unwrap().to_owned()
+    };
+    let (own_id, hidden_id) = (attachment_id(1), attachment_id(0));
+    let fetch = |cap: Cap, id: String| get_attachment(State(app.clone()), Extension(cap), Path(id));
+    let fetched = fetch(reviewer.clone(), own_id.clone()).await.unwrap().0;
+    assert_eq!(
+        (fetched.mime.as_str(), fetched.data.len()),
+        ("image/png", large.len())
+    );
+    assert_eq!(
+        fetch(reviewer.clone(), hidden_id.clone())
+            .await
+            .unwrap_err()
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(fetch(Cap::Root, hidden_id).await.unwrap().0.data, [1, 2, 3]);
+
+    let detach =
+        json!({"board":"0000000000000001","card":"Another-1","action":"detach","text":own_id});
+    let card = &call(&app, &reviewer, Some(detach)).await["boards"][0]["columns"][0]["cards"][0];
+    assert!(card["attachments"].as_array().is_none_or(Vec::is_empty));
+    assert_eq!(
+        fetch(reviewer, own_id).await.unwrap_err().0,
+        StatusCode::NOT_FOUND
+    );
 }
