@@ -9,9 +9,6 @@ export function bindPreferences(app: AppContext): void {
   const { preferences, files, jukebox } = app.services;
   let shortcuts: unknown;
   let updatingFont = false;
-  const legacyFont = terminalFontPreference.get();
-  let hasFamily = false;
-  let hasSize = false;
   const update = () => {
     const { shared, device } = preferences.layers.get();
     if (shortcuts !== shared.keybindings) {
@@ -25,20 +22,8 @@ export function bindPreferences(app: AppContext): void {
       );
     }
     const font = terminalFontPreference.get();
-    hasFamily ||= typeof device.terminalFont === "string";
-    hasSize ||= typeof device.terminalSize === "number";
-    const family =
-      typeof device.terminalFont === "string"
-        ? device.terminalFont
-        : hasFamily
-          ? DEFAULT_TERMINAL_FONT.family
-          : legacyFont.family;
-    const size =
-      typeof device.terminalSize === "number"
-        ? device.terminalSize
-        : hasSize
-          ? DEFAULT_TERMINAL_FONT.size
-          : legacyFont.size;
+    const family = typeof device.terminalFont === "string" ? device.terminalFont : DEFAULT_TERMINAL_FONT.family;
+    const size = typeof device.terminalSize === "number" ? device.terminalSize : DEFAULT_TERMINAL_FONT.size;
     if (family !== font.family || size !== font.size) {
       updatingFont = true;
       setTerminalFont({ family, size });

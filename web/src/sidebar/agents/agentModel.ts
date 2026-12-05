@@ -8,15 +8,12 @@ export const statusBits = { Active: 1, Idle: 2, Down: 4, Shells: 8 } as const;
 export const allStatuses = 15;
 
 export function parseAgentStatus(value: unknown): number {
-  // Earlier web clients saved an array and always showed shells.
-  const legacy = Array.isArray(value);
-  let mask = legacy ? statusBits.Shells : 0;
-  const words = legacy ? value : typeof value === "string" ? value.split(/[,|]/) : [];
+  let mask = 0;
+  const words = typeof value === "string" ? value.split(/[,|]/) : [];
   for (const raw of words) {
-    const word = String(raw).trim().toLowerCase();
+    const word = raw.trim().toLowerCase();
     if (word === "all") return allStatuses;
     if (word === "none") return 0;
-    if (legacy && word === "working") mask |= statusBits.Active;
     for (const [label, bit] of Object.entries(statusBits)) {
       if (word === label.toLowerCase()) mask |= bit;
     }

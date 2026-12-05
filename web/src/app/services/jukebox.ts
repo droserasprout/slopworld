@@ -10,7 +10,6 @@ import type { RequestOf } from "../../protocol/rpc";
 import { type ClientPayload, describeError } from "../../protocol/wire";
 import { showNotice } from "../../ui/kit/notice";
 import { requireConnection } from "./connection";
-import { readLocal, writeLocal } from "./preferences";
 
 type Output = "host" | "local";
 type StationSelection = { station: string; stream: string };
@@ -84,13 +83,6 @@ export function navigate(count: number, current: number, direction: Direction, r
   }
   if (current < 0) return direction === "previous" ? count - 1 : 0;
   return (current + (direction === "previous" ? -1 : 1) + count) % count;
-}
-
-/** Likes the web client kept in browser storage before they moved to the daemon. */
-interface LegacyLike {
-  readonly title: string;
-  readonly source: string;
-  readonly at: number;
 }
 
 const titleRegexes = new Map<string, RegExp | null>();
@@ -239,7 +231,6 @@ export class JukeboxService {
     hub.status.subscribe((status) => {
       if (status.kind === "connected") {
         this.#publish();
-        void this.#importLegacyLikes();
         return;
       }
       this.cancelRecognition();
@@ -368,31 +359,6 @@ export class JukeboxService {
   async saveLikes(text: string, original: string): Promise<void> {
     await this.hub.call("jukeboxLikes", "PUT", { body: { text, original } });
     await this.likes.refresh();
-  }
-
-  /** Move likes kept in this browser before they lived on the daemon, oldest first. */
-  async #importLegacyLikes(): Promise<void> {
-    const saved = readLocal(`${PREFERENCES}.likes`);
-    if (!Array.isArray(saved) || !saved.length) return;
-    const likes = saved.filter(
-      (track): track is LegacyLike =>
-        typeof track?.title === "string" && typeof track.source === "string" && Number.isFinite(track.at),
-    );
-    try {
-      for (const like of likes.reverse()) {
-        await this.hub.call("jukeboxLikes", "POST", {
-          body: {
-            at: likeStamp(new Date(like.at)),
-            source: like.source,
-            title: like.title,
-            originalTitle: like.title,
-          },
-        });
-      }
-      writeLocal(`${PREFERENCES}.likes`, []);
-    } catch {
-      // Kept for the next connection.
-    }
   }
 
   /** `Radio.Recognize` on the daemon: it records the station and runs songrec. The

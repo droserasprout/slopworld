@@ -17,10 +17,9 @@ import {
 } from "../src/sidebar/agents/agentModel";
 
 describe("Agents status selection", () => {
-  it("round trips every subset and reads old web preferences", () => {
+  it("round trips every subset and falls back to all for unreadable values", () => {
     for (let bits = 0; bits <= allStatuses; bits++) expect(parseAgentStatus(formatAgentStatus(bits))).toBe(bits);
-    expect(parseAgentStatus(["working", "down"])).toBe(statusBits.Active | statusBits.Down | statusBits.Shells);
-    expect(parseAgentStatus([])).toBe(statusBits.Shells);
+    expect(parseAgentStatus(["idle"])).toBe(allStatuses);
     expect(parseAgentStatus("Down | IDLE")).toBe(6);
     expect(parseAgentStatus("unrecognized")).toBe(allStatuses);
   });

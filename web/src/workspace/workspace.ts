@@ -77,7 +77,7 @@ export class Workspace {
   restore(): void {
     const saved = object(readLocal(STORAGE_KEY));
     const layout = parseLayout(saved.layout, this.knownView);
-    this.#applyOverlay(this.preferences?.layers.get().device.workspace ?? saved.overlay ?? saved);
+    this.#applyOverlay(this.preferences?.layers.get().device.workspace ?? saved.overlay);
     this.#applyLayout(layout);
     this.preferences?.layers.subscribe(({ device }) => {
       if (device.workspace !== undefined && this.#applyOverlay(device.workspace)) {
