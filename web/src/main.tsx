@@ -3,7 +3,7 @@
 import { render } from "@solidjs/web";
 import { workspaceCommands } from "./app/commands";
 import { AppCtx, installApp, type AppContext } from "./app/context";
-import { watchBundleUpdates } from "./app/bundleUpdates";
+import { clientUpdate, watchBundleUpdates } from "./app/bundleUpdates";
 import { watchLayoutRedraw } from "./app/layoutRedraw";
 import { watchReaderPanes } from "./views/readers/hostReaders";
 import { watchReaderFiles } from "./views/readers/readerRefresh";
@@ -16,7 +16,6 @@ import "./sidebar/index";
 import { SidebarModel } from "./sidebar/tree/model";
 import { selectTransport } from "./transport";
 import { App } from "./ui/App";
-import { showAlert } from "./ui/kit/prompts";
 import { applyAppearance } from "./ui/themes/themes";
 import "./views/index";
 import { bindPreferences } from "./views/settings/bindings";
@@ -42,13 +41,7 @@ suppressNativeContextMenu();
 watchLayoutRedraw(app);
 watchReaderPanes(app);
 watchReaderFiles(app);
-watchBundleUpdates(() => showAlert({
-  title: "Client updated",
-  message: "A newer build of the web client is available. Reload to use it?",
-  primary: "Reload",
-  onPrimary: () => location.reload(),
-  secondary: "Later",
-}));
+watchBundleUpdates(() => clientUpdate.set(true));
 applyAppearance(services.preferences);
 hub.start();
 (globalThis as { slopApp?: AppContext }).slopApp = app;
