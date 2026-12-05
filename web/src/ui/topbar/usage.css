@@ -19,6 +19,10 @@
   padding: var(--space-4) 0; border: 1px solid var(--line); border-radius: var(--radius-lg);
   background: var(--surface-1); box-shadow: var(--shadow);
 }
+/* Narrow screens: the pill sits mid-bar, so the card spans the screen under the top bar. */
+@media (max-width: 760px) {
+  .usage-card { position: fixed; top: calc(var(--topbar-h) + 6px); left: var(--space-3); right: var(--space-3); width: auto; }
+}
 .usage-card hr { border: 0; border-top: 1px solid var(--line); margin: var(--space-3) 0; }
 
 .usage-card-row { padding: var(--space-3) var(--space-5); }
