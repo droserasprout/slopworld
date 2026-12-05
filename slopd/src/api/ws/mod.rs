@@ -41,6 +41,8 @@ struct WsTx {
     authority: Arc<crate::application::ConfigAuthority>,
     sessions: Arc<crate::session::SessionRuntime>,
     root_generation: Option<u64>,
+    /// Names this socket to the terminal size policy.
+    connection: crate::session::ConnectionId,
 }
 
 impl WsTx {
@@ -57,6 +59,7 @@ impl WsTx {
             authority: m.config_authority.clone(),
             sessions: m.sessions.clone(),
             root_generation: cap.may_create().then_some(root_generation),
+            connection: crate::session::ConnectionId::next(),
         }
     }
 
@@ -347,9 +350,11 @@ async fn ws_run(socket: WebSocket, m: App, cap: Cap, generation: u64, root_gener
     };
     let (closed, mut closing) = tokio::sync::watch::channel(false);
     drive_connection(pump, intake.run(&m, &cap, &mut closing), closed).await;
-    // Intake has settled its admitted command. Release captures and subscriptions.
+    // Intake has settled its admitted command. Release captures, subscriptions and
+    // terminal sizes, so a remaining viewer can size them.
     drop(intake);
     subs.lock().await.clear();
+    m.sessions.release_terminal_sizes(tx.connection);
 }
 
 /// Writer failure stops new intake, but admitted mutations retain their guards

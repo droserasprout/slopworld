@@ -79,3 +79,8 @@ not meet this contract, even though release binaries compile on Debian 13.
 Accepted live resizes publish immediately without waiting for output. Compare frame
 dimensions and reject captures from an older size. A stopped mirror resize must not
 activate the session.
+
+A shared terminal takes its size from the connection whose input reached it last
+(`session/size_owner.rs`); resizes from other connections are ignored, so viewing
+never resizes. Until someone types, or once the owner unsubscribes or disconnects,
+any viewer may size it. Clients resend their size after input when the frame differs.

@@ -241,6 +241,19 @@ export class TerminalFeed {
     this.flushSize();
   }
 
+  /**
+   * After input this client owns the session's size: the daemon ignores resizes from
+   * clients that have not typed since another one did, so send ours again if the
+   * session's size differs from it.
+   */
+  claimSize(): void {
+    const size = this.#size;
+    const live = this.live.get();
+    if (!size || !live || (live.cols === size.cols && live.rows === size.rows)) return;
+    this.#sentSize = null;
+    this.flushSize();
+  }
+
   /** History offsets count physical rows at the daemon's width: no reflow while reading. */
   flushSize(): void {
     const size = this.#size;
@@ -262,6 +275,7 @@ export class TerminalFeed {
       terminalLatency.cancel(traceId);
       return false;
     }
+    this.claimSize();
     return true;
   }
 
@@ -271,7 +285,9 @@ export class TerminalFeed {
     const traceId = terminalLatency.start(this.name);
     if (!this.send({ case: "paste", value: { name: this.name, text, traceId, runId: this.#runId } })) {
       terminalLatency.cancel(traceId);
+      return;
     }
+    this.claimSize();
   }
 
   pasteImage(imageData: Uint8Array): void {
@@ -279,7 +295,7 @@ export class TerminalFeed {
     // sessions keep it. Only an unknown run withholds the upload.
     if (!imageData.length || this.#runId === undefined) return;
     this.followLive();
-    this.send({ case: "paste", value: { name: this.name, imageData, runId: this.#runId } });
+    if (this.send({ case: "paste", value: { name: this.name, imageData, runId: this.#runId } })) this.claimSize();
   }
 
   mouse(action: MouseAction, col: number, row: number, button = 0, count = 1): boolean {

@@ -90,6 +90,7 @@ pub(crate) fn test_manager_with_socket(
         session_boundary: Arc::new(tokio::sync::RwLock::new(())),
         terminal_boundaries: Mutex::new(HashMap::new()),
         terminal_resizes: Mutex::new(HashMap::new()),
+        size_owners: Default::default(),
         worker_spawn: tokio::sync::Mutex::new(()),
     });
     manager.application.library.seed(library_snapshot);

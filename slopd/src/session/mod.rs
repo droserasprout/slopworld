@@ -40,6 +40,8 @@ mod runtime;
 mod session_state;
 mod sessions;
 mod signals;
+mod size_owner;
+pub(crate) use size_owner::ConnectionId;
 mod tasks;
 mod views;
 mod worker_failures;

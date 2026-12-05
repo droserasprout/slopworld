@@ -52,6 +52,8 @@ pub struct SessionRuntime {
         Mutex<HashMap<String, std::sync::Weak<tokio::sync::RwLock<()>>>>,
     // Keep tmux resize acceptance and published dimensions in request order.
     pub(super) terminal_resizes: Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
+    // The connection whose input last reached each terminal sets its size.
+    pub(super) size_owners: super::size_owner::SizeOwners,
     // Prevent child-name collisions and interleaved task/session writes.
     pub(super) worker_spawn: tokio::sync::Mutex<()>,
     #[cfg(test)]

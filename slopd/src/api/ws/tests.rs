@@ -1420,6 +1420,53 @@ async fn mouse_and_resize_commands_enforce_scope_before_changing_terminal() {
 }
 
 #[tokio::test]
+async fn only_the_connection_that_typed_last_resizes_a_shared_terminal() {
+    let manager = crate::application::test_application(crate::config::Config::default());
+    let _input = manager.sessions.terminal_input_fixture("target", 7).await;
+    let (desk, phone) = (
+        socket_pair_for(&manager).await,
+        socket_pair_for(&manager).await,
+    );
+    let subs = WsSubs::default();
+    let resize = |cols: u16| {
+        ClientMsg::Resize(
+            serde_json::from_value(serde_json::json!({"name": "target", "cols": cols, "rows": 30}))
+                .unwrap(),
+        )
+    };
+    let keys = || {
+        ClientMsg::Keys(
+            serde_json::from_value(serde_json::json!({
+                "name": "target", "keys": ["x"], "literal": true, "run_id": 7
+            }))
+            .unwrap(),
+        )
+    };
+    let cols = || async { manager.sessions.views().await.pop().unwrap().runtime.cols };
+    let send = |command, tx| handle_client_msg(command, &manager, &Cap::Root, tx, &subs);
+
+    // Nobody has typed: any viewer sizes the terminal.
+    assert!(send(resize(100), &phone.tx).await);
+    assert_eq!(cols().await, 100);
+    assert!(send(keys(), &desk.tx).await);
+    assert!(send(resize(120), &desk.tx).await);
+    assert!(send(resize(50), &phone.tx).await);
+    assert_eq!(cols().await, 120, "a viewer resized the typist's terminal");
+    // Typing hands the size over.
+    assert!(send(keys(), &phone.tx).await);
+    assert!(send(resize(50), &phone.tx).await);
+    assert!(send(resize(120), &desk.tx).await);
+    assert_eq!(cols().await, 50);
+    // The owner stops watching: the other viewer may size it again.
+    let unsub = ClientMsg::Unsub {
+        name: "target".into(),
+    };
+    assert!(send(unsub, &phone.tx).await);
+    assert!(send(resize(120), &desk.tx).await);
+    assert_eq!(cols().await, 120);
+}
+
+#[tokio::test]
 async fn deleted_sessions_release_socket_subscriptions_without_unsubscribe() {
     use crate::shared::wire::{self, client_message::Payload as C, event::Payload as E};
     use futures::SinkExt;

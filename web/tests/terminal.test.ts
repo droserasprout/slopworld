@@ -221,6 +221,20 @@ describe("history feed", () => {
     expect(feed.history.get()).toBeNull();
   });
 
+  it("sends its size again after input when another client sized the session", () => {
+    const { feed, sent } = setup();
+    feed.resize({ cols: 30, rows: 12 });
+    // The daemon ignored that resize: another client owned the size.
+    feed.receive(frame(["live"], { seq: 2n }));
+    feed.keys(["a"], true);
+    feed.receive(frame(["live"], { seq: 3n, cols: 30, rows: 12 }));
+    feed.keys(["b"], true);
+    feed.paste("c");
+    const cases = sent.map((message) => message?.case).filter((kind) => kind !== "scroll");
+    expect(cases).toEqual(["resize", "keys", "resize", "keys", "paste"]);
+    expect(sent[2]).toMatchObject({ case: "resize", value: { cols: 30, rows: 12 } });
+  });
+
   it("forwards run-tagged input, daemon-side paste and complete mouse reports", () => {
     const { feed, sent } = setup();
     feed.setRun(7n);

@@ -190,7 +190,9 @@ export class Hub {
   send(payload: ClientPayload): boolean {
     const sent = this.#send(payload);
     if (sent && payload?.case === "pastePrompt" && payload.value?.name) {
-      this.#feeds.get(payload.value.name)?.followLive();
+      const feed = this.#feeds.get(payload.value.name);
+      feed?.followLive();
+      feed?.claimSize();
     }
     return sent;
   }
