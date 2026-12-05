@@ -54,10 +54,11 @@ export function MenuFrame(props: { overlay: MenuOverlay }) {
         ? placeRoot(size, overlay.at, screen)
         : placeSubmenu(boxes[depth - 1]!, boxes.slice(0, depth - 1), size, level.anchorY, screen);
       boxes.push(box);
-      Object.assign(panel.style, { left: `${box.x}px`, top: `${box.y}px`, minWidth: `${box.width}px`, visibility: "visible" });
+      Object.assign(panel.style, { left: `${box.x}px`, top: `${box.y}px`, minWidth: `${box.width}px`, opacity: "", pointerEvents: "" });
     });
-    // A panel stays hidden until placed, and hidden elements can't take focus, so
-    // the root takes the keyboard on its first placement.
+    // A panel stays transparent until placed; the root takes the keyboard on its
+    // first placement. Opacity, not visibility: WebKitGTK leaves rows of a panel
+    // that turns visible unpainted until hovered.
     if (!focused && panels[0]) {
       focused = true;
       panels[0].focus();
@@ -166,7 +167,7 @@ function MenuPanel(props: {
       class={["menu", { submenu: props.depth > 0 }]}
       role="menu"
       tabindex="-1"
-      style={{ visibility: "hidden" }}>
+      style={{ opacity: "0", "pointer-events": "none" }}>
       <Show when={items().length > 0} fallback={<div class="menu-empty">Nothing here</div>}>
         <For each={items()}>
           {(item, index) => (
