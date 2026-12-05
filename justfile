@@ -46,7 +46,7 @@ uninstall: daemon-uninstall cli-uninstall
 
 # Format Python, Rust and TypeScript sources
 [group('Check and fix')]
-format: bench-format tools-format daemon-format client-format
+format: bench-format tools-format daemon-format client-format desktop-format
 
 # Check sources without rewriting them
 [group('Check and fix')]
@@ -62,6 +62,7 @@ test-tools: tools-test tools-test-pager
 
 import 'just/daemon.just'
 import 'just/client.just'
+import 'just/desktop.just'
 import 'just/tools.just'
 import 'just/generate.just'
 import 'just/coverage.just'
@@ -82,4 +83,4 @@ deps-restore: tools-restore
 
 # Update every dependency graph, then regenerate notices
 [group('Maintain')]
-deps-update: deps-update-tools deps-update-rust generate-client-attributions
+deps-update: deps-update-tools deps-update-rust deps-update-desktop deps-update-client generate-client-attributions

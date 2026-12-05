@@ -82,6 +82,7 @@ just client-lint       # typecheck, Biome, ESLint promise and switch checks, Kni
 just client-format     # Biome format and safe lint fixes
 just client-dev        # browser mode; Vite proxies /api and /ws with the token
 just client-tauri      # desktop shell (needs webkit2gtk-4.1)
+just desktop-lint desktop-test  # shell's Rustfmt, Clippy and tests (needs web/dist)
 ```
 
 `client-dev` reads `$SLOPWORLD_ENDPOINT`, else
@@ -112,5 +113,7 @@ Firefox driver requires a patched Firefox build. See the
 
 Run `just client-tauri --debug --no-bundle` to compile the Linux desktop
 shell locally with the Tauri system dependencies, including the
-`webkit2gtk-4.1` development package. The client CI job runs the browser
-suite and leaves the WebKitGTK build to Linux development machines.
+`webkit2gtk-4.1` development package. `src-tauri` is a standalone Cargo
+workspace so the daemon's builds never need WebKitGTK; its `Cargo.toml` carries a
+copy of the root lint rules and release profile. The desktop CI job builds the
+bundle, then runs `desktop-lint` and `desktop-test`.

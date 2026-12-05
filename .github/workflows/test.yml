@@ -211,3 +211,36 @@ jobs:
           path: web/e2e-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  desktop:
+    name: Desktop shell
+    needs: revision
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.revision.outputs.commit }}
+
+      - name: Install WebKitGTK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev
+
+      - uses: ./.github/actions/setup-build-tools
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          cache-workspaces: web/src-tauri -> target
+
+      # The shell embeds web/dist at compile time.
+      - name: Build the client bundle
+        run: just client-install client-build
+
+      - name: Check and test the desktop shell
+        run: just desktop-lint desktop-test

@@ -40,7 +40,7 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
 """
         )
         stub.chmod(0o755)
-        for tool in ('cargo', 'uv', 'container'):
+        for tool in ('cargo', 'uv', 'npm', 'container'):
             (self.directory / tool).symlink_to(stub)
         self.env = os.environ.copy()
         # Make results independent of the caller's selected build/profile/tool settings.
@@ -213,9 +213,17 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
 
     def test_lock_refresh_updates_every_graph_before_regenerating_notices(self) -> None:
         self.run_recipe('deps-update')
-        (cargo,) = self.calls('cargo')
-        self.assertEqual(cargo['cwd'], str(ROOT))
-        self.assertEqual(cargo['args'], ['update'])
+        self.assertEqual(
+            [(call['cwd'], call['args']) for call in self.calls('cargo')],
+            [(str(ROOT), ['update']), (str(ROOT / 'web/src-tauri'), ['update'])],
+        )
+        self.assertEqual(
+            [(call['cwd'], call['args'][:4]) for call in self.calls('npm')],
+            [
+                (str(ROOT / 'web'), ['exec', '--no', '--', 'ncu']),
+                (str(ROOT / 'web'), ['install', '--no-audit', '--no-fund']),
+            ],
+        )
         uv = self.calls('uv')
         self.assertEqual(uv[0]['args'], ['lock', '--upgrade'])
         self.assertEqual(uv[-1]['args'][-1], 'tools.licenses.client_attributions')

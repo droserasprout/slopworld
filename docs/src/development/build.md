@@ -91,6 +91,7 @@ For documentation changes, run `just docs-build`. See
 | --- | --- | --- | --- |
 | Daemon | `daemon-format` | `daemon-lint` | `daemon-test` |
 | Client | `client-format` | `client-lint` | `client-test` |
+| Desktop shell | `desktop-format` | `desktop-lint` | `desktop-test` |
 | Python tools and container entrypoint | `tools-format` | `tools-lint` | `tools-test` |
 
 Prefix each recipe with `just`. Python formatting uses 120 columns, single quotes, and sorted imports.

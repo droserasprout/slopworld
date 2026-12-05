@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -20,7 +20,7 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest, http::HeaderValue};
 use url::Url;
 
-#[allow(dead_code)]
+#[expect(dead_code, reason = "the shell only inflates; the daemon deflates")]
 #[path = "../../../slopd/src/shared/socket_deflate.rs"]
 mod socket_deflate;
 use socket_deflate::{DEFLATE_PROTOCOL, MessageInflater, PROTOCOL};
@@ -120,21 +120,26 @@ enum Outbound {
     Close,
 }
 
-impl Default for Bridge {
-    fn default() -> Self {
-        Self {
+impl Bridge {
+    pub fn new() -> Result<Self> {
+        Ok(Self {
             // No proxies or redirects: credentials stay at the selected endpoint.
             http: reqwest::Client::builder()
                 .no_proxy()
                 .redirect(reqwest::redirect::Policy::none())
                 .timeout(HTTP_TIMEOUT)
                 .build()
-                .expect("HTTP client"),
+                .context("build the HTTP client")?,
             sockets: Arc::default(),
             endpoint_identity: Mutex::default(),
             next_socket: AtomicU64::new(1),
-        }
+        })
     }
+}
+
+/// Bridge tables hold plain routes, so they stay valid after a panicking holder.
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn header<'a>(request: &'a Request<'_>, name: &str) -> Result<&'a str, String> {
@@ -162,6 +167,7 @@ pub struct HttpFailure {
 }
 
 impl HttpFailure {
+    #[expect(clippy::needless_pass_by_value, reason = "passed directly to map_err")]
     fn local(message: impl ToString) -> Self {
         Self {
             status: 0,
@@ -189,10 +195,13 @@ pub async fn daemon_http(
         .to_owned();
     let body = raw_body(&request);
     let id = header(&request, "x-socket")
-        .and_then(|id| id.parse::<u64>().map_err(|_| "bad socket id".into()))
+        .and_then(|id| {
+            id.parse::<u64>()
+                .map_err(|error| format!("bad socket id: {error}"))
+        })
         .map_err(HttpFailure::local)?;
     let (accepted, outbound) = {
-        let sockets = bridge.sockets.lock().expect("socket table");
+        let sockets = locked(&bridge.sockets);
         let route = sockets
             .get(&id)
             .ok_or_else(|| HttpFailure::local("socket closed"))?;
@@ -287,7 +296,7 @@ pub async fn daemon_connect(
         tokio_tungstenite::connect_async_with_config(upstream, Some(limits), false),
     )
     .await
-    .map_err(|_| "daemon socket timed out".to_owned())?
+    .map_err(|_elapsed| "daemon socket timed out".to_owned())?
     .map_err(|e| format!("daemon socket: {e}"))?;
 
     let selected = response
@@ -304,7 +313,7 @@ pub async fn daemon_connect(
     let id = bridge.next_socket.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = mpsc::unbounded_channel();
     let endpoint_identity = {
-        let mut identity = bridge.endpoint_identity.lock().expect("endpoint identity");
+        let mut identity = locked(&bridge.endpoint_identity);
         match identity.as_ref() {
             Some((previous, identity)) if previous == &endpoint => *identity,
             _ => {
@@ -313,7 +322,7 @@ pub async fn daemon_connect(
             }
         }
     };
-    bridge.sockets.lock().expect("socket table").insert(
+    locked(&bridge.sockets).insert(
         id,
         SocketRoute {
             endpoint,
@@ -323,7 +332,7 @@ pub async fn daemon_connect(
     let sockets = Arc::clone(&bridge.sockets);
     tauri::async_runtime::spawn(async move {
         let reason = pump(socket, inflater, rx, &messages).await;
-        sockets.lock().expect("socket table").remove(&id);
+        locked(&sockets).remove(&id);
         drop(status.send(SocketStatus::Closed { reason }));
     });
     Ok(SocketConnect {
@@ -383,21 +392,29 @@ async fn pump(
 
 /// Queue one client message. Order is preserved per socket.
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri commands take their arguments by value"
+)]
 pub fn daemon_send(request: Request<'_>, bridge: tauri::State<'_, Bridge>) -> Result<(), String> {
     let id: u64 = header(&request, "x-socket")?
         .parse()
-        .map_err(|_| "bad socket id")?;
-    let sockets = bridge.sockets.lock().expect("socket table");
+        .map_err(|error| format!("bad socket id: {error}"))?;
+    let sockets = locked(&bridge.sockets);
     let route = sockets.get(&id).ok_or("socket closed")?;
     route
         .outbound
         .send(Outbound::Message(raw_body(&request)))
-        .map_err(|_| "socket closed".to_owned())
+        .map_err(|_unsent| "socket closed".to_owned())
 }
 
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri commands take their arguments by value"
+)]
 pub fn daemon_close(id: u64, bridge: tauri::State<'_, Bridge>) {
-    if let Some(route) = bridge.sockets.lock().expect("socket table").get(&id) {
+    if let Some(route) = locked(&bridge.sockets).get(&id) {
         drop(route.outbound.send(Outbound::Close));
     }
 }
@@ -413,8 +430,8 @@ mod tests {
             api_route(&base, "/api/sessions").unwrap().as_str(),
             "http://127.0.0.1:7717/prefix/api/sessions"
         );
-        assert!(api_route(&base, "/ws").is_err());
-        assert!(api_route(&base, "/api/../secret").is_err());
-        assert!(api_route(&base, "http://evil/api/x").is_err());
+        api_route(&base, "/ws").unwrap_err();
+        api_route(&base, "/api/../secret").unwrap_err();
+        api_route(&base, "http://evil/api/x").unwrap_err();
     }
 }

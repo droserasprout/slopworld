@@ -15,7 +15,7 @@ async fn clipboard_reply<T>(
 ) -> Result<T, String> {
     tokio::time::timeout(Duration::from_secs(5), result)
         .await
-        .map_err(|_| "Clipboard request timed out".to_owned())?
+        .map_err(|_elapsed| "Clipboard request timed out".to_owned())?
         .map_err(|e| e.to_string())?
 }
 
@@ -37,10 +37,10 @@ pub async fn terminal_clipboard_read(
     let (reply, result) = tokio::sync::oneshot::channel();
     app.run_on_main_thread(move || match clipboard(&selection) {
         Ok(clipboard) => clipboard.request_text(move |_, text| {
-            let _ = reply.send(Ok(text.map(str::to_owned)));
+            drop(reply.send(Ok(text.map(str::to_owned))));
         }),
         Err(error) => {
-            let _ = reply.send(Err(error));
+            drop(reply.send(Err(error)));
         }
     })
     .map_err(|e| e.to_string())?;
@@ -59,7 +59,7 @@ pub async fn terminal_clipboard_write(
     let (reply, result) = tokio::sync::oneshot::channel();
     app.run_on_main_thread(move || {
         let written = clipboard(&selection).map(|clipboard| clipboard.set_text(&text));
-        let _ = reply.send(written);
+        drop(reply.send(written));
     })
     .map_err(|e| e.to_string())?;
     clipboard_reply(result).await
@@ -76,11 +76,11 @@ pub async fn terminal_clipboard_png(app: tauri::AppHandle) -> Result<tauri::ipc:
                     n if n > 20 * 1024 * 1024 => Err("Clipboard PNG exceeds 20 MiB".into()),
                     _ => Ok(data.data()),
                 };
-                let _ = reply.send(bytes);
+                drop(reply.send(bytes));
             })
         }
         Err(error) => {
-            let _ = reply.send(Err(error));
+            drop(reply.send(Err(error)));
         }
     })
     .map_err(|e| e.to_string())?;

@@ -48,6 +48,10 @@ fn set_idle_inhibit(window: &tauri::WebviewWindow, enabled: bool) -> Result<(), 
 
 /// WebKit's inspector, for profiling the webview itself (the `devtools` feature).
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri commands take their arguments by value"
+)]
 pub fn window_open_devtools(window: tauri::WebviewWindow) {
     window.open_devtools();
 }
