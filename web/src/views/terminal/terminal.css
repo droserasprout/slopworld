@@ -48,6 +48,9 @@
   padding: 0;
   resize: none;
   overflow: hidden;
+  /* iOS Safari will not edit a field that inherits user-select: none. */
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .terminal-feedback {
