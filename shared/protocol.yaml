@@ -373,6 +373,20 @@ http:
       path: "/api/jukebox/presets/:id"
       methods: [PUT, DELETE]
       scope: root
+    jukebox_likes:
+      protobuf:
+        GET: [Empty, JukeboxLikes]
+        POST: [JukeboxLike, Ack]
+        PUT: [JukeboxLikesEdit, Ack]
+      path: "/api/jukebox/likes"
+      methods: [GET, POST, PUT]
+      scope: root
+    jukebox_recognize:
+      protobuf:
+        POST: [RecognizeReq, RecognizeResult]
+      path: "/api/jukebox/recognize"
+      methods: [POST]
+      scope: root
     browse:
       protobuf:
         GET: [Empty, BrowseResult]

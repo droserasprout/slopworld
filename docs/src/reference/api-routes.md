@@ -22,10 +22,14 @@ session creation requires root. See [Authorization](api.md#authorization).
 | `POST` | `/api/client/preferences/import` | `root-only` | `ClientPreferencesImport` | `Ack` |
 | `GET` | `/api/health` | `scoped` | `Empty` | `Health` |
 | `GET` | `/api/jukebox` | `root-only` | `Empty` | `JukeboxCatalog` |
+| `GET` | `/api/jukebox/likes` | `root-only` | `Empty` | `JukeboxLikes` |
+| `POST` | `/api/jukebox/likes` | `root-only` | `JukeboxLike` | `Ack` |
+| `PUT` | `/api/jukebox/likes` | `root-only` | `JukeboxLikesEdit` | `Ack` |
 | `GET` | `/api/jukebox/presets` | `root-only` | `Empty` | `JukeboxCatalog` |
 | `POST` | `/api/jukebox/presets` | `root-only` | `Station` | `Ack` |
 | `DELETE` | `/api/jukebox/presets/:id` | `root-only` | `Empty` | `Ack` |
 | `PUT` | `/api/jukebox/presets/:id` | `root-only` | `Station` | `Ack` |
+| `POST` | `/api/jukebox/recognize` | `root-only` | `RecognizeReq` | `RecognizeResult` |
 | `POST` | `/api/ncspot` | `root-only` | `RedrawReq` | `SessionResult` |
 | `POST` | `/api/timers/:name/run` | `root-only` | `Empty` | `Ack` |
 | `POST` | `/api/timers/preview` | `root-only` | `TimerConfig` | `TimerPreview` |

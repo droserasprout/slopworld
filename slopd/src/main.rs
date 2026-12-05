@@ -19,6 +19,7 @@ mod files;
 mod fonts;
 mod git;
 mod jukebox;
+mod jukebox_likes;
 mod latency;
 mod music;
 mod paths;

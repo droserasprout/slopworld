@@ -5,9 +5,10 @@
 import type { AppContext } from "../../app/context";
 import type { Station } from "../../protocol/gen/slopworld_pb";
 import { openSession } from "../../sidebar/agents/AgentsTree";
-import { openDialog, openMenu, openMenuUnder, type MenuItem } from "../../ui/kit/overlay";
+import { openMenu, openMenuUnder, type MenuItem } from "../../ui/kit/overlay";
 import { openSettings } from "../settings/SettingsView";
-import { JukeboxHistory } from "../settings/pages/audio";
+import type { Recognition } from "../../app/services/jukebox";
+import { openJukeboxHistory } from "./JukeboxHistory";
 
 /** The browser's product name for the Output row (`workspace-audio.js` in slopweb). */
 export function browserName(agent = globalThis.navigator?.userAgent ?? ""): string {
@@ -71,9 +72,11 @@ export function jukeboxMenu(app: AppContext): MenuItem[] {
   if (browser) items.push({ label: "Output", children: () => outputOptions(app) });
   if (spotify && app.hub.capabilities.get()?.ncspot && !jukebox.hidden.get().includes("spotify")) {
     items.push({ label: "Open Spotify player", run: () => openSpotify(app) });
+  } else if (app.hub.capabilities.get()?.songrec) {
+    items.push(recognizeRow(app));
   }
-  items.push({ label: "Like", disabled: playback.phase !== "playing", run: () => jukebox.like() });
-  items.push({ label: "History", run: () => openDialog("Jukebox history", () => <JukeboxHistory />, { wide: true }) });
+  items.push({ label: "Like", disabled: playback.phase !== "playing", run: () => void jukebox.like() });
+  items.push({ label: "History", run: openJukeboxHistory });
   if (!browser || server) {
     const device = () => app.services.preferences.layers.get().device;
     items.push({
@@ -84,6 +87,24 @@ export function jukeboxMenu(app: AppContext): MenuItem[] {
   }
   items.push({ label: "Settings", run: () => openSettings(app, "audio") });
   return items;
+}
+
+/** `JukeboxMenu.RecognizeRow`: Cancel while running, Retry after a failure. */
+export function recognizeLabel(recognition: Recognition): string {
+  if (recognition.running) return "Cancel recognition…";
+  return recognition.error ? "Recognize (retry)" : "Recognize";
+}
+
+function recognizeRow(app: AppContext): MenuItem {
+  const { jukebox } = app.services;
+  const recognition = jukebox.recognition.get();
+  const playback = jukebox.playback.get();
+  return {
+    label: recognizeLabel(recognition),
+    disabled: !recognition.running && (playback.phase !== "playing" || playback.spotify || playback.playlist),
+    tip: playback.playlist ? "The soundtrack names its own songs." : undefined,
+    run: () => recognition.running ? jukebox.cancelRecognition() : void jukebox.recognize(),
+  };
 }
 
 export function openSpotify(app: AppContext): void {

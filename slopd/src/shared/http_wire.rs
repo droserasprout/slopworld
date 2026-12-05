@@ -36,12 +36,15 @@ enum RequestKind {
     FileReq,
     GitMutationReq,
     HighlightReq,
+    JukeboxLike,
+    JukeboxLikesEdit,
     LabelReq,
     LibraryItem,
     PresetRequest,
     Project,
     ProjectPreviewReq,
     ReaderPinnedReq,
+    RecognizeReq,
     RedrawReq,
     RemoveTasksReq,
     ReplaceConfigRequest,
@@ -75,6 +78,7 @@ enum ResponseKind {
     HighlightThemes,
     ImageResult,
     JukeboxCatalog,
+    JukeboxLikes,
     LibraryReply,
     OutputResult,
     PathResult,
@@ -82,6 +86,7 @@ enum ResponseKind {
     Project,
     ProjectPreviewResult,
     ProjectsReply,
+    RecognizeResult,
     SandboxReport,
     SearchResult,
     SessionResult,
@@ -189,6 +194,14 @@ const ROUTES: &[Route] = &[
     ("GET /api/audio/outputs", Req::Empty, Resp::AudioOutputs),
     ("GET /api/jukebox/presets", Req::Empty, Resp::JukeboxCatalog),
     ("POST /api/jukebox/presets", Req::Station, Resp::Ack),
+    ("GET /api/jukebox/likes", Req::Empty, Resp::JukeboxLikes),
+    ("POST /api/jukebox/likes", Req::JukeboxLike, Resp::Ack),
+    ("PUT /api/jukebox/likes", Req::JukeboxLikesEdit, Resp::Ack),
+    (
+        "POST /api/jukebox/recognize",
+        Req::RecognizeReq,
+        Resp::RecognizeResult,
+    ),
     ("GET /api/browse", Req::Empty, Resp::BrowseResult),
     ("GET /api/files/stat", Req::Empty, Resp::FileStatResult),
     ("GET /api/read", Req::Empty, Resp::TextResult),
@@ -335,12 +348,15 @@ pub(crate) fn encode_request(method: &str, path: &str, value: Value) -> anyhow::
         RequestKind::FileReq => encode_wire::<wire::FileReq>(value),
         RequestKind::GitMutationReq => encode_wire::<wire::GitMutationReq>(value),
         RequestKind::HighlightReq => encode_wire::<wire::HighlightReq>(value),
+        RequestKind::JukeboxLike => encode_wire::<wire::JukeboxLike>(value),
+        RequestKind::JukeboxLikesEdit => encode_wire::<wire::JukeboxLikesEdit>(value),
         RequestKind::LabelReq => encode_wire::<wire::LabelReq>(value),
         RequestKind::LibraryItem => encode_wire::<wire::LibraryItem>(value),
         RequestKind::PresetRequest => encode_wire::<wire::PresetRequest>(value),
         RequestKind::Project => encode_wire::<wire::Project>(value),
         RequestKind::ProjectPreviewReq => encode_wire::<wire::ProjectPreviewReq>(value),
         RequestKind::ReaderPinnedReq => encode_wire::<wire::ReaderPinnedReq>(value),
+        RequestKind::RecognizeReq => encode_wire::<wire::RecognizeReq>(value),
         RequestKind::RedrawReq => encode_wire::<wire::RedrawReq>(value),
         RequestKind::RemoveTasksReq => encode_wire::<wire::RemoveTasksReq>(value),
         RequestKind::ReplaceConfigRequest => encode_wire::<wire::ReplaceConfigRequest>(value),
@@ -388,6 +404,7 @@ pub(crate) fn decode_response(method: &str, path: &str, value: &[u8]) -> anyhow:
         ResponseKind::JukeboxCatalog => {
             Ok(serde_json::to_value(wire::JukeboxCatalog::decode(value)?)?)
         }
+        ResponseKind::JukeboxLikes => Ok(serde_json::to_value(wire::JukeboxLikes::decode(value)?)?),
         ResponseKind::LibraryReply => Ok(serde_json::to_value(wire::LibraryReply::decode(value)?)?),
         ResponseKind::OutputResult => Ok(serde_json::to_value(wire::OutputResult::decode(value)?)?),
         ResponseKind::PathResult => Ok(serde_json::to_value(wire::PathResult::decode(value)?)?),
@@ -398,6 +415,9 @@ pub(crate) fn decode_response(method: &str, path: &str, value: &[u8]) -> anyhow:
         )?),
         ResponseKind::ProjectsReply => {
             Ok(serde_json::to_value(wire::ProjectsReply::decode(value)?)?)
+        }
+        ResponseKind::RecognizeResult => {
+            Ok(serde_json::to_value(wire::RecognizeResult::decode(value)?)?)
         }
         ResponseKind::SandboxReport => {
             Ok(serde_json::to_value(wire::SandboxReport::decode(value)?)?)
@@ -478,6 +498,10 @@ pub(crate) fn decode_request(method: &str, path: &str, value: &[u8]) -> anyhow::
             Ok(serde_json::to_value(wire::GitMutationReq::decode(value)?)?)
         }
         RequestKind::HighlightReq => Ok(serde_json::to_value(wire::HighlightReq::decode(value)?)?),
+        RequestKind::JukeboxLike => Ok(serde_json::to_value(wire::JukeboxLike::decode(value)?)?),
+        RequestKind::JukeboxLikesEdit => Ok(serde_json::to_value(wire::JukeboxLikesEdit::decode(
+            value,
+        )?)?),
         RequestKind::LabelReq => Ok(serde_json::to_value(wire::LabelReq::decode(value)?)?),
         RequestKind::LibraryItem => Ok(serde_json::to_value(wire::LibraryItem::decode(value)?)?),
         RequestKind::PresetRequest => {
@@ -490,6 +514,7 @@ pub(crate) fn decode_request(method: &str, path: &str, value: &[u8]) -> anyhow::
         RequestKind::ReaderPinnedReq => {
             Ok(serde_json::to_value(wire::ReaderPinnedReq::decode(value)?)?)
         }
+        RequestKind::RecognizeReq => Ok(serde_json::to_value(wire::RecognizeReq::decode(value)?)?),
         RequestKind::RedrawReq => Ok(serde_json::to_value(wire::RedrawReq::decode(value)?)?),
         RequestKind::RemoveTasksReq => {
             Ok(serde_json::to_value(wire::RemoveTasksReq::decode(value)?)?)
@@ -542,6 +567,7 @@ pub(crate) fn encode_response(method: &str, path: &str, value: Value) -> anyhow:
         ResponseKind::HighlightThemes => encode_wire::<wire::HighlightThemes>(value),
         ResponseKind::ImageResult => encode_wire::<wire::ImageResult>(value),
         ResponseKind::JukeboxCatalog => encode_wire::<wire::JukeboxCatalog>(value),
+        ResponseKind::JukeboxLikes => encode_wire::<wire::JukeboxLikes>(value),
         ResponseKind::LibraryReply => encode_wire::<wire::LibraryReply>(value),
         ResponseKind::OutputResult => encode_wire::<wire::OutputResult>(value),
         ResponseKind::PathResult => encode_wire::<wire::PathResult>(value),
@@ -549,6 +575,7 @@ pub(crate) fn encode_response(method: &str, path: &str, value: Value) -> anyhow:
         ResponseKind::Project => encode_wire::<wire::Project>(value),
         ResponseKind::ProjectPreviewResult => encode_wire::<wire::ProjectPreviewResult>(value),
         ResponseKind::ProjectsReply => encode_wire::<wire::ProjectsReply>(value),
+        ResponseKind::RecognizeResult => encode_wire::<wire::RecognizeResult>(value),
         ResponseKind::SandboxReport => encode_wire::<wire::SandboxReport>(value),
         ResponseKind::SearchResult => encode_wire::<wire::SearchResult>(value),
         ResponseKind::SessionResult => encode_wire::<wire::SessionResult>(value),

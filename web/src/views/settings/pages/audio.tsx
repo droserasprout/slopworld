@@ -2,17 +2,16 @@
 
 import { onSettled, Show } from "solid-js";
 import { useApp } from "../../../app/context";
-import type { LikedTrack } from "../../../app/services/jukebox";
 import { Resource } from "../../../hub/resource";
 import { openSession } from "../../../sidebar/agents/AgentsTree";
 import { Button, Checkbox, Status } from "../../../ui/kit/Fields";
-import { openDialog } from "../../../ui/kit/overlay";
 import { Selector, Table, type Column } from "../../../ui/kit/Selector";
+import { openJukeboxHistory } from "../../jukebox/JukeboxHistory";
 import { useValue } from "../../../ui/reactive";
+import { recognizeLabel } from "../../jukebox/jukeboxMenu";
 import { editStation, removeStation } from "../../jukebox/StationEditor";
 import { DaemonForm, daemonSettings, type ConfigField } from "../ConfigPage";
 import { controls, Group, ResetControl, SettingRow } from "../controls";
-import { formatLocal } from "../../../platform/locale";
 
 export function AudioSettings() {
   const { hub, services: { jukebox } } = useApp();
@@ -32,6 +31,8 @@ export function AudioSettings() {
   const output = useValue(jukebox.output);
   const localSelection = useValue(jukebox.selection);
   const openingSpotify = useValue(jukebox.openingSpotify);
+  const recognition = useValue(jukebox.recognition);
+  const recognizable = () => playback().phase === "playing" && !playback().spotify && !playback().playlist;
   const online = () => status().kind === "connected";
   const host = () => output() === "host";
   const defaultVolume = () => host() ? 1 : 0.5;
@@ -110,8 +111,13 @@ export function AudioSettings() {
         }} /></SettingRow>
       <div class="settings-actions">
         <Button disabled={!canPlay()} onClick={() => jukebox.shuffle()}>Random</Button>
-        <Button disabled={playback().phase !== "playing"} onClick={() => jukebox.like()}>Like current song</Button>
-        <Button onClick={() => openDialog("Jukebox history", () => <JukeboxHistory />, { wide: true })}>History</Button>
+        <Button disabled={playback().phase !== "playing"} onClick={() => void jukebox.like()}>Like current song</Button>
+        <Button onClick={openJukeboxHistory}>History</Button>
+        <Show when={capabilities()?.songrec && recognizable()}>
+          <Button onClick={() => recognition().running ? jukebox.cancelRecognition() : void jukebox.recognize()}>
+            {recognizeLabel(recognition())}
+          </Button>
+        </Show>
       </div>
       <Status error={playbackError() || playback().error}>{playback().title || playback().label}</Status>
       {c.check("device", "radioStopOnExit", "Stop on exit", true)}
@@ -158,16 +164,4 @@ function RadioOutput() {
       if (generation === hub.generation) await resource.refresh();
     }} />
   </>;
-}
-
-export function JukeboxHistory() {
-  const { services: { jukebox, preferences } } = useApp();
-  const tracks = useValue(jukebox.likes);
-  const layers = useValue(preferences.layers);
-  const columns: readonly Column<LikedTrack>[] = [
-    { label: "Track", cell: ({ title }) => title },
-    { label: "Source", cell: ({ source }) => source },
-    { label: "Liked", cell: ({ at }) => formatLocal(new Date(at), layers().device) },
-  ];
-  return <Table rows={tracks()} columns={columns} empty="No liked songs yet." />;
 }

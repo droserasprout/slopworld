@@ -121,6 +121,107 @@ fn jukebox_error(error: crate::jukebox::JukeboxError) -> super::super::protobuf:
     err(status, error)
 }
 
+pub(crate) async fn jukebox_likes() -> ApiResult<wire::JukeboxLikes> {
+    let text = tokio::task::spawn_blocking(crate::jukebox_likes::read)
+        .await
+        .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, error))?
+        .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, format!("{error:#}")))?;
+    let likes = crate::jukebox_likes::parse(&text)
+        .into_iter()
+        .map(|like| wire::JukeboxLike {
+            at: like.at,
+            source: like.source,
+            artist: like.artist,
+            title: like.title,
+            original_artist: like.original_artist,
+            original_title: like.original_title,
+        })
+        .collect();
+    Ok(Proto(wire::JukeboxLikes {
+        likes,
+        text,
+        path: crate::jukebox_likes::path().display().to_string(),
+    }))
+}
+
+pub(crate) async fn add_jukebox_like(
+    Proto(body): Proto<wire::JukeboxLike>,
+) -> ApiResult<wire::Ack> {
+    if body.title.trim().is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "nothing is playing"));
+    }
+    let like = crate::jukebox_likes::Like {
+        at: body.at,
+        source: body.source,
+        artist: body.artist,
+        title: body.title,
+        original_artist: body.original_artist,
+        original_title: body.original_title,
+    };
+    tokio::task::spawn_blocking(move || crate::jukebox_likes::append(&like))
+        .await
+        .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, error))?
+        .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, format!("{error:#}")))?;
+    Ok(Proto(wire::Ack { ok: true }))
+}
+
+pub(crate) async fn edit_jukebox_likes(
+    Proto(body): Proto<wire::JukeboxLikesEdit>,
+) -> ApiResult<wire::Ack> {
+    tokio::task::spawn_blocking(move || crate::jukebox_likes::replace(&body.text, &body.original))
+        .await
+        .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, error))?
+        .map_err(|error| match error {
+            crate::jukebox_likes::LikesError::Conflict => err(StatusCode::CONFLICT, error),
+            crate::jukebox_likes::LikesError::Storage(_) => {
+                err(StatusCode::INTERNAL_SERVER_ERROR, error)
+            }
+        })?;
+    Ok(Proto(wire::Ack { ok: true }))
+}
+
+/// Recognition holds the request open while it records; a client that cancels closes it,
+/// which drops this future and stops the recording and songrec.
+pub(crate) async fn recognize_song(
+    Proto(body): Proto<wire::RecognizeReq>,
+) -> ApiResult<wire::RecognizeResult> {
+    use crate::audio::recognize::{RecognizeError, recognize};
+    let catalog = crate::jukebox::catalog();
+    let stream = catalog
+        .stations
+        .iter()
+        .find(|station| station.id == body.station)
+        .and_then(|station| {
+            station
+                .streams
+                .iter()
+                .find(|stream| stream.key == body.stream)
+        })
+        .ok_or_else(|| {
+            err(
+                StatusCode::NOT_FOUND,
+                "This station or stream is no longer available.",
+            )
+        })?;
+    let url = crate::jukebox::resolve(&body.station, &body.stream).map_err(|_missing| {
+        err(
+            StatusCode::NOT_FOUND,
+            "This station or stream is no longer available.",
+        )
+    })?;
+    let found = recognize(url, stream.rate)
+        .await
+        .map_err(|error| match error {
+            RecognizeError::Missing => err(StatusCode::NOT_IMPLEMENTED, error),
+            RecognizeError::NoMatch(_) => err(StatusCode::NOT_FOUND, error),
+            RecognizeError::Failed(_) => err(StatusCode::BAD_GATEWAY, error),
+        })?;
+    Ok(Proto(wire::RecognizeResult {
+        artist: found.artist,
+        title: found.title,
+    }))
+}
+
 #[cfg(test)]
 #[path = "jukebox_tests.rs"]
 mod tests;

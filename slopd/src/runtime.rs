@@ -19,6 +19,7 @@ pub struct Capabilities {
     pub shared_audio_transport: bool,
     pub audio_playback: bool,
     pub ncspot: bool,
+    pub songrec: bool,
     pub landlock_available: bool,
     pub desktop_open: bool,
     pub per_session_limits: bool,
@@ -52,6 +53,7 @@ pub fn capabilities(output_open: bool) -> Capabilities {
         shared_audio_transport: true,
         audio_playback: !sidecar && (output_open || crate::audio::host_output_available()),
         ncspot: ncspot_available(),
+        songrec: !sidecar && find_executable("songrec").is_some(),
         landlock_available: crate::worktrees::write_guard::available(),
         desktop_open: !sidecar,
         per_session_limits: !sidecar,
@@ -123,6 +125,8 @@ pub fn whereis() -> Vec<BinaryLocation> {
         "gio",
         "gdbus",
         "ncspot",
+        "songrec",
+        "librespot",
     ];
 
     NAMES

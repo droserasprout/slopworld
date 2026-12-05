@@ -40,6 +40,8 @@ export type CallOptions<R extends RouteName, M extends RouteMethod<R>> = {
   caller?: R extends "workers" | "worktreePreview" | "tasks" | "task" | "tasksCancel" | "tasksRemove" | "taskFollowup"
     ? string : never;
   query?: Record<string, QueryValue>;
+  /** Aborting closes the request; the daemon drops its work with it (browser transport). */
+  signal?: AbortSignal;
 } & (keyof PathParams<Routes[R]["path"]> extends never
   ? { params?: undefined }
   : { params: PathParams<Routes[R]["path"]> });
@@ -74,8 +76,11 @@ export async function call<R extends RouteName, M extends RouteMethod<R>>(
   const hasBody = method !== "GET" && requestSchema.typeName !== "slopworld.Empty";
   const body = hasBody ? toBinary(requestSchema, create(requestSchema, (options?.body ?? {}) as never)) : undefined;
   const caller = options?.caller;
-  const reply = caller
-    ? await transport.http(method as HttpMethod, url, body, options?.keepalive, caller)
-    : await transport.http(method as HttpMethod, url, body, options?.keepalive);
+  const signal = options?.signal;
+  const reply = signal
+    ? await transport.http(method as HttpMethod, url, body, options?.keepalive, caller, signal)
+    : caller
+      ? await transport.http(method as HttpMethod, url, body, options?.keepalive, caller)
+      : await transport.http(method as HttpMethod, url, body, options?.keepalive);
   return fromBinary(replySchema, reply) as ReplyOf<R, M>;
 }

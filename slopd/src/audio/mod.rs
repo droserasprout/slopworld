@@ -16,6 +16,7 @@ mod output_source;
 mod playback;
 pub(crate) use playback::{host_output_available, output_devices, preferred_ids};
 mod queue;
+pub(crate) mod recognize;
 pub(crate) mod relay;
 mod ring;
 mod station;

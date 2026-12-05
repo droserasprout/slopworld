@@ -10,7 +10,7 @@ const CONNECT_TIMEOUT_MS = 5000;
 export class BrowserTransport implements Transport {
   readonly kind = "browser";
 
-  async http(method: HttpMethod, path: string, body?: Uint8Array, keepalive?: boolean, caller?: string): Promise<Uint8Array> {
+  async http(method: HttpMethod, path: string, body?: Uint8Array, keepalive?: boolean, caller?: string, signal?: AbortSignal): Promise<Uint8Array> {
     const headers = new Headers({ "content-type": "application/x-protobuf" });
     if (caller) headers.set(SESSION_HEADER, caller);
     const response = await fetch(path, {
@@ -20,6 +20,7 @@ export class BrowserTransport implements Transport {
       body: body && method !== "GET" ? new Uint8Array(body) : undefined,
       credentials: "same-origin",
       redirect: "error",
+      signal,
     });
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (!response.ok) throw new DaemonHttpError(response.status, bytes, `${method} ${path}: HTTP ${response.status}`);
