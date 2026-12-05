@@ -58,7 +58,7 @@ lint: bench-lint sidecar-lint tools-lint daemon-lint mod-lint client-lint
 
 # Run regular game-free tests
 [group('Check and fix')]
-test: daemon-test sidecar-test mod-test test-tools client-test
+test: daemon-test sidecar-test test-tools client-test
 
 # Run all game-free Python, pager and benchmark-helper tests
 [group('Check and fix')]

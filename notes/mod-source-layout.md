@@ -4,14 +4,17 @@ Paths are relative to `mod/Source/SlopWorld/`. Directories group responsibilitie
 not assemblies; the SDK project discovers production C# sources recursively.
 
 The mod no longer builds. On 2026-12-05 the folders the TS client fully reimplements were
-deleted (`Client/` except `Generated/`, `Transport/MessageInflater.cs` and `Daemon/Endpoint.cs`;
+deleted (`Client/`;
 `UI/Async`, `UI/CommandPalette`, `UI/Fonts`, `UI/MarkdownPreview`, `UI/Scrolling`, `UI/Sessions`,
 `UI/Usage`, `UI/Views/Board`, `UI/Views/Tasks`, most of `UI/Workspace`; platform fonts, clipboard,
 windowing and idle inhibition). The agent, project and Library editors (`UI/Agents` except
 `AgentPresentation.cs`, `UI/Forms`, `UI/Views/Projects`, `UI/Views/Library`, `BrowseDialog`) followed
-once `web/e2e/editors.spec.ts` covered them. Rows below that name them are history. What remains is
+once `web/e2e/editors.spec.ts` covered them. `Client/Generated`, `Application/Jukebox`, `UI/Agents`,
+`UI/Browsing`, `UI/Chrome`, `UI/Dialogs`, `UI/Jukebox`, `UI/Theme`, `UI/Views/Conversation` and
+`UI/Text` except the terminal sprite owners followed on 2026-12-05, when no open ledger row read them.
+Rows below that name them are history. What remains is
 kept as the reference for rows still open in the parity ledger.
-Handwritten types use `SlopWorld`; generated protobuf types use `SlopWorld.Wire`.
+Handwritten types use `SlopWorld`. The generator no longer emits C# protobuf types.
 
 | Area | Responsibility |
 | --- | --- |

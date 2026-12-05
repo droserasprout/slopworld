@@ -14,125 +14,31 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="../Source/SlopWorld/Application/Jukebox/BrowserJukebox.cs" />
-    <Compile Include="../Source/SlopWorld/Application/Jukebox/JukeboxLibrary.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Jukebox/JukeboxActions.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Jukebox/JukeboxLikesFile.cs" />
     <Compile Include="../Source/SlopWorld/Patches/Chrome/KeyboardEventQueue.cs" />
     <Compile Include="../Source/SlopWorld/Settings/RenderSchedule.cs" />
     <Compile Include="../Source/SlopWorld/Patches/Eco/RenderLoopRewrite.cs" />
     <EmbeddedResource Include="../../shared/loading-tips.txt" LogicalName="SlopWorld.LoadingTips" />
     <EmbeddedResource Include="../../assets/unicode/emoji-test.txt" LogicalName="SlopWorld.EmojiTests" />
     <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/TerminalSelectionGeometry.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Sessions/SessionGizmoEligibility.cs" />
     <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/TerminalFontFallbacks.cs" />
-    <Compile Include="../Source/SlopWorld/Platform/Fonts/FontconfigFonts.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Fonts/FontFamilyIdentity.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Fonts/FontSelection.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Fonts/InstalledFonts.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/History/TerminalSessionCaches.cs" />
     <Compile Include="../Source/SlopWorld/UI/Display/CrtVignettePixels.cs" />
     <Compile Include="../Source/SlopWorld/UI/Display/CrtVignetteWork.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/Links/TerminalPathProbe.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Async/DialogSubmitState.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Tasks/WorkerBasePreviewState.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Dialogs/BrowseDialogState.cs" />
-    <Compile Include="../Source/SlopWorld/Bootstrap/IdleInhibitionWorker.cs" />
-    <Compile Include="../Source/SlopWorld/Bootstrap/LinuxIdleInhibitor.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Daemon/DaemonHttpTransport.cs" />
-    <Compile Include="../Source/SlopWorld/UI/CommandPalette/CommandPalette.CatalogCommands.cs" />
-    <Compile Include="../Source/SlopWorld/UI/CommandPalette/CommandPalette.cs" />
-    <Compile Include="../Source/SlopWorld/UI/CommandPalette/CommandPalette.Execution.cs" />
-    <Compile Include="../Source/SlopWorld/UI/CommandPalette/CommandPalette.Input.cs" />
-    <Compile Include="../Source/SlopWorld/UI/CommandPalette/PaletteHistory.cs" />
-    <Compile Include="../Source/SlopWorld/UI/CommandPalette/PaletteSearch.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Daemon/MainThreadCompletions.cs" />
     <Compile Include="../Source/SlopWorld/UI/Cursor/CursorAnimation.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Git/GitStore.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Search/SearchStore.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Search/SearchResultTree.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Library/WorktreeInventory.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Library/LibraryProjectFilter.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Chrome/FilterSelection.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Board/BoardGesture.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Board/BoardViewport.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Board/BoardDiscussion.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Tasks/TaskFilters.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Tasks/TaskBoardRows.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Board/FeedItem.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Board/BoardCardLinks.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Board/BoardSelection.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Chrome/WidgetState.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Library/LibraryRowTarget.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Library/LibraryRowSelection.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Text/TooltipLineBreaks.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Chrome/UiBubbleSequence.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Chrome/UiBubblePlacement.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Chrome/NativeTextLayout.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Text/NativeTextScope.cs" />
     <Compile Include="../Source/SlopWorld/Patches/Chrome/NativeText.cs" />
     <Compile Include="../Source/SlopWorld/Patches/Chrome/NativeKeyDispatch.cs" />
     <Compile Include="../Source/SlopWorld/Patches/Chrome/SwapchainAcquireTimeout.cs" />
     <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/TerminalCachePaint.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Text/InstalledFontNames.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Text/OpenTypeFace.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Text/OpenTypeCollection.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Text/NativeFonts.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Catalog/WorktreeRequests.cs" />
-    <Compile Include="../Source/SlopWorld/Application/Jukebox/RadioPlayback.cs" />
-    <Compile Include="../Source/SlopWorld/Application/Jukebox/Radio.Playback.cs" />
-    <Compile Include="../Source/SlopWorld/Application/Jukebox/Radio.cs" />
-    <Compile Include="../Source/SlopWorld/Application/Jukebox/Radio.Browser.cs" />
-    <Compile Include="../Source/SlopWorld/Application/Jukebox/JukeboxNotice.cs" />
-    <Compile Include="../Source/SlopWorld/Application/Jukebox/RadioNavigation.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Audio/AudioBus.cs" />
-    <Compile Include="../Source/SlopWorld/Application/Jukebox/Radio.Selection.cs" />
     <Compile Include="../Source/SlopWorld/Bootstrap/ModProfile.cs" />
     <Compile Include="../Source/SlopWorld/Bootstrap/ProfileAudioDefaults.cs" />
     <Compile Include="../Source/SlopWorld/Bootstrap/ProfileRefusal.cs" />
     <Compile Include="../Source/SlopWorld/UI/MenuBackground/BandedNoiseRow.cs" />
-    <Compile Include="../Source/SlopWorld/Platform/Windowing/LinuxGameWindow.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Chrome/UiAreaResize.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Chrome/FieldLifetime.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Text/FieldKeyboardFocus.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Text/SelectionCommands.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Text/DocumentSelectionLine.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Text/DocumentSelection.cs" />
-    <Compile Include="../Source/SlopWorld/UI/MarkdownPreview/MarkdownPreview.Selection.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Tasks/TaskTextSelection.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Text/TextElementLayout.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Git/GitCommands.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Files/NativeAppPicker.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Browsing/ContentTreeContracts.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Browsing/ContentTreeController.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Files/FileNode.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Files/FileTypes.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Files/FilesStore.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Files/FilesStore.Browsing.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Files/FilesStore.Reveal.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Git/GitStatus.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/History/TerminalHistoryRestore.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/Input/TerminalInputController.Keyboard.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/Input/TerminalWheelSteps.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/Input/TerminalPaneInput.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/History/TerminalViewportResize.cs" />
     <Compile Include="../Source/SlopWorld/UI/Terminal/TerminalPanel/TerminalPanel.Sizing.cs" />
     <Compile Include="../Source/SlopWorld/UI/Terminal/TerminalPanel/TerminalPanel.State.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/Links/TerminalLinkService.cs" />
     <Compile Include="../Source/SlopWorld/Sim/Lifecycle/QuitInterceptor.cs" />
     <Compile Include="../Source/SlopWorld/Patches/LoadingScreen/LoadingScreen.Tips.cs" />
     <Compile Include="../Source/SlopWorld/Patches/LoadingScreen/LoadingTipSelection.cs" />
     <Compile Include="../Source/SlopWorld/Patches/LoadingScreen/LoadingStreamSession.cs" />
     <Compile Include="../Source/SlopWorld/Patches/LoadingScreen/LoadingTipPanel.cs" />
-    <Compile Include="../Source/SlopWorld/UI/MarkdownPreview/MarkdownImageHeader.cs" Link="Source/MarkdownImageHeader.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Utilities/BoundedImageDecoder.cs" Link="Source/BoundedImageDecoder.cs" />
-    <Compile Include="../Source/SlopWorld/UI/MarkdownPreview/MarkdownPreview.Resources.cs" Link="Source/MarkdownPreview.Resources.cs" />
-    <Compile Include="../Source/SlopWorld/UI/MarkdownPreview/MarkdownImageBudget.cs" Link="Source/MarkdownImageBudget.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Browsing/BrowseScopeCatalog.cs" Link="Source/BrowseScopeCatalog.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Browsing/SidebarScopes.Transport.cs" Link="Source/SidebarScopes.Transport.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Browsing/BrowseScope.cs" Link="Source/BrowseScope.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Async/BoundedWork.cs" Link="Source/BoundedWork.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Search/SearchSubmission.cs" Link="Source/SearchSubmission.cs" />
     <PackageReference Include="NUnit" Version="4.6.1" />
     <PackageReference Include="NUnitLite" Version="4.6.1" />
   </ItemGroup>
@@ -162,26 +68,8 @@
       <HintPath>../Assemblies/Tomlyn.dll</HintPath>
       <Private>true</Private>
     </Reference>
-    <Compile Include="../Source/SlopWorld/UI/Scrolling/SmoothScroll.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Scrolling/ScrollWheelRouter.cs" Link="Source/ScrollWheelRouter.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Chrome/ChecklistSpace.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Chrome/MenuPlacement.cs" Link="Source/MenuPlacement.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Chrome/MenuRowGeometry.cs" Link="Source/MenuRowGeometry.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Chrome/SelectorClickGuard.cs" Link="Source/SelectorClickGuard.cs" />
     <!-- Use the shipped parser and deterministic text metrics. -->
-    <Compile Include="../Source/SlopWorld/UI/Workspace/ContentView.cs" />
-    <Compile Include="../Source/SlopWorld/UI/MarkdownPreview/MarkdownPreview.cs" />
-    <Compile Include="../Source/SlopWorld/UI/MarkdownPreview/MarkdownPreview.Styles.cs" Link="Source/UI/MarkdownPreview/MarkdownPreview.Styles.cs" />
-    <Compile Include="../Source/SlopWorld/UI/MarkdownPreview/MarkdownPreview.Layout.cs" Link="Source/UI/MarkdownPreview/MarkdownPreview.Layout.cs" />
-    <Compile Include="../Source/SlopWorld/UI/MarkdownPreview/MarkdownPreview.TextLayout.cs" Link="Source/UI/MarkdownPreview/MarkdownPreview.TextLayout.cs" />
-    <Compile Include="../Source/SlopWorld/UI/MarkdownPreview/MarkdownPreview.SelectionText.cs" Link="Source/UI/MarkdownPreview/MarkdownPreview.SelectionText.cs" />
-    <Compile Include="../Source/SlopWorld/UI/MarkdownPreview/MarkdownPreview.Model.cs" Link="Source/UI/MarkdownPreview/MarkdownPreview.Model.cs" />
-    <Compile Include="../Source/SlopWorld/UI/MarkdownPreview/MarkdownPreview.Paths.cs" Link="Source/UI/MarkdownPreview/MarkdownPreview.Paths.cs" />
-    <Compile Include="../Source/SlopWorld/UI/MarkdownPreview/MarkdownPreview.HtmlParsing.cs" Link="Source/UI/MarkdownPreview/MarkdownPreview.HtmlParsing.cs" />
-    <Compile Include="../Source/SlopWorld/UI/MarkdownPreview/MarkdownPreview.Parsing.cs" Link="Source/UI/MarkdownPreview/MarkdownPreview.Parsing.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Async/RefreshQueue.cs" Link="Source/RefreshQueue.cs" />
     <Compile Include="../Source/SlopWorld/UI/Readers/CodeHighlight.cs" Link="Source/CodeHighlight.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Chrome/RowAct.cs" />
     <Compile Include="../Source/SlopWorld/UI/Readers/SessionRowAction.cs" />
     <Compile Include="../Source/SlopWorld/UI/Readers/ReaderDismissal.cs" />
     <Compile Include="../Source/SlopWorld/UI/Readers/ReaderReplacement.cs" />
@@ -191,21 +79,6 @@
     <Compile Include="../Source/SlopWorld/UI/Readers/ReaderSessionVisibility.cs" Link="Source/ReaderSessionVisibility.cs" />
     <Compile Include="../Source/SlopWorld/UI/Readers/OpenFilesVisibility.cs" />
     <Compile Include="../Source/SlopWorld/UI/Readers/PagerTabs.cs" Link="Source/PagerTabs.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Files/NativeFileTab.cs" Link="Source/NativeFileTab.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Chrome/MouseClickSequence.cs" Link="Source/MouseClickSequence.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Chrome/UiEvent.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Catalog/HubCatalog.cs" Link="Source/Client/Catalog/HubCatalog.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Daemon/SnapshotRequest.cs" Link="Source/Client/Daemon/SnapshotRequest.cs" />
-    <Compile Include="../Source/SlopWorld/Client/SessionHub/HubWire.cs" Link="Source/Client/SessionHub/HubWire.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Projects/MountPresentation.cs" Link="Source/MountPresentation.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Audio/JukeboxPresetInfo.cs" Link="Source/JukeboxPresetInfo.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Sessions/WorkerSpawnResult.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Sessions/WorkerWorktreeOptions.cs" Link="Source/WorkerWorktreeOptions.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Catalog/PresetWarnings.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Catalog/PresetInfo.cs" Link="Source/Client/Catalog/PresetInfo.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Catalog/CommandInfo.cs" Link="Source/Client/Catalog/CommandInfo.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Catalog/AgentTemplateInfo.cs" Link="Source/Client/Catalog/AgentTemplateInfo.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Diagnostics/PerfTrace.cs" Link="Source/PerfTrace.cs" />
     <Compile Include="../Source/SlopWorld/Settings/OptionLabels.cs" />
     <Compile Include="../Source/SlopWorld/Settings/PreferenceFormats.cs" Link="Source/Settings/PreferenceFormats.cs" />
     <Compile Include="../Source/SlopWorld/Settings/WorkspacePreferences.cs" Link="Source/Settings/WorkspacePreferences.cs" />
@@ -214,112 +87,32 @@
     <Compile Include="../Source/SlopWorld/Settings/ProfileSettings.cs" Link="Source/Settings/ProfileSettings.cs" />
     <Compile Include="../Source/SlopWorld/Settings/ModSettingsStore.cs" Link="Source/Settings/ModSettingsStore.cs" />
     <Compile Include="../Source/SlopWorld/Settings/ModSettings.cs" Link="Source/Settings/ModSettings.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Workspace/WorkspaceLayout.cs" Link="Source/UI/Workspace/WorkspaceLayout.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Chrome/UiMetrics.cs" Link="Source/UI/Chrome/UiMetrics.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Chrome/UiLayoutRect.cs" Link="Source/UI/Chrome/UiLayoutRect.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Forms/SandboxPreviewLayout.cs" Link="Source/UI/Forms/SandboxPreviewLayout.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Scrolling/ScrollableGeometry.cs" Link="Source/UI/Scrolling/ScrollableGeometry.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Scrolling/ContentHeight.cs" Link="Source/UI/Scrolling/ContentHeight.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Workspace/WorkspacePanel.cs" Link="Source/UI/Workspace/WorkspacePanel.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Workspace/WorkspaceSplit.cs" Link="Source/UI/Workspace/WorkspaceSplit.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Text/FieldFocusOrder.cs" Link="Source/UI/Text/FieldFocusOrder.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/Input/TerminalSelectionState.cs" />
     <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/TerminalPanelGeometry.cs" Link="Source/UI/Terminal/Rendering/TerminalPanelGeometry.cs" />
     <Compile Include="../Source/SlopWorld/Settings/VisualEffectsMode.cs" />
     <Compile Include="../Source/SlopWorld/Settings/FramePolicy.cs" Link="Source/Settings/FramePolicy.cs" />
-    <Compile Include="../Source/SlopWorld/Client/SessionHub/HubEventBatch.cs" Link="Source/Client/SessionHub/HubEventBatch.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Transport/IncomingMessageQueue.cs" Link="Source/IncomingMessageQueue.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Transport/LiveScreenDeltas.cs" Link="Source/Client/Transport/LiveScreenDeltas.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Transport/MiniWebSocket.cs" Link="Source/Client/Transport/MiniWebSocket.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Transport/MiniWebSocket.Frames.cs" Link="Source/Client/Transport/MiniWebSocket.Frames.cs" />
-    <Compile Include="../Source/SlopWorld/Client/SessionHub/HubTransport.cs" Link="Source/Client/SessionHub/HubTransport.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Terminal/TerminalIO.cs" Link="Source/Client/Terminal/TerminalIO.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Sessions/SessionRunOptions.cs" Link="Source/SessionRunOptions.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Sessions/SessionStore.cs" Link="Source/Client/Sessions/SessionStore.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Tasks/TaskBatchQueue.cs" Link="Source/TaskBatchQueue.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Tasks/TaskStore.cs" Link="Source/Client/Tasks/TaskStore.cs" />
     <Compile Include="../Source/SlopWorld/Sim/Lifecycle/PeriodicWork.cs" Link="Source/Sim/Lifecycle/PeriodicWork.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Usage/UsageRowsCache.cs" Link="Source/UI/Usage/UsageRowsCache.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Usage/ClockTextCache.cs" Link="Source/UI/Usage/ClockTextCache.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Sidebar/AgentStatusSelection.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Sidebar/SidebarProjectState.cs" Link="Source/UI/Sidebar/SidebarProjectState.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Sidebar/SidebarAgentRows.cs" Link="Source/UI/Sidebar/SidebarAgentRows.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Sidebar/Sidebar.LayoutState.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Sidebar/SidebarTitleCache.cs" Link="Source/UI/Sidebar/SidebarTitleCache.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Sidebar/SidebarTab.cs" Link="Source/UI/Sidebar/SidebarTab.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Sidebar/SidebarTabDefinition.cs" Link="Source/UI/Sidebar/SidebarTabDefinition.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Sidebar/SidebarViewHistory.cs" Link="Source/UI/Sidebar/SidebarViewHistory.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Browsing/ContentTreeState.cs" Link="Source/UI/Browsing/ContentTreeState.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Text/SelectionCommandPolicy.cs" Link="Source/UI/Text/SelectionCommandPolicy.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Scrolling/VisibleRows.cs" Link="Source/UI/Scrolling/VisibleRows.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Browsing/ContentTreeIndex.cs" Link="Source/UI/Browsing/ContentTreeIndex.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Projects/ProjectSessionCounts.cs" Link="Source/UI/Views/Projects/ProjectSessionCounts.cs" />
     <Compile Include="../Source/SlopWorld/UI/Readers/ReaderFileTarget.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Workspace/WorkspaceNavigation.cs" />
     <Compile Include="../Source/SlopWorld/UI/Readers/RoutedSessionRows.cs" Link="Source/UI/Readers/RoutedSessionRows.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Sidebar/SidebarFilesSplitGeometry.cs" Link="Source/UI/Sidebar/SidebarFilesSplitGeometry.cs" />
     <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/TerminalRepaint.cs" Link="Source/UI/Terminal/Rendering/TerminalRepaint.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Forms/ResourceLimitsForm.cs" Link="Source/UI/Forms/ResourceLimitsForm.cs" />
     <!-- Keep the tests independent of the game-bound mod assembly. -->
     <Compile Include="../Source/SlopWorld/Serialization/Toml.cs" Link="Source/Serialization/Toml.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Theme/ThemeCatalog.cs" Link="Source/UI/Theme/ThemeCatalog.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Daemon/DaemonConfig.cs" Link="Source/Client/Daemon/DaemonConfig.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Daemon/DaemonConfigDraft.cs" Link="Source/Client/Daemon/DaemonConfigDraft.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Daemon/DaemonConfigStore.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Daemon/Endpoint.cs" Link="Source/Client/Daemon/Endpoint.cs" />
     <Compile Include="../Source/SlopWorld/Bootstrap/ApplicationPaths.cs" />
     <Compile Include="../Source/SlopWorld/Bootstrap/AudioSizeCache.cs" />
     <Compile Include="../Source/SlopWorld/Bootstrap/DeferredStartupActions.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Catalog/MountEntry.cs" Link="Source/Client/Catalog/MountEntry.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Sessions/NetworkMode.cs" Link="Source/Client/Sessions/NetworkMode.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Views/Projects/TempProjectPreviewState.cs" Link="Source/TempProjectPreviewState.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Catalog/ProjectInfo.cs" Link="Source/Client/Catalog/ProjectInfo.cs" />
-    <Compile Include="../Source/SlopWorld/Client/SessionHub/DaemonCapabilities.cs" Link="Source/Client/SessionHub/DaemonCapabilities.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Daemon/DaemonHealth.cs" Link="Source/Client/Daemon/DaemonHealth.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Sessions/SessionEnums.cs" Link="Source/Client/Sessions/SessionEnums.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Catalog/LibraryItemInfo.cs" Link="Source/Client/Catalog/LibraryItemInfo.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Sessions/DnsConfig.cs" Link="Source/Client/Sessions/DnsConfig.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Sessions/SessionLimits.cs" Link="Source/Client/Sessions/SessionLimits.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Sessions/SessionInfo.cs" Link="Source/Client/Sessions/SessionInfo.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Sessions/SessionInfo.Wire.cs" Link="Source/Client/Sessions/SessionInfo.Wire.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Tasks/TaskInfo.cs" Link="Source/Client/Tasks/TaskInfo.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Terminal/ScreenBuf.cs" Link="Source/Client/Terminal/ScreenBuf.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Terminal/ScreenBuf.Wire.cs" Link="Source/Client/Terminal/ScreenBuf.Wire.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Usage/UsageWindow.cs" Link="Source/Client/Usage/UsageWindow.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Usage/UsageInfo.cs" Link="Source/Client/Usage/UsageInfo.cs" />
     <Compile Include="../Source/SlopWorld/Client/Generated/*.cs" Link="Source/Client/Generated/%(Filename)%(Extension)" />
-    <Compile Include="../Source/SlopWorld/UI/Utilities/Fuzzy.cs" Link="Source/UI/Utilities/Fuzzy.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/Links/UrlScan.cs" Link="Source/UI/Terminal/Links/UrlScan.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Utilities/PathScan.cs" Link="Source/UI/Utilities/PathScan.cs" />
     <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/Sgr.cs" Link="Source/UI/Terminal/Rendering/Sgr.cs" />
     <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/SgrRun.cs" Link="Source/UI/Terminal/Rendering/SgrRun.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/Links/TerminalAutolinks.cs" Link="Source/UI/Terminal/Links/TerminalAutolinks.cs" />
     <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/TerminalSpriteSequences.cs" Link="Source/UI/Terminal/Rendering/TerminalSpriteSequences.cs" />
     <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/TerminalColumns.cs" Link="Source/UI/Terminal/Rendering/TerminalColumns.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Terminal/History/TerminalHistory.cs" Link="Source/UI/Terminal/History/TerminalHistory.cs" />
     <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/TerminalRunCache.cs" Link="Source/UI/Terminal/Rendering/TerminalRunCache.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Text/SharedTextRenderer.cs" Link="Source/UI/Text/SharedTextRenderer.cs" />
     <Compile Include="../Source/SlopWorld/UI/Text/TextSymbolRenderer.cs" />
     <Compile Include="../Source/SlopWorld/UI/Text/TextSpriteGeometry.cs" />
     <Compile Include="../Source/SlopWorld/UI/Text/TextAtlas.cs" />
     <Compile Include="../Source/SlopWorld/UI/Text/TextSymbolData.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Text/InlineTextLayout.cs" Link="Source/UI/Text/InlineTextLayout.cs" />
     <Compile Include="../Source/SlopWorld/UI/Text/TextSpriteCatalog.cs" Link="Source/UI/Text/TextSpriteCatalog.cs" />
     <Compile Include="../Source/SlopWorld/UI/Text/TextSpriteData.cs" Link="Source/UI/Text/TextSpriteData.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Text/TextSelectionRules.cs" Link="Source/UI/Text/TextSelectionRules.cs" />
     <Compile Include="../Source/SlopWorld/UI/Readers/PagerCommands.cs" Link="Source/UI/Readers/PagerCommands.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Async/OperationGate.cs" Link="Source/UI/Async/OperationGate.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Async/AsyncLoadState.cs" Link="Source/UI/Async/AsyncLoadState.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Utilities/NameTools.cs" Link="Source/UI/Utilities/NameTools.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Jukebox/AudioSourceDraft.cs" Link="Source/UI/Jukebox/AudioSourceDraft.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Forms/EditIdentity.cs" Link="Source/UI/Forms/EditIdentity.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Forms/TabbedFormLayout.cs" Link="Source/UI/Forms/TabbedFormLayout.cs" />
     <Compile Include="../Source/SlopWorld/Platform/Processes/SystemProcessRunner.cs" />
-    <Compile Include="../Source/SlopWorld/Application/Jukebox/SongRecognizer.cs" Link="Source/Application/Jukebox/SongRecognizer.cs" />
-    <Compile Include="../Source/SlopWorld/Application/Jukebox/Radio.Catalog.cs" />
-    <Compile Include="../Source/SlopWorld/Application/Jukebox/Radio.Spotify.cs" Link="Source/Application/Jukebox/Radio.Spotify.cs" />
-    <Compile Include="../Source/SlopWorld/Application/Jukebox/JukeboxLikes.cs" Link="Source/Application/Jukebox/JukeboxLikes.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Jukebox/JukeboxHistory.cs" Link="Source/UI/Jukebox/JukeboxHistory.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -329,13 +122,7 @@
     </Reference>
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../Source/SlopWorld/Client/Transport/ReceivedEvent.cs" Link="Source/Client/Transport/ReceivedEvent.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Daemon/DesktopClipboard.cs" />
-    <Compile Include="../Source/SlopWorld/Platform/Clipboard/LinuxClipboard.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Chrome/UiClipboard.cs" />
-    <Compile Include="../Source/SlopWorld/Client/Daemon/ProtoFields.cs" Link="Source/Client/Daemon/ProtoFields.cs" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../Source/SlopWorld/Client/Diagnostics/TerminalLatency.cs" />
   </ItemGroup>
 </Project>

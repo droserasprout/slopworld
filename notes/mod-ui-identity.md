@@ -1,5 +1,7 @@
 # Theme identity and upstream references
 
+> **Retired 2026-12-05.** The mod code this note describes was deleted after the TS client in `web/` reached verified parity. Its rules now live in `web/src/` (see the module headers there); keep this note only as history until the mod is gone.
+
 `UIScheme` owns chrome roles; `TerminalTheme` owns ANSI and pane colors. Persist stable
 IDs, not picker labels. Match UI follows the UI scheme's same-ID terminal theme;
 explicit terminal choices remain independent. Each shipped UI scheme needs a matching

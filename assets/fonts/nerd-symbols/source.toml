@@ -1,4 +1,4 @@
-# Unmodified build input for tools/assets/icons.py. Runtime uses baked PNGs.
+# Unmodified build input for tools/assets/web_icons.py. The client ships SVG paths, not the font.
 # licenses/nerd-fonts/ in the repository root carries upstream font notices
 # and glyph licenses.
 version = "3.5.1"

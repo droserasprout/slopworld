@@ -83,7 +83,6 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         self.run_recipe(f'COVERAGE_DIR={output}', 'mod-coverage')
         coverlet = next(call['args'] for call in self.calls('dotnet') if 'coverlet' in call['args'])
         self.assertIn('**/mod/Tests/**/*.cs', coverlet)
-        self.assertIn('**/Client/Generated/Slopworld.cs', coverlet)
         self.assertEqual(coverlet[-1], str(output / 'csharp.cobertura.xml'))
 
     def test_failed_coverage_cleanup_prevents_collection_and_reports(self) -> None:
@@ -95,7 +94,7 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
     def test_parallel_ci_jobs_check_out_the_same_resolved_commit(self) -> None:
         workflow = yaml.safe_load((ROOT / '.github/workflows/test.yml').read_text())
         jobs = workflow['jobs']
-        for name in ('rust', 'tools', 'mod'):
+        for name in ('rust', 'tools', 'client'):
             with self.subTest(job=name):
                 self.assertEqual(jobs[name]['needs'], 'revision')
                 checkout = next(
@@ -192,15 +191,6 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         self.run_recipe(f'RIMWORLD={game}', f'MANAGED={managed}', 'VERSION=1.2.3', 'mod-build')
         self.assertIn(f'-p:RimWorldManaged={managed}', self.calls('dotnet')[-1]['args'])
 
-    def test_ci_mod_compiles_with_references_without_using_the_installed_game(self) -> None:
-        self.env['MANAGED'] = '/missing game'
-        self.run_recipe('ci-mod')
-        (mod,) = [call for call in self.calls('dotnet') if 'mod/Source/SlopWorld/SlopWorld.csproj' in call['args']]
-        self.assertIn('-p:UseRimRef=true', mod['args'])
-        self.assertIn('Release', mod['args'])
-        self.assertFalse(any(arg.startswith('-p:RimWorldManaged=') for arg in mod['args']))
-        self.assertFalse(any('--game-bindings' in call['args'] for call in self.calls('dotnet')))
-
     def test_build_overrides_preserve_frozen_flags_and_custom_paths(self) -> None:
         self.run_recipe('BUILD=release', 'CARGOFLAGS=--release --frozen', 'daemon-build')
         (call,) = self.calls('cargo')
@@ -281,7 +271,7 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         )
         self.assertEqual(self.calls('dotnet'), [])
         self.assertIn('tools.licenses.sidecar_licenses', modules)
-        for module in ('emoji', 'emoji_atlas', 'fileicons'):
+        for module in ('emoji_atlas',):
             self.assertIn(f'tools.assets.{module}', modules)
         self.assertFalse(any('lock' in call['args'] for call in self.calls('uv')))
 
@@ -388,10 +378,7 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         generators = (
             'tools.docs.api_docs',
             'tools.assets.loading_font_atlas',
-            'tools.assets.icons',
-            'tools.assets.emoji',
             'tools.assets.emoji_atlas',
-            'tools.assets.fileicons',
             'tools.assets.appicon',
             'tools.assets.favicon',
             'tools.licenses.rust_licenses',

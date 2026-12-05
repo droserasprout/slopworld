@@ -53,7 +53,7 @@ mod-test *args: mod-restore
 mod-coverage: mod-restore mod-restore-tools
     mkdir -p "$COVERAGE_DIR"
     dotnet build mod/Tests/SlopWorld.Tests.csproj --verbosity quiet --nologo --configuration Release -p:Coverage=true -p:RestoreLockedMode=true
-    dotnet tool run coverlet -- mod/Tests/bin/Release/net10.0/SlopWorld.Tests.dll --target dotnet --targetargs 'mod/Tests/bin/Release/net10.0/SlopWorld.Tests.dll --quiet' --include-test-assembly --exclude-by-file '**/mod/Tests/**/*.cs' --exclude-by-file '**/Client/Generated/Slopworld.cs' --threshold 92.38 --threshold-type line --threshold-stat total --format cobertura --output "$COVERAGE_DIR/csharp.cobertura.xml"
+    dotnet tool run coverlet -- mod/Tests/bin/Release/net10.0/SlopWorld.Tests.dll --target dotnet --targetargs 'mod/Tests/bin/Release/net10.0/SlopWorld.Tests.dll --quiet' --include-test-assembly --exclude-by-file '**/mod/Tests/**/*.cs' --threshold 92.38 --threshold-type line --threshold-stat total --format cobertura --output "$COVERAGE_DIR/csharp.cobertura.xml"
 
 # Remove component build output
 [group('mod')]

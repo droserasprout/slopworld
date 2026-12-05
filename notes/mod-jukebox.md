@@ -1,5 +1,7 @@
 # Jukebox ownership
 
+> **Retired 2026-12-05.** The mod code this note describes was deleted after the TS client in `web/` reached verified parity. Its rules now live in `web/src/` (see the module headers there); keep this note only as history until the mod is gone.
+
 `Application/Jukebox/` owns playback across menus and maps. `Radio` owns preferences,
 metadata, and source transitions; `RadioPlayback` owns send cadence and reconnect
 deduplication. Pending selections send immediately; idle frames do not resolve paths.

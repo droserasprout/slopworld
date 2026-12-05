@@ -1,5 +1,7 @@
 # UI focus
 
+> **Retired 2026-12-05.** The mod code this note describes was deleted after the TS client in `web/` reached verified parity. Its rules now live in `web/src/` (see the module headers there); keep this note only as history until the mod is gone.
+
 `WorkspacePanelOwner` owns panel focus. `FieldLifetime` owns editable-field state in
 Settings, shared dialogs, the command palette, Search, Library, and WorkspaceWindow.
 Closing a lifetime makes delayed edits inert, retires selection gestures, and

@@ -33,7 +33,7 @@ strict = true
 
 # Optional rendering backends expose runtime bindings without usable type stubs.
 [[tool.mypy.overrides]]
-module = ["cairo", "gi", "gi.repository.*", "cairosvg"]
+module = ["cairo", "gi", "gi.repository.*", "cairosvg", "fontTools.*"]
 ignore_missing_imports = true
 
 [tool.ruff]

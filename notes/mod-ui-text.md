@@ -1,5 +1,7 @@
 # Shared UI text
 
+> Only the terminal sprite owners remain (`TextAtlas`, `TextSprite*`, `TextSymbol*`), kept for the sprite-sequence decision. The rest of `UI/Text/` was deleted on 2026-12-05; the TS client uses native browser text.
+
 `UI/Text/` owns sprite-aware label measurement, truncation, and rendering. These
 operations preserve catalog keys and plain text elements; drawing clips positioned
 spans to the label box. Missing artwork must not change layout, and atlas drawing

@@ -3,9 +3,12 @@
 Run `just mod-test`, also included in `just test`. Build and coverage commands belong
 to [Build from source](../docs/src/development/build.md).
 
-`just mod-coverage` enforces at least 92.38% total line coverage and runs in
-`just ci-mod` and `just ci`. The gate measures linked production sources in the
-game-free harness, not the entire mod; test and generated protocol files are excluded.
+> The mod no longer builds and CI no longer runs these tests (`ci-mod` was removed on
+> 2026-12-05). Tests whose production code was deleted were deleted with it.
+
+`just mod-coverage` enforces at least 92.38% total line coverage. The gate measures
+linked production sources in the game-free harness, not the entire mod; test files are
+excluded.
 
 The .NET 10/CoreCLR project explicitly links production sources and supplies substitutes
 for game/Unity dependencies. NUnitLite uses a non-parallel fixture; the harness finds

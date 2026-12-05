@@ -2,7 +2,7 @@
 // Source: shared/protocol.yaml. Regenerate with `just generate-protocol`.
 #![allow(
     dead_code,
-    reason = "generated bindings are shared across daemon and mod clients"
+    reason = "not every generated binding has a daemon reader"
 )]
 
 pub(crate) const TOKEN_HEADER: &str = "x-slop-token";

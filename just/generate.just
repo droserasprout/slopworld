@@ -1,6 +1,6 @@
 # Regenerate all outputs from reviewed inputs; stage notices last
 [group('generate')]
-generate-all: generate-clown-nose generate-completions generate-protocol generate-api-docs generate-loading-font generate-icons generate-emojis generate-emoji-atlas generate-symbol-atlas generate-fileicons generate-appicon generate-favicon generate-daemon-licenses generate-client-attributions generate-sidecar-licenses generate-licenses
+generate-all: generate-clown-nose generate-completions generate-protocol generate-api-docs generate-loading-font generate-icons generate-emoji-atlas generate-symbol-atlas generate-appicon generate-favicon generate-daemon-licenses generate-client-attributions generate-sidecar-licenses generate-licenses
 
 # Generate protocol
 [group('generate')]
@@ -20,7 +20,6 @@ generate-loading-font font='assets/fonts/clacon2.ttf':
 # Generate icons
 [group('generate')]
 generate-icons:
-    uv run --locked --extra assets python -m tools.assets.icons
     uv run --locked --extra assets python -m tools.assets.web_icons
 
 # Generate appicon
@@ -63,11 +62,6 @@ generate-check-protocol:
 generate-check-licenses:
     uv run --locked python -m tools.licenses.stage_licenses --check
 
-# Generate standalone emoji originals and silhouettes
-[group('generate')]
-generate-emojis:
-    uv run --locked --extra assets python -m tools.assets.emoji
-
 # Generate text emoji artwork and slot metadata together
 [group('generate')]
 generate-emoji-atlas:
@@ -77,11 +71,6 @@ generate-emoji-atlas:
 [group('generate')]
 generate-symbol-atlas:
     uv run --locked --extra assets python -m tools.assets.symbol_atlas
-
-# Generate file icons from vendored SVGs
-[group('generate')]
-generate-fileicons:
-    uv run --locked --extra assets python -m tools.assets.fileicons
 
 # Generate Bash, Zsh and Fish completions from the CLI command trees
 [group('generate')]

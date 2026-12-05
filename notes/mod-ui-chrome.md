@@ -1,5 +1,7 @@
 # Shared UI chrome
 
+> **Retired 2026-12-05.** The mod code this note describes was deleted after the TS client in `web/` reached verified parity. Its rules now live in `web/src/` (see the module headers there); keep this note only as history until the mod is gone.
+
 `UI/Chrome/` owns controls and shared layout; `UI/Theme/` owns styling and icons;
 `UI/Fonts/` owns shared font discovery, identity, selection labels, and UI font
 application; `UI/Workspace/` owns host chrome. Features supply state and actions.
