@@ -1,5 +1,7 @@
 # Sidebar navigation
 
+> **Retired 2026-12-05.** The mod code this note describes was deleted after the TS client in `web/` reached verified parity. Its rules now live in `web/src/` (see the module headers there); keep this note only as history until the mod is gone.
+
 `SidebarTabRegistry` owns the fixed six-tab catalog, navigation/cleanup order, stable
 persisted IDs, capabilities, and lookup. Each `SidebarTabDefinition` holds its callbacks;
 `Sidebar` binds game-owned behavior. Persist IDs,

@@ -72,9 +72,12 @@ The existing profile importer preserves theme, highlighter, station, and usage
 icon IDs. Custom theme files still need to be imported on the corresponding
 Appearance page. The mod's sidebar layout does not correspond to the web tree's
 panes. Import maps the sidebar tab, visibility, width, project folds, open-file
-fold, and hidden/ignored and agent-state filters. It omits the game-only
-open-file split ratio (`sidebarFilesOpenFraction`), the mod's per-project selection
-and scope history (`sidebarFilter`, `sidebarWorktrees`), and
+fold, and hidden/ignored and agent-state filters. The project filter
+(`sidebarFilter`) names projects; the import handler resolves those names to the
+IDs the client filter keeps, from the configuration it reads inside the import
+operation, and drops names without a project. It omits the game-only
+open-file split ratio (`sidebarFilesOpenFraction`), the mod's checkout choices
+(`sidebarWorktrees`, browser-local in the client), and
 `commandPaletteHistory`, which contains a different command inventory.
 
 `autoConnect` is specific to a game that can run independently of the daemon.

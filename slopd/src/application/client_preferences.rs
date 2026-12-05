@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use super::{Event, EventPublisher};
 mod import;
 use crate::shared::wire;
-pub(crate) use import::ImportError;
+pub(crate) use import::{ImportError, ProjectIds};
 
 pub(crate) const DOCUMENT_LIMIT: usize = 256 * 1024;
 const DEVICE_LIMIT: usize = 64;
@@ -82,8 +82,12 @@ impl Store {
         self.with_accepted(|accepted| Ok(accepted.view(device)))
     }
 
-    pub(crate) fn import(&self, profile_text: Option<&str>) -> Result<wire::Ack, ImportError> {
-        let (shared, device_defaults) = import::read(profile_text)?;
+    pub(crate) fn import(
+        &self,
+        profile_text: Option<&str>,
+        projects: &ProjectIds,
+    ) -> Result<wire::Ack, ImportError> {
+        let (shared, device_defaults) = import::read(profile_text, projects)?;
         self.with_accepted(|accepted| {
             if !accepted.can_import() {
                 return Err(SaveError::Conflict);

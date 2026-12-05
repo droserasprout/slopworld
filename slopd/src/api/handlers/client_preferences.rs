@@ -56,16 +56,26 @@ pub(crate) async fn import_client_preferences(
     State(app): State<App>,
     Proto(request): Proto<wire::ClientPreferencesImport>,
 ) -> ApiResult<wire::Ack> {
-    use crate::application::client_preferences::ImportError;
+    use crate::application::client_preferences::{ImportError, ProjectIds};
 
-    let services = app.services;
+    // Read the project names inside the operation so a concurrent rename cannot
+    // slip between the lookup and the commit.
+    let services = app.services.clone();
+    let projects = crate::application::projects::Projects::new(&app);
     let result = app
         .sessions
         .owned_session_operation(async move {
+            let ids: ProjectIds = projects
+                .projects()
+                .await
+                .into_iter()
+                .filter(|project| !project.config.id.is_empty())
+                .map(|project| (project.config.name, project.config.id))
+                .collect();
             tokio::task::spawn_blocking(move || {
                 services
                     .client_preferences
-                    .import(request.profile_text.as_deref())
+                    .import(request.profile_text.as_deref(), &ids)
             })
             .await
             .map_err(internal_error)

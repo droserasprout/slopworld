@@ -3,7 +3,7 @@
 
 import { openHostShell } from "../views/agents/SessionDialogs";
 import { openAgentFromTemplate, openSessionEditor, openTemplateEditor } from "../views/agents/SessionEditor";
-import { openAssignmentDialog, openWorkerDialog } from "../views/agents/TaskDialogs";
+import { eligibleRecipient, openAssignmentDialog, openWorkerDialog } from "../views/agents/TaskDialogs";
 import { editLibraryItem, libraryKinds } from "../views/library/LibraryEditor";
 import { openSettings } from "../views/settings/SettingsView";
 import { editProject } from "../views/projects/ProjectsView";
@@ -51,7 +51,7 @@ export function creationEntries(app: AppContext): CreationEntry[] {
     },
     {
       label: "Task",
-      enabled: () => sessions().some((s) => !s.host && !s.ephemeral),
+      enabled: () => sessions().some(eligibleRecipient),
       run: () => openAssignmentDialog(),
     },
     { label: "Library", children: libraryCreationEntries },
