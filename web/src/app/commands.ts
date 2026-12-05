@@ -22,6 +22,8 @@ import { jukeboxCommands } from "../views/jukebox/jukeboxCommands";
 import { projectCommands } from "../views/projects/projectCommands";
 import { toggleBoard } from "../views/board/BoardView";
 import { toggleHelp } from "../views/help/ShortcutHelpView";
+import { showHint } from "../ui/kit/bubble";
+import { randomTip } from "./tips";
 import { openSettings } from "../views/settings/SettingsView";
 import type { Command } from "../workspace/commands";
 import type { AppContext } from "./context";
@@ -48,6 +50,12 @@ export function toggleTerminal(app: AppContext): void {
   const name = [sidebar.navigation.last(false), ...sessionOrder(sidebar.agentRows()), ...live]
     .find((candidate) => candidate !== undefined && live.has(candidate));
   if (name) workspace.open("terminal", { session: name }, { reuseBy: ["session"] });
+}
+
+/** The status bar's SlopWorld mark, or the bottom-left corner while it is hidden. */
+function coreAnchor(): { x: number; y: number } {
+  const mark = document.querySelector(".statusbar-mark")?.getBoundingClientRect();
+  return mark && mark.width > 0 ? { x: mark.left + mark.width / 2, y: mark.top } : { x: 24, y: window.innerHeight - 24 };
 }
 
 export function workspaceCommands(app: AppContext): Command[] {
@@ -85,6 +93,8 @@ export function workspaceCommands(app: AppContext): Command[] {
       enabled: () => !typingTarget() || workspace.focusedPane()?.view === "help",
       run: () => toggleHelp(app),
     },
+    // Mod "Game: Hint". The palette has no menu anchor, so the bubble rises from the SlopWorld mark.
+    { id: "game.hint", title: "Hint", category: "Game", run: () => showHint(coreAnchor(), randomTip) },
     { id: "workspace.terminal", title: "Toggle Terminal", category: "View", keys: ["F12"], run: () => toggleTerminal(app) },
     {
       id: "workspace.sidebar.toggle",

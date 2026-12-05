@@ -13,6 +13,7 @@ import { chordOf, normalizeChord } from "../workspace/commands";
 import { CommandPalette } from "./CommandPalette";
 import { Overlays } from "./kit/Dialogs";
 import { Notices } from "./kit/notice";
+import { Bubble } from "./kit/bubble";
 import { useValue } from "./reactive";
 import { StatusBar } from "./statusbar/StatusBar";
 import { UsageWidget } from "./topbar/UsageWidget";
@@ -90,6 +91,7 @@ export function App() {
       <StatusBar />
       <CommandPalette />
       <Notices />
+      <Bubble />
       <Overlays />
     </div>
   );
