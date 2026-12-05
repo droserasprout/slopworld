@@ -36,6 +36,30 @@ const MAX_HISTORY = 10_000;
 /** Live frames remembered for translating a capture taken a few frames ago. */
 const SHIFT_MEMORY = 512;
 
+/**
+ * Where a closed terminal was reading history (`TerminalHistoryRestore`): reopening the
+ * same run on the same connection returns there, moved by the rows that scrolled in.
+ */
+export interface HistoryAnchor {
+  readonly runId: bigint | undefined;
+  readonly cols: number;
+  readonly rows: number;
+  readonly altScreen: boolean;
+  readonly seq: bigint;
+  readonly history: number;
+  readonly position: number;
+  readonly view: Frame | null;
+}
+
+/** Rows to add to the saved position, or undefined when the anchor no longer applies. */
+export function anchorShift(anchor: HistoryAnchor, runId: bigint | undefined, live: Frame): number | undefined {
+  if (runId !== anchor.runId || live.cols !== anchor.cols || live.rows !== anchor.rows || live.altScreen !== anchor.altScreen) {
+    return undefined;
+  }
+  if (live.seq === anchor.seq) return live.history === anchor.history ? 0 : undefined;
+  return live.history >= anchor.history ? live.history - anchor.history : undefined;
+}
+
 export class TerminalFeed {
   readonly live = new Value<Frame | null>(null);
   /** The history view, or null on the live screen. */
@@ -60,6 +84,8 @@ export class TerminalFeed {
   readonly #pending = new Map<bigint, { off: number; epoch: number; timer: unknown }>();
   #runId: bigint | undefined;
   #freshScreen = false;
+  /** A saved reading position, applied to the first live frame. */
+  #restore: HistoryAnchor | undefined;
 
   constructor(
     readonly name: string,
@@ -87,7 +113,23 @@ export class TerminalFeed {
     if (knownRun) this.connectionReset(false);
   }
 
+  /** The reading position to keep when the last pane closes, if any. */
+  anchor(): HistoryAnchor | undefined {
+    const live = this.live.get();
+    if (!this.#pos || !live) return undefined;
+    return {
+      runId: this.#runId, cols: live.cols, rows: live.rows, altScreen: live.altScreen,
+      seq: live.seq, history: live.history, position: this.#pos, view: this.history.get(),
+    };
+  }
+
+  /** Return to `anchor` with the first live frame; the size waits so it cannot reflow first. */
+  restoreAnchor(anchor: HistoryAnchor): void {
+    this.#restore = anchor;
+  }
+
   connectionReset(keepLive = true): void {
+    this.#restore = undefined;
     this.#cancelScroll();
     this.#forgetRows();
     this.#freshScreen = false;
@@ -157,6 +199,19 @@ export class TerminalFeed {
     terminalLatency.receive(frame);
     this.#freshScreen = true;
     this.live.set(frame);
+    const restore = this.#restore;
+    if (restore) {
+      this.#restore = undefined;
+      const moved = anchorShift(restore, this.#runId, frame);
+      const max = Math.min(frame.history, this.#maxHistory());
+      if (moved !== undefined && max > 0) {
+        this.#pos = Math.min(max, restore.position + moved);
+        // Show the saved view at its new offset while the rows are captured again.
+        if (restore.view) this.history.set({ ...restore.view, off: restore.view.off + moved });
+      } else {
+        this.flushSize();
+      }
+    }
     // The reader stays on the same lines while new output scrolls in below.
     if (kept && this.#pos && shift > 0) this.#pos = Math.min(frame.history, this.#maxHistory(), this.#pos + shift);
     if (this.#pos) this.#compose();
@@ -171,7 +226,7 @@ export class TerminalFeed {
   /** History offsets count physical rows at the daemon's width: no reflow while reading. */
   flushSize(): void {
     const size = this.#size;
-    if (!size || this.#pos || (size.cols === this.#sentSize?.cols && size.rows === this.#sentSize.rows)) return;
+    if (!size || this.#pos || this.#restore || (size.cols === this.#sentSize?.cols && size.rows === this.#sentSize.rows)) return;
     if (this.send({ case: "resize", value: { name: this.name, ...size } })) this.#sentSize = size;
   }
 

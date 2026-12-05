@@ -199,3 +199,57 @@ test("a terminal copies a selection and returns to live output from history", as
   await page.getByRole("button", { name: /history/ }).click();
   await expect(page.getByRole("button", { name: /history/ })).toBeHidden();
 });
+
+test("a terminal closed while reading history reopens at the same place", async ({ page }) => {
+  await openShell(page);
+  const input = terminalInput(page);
+  await input.pressSequentially("seq 300");
+  await input.press("Enter");
+  await expectTerminalLine(page, "300");
+  await input.press("Shift+PageUp");
+  await input.press("Shift+PageUp");
+  const badge = page.getByRole("button", { name: /history/ });
+  await expect(badge).toBeVisible();
+  const reading = await badge.textContent();
+
+  // Close the pane: the hub drops the subscription and keeps the reading position.
+  await page.keyboard.press("Shift+Escape");
+  await expect(terminalInput(page)).toHaveCount(0);
+  await sessionButton(page, shellName).click();
+  await expect(badge).toHaveText(reading!);
+  await badge.click();
+  await expect(badge).toBeHidden();
+});
+
+test("Ctrl+click on a checkout path opens the file menu and views it at the line", async ({ page }) => {
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Host shell/ }).click();
+  await page.getByRole("menuitem", { name: /^E2E-Checkout/ }).click();
+  const input = page.getByRole("textbox", { name: /^Terminal input for / });
+  await expect(input).toBeFocused();
+  const session = (await input.getAttribute("aria-label"))!.replace("Terminal input for ", "");
+  await input.pressSequentially("printf 'editable.txt:2\\n'");
+  await input.press("Enter");
+  await expectTerminalLine(page, "editable.txt:2");
+
+  // Find the painted row and Ctrl+click its first cell.
+  const canvas = page.locator(".pane-host:not(.hidden) canvas.terminal-canvas");
+  const y = await canvas.evaluate((element) => {
+    const canvas = element as HTMLCanvasElement;
+    const rows = window.terminalRows.get(canvas)!;
+    const baseline = [...rows].find(([, text]) => text.startsWith("editable.txt:2"))![0];
+    return (baseline * canvas.clientHeight) / canvas.height - 4;
+  });
+  await canvas.click({ position: { x: 4, y }, modifiers: ["Control"] });
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem").first()).toHaveText("Focus");
+  await expect(menu.getByRole("menuitem", { name: "View", exact: true })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Edit", exact: true })).toBeVisible();
+  await expect(menu.getByRole("menuitem").last()).toHaveText("Copy path");
+  await menu.getByRole("menuitem", { name: "View", exact: true }).click();
+  await expect(page.locator(".topbar-context")).toContainText("editable.txt");
+
+  // Leave no project shell behind for the sidebar specs.
+  await sessionButton(page, session).click({ button: "right" }).catch(() => undefined);
+  await page.request.post(`${process.env.SLOPWORLD_E2E_URL}/api/sessions/${session}/stop`, { headers: { "content-type": "application/x-protobuf" } });
+});

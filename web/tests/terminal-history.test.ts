@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
-import { TerminalFeed } from "../src/hub/terminal";
+import { anchorShift, TerminalFeed } from "../src/hub/terminal";
 import { ScreenViewSchema } from "../src/protocol/gen/slopworld_pb";
 import type { ClientPayload } from "../src/protocol/wire";
 import { toFrame } from "../src/terminal/frames";
@@ -161,5 +161,58 @@ describe("history view (TerminalPanel.Scrolling)", () => {
     feed.receive(view(["a", "b", "c", "d"], { history: 30, rows: 4, cols: 30, seq: 5n }));
     feed.scrollBy(1);
     expect(feed.history.get()).toBeNull();
+  });
+});
+
+describe("history restore on reopen (TerminalHistoryRestore)", () => {
+  const frame = (props: { seq?: bigint; history?: number; cols?: number; altScreen?: boolean } = {}) =>
+    view(["a", "b"], { seq: 5n, history: 40, cols: 20, ...props });
+  const anchor = { runId: 2n, cols: 20, rows: 2, altScreen: false, seq: 5n, history: 40, position: 7, view: null };
+  const feed = () => {
+    const sent: ClientPayload[] = [];
+    const terminal = new TerminalFeed("agent", (message) => { sent.push(message); return true; },
+      { setTimeout: () => 0, clearTimeout: () => {} }, () => 1000);
+    terminal.setRun(2n);
+    return { terminal, sent };
+  };
+
+  it("keeps the anchor for the same frame and moves it by the rows that scrolled in", () => {
+    expect(anchorShift(anchor, 2n, frame())).toBe(0);
+    expect(anchorShift(anchor, 2n, frame({ seq: 9n, history: 43 }))).toBe(3);
+  });
+
+  it("drops the anchor for another run, size, screen or lost history", () => {
+    expect(anchorShift(anchor, 3n, frame())).toBeUndefined();
+    expect(anchorShift(anchor, 2n, frame({ cols: 30 }))).toBeUndefined();
+    expect(anchorShift(anchor, 2n, frame({ altScreen: true }))).toBeUndefined();
+    expect(anchorShift(anchor, 2n, frame({ history: 41 }))).toBeUndefined();
+    expect(anchorShift(anchor, 2n, frame({ seq: 9n, history: 10 }))).toBeUndefined();
+  });
+
+  it("reopens at the saved position and holds the size until the frame decides", () => {
+    const { terminal, sent } = feed();
+    terminal.restoreAnchor(anchor);
+    terminal.resize({ cols: 20, rows: 2 });
+    expect(sent.some((message) => message?.case === "resize")).toBe(false);
+    terminal.receive(frame({ seq: 6n, history: 42 }));
+    expect(terminal.position).toBe(9);
+    expect(sent.some((message) => message?.case === "resize")).toBe(false);
+  });
+
+  it("falls back to live and sends the held size when the anchor does not apply", () => {
+    const { terminal, sent } = feed();
+    terminal.restoreAnchor(anchor);
+    terminal.resize({ cols: 30, rows: 2 });
+    terminal.receive(frame({ cols: 30 }));
+    expect(terminal.position).toBe(0);
+    expect(sent.some((message) => message?.case === "resize")).toBe(true);
+  });
+
+  it("forgets a pending anchor on a connection reset", () => {
+    const { terminal } = feed();
+    terminal.restoreAnchor(anchor);
+    terminal.connectionReset(false);
+    terminal.receive(frame());
+    expect(terminal.position).toBe(0);
   });
 });

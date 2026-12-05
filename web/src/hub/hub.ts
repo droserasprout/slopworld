@@ -17,7 +17,7 @@ import { call, type CallOptions, type ReplyOf, type RouteMethod, type RouteName 
 import { decodeEvent, describeError, encodeClient, type ClientPayload } from "../protocol/wire";
 import { DeltaError, LiveDeltas, toFrame, type Frame } from "../terminal/frames";
 import type { DaemonSocket, Transport } from "../transport/types";
-import { TerminalFeed } from "./terminal";
+import { TerminalFeed, type HistoryAnchor } from "./terminal";
 import { Value } from "./value";
 
 export type ConnectionStatus =
@@ -66,6 +66,8 @@ export class Hub {
   #catalogRevision = 0;
   readonly #feeds = new Map<string, TerminalFeed>();
   readonly #lastFrames = new Map<string, Frame>();
+  /** Reading positions of closed terminals, with the connection they belong to. */
+  readonly #anchors = new Map<string, { generation: number; anchor: HistoryAnchor }>();
   readonly #eventListeners = new Map<EventCase, Set<(value: never) => void>>();
   readonly #connectListeners = new Set<(generation: number) => void>();
 
@@ -341,6 +343,9 @@ export class Hub {
       );
       feed.setRun(this.sessions.get().find((session) => session.name === name)?.runtime?.runId);
       this.#feeds.set(name, feed);
+      const saved = this.#anchors.get(name);
+      this.#anchors.delete(name);
+      if (saved?.generation === this.#generation) feed.restoreAnchor(saved.anchor);
       this.#send({ case: "sub", value: { name, rowDelta: true } });
     }
     feed.retain();
@@ -358,6 +363,12 @@ export class Hub {
           this.#lastFrames.delete(name);
           this.#lastFrames.set(name, last);
           if (this.#lastFrames.size > LAST_FRAMES) this.#lastFrames.delete(this.#lastFrames.keys().next().value!);
+        }
+        const anchor = owned.anchor();
+        this.#anchors.delete(name);
+        if (anchor) {
+          this.#anchors.set(name, { generation: this.#generation, anchor });
+          if (this.#anchors.size > LAST_FRAMES) this.#anchors.delete(this.#anchors.keys().next().value!);
         }
         this.#terminalTitle(name, "");
         owned.connectionReset(false);
