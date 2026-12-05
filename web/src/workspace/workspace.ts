@@ -239,6 +239,16 @@ export class Workspace {
   }
 
   /** Show a tab in the lower pane, or close the pane when that tab is already shown. */
+  /** Show a tab without toggling it closed (mod `Sidebar.ShowWithoutHistory`): reveals and Find in Files. */
+  openSidebarTab(id: string): void {
+    if (this.sidebarTab.get() === id && this.sidebarTabOpen.get() && this.sidebarVisible.get()) return;
+    this.sidebarTab.set(id);
+    this.sidebarTabOpen.set(true);
+    this.sidebarVisible.set(true);
+    this.#persist();
+  }
+
+  /** The tab button and its key: a second press closes the open tab. */
   showSidebarTab(id: string): void {
     if (this.sidebarTab.get() === id && this.sidebarTabOpen.get() && this.sidebarVisible.get()) {
       this.sidebarTabOpen.set(false);

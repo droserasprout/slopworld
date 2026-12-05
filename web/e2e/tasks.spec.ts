@@ -1,6 +1,8 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { expect, test, type Page } from "@playwright/test";
-import { CreateTaskReqSchema, SessionsReplySchema, TaskResultSchema } from "../src/protocol/gen/slopworld_pb";
+import {
+  CreateTaskReqSchema, SessionConfigSchema, SessionsReplySchema, TaskResultSchema, TasksReplySchema, UpdateTaskReqSchema,
+} from "../src/protocol/gen/slopworld_pb";
 
 // The Tasks tab (mod `TasksView`), its filters, the task reader and batch actions.
 
@@ -64,4 +66,67 @@ test("the Tasks tab lists, filters, opens, cancels and removes delegated tasks",
   await page.getByRole("dialog").getByRole("button", { name: "Confirm" }).click();
   await expect(rows.filter({ hasText: "E2E" })).toHaveCount(0);
   await expect(reader).toContainText("This task is no longer available.");
+});
+
+test("Add › Task delegates from the dialog and the reader shows the agent's progress", async ({ page }) => {
+  const agent = "delegate-target";
+  const created = await page.request.post(`${url()}/api/sessions`, {
+    headers: protobuf, data: Buffer.from(toBinary(SessionConfigSchema, create(SessionConfigSchema, {
+      name: agent, project: "E2E-Checkout", cmd: "/bin/sleep 600", network: "host", autostart: false,
+    }))),
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  try {
+    await page.goto(url());
+    await expect(page.locator(".status")).toHaveText("connected");
+
+    // The mod's DelegateTaskDialog: eligible agents only, Delegate disabled until both are set.
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Task", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Delegate task" });
+    const send = dialog.getByRole("button", { name: "Delegate" });
+    await expect(send).toBeDisabled();
+    const pick = dialog.getByRole("button", { name: "Agent", exact: true });
+    await expect(pick).toHaveText("Select an agent");
+    await pick.click();
+    // Host shells cannot receive tasks.
+    await expect(page.getByRole("menuitemcheckbox", { name: /^E2E-Shell/ })).toHaveCount(0);
+    await page.getByRole("menuitemcheckbox", { name: `${agent} · E2E-Checkout` }).click();
+    await expect(send).toBeDisabled();
+    await dialog.getByRole("textbox").fill("E2E delegated from the dialog");
+    await send.click();
+    await expect(dialog).toHaveCount(0);
+
+    await page.locator(".sidebar-tabs").getByRole("button", { name: "Tasks" }).click();
+    const board = page.getByRole("region", { name: "Tasks", exact: true });
+    const row = board.getByRole("option").filter({ hasText: "E2E delegated from the dialog" });
+    await expect(row).toContainText(`you -> ${agent}`);
+    const tasks = fromBinary(TasksReplySchema, await (await page.request.get(`${url()}/api/tasks`, {
+      headers: { "x-slop-session": "host" },
+    })).body()).tasks;
+    const id = tasks.find((task) => task.body === "E2E delegated from the dialog")!.id;
+
+    // The agent reports progress; the conversation reader shows it with the agent as sender.
+    for (const [status, note] of [["accepted", undefined], ["working", "E2E working on it"]] as const) {
+      const update = await page.request.post(`${url()}/api/tasks/${id}`, {
+        headers: { ...protobuf, "x-slop-session": agent },
+        data: Buffer.from(toBinary(UpdateTaskReqSchema, create(UpdateTaskReqSchema, { status, note }))),
+      });
+      expect(update.ok(), await update.text()).toBe(true);
+    }
+    // Task records have no push event; the mod polls every 10 s, Refresh reads them now.
+    await page.getByRole("button", { name: "Refresh the task list." }).click();
+    await expect(row).toContainText("working");
+    await row.click();
+    const reader = page.getByRole("region", { name: `Task ${id}` });
+    const entry = reader.locator(".conversation-message").filter({ hasText: "E2E working on it" });
+    await expect(entry.locator(".conversation-header")).toContainText(`working  ·  ${agent}`);
+    await expect(entry.locator(".conversation-header span[title]").last()).toHaveAttribute("title", /\d/);
+    // The sender opens the agent's terminal.
+    await entry.getByRole("button", { name: agent, exact: true }).click();
+    await expect(page.getByRole("group", { name: `${agent} is stopped` })).toBeVisible();
+    await expect(page.locator(`.node-tree [data-session="${agent}"]`)).toHaveAttribute("aria-selected", "true");
+  } finally {
+    await page.request.delete(`${url()}/api/sessions/${agent}`);
+  }
 });

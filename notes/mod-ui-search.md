@@ -1,5 +1,7 @@
 # Search
 
+> **Retired 2026-12-05.** The mod code this note describes was deleted after the TS client in `web/` reached verified parity. Its rules now live in `web/src/` (see the module headers there); keep this note only as history until the mod is gone.
+
 `SearchView` owns drafts, selection, and reader actions; `SearchStore` owns submitted
 queries and bounded requests. Submission captures ready checkout descriptors from
 [browse scopes](mod-ui-browse-scopes.md). Delayed replies cannot cross query or scope

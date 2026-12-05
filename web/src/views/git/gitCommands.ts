@@ -25,7 +25,7 @@ export function browseCommands(app: AppContext): Command[] {
   });
   return [
     { id: "files.reload", title: "Reload", category: "Files", group: "Refresh", run: () => files.refresh() },
-    { id: "search.open", title: "Find in Files", category: "Search", group: "View", run: () => app.workspace.showSidebarTab("search") },
+    { id: "search.open", title: "Find in Files", category: "Search", group: "View", run: () => app.workspace.openSidebarTab("search") },
     { id: "search.run", title: "Run Search", category: "Search", run: () => search.submit() },
     {
       id: "git.refresh", title: "Refresh", category: "Git", group: "Refresh",

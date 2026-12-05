@@ -1,5 +1,7 @@
 # Files browser and previews
 
+> **Retired 2026-12-05.** The mod code this note describes was deleted after the TS client in `web/` reached verified parity. Its rules now live in `web/src/` (see the module headers there); keep this note only as history until the mod is gone.
+
 `FilesBrowser` coordinates navigation and tree input; `FilesStore` owns browse state
 and requests. `FilesViewerController` owns native reader handoffs; `FilesActions`
 shares path menus and mutations with Git and terminals. Files and Git reader menu
