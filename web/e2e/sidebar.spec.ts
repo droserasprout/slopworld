@@ -359,3 +359,15 @@ test("on a narrow screen the sidebar floats and folds behind an edge bookmark", 
   await expect(page.getByRole("button", { name: "Fold sidebar" })).toBeHidden();
   expect((await page.locator(".workspace-column").boundingBox())!.x).toBeGreaterThan(0);
 });
+
+test("a row's action button leaves with the pointer once the tree loses focus", async ({ page }) => {
+  const actions = row(page, "E2E-Shell").getByRole("button", { name: "Actions for E2E-Shell" });
+  await row(page, "E2E-Shell").hover();
+  await expect(actions).toBeVisible();
+  await tree(page).focus();
+  await page.mouse.move(600, 400);
+  // The keyboard cursor keeps it while the tree has focus.
+  await expect(tree(page).locator(".cursor .agent-more")).toBeVisible();
+  await page.locator(".topbar-button[aria-label='Settings']").focus();
+  await expect(tree(page).locator(".agent-more:visible")).toHaveCount(0);
+});
