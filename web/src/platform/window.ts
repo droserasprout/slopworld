@@ -56,6 +56,7 @@ export function bindWindow(app: AppContext): void {
   };
   preferences.layers.subscribe(apply);
   apply();
+  followDocumentTitle((title) => desktop.setTitle(title));
   let closing = false;
   const close = async () => {
     if (closing) return;
@@ -72,4 +73,17 @@ export function bindWindow(app: AppContext): void {
     event.preventDefault();
     void close();
   }).catch((error) => windowError.set(describeError(error)));
+}
+
+/** The webview does not name its window: copy `document.title` to it on every change. */
+function followDocumentTitle(setTitle: (title: string) => Promise<void>): void {
+  let shown: string | undefined;
+  const sync = () => {
+    const title = document.title || "SlopWorld";
+    if (title === shown) return;
+    shown = title;
+    setTitle(title).catch((error) => windowError.set(describeError(error)));
+  };
+  new MutationObserver(sync).observe(document.head, { subtree: true, childList: true, characterData: true });
+  sync();
 }
