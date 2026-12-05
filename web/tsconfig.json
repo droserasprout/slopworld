@@ -10,6 +10,9 @@
     "noUncheckedIndexedAccess": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "verbatimModuleSyntax": true,
     "isolatedModules": true,
     "skipLibCheck": true,
     "types": ["vite/client", "node"]

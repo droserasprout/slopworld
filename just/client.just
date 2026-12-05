@@ -21,7 +21,7 @@ client-dev:
 client-format:
     cd {{client_dir}} && npm run --silent format
 
-# Typecheck the client and check its formatting and lint rules
+# Typecheck the client and check its formatting, Biome lint and ESLint type-aware rules
 [group('client')]
 client-lint:
     cd {{client_dir}} && npm run --silent check
