@@ -1,10 +1,11 @@
 //! Card labels and checklist in the card window. Each edit is one `BoardEdit`; the
 //! daemon's reply redraws the card, so these editors hold only the text being typed.
 
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import type { BoardChange } from "../../app/services/boards";
-import type { BoardCard, BoardCheckItem, ProjectBoard } from "../../protocol/gen/slopworld_pb";
+import { useApp } from "../../app/context";
+import { PICTURE_LIMIT, PICTURE_TYPES, type BoardChange } from "../../app/services/boards";
+import type { BoardAttachment, BoardCard, BoardCheckItem, ProjectBoard } from "../../protocol/gen/slopworld_pb";
 import { Icon } from "../../ui/kit/Icon";
 import { checklistProgress, labelHue, labelSuggestions } from "./boardModel";
 
@@ -222,5 +223,121 @@ function CheckRow(props: {
         </button>
       </Show>
     </li>
+  );
+}
+
+/** Image files among pasted or dropped data. */
+export function pictureFiles(data: DataTransfer | null): File[] {
+  return [...(data?.files ?? [])].filter((file) => file.type.startsWith("image/"));
+}
+
+/**
+ * Attach pictures one at a time: the board service saves one change at a time.
+ * Returns why a file was skipped, or null.
+ */
+export async function attachPictures(files: readonly File[], save: (body: BoardChange) => Promise<void>): Promise<string | null> {
+  let skipped: string | null = null;
+  for (const file of files) {
+    if (!PICTURE_TYPES.includes(file.type)) {
+      skipped = `${file.name || "The picture"} is not a PNG, JPEG, GIF or WebP image.`;
+      continue;
+    }
+    if (file.size > PICTURE_LIMIT) {
+      skipped = `${file.name || "The picture"} is larger than 10 MiB.`;
+      continue;
+    }
+    const data = new Uint8Array(await file.arrayBuffer());
+    await save({ action: "attach", kind: file.type, text: file.name, data });
+  }
+  return skipped;
+}
+
+export function CardPictures(props: {
+  card: BoardCard;
+  writable: boolean;
+  editable: boolean;
+  save: (body: BoardChange) => Promise<void>;
+  onError: (message: string | null) => void;
+}): JSX.Element {
+  const [shown, setShown] = createSignal<{ url: string; name: string } | null>(null);
+  let picker!: HTMLInputElement;
+
+  const pick = () => {
+    const files = [...(picker.files ?? [])];
+    picker.value = "";
+    void attachPictures(files, props.save).then((skipped) => { if (skipped) props.onError(skipped); }, () => {});
+  };
+
+  return (
+    <Show when={props.card.attachments.length || props.writable}>
+      <section class="card-section" aria-label="Pictures">
+        <h3>Pictures</h3>
+        <Show when={props.card.attachments.length}>
+          <ul class="card-pictures">
+            <For each={props.card.attachments} keyed={(picture) => picture.id}>
+              {(picture) => (
+                <li class="card-picture">
+                  <Thumbnail picture={picture()} open={(url) => setShown({ url, name: picture().name })} />
+                  <Show when={props.writable}>
+                    <button type="button" class="board-icon-button card-picture-remove" aria-label={`Remove ${picture().name}`}
+                      title="Remove picture" disabled={!props.editable}
+                      onClick={() => void props.save({ action: "detach", text: picture().id }).catch(() => {})}>
+                      <Icon slot="cross" />
+                    </button>
+                  </Show>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
+        <Show when={props.writable}>
+          <button type="button" class="card-add-link" disabled={!props.editable} onClick={() => picker.click()}
+            title="Or paste (Ctrl+V) or drop a picture anywhere on the card">
+            <Icon slot="add" /> Add picture
+          </button>
+          <input ref={picker} type="file" accept={PICTURE_TYPES.join(",")} multiple hidden onChange={pick} />
+        </Show>
+        <Show when={shown()}>
+          {(picture) => <PictureViewer url={picture().url} name={picture().name} close={() => setShown(null)} />}
+        </Show>
+      </section>
+    </Show>
+  );
+}
+
+function Thumbnail(props: { picture: BoardAttachment; open: (url: string) => void }): JSX.Element {
+  const app = useApp();
+  const [url, setUrl] = createSignal<string>();
+  const [failed, setFailed] = createSignal(false);
+  onSettled(() => {
+    let live = true;
+    app.services.boards.picture(props.picture.id).then((value) => { if (live) setUrl(value); }, () => { if (live) setFailed(true); });
+    return () => { live = false; };
+  });
+  const title = () => `${props.picture.name} · ${Math.max(1, Math.round(Number(props.picture.size) / 1024))} KiB`;
+  return (
+    <button type="button" class="card-picture-open" title={title()} aria-label={`Open ${props.picture.name}`}
+      disabled={!url()} onClick={() => { const value = url(); if (value) props.open(value); }}>
+      <Show when={url()} fallback={<span class="card-picture-status">{failed() ? "Unavailable" : "Loading…"}</span>}>
+        {(value) => <img src={value()} alt={props.picture.name} loading="lazy" />}
+      </Show>
+    </button>
+  );
+}
+
+/** The picture at full size over the card; a click or Escape closes it. */
+function PictureViewer(props: { url: string; name: string; close: () => void }): JSX.Element {
+  return (
+    <div class="card-picture-viewer" role="dialog" aria-label={props.name} tabindex="-1"
+      ref={(element) => queueMicrotask(() => element.focus())}
+      onClick={props.close}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        // The card window closes on Escape unless the key is already handled.
+        event.preventDefault();
+        props.close();
+      }}>
+      <img src={props.url} alt={props.name} />
+    </div>
   );
 }

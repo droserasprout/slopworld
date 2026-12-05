@@ -16,7 +16,7 @@ import { confirmAction, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import { openAssignmentDialog, openWorkerDialog } from "../agents/TaskDialogs";
 import { CardFeed } from "../tasks/CardFeed";
-import { CardChecklist, CardLabels } from "./CardMetadata";
+import { attachPictures, CardChecklist, CardLabels, CardPictures, pictureFiles } from "./CardMetadata";
 import { openTask } from "../tasks/taskActions";
 import {
   assigneeChoices, assigneeLabel, PRIORITIES, priorityLabel, linkKinds, linkLabel, linkReady, linkSuggestions, resolveCard, storedTarget,
@@ -108,6 +108,22 @@ export function CardWindow(props: {
     (link.kind === "card" && !!resolveCard(props.boards, props.board, link.target)) ||
     (link.kind === "task" && (tasks() ?? []).some((task) => task.id === link.target));
 
+  // Pictures pasted or dropped anywhere on the card attach to it; text pastes are untouched.
+  const receivePictures = (event: ClipboardEvent | DragEvent) => {
+    const data = event instanceof ClipboardEvent ? event.clipboardData : event.dataTransfer;
+    const files = pictureFiles(data);
+    if (!files.length || !props.writable) return;
+    // Office apps copy text with a rendered image; into a text field that is a text paste.
+    const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
+    if (typing && data?.types.includes("text/plain")) return;
+    event.preventDefault();
+    if (!editable()) {
+      props.onError("Wait for the current change to save, then add the picture again.");
+      return;
+    }
+    void attachPictures(files, save).then((skipped) => { if (skipped) props.onError(skipped); }, () => {});
+  };
+
   let dialog!: HTMLDivElement;
   onSettled(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -132,7 +148,9 @@ export function CardWindow(props: {
 
   return (
     <div class="card-window-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) props.close(); }}>
-      <div ref={dialog} class="card-window" role="dialog" aria-modal="true" aria-label={`Card ${props.card.key}`} tabindex="-1">
+      <div ref={dialog} class="card-window" role="dialog" aria-modal="true" aria-label={`Card ${props.card.key}`} tabindex="-1"
+        onPaste={receivePictures} onDrop={receivePictures}
+        onDragOver={(event) => { if (props.writable && event.dataTransfer?.types.includes("Files")) event.preventDefault(); }}>
         <header class="card-window-head">
           <span class="card-window-key">{props.card.key}</span>
           <button type="button" class="board-icon-button card-window-close" aria-label="Close card" title="Close (Esc)"
@@ -208,6 +226,7 @@ export function CardWindow(props: {
               </Show>
             </section>
             <CardChecklist card={props.card} writable={props.writable} editable={editable()} save={save} />
+            <CardPictures card={props.card} writable={props.writable} editable={editable()} save={save} onError={props.onError} />
             <section class="card-section" aria-label="Links">
               <h3><Icon slot="link" /> Links</h3>
               <Show when={props.card.links.length} fallback={<Show when={!props.writable}><p class="card-empty">No links.</p></Show>}>
