@@ -52,7 +52,8 @@ export function HistoryBar(props: HistoryBarProps) {
     const handle = event.currentTarget as HTMLElement;
     handle.setPointerCapture(event.pointerId);
     setDragging(true);
-    const move = (next: PointerEvent) => props.scrollTo(positionAt(next.clientY - track.getBoundingClientRect().top, grab));
+    const move = (next: PointerEvent) =>
+      props.scrollTo(positionAt(next.clientY - track.getBoundingClientRect().top, grab));
     const end = () => {
       setDragging(false);
       handle.removeEventListener("pointermove", move);
@@ -65,8 +66,13 @@ export function HistoryBar(props: HistoryBarProps) {
   };
 
   return (
-    <div ref={track} class={["terminal-history-bar", { dragging: dragging() }]} aria-hidden="true"
-      onPointerDown={press} onContextMenu={(event) => event.stopPropagation()}>
+    <div
+      ref={track}
+      class={["terminal-history-bar", { dragging: dragging() }]}
+      aria-hidden="true"
+      onPointerDown={press}
+      onContextMenu={(event) => event.stopPropagation()}
+    >
       <div class="terminal-history-thumb" style={{ top: `${geometry().top}px`, height: `${geometry().thumb}px` }} />
     </div>
   );

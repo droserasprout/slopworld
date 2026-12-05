@@ -1,8 +1,8 @@
-import { expect, it } from "vitest";
-import { configFields, configKey, configPatch, type ConfigField } from "../src/views/settings/ConfigPage";
-import { Draft } from "../src/views/settings/draft";
 import { create } from "@bufbuild/protobuf";
+import { expect, it } from "vitest";
 import { ConfigSchema } from "../src/protocol/gen/slopworld_pb";
+import { type ConfigField, configFields, configKey, configPatch } from "../src/views/settings/ConfigPage";
+import { Draft } from "../src/views/settings/draft";
 
 it("rebases changed fields and retains edits made during a save", () => {
   const draft = new Draft();

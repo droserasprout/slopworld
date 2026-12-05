@@ -4,7 +4,7 @@ import { request } from "node:http";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { fromBinary } from "@bufbuild/protobuf";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { ClientMessageSchema } from "../src/protocol/gen/slopworld_pb";
 
 declare global {
@@ -72,15 +72,20 @@ test.beforeEach(async ({ page }) => {
 async function expectTerminalLine(page: Page, text: string) {
   const canvas = page.locator(".pane-host:not(.hidden) canvas.terminal-canvas");
   await expect(canvas).toBeVisible();
-  await expect.poll(() => canvas.evaluate((element) => [
-    ...(window.terminalRows.get(element as HTMLCanvasElement)?.values() ?? []),
-  ])).toContain(text);
+  await expect
+    .poll(() =>
+      canvas.evaluate((element) => [...(window.terminalRows.get(element as HTMLCanvasElement)?.values() ?? [])]),
+    )
+    .toContain(text);
 }
 
 function sessionButton(page: Page, label: string) {
-  return page.getByRole("tree", { name: "Agents" }).locator("[data-session]").filter({
-    has: page.getByText(label, { exact: true }),
-  });
+  return page
+    .getByRole("tree", { name: "Agents" })
+    .locator("[data-session]")
+    .filter({
+      has: page.getByText(label, { exact: true }),
+    });
 }
 
 function terminalInput(page: Page) {
@@ -116,20 +121,25 @@ async function paletteCommand(page: Page, command: string) {
 
 async function controlDaemon(action: "start" | "stop") {
   return new Promise<void>((resolve, reject) => {
-    const req = request({
-      socketPath: process.env.SLOPWORLD_E2E_CONTROL!,
-      method: "POST",
-      path: `/${action}`,
-    }, (response) => {
-      response.setEncoding("utf8");
-      let detail = "";
-      response.on("data", (text: string) => { detail += text; });
-      response.on("error", reject);
-      response.on("end", () => {
-        if (response.statusCode === 204) resolve();
-        else reject(new Error(`Daemon ${action} failed: HTTP ${response.statusCode} ${detail}`));
-      });
-    });
+    const req = request(
+      {
+        socketPath: process.env.SLOPWORLD_E2E_CONTROL!,
+        method: "POST",
+        path: `/${action}`,
+      },
+      (response) => {
+        response.setEncoding("utf8");
+        let detail = "";
+        response.on("data", (text: string) => {
+          detail += text;
+        });
+        response.on("error", reject);
+        response.on("end", () => {
+          if (response.statusCode === 204) resolve();
+          else reject(new Error(`Daemon ${action} failed: HTTP ${response.statusCode} ${detail}`));
+        });
+      },
+    );
     req.on("error", reject);
     req.setTimeout(20_000, () => req.destroy(new Error(`Daemon ${action} timed out`)));
     req.end();
@@ -137,7 +147,9 @@ async function controlDaemon(action: "start" | "stop") {
 }
 
 test("the shell lists sessions and types into a live terminal", async ({ page }) => {
-  await expect(page.getByRole("contentinfo", { name: "Workspace status" }).getByRole("img", { name: "SlopWorld" })).toBeVisible();
+  await expect(
+    page.getByRole("contentinfo", { name: "Workspace status" }).getByRole("img", { name: "SlopWorld" }),
+  ).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Sidebar tabs" })).toBeVisible();
   await expect(sessionButton(page, otherShellName)).toBeVisible();
   await openShell(page);
@@ -256,8 +268,12 @@ test("Ctrl+click on a checkout path opens the file menu and views it at the line
   await expect(page.locator(".topbar-context")).toContainText("editable.txt");
 
   // Leave no project shell behind for the sidebar specs.
-  await sessionButton(page, session).click({ button: "right" }).catch(() => undefined);
-  await page.request.post(`${process.env.SLOPWORLD_E2E_URL}/api/sessions/${session}/stop`, { headers: { "content-type": "application/x-protobuf" } });
+  await sessionButton(page, session)
+    .click({ button: "right" })
+    .catch(() => undefined);
+  await page.request.post(`${process.env.SLOPWORLD_E2E_URL}/api/sessions/${session}/stop`, {
+    headers: { "content-type": "application/x-protobuf" },
+  });
 });
 
 /** Open a project shell of its own from Add › Host shell; returns its session name. */
@@ -297,16 +313,21 @@ test("a layout change asks the daemon to redraw, which nudges only alternate-scr
   const logs = { alt: join(dir, "winch-alt.log"), inline: join(dir, "winch-inline.log") };
   await writeFile(script, PROBE);
   const sent: string[] = [];
-  page.on("websocket", (socket) => socket.on("framesent", ({ payload }) => {
-    if (typeof payload === "string") return;
-    try {
-      sent.push(fromBinary(ClientMessageSchema, payload).payload.case ?? "");
-    } catch { /* not a client message */ }
-  }));
+  page.on("websocket", (socket) =>
+    socket.on("framesent", ({ payload }) => {
+      if (typeof payload === "string") return;
+      try {
+        sent.push(fromBinary(ClientMessageSchema, payload).payload.case ?? "");
+      } catch {
+        /* not a client message */
+      }
+    }),
+  );
   await page.reload();
   await expect(page.locator(".status")).toHaveText("connected");
   const shells: string[] = [];
-  const read = async (kind: keyof typeof logs) => (await readFile(logs[kind], "utf8").catch(() => "")).split("\n").filter(Boolean);
+  const read = async (kind: keyof typeof logs) =>
+    (await readFile(logs[kind], "utf8").catch(() => "")).split("\n").filter(Boolean);
   try {
     for (const kind of ["alt", "inline"] as const) {
       const shell = await openProjectShell(page);
@@ -321,12 +342,17 @@ test("a layout change asks the daemon to redraw, which nudges only alternate-scr
     await expect(page.locator(".pane-host:not(.hidden) canvas.terminal-canvas")).toHaveCount(0);
     // Covering a pane may resize it once more; wait until both probes are quiet.
     let settled = "";
-    await expect.poll(async () => {
-      const now = JSON.stringify([await read("alt"), await read("inline")]);
-      const quiet = now === settled;
-      settled = now;
-      return quiet;
-    }, { intervals: [500] }).toBe(true);
+    await expect
+      .poll(
+        async () => {
+          const now = JSON.stringify([await read("alt"), await read("inline")]);
+          const quiet = now === settled;
+          settled = now;
+          return quiet;
+        },
+        { intervals: [500] },
+      )
+      .toBe(true);
     const alt = await read("alt");
     const [, cols, rows] = alt.at(-1)!.split(" ").map(Number);
     const before = { alt: alt.length, inline: (await read("inline")).length };
@@ -335,12 +361,15 @@ test("a layout change asks the daemon to redraw, which nudges only alternate-scr
     await paletteCommand(page, "View: Toggle Sidebar");
     await expect.poll(() => sent).toContain("redraw");
     // `nudge_redraw`: one column narrower, then back, so the application repaints.
-    await expect.poll(async () => (await read("alt")).slice(before.alt)).toEqual([`winch ${cols! - 1} ${rows}`, `winch ${cols} ${rows}`]);
+    await expect
+      .poll(async () => (await read("alt")).slice(before.alt))
+      .toEqual([`winch ${cols! - 1} ${rows}`, `winch ${cols} ${rows}`]);
     // Inline applications reprint on resize, so they are left alone.
     await page.waitForTimeout(1_000);
     expect((await read("inline")).slice(before.inline)).toEqual([]);
   } finally {
-    if (!await page.getByRole("button", { name: "Filter projects" }).isVisible()) await paletteCommand(page, "View: Toggle Sidebar");
+    if (!(await page.getByRole("button", { name: "Filter projects" }).isVisible()))
+      await paletteCommand(page, "View: Toggle Sidebar");
     for (const shell of shells) await removeSession(page, shell);
     for (const path of [script, logs.alt, logs.inline]) await rm(path, { force: true });
   }
@@ -349,8 +378,11 @@ test("a layout change asks the daemon to redraw, which nudges only alternate-scr
 test("a saved project shell starts again with the daemon when its tmux session is gone", async ({ page }) => {
   test.setTimeout(60_000);
   const shell = await openProjectShell(page);
-  const tmux = (...args: string[]) => promisify(execFile)("tmux", ["-L", "e2e", ...args],
-    { env: { ...process.env, TMUX_TMPDIR: process.env.SLOPWORLD_E2E_ROOT! }, timeout: 5_000 });
+  const tmux = (...args: string[]) =>
+    promisify(execFile)("tmux", ["-L", "e2e", ...args], {
+      env: { ...process.env, TMUX_TMPDIR: process.env.SLOPWORLD_E2E_ROOT! },
+      timeout: 5_000,
+    });
   const pid = async () => (await tmux("display-message", "-p", "-t", `=${shell}:`, "#{pane_pid}")).stdout.trim();
   try {
     const first = await pid();

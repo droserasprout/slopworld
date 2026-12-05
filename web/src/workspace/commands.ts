@@ -107,9 +107,14 @@ export function shortcutLabel(chord: string): string {
 
 /** Canonical modifier order and key case so user-typed chords compare equal. */
 export function normalizeChord(chord: string): string {
-  const parts = chord.split("+").map((p) => p.trim()).filter(Boolean);
+  const parts = chord
+    .split("+")
+    .map((p) => p.trim())
+    .filter(Boolean);
   const key = parts.pop() ?? "";
-  const mods = MODIFIERS.filter((m) => parts.some((p) => p.toLowerCase() === m.toLowerCase() || (m === "Ctrl" && p.toLowerCase() === "control")));
+  const mods = MODIFIERS.filter((m) =>
+    parts.some((p) => p.toLowerCase() === m.toLowerCase() || (m === "Ctrl" && p.toLowerCase() === "control")),
+  );
   const normalKey = key.length === 1 ? key.toUpperCase() : key;
   return [...mods, normalKey].join("+");
 }
@@ -132,7 +137,9 @@ export class CommandRegistry {
 
   registerAll(commands: readonly Command[]): () => void {
     const offs = commands.map((c) => this.register(c));
-    return () => offs.forEach((off) => off());
+    return () => {
+      for (const off of offs) off();
+    };
   }
 
   get(id: string): Command | undefined {

@@ -6,8 +6,8 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { defineConfig } from "vitest/config";
 import solid from "@solidjs/vite-plugin";
+import { defineConfig } from "vitest/config";
 
 interface Endpoint {
   url: string;
@@ -35,8 +35,10 @@ export default defineConfig({
   // Page-relative asset URLs, so a proxy can serve the bundle below a path.
   base: "./",
   define: {
-    __CLIENT_VERSION__: JSON.stringify(process.env.SLOPWORLD_BUILD_VERSION ??
-      JSON.parse(readFileSync(new URL("./src-tauri/tauri.conf.json", import.meta.url), "utf8")).version),
+    __CLIENT_VERSION__: JSON.stringify(
+      process.env.SLOPWORLD_BUILD_VERSION ??
+        JSON.parse(readFileSync(new URL("./src-tauri/tauri.conf.json", import.meta.url), "utf8")).version,
+    ),
   },
   clearScreen: false,
   server: {

@@ -41,7 +41,10 @@ export function dismissNotice(id: number): void {
 
 function schedule(id: number): void {
   stop(id);
-  timers.set(id, setTimeout(() => dismissNotice(id), TIMEOUT_MS));
+  timers.set(
+    id,
+    setTimeout(() => dismissNotice(id), TIMEOUT_MS),
+  );
 }
 
 function stop(id: number): void {
@@ -56,8 +59,12 @@ export function Notices() {
     <div class="notices" role="status" aria-live="polite">
       <For each={shown()} keyed={(notice) => notice.id}>
         {(notice) => (
-          <div class={["notice", notice().tone]} role={notice().tone === "danger" ? "alert" : undefined}
-            onMouseEnter={() => stop(notice().id)} onMouseLeave={() => schedule(notice().id)}>
+          <div
+            class={["notice", notice().tone]}
+            role={notice().tone === "danger" ? "alert" : undefined}
+            onMouseEnter={() => stop(notice().id)}
+            onMouseLeave={() => schedule(notice().id)}
+          >
             <span class="notice-text">{notice().text}</span>
             <button type="button" class="notice-close" aria-label="Dismiss" onClick={() => dismissNotice(notice().id)}>
               <Icon slot="cross" />

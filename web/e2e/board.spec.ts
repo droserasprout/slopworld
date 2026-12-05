@@ -1,5 +1,5 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { BoardEditSchema, ProjectsReplySchema } from "../src/protocol/gen/slopworld_pb";
 
 // The Board view: lists and cards, inline adds, drag to move cards
@@ -10,13 +10,23 @@ const url = () => process.env.SLOPWORLD_E2E_URL!;
 async function enableBoard(page: Page): Promise<void> {
   const projects = await page.request.get(`${url()}/api/projects`);
   expect(projects.ok(), await projects.text()).toBe(true);
-  const project = fromBinary(ProjectsReplySchema, await projects.body()).projects.find((each) => each.name === "E2E-Checkout");
+  const project = fromBinary(ProjectsReplySchema, await projects.body()).projects.find(
+    (each) => each.name === "E2E-Checkout",
+  );
   expect(project?.id).toBeTruthy();
   const enabled = await page.request.post(`${url()}/api/boards`, {
     headers: { "content-type": "application/x-protobuf" },
-    data: Buffer.from(toBinary(BoardEditSchema, create(BoardEditSchema, {
-      action: "enable-board", board: project!.id!, text: "E2E Board", prefix: "E2E",
-    }))),
+    data: Buffer.from(
+      toBinary(
+        BoardEditSchema,
+        create(BoardEditSchema, {
+          action: "enable-board",
+          board: project!.id!,
+          text: "E2E Board",
+          prefix: "E2E",
+        }),
+      ),
+    ),
   });
   expect(enabled.ok(), await enabled.text()).toBe(true);
 }
@@ -125,13 +135,16 @@ const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAA
 
 /** Paste a picture, optionally with text as office apps copy it, onto `target`. */
 async function pastePicture(target: Locator, name: string, text?: string): Promise<void> {
-  await target.evaluate((element, [png, name, text]) => {
-    const data = new DataTransfer();
-    if (text) data.setData("text/plain", text);
-    const bytes = Uint8Array.from(atob(png), (char) => char.charCodeAt(0));
-    data.items.add(new File([bytes], name, { type: "image/png" }));
-    element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-  }, [PIXEL, name, text ?? ""] as const);
+  await target.evaluate(
+    (element, [png, name, text]) => {
+      const data = new DataTransfer();
+      if (text) data.setData("text/plain", text);
+      const bytes = Uint8Array.from(atob(png), (char) => char.charCodeAt(0));
+      data.items.add(new File([bytes], name, { type: "image/png" }));
+      element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    },
+    [PIXEL, name, text ?? ""] as const,
+  );
 }
 
 test("the card window edits priority, labels, checklist and pictures", async ({ page }) => {
@@ -199,8 +212,14 @@ test("the card window edits priority, labels, checklist and pictures", async ({ 
   await checklist.getByRole("checkbox", { name: "Check Schema" }).click();
   await expect(checklist.getByRole("checkbox", { name: "Uncheck Schema" })).toBeChecked();
   await checklist.getByRole("button", { name: "Remove Docs" }).click();
-  await expect(checklist.getByRole("progressbar", { name: "Checklist progress" })).toHaveAttribute("aria-valuemax", "2");
-  await expect(checklist.getByRole("progressbar", { name: "Checklist progress" })).toHaveAttribute("aria-valuenow", "1");
+  await expect(checklist.getByRole("progressbar", { name: "Checklist progress" })).toHaveAttribute(
+    "aria-valuemax",
+    "2",
+  );
+  await expect(checklist.getByRole("progressbar", { name: "Checklist progress" })).toHaveAttribute(
+    "aria-valuenow",
+    "1",
+  );
   await expect(checklist).toContainText("50%");
 
   // A picture pasted into a text field with its text stays a text paste; anywhere else it attaches.
@@ -257,7 +276,9 @@ test.describe("on a touchscreen", () => {
 
     const lists = view.locator(".board-lists");
     expect(await lists.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
-    await lists.evaluate((element) => { element.scrollLeft = 0; });
+    await lists.evaluate((element) => {
+      element.scrollLeft = 0;
+    });
     const box = (await card.boundingBox())!;
     const cdp = await page.context().newCDPSession(page);
     let point = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };

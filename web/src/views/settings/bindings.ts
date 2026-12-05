@@ -1,8 +1,8 @@
 //! Apply accepted preferences to the existing command, font and file owners.
 
 import type { AppContext } from "../../app/context";
-import { object } from "../../app/services/preferences";
 import { sourceKey } from "../../app/services/jukebox";
+import { object } from "../../app/services/preferences";
 import { DEFAULT_TERMINAL_FONT, setTerminalFont, terminalFontPreference } from "../../platform/fonts";
 
 export function bindPreferences(app: AppContext): void {
@@ -16,17 +16,29 @@ export function bindPreferences(app: AppContext): void {
     const { shared, device } = preferences.layers.get();
     if (shortcuts !== shared.keybindings) {
       shortcuts = shared.keybindings;
-      app.commands.setOverrides(Object.fromEntries(Object.entries(object(shortcuts)).flatMap(([id, keys]) =>
-        Array.isArray(keys) && keys.every((key) => typeof key === "string") ? [[id, keys]] : [],
-      )));
+      app.commands.setOverrides(
+        Object.fromEntries(
+          Object.entries(object(shortcuts)).flatMap(([id, keys]) =>
+            Array.isArray(keys) && keys.every((key) => typeof key === "string") ? [[id, keys]] : [],
+          ),
+        ),
+      );
     }
     const font = terminalFontPreference.get();
     hasFamily ||= typeof device.terminalFont === "string";
     hasSize ||= typeof device.terminalSize === "number";
-    const family = typeof device.terminalFont === "string" ? device.terminalFont
-      : hasFamily ? DEFAULT_TERMINAL_FONT.family : legacyFont.family;
-    const size = typeof device.terminalSize === "number" ? device.terminalSize
-      : hasSize ? DEFAULT_TERMINAL_FONT.size : legacyFont.size;
+    const family =
+      typeof device.terminalFont === "string"
+        ? device.terminalFont
+        : hasFamily
+          ? DEFAULT_TERMINAL_FONT.family
+          : legacyFont.family;
+    const size =
+      typeof device.terminalSize === "number"
+        ? device.terminalSize
+        : hasSize
+          ? DEFAULT_TERMINAL_FONT.size
+          : legacyFont.size;
     if (family !== font.family || size !== font.size) {
       updatingFont = true;
       setTerminalFont({ family, size });
@@ -45,7 +57,9 @@ export function bindPreferences(app: AppContext): void {
     if (app.hub.transport.kind === "browser") preferences.set("device", "radioOutput", output);
   });
   // Unset is the OST station, saved as `ost`.
-  jukebox.selection.subscribe((selection) => preferences.set("device", "radio", selection ? sourceKey(selection) : "ost"));
+  jukebox.selection.subscribe((selection) =>
+    preferences.set("device", "radio", selection ? sourceKey(selection) : "ost"),
+  );
   terminalFontPreference.subscribe(({ size, family }) => {
     if (updatingFont) return;
     preferences.set("device", "terminalSize", size);

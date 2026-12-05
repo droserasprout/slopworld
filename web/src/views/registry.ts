@@ -4,10 +4,10 @@
 //! string props. Views own their content and state; the workspace owns placement.
 //! Register new views in `views/index.ts`.
 
-import type { Accessor } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import type { PaneRef } from "../workspace/layout";
+import type { Accessor } from "solid-js";
 import type { IconSlot } from "../ui/kit/Icon";
+import type { PaneRef } from "../workspace/layout";
 
 export interface ViewProps {
   readonly pane: PaneRef;

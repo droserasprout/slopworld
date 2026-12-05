@@ -23,7 +23,9 @@ import "./tasks.css";
 export function dialogueText(task: Task, stamp: (timeMs: number) => string): string {
   const messages = [`Message from ${senderLabel(task.from)}  ·  ${stamp(Number(task.createdMs))}`, task.body ?? ""];
   for (const update of task.history) {
-    messages.push(`${taskStatus(update.status)}  ·  Message from ${senderLabel(update.sender)}  ·  ${stamp(Number(update.timestampMs))}`);
+    messages.push(
+      `${taskStatus(update.status)}  ·  Message from ${senderLabel(update.sender)}  ·  ${stamp(Number(update.timestampMs))}`,
+    );
     if (update.note) messages.push(update.note);
   }
   if (!task.history.length && task.note) {
@@ -47,14 +49,21 @@ function TaskDetail(props: ViewProps) {
   const [error, setError] = createSignal<string | null>(null);
 
   onSettled(() => tasks.retain());
-  createEffect(() => props.visible(), (visible) => visible ? boards.watch() : undefined);
+  createEffect(
+    () => props.visible(),
+    (visible) => (visible ? boards.watch() : undefined),
+  );
 
   const id = () => props.pane.props.id ?? "";
   const task = () => feed()?.find((each) => each.id === id());
-  const linked = createMemo<LinkedCard[]>(() => (catalog()?.boards ?? []).flatMap((board) =>
-    board.columns.flatMap((column) => column.cards)
-      .filter((card) => card.links.some((link) => link.kind === "task" && link.target === id()))
-      .map((card) => ({ board, card }))));
+  const linked = createMemo<LinkedCard[]>(() =>
+    (catalog()?.boards ?? []).flatMap((board) =>
+      board.columns
+        .flatMap((column) => column.cards)
+        .filter((card) => card.links.some((link) => link.kind === "task" && link.target === id()))
+        .map((card) => ({ board, card })),
+    ),
+  );
   const selected = () => linked().find(({ card }) => card.id === cardId()) ?? linked()[0];
   const writable = () => !!selected() && !selected()!.board.archived && !!catalog()?.canWrite;
   // A card feed shows every task the card links; a lone task shows itself.
@@ -65,7 +74,7 @@ function TaskDetail(props: ViewProps) {
     return (feed() ?? []).filter((each) => link.card.links.some((l) => l.kind === "task" && l.target === each.id));
   };
 
-  const stamp = (timeMs: number) => timeMs <= 0 ? "unknown time" : formatLocal(new Date(timeMs), layers().device);
+  const stamp = (timeMs: number) => (timeMs <= 0 ? "unknown time" : formatLocal(new Date(timeMs), layers().device));
   const close = () => app.workspace.close(props.pane.id);
   const cardLabel = (card: BoardCard) => `${card.key} · ${card.title}`;
 
@@ -73,49 +82,101 @@ function TaskDetail(props: ViewProps) {
     <section class="task-reader" aria-label={`Task ${id()}`}>
       <div class="task-reader-band">
         <h2>Task {id()}</h2>
-        <Show when={task()} fallback={<>
-          <p class="task-reader-line">{feed() ? "This task is no longer available." : "Loading…"}</p>
-          <footer class="task-reader-foot"><span class="spacer" /><Button kind="plain" onClick={close}>Close</Button></footer>
-        </>}>
-          {(current) => <>
-            <p class="task-reader-line">{taskDirection(current())} · {taskStatus(current().status)}</p>
-            <Show when={selected()}>
-              {(link) => (
-                <div class="task-reader-row">
-                  <Show when={linked().length > 1} fallback={<span>{cardLabel(link().card)}</span>}>
-                    <Select value={() => link().card.id} onChange={setCardId}
-                      options={linked().map(({ card }) => ({ value: card.id, label: cardLabel(card) }))} />
-                  </Show>
-                  <Button onClick={() => app.workspace.open("board", { board: link().board.id, card: link().card.id }, { reuseBy: [] })}>
-                    Open card
+        <Show
+          when={task()}
+          fallback={
+            <>
+              <p class="task-reader-line">{feed() ? "This task is no longer available." : "Loading…"}</p>
+              <footer class="task-reader-foot">
+                <span class="spacer" />
+                <Button kind="plain" onClick={close}>
+                  Close
+                </Button>
+              </footer>
+            </>
+          }
+        >
+          {(current) => (
+            <>
+              <p class="task-reader-line">
+                {taskDirection(current())} · {taskStatus(current().status)}
+              </p>
+              <Show when={selected()}>
+                {(link) => (
+                  <div class="task-reader-row">
+                    <Show when={linked().length > 1} fallback={<span>{cardLabel(link().card)}</span>}>
+                      <Select
+                        value={() => link().card.id}
+                        onChange={setCardId}
+                        options={linked().map(({ card }) => ({ value: card.id, label: cardLabel(card) }))}
+                      />
+                    </Show>
+                    <Button
+                      onClick={() =>
+                        app.workspace.open("board", { board: link().board.id, card: link().card.id }, { reuseBy: [] })
+                      }
+                    >
+                      Open card
+                    </Button>
+                  </div>
+                )}
+              </Show>
+              <Show when={error()}>
+                {(message) => (
+                  <p class="task-reader-line danger" role="alert">
+                    {message()}
+                  </p>
+                )}
+              </Show>
+              <Show when={selected()?.card.id ?? id()} keyed>
+                {(_key) => (
+                  <CardFeed
+                    board={selected()?.board}
+                    card={selected()?.card}
+                    tasks={shown()}
+                    writable={writable()}
+                    admin={!!catalog()?.canAdmin}
+                    onError={setError}
+                  />
+                )}
+              </Show>
+              <footer class="task-reader-foot">
+                <Button
+                  kind="plain"
+                  onClick={() =>
+                    void writeClipboard(app.hub.transport.kind, "clipboard", dialogueText(current(), stamp)).catch(
+                      (failure) => fail("Copy task text", failure),
+                    )
+                  }
+                >
+                  Copy task text
+                </Button>
+                <Show when={taskIncoming(current()) && !taskIsClosed(current())}>
+                  <Button onClick={(event) => openMenuUnder(event.currentTarget, statusItems(app, current()))}>
+                    Change status
                   </Button>
-                </div>
-              )}
-            </Show>
-            <Show when={error()}>{(message) => <p class="task-reader-line danger" role="alert">{message()}</p>}</Show>
-            <Show when={selected()?.card.id ?? id()} keyed>
-              {(_key) => (
-                <CardFeed board={selected()?.board} card={selected()?.card} tasks={shown()}
-                  writable={writable()} admin={!!catalog()?.canAdmin} onError={setError} />
-              )}
-            </Show>
-            <footer class="task-reader-foot">
-              <Button kind="plain" onClick={() => void writeClipboard(app.hub.transport.kind, "clipboard", dialogueText(current(), stamp))
-                .catch((failure) => fail("Copy task text", failure))}>Copy task text</Button>
-              <Show when={taskIncoming(current()) && !taskIsClosed(current())}>
-                <Button onClick={(event) => openMenuUnder(event.currentTarget, statusItems(app, current()))}>Change status</Button>
-              </Show>
-              <Show when={taskCanCancel(current())} fallback={
-                <Show when={taskIsClosed(current())}>
-                  <Button kind="danger" onClick={() => removeTasks(app, [current()])}>Remove</Button>
                 </Show>
-              }>
-                <Button kind="danger" onClick={() => cancelTasks(app, [current()])}>Cancel</Button>
-              </Show>
-              <span class="spacer" />
-              <Button kind="plain" onClick={close}>Close</Button>
-            </footer>
-          </>}
+                <Show
+                  when={taskCanCancel(current())}
+                  fallback={
+                    <Show when={taskIsClosed(current())}>
+                      <Button kind="danger" onClick={() => removeTasks(app, [current()])}>
+                        Remove
+                      </Button>
+                    </Show>
+                  }
+                >
+                  <Button kind="danger" onClick={() => cancelTasks(app, [current()])}>
+                    Cancel
+                  </Button>
+                </Show>
+                <span class="spacer" />
+                <Button kind="plain" onClick={close}>
+                  Close
+                </Button>
+              </footer>
+            </>
+          )}
         </Show>
       </div>
     </section>

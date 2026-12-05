@@ -4,7 +4,14 @@
 //! schemas. This module fills path parameters, appends the query string, encodes
 //! the request and decodes the reply. Transports own credentials and bytes.
 
-import { create, fromBinary, toBinary, type DescMessage, type MessageInitShape, type MessageShape } from "@bufbuild/protobuf";
+import {
+  create,
+  type DescMessage,
+  fromBinary,
+  type MessageInitShape,
+  type MessageShape,
+  toBinary,
+} from "@bufbuild/protobuf";
 import type { HttpMethod, Transport } from "../transport/types";
 import { routes } from "./gen/routes";
 
@@ -38,7 +45,8 @@ export type CallOptions<R extends RouteName, M extends RouteMethod<R>> = {
    * the agent a worker is spawned for. The daemon refuses root task requests without it.
    */
   caller?: R extends "workers" | "worktreePreview" | "tasks" | "task" | "tasksCancel" | "tasksRemove" | "taskFollowup"
-    ? string : never;
+    ? string
+    : never;
   query?: Record<string, QueryValue>;
   /** Aborting closes the request; the daemon drops its work with it (browser transport). */
   signal?: AbortSignal;

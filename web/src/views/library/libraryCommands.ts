@@ -15,23 +15,54 @@ const KIND_WORDS: Record<string, string> = { prompt: "prompt", shell: "shell", f
 
 export function libraryCommands(app: AppContext): Command[] {
   const items = () => app.services.library.items.value.get() ?? [];
-  const pick = (include: (item: LibraryItem) => boolean, empty: string, act: (item: LibraryItem) => void) => (): CommandChoice[] => {
-    const list = items().filter((item) => item.name && include(item)).map((item): CommandChoice => ({
-      label: `${item.name}  (${KIND_WORDS[item.kind ?? "prompt"] ?? "prompt"})`, run: () => act(item),
-    }));
-    return list.length ? list : [{ label: empty, enabled: () => false }];
-  };
+  const pick =
+    (include: (item: LibraryItem) => boolean, empty: string, act: (item: LibraryItem) => void) =>
+    (): CommandChoice[] => {
+      const list = items()
+        .filter((item) => item.name && include(item))
+        .map(
+          (item): CommandChoice => ({
+            label: `${item.name}  (${KIND_WORDS[item.kind ?? "prompt"] ?? "prompt"})`,
+            run: () => act(item),
+          }),
+        );
+      return list.length ? list : [{ label: empty, enabled: () => false }];
+    };
   const picker = (id: string, title: string, entries: () => CommandChoice[]): Command => ({
-    id, title, category: "Library", children: entries,
+    id,
+    title,
+    category: "Library",
+    children: entries,
     run: () => openPaletteAt(app, { title: `Library: ${title}`, command: id, entries }),
   });
   const editable = (item: LibraryItem) => !item.builtin;
   return [
-    picker("library.run", "Run", pick(runnable, "(no library entries)", (item) => runItem(app, item))),
-    picker("library.edit", "Edit", pick(editable, "(no editable library entries)", (item) => editLibraryItem(item))),
-    picker("library.delete", "Delete", pick(editable, "(no editable library entries)", (item) => removeItem(app, item))),
-    picker("library.duplicate", "Duplicate", pick(editable, "(no editable library entries)", (item) => editLibraryItem(item, true))),
-    { id: "library.refresh", title: "Refresh", category: "Library", group: "Refresh",
-      run: () => void refreshLibrary(app).catch((error) => fail("Refresh the Library", error)) },
+    picker(
+      "library.run",
+      "Run",
+      pick(runnable, "(no library entries)", (item) => runItem(app, item)),
+    ),
+    picker(
+      "library.edit",
+      "Edit",
+      pick(editable, "(no editable library entries)", (item) => editLibraryItem(item)),
+    ),
+    picker(
+      "library.delete",
+      "Delete",
+      pick(editable, "(no editable library entries)", (item) => removeItem(app, item)),
+    ),
+    picker(
+      "library.duplicate",
+      "Duplicate",
+      pick(editable, "(no editable library entries)", (item) => editLibraryItem(item, true)),
+    ),
+    {
+      id: "library.refresh",
+      title: "Refresh",
+      category: "Library",
+      group: "Refresh",
+      run: () => void refreshLibrary(app).catch((error) => fail("Refresh the Library", error)),
+    },
   ];
 }

@@ -3,7 +3,7 @@
 
 import type { AppContext } from "../../app/context";
 import type { FileTarget } from "../../app/services/files";
-import { diffPaths, GitStatus, repoFile, type GitNode, type GitRepo } from "../../app/services/git";
+import { diffPaths, type GitNode, type GitRepo, GitStatus, repoFile } from "../../app/services/git";
 import type { BrowseScope } from "../../app/services/projects";
 import { fail } from "../../ui/kit/failure";
 import { openPagerDiff } from "../readers/hostReaders";
@@ -18,10 +18,25 @@ function checkoutRelative(scope: BrowseScope, repo: GitRepo, rel: string): strin
   return abs.startsWith(prefix) ? abs.slice(prefix.length) : "";
 }
 
-function launch(app: AppContext, scope: BrowseScope, repo: GitRepo, rel: string, command: string, label: string, key: string, pinned = false): void {
+function launch(
+  app: AppContext,
+  scope: BrowseScope,
+  repo: GitRepo,
+  rel: string,
+  command: string,
+  label: string,
+  key: string,
+  pinned = false,
+): void {
   const readerPath = rel ? `${repo.root.replace(/\/+$/, "")}/${rel}` : repo.root;
   void openPagerDiff(app, {
-    scope, command, label, key: diffKey(key), readerPath, path: rel ? checkoutRelative(scope, repo, rel) : "", pinned,
+    scope,
+    command,
+    label,
+    key: diffKey(key),
+    readerPath,
+    path: rel ? checkoutRelative(scope, repo, rel) : "",
+    pinned,
   }).catch((error: unknown) => fail("Could not open the diff", error));
 }
 
@@ -34,7 +49,9 @@ export function openFileDiff(app: AppContext, target: FileTarget): void {
     return;
   }
   const { repo, rel, file } = changed;
-  const command = new GitStatus(file.status).untracked ? gitUntrackedDiff(repo.root, rel) : gitDiff(repo.root, diffPaths(repo, rel));
+  const command = new GitStatus(file.status).untracked
+    ? gitUntrackedDiff(repo.root, rel)
+    : gitDiff(repo.root, diffPaths(repo, rel));
   launch(app, target.scope, repo, rel, command, `diff-${name}`, rel);
 }
 

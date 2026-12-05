@@ -1,6 +1,6 @@
 //! Integrations › Credentials: provider key file paths.
 
-import { DaemonForm, type ConfigField } from "../ConfigPage";
+import { type ConfigField, DaemonForm } from "../ConfigPage";
 
 const fields: readonly ConfigField[] = [
   { path: "daemon.claude_credentials", label: "Anthropic credentials file" },

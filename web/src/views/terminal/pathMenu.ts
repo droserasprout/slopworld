@@ -10,7 +10,7 @@ import type { FileTarget } from "../../app/services/files";
 import { writeClipboard } from "../../platform/clipboard";
 import type { TerminalPathRequest } from "../../terminal/links";
 import { beforeProseDash, resolveProjectPath } from "../../terminal/pathScan";
-import { openMenu, type MenuItem } from "../../ui/kit/overlay";
+import { type MenuItem, openMenu } from "../../ui/kit/overlay";
 import { showActionError } from "../agents/sessionUi";
 import { editInEditor, fileActionItems, focusInFiles, openInItems, viewFile } from "../files/FileMenu";
 import { isImage, isText } from "../files/fileTypes";
@@ -18,10 +18,15 @@ import { isImage, isText } from "../files/fileTypes";
 const leaf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 export async function openPathMenu(app: AppContext, request: TerminalPathRequest, x: number, y: number): Promise<void> {
-  const { hub, services: { projects } } = app;
+  const {
+    hub,
+    services: { projects },
+  } = app;
   const info = hub.sessions.get().find((session) => session.name === request.session);
   if (!info?.project) return;
-  const scope = projects.scopes.get().find((item) => item.project === info.project && item.worktree === (info.worktree || "main"));
+  const scope = projects.scopes
+    .get()
+    .find((item) => item.project === info.project && item.worktree === (info.worktree || "main"));
   if (!scope) return;
   // A terminal whose directory cannot be read offers nothing.
   let cwd: string;
@@ -37,7 +42,9 @@ export async function openPathMenu(app: AppContext, request: TerminalPathRequest
     absolute = absolute.replace(/\/+$/, "");
     const parent = absolute.slice(0, absolute.lastIndexOf("/")) || "/";
     const name = leaf(absolute);
-    const listing = await hub.call("browse", "GET", { query: { path: parent, files: true, hidden: true, gitignore: false } });
+    const listing = await hub.call("browse", "GET", {
+      query: { path: parent, files: true, hidden: true, gitignore: false },
+    });
     let directory = listing.dirs.includes(name);
     let file = listing.files.includes(name);
     if (!directory && !file && !listing.truncated) {
@@ -63,8 +70,15 @@ export async function openPathMenu(app: AppContext, request: TerminalPathRequest
   }
 }
 
-function showPathMenu(app: AppContext, target: FileTarget, absolute: string, line: number | undefined, isFile: boolean,
-  x: number, y: number): void {
+function showPathMenu(
+  app: AppContext,
+  target: FileTarget,
+  absolute: string,
+  line: number | undefined,
+  isFile: boolean,
+  x: number,
+  y: number,
+): void {
   const name = leaf(absolute);
   const items: MenuItem[] = [{ label: "Focus", run: () => focusInFiles(app, target) }];
   if (isFile && (isText(name) || isImage(name))) {
@@ -74,8 +88,10 @@ function showPathMenu(app: AppContext, target: FileTarget, absolute: string, lin
   items.push(...openInItems(app, target), ...fileActionItems(app, target));
   items.push({
     label: "Copy path",
-    run: () => void writeClipboard(app.hub.transport.kind, "clipboard", absolute)
-      .catch((error: unknown) => showActionError("Copy path", error)),
+    run: () =>
+      void writeClipboard(app.hub.transport.kind, "clipboard", absolute).catch((error: unknown) =>
+        showActionError("Copy path", error),
+      ),
   });
   openMenu(x, y, items);
 }

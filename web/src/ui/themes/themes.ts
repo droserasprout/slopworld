@@ -6,12 +6,27 @@ import { defaultTheme, type Rgb, type Theme } from "../../terminal/theme";
 import builtins from "./builtins.json";
 
 const tokens: Readonly<Record<string, string>> = {
-  viewBg: "--bg", windowBg: "--surface-1", panel: "--surface-2", popoverBg: "--surface-3",
-  edge: "--line", lead: "--fg", dim: "--fg-muted", faint: "--fg-faint", accent: "--accent",
-  accentText: "--accent-fg", global: "--accent-2", edgeLit: "--focus-ring", rowOn: "--selection",
-  stateWorking: "--working", stateIdle: "--idle", stateDown: "--down", bad: "--danger", warn: "--warning",
+  viewBg: "--bg",
+  windowBg: "--surface-1",
+  panel: "--surface-2",
+  popoverBg: "--surface-3",
+  edge: "--line",
+  lead: "--fg",
+  dim: "--fg-muted",
+  faint: "--fg-faint",
+  accent: "--accent",
+  accentText: "--accent-fg",
+  global: "--accent-2",
+  edgeLit: "--focus-ring",
+  rowOn: "--selection",
+  stateWorking: "--working",
+  stateIdle: "--idle",
+  stateDown: "--down",
+  bad: "--danger",
+  warn: "--warning",
 };
-const isColor = (value: unknown): value is string => typeof value === "string" && /^#(?:[\da-f]{6}|[\da-f]{8})$/i.test(value);
+const isColor = (value: unknown): value is string =>
+  typeof value === "string" && /^#(?:[\da-f]{6}|[\da-f]{8})$/i.test(value);
 
 export interface Palette {
   readonly id: string;
@@ -29,8 +44,16 @@ function rgb(color: string): Rgb {
 
 function palette(value: PreferenceLayer): Palette {
   const { version, id, label, fg, bg, cursor, cursorText, selection, ansi } = value;
-  if (version !== 1 || typeof id !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id) || id === "default" || id === "match-ui" ||
-      typeof label !== "string" || !label.trim() || label.length > 100) {
+  if (
+    version !== 1 ||
+    typeof id !== "string" ||
+    !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id) ||
+    id === "default" ||
+    id === "match-ui" ||
+    typeof label !== "string" ||
+    !label.trim() ||
+    label.length > 100
+  ) {
     throw new Error("The theme needs a version of 1, a stable ID, and a label.");
   }
   if (typeof value.accent !== "undefined") {
@@ -46,12 +69,21 @@ function palette(value: PreferenceLayer): Palette {
     }
     return { id, label, ui, light: lightBackground(value.viewBg) };
   }
-  if (!isColor(fg) || !isColor(bg) || !isColor(cursor) || !isColor(cursorText) ||
-      !Array.isArray(ansi) || ansi.length !== 16 || !ansi.every(isColor)) {
+  if (
+    !isColor(fg) ||
+    !isColor(bg) ||
+    !isColor(cursor) ||
+    !isColor(cursorText) ||
+    !Array.isArray(ansi) ||
+    ansi.length !== 16 ||
+    !ansi.every(isColor)
+  ) {
     throw new Error("The terminal theme needs foreground, background, cursor, cursor text, and 16 ANSI colors.");
   }
   return {
-    id, label, light: lightBackground(bg),
+    id,
+    label,
+    light: lightBackground(bg),
     terminal: { fg: rgb(fg), bg: rgb(bg), cursor: rgb(cursor), cursorText: rgb(cursorText), ansi: ansi.map(rgb) },
     selection: isColor(selection) ? selection : undefined,
   };
@@ -59,7 +91,7 @@ function palette(value: PreferenceLayer): Palette {
 
 function lightBackground(color: string): boolean {
   const [r, g, b] = rgb(color);
-  return (r * 0.2126 + g * 0.7152 + b * 0.0722) > 155;
+  return r * 0.2126 + g * 0.7152 + b * 0.0722 > 155;
 }
 
 /** Theme catalogs use a flat TOML record with string values and an ANSI array. */
@@ -76,9 +108,10 @@ export function parseTheme(text: string): Palette {
     if (!match) throw new Error("Invalid theme definition.");
     const [, name = "", rawValue = ""] = match;
     if (Object.hasOwn(entries, name)) throw new Error(`Duplicate theme field ${name}.`);
-    entries[name] = rawValue.startsWith("'") && rawValue.endsWith("'")
-      ? rawValue.slice(1, -1)
-      : JSON.parse(rawValue.replace(/,\s*\]$/, "]"));
+    entries[name] =
+      rawValue.startsWith("'") && rawValue.endsWith("'")
+        ? rawValue.slice(1, -1)
+        : JSON.parse(rawValue.replace(/,\s*\]$/, "]"));
     pending = "";
   }
   if (pending) throw new Error("Incomplete theme definition.");
@@ -113,7 +146,7 @@ export function uiThemeId(shared: PreferenceLayer): unknown {
 
 /** The terminal scheme id in effect: the stored choice, the UI's for "match-ui", else the default. */
 export function terminalThemeId(shared: PreferenceLayer): unknown {
-  return shared.terminalTheme === "match-ui" ? uiThemeId(shared) : shared.terminalTheme ?? DEFAULT_THEME;
+  return shared.terminalTheme === "match-ui" ? uiThemeId(shared) : (shared.terminalTheme ?? DEFAULT_THEME);
 }
 
 function choose(entries: readonly Palette[], id: unknown): Palette | undefined {
@@ -126,8 +159,24 @@ const lightTerminal: Theme = {
   fg: rgb("#231d2b"),
   cursor: rgb("#1f9e6e"),
   cursorText: rgb("#ffffff"),
-  ansi: ["#231d2b", "#a23532", "#3b6b3a", "#8c5f18", "#325bb2", "#804b99", "#176874", "#b4a9c3",
-    "#675e74", "#b13c42", "#3a753f", "#8f641c", "#375db0", "#85459d", "#146b75", "#ffffff"].map(rgb),
+  ansi: [
+    "#231d2b",
+    "#a23532",
+    "#3b6b3a",
+    "#8c5f18",
+    "#325bb2",
+    "#804b99",
+    "#176874",
+    "#b4a9c3",
+    "#675e74",
+    "#b13c42",
+    "#3a753f",
+    "#8f641c",
+    "#375db0",
+    "#85459d",
+    "#146b75",
+    "#ffffff",
+  ].map(rgb),
 };
 
 export function terminalPalette(shared: PreferenceLayer, deviceLight: boolean): { theme: Theme; selection?: string } {
@@ -166,7 +215,11 @@ export function applyAppearance(preferences: PreferencesService): void {
     fontIdentity = identity;
     const request = ++fontRevision;
     const apply = (names: readonly string[]) => {
-      if (names.length) root.style.setProperty("--font-ui", `${names.map((name) => JSON.stringify(name)).join(", ")}, system-ui, sans-serif`);
+      if (names.length)
+        root.style.setProperty(
+          "--font-ui",
+          `${names.map((name) => JSON.stringify(name)).join(", ")}, system-ui, sans-serif`,
+        );
       else root.style.removeProperty("--font-ui");
     };
     apply(font ? [font] : []);
@@ -185,7 +238,6 @@ export function applyAppearance(preferences: PreferencesService): void {
 export function bounded(value: unknown, minimum: number, maximum: number, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.max(minimum, Math.min(maximum, value)) : fallback;
 }
-
 
 export const SIDEBAR_MIN_WIDTH = 150;
 export const SIDEBAR_MAX_WIDTH = 460;

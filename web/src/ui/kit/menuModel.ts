@@ -70,7 +70,9 @@ export class MenuTree {
     private readonly hooks: { close(): void; changed(): void },
   ) {
     const source = typeof items === "function" ? items : undefined;
-    this.levels = [{ items: source ? source() : (items as readonly MenuItem[]), selected: -1, open: -1, anchorY: 0, source }];
+    this.levels = [
+      { items: source ? source() : (items as readonly MenuItem[]), selected: -1, open: -1, anchorY: 0, source },
+    ];
   }
 
   get active(): MenuLevel {
@@ -185,7 +187,8 @@ export class MenuTree {
 
   edge(end: "first" | "last"): void {
     const level = this.active;
-    level.selected = end === "first" ? findSelectable(level.items, 0, 1) : findSelectable(level.items, level.items.length - 1, -1);
+    level.selected =
+      end === "first" ? findSelectable(level.items, 0, 1) : findSelectable(level.items, level.items.length - 1, -1);
     this.keyboard = true;
     this.hooks.changed();
   }
@@ -199,7 +202,12 @@ export class MenuTree {
    * One key press for the deepest open level. `inputFocused` means an editable row
    * owns editing keys. `rowTop` gives a row's screen y for opening its submenu.
    */
-  key(e: { key: string; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean }, pageSize: number, inputFocused: boolean, rowTop: (depth: number, index: number) => number): KeyOutcome {
+  key(
+    e: { key: string; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean },
+    pageSize: number,
+    inputFocused: boolean,
+    rowTop: (depth: number, index: number) => number,
+  ): KeyOutcome {
     if (e.key === "Escape") {
       this.closeTree();
       return "handled";
@@ -265,7 +273,11 @@ export class MenuTree {
  * A root menu: at the pointer, or under (else over) an anchor control. Selector menus
  * are at least as wide as their control. Always kept on screen.
  */
-export function placeRoot(size: { width: number; height: number }, at: { x: number; y: number } | Box, screen: { width: number; height: number }): Box {
+export function placeRoot(
+  size: { width: number; height: number },
+  at: { x: number; y: number } | Box,
+  screen: { width: number; height: number },
+): Box {
   const anchor = "width" in at ? at : null;
   const width = Math.min(Math.max(size.width, anchor?.width ?? 0), screen.width);
   const height = Math.min(size.height, screen.height);
@@ -313,7 +325,10 @@ export function placeSubmenu(
 }
 
 function overlaps(a: Box, b: Box, seam: number): boolean {
-  return Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > seam && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 0;
+  return (
+    Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > seam &&
+    Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 0
+  );
 }
 
 function clamp(value: number, min: number, max: number): number {

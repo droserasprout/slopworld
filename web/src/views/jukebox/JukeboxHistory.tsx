@@ -4,9 +4,9 @@
 
 import { createSignal, For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
-import type { JukeboxLike } from "../../protocol/gen/slopworld_pb";
 import { writeClipboard } from "../../platform/clipboard";
 import { formatLocal } from "../../platform/locale";
+import type { JukeboxLike } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { Button, Status, TextArea } from "../../ui/kit/Fields";
 import { showNotice } from "../../ui/kit/notice";
@@ -53,8 +53,15 @@ export function JukeboxHistory() {
   const field = (label: string, shown: string, value = shown) => (
     <div class="jukebox-history-field">
       <span class="jukebox-history-label">{label}</span>
-      <button type="button" class="jukebox-history-value" title="Click to copy" disabled={!value}
-        onClick={() => copy(value)}>{shown || "-"}</button>
+      <button
+        type="button"
+        class="jukebox-history-value"
+        title="Click to copy"
+        disabled={!value}
+        onClick={() => copy(value)}
+      >
+        {shown || "-"}
+      </button>
     </div>
   );
   const columns: readonly [string, (like: JukeboxLike) => string][] = [
@@ -68,22 +75,44 @@ export function JukeboxHistory() {
   return (
     <div class="jukebox-history">
       <div class="jukebox-toolbar">
-        <span class="jukebox-history-location" title={likes()?.path}>{likes()?.path ?? ""}</span>
-        <Button kind="plain" disabled={!likes()} onClick={() => editLikes(app, likes()?.text ?? "")}>Edit file</Button>
-        <Button kind="plain" disabled={loading()} onClick={() => void jukebox.likes.refresh()}>Refresh</Button>
+        <span class="jukebox-history-location" title={likes()?.path}>
+          {likes()?.path ?? ""}
+        </span>
+        <Button kind="plain" disabled={!likes()} onClick={() => editLikes(app, likes()?.text ?? "")}>
+          Edit file
+        </Button>
+        <Button kind="plain" disabled={loading()} onClick={() => void jukebox.likes.refresh()}>
+          Refresh
+        </Button>
       </div>
       <Status busy={loading() && !likes()} error={error()} />
       <div class="kit-table jukebox-history-table" role="table" aria-label="Liked songs">
         <div class="kit-table-row head" role="row">
-          <For each={columns}>{([label]) => <div class="kit-table-cell" role="columnheader">{label}</div>}</For>
+          <For each={columns}>
+            {([label]) => (
+              <div class="kit-table-cell" role="columnheader">
+                {label}
+              </div>
+            )}
+          </For>
         </div>
         <Show when={likes()?.likes.length} fallback={<div class="kit-table-empty">No liked songs yet.</div>}>
           <For each={likes()!.likes}>
             {(like) => (
-              <div class={["kit-table-row", "jukebox-history-row", { selected: selected() === like }]} role="row"
-                aria-selected={selected() === like ? "true" : "false"} onClick={() => { select(() => like); }}>
+              <div
+                class={["kit-table-row", "jukebox-history-row", { selected: selected() === like }]}
+                role="row"
+                aria-selected={selected() === like ? "true" : "false"}
+                onClick={() => {
+                  select(() => like);
+                }}
+              >
                 <For each={columns}>
-                  {([, cell]) => <div class="kit-table-cell" role="cell">{cell(like) || "-"}</div>}
+                  {([, cell]) => (
+                    <div class="kit-table-cell" role="cell">
+                      {cell(like) || "-"}
+                    </div>
+                  )}
                 </For>
               </div>
             )}
@@ -95,7 +124,9 @@ export function JukeboxHistory() {
           <section class="jukebox-history-details" aria-label="Like details">
             <div class="jukebox-toolbar">
               <span class="jukebox-history-hint">Details - click a field to copy it</span>
-              <Button kind="plain" onClick={() => copy(likeLine(like()))}>Copy line</Button>
+              <Button kind="plain" onClick={() => copy(likeLine(like()))}>
+                Copy line
+              </Button>
             </div>
             {field("When", when(like().at), like().at)}
             {field("Source", like().source)}
@@ -120,31 +151,37 @@ export async function openLikesEditor(app: ReturnType<typeof useApp>): Promise<v
 
 /** The likes document in a text editor; saving refuses a document that changed meanwhile. */
 function editLikes(app: ReturnType<typeof useApp>, original: string): void {
-  openDialog("Edit liked songs", (close) => {
-    const [text, setText] = createSignal(original);
-    const [saving, setSaving] = createSignal(false);
-    const [error, setError] = createSignal("");
-    const save = async () => {
-      setSaving(true);
-      setError("");
-      try {
-        await app.services.jukebox.saveLikes(text(), original);
-        close();
-      } catch (failure) {
-        setError(`Could not save likes. ${describeError(failure)}`);
-      } finally {
-        setSaving(false);
-      }
-    };
-    return (
-      <div class="jukebox-likes-editor">
-        <TextArea label="Liked songs" monospace rows={18} initial={original} onInput={setText} />
-        <Status error={error()} />
-        <div class="dialog-actions">
-          <Button onClick={close}>Cancel</Button>
-          <Button kind="primary" disabled={saving() || text() === original} onClick={() => void save()}>Save</Button>
+  openDialog(
+    "Edit liked songs",
+    (close) => {
+      const [text, setText] = createSignal(original);
+      const [saving, setSaving] = createSignal(false);
+      const [error, setError] = createSignal("");
+      const save = async () => {
+        setSaving(true);
+        setError("");
+        try {
+          await app.services.jukebox.saveLikes(text(), original);
+          close();
+        } catch (failure) {
+          setError(`Could not save likes. ${describeError(failure)}`);
+        } finally {
+          setSaving(false);
+        }
+      };
+      return (
+        <div class="jukebox-likes-editor">
+          <TextArea label="Liked songs" monospace rows={18} initial={original} onInput={setText} />
+          <Status error={error()} />
+          <div class="dialog-actions">
+            <Button onClick={close}>Cancel</Button>
+            <Button kind="primary" disabled={saving() || text() === original} onClick={() => void save()}>
+              Save
+            </Button>
+          </div>
         </div>
-      </div>
-    );
-  }, { wide: true, resizable: true });
+      );
+    },
+    { wide: true, resizable: true },
+  );
 }

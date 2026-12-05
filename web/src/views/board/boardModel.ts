@@ -37,10 +37,7 @@ export function assigneeLabel(name: string): string {
  * Assignee choices (`AssigneeOptions`): Unassigned, You, agents before workers (by
  * name), then names already on the board's cards.
  */
-export function assigneeChoices(
-  board: ProjectBoard,
-  sessions: readonly SessionView[],
-): Choice[] {
+export function assigneeChoices(board: ProjectBoard, sessions: readonly SessionView[]): Choice[] {
   const choices: Choice[] = [];
   const seen = new Set<string>();
   const add = (value: string, label: string) => {
@@ -77,7 +74,11 @@ export function boardLabel(boards: readonly ProjectBoard[], board: ProjectBoard)
 
 /** The search matches key, former keys, title and description; `null` assignee is anyone. */
 /** The pane's board, else this device's last pick, else the first; a board that has gone falls through. */
-export function shownBoard(boards: readonly ProjectBoard[], pane: string | undefined, remembered: string | undefined): ProjectBoard | undefined {
+export function shownBoard(
+  boards: readonly ProjectBoard[],
+  pane: string | undefined,
+  remembered: string | undefined,
+): ProjectBoard | undefined {
   return boards.find((each) => each.id === pane) ?? boards.find((each) => each.id === remembered) ?? boards[0];
 }
 
@@ -85,8 +86,9 @@ export function cardMatches(card: BoardCard, search: string, assignee: string | 
   if (assignee !== null && card.assignee !== assignee) return false;
   const query = search.trim().toLowerCase();
   if (!query) return true;
-  return [card.key, ...card.previousKeys, card.title, card.description, ...card.labels]
-    .some((text) => text.toLowerCase().includes(query));
+  return [card.key, ...card.previousKeys, card.title, card.description, ...card.labels].some((text) =>
+    text.toLowerCase().includes(query),
+  );
 }
 
 /** Priorities the daemon accepts, lowest first; empty is none. */
@@ -131,7 +133,12 @@ export type PendingMove =
   | { readonly kind: "column"; readonly column: string; readonly before: string };
 
 /** The columns to draw: the pending move applied, then the filters. */
-export function boardColumns(board: ProjectBoard, search: string, assignee: string | null, pending: PendingMove | null): ColumnView[] {
+export function boardColumns(
+  board: ProjectBoard,
+  search: string,
+  assignee: string | null,
+  pending: PendingMove | null,
+): ColumnView[] {
   let columns = board.columns.map((column) => ({ id: column.id, name: column.name, cards: [...column.cards] }));
   if (pending?.kind === "column") {
     const moved = columns.find((column) => column.id === pending.column);
@@ -166,7 +173,11 @@ export function allCards(boards: readonly ProjectBoard[]): CardRef[] {
  * A card link target (`BoardCardLinks.Resolve`): links store card IDs; a typed key
  * resolves when it is unique, or to the card on the owner's board.
  */
-export function resolveCard(boards: readonly ProjectBoard[], owner: ProjectBoard | undefined, target: string): CardRef | undefined {
+export function resolveCard(
+  boards: readonly ProjectBoard[],
+  owner: ProjectBoard | undefined,
+  target: string,
+): CardRef | undefined {
   const cards = allCards(boards);
   const exact = cards.find(({ card }) => card.id === target);
   if (exact) return exact;
@@ -219,7 +230,13 @@ export function storedTarget(kind: string, typed: string, context: LinkContext, 
 }
 
 /** Whether the editor can save the link: non-empty, a real other card for `card`, not linked yet. */
-export function linkReady(kind: string, typed: string, card: BoardCard, context: LinkContext, picked?: WorktreeTarget): boolean {
+export function linkReady(
+  kind: string,
+  typed: string,
+  card: BoardCard,
+  context: LinkContext,
+  picked?: WorktreeTarget,
+): boolean {
   const target = typed.trim();
   if (!target) return false;
   if (kind === "card") {
@@ -243,9 +260,15 @@ export function linkSuggestions(kind: string, typed: string, card: BoardCard, co
       .filter((each) => each.card.id !== card.id)
       .map((each) => ({ value: each.card.id, label: `${each.card.key} · ${each.card.title} · ${each.board.name}` }));
   } else if (kind === "task") {
-    candidates = [...context.tasks.map((task) => ({ value: task.id, label: `${taskSummary(task)} · ${task.id}` })), ...sameKind];
+    candidates = [
+      ...context.tasks.map((task) => ({ value: task.id, label: `${taskSummary(task)} · ${task.id}` })),
+      ...sameKind,
+    ];
   } else if (kind === "worktree") {
-    candidates = [...context.worktrees.map((tree) => ({ value: tree.path, label: `${tree.project} / ${tree.label}` })), ...sameKind];
+    candidates = [
+      ...context.worktrees.map((tree) => ({ value: tree.path, label: `${tree.project} / ${tree.label}` })),
+      ...sameKind,
+    ];
   } else {
     candidates = sameKind;
   }
@@ -253,7 +276,8 @@ export function linkSuggestions(kind: string, typed: string, card: BoardCard, co
   const result: Choice[] = [];
   for (const choice of candidates) {
     if (!choice.value || seen.has(choice.value)) continue;
-    if (target && !choice.label.toLowerCase().includes(target) && !choice.value.toLowerCase().includes(target)) continue;
+    if (target && !choice.label.toLowerCase().includes(target) && !choice.value.toLowerCase().includes(target))
+      continue;
     if (card.links.some((link) => link.kind === kind && link.target === choice.value)) continue;
     seen.add(choice.value);
     result.push(choice);

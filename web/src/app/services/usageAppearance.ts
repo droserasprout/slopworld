@@ -52,7 +52,11 @@ const slotOf = (id: string | undefined) => usageIcons.find((icon) => icon.id && 
  * nobody else wears. Polled keys pick from the pool first, then the rest, each in
  * ordinal order, so a row's icon does not move as other windows come and go.
  */
-export function usageIconSlots(device: PreferenceLayer, active: readonly string[], others: readonly string[]): Map<string, IconSlot | undefined> {
+export function usageIconSlots(
+  device: PreferenceLayer,
+  active: readonly string[],
+  others: readonly string[],
+): Map<string, IconSlot | undefined> {
   const chosen = object(device.usageIcons);
   const choice = (key: string) => {
     const id = chosen[key];
@@ -84,13 +88,19 @@ export function usageIconSlots(device: PreferenceLayer, active: readonly string[
  * and weekly windows. Groups keep the order of their first row; rows without an icon
  * stand alone.
  */
-export function usageIconGroups<T>(rows: readonly T[], slot: (row: T) => IconSlot | undefined): { slot?: IconSlot; rows: T[] }[] {
+export function usageIconGroups<T>(
+  rows: readonly T[],
+  slot: (row: T) => IconSlot | undefined,
+): { slot?: IconSlot; rows: T[] }[] {
   const groups: { slot?: IconSlot; rows: T[] }[] = [];
   const bySlot = new Map<IconSlot, { slot?: IconSlot; rows: T[] }>();
   for (const row of rows) {
     const icon = slot(row);
     const group = icon && bySlot.get(icon);
-    if (group) { group.rows.push(row); continue; }
+    if (group) {
+      group.rows.push(row);
+      continue;
+    }
     const created = { slot: icon, rows: [row] };
     if (icon) bySlot.set(icon, created);
     groups.push(created);

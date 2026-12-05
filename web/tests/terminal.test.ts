@@ -1,7 +1,15 @@
 import { create } from "@bufbuild/protobuf";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TerminalFeed } from "../src/hub/terminal";
-import { acceptsImagePaste, choosePasteImage, MAX_PASTE_IMAGE_BYTES, PasteQueue, PasteRefused, readClipboard, writeClipboard } from "../src/platform/clipboard";
+import {
+  acceptsImagePaste,
+  choosePasteImage,
+  MAX_PASTE_IMAGE_BYTES,
+  PasteQueue,
+  PasteRefused,
+  readClipboard,
+  writeClipboard,
+} from "../src/platform/clipboard";
 import { terminalFontSpec } from "../src/platform/fonts";
 import { InputTimingSchema, ScreenViewSchema } from "../src/protocol/gen/slopworld_pb";
 import type { ClientPayload } from "../src/protocol/wire";
@@ -14,9 +22,20 @@ import { Selection } from "../src/terminal/selection";
 import { defaultTheme } from "../src/terminal/theme";
 
 // The scrolled count follows the extent unless a test sets it.
-const frame = (lines: string[], props: { history?: number; [key: string]: unknown } = {}) => toFrame(create(ScreenViewSchema, {
-  name: "agent", seq: 1n, cols: 20, rows: lines.length, history: 10, scrolled: BigInt(props.history ?? 10), lines, ...props,
-}), lines);
+const frame = (lines: string[], props: { history?: number; [key: string]: unknown } = {}) =>
+  toFrame(
+    create(ScreenViewSchema, {
+      name: "agent",
+      seq: 1n,
+      cols: 20,
+      rows: lines.length,
+      history: 10,
+      scrolled: BigInt(props.history ?? 10),
+      lines,
+      ...props,
+    }),
+    lines,
+  );
 
 describe("selection and links", () => {
   it("includes an entire wide/cluster glyph when hit on its continuation cell", () => {
@@ -59,7 +78,13 @@ describe("selection and links", () => {
     const wrapped = frame(["https://exam", "ple.org/path", ""], { cols: 12 });
     const href = { href: "https://example.org/path" };
     expect(linkAt(wrapped, { col: 5, row: 0 })).toMatchObject(href);
-    expect(linkAt(wrapped, { col: 7, row: 1 })).toMatchObject({ ...href, spans: [{ row: 0, start: 0, end: 12 }, { row: 1, start: 0, end: 12 }] });
+    expect(linkAt(wrapped, { col: 7, row: 1 })).toMatchObject({
+      ...href,
+      spans: [
+        { row: 0, start: 0, end: 12 },
+        { row: 1, start: 0, end: 12 },
+      ],
+    });
   });
 
   it("recognizes a path with its line number and prefers a URL on the same cell", () => {
@@ -70,7 +95,9 @@ describe("selection and links", () => {
       file: { session: "agent", path: "README.md", line: undefined },
     });
     expect(linkAt(frame(["plain words"]), { col: 2, row: 0 })).toBeUndefined();
-    expect(urlAt(frame(["go https://example.org/x now"], { cols: 40 }), { col: 5, row: 0 })?.spans).toEqual([{ row: 0, start: 3, end: 24 }]);
+    expect(urlAt(frame(["go https://example.org/x now"], { cols: 40 }), { col: 5, row: 0 })?.spans).toEqual([
+      { row: 0, start: 3, end: 24 },
+    ]);
   });
 });
 
@@ -83,7 +110,9 @@ describe("wheel routing", () => {
     expect(wheel.route(event(3), app, true, 16, 24)).toEqual({ kind: "history", lines: -3 });
     expect(wheel.route(event(-3), app, false, 16, 24)).toEqual({ kind: "mouse", action: "wheelup", count: 3 });
     expect(wheel.route(event(4, -6), { ...app, appMouse: false }, false, 16, 24)).toEqual({
-      kind: "keys", key: "Left", count: 6,
+      kind: "keys",
+      key: "Left",
+      count: 6,
     });
   });
 
@@ -112,10 +141,18 @@ describe("wheel routing", () => {
 describe("history feed", () => {
   function setup() {
     const sent: ClientPayload[] = [];
-    const feed = new TerminalFeed("agent", (message) => { sent.push(message); return true; }, {
-      setTimeout: (callback, ms) => setTimeout(callback, ms),
-      clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
-    }, () => 100);
+    const feed = new TerminalFeed(
+      "agent",
+      (message) => {
+        sent.push(message);
+        return true;
+      },
+      {
+        setTimeout: (callback, ms) => setTimeout(callback, ms),
+        clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+      },
+      () => 100,
+    );
     feed.receive(frame(["live"]));
     const lastScroll = () => {
       const request = sent.at(-1);
@@ -130,7 +167,7 @@ describe("history feed", () => {
   it("keeps a few captures in flight and defers a resize until returning live", () => {
     vi.useFakeTimers();
     const { feed, sent } = setup();
-    const scrolls = () => sent.flatMap((message) => message?.case === "scroll" ? [message.value!] : []);
+    const scrolls = () => sent.flatMap((message) => (message?.case === "scroll" ? [message.value!] : []));
     const at = (off: number) => scrolls().find((request) => request.off === off)!;
     feed.scrollBy(2);
     // The hole under the view, then lookahead, up to the in-flight limit.
@@ -209,10 +246,27 @@ describe("clipboard", () => {
     const log: string[] = [];
     const push = (text: string) => log.push(text);
     let release!: (text: string) => void;
-    queue.submit(new Promise<string>((resolve) => { release = resolve; }), () => true, push, () => push("error"));
+    queue.submit(
+      new Promise<string>((resolve) => {
+        release = resolve;
+      }),
+      () => true,
+      push,
+      () => push("error"),
+    );
     queue.perform(() => push("keypress"));
-    queue.submit(Promise.resolve("old run"), () => false, push, () => push("error"));
-    queue.submit(Promise.reject(new Error()), () => true, push, () => push("error"));
+    queue.submit(
+      Promise.resolve("old run"),
+      () => false,
+      push,
+      () => push("error"),
+    );
+    queue.submit(
+      Promise.reject(new Error()),
+      () => true,
+      push,
+      () => push("error"),
+    );
     release("clipboard");
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(log).toEqual(["clipboard", "keypress", "error"]);
@@ -222,8 +276,16 @@ describe("clipboard", () => {
 describe("renderer and latency", () => {
   function mockRenderer() {
     const ctx = {
-      fillRect: vi.fn(), fillText: vi.fn(), measureText: vi.fn(() => ({ width: 8 })), drawImage: vi.fn(),
-      setTransform: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
+      fillRect: vi.fn(),
+      fillText: vi.fn(),
+      measureText: vi.fn(() => ({ width: 8 })),
+      drawImage: vi.fn(),
+      setTransform: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      rect: vi.fn(),
+      clip: vi.fn(),
     };
     const canvas = () => ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
     const renderer = new TerminalRenderer(canvas(), defaultTheme, { family: "monospace", size: 14 }, canvas);
@@ -243,14 +305,29 @@ describe("renderer and latency", () => {
   it("draws a plain ASCII run in one call only when the font keeps it on the grid", () => {
     const grid = (advance: number) => {
       const ctx = {
-        fillRect: vi.fn(), fillText: vi.fn(), drawImage: vi.fn(), textRendering: "auto", font: "",
+        fillRect: vi.fn(),
+        fillText: vi.fn(),
+        drawImage: vi.fn(),
+        textRendering: "auto",
+        font: "",
         // CJK advances two cells: it never joins a one-cell batch.
-        measureText: vi.fn((text: string) => ({ width: [...text].reduce((sum, ch) => sum + (ch > "\u3000" ? 2 : 1), 0) * advance })),
-        setTransform: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
-        translate: vi.fn(), scale: vi.fn(),
+        measureText: vi.fn((text: string) => ({
+          width: [...text].reduce((sum, ch) => sum + (ch > "\u3000" ? 2 : 1), 0) * advance,
+        })),
+        setTransform: vi.fn(),
+        save: vi.fn(),
+        restore: vi.fn(),
+        beginPath: vi.fn(),
+        rect: vi.fn(),
+        clip: vi.fn(),
+        translate: vi.fn(),
+        scale: vi.fn(),
       };
       const canvas = () => ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
-      new TerminalRenderer(canvas(), defaultTheme, { family: "monospace", size: 14 }, canvas).paint(frame(["ab->cd", "日本"]), false);
+      new TerminalRenderer(canvas(), defaultTheme, { family: "monospace", size: 14 }, canvas).paint(
+        frame(["ab->cd", "日本"]),
+        false,
+      );
       return ctx.fillText.mock.calls.map((call) => call[0]);
     };
     // Monospace: the ASCII row is one call; the wide glyphs stay one call each.
@@ -259,13 +336,26 @@ describe("renderer and latency", () => {
 
   it("draws one-cell symbols beside ASCII in one call and fits wider ones alone", () => {
     const ctx = {
-      fillRect: vi.fn(), fillText: vi.fn(), drawImage: vi.fn(), textRendering: "auto", font: "",
+      fillRect: vi.fn(),
+      fillText: vi.fn(),
+      drawImage: vi.fn(),
+      textRendering: "auto",
+      font: "",
       measureText: vi.fn((text: string) => ({ width: [...text].reduce((sum, ch) => sum + (ch === "⏺" ? 12 : 8), 0) })),
-      setTransform: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
-      translate: vi.fn(), scale: vi.fn(),
+      setTransform: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      rect: vi.fn(),
+      clip: vi.fn(),
+      translate: vi.fn(),
+      scale: vi.fn(),
     };
     const canvas = () => ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
-    new TerminalRenderer(canvas(), defaultTheme, { family: "monospace", size: 14 }, canvas).paint(frame(["│ ab │⏺ ok"]), false);
+    new TerminalRenderer(canvas(), defaultTheme, { family: "monospace", size: 14 }, canvas).paint(
+      frame(["│ ab │⏺ ok"]),
+      false,
+    );
     expect(ctx.fillText.mock.calls.map((call) => call[0])).toEqual(["│ ab │", "⏺", " ok"]);
   });
 
@@ -273,12 +363,23 @@ describe("renderer and latency", () => {
     const calls = (joins: boolean) => {
       let whole = true;
       const ctx = {
-        fillRect: vi.fn(), drawImage: vi.fn(), font: "", fillStyle: "",
+        fillRect: vi.fn(),
+        drawImage: vi.fn(),
+        font: "",
+        fillStyle: "",
         measureText: vi.fn((text: string) => ({ width: text.length * 8 })),
-        fillText: vi.fn((text: string) => { whole = text.length > 1; }),
-        getImageData: vi.fn((_x: number, _y: number, width: number, height: number) =>
-          ({ data: new Uint8ClampedArray(width * height * 4).fill(joins && whole ? 255 : 0) })),
-        setTransform: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
+        fillText: vi.fn((text: string) => {
+          whole = text.length > 1;
+        }),
+        getImageData: vi.fn((_x: number, _y: number, width: number, height: number) => ({
+          data: new Uint8ClampedArray(width * height * 4).fill(joins && whole ? 255 : 0),
+        })),
+        setTransform: vi.fn(),
+        save: vi.fn(),
+        restore: vi.fn(),
+        beginPath: vi.fn(),
+        rect: vi.fn(),
+        clip: vi.fn(),
       };
       const canvas = () => ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
       const renderer = new TerminalRenderer(canvas(), defaultTheme, { family: "monospace", size: 14 }, canvas);
@@ -294,9 +395,17 @@ describe("renderer and latency", () => {
 
   it("draws emoji presentation with the color faces first and keeps a joined sequence whole", () => {
     const ctx = {
-      fillRect: vi.fn(), drawImage: vi.fn(), textRendering: "auto", font: "",
+      fillRect: vi.fn(),
+      drawImage: vi.fn(),
+      textRendering: "auto",
+      font: "",
       measureText: vi.fn(() => ({ width: 8 })),
-      setTransform: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
+      setTransform: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      rect: vi.fn(),
+      clip: vi.fn(),
       fillText: vi.fn(),
     };
     const drawn: [string, string][] = [];
@@ -304,8 +413,10 @@ describe("renderer and latency", () => {
     const canvas = () => ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
     const font = { family: '"Mono", monospace', emoji: '"Noto Color Emoji", "Mono", monospace', size: 14 };
     // A wide default-emoji base, a ZWJ cluster from the daemon, then a text-default arrow.
-    new TerminalRenderer(canvas(), defaultTheme, font, canvas)
-      .paint(frame(["😐\x1b[3G\x1b[4;2z😶\u200d🌫\ufe0f\x1b[5G↔"]), false);
+    new TerminalRenderer(canvas(), defaultTheme, font, canvas).paint(
+      frame(["😐\x1b[3G\x1b[4;2z😶\u200d🌫\ufe0f\x1b[5G↔"]),
+      false,
+    );
     expect(drawn).toEqual([
       ["😐", '14px "Noto Color Emoji", "Mono", monospace'],
       ["😶\u200d🌫\ufe0f", '14px "Noto Color Emoji", "Mono", monospace'],
@@ -314,7 +425,16 @@ describe("renderer and latency", () => {
   });
 
   it("asks for emoji presentation only where Unicode does", () => {
-    for (const glyph of ["😐", "😶\u200d🌫\ufe0f", "🙂\u200d↔", "☺\ufe0f", "1\ufe0f\u20e3", "👍🏽", "🇫🇷", "🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}"]) {
+    for (const glyph of [
+      "😐",
+      "😶\u200d🌫\ufe0f",
+      "🙂\u200d↔",
+      "☺\ufe0f",
+      "1\ufe0f\u20e3",
+      "👍🏽",
+      "🇫🇷",
+      "🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}",
+    ]) {
       expect(wantsEmoji(glyph), glyph).toBe(true);
     }
     for (const glyph of ["↔", "☺", "😐\ufe0e", "©", "a", "界"]) expect(wantsEmoji(glyph), glyph).toBe(false);
@@ -323,7 +443,11 @@ describe("renderer and latency", () => {
   it("scrolls history by moving painted rows, and between lines without painting", () => {
     const { ctx, renderer } = mockRenderer();
     const lines = ["a", "b", "c", "d"];
-    const view = (rows: string[], off: number, shift = 0, below?: string) => ({ ...frame(rows, { off }), shift, below });
+    const view = (rows: string[], off: number, shift = 0, below?: string) => ({
+      ...frame(rows, { off }),
+      shift,
+      below,
+    });
     renderer.paint(view(lines, 2), false);
     ctx.fillText.mockClear();
     // Half a line further: the same rows, composited lower.
@@ -341,12 +465,26 @@ describe("renderer and latency", () => {
     latency.enabled = true;
     const id = latency.start("agent", 200)!;
     expect(id).toMatch(/^[0-9a-f]{32}$/);
-    latency.receive(frame(["a"], { seq: 2n, inputTimings: [create(InputTimingSchema, {
-      id, receivedUs: 300_000n, tmuxUs: 301_000n, tmuxDoneUs: 304_000n, sendUs: 307_000n,
-    })] }));
+    latency.receive(
+      frame(["a"], {
+        seq: 2n,
+        inputTimings: [
+          create(InputTimingSchema, {
+            id,
+            receivedUs: 300_000n,
+            tmuxUs: 301_000n,
+            tmuxDoneUs: 304_000n,
+            sendUs: 307_000n,
+          }),
+        ],
+      }),
+    );
     latency.paint(frame(["ab"], { seq: 3n }), 218);
     expect(latency.report(218)).toMatchObject({
-      samples: 1, clientMs: { p95: 18 }, daemonMs: { p95: 7 }, tmuxMs: { p95: 3 },
+      samples: 1,
+      clientMs: { p95: 18 },
+      daemonMs: { p95: 7 },
+      tmuxMs: { p95: 3 },
     });
     latency.start("agent", 219);
     latency.reset("agent");

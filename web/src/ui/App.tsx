@@ -3,21 +3,21 @@
 
 import { onSettled, Show } from "solid-js";
 import { useApp } from "../app/context";
+import { sidebarTabs } from "../sidebar/registry";
 import { openJukeboxMenu } from "../views/jukebox/jukeboxMenu";
 import { toggleSettings } from "../views/settings/SettingsView";
-import { Sidebar, SidebarBookmark } from "./Sidebar";
-import { sidebarTabs } from "../sidebar/registry";
-import { TopBarContext } from "./TopBarContext";
 import { chordOf, normalizeChord } from "../workspace/commands";
 import { CommandPalette } from "./CommandPalette";
-import { Overlays } from "./kit/Dialogs";
-import { Notices } from "./kit/notice";
 import { Bubble } from "./kit/bubble";
+import { Overlays } from "./kit/Dialogs";
+import { Icon } from "./kit/Icon";
+import { Notices } from "./kit/notice";
 import { useValue } from "./reactive";
+import { Sidebar, SidebarBookmark } from "./Sidebar";
 import { StatusBar } from "./statusbar/StatusBar";
+import { TopBarContext } from "./TopBarContext";
 import { UsageWidget } from "./topbar/UsageWidget";
 import { WorkspaceView } from "./WorkspaceView";
-import { Icon } from "./kit/Icon";
 
 export function App() {
   const app = useApp();
@@ -69,17 +69,45 @@ export function App() {
           <header class="topbar">
             <TopBarContext />
             <UsageWidget />
-            <button type="button" class="topbar-button" onClick={() => app.workspace.paletteOpen.set(true)} title="Command palette (Ctrl+`)" aria-label="Command palette">
+            <button
+              type="button"
+              class="topbar-button"
+              onClick={() => app.workspace.paletteOpen.set(true)}
+              title="Command palette (Ctrl+`)"
+              aria-label="Command palette"
+            >
               <Icon slot="command" />
             </button>
             <Show when={layers().device.statusbarBoard !== false}>
-              <button type="button" class="topbar-button" aria-label="Board" title={`Board${boardKeys()}`}
-                onClick={() => app.commands.run("board.toggle")}><Icon slot="board" /></button>
+              <button
+                type="button"
+                class="topbar-button"
+                aria-label="Board"
+                title={`Board${boardKeys()}`}
+                onClick={() => app.commands.run("board.toggle")}
+              >
+                <Icon slot="board" />
+              </button>
             </Show>
-            <button type="button" class="topbar-button" aria-label="Jukebox" title="Jukebox" aria-haspopup="menu"
-              onClick={(event) => openJukeboxMenu(app, event.currentTarget)}><Icon slot="music" /></button>
-            <button type="button" class="topbar-button" aria-label="Settings" title="Settings"
-              onClick={() => toggleSettings(app)}><Icon slot="gear" /></button>
+            <button
+              type="button"
+              class="topbar-button"
+              aria-label="Jukebox"
+              title="Jukebox"
+              aria-haspopup="menu"
+              onClick={(event) => openJukeboxMenu(app, event.currentTarget)}
+            >
+              <Icon slot="music" />
+            </button>
+            <button
+              type="button"
+              class="topbar-button"
+              aria-label="Settings"
+              title="Settings"
+              onClick={() => toggleSettings(app)}
+            >
+              <Icon slot="gear" />
+            </button>
           </header>
           <main class={["main", { offline: status().kind !== "connected" }]}>
             <WorkspaceView />

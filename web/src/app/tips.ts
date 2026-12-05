@@ -9,7 +9,8 @@ const SAD = " (";
 
 /** Non-blank, non-`#` lines with the trailing sad marker removed. */
 export function parseTips(text: string): string[] {
-  return text.split(/\r?\n/)
+  return text
+    .split(/\r?\n/)
     .filter((line) => line.trim() !== "" && !line.startsWith("#"))
     .map((line) => (line.endsWith(SAD) ? line.slice(0, -SAD.length) : line));
 }

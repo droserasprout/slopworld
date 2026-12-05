@@ -8,13 +8,13 @@
 
 import type { Services } from "../../app/services";
 import { Value } from "../../hub/value";
-import { matchesStatus, parseAgentStatus } from "../agents/agentModel";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import type { Workspace } from "../../workspace/workspace";
+import { matchesStatus, parseAgentStatus } from "../agents/agentModel";
 import { foldedIds, setFolded } from "./folds";
 import { ViewHistory, type ViewLocation } from "./history";
-import { flatten, OPEN_SECTION, sessionOrder, type FlatRow, type ViewNode } from "./nodes";
-import { openViewNodes, workspaceTree, type AgentTreeInput } from "./policy";
+import { type FlatRow, flatten, OPEN_SECTION, sessionOrder, type ViewNode } from "./nodes";
+import { type AgentTreeInput, openViewNodes, workspaceTree } from "./policy";
 
 export function statusFilter(device: Readonly<Record<string, unknown>>): (session: SessionView) => boolean {
   const mask = parseAgentStatus(device.sidebarAgentStatus);
@@ -56,7 +56,10 @@ export class SidebarModel {
   #files: ReadonlySet<string>;
   #restoring = false;
 
-  constructor(private readonly services: Services, private readonly workspace: Workspace) {
+  constructor(
+    private readonly services: Services,
+    private readonly workspace: Workspace,
+  ) {
     this.#files = new Set(this.openFiles().map(({ paneId }) => paneId));
     workspace.focused.subscribe(() => {
       this.#rememberFocus();
@@ -81,11 +84,15 @@ export class SidebarModel {
     if (view !== "terminal") return "";
     const session = this.services.sessions.catalog.value.get()?.find(({ name }) => name === props.session);
     switch (session?.intent) {
-      case "search": return "search";
-      case "diff": return "git";
+      case "search":
+        return "search";
+      case "diff":
+        return "git";
       case "view":
-      case "edit": return "files";
-      default: return "agents";
+      case "edit":
+        return "files";
+      default:
+        return "agents";
     }
   }
 
@@ -133,8 +140,9 @@ export class SidebarModel {
       if (location.tab !== "agents") this.workspace.revealSidebarTab(location.tab);
       const props = location.props ?? {};
       // A stale target leaves the tab visible; there is nothing else to show.
-      const gone = location.view === "terminal"
-        && !this.services.sessions.catalog.value.get()?.some(({ name }) => name === props.session);
+      const gone =
+        location.view === "terminal" &&
+        !this.services.sessions.catalog.value.get()?.some(({ name }) => name === props.session);
       if (location.view && !gone) this.workspace.show(location.view, { ...props });
     } finally {
       this.#restoring = false;

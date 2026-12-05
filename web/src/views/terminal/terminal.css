@@ -1,55 +1,141 @@
-.terminal-view { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.terminal-body { position: relative; flex: 1; min-height: 0; padding: 8px; background: var(--bg); overflow: hidden; cursor: text; touch-action: none; user-select: none; }
-.terminal-canvas { display: block; }
-.terminal-waiting { position: absolute; inset: 0; display: grid; place-items: center; color: var(--fg-muted); }
+.terminal-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.terminal-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 8px;
+  background: var(--bg);
+  overflow: hidden;
+  cursor: text;
+  touch-action: none;
+  user-select: none;
+}
+.terminal-canvas {
+  display: block;
+}
+.terminal-waiting {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--fg-muted);
+}
 .terminal-badge {
-  position: absolute; top: 6px; right: 10px; font-size: var(--text-xs);
-  color: var(--accent-fg); background: var(--accent); border: 0; border-radius: var(--radius-sm); padding: 0 6px; cursor: pointer;
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  font-size: var(--text-xs);
+  color: var(--accent-fg);
+  background: var(--accent);
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 0 6px;
+  cursor: pointer;
 }
 .terminal-input {
-  position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0;
-  border: 0; padding: 0; resize: none; overflow: hidden;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  border: 0;
+  padding: 0;
+  resize: none;
+  overflow: hidden;
 }
 
 .terminal-feedback {
-  position: absolute; bottom: 6px; left: 8px;
-  padding: 2px 6px; color: var(--fg); background: var(--surface-2);
-  border-radius: var(--radius-sm); font-size: var(--text-xs);
+  position: absolute;
+  bottom: 6px;
+  left: 8px;
+  padding: 2px 6px;
+  color: var(--fg);
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
   pointer-events: none;
 }
 
-.terminal-body { background: var(--terminal-background, var(--bg)); }
+.terminal-body {
+  background: var(--terminal-background, var(--bg));
+}
 /* Stopped session: centered action grid. */
 .terminal-stopped {
-  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: var(--space-4); background: var(--bg); color: var(--fg-muted);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  background: var(--bg);
+  color: var(--fg-muted);
 }
-.terminal-stopped p { margin: 0; font-size: var(--text-lg); }
+.terminal-stopped p {
+  margin: 0;
+  font-size: var(--text-lg);
+}
 .terminal-actions {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: var(--space-3);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: var(--space-3);
   width: min(440px, 90%);
 }
 .terminal-action {
-  display: flex; flex-direction: column; align-items: center; gap: var(--space-2);
-  padding: var(--space-4) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md);
-  background: var(--surface-1); color: var(--fg); cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  color: var(--fg);
+  cursor: pointer;
 }
-.terminal-action:hover:not(:disabled) { background: var(--surface-2); border-color: var(--accent); }
-.terminal-action:disabled { opacity: 0.45; cursor: default; }
-.terminal-action.danger span { color: var(--danger); }
-.terminal-action kbd { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg-faint); }
+.terminal-action:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--accent);
+}
+.terminal-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.terminal-action.danger span {
+  color: var(--danger);
+}
+.terminal-action kbd {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--fg-faint);
+}
 
 /* Daemon away: one line over the top of the pane (`DrawOfflineBanner`). */
 .terminal-offline {
-  position: absolute; top: 0; left: 0; right: 0; z-index: 2;
-  padding: 2px 8px; text-align: center; font-size: var(--text-xs);
-  color: var(--fg); background: var(--surface-2); border-bottom: 1px solid var(--line);
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  padding: 2px 8px;
+  text-align: center;
+  font-size: var(--text-xs);
+  color: var(--fg);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
   pointer-events: none;
 }
 
 /* Link under the pointer: a wash and an underline over the text (`DrawHover`). */
 .terminal-link-hover {
-  position: absolute; pointer-events: none;
+  position: absolute;
+  pointer-events: none;
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   border-bottom: 2px solid var(--accent);
   box-sizing: border-box;
@@ -57,25 +143,64 @@
 
 /* History scrollbar: a narrow chip with a wider grab area at the right edge. */
 .terminal-history-bar {
-  position: absolute; top: 8px; bottom: 8px; right: 0; width: 14px; z-index: 1; cursor: default;
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  right: 0;
+  width: 14px;
+  z-index: 1;
+  cursor: default;
 }
 .terminal-history-thumb {
-  position: absolute; right: 3px; width: 5px; border-radius: 3px;
-  background: var(--fg-faint); opacity: 0.7;
+  position: absolute;
+  right: 3px;
+  width: 5px;
+  border-radius: 3px;
+  background: var(--fg-faint);
+  opacity: 0.7;
 }
 .terminal-history-bar:hover .terminal-history-thumb,
-.terminal-history-bar.dragging .terminal-history-thumb { width: 7px; opacity: 1; }
+.terminal-history-bar.dragging .terminal-history-thumb {
+  width: 7px;
+  opacity: 1;
+}
 
 /* Touch bubble: long-press actions above the finger. */
 .terminal-bubble {
-  position: absolute; z-index: 2; display: flex; gap: 2px; padding: 3px;
-  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-md);
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
   box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
 }
 .terminal-bubble button {
-  display: grid; place-items: center; width: 44px; height: 40px; padding: 0;
-  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--fg); cursor: pointer;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
 }
-.terminal-bubble button:active { background: var(--surface-1); }
-.terminal-bubble svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
-.terminal-bubble circle { fill: currentColor; stroke: none; }
+.terminal-bubble button:active {
+  background: var(--surface-1);
+}
+.terminal-bubble svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.terminal-bubble circle {
+  fill: currentColor;
+  stroke: none;
+}

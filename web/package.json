@@ -7,7 +7,8 @@
     "generate": "buf generate ../shared --template buf.gen.yaml --path ../shared/slopworld.proto",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "check": "tsc --noEmit && tsc --noEmit -p e2e",
+    "check": "tsc --noEmit && tsc --noEmit -p e2e && biome ci .",
+    "format": "biome check --write .",
     "test": "vitest run",
     "tauri": "tauri",
     "e2e": "playwright test"
@@ -23,6 +24,7 @@
     "solid-js": "2.0.3"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.10",
     "@bufbuild/buf": "1.75.0",
     "@bufbuild/protoc-gen-es": "2.17.0",
     "@playwright/test": "1.65.1",

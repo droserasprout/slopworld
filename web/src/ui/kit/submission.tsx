@@ -9,7 +9,9 @@ export function useSubmission() {
   const [error, setError] = createSignal<string | null>(null);
   let pending = false;
   let disposed = false;
-  onSettled(() => () => { disposed = true; });
+  onSettled(() => () => {
+    disposed = true;
+  });
 
   async function run<T>(work: () => Promise<T>, complete?: (result: T) => void) {
     if (pending || disposed) return;
@@ -31,14 +33,25 @@ export function useSubmission() {
 }
 
 export function FormActions(props: {
-  close: () => void; busy: boolean; error: string | null; submit: string; disabled?: boolean; danger?: boolean;
+  close: () => void;
+  busy: boolean;
+  error: string | null;
+  submit: string;
+  disabled?: boolean;
+  danger?: boolean;
 }) {
   return (
     <>
-      <div role="status"><Status busy={props.busy} error={props.error} /></div>
+      <div role="status">
+        <Status busy={props.busy} error={props.error} />
+      </div>
       <footer class="dialog-actions">
-        <Button onClick={props.close} disabled={props.busy}>Cancel</Button>
-        <Button type="submit" kind={props.danger ? "danger" : "primary"} disabled={props.busy || props.disabled}>{props.submit}</Button>
+        <Button onClick={props.close} disabled={props.busy}>
+          Cancel
+        </Button>
+        <Button type="submit" kind={props.danger ? "danger" : "primary"} disabled={props.busy || props.disabled}>
+          {props.submit}
+        </Button>
       </footer>
     </>
   );

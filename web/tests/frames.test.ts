@@ -13,13 +13,18 @@ describe("row deltas", () => {
   it("expands deltas against the last live frame", () => {
     const deltas = new LiveDeltas();
     expect(deltas.expand(screen({ name: "s", seq: 1n, lines: ["a", "b"] }))).toEqual(["a", "b"]);
-    expect(deltas.expand(screen({ name: "s", seq: 2n, baseSeq: 1n, deltaRows: [1], lines: ["c"] }))).toEqual(["a", "c"]);
+    expect(deltas.expand(screen({ name: "s", seq: 2n, baseSeq: 1n, deltaRows: [1], lines: ["c"] }))).toEqual([
+      "a",
+      "c",
+    ]);
   });
 
   it("rejects a delta whose base was skipped", () => {
     const deltas = new LiveDeltas();
     deltas.expand(screen({ name: "s", seq: 1n, lines: ["a"] }));
-    expect(() => deltas.expand(screen({ name: "s", seq: 3n, baseSeq: 2n, deltaRows: [0], lines: ["x"] }))).toThrow(DeltaError);
+    expect(() => deltas.expand(screen({ name: "s", seq: 3n, baseSeq: 2n, deltaRows: [0], lines: ["x"] }))).toThrow(
+      DeltaError,
+    );
   });
 
   it("rejects a delta with no baseline on this socket", () => {

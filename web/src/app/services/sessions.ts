@@ -85,8 +85,10 @@ export class Sessions {
         requireConnection(this.hub, generation);
         return;
       }
-      await this.#awaitSession(generation, name, (entry) =>
-        !source.launch?.stateId || entry.launch?.stateId === source.launch.stateId,
+      await this.#awaitSession(
+        generation,
+        name,
+        (entry) => !source.launch?.stateId || entry.launch?.stateId === source.launch.stateId,
       );
       requireConnection(this.hub, generation);
       handoff(name);
@@ -99,10 +101,13 @@ export class Sessions {
       this.#assertIdentity(session, true);
       await this.hub.call(actionRoutes[action], "POST", { params: { name: session.name } });
       if (action === "resume") {
-        return this.#awaitSession(generation, session.name, (entry) =>
-          entry.runtime?.alive === true &&
-          entry.launch?.stateId === session.launch?.stateId &&
-          (!session.runtime?.alive || entry.runtime.runId !== session.runtime.runId),
+        return this.#awaitSession(
+          generation,
+          session.name,
+          (entry) =>
+            entry.runtime?.alive === true &&
+            entry.launch?.stateId === session.launch?.stateId &&
+            (!session.runtime?.alive || entry.runtime.runId !== session.runtime.runId),
         );
       }
       await this.catalog.refresh();
@@ -117,15 +122,11 @@ export class Sessions {
   }
 
   async remove(session: SessionView): Promise<void> {
-    await this.#change(session, () =>
-      this.hub.call("session", "DELETE", { params: { name: session.name } }),
-    );
+    await this.#change(session, () => this.hub.call("session", "DELETE", { params: { name: session.name } }));
   }
 
   async resetState(session: SessionView): Promise<void> {
-    await this.#change(session, () =>
-      this.hub.call("sessionStateReset", "POST", { params: { name: session.name } }),
-    );
+    await this.#change(session, () => this.hub.call("sessionStateReset", "POST", { params: { name: session.name } }));
   }
 
   async savePermissions(session: SessionView, body: RequestOf<"agentPermissions", "PUT">): Promise<void> {
@@ -172,8 +173,11 @@ export class Sessions {
 
   #assertIdentity(session: SessionView, matchRun = false): void {
     const current = this.catalog.value.get()?.find(({ name }) => name === session.name);
-    if (!current || current.launch?.stateId !== session.launch?.stateId ||
-        (matchRun && current.runtime?.runId !== session.runtime?.runId)) {
+    if (
+      !current ||
+      current.launch?.stateId !== session.launch?.stateId ||
+      (matchRun && current.runtime?.runId !== session.runtime?.runId)
+    ) {
       throw new Error("The session has changed. Select it again to retry.");
     }
   }
@@ -223,7 +227,11 @@ export class Sessions {
       const offCatalog = this.catalog.value.subscribe(check);
       const timer = this.hub.clock.setTimeout(() => {
         finish();
-        reject(new Error(this.catalog.error.get() ?? `The daemon accepted the request, but ${name} has not appeared in the catalog.`));
+        reject(
+          new Error(
+            this.catalog.error.get() ?? `The daemon accepted the request, but ${name} has not appeared in the catalog.`,
+          ),
+        );
       }, 10_000);
       void this.catalog.refresh();
     });

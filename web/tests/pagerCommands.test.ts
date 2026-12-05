@@ -1,14 +1,28 @@
 // Host reader command lines.
 import { describe, expect, it } from "vitest";
 import {
-  diffCommand, editorCommand, fileActionCommand, fileCommand, filePager, highlightEngine, isEditorCommand,
-  isPagerCommand, lessEnv, pagerCommand, pipePager, quote, themedCommand, words,
+  diffCommand,
+  editorCommand,
+  fileActionCommand,
+  fileCommand,
+  filePager,
+  highlightEngine,
+  isEditorCommand,
+  isPagerCommand,
+  lessEnv,
+  pagerCommand,
+  pipePager,
+  quote,
+  themedCommand,
+  words,
 } from "../src/views/readers/pagerCommands";
 
 describe("pager commands", () => {
   it("moor preserves highlighting and reader navigation", () => {
     const pager = "'/opt/my tools/moor' -- {file}";
-    expect(pipePager(pager)).toBe("'/opt/my tools/moor' --no-linenumbers --shift=1 --terminal-fg --lang=text --mousemode=select --");
+    expect(pipePager(pager)).toBe(
+      "'/opt/my tools/moor' --no-linenumbers --shift=1 --terminal-fg --lang=text --mousemode=select --",
+    );
     const numbered = filePager(pager, true);
     expect(numbered).toContain("--mousemode=select");
     expect(numbered).toContain("--no-linenumbers=false");
@@ -38,15 +52,20 @@ describe("pager commands", () => {
   });
 
   it("file action paths are never reinterpreted as placeholders", () => {
-    expect(fileActionCommand(
-      "cat {{ absolute_path }} {{ relative_path }}",
-      "/tmp/{{ absolute_path }}'{{ relative_path }}$(id)",
-      "{{ absolute_path }}'{{ relative_path }}$(id)",
-    )).toBe("cat '/tmp/{{ absolute_path }}'\\''{{ relative_path }}$(id)' '{{ absolute_path }}'\\''{{ relative_path }}$(id)'");
+    expect(
+      fileActionCommand(
+        "cat {{ absolute_path }} {{ relative_path }}",
+        "/tmp/{{ absolute_path }}'{{ relative_path }}$(id)",
+        "{{ absolute_path }}'{{ relative_path }}$(id)",
+      ),
+    ).toBe(
+      "cat '/tmp/{{ absolute_path }}'\\''{{ relative_path }}$(id)' '{{ absolute_path }}'\\''{{ relative_path }}$(id)'",
+    );
     const path = "/repo/{{ relative_path }}'s.txt";
     const relative = "{{ absolute_path }}'s.txt";
-    expect(fileActionCommand("ls -- {{ absolute_path }} {{ relative_path }}", path, relative))
-      .toBe("ls -- " + quote(path) + " " + quote(relative));
+    expect(fileActionCommand("ls -- {{ absolute_path }} {{ relative_path }}", path, relative)).toBe(
+      "ls -- " + quote(path) + " " + quote(relative),
+    );
     expect(fileActionCommand("ls --", path, relative)).toBe("ls -- " + quote(path));
   });
 
@@ -59,8 +78,9 @@ describe("pager commands", () => {
     const editor = '"/opt/my tools/micro"';
     expect(editorCommand(editor, "/a", 7)).toBe(editor + " -clipboard terminal '/a' +7");
     expect(isEditorCommand(editor, editorCommand(editor, "/a"))).toBe(true);
-    expect(themedCommand("highlight --title 'a -- b %s'\t--\t%s", "dark"))
-      .toBe("highlight --title 'a -- b %s'\t--style='dark' --\t%s");
+    expect(themedCommand("highlight --title 'a -- b %s'\t--\t%s", "dark")).toBe(
+      "highlight --title 'a -- b %s'\t--style='dark' --\t%s",
+    );
     expect(themedCommand("highlight --", "dark")).toBe("highlight --style='dark' --");
     expect(themedCommand("highlight %s", "dark")).toBe("highlight --style='dark' %s");
   });
@@ -68,31 +88,39 @@ describe("pager commands", () => {
   it("line numbers belong to source views", () => {
     expect(filePager("less", true)).toBe("less -N --shift=1 --wheel-lines=1");
     expect(filePager("less -N", false)).toBe("less -N -+N --shift=1 --wheel-lines=1");
-    expect(filePager("bat --paging=always", true))
-      .toBe("bat --paging=always --style=numbers --decorations=always --wrap=never --pager 'less -RS --shift=1 --wheel-lines=1'");
-    expect(filePager("bat --style=numbers -- {file}", false))
-      .toBe("bat --style=numbers --style=plain --decorations=never --wrap=never --pager 'less -RS --shift=1 --wheel-lines=1' -- {file}");
-    expect(pipePager("bat --paging=always --style=numbers").endsWith(
-      "--style=plain --decorations=never --color=never --language=txt --wrap=never --pager 'less -RS --shift=1 --wheel-lines=1'",
-    )).toBe(true);
+    expect(filePager("bat --paging=always", true)).toBe(
+      "bat --paging=always --style=numbers --decorations=always --wrap=never --pager 'less -RS --shift=1 --wheel-lines=1'",
+    );
+    expect(filePager("bat --style=numbers -- {file}", false)).toBe(
+      "bat --style=numbers --style=plain --decorations=never --wrap=never --pager 'less -RS --shift=1 --wheel-lines=1' -- {file}",
+    );
+    expect(
+      pipePager("bat --paging=always --style=numbers").endsWith(
+        "--style=plain --decorations=never --color=never --language=txt --wrap=never --pager 'less -RS --shift=1 --wheel-lines=1'",
+      ),
+    ).toBe(true);
     expect(filePager("bat --pager 'less -R'", true)).not.toContain("less -RS");
     const first = diffCommand("git diff HEAD", "bat --paging=always", true);
     const second = diffCommand(first, "bat --paging=always", false);
-    expect(second).toContain("git -c delta.line-numbers=false -c delta.max-line-length=0 -c delta.max-syntax-highlighting-length=0 diff HEAD");
+    expect(second).toContain(
+      "git -c delta.line-numbers=false -c delta.max-line-length=0 -c delta.max-syntax-highlighting-length=0 diff HEAD",
+    );
     expect(second).not.toContain("delta.line-numbers=true");
     expect(filePager("custom-pager", true)).toBe("custom-pager");
   });
 
   it("diff pager overrides replace safely", () => {
     expect(pipePager("less -- {file}")).toBe("less -+N -S --shift=1 --wheel-lines=1 --");
-    expect(pipePager("bat -- {file}"))
-      .toBe("bat --style=plain --decorations=never --color=never --language=txt --wrap=never --pager 'less -RS --shift=1 --wheel-lines=1' --");
+    expect(pipePager("bat -- {file}")).toBe(
+      "bat --style=plain --decorations=never --color=never --language=txt --wrap=never --pager 'less -RS --shift=1 --wheel-lines=1' --",
+    );
     const first = diffCommand("git diff -- 'file name'", "less --prompt=it's");
     expect(diffCommand(first, "less -N")).toBe(
       "env LESSANSIENDCHARS=mK DELTA_PAGER='less -N -+N -S --shift=1 --wheel-lines=1' git -c delta.line-numbers=true -c delta.max-line-length=0 -c delta.max-syntax-highlighting-length=0 diff -- 'file name'",
     );
-    expect(diffCommand("env DELTA_PAGER='less' git -c delta.line-numbers=false diff", "bat --paging=always"))
-      .toBe(diffCommand("git diff", "bat --paging=always"));
+    expect(diffCommand("env DELTA_PAGER='less' git -c delta.line-numbers=false diff", "bat --paging=always")).toBe(
+      diffCommand("git diff", "bat --paging=always"),
+    );
     expect(diffCommand(diffCommand("git diff", "less"), "more")).toBe(
       "env LESSANSIENDCHARS=mK DELTA_PAGER='more' git -c delta.line-numbers=true -c delta.max-line-length=0 -c delta.max-syntax-highlighting-length=0 diff",
     );
@@ -112,9 +140,15 @@ describe("pager commands", () => {
 
   it("profile code themes preserve pager command boundaries", () => {
     expect(themedCommand("bat --color=always -- %s", "ansi")).toBe("bat --color=always --theme='ansi' -- %s");
-    expect(diffCommand("git diff", "less", true, "ansi").startsWith("env BAT_THEME='ansi' LESSANSIENDCHARS=mK DELTA_PAGER=")).toBe(true);
-    expect(themedCommand("bat --color=always -- %s", "Monokai Extended")).toBe("bat --color=always --theme='Monokai Extended' -- %s");
-    expect(themedCommand("pygmentize -O style=monokai", "friendly")).toBe("pygmentize -O style=monokai -P 'style=friendly'");
+    expect(
+      diffCommand("git diff", "less", true, "ansi").startsWith("env BAT_THEME='ansi' LESSANSIENDCHARS=mK DELTA_PAGER="),
+    ).toBe(true);
+    expect(themedCommand("bat --color=always -- %s", "Monokai Extended")).toBe(
+      "bat --color=always --theme='Monokai Extended' -- %s",
+    );
+    expect(themedCommand("pygmentize -O style=monokai", "friendly")).toBe(
+      "pygmentize -O style=monokai -P 'style=friendly'",
+    );
     expect(themedCommand("highlight --out-format=xterm256", "")).toBe("highlight --out-format=xterm256");
     expect(themedCommand("wrapper bat", "Monokai Extended")).toBe("wrapper bat");
     expect(highlightEngine("'/opt/my tools/bat' --color=always")).toBe("bat");
@@ -133,15 +167,21 @@ describe("pager commands", () => {
   });
 
   it("templates file actions with the requested path", () => {
-    expect(fileActionCommand("rm -- {{ absolute_path }}", "/repo/file name", "file name")).toBe("rm -- '/repo/file name'");
+    expect(fileActionCommand("rm -- {{ absolute_path }}", "/repo/file name", "file name")).toBe(
+      "rm -- '/repo/file name'",
+    );
     expect(fileActionCommand("rm -- {{ relative_path }}", "/repo/file name", "file name")).toBe("rm -- 'file name'");
     expect(fileActionCommand("rm", "/repo/file name", "file name")).toBe("rm '/repo/file name'");
   });
 
   it("builds pager and editor invocations", () => {
     expect(pagerCommand("bat --paging=always", "", "/f", 19)).toBe("env LESS='-RSc +19' bat --paging=always -- '/f'");
-    expect(pagerCommand("'/opt/my tools/bat' -- {file}", "", "/f", 19)).toBe("env LESS='-RSc +19' '/opt/my tools/bat' -- '/f'");
-    expect(pagerCommand("bat --highlight-line={line} -- {file}", "", "/f", 19)).toBe("env LESS=-RSc bat --highlight-line=19 -- '/f'");
+    expect(pagerCommand("'/opt/my tools/bat' -- {file}", "", "/f", 19)).toBe(
+      "env LESS='-RSc +19' '/opt/my tools/bat' -- '/f'",
+    );
+    expect(pagerCommand("bat --highlight-line={line} -- {file}", "", "/f", 19)).toBe(
+      "env LESS=-RSc bat --highlight-line=19 -- '/f'",
+    );
     expect(pagerCommand("less", "", "/f")).toBe("env LESS=-RSc less -- '/f'");
     expect(lessEnv("highlight")).toBe("LESSOPEN='|highlight %s' LESS=-RSc");
     expect(pipePager("less {file}")).toBe("less -+N -S --shift=1 --wheel-lines=1");

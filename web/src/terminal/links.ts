@@ -7,7 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ClipboardHost } from "../platform/clipboard";
 import type { Frame } from "./frames";
 import { pathAt } from "./pathScan";
-import { rowGlyphs, type Cell } from "./selection";
+import { type Cell, rowGlyphs } from "./selection";
 
 export interface TerminalPathRequest {
   readonly session: string;
@@ -39,7 +39,11 @@ function urlLink(href: string): string | undefined {
 
 function trimUrl(text: string): string {
   let result = text.replace(/[.,;:!?]+$/u, "");
-  for (const [open, close] of [["(", ")"], ["[", "]"], ["{", "}"]] as const) {
+  for (const [open, close] of [
+    ["(", ")"],
+    ["[", "]"],
+    ["{", "}"],
+  ] as const) {
     const count = (ch: string) => result.split(ch).length;
     while (result.endsWith(close) && count(close) > count(open)) result = result.slice(0, -1);
   }
@@ -59,7 +63,7 @@ function scanRow(frame: Frame, row: number, hitCol = -1): Scanned {
   let text = "";
   let hit = -1;
   const cells: LinkSpan[] = [];
-  for (let col = 0; col < glyphs.length;) {
+  for (let col = 0; col < glyphs.length; ) {
     const glyph = glyphs[col];
     const end = glyph?.end ?? col + 1;
     if (hitCol >= col && hitCol < end) hit = text.length;

@@ -36,7 +36,9 @@ export class TerminalLatency {
       this.#pending.delete(this.#pending.keys().next().value!);
       this.#expired++;
     }
-    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    ).join("");
     this.#pending.set(id, { name, at: now });
     return id;
   }

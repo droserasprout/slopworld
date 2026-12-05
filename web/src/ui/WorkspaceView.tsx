@@ -6,14 +6,13 @@
 //! Nodes are keyed by ID so a layout edit keeps unaffected panes mounted. Hidden
 //! tabs stay mounted (terminals keep their subscription and scroll position).
 
-import { For, Show, type Accessor } from "solid-js";
 import { Dynamic } from "@solidjs/web";
+import { type Accessor, For, Show } from "solid-js";
 import { useApp } from "../app/context";
 import { viewDefinition } from "../views/registry";
-import { type Group, type LayoutNode, type PaneRef, type Side, type Split } from "../workspace/layout";
 import { isPaneDrag, PANE_MIME, SESSION_MIME } from "../workspace/drag";
+import type { Group, LayoutNode, PaneRef, Side, Split } from "../workspace/layout";
 import { useValue } from "./reactive";
-
 
 export function WorkspaceView() {
   const app = useApp();
@@ -44,9 +43,7 @@ function EmptyWorkspace() {
 
 function NodeView(props: { node: Accessor<LayoutNode> }) {
   return (
-    <Show
-      when={props.node().kind === "split"}
-      fallback={<GroupView group={props.node as Accessor<Group>} />}>
+    <Show when={props.node().kind === "split"} fallback={<GroupView group={props.node as Accessor<Group>} />}>
       <SplitView split={props.node as Accessor<Split>} />
     </Show>
   );
@@ -141,7 +138,8 @@ function GroupView(props: { group: Accessor<Group> }) {
             app.workspace.focus(props.group().active);
             app.workspace.open("terminal", { session: session! }, side ? { side } : {});
           }
-        }}>
+        }}
+      >
         <For each={props.group().panes} keyed={(p) => p.id}>
           {(pane) => (
             <PaneHost
@@ -164,7 +162,8 @@ function PaneHost(props: { pane: Accessor<PaneRef>; visible: Accessor<boolean>; 
       class={["pane-host", { hidden: !props.visible() }]}
       onMouseDown={() => {
         if (!props.focused()) app.workspace.focus(props.pane().id);
-      }}>
+      }}
+    >
       <Show when={definition()} fallback={<div class="placeholder">Unknown view {props.pane().view}</div>}>
         <Dynamic
           component={definition()!.component}

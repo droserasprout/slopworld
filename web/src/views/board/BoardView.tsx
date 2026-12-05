@@ -6,7 +6,7 @@
 //! daemon answers; a failed change shows above the board.
 
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
-import { useApp, type AppContext } from "../../app/context";
+import { type AppContext, useApp } from "../../app/context";
 import type { BoardChange } from "../../app/services/boards";
 import { describeError } from "../../protocol/wire";
 import { Icon } from "../../ui/kit/Icon";
@@ -15,9 +15,17 @@ import { Selector } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
 import { findView } from "../../workspace/layout";
 import type { ViewDefinition, ViewProps } from "../registry";
-import { BoardDrag, type DragDrop } from "./boardDrag";
 import { BoardLists, InlineEntry } from "./BoardLists";
-import { allCards, assigneeChoices, assigneeLabel, boardColumns, boardLabel, shownBoard, type PendingMove } from "./boardModel";
+import { BoardDrag, type DragDrop } from "./boardDrag";
+import {
+  allCards,
+  assigneeChoices,
+  assigneeLabel,
+  boardColumns,
+  boardLabel,
+  type PendingMove,
+  shownBoard,
+} from "./boardModel";
 import { CardWindow } from "./CardWindow";
 import "./board.css";
 
@@ -44,7 +52,10 @@ function BoardView(props: ViewProps) {
   let searchField: HTMLInputElement | undefined;
   let view!: HTMLElement;
 
-  createEffect(() => props.visible(), (visible) => visible ? service.watch() : undefined);
+  createEffect(
+    () => props.visible(),
+    (visible) => (visible ? service.watch() : undefined),
+  );
 
   const boards = () => catalog()?.boards ?? [];
   // A pane without a board (reopened, or a new layout) restores this device's last pick.
@@ -100,15 +111,19 @@ function BoardView(props: ViewProps) {
   const drop = (move: DragDrop) => {
     const current = board();
     if (!current) return;
-    const next: PendingMove = move.kind === "card"
-      ? { kind: "card", card: move.id, column: move.column, before: move.before }
-      : { kind: "column", column: move.id, before: move.before };
+    const next: PendingMove =
+      move.kind === "card"
+        ? { kind: "card", card: move.id, column: move.column, before: move.before }
+        : { kind: "column", column: move.id, before: move.before };
     if (unchanged(next)) return;
     setPending(next);
-    const body: BoardChange = move.kind === "card"
-      ? { action: "move-card", board: current.id, card: move.id, column: move.column, before: move.before }
-      : { action: "move-column", board: current.id, column: move.id, before: move.before };
-    void edit(body).catch(() => {}).finally(() => setPending(null));
+    const body: BoardChange =
+      move.kind === "card"
+        ? { action: "move-card", board: current.id, card: move.id, column: move.column, before: move.before }
+        : { action: "move-column", board: current.id, column: move.id, before: move.before };
+    void edit(body)
+      .catch(() => {})
+      .finally(() => setPending(null));
   };
   /** A drop back where the item started changes nothing; the daemon would still log it. */
   const unchanged = (move: PendingMove): boolean => {
@@ -123,29 +138,44 @@ function BoardView(props: ViewProps) {
     return (column.cards[index + 1]?.id ?? "") === move.before;
   };
 
-  const drag = new BoardDrag(() => lists, (kind, id) => {
-    if (kind === "card" && !drag.suppressClick()) showCard(board()!.id, id);
-  }, drop);
+  const drag = new BoardDrag(
+    () => lists,
+    (kind, id) => {
+      if (kind === "card" && !drag.suppressClick()) showCard(board()!.id, id);
+    },
+    drop,
+  );
 
   // The board changed under a drag (`Accept`): the moved item is gone or no longer writable.
-  createEffect(() => [board(), writable()] as const, ([current, canWrite]) => {
-    const lost = drag.invalidate((kind, id) => !!canWrite && !!current && (kind === "column"
-      ? current.columns.some((column) => column.id === id)
-      : current.columns.some((column) => column.cards.some((card) => card.id === id))));
-    if (lost) setError("Move canceled. The card, column, or insertion point changed.");
-  });
+  createEffect(
+    () => [board(), writable()] as const,
+    ([current, canWrite]) => {
+      const lost = drag.invalidate(
+        (kind, id) =>
+          !!canWrite &&
+          !!current &&
+          (kind === "column"
+            ? current.columns.some((column) => column.id === id)
+            : current.columns.some((column) => column.cards.some((card) => card.id === id))),
+      );
+      if (lost) setError("Move canceled. The card, column, or insertion point changed.");
+    },
+  );
   // A card that disappears closes its window; one on another board takes the board along.
-  createEffect(() => [catalog(), props.pane.props.card ?? "", board()?.id] as const, ([value, id, shown]) => {
-    if (!value || !id) return;
-    const found = allCards(value.boards).find(({ card }) => card.id === id);
-    if (!found) {
-      setError("The open card was removed.");
-      closeCard();
-    } else if (found.board.id !== shown) {
-      remember(found.board.id);
-      app.workspace.setProps(props.pane.id, { board: found.board.id });
-    }
-  });
+  createEffect(
+    () => [catalog(), props.pane.props.card ?? "", board()?.id] as const,
+    ([value, id, shown]) => {
+      if (!value || !id) return;
+      const found = allCards(value.boards).find(({ card }) => card.id === id);
+      if (!found) {
+        setError("The open card was removed.");
+        closeCard();
+      } else if (found.board.id !== shown) {
+        remember(found.board.id);
+        app.workspace.setProps(props.pane.id, { board: found.board.id });
+      }
+    },
+  );
   onSettled(() => {
     // Enter or Space on a focused card opens it (`CardTile`).
     const open = (event: Event) => {
@@ -165,11 +195,17 @@ function BoardView(props: ViewProps) {
     const current = board()!;
     const cards = current.columns.reduce((sum, column) => sum + column.cards.length, 0);
     const generation = app.hub.generation;
-    confirmAction("Delete archive", `Permanently delete ${boardLabel(boards(), current)} and its ${cards} remaining cards?`,
-      "Delete archive", () => {
-        if (generation === app.hub.generation) void edit({ action: "delete-archive", board: current.id, confirm: true }).catch(() => {});
+    confirmAction(
+      "Delete archive",
+      `Permanently delete ${boardLabel(boards(), current)} and its ${cards} remaining cards?`,
+      "Delete archive",
+      () => {
+        if (generation === app.hub.generation)
+          void edit({ action: "delete-archive", board: current.id, confirm: true }).catch(() => {});
         else setError("Connection changed. Reopen the archive before deleting it.");
-      }, true);
+      },
+      true,
+    );
   };
 
   const assigneeOptions = () => {
@@ -177,78 +213,151 @@ function BoardView(props: ViewProps) {
     if (!current) return [];
     return [
       { value: null, label: "All assignees" },
-      ...assigneeChoices(current, sessions())
-        .map((choice) => ({ value: choice.value as string | null, label: choice.label })),
+      ...assigneeChoices(current, sessions()).map((choice) => ({
+        value: choice.value as string | null,
+        label: choice.label,
+      })),
     ];
   };
 
   return (
     <section class="board-view" aria-label="Board" ref={view}>
-      <Show when={board()} fallback={
-        <div class="board-empty">
-          {loadError() ?? (catalog() ? "No visible boards. Enable a board in Project Edit → Boards." : "Loading boards…")}
-        </div>
-      }>
-        {(current) => <>
-          <header class="board-bar">
-            <div class="board-picker">
-              <Selector label="Board" value={() => current().id} onChange={pick}
-                options={() => boards().map((each) => ({ value: each.id, label: boardLabel(boards(), each) }))} />
-            </div>
-            <Show when={current().archived}>
-              <span class="board-tag" title="Archived boards are read-only."><Icon slot="archive" /> Archived</span>
-            </Show>
-            <Show when={!current().archived && !catalog()?.canWrite}>
-              <span class="board-tag" title="Your board access is read-only.">Read-only</span>
-            </Show>
-            <Show when={admin() && !current().archived}>
-              <Show when={prefixing()} fallback={
-                <button type="button" class="board-tag board-prefix" title="Edit card key prefix" disabled={busy()}
-                  onClick={() => setPrefixing(true)}>Key prefix <strong>{current().prefix}</strong></button>
-              }>
-                <div class="board-prefix-edit">
-                  <InlineEntry initial={current().prefix} placeholder="Key prefix" compact
-                    save={(text) => text === current().prefix ? Promise.resolve() : edit({ action: "set-prefix", board: current().id, text })}
-                    close={() => setPrefixing(false)} />
-                </div>
-              </Show>
-            </Show>
-            <span class="board-bar-spacer" />
-            <label class="board-search">
-              <Icon slot="search" />
-              <input ref={searchField} type="search" class="input" placeholder="Search cards…" aria-label="Search cards"
-                spellcheck={false} autocomplete="off" onInput={(event) => setSearch(event.currentTarget.value)} />
-            </label>
-            <div class="board-filter">
-              <Selector label="Assignee filter" value={assignee}
-                placeholder={assignee() === null ? "All assignees" : assigneeLabel(assignee()!)}
-                onChange={setAssignee} options={assigneeOptions} />
-            </div>
-            <Show when={current().archived && admin()}>
-              <button type="button" class="btn danger" disabled={busy()} onClick={deleteArchive}>Delete archive…</button>
-            </Show>
-          </header>
-          <Show when={error()}>
-            {(message) => (
-              <div class="board-error" role="alert">
-                <span>{message()}</span>
-                <button type="button" class="board-icon-button" aria-label="Dismiss" title="Dismiss" onClick={() => setError(null)}>
-                  <Icon slot="cross" />
-                </button>
+      <Show
+        when={board()}
+        fallback={
+          <div class="board-empty">
+            {loadError() ??
+              (catalog() ? "No visible boards. Enable a board in Project Edit → Boards." : "Loading boards…")}
+          </div>
+        }
+      >
+        {(current) => (
+          <>
+            <header class="board-bar">
+              <div class="board-picker">
+                <Selector
+                  label="Board"
+                  value={() => current().id}
+                  onChange={pick}
+                  options={() => boards().map((each) => ({ value: each.id, label: boardLabel(boards(), each) }))}
+                />
               </div>
-            )}
-          </Show>
-          <BoardLists board={current()} columns={columns()} writable={writable()} admin={admin()} busy={busy()}
-            drag={drag} edit={edit} ref={(element) => { lists = element; }} />
-          {/* Keyed by card ID: a catalog refresh updates the window instead of remounting its drafts. */}
-          <Show when={openCard()?.card.id} keyed>
-            {(_id) => (
-              <CardWindow boards={boards()} board={openCard()!.board} card={openCard()!.card}
-                writable={!!catalog()?.canWrite && !openCard()!.board.archived} admin={admin()} busy={busy()}
-                edit={edit} onError={setError} openCard={showCard} close={closeCard} />
-            )}
-          </Show>
-        </>}
+              <Show when={current().archived}>
+                <span class="board-tag" title="Archived boards are read-only.">
+                  <Icon slot="archive" /> Archived
+                </span>
+              </Show>
+              <Show when={!current().archived && !catalog()?.canWrite}>
+                <span class="board-tag" title="Your board access is read-only.">
+                  Read-only
+                </span>
+              </Show>
+              <Show when={admin() && !current().archived}>
+                <Show
+                  when={prefixing()}
+                  fallback={
+                    <button
+                      type="button"
+                      class="board-tag board-prefix"
+                      title="Edit card key prefix"
+                      disabled={busy()}
+                      onClick={() => setPrefixing(true)}
+                    >
+                      Key prefix <strong>{current().prefix}</strong>
+                    </button>
+                  }
+                >
+                  <div class="board-prefix-edit">
+                    <InlineEntry
+                      initial={current().prefix}
+                      placeholder="Key prefix"
+                      compact
+                      save={(text) =>
+                        text === current().prefix
+                          ? Promise.resolve()
+                          : edit({ action: "set-prefix", board: current().id, text })
+                      }
+                      close={() => setPrefixing(false)}
+                    />
+                  </div>
+                </Show>
+              </Show>
+              <span class="board-bar-spacer" />
+              <label class="board-search">
+                <Icon slot="search" />
+                <input
+                  ref={searchField}
+                  type="search"
+                  class="input"
+                  placeholder="Search cards…"
+                  aria-label="Search cards"
+                  spellcheck={false}
+                  autocomplete="off"
+                  onInput={(event) => setSearch(event.currentTarget.value)}
+                />
+              </label>
+              <div class="board-filter">
+                <Selector
+                  label="Assignee filter"
+                  value={assignee}
+                  placeholder={assignee() === null ? "All assignees" : assigneeLabel(assignee()!)}
+                  onChange={setAssignee}
+                  options={assigneeOptions}
+                />
+              </div>
+              <Show when={current().archived && admin()}>
+                <button type="button" class="btn danger" disabled={busy()} onClick={deleteArchive}>
+                  Delete archive…
+                </button>
+              </Show>
+            </header>
+            <Show when={error()}>
+              {(message) => (
+                <div class="board-error" role="alert">
+                  <span>{message()}</span>
+                  <button
+                    type="button"
+                    class="board-icon-button"
+                    aria-label="Dismiss"
+                    title="Dismiss"
+                    onClick={() => setError(null)}
+                  >
+                    <Icon slot="cross" />
+                  </button>
+                </div>
+              )}
+            </Show>
+            <BoardLists
+              board={current()}
+              columns={columns()}
+              writable={writable()}
+              admin={admin()}
+              busy={busy()}
+              drag={drag}
+              edit={edit}
+              ref={(element) => {
+                lists = element;
+              }}
+            />
+            {/* Keyed by card ID: a catalog refresh updates the window instead of remounting its drafts. */}
+            <Show when={openCard()?.card.id} keyed>
+              {(_id) => (
+                <CardWindow
+                  boards={boards()}
+                  board={openCard()!.board}
+                  card={openCard()!.card}
+                  writable={!!catalog()?.canWrite && !openCard()!.board.archived}
+                  admin={admin()}
+                  busy={busy()}
+                  edit={edit}
+                  onError={setError}
+                  openCard={showCard}
+                  close={closeCard}
+                />
+              )}
+            </Show>
+          </>
+        )}
       </Show>
     </section>
   );

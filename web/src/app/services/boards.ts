@@ -46,7 +46,8 @@ export class BoardsService {
       this.#pictures.set(id, cached);
       return cached;
     }
-    const url = this.hub.call("boardAttachment", "GET", { params: { id } })
+    const url = this.hub
+      .call("boardAttachment", "GET", { params: { id } })
       .then((reply) => URL.createObjectURL(new Blob([new Uint8Array(reply.data)], { type: reply.mime })));
     url.catch(() => this.#pictures.delete(id));
     this.#pictures.set(id, url);

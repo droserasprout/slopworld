@@ -1,17 +1,24 @@
 //! Same-origin browser transport. Production uses the HttpOnly session cookie.
 //! The trusted Vite preview can authenticate upstream with its daemon token.
 
-import { DaemonHttpError, type DaemonSocket, type HttpMethod, type SocketHandlers, type Transport } from "./types";
 import { SESSION_HEADER } from "../protocol/gen/routes";
-import { DEFLATE_PROTOCOL, MessageInflater, PROTOCOL } from "./socketDeflate";
 import { daemonPath } from "./daemonPath";
+import { DEFLATE_PROTOCOL, MessageInflater, PROTOCOL } from "./socketDeflate";
+import { DaemonHttpError, type DaemonSocket, type HttpMethod, type SocketHandlers, type Transport } from "./types";
 
 const CONNECT_TIMEOUT_MS = 5000;
 
 export class BrowserTransport implements Transport {
   readonly kind = "browser";
 
-  async http(method: HttpMethod, path: string, body?: Uint8Array, keepalive?: boolean, caller?: string, signal?: AbortSignal): Promise<Uint8Array> {
+  async http(
+    method: HttpMethod,
+    path: string,
+    body?: Uint8Array,
+    keepalive?: boolean,
+    caller?: string,
+    signal?: AbortSignal,
+  ): Promise<Uint8Array> {
     const headers = new Headers({ "content-type": "application/x-protobuf" });
     if (caller) headers.set(SESSION_HEADER, caller);
     const response = await fetch(daemonPath(path), {

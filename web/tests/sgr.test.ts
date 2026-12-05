@@ -57,7 +57,10 @@ describe("parseLine", () => {
 /** Text a selection over columns `0..last` copies: each glyph once (`TerminalColumns.Slice`). */
 function copied(line: string, last: number): string {
   const glyphs = rowGlyphs(line, last + 1);
-  return glyphs.filter((glyph, index) => glyph && glyphs.indexOf(glyph) === index).map((glyph) => glyph!.text).join("");
+  return glyphs
+    .filter((glyph, index) => glyph && glyphs.indexOf(glyph) === index)
+    .map((glyph) => glyph!.text)
+    .join("");
 }
 
 const brightened = ([r, g, b]: readonly number[]) => [r, g, b].map((v) => Math.min(255, v! * 1.25));
@@ -84,13 +87,21 @@ describe("parseLine, SGR cases", () => {
   it("resets, merges same attributes and separates different ones", () => {
     expect(parse("\x1b[31mred\x1b[0mplain").map((r) => r.fg)).toEqual([defaultTheme.ansi[1], defaultTheme.fg]);
     expect(text("\x1b[31mhel\x1b[31mlo")).toEqual([[0, 5, "hello"]]);
-    expect(parse("\x1b[31mred\x1b[32mgreen").map((r) => [r.text, r.fg]))
-      .toEqual([["red", defaultTheme.ansi[1]], ["green", defaultTheme.ansi[2]]]);
+    expect(parse("\x1b[31mred\x1b[32mgreen").map((r) => [r.text, r.fg])).toEqual([
+      ["red", defaultTheme.ansi[1]],
+      ["green", defaultTheme.ansi[2]],
+    ]);
   });
 
   it("moves to the CHA column and keeps a supplementary glyph whole", () => {
-    expect(text("\x1b[0mab\x1b[5Gc")).toEqual([[0, 2, "ab"], [4, 1, "c"]]);
-    expect(text("🤖\x1b[3G\x1b[31mX")).toEqual([[0, 2, "🤖"], [2, 1, "X"]]);
+    expect(text("\x1b[0mab\x1b[5Gc")).toEqual([
+      [0, 2, "ab"],
+      [4, 1, "c"],
+    ]);
+    expect(text("🤖\x1b[3G\x1b[31mX")).toEqual([
+      [0, 2, "🤖"],
+      [2, 1, "X"],
+    ]);
   });
 
   it("brightens bold, including after a 256-colour value in the same escape", () => {
@@ -122,17 +133,27 @@ describe("parseLine, SGR cases", () => {
       ["\x1b[0m# \x1b[4;2z❤️‍🔥\x1b[5G E13.1 heart on fire", "❤️‍🔥"],
       ["\x1b[0m# \x1b[2;2z❤️\x1b[5G E0.6 red heart", "❤️"],
     ] as const) {
-      expect(parse(wire).some((r) => r.text === key && r.cluster), key).toBe(true);
+      expect(
+        parse(wire).some((r) => r.text === key && r.cluster),
+        key,
+      ).toBe(true);
     }
     // A marker shorter than the sequence clusters only what it counts; daemon columns rule
     // (`SgrTests.EmojiSequences` expected one cluster here, which its own parser never built).
     const short = parse("\x1b[0m# \x1b[3;1z❤️‍🔥\x1b[6G E13.1 heart on fire");
-    expect(short.map((r) => [r.col, r.cells, r.text, r.cluster]).slice(1, 3)).toEqual([[2, 1, "❤️‍", true], [3, 2, "🔥", false]]);
+    expect(short.map((r) => [r.col, r.cells, r.text, r.cluster]).slice(1, 3)).toEqual([
+      [2, 1, "❤️‍", true],
+      [3, 2, "🔥", false],
+    ]);
     expect(copied("\x1b[0m# \x1b[3;1z❤️‍🔥\x1b[6G E13.1 heart on fire", 4)).toBe("# ❤️‍🔥");
     const cases: readonly [string, string, number][] = [
       ["\x1b[0m\x1b[2;2z✍🏻\x1b[3Gx", "✍🏻", 2],
       ["\x1b[0m\x1b[3;1z1️⃣x", "1️⃣", 1],
-      ["\x1b[0m\x1b[7;2z🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}x", "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}", 2],
+      [
+        "\x1b[0m\x1b[7;2z🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}x",
+        "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}",
+        2,
+      ],
     ];
     for (const [wire, key, width] of cases) {
       const [run] = parse(wire);
@@ -162,7 +183,10 @@ describe("parseLine, SGR cases", () => {
       const cluster = "e" + "\u0301".repeat(marks);
       const wire = `\x1b[0m\x1b[${marks + 1};1z${cluster}x`;
       const runs = parse(wire);
-      expect(runs.map((r) => [r.col, r.cells, r.cluster])).toEqual([[0, 1, true], [1, 1, false]]);
+      expect(runs.map((r) => [r.col, r.cells, r.cluster])).toEqual([
+        [0, 1, true],
+        [1, 1, false],
+      ]);
       expect(copied(wire, 1)).toBe(cluster + "x");
     }
     expect(parse("\x1b[2147483647;1zex")[0]!.text).toBe("ex");

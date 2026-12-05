@@ -10,13 +10,4 @@ import { settingsView } from "./settings/SettingsView";
 import { taskView } from "./tasks/TaskDetailView";
 import { terminalView } from "./terminal/TerminalView";
 
-registerViews([
-  terminalView,
-  settingsView,
-  boardView,
-  helpView,
-  jukeboxView,
-  projectsView,
-  readerView,
-  taskView,
-]);
+registerViews([terminalView, settingsView, boardView, helpView, jukeboxView, projectsView, readerView, taskView]);

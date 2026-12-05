@@ -7,7 +7,11 @@
 import type { AppContext } from "./context";
 
 export function watchLayoutRedraw(app: AppContext): () => void {
-  const { workspace, hub, services: { preferences } } = app;
+  const {
+    workspace,
+    hub,
+    services: { preferences },
+  } = app;
   let frame = 0;
   // Two frames: the layout settles, then the panes have measured and sent their size.
   const schedule = () => {

@@ -12,7 +12,7 @@
 
 import type { Frame } from "./frames";
 import type { RowRange } from "./selection";
-import { isNarrowRun, parseLine, scalarUnits, type Run } from "./sgr";
+import { isNarrowRun, parseLine, type Run, scalarUnits } from "./sgr";
 import { css, type Theme } from "./theme";
 
 export interface CellMetrics {
@@ -78,7 +78,12 @@ export class TerminalRenderer {
   /** Copy of the layer while rows move: a canvas drawn onto itself is snapshotted whole per call. */
   #scratch: Layer | null = null;
 
-  constructor(canvas: HTMLCanvasElement, theme: Theme, font: FontSpec, private readonly makeLayer: () => Layer = createLayer) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    theme: Theme,
+    font: FontSpec,
+    private readonly makeLayer: () => Layer = createLayer,
+  ) {
     this.#canvas = canvas;
     const layer = makeLayer();
     const screen = canvas.getContext("2d", { alpha: false });
@@ -153,15 +158,17 @@ export class TerminalRenderer {
 
     const previous = this.#paintedFrame;
     const full = this.#full || !previous || previous.cols !== frame.cols || previous.rows !== frame.rows;
-    const cursor = showCursor && frame.off === 0 && frame.cx < frame.cols && frame.cy < frame.rows
-      ? { x: frame.cx, y: frame.cy, shape: frame.cursorShape }
-      : null;
+    const cursor =
+      showCursor && frame.off === 0 && frame.cx < frame.cols && frame.cy < frame.rows
+        ? { x: frame.cx, y: frame.cy, shape: frame.cursorShape }
+        : null;
     // A history move by whole rows: keep what is already painted, at its new row.
     if (previous && !full && previous.off !== frame.off) this.#moveRows(frame.off - previous.off, frame.rows + 1);
     const oldCursor = this.#paintedCursor;
     // The layer's last row is the one below a view between lines.
     const lines = Array.from({ length: frame.rows + 1 }, (_, row) =>
-      row < frame.rows ? frame.lines[row] ?? "" : frame.below ?? "");
+      row < frame.rows ? (frame.lines[row] ?? "") : (frame.below ?? ""),
+    );
     const dirty = new Set<number>();
     const ranges = new Map<number, RowRange>();
     for (let row = 0; row < lines.length; row++) {
@@ -316,8 +323,9 @@ export class TerminalRenderer {
     let fits = this.#asciiGrid.get(font);
     if (fits === undefined) {
       const sample = "The quick brown fox -> jumps over 0123456789 !=<>[]{}|~_";
-      fits = Math.abs(ctx.measureText(sample).width - sample.length * cw) < 0.25
-        && ("textRendering" in ctx || this.#drawsGlyphByGlyph(font, cw));
+      fits =
+        Math.abs(ctx.measureText(sample).width - sample.length * cw) < 0.25 &&
+        ("textRendering" in ctx || this.#drawsGlyphByGlyph(font, cw));
       this.#asciiGrid.set(font, fits);
     }
     return fits;
@@ -342,13 +350,18 @@ export class TerminalRenderer {
       ctx.textBaseline = "alphabetic";
       ctx.fillStyle = "#fff";
       if (whole) ctx.fillText(probe, 0, size * 0.75);
-      else [...probe].forEach((glyph, col) => ctx.fillText(glyph, col * cw, size * 0.75));
+      else for (const [col, glyph] of [...probe].entries()) ctx.fillText(glyph, col * cw, size * 0.75);
       return ctx.getImageData(0, 0, layer.width, layer.height).data;
     };
     const whole = draw(true);
     const glyphs = draw(false);
     // Antialiasing may round a few edge pixels apart; a joined glyph changes whole strokes.
-    return !!whole && !!glyphs && whole.length === glyphs.length && whole.every((byte, i) => Math.abs(byte - glyphs[i]!) <= 64);
+    return (
+      !!whole &&
+      !!glyphs &&
+      whole.length === glyphs.length &&
+      whole.every((byte, i) => Math.abs(byte - glyphs[i]!) <= 64)
+    );
   }
 
   #paintRunText(run: Run, y: number, color: Theme["fg"]): void {
@@ -358,7 +371,12 @@ export class TerminalRenderer {
     // Reading `ctx.font` back serializes it; key caches by the string set here.
     const font = this.#fontString(run.bold);
     ctx.font = font;
-    if (isNarrowRun(run) && run.text.length === run.cells && PRINTABLE_ASCII.test(run.text) && this.#asciiFits(font, cw)) {
+    if (
+      isNarrowRun(run) &&
+      run.text.length === run.cells &&
+      PRINTABLE_ASCII.test(run.text) &&
+      this.#asciiFits(font, cw)
+    ) {
       // One call per run: placing each glyph separately dominated scroll frames.
       ctx.fillText(run.text, run.col * cw, y + baseline);
       return;

@@ -26,9 +26,15 @@ export class ViewHistory {
   #last = new Map<string, ViewLocation>();
   #current: ViewLocation | undefined;
 
-  get canBack(): boolean { return this.#back.length > 0; }
-  get canForward(): boolean { return this.#forward.length > 0; }
-  get current(): ViewLocation | undefined { return this.#current; }
+  get canBack(): boolean {
+    return this.#back.length > 0;
+  }
+  get canForward(): boolean {
+    return this.#forward.length > 0;
+  }
+  get current(): ViewLocation | undefined {
+    return this.#current;
+  }
 
   /** Reselecting the visible tab is a refresh, not a new location. */
   visitTab(tab: string): void {

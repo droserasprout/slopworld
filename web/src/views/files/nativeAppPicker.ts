@@ -57,17 +57,29 @@ finally:
 `;
 
 function portalCommand(path: string): string {
-  const bus = "gdbus call --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop ";
+  const bus =
+    "gdbus call --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop ";
   // ask=true exists only in OpenURI v3: refuse an older portal rather than silently
   // opening the default application instead of a chooser.
   const version = bus + "--method org.freedesktop.DBus.Properties.Get org.freedesktop.portal.OpenURI version";
   // gdbus turns handle argument 3 into a Unix FD; the shell opens the path on FD 3.
-  const open = bus + "--method org.freedesktop.portal.OpenURI.OpenFile " + quote("") + " 3 "
-    + quote("{'ask': <true>}") + " 3<" + quote(path);
-  return "(portal_version=$(" + version + ") && "
-    + "[[ $portal_version =~ uint32[[:space:]]+([0-9]+) ]] && "
-    + "(( BASH_REMATCH[1] >= 3 )) && " + open
-    + ") || { echo 'Open With requires GTK or an OpenURI portal version 3 or newer.' >&2; exit 1; }";
+  const open =
+    bus +
+    "--method org.freedesktop.portal.OpenURI.OpenFile " +
+    quote("") +
+    " 3 " +
+    quote("{'ask': <true>}") +
+    " 3<" +
+    quote(path);
+  return (
+    "(portal_version=$(" +
+    version +
+    ") && " +
+    "[[ $portal_version =~ uint32[[:space:]]+([0-9]+) ]] && " +
+    "(( BASH_REMATCH[1] >= 3 )) && " +
+    open +
+    ") || { echo 'Open With requires GTK or an OpenURI portal version 3 or newer.' >&2; exit 1; }"
+  );
 }
 
 export function nativeAppPickerCommand(path: string): string {

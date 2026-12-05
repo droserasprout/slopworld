@@ -14,7 +14,7 @@ export function quote(value: string | null | undefined): string {
 }
 
 function app(value: string | null | undefined, fallback: string): string {
-  return !value || !value.trim() ? fallback : value.trim();
+  return !value?.trim() ? fallback : value.trim();
 }
 
 function fileName(path: string): string {
@@ -98,7 +98,7 @@ export function fileActionCommand(template: string, path: string, relative?: str
   let substituted = false;
   const result = command.replace(/\{\{ (absolute_path|relative_path) \}\}/g, (_, kind: string) => {
     substituted = true;
-    return quote(kind === "absolute_path" ? path : relative ?? ".");
+    return quote(kind === "absolute_path" ? path : (relative ?? "."));
   });
   return substituted ? result : command + " " + quote(path);
 }
@@ -151,9 +151,10 @@ export function filePager(pager: string | null | undefined, lineNumbers: boolean
   switch (fileName(executable(command, "less"))) {
     case "bat":
     case "batcat":
-      return batOptions(command, (lineNumbers
-        ? "--style=numbers --decorations=always"
-        : "--style=plain --decorations=never") + " --wrap=never");
+      return batOptions(
+        command,
+        (lineNumbers ? "--style=numbers --decorations=always" : "--style=plain --decorations=never") + " --wrap=never",
+      );
     case "less":
       return options(command, (lineNumbers ? "-N" : "-+N") + " " + LESS_SCROLL);
     case "moor":
@@ -163,23 +164,33 @@ export function filePager(pager: string | null | undefined, lineNumbers: boolean
   }
 }
 
-const deltaPagerPrefix = /^env (?:BAT_THEME='(?:[^']|'\\'')*' )?(?:LESSANSIENDCHARS=mK )?DELTA_PAGER='(?:[^']|'\\'')*' /;
-const deltaRenderPrefix = /^git -c delta\.line-numbers=(?:true|false) (?:-c delta\.max-line-length=0 -c delta\.max-syntax-highlighting-length=0 )?/;
+const deltaPagerPrefix =
+  /^env (?:BAT_THEME='(?:[^']|'\\'')*' )?(?:LESSANSIENDCHARS=mK )?DELTA_PAGER='(?:[^']|'\\'')*' /;
+const deltaRenderPrefix =
+  /^git -c delta\.line-numbers=(?:true|false) (?:-c delta\.max-line-length=0 -c delta\.max-syntax-highlighting-length=0 )?/;
 const deltaBatStylePrefix = /^git -c delta\.minus-style='syntax auto' /;
 
 /**
  * Apply (or replace) the reader overrides on a diff command. A defined `batTheme`
  * means bat is the highlighter; an empty one keeps the tools' own default theme.
  */
-export function diffCommand(command: string, pager: string | null | undefined, lineNumbers = true, batTheme?: string): string {
+export function diffCommand(
+  command: string,
+  pager: string | null | undefined,
+  lineNumbers = true,
+  batTheme?: string,
+): string {
   let git = (command ?? "").replace(deltaPagerPrefix, "");
   git = git.replace(deltaRenderPrefix, "git ");
   git = git.replace(deltaBatStylePrefix, "git ");
   if (git.startsWith("git ")) {
     if (batTheme !== undefined) git = "git -c delta.minus-style=" + quote("syntax auto") + git.slice(3);
     // Truncating a line before syntax parsing can corrupt highlighting on later lines.
-    git = "git -c delta.line-numbers=" + (lineNumbers ? "true" : "false")
-      + " -c delta.max-line-length=0 -c delta.max-syntax-highlighting-length=0" + git.slice(3);
+    git =
+      "git -c delta.line-numbers=" +
+      (lineNumbers ? "true" : "false") +
+      " -c delta.max-line-length=0 -c delta.max-syntax-highlighting-length=0" +
+      git.slice(3);
   }
   const theme = batTheme ? "BAT_THEME=" + quote(batTheme) + " " : "";
   // Bat starts its own less child, which must keep delta's erase-to-end fill.
@@ -207,8 +218,13 @@ export function isPagerCommand(pager: string | null | undefined, command: string
     at++;
     while (at < list.length && list[at]!.value.indexOf("=") > 0) at++;
   }
-  return list.length > at + 4 && list[at]!.value === "sh" && list[at + 1]!.value === "-c"
-    && list[at + 3]!.value === "slopworld-pager" && list[at + 4]!.value === name;
+  return (
+    list.length > at + 4 &&
+    list[at]!.value === "sh" &&
+    list[at + 1]!.value === "-c" &&
+    list[at + 3]!.value === "slopworld-pager" &&
+    list[at + 4]!.value === name
+  );
 }
 
 export function isEditorCommand(editor: string | null | undefined, command: string): boolean {
@@ -230,11 +246,15 @@ export function fileCommand(value: string | null | undefined, fallback: string, 
 /** The highlighter family that owns a command's theme (`CodeHighlight.Engine`). */
 export function highlightEngine(command: string | null | undefined): "" | "highlight" | "pygments" | "bat" {
   switch (fileName(executable(command))) {
-    case "highlight": return "highlight";
-    case "pygmentize": return "pygments";
+    case "highlight":
+      return "highlight";
+    case "pygmentize":
+      return "pygments";
     case "bat":
-    case "batcat": return "bat";
-    default: return "";
+    case "batcat":
+      return "bat";
+    default:
+      return "";
   }
 }
 
@@ -242,9 +262,12 @@ export function highlightEngine(command: string | null | undefined): "" | "highl
 export function themedCommand(command: string, theme: string): string {
   const engine = highlightEngine(command);
   if (!engine || !theme) return command;
-  const option = engine === "highlight" ? "--style=" + quote(theme)
-    : engine === "bat" ? "--theme=" + quote(theme)
-    : "-P " + quote("style=" + theme);
+  const option =
+    engine === "highlight"
+      ? "--style=" + quote(theme)
+      : engine === "bat"
+        ? "--theme=" + quote(theme)
+        : "-P " + quote("style=" + theme);
   return insertOptions(command, option, "%s");
 }
 
@@ -268,7 +291,10 @@ function moorCommand(pager: string, highlighter: string, file: string, line: num
   // Moor has no LESSOPEN: stream the highlighter into it as positional arguments.
   if (!h.includes("%s")) h += " %s";
   h = h.replaceAll("%s", quote(file));
-  let command = pager.replaceAll("{file}", "").replaceAll("{line}", String(Math.max(1, line))).trim();
+  let command = pager
+    .replaceAll("{file}", "")
+    .replaceAll("{line}", String(Math.max(1, line)))
+    .trim();
   if (line > 0 && !pager.includes("{line}")) command = options(command, "+" + line);
   const list = words(command);
   const last = list[list.length - 1];
@@ -279,7 +305,8 @@ function moorCommand(pager: string, highlighter: string, file: string, line: num
 /** micro's +LINE follows the file, so micro skips `fileCommand`'s `+LINE -- FILE` form. */
 export function editorCommand(editor: string | null | undefined, file: string, line = 0): string {
   const template = microTerminalClipboard(app(editor, "micro"));
-  if (line < 1 || fileName(executable(template, "micro")) !== "micro") return fileCommand(template, "micro", file, line);
+  if (line < 1 || fileName(executable(template, "micro")) !== "micro")
+    return fileCommand(template, "micro", file, line);
   const hasFile = template.includes("{file}");
   const hasLine = template.includes("{line}");
   let command = template.replaceAll("{file}", quote(file)).replaceAll("{line}", String(line));
@@ -298,23 +325,44 @@ function pathspecs(paths: readonly string[]): string {
 }
 
 export function gitUntrackedDiff(root: string, relative: string): string {
-  return "git -C " + quote(root) + " -c " + quote(DELTA_PAGER)
-    + " --paginate diff --color=always --no-index -- /dev/null " + quote(relative);
+  return (
+    "git -C " +
+    quote(root) +
+    " -c " +
+    quote(DELTA_PAGER) +
+    " --paginate diff --color=always --no-index -- /dev/null " +
+    quote(relative)
+  );
 }
 
 /** Working tree against HEAD (or the empty tree before the first commit). */
 export function gitDiff(root: string, relative: readonly string[] | null): string {
   // A shell alias runs at the repository root and inherits Git's -c options, so the
   // outer command stays a git invocation that `diffCommand` can re-style.
-  const script = "!f() { if git rev-parse --verify HEAD >/dev/null 2>&1; then base=HEAD; "
-    + "else base=$(git hash-object -w -t tree --stdin </dev/null) || return; fi; "
-    + 'git --paginate diff --color=always "$base" "$@"; }; f';
-  return "git -C " + quote(root) + " -c " + quote(DELTA_PAGER)
-    + " -c " + quote("alias.slopworld-diff=" + script) + " slopworld-diff"
-    + (relative ? pathspecs(relative) : "");
+  const script =
+    "!f() { if git rev-parse --verify HEAD >/dev/null 2>&1; then base=HEAD; " +
+    "else base=$(git hash-object -w -t tree --stdin </dev/null) || return; fi; " +
+    'git --paginate diff --color=always "$base" "$@"; }; f';
+  return (
+    "git -C " +
+    quote(root) +
+    " -c " +
+    quote(DELTA_PAGER) +
+    " -c " +
+    quote("alias.slopworld-diff=" + script) +
+    " slopworld-diff" +
+    (relative ? pathspecs(relative) : "")
+  );
 }
 
 export function gitSectionDiff(root: string, paths: readonly string[], staged: boolean): string {
-  return "git -C " + quote(root) + " -c " + quote(DELTA_PAGER)
-    + " --paginate diff --color=always" + (staged ? " --cached" : "") + pathspecs(paths);
+  return (
+    "git -C " +
+    quote(root) +
+    " -c " +
+    quote(DELTA_PAGER) +
+    " --paginate diff --color=always" +
+    (staged ? " --cached" : "") +
+    pathspecs(paths)
+  );
 }

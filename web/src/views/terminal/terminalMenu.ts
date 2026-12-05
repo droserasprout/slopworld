@@ -82,28 +82,30 @@ export function terminalMenuItems(context: TerminalMenuContext): MenuItem[] {
   items.push({
     label: "Prompts",
     disabled: !info?.runtime?.alive || prompts.length === 0,
-    children: () => prompts.map((prompt) => ({
-      label: prompt,
-      run: current(() => {
-        try {
-          app.services.library.pastePrompt(prompt, session);
-        } catch (error) {
-          showActionError("Could not insert the prompt", error);
-        }
-      }),
-    })),
+    children: () =>
+      prompts.map((prompt) => ({
+        label: prompt,
+        run: current(() => {
+          try {
+            app.services.library.pastePrompt(prompt, session);
+          } catch (error) {
+            showActionError("Could not insert the prompt", error);
+          }
+        }),
+      })),
   });
   items.push({ label: "Select all", run: current(context.selectAll) });
 
   items.push({
     label: "Open beside",
-    children: () => openBesideOrder(app)
-      .filter((name) => name !== session)
-      .map((name) => ({
-        label: name,
-        // A session already on screen is focused rather than opened twice.
-        run: () => app.workspace.open("terminal", { session: name }, { reuseBy: ["session"], side: "right" }),
-      })),
+    children: () =>
+      openBesideOrder(app)
+        .filter((name) => name !== session)
+        .map((name) => ({
+          label: name,
+          // A session already on screen is focused rather than opened twice.
+          run: () => app.workspace.open("terminal", { session: name }, { reuseBy: ["session"], side: "right" }),
+        })),
   });
   items.push({ label: "Close pane", run: () => app.workspace.close(context.paneId) });
 
@@ -114,6 +116,7 @@ export function terminalMenuItems(context: TerminalMenuContext): MenuItem[] {
 /** Running sessions in sidebar order (`TerminalInputController.OpenBesideOrder`). */
 export function openBesideOrder(app: AppContext): string[] {
   const sessions = app.hub.sessions.get();
-  return sessionOrder(app.sidebar.agentRows())
-    .filter((name) => sessions.find((item) => item.name === name)?.runtime?.alive);
+  return sessionOrder(app.sidebar.agentRows()).filter(
+    (name) => sessions.find((item) => item.name === name)?.runtime?.alive,
+  );
 }

@@ -10,7 +10,8 @@ export interface PathHit {
   readonly line: number;
 }
 
-const boundary = (c: string) => /\s/u.test(c) || c === '"' || c === "`" || c === "<" || c === ">" || c === "|" || c === "=";
+const boundary = (c: string) =>
+  /\s/u.test(c) || c === '"' || c === "`" || c === "<" || c === ">" || c === "|" || c === "=";
 const wrapper = (c: string) => c === "(" || c === "[" || c === "{" || c === "'";
 const tail = (c: string) => ")]}',;:!?.".includes(c);
 const digits = (text: string) => /^\d+$/.test(text);

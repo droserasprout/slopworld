@@ -5,7 +5,12 @@
 import type { Hub } from "../../hub/hub";
 import { codeTheme } from "../../views/readers/codeTheme";
 import {
-  diffCommand, editorCommand, filePager, highlightEngine, pagerCommand, themedCommand,
+  diffCommand,
+  editorCommand,
+  filePager,
+  highlightEngine,
+  pagerCommand,
+  themedCommand,
 } from "../../views/readers/pagerCommands";
 import { requireConnection } from "./connection";
 import type { PreferencesService } from "./preferences";
@@ -34,14 +39,18 @@ export function effectiveTools(
   const editor = commands?.editor ?? "";
   const autoHighlighter = auto?.highlighter ?? "";
   return {
-    pager: pager.trim() === "auto" ? auto?.pager ?? pager : resolveBat(pager, autoHighlighter),
-    highlighter: highlighter.trim() === "auto" ? auto?.highlighter ?? highlighter : resolveBat(highlighter, autoHighlighter),
-    editor: editor.trim() === "auto" ? auto?.editor ?? editor : editor,
+    pager: pager.trim() === "auto" ? (auto?.pager ?? pager) : resolveBat(pager, autoHighlighter),
+    highlighter:
+      highlighter.trim() === "auto" ? (auto?.highlighter ?? highlighter) : resolveBat(highlighter, autoHighlighter),
+    editor: editor.trim() === "auto" ? (auto?.editor ?? editor) : editor,
   };
 }
 
 export class ReadersService {
-  constructor(readonly hub: Hub, private readonly preferences: Pick<PreferencesService, "layers">) {}
+  constructor(
+    readonly hub: Hub,
+    private readonly preferences: Pick<PreferencesService, "layers">,
+  ) {}
 
   /** Read the tools at launch: Settings can change them at any time. */
   async tools(): Promise<ReaderTools> {

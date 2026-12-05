@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 // The workspace shell: view history, Ctrl+sidebar key, the rebindable sidebar session
 // keys, the top bar's item menu and the per-page Settings commands.
@@ -22,9 +22,9 @@ async function palette(page: Page, title: string) {
 }
 
 test("View: Back and Forward and Ctrl+sidebar key return to earlier views", async ({ page }) => {
-  if (await tabButton(page, "Files").getAttribute("aria-expanded") !== "true") await tabButton(page, "Files").click();
+  if ((await tabButton(page, "Files").getAttribute("aria-expanded")) !== "true") await tabButton(page, "Files").click();
   const root = page.locator("aside .browse-heading").filter({ hasText: "E2E-Checkout" });
-  if (await root.getAttribute("aria-expanded") !== "true") await root.click();
+  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
   await page.locator("aside .browse-row").filter({ hasText: "notes.md" }).click();
   await expect(page.locator(".topbar-context")).toContainText("notes.md");
 
@@ -46,7 +46,9 @@ test("View: Back and Forward and Ctrl+sidebar key return to earlier views", asyn
 });
 
 test("tree session keys run only with the tree focused, and the top bar opens the item menu", async ({ page }) => {
-  const shell = tree(page).locator("[data-session]").filter({ has: page.getByText("E2E-Shell", { exact: true }) });
+  const shell = tree(page)
+    .locator("[data-session]")
+    .filter({ has: page.getByText("E2E-Shell", { exact: true }) });
   await shell.click();
   await expect(page.locator(".topbar-context")).toContainText("E2E-Shell");
 
@@ -75,7 +77,12 @@ test("the palette has a command per Settings page and the View names", async ({ 
   await page.keyboard.press("Control+`");
   const dialog = page.getByRole("dialog", { name: "Command palette" });
   await dialog.getByRole("textbox").fill("View: Toggle");
-  for (const title of ["View: Toggle Board", "View: Toggle Sidebar", "View: Toggle Terminal", "View: Toggle Open files"]) {
+  for (const title of [
+    "View: Toggle Board",
+    "View: Toggle Sidebar",
+    "View: Toggle Terminal",
+    "View: Toggle Open files",
+  ]) {
     await expect(dialog.getByText(title, { exact: true })).toBeVisible();
   }
 });

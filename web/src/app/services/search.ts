@@ -34,15 +34,26 @@ export interface SearchGroup {
 
 export class SearchService {
   readonly draft = new Value<SearchDraft>({
-    q: "", case: false, word: false, regex: false, ignored: false,
-    useInclude: false, include: "", useExclude: false, exclude: "",
+    q: "",
+    case: false,
+    word: false,
+    regex: false,
+    ignored: false,
+    useInclude: false,
+    include: "",
+    useExclude: false,
+    exclude: "",
   });
   readonly submitted = new Value<SearchDraft | null>(null);
   readonly results: Resource<SearchGroup[]>;
   /** Project, checkout and file headings. */
   readonly folds = new FoldState();
 
-  constructor(hub: Hub, readonly projects: ProjectsService, private readonly files: Pick<FilesService, "listingOptions">) {
+  constructor(
+    hub: Hub,
+    readonly projects: ProjectsService,
+    private readonly files: Pick<FilesService, "listingOptions">,
+  ) {
     this.results = new Resource(hub, { load: (hub) => this.#search(hub) });
     // A reconnect refreshes projects first so old root descriptors cannot launch a request.
     this.projects.selected.subscribe(() => {
@@ -72,24 +83,32 @@ export class SearchService {
     if (!draft) return [];
     // Hidden files follow the Files tab's setting.
     const hidden = this.files.listingOptions.get().hidden;
-    return Promise.all(this.projects.selected.get().map(async (scope): Promise<SearchGroup> => {
-      try {
-        const path = checkoutPath(scope.root, "");
-        const result = await hub.call("search", "GET", {
-          query: {
-            path, q: draft.q, regex: draft.regex, case: draft.case, word: draft.word,
-            hidden, gitignore: !draft.ignored,
-            include: draft.useInclude && draft.include.trim() ? draft.include.trim() : undefined,
-            exclude: draft.useExclude && draft.exclude.trim() ? draft.exclude.trim() : undefined,
-          },
-        });
-        if (result.path !== path) throw new Error("The daemon searched a different directory.");
-        const matches = result.matches.filter((hit) => checkoutPath(scope.root, hit.path))
-          .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : Number(a.line - b.line)));
-        return { scope, truncated: result.truncated, matches };
-      } catch (error) {
-        return { scope, matches: [], error: describeError(error) };
-      }
-    }));
+    return Promise.all(
+      this.projects.selected.get().map(async (scope): Promise<SearchGroup> => {
+        try {
+          const path = checkoutPath(scope.root, "");
+          const result = await hub.call("search", "GET", {
+            query: {
+              path,
+              q: draft.q,
+              regex: draft.regex,
+              case: draft.case,
+              word: draft.word,
+              hidden,
+              gitignore: !draft.ignored,
+              include: draft.useInclude && draft.include.trim() ? draft.include.trim() : undefined,
+              exclude: draft.useExclude && draft.exclude.trim() ? draft.exclude.trim() : undefined,
+            },
+          });
+          if (result.path !== path) throw new Error("The daemon searched a different directory.");
+          const matches = result.matches
+            .filter((hit) => checkoutPath(scope.root, hit.path))
+            .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : Number(a.line - b.line)));
+          return { scope, truncated: result.truncated, matches };
+        } catch (error) {
+          return { scope, matches: [], error: describeError(error) };
+        }
+      }),
+    );
   }
 }

@@ -4,18 +4,26 @@
 //! selection.
 
 import { createMemo, For, onSettled, Show } from "solid-js";
-import { useApp, type AppContext } from "../../app/context";
-import { compactAge, taskDirection, taskStatus, taskSummary, type TaskStatus } from "../../app/services/tasks";
+import { type AppContext, useApp } from "../../app/context";
+import { compactAge, type TaskStatus, taskDirection, taskStatus, taskSummary } from "../../app/services/tasks";
 import { Value } from "../../hub/value";
 import type { Task } from "../../protocol/gen/slopworld_pb";
 import { fail } from "../../ui/kit/failure";
-import { openMenu, openMenuUnder, type MenuItem } from "../../ui/kit/overlay";
+import { type MenuItem, openMenu, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import { openTask, taskMenu } from "../../views/tasks/taskActions";
 import type { SidebarTab } from "../registry";
 import { TabAction } from "../TabAction";
 import {
-  agentNames, DIRECTION_LABELS, FilterSelection, headerText, TASK_DIRECTIONS, TASK_STATUSES, TaskFilters, taskRows, TaskSelection,
+  agentNames,
+  DIRECTION_LABELS,
+  type FilterSelection,
+  headerText,
+  TASK_DIRECTIONS,
+  TASK_STATUSES,
+  TaskFilters,
+  TaskSelection,
+  taskRows,
 } from "./taskBoard";
 import "./tasks.css";
 
@@ -31,23 +39,69 @@ export function resetTaskFilters(): void {
   changed();
 }
 
-function selectionItems<T>(all: string, choice: FilterSelection<T>, values: () => readonly T[], label: (value: T) => string): MenuItem[] {
+function selectionItems<T>(
+  all: string,
+  choice: FilterSelection<T>,
+  values: () => readonly T[],
+  label: (value: T) => string,
+): MenuItem[] {
   const listed = values();
   return [
-    { label: all, checked: () => choice.allSelected, keepOpen: true, run: () => { choice.toggleAll(); changed(); } },
-    ...listed.map((value): MenuItem => ({
-      label: label(value), checked: () => choice.contains(value), keepOpen: true,
-      run: () => { choice.toggle(value, listed); changed(); },
-    })),
+    {
+      label: all,
+      checked: () => choice.allSelected,
+      keepOpen: true,
+      run: () => {
+        choice.toggleAll();
+        changed();
+      },
+    },
+    ...listed.map(
+      (value): MenuItem => ({
+        label: label(value),
+        checked: () => choice.contains(value),
+        keepOpen: true,
+        run: () => {
+          choice.toggle(value, listed);
+          changed();
+        },
+      }),
+    ),
   ];
 }
 
 function filterItems(app: AppContext): MenuItem[] {
   const agents = () => agentNames(app.hub.sessions.get(), app.services.tasks.feed.value.get() ?? []);
   return [
-    { label: "All tasks", checked: () => !filters.filtering, keepOpen: true, run: () => { filters.toggleAll(); changed(); } },
-    { label: "Status", children: () => selectionItems<TaskStatus>("All statuses", filters.status, () => TASK_STATUSES, (status) => status) },
-    { label: "Direction", children: () => selectionItems("All directions", filters.direction, () => TASK_DIRECTIONS, (d) => DIRECTION_LABELS[d]) },
+    {
+      label: "All tasks",
+      checked: () => !filters.filtering,
+      keepOpen: true,
+      run: () => {
+        filters.toggleAll();
+        changed();
+      },
+    },
+    {
+      label: "Status",
+      children: () =>
+        selectionItems<TaskStatus>(
+          "All statuses",
+          filters.status,
+          () => TASK_STATUSES,
+          (status) => status,
+        ),
+    },
+    {
+      label: "Direction",
+      children: () =>
+        selectionItems(
+          "All directions",
+          filters.direction,
+          () => TASK_DIRECTIONS,
+          (d) => DIRECTION_LABELS[d],
+        ),
+    },
     { label: "Agent", children: () => selectionItems("All agents", filters.agent, agents, (name) => name) },
   ];
 }
@@ -77,10 +131,17 @@ function TasksActions() {
   return (
     <>
       <span id="tasks-filter" style={{ display: "contents" }}>
-        <TabAction icon="filter" active={filtering()}
-          tip={filtering() ? "Task filters are active. Click to change the filters."
-            : "Showing all tasks. Click to filter by status, direction, or agent."}
-          reset={resetTaskFilters} run={(anchor) => openTaskFilterMenu(app, anchor)} />
+        <TabAction
+          icon="filter"
+          active={filtering()}
+          tip={
+            filtering()
+              ? "Task filters are active. Click to change the filters."
+              : "Showing all tasks. Click to filter by status, direction, or agent."
+          }
+          reset={resetTaskFilters}
+          run={(anchor) => openTaskFilterMenu(app, anchor)}
+        />
       </span>
       <TabAction icon="refresh" tip="Refresh the task list." run={() => refreshTasks(app)} />
     </>
@@ -88,7 +149,12 @@ function TasksActions() {
 }
 
 const STATUS_CLASS: Record<TaskStatus, string> = {
-  queued: "queued", accepted: "accepted", working: "working", done: "done", failed: "failed", canceled: "canceled",
+  queued: "queued",
+  accepted: "accepted",
+  working: "working",
+  done: "done",
+  failed: "failed",
+  canceled: "canceled",
 };
 
 function TasksTab() {
@@ -104,7 +170,10 @@ function TasksTab() {
     void tasks.feed.refresh().catch(() => {});
     // Ages tick by the minute at most; redraw them twice a minute.
     const timer = setInterval(changed, 30_000);
-    return () => { clearInterval(timer); release(); };
+    return () => {
+      clearInterval(timer);
+      release();
+    };
   });
 
   const all = () => feed() ?? [];
@@ -133,25 +202,43 @@ function TasksTab() {
     if (items.length) openMenu(event.clientX, event.clientY, items);
   };
 
-  const empty = () => all().length === 0
-    ? status().kind === "connected" ? "No delegated tasks yet. Right-click an agent to send a task." : `daemon ${status().kind}`
-    : "No tasks match the current filters.";
+  const empty = () =>
+    all().length === 0
+      ? status().kind === "connected"
+        ? "No delegated tasks yet. Right-click an agent to send a task."
+        : `daemon ${status().kind}`
+      : "No tasks match the current filters.";
 
   return (
     <section class="tasks-board" aria-label="Tasks">
-      <Show when={loadError()}>{(error) => <p class="tasks-note danger" role="alert">{error()}</p>}</Show>
-      <Show when={rows().visible.length} fallback={<Show when={feed() || status().kind !== "connected"}>
-        <p class="tasks-note">{empty()}</p>
-      </Show>}>
+      <Show when={loadError()}>
+        {(error) => (
+          <p class="tasks-note danger" role="alert">
+            {error()}
+          </p>
+        )}
+      </Show>
+      <Show
+        when={rows().visible.length}
+        fallback={
+          <Show when={feed() || status().kind !== "connected"}>
+            <p class="tasks-note">{empty()}</p>
+          </Show>
+        }
+      >
         <p class="tasks-header">{(tick(), headerText(rows(), all().length, filters.filtering, selection.ids.size))}</p>
         <ul class="tasks-list" role="listbox" aria-multiselectable="true" aria-label="Tasks">
           <For each={rows().visible} keyed={(task) => task.id}>
             {(task) => {
               const state = () => taskStatus(task().status);
               return (
-                <li role="option" aria-selected={(tick(), selection.has(task())) ? "true" : "false"}
+                <li
+                  role="option"
+                  aria-selected={(tick(), selection.has(task())) ? "true" : "false"}
                   class={["task-row", STATUS_CLASS[state()], { selected: (tick(), selection.has(task())) }]}
-                  onClick={(event) => click(event, task())} onContextMenu={(event) => menu(event, task())}>
+                  onClick={(event) => click(event, task())}
+                  onContextMenu={(event) => menu(event, task())}
+                >
                   <span class="task-line">
                     <span class="task-dot" aria-hidden="true" />
                     <span class="task-direction">{taskDirection(task())}</span>

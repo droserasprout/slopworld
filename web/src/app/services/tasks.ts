@@ -19,7 +19,7 @@ export const SETTABLE_STATUSES: readonly TaskStatus[] = ["accepted", "working", 
 /** Unknown wire values read as queued, as in `TaskInfo.ParseStatus`. */
 export function taskStatus(value: string | undefined): TaskStatus {
   const status = (value ?? "").toLowerCase();
-  return (TASK_STATUSES as readonly string[]).includes(status) ? status as TaskStatus : "queued";
+  return (TASK_STATUSES as readonly string[]).includes(status) ? (status as TaskStatus) : "queued";
 }
 
 export function taskIsClosed(task: Task): boolean {
@@ -30,7 +30,7 @@ export const taskIncoming = (task: Task): boolean => task.to === HOST;
 export const taskOutgoing = (task: Task): boolean => task.from === HOST;
 export const taskIsWorker = (task: Task): boolean => !!task.worker?.session;
 /** The other party from the host's side: the sender of incoming work, else the recipient. */
-export const taskCounterpart = (task: Task): string => taskIncoming(task) ? task.from : task.to;
+export const taskCounterpart = (task: Task): string => (taskIncoming(task) ? task.from : task.to);
 
 /** The host may cancel queued or accepted work, and any open worker task. */
 export function taskCanCancel(task: Task): boolean {
@@ -39,7 +39,11 @@ export function taskCanCancel(task: Task): boolean {
 }
 
 export function taskDirection(task: Task): string {
-  return taskIncoming(task) ? `${task.from} -> you` : taskOutgoing(task) ? `you -> ${task.to}` : `${task.from} -> ${task.to}`;
+  return taskIncoming(task)
+    ? `${task.from} -> you`
+    : taskOutgoing(task)
+      ? `you -> ${task.to}`
+      : `${task.from} -> ${task.to}`;
 }
 
 /** Collapse whitespace runs to single spaces and trim (`TaskInfo.OneLine`). */
@@ -90,9 +94,10 @@ export class Tasks {
   constructor(readonly hub: Hub) {
     this.feed = new Resource(hub, {
       // The host UI is the operator's task board, so it lists agent-to-agent work too.
-      load: async (hub) => (await hub.call("tasks", "GET", { query: { all: true }, caller: HOST })).tasks.sort((a, b) =>
-        a.updatedMs > b.updatedMs ? -1 : a.updatedMs < b.updatedMs ? 1 : a.id.localeCompare(b.id),
-      ),
+      load: async (hub) =>
+        (await hub.call("tasks", "GET", { query: { all: true }, caller: HOST })).tasks.sort((a, b) =>
+          a.updatedMs > b.updatedMs ? -1 : a.updatedMs < b.updatedMs ? 1 : a.id.localeCompare(b.id),
+        ),
     });
   }
 
@@ -136,7 +141,9 @@ export class Tasks {
 
   /** Cancel for both participants; throws the batch summary when any task stayed. */
   async cancelMany(ids: readonly string[]): Promise<void> {
-    const result = await this.#change(() => this.hub.call("tasksCancel", "POST", { body: { ids: [...ids] }, caller: HOST }));
+    const result = await this.#change(() =>
+      this.hub.call("tasksCancel", "POST", { body: { ids: [...ids] }, caller: HOST }),
+    );
     const error = batchError(result);
     if (error) throw new Error(error);
   }
@@ -147,7 +154,9 @@ export class Tasks {
 
   /** Remove from both participants' lists; throws the batch summary when any task stayed. */
   async removeMany(ids: readonly string[]): Promise<void> {
-    const result = await this.#change(() => this.hub.call("tasksRemove", "POST", { body: { ids: [...ids] }, caller: HOST }));
+    const result = await this.#change(() =>
+      this.hub.call("tasksRemove", "POST", { body: { ids: [...ids] }, caller: HOST }),
+    );
     const error = batchError(result);
     if (error) throw new Error(error);
   }

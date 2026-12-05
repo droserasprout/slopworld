@@ -4,7 +4,7 @@
 //! operations; this store owns which tree is current, focus rules and saving.
 //! Pane structure is cached in this browser; the device overlay owns selection.
 
-import { object, readLocal, writeLocal, type PreferencesService } from "../app/services/preferences";
+import { object, type PreferencesService, readLocal, writeLocal } from "../app/services/preferences";
 import { Value } from "../hub/value";
 import {
   activate,
@@ -13,17 +13,17 @@ import {
   findPane,
   findView,
   groups,
+  type LayoutNode,
   movePane,
   neighbor,
+  type PaneRef,
   pane,
   parseLayout,
   replacePane,
   resizeSplit,
+  type Side,
   splitBeside,
   updateProps,
-  type LayoutNode,
-  type PaneRef,
-  type Side,
 } from "./layout";
 
 const STORAGE_KEY = "slopworld.workspace.v1";
@@ -61,7 +61,13 @@ export class Workspace {
   readonly dirtyPanes = new Value<ReadonlySet<string>>(new Set());
   readonly #closeGuards = new Map<string, (close: () => void) => void>();
 
-  #overlay: DeviceLayout = { active: {}, focused: null, sidebarTab: "files", sidebarVisible: true, sidebarTabOpen: true };
+  #overlay: DeviceLayout = {
+    active: {},
+    focused: null,
+    sidebarTab: "files",
+    sidebarVisible: true,
+    sidebarTabOpen: true,
+  };
 
   constructor(
     readonly knownView: (view: string) => boolean,
@@ -96,7 +102,8 @@ export class Workspace {
     const ref = pane(view, props);
     const focused = this.focused.get();
     const host = root && focused ? findPane(root, focused)?.group.id : undefined;
-    const next = root && options.side && focused ? splitBeside(root, focused, ref, options.side) : addTab(root, ref, host);
+    const next =
+      root && options.side && focused ? splitBeside(root, focused, ref, options.side) : addTab(root, ref, host);
     this.#set(next);
     if (!options.background || !focused) this.focus(ref.id);
     return ref.id;
@@ -127,7 +134,9 @@ export class Workspace {
 
   guardClose(paneId: string, guard: (close: () => void) => void): () => void {
     this.#closeGuards.set(paneId, guard);
-    return () => { this.#closeGuards.delete(paneId); };
+    return () => {
+      this.#closeGuards.delete(paneId);
+    };
   }
 
   setDirty(paneId: string, dirty: boolean): void {
@@ -298,9 +307,9 @@ export class Workspace {
   #applyOverlay(value: unknown): boolean {
     const saved = object(value);
     const next = {
-      active: Object.fromEntries(Object.entries(object(saved.active)).filter(
-        (entry): entry is [string, string] => typeof entry[1] === "string",
-      )),
+      active: Object.fromEntries(
+        Object.entries(object(saved.active)).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+      ),
       focused: typeof saved.focused === "string" ? saved.focused : null,
       // The Agents tree is not a tab; older layouts named it here.
       sidebarTab: typeof saved.sidebarTab === "string" && saved.sidebarTab !== "agents" ? saved.sidebarTab : "files",

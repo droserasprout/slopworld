@@ -4,12 +4,12 @@ import {
   closePane,
   findPane,
   groups,
+  type LayoutNode,
   movePane,
   neighbor,
   pane,
   parseLayout,
   splitBeside,
-  type LayoutNode,
 } from "../src/workspace/layout";
 
 const ids = (node: LayoutNode | null) => (node ? groups(node).map((g) => g.panes.map((p) => p.props.n)) : []);

@@ -9,7 +9,7 @@ const aliases: Readonly<Record<string, string>> = {
   dejavusansm: "dejavusansmono",
 };
 const nerd = (name: string) => name.toLowerCase().indexOf(" nerd font");
-const base = (name: string) => nerd(name) < 0 ? name : name.slice(0, nerd(name));
+const base = (name: string) => (nerd(name) < 0 ? name : name.slice(0, nerd(name)));
 const leading = (name: string) => name.split(" ")[0] || name;
 const compare = (left: string, right: string) => {
   const a = left.toLowerCase();
@@ -31,12 +31,15 @@ export function fontGroups(names: readonly string[]): { label: string; faces: st
   }
   const groups = new Map<string, { label: string; faces: string[] }>();
   for (const name of installed.values()) {
-    const label = leading(nerd(name) < 0 ? name : originals.get(key(name)) ?? base(name));
+    const label = leading(nerd(name) < 0 ? name : (originals.get(key(name)) ?? base(name)));
     const group = groups.get(label.toLowerCase()) ?? { label, faces: [] };
     group.faces.push(name);
     groups.set(label.toLowerCase(), group);
   }
-  return [...groups.values()].sort((a, b) => compare(a.label, b.label)).map(({ label, faces }) => ({
-    label, faces: faces.sort(compare),
-  }));
+  return [...groups.values()]
+    .sort((a, b) => compare(a.label, b.label))
+    .map(({ label, faces }) => ({
+      label,
+      faces: faces.sort(compare),
+    }));
 }

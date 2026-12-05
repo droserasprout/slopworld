@@ -51,7 +51,12 @@ export interface HistoryAnchor {
 
 /** Rows to add to the saved position, or undefined when the anchor no longer applies. */
 export function anchorShift(anchor: HistoryAnchor, runId: bigint | undefined, live: Frame): number | undefined {
-  if (runId !== anchor.runId || live.cols !== anchor.cols || live.rows !== anchor.rows || live.altScreen !== anchor.altScreen) {
+  if (
+    runId !== anchor.runId ||
+    live.cols !== anchor.cols ||
+    live.rows !== anchor.rows ||
+    live.altScreen !== anchor.altScreen
+  ) {
     return undefined;
   }
   if (live.seq === anchor.seq) return live.history === anchor.history ? 0 : undefined;
@@ -115,8 +120,15 @@ export class TerminalFeed {
     const live = this.live.get();
     if (!this.#pos || !live) return undefined;
     return {
-      runId: this.#runId, cols: live.cols, rows: live.rows, altScreen: live.altScreen,
-      seq: live.seq, history: live.history, scrolled: live.scrolled, position: this.#pos, view: this.history.get(),
+      runId: this.#runId,
+      cols: live.cols,
+      rows: live.rows,
+      altScreen: live.altScreen,
+      seq: live.seq,
+      history: live.history,
+      scrolled: live.scrolled,
+      position: this.#pos,
+      view: this.history.get(),
     };
   }
 
@@ -219,7 +231,9 @@ export class TerminalFeed {
   /** Whether the shown view already represents the reading position. */
   #shownAtPosition(): boolean {
     const shown = this.history.get();
-    return !!shown && shown.off === this.#offset() && Math.abs((shown.shift ?? 0) - (this.#offset() - this.#pos)) < 1e-6;
+    return (
+      !!shown && shown.off === this.#offset() && Math.abs((shown.shift ?? 0) - (this.#offset() - this.#pos)) < 1e-6
+    );
   }
 
   resize(size: TerminalSize): void {
@@ -230,7 +244,13 @@ export class TerminalFeed {
   /** History offsets count physical rows at the daemon's width: no reflow while reading. */
   flushSize(): void {
     const size = this.#size;
-    if (!size || this.#pos || this.#restore || (size.cols === this.#sentSize?.cols && size.rows === this.#sentSize.rows)) return;
+    if (
+      !size ||
+      this.#pos ||
+      this.#restore ||
+      (size.cols === this.#sentSize?.cols && size.rows === this.#sentSize.rows)
+    )
+      return;
     if (this.send({ case: "resize", value: { name: this.name, ...size } })) this.#sentSize = size;
   }
 
@@ -263,7 +283,9 @@ export class TerminalFeed {
   }
 
   mouse(action: MouseAction, col: number, row: number, button = 0, count = 1): boolean {
-    return this.#freshScreen && this.send({ case: "mouse", value: { name: this.name, action, button, col, row, count } });
+    return (
+      this.#freshScreen && this.send({ case: "mouse", value: { name: this.name, action, button, col, row, count } })
+    );
   }
 
   /** Lines that can be scrolled back: the daemon's history within the client cap. */

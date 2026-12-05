@@ -1,12 +1,24 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import {
-  batchError, compactAge, oneLine, taskCanCancel, taskDirection, taskLabel, taskStatus, taskSummary,
+  batchError,
+  compactAge,
+  oneLine,
+  taskCanCancel,
+  taskDirection,
+  taskLabel,
+  taskStatus,
+  taskSummary,
 } from "../src/app/services/tasks";
+import { BoardCardSchema, type Task, TaskBatchResultSchema, TaskSchema } from "../src/protocol/gen/slopworld_pb";
 import {
-  BoardCardSchema, TaskBatchResultSchema, TaskSchema, type Task,
-} from "../src/protocol/gen/slopworld_pb";
-import { agentNames, FilterSelection, headerText, TaskFilters, taskRows, TaskSelection } from "../src/sidebar/tasks/taskBoard";
+  agentNames,
+  FilterSelection,
+  headerText,
+  TaskFilters,
+  TaskSelection,
+  taskRows,
+} from "../src/sidebar/tasks/taskBoard";
 import { buildFeed, relativeTime } from "../src/views/tasks/feed";
 import { dialogueText } from "../src/views/tasks/TaskDetailView";
 
@@ -43,14 +55,22 @@ describe("task semantics", () => {
     expect(compactAge(now - 42_000, now)).toBe("42s");
     expect(compactAge(now - 3 * 3600_000, now)).toBe("3h");
     expect(compactAge(now - 2 * 86400_000, now)).toBe("2d");
-    expect(taskLabel(task({ id: "t1", body: "Fix it", status: "accepted" }))).toBe("Fix it  (accepted, you -> alice)  -  t1");
+    expect(taskLabel(task({ id: "t1", body: "Fix it", status: "accepted" }))).toBe(
+      "Fix it  (accepted, you -> alice)  -  t1",
+    );
   });
 
   it("summarizes partial batches", () => {
     expect(batchError(create(TaskBatchResultSchema, { committed: ["a"] }))).toBeNull();
-    expect(batchError(create(TaskBatchResultSchema, {
-      committed: ["a"], failed: [{ id: "b", error: "busy" }], unattempted: ["c"],
-    }))).toBe("Changed 1 tasks; failed 1; not attempted 1. b: busy");
+    expect(
+      batchError(
+        create(TaskBatchResultSchema, {
+          committed: ["a"],
+          failed: [{ id: "b", error: "busy" }],
+          unattempted: ["c"],
+        }),
+      ),
+    ).toBe("Changed 1 tasks; failed 1; not attempted 1. b: busy");
   });
 });
 
@@ -111,7 +131,13 @@ describe("task board filters and selection", () => {
 
 describe("task feed", () => {
   const delegated = task({
-    id: "t1", from: "host", to: "alice", body: "Do it", status: "done", createdMs: 1000n, updatedMs: 5000n,
+    id: "t1",
+    from: "host",
+    to: "alice",
+    body: "Do it",
+    status: "done",
+    createdMs: 1000n,
+    updatedMs: 5000n,
     history: [
       { sender: "alice", status: "accepted", timestampMs: 2000n },
       { sender: "alice", status: "accepted", timestampMs: 2500n },
@@ -135,13 +161,15 @@ describe("task feed", () => {
 
   it("shows a status entry when there is no history", () => {
     const bare = task({ id: "t2", to: "alice", status: "failed", note: "nope", updatedMs: 9000n });
-    expect(buildFeed(null, [bare], "Status changes").map(({ message }) => [message.sender, message.status]))
-      .toEqual([["alice", "Task t2 · failed"]]);
+    expect(buildFeed(null, [bare], "Status changes").map(({ message }) => [message.sender, message.status])).toEqual([
+      ["alice", "Task t2 · failed"],
+    ]);
   });
 
   it("merges card comments and moves", () => {
     const card = create(BoardCardSchema, {
-      id: "c", comments: [{ id: 1n, author: "bob", text: "hi", timestampMs: 1500n }],
+      id: "c",
+      comments: [{ id: 1n, author: "bob", text: "hi", timestampMs: 1500n }],
       activity: [
         { id: 2n, author: "bob", text: "Added to Todo", timestampMs: 1100n },
         { id: 3n, author: "bob", text: "Positioned in Todo", timestampMs: 1200n },
@@ -149,7 +177,10 @@ describe("task feed", () => {
       ],
     });
     const items = buildFeed(card, [], "All");
-    expect(items.map(({ message }) => [message.status, message.body])).toEqual([["", "hi"], ["Card moved", "Todo → Doing"]]);
+    expect(items.map(({ message }) => [message.status, message.body])).toEqual([
+      ["", "hi"],
+      ["Card moved", "Todo → Doing"],
+    ]);
     expect(buildFeed(card, [], "Comments")).toHaveLength(1);
   });
 
@@ -157,8 +188,17 @@ describe("task feed", () => {
     expect(relativeTime(0, 30_000)).toBe("just now");
     expect(relativeTime(0, 60_000)).toBe("1 minute ago");
     expect(relativeTime(0, 3 * 3600_000)).toBe("3 hours ago");
-    const text = dialogueText(task({ id: "t", from: "host", to: "alice", body: "Body", createdMs: 1n,
-      history: [{ sender: "alice", status: "done", note: "ok", timestampMs: 2n }] }), (ms) => `@${ms}`);
+    const text = dialogueText(
+      task({
+        id: "t",
+        from: "host",
+        to: "alice",
+        body: "Body",
+        createdMs: 1n,
+        history: [{ sender: "alice", status: "done", note: "ok", timestampMs: 2n }],
+      }),
+      (ms) => `@${ms}`,
+    );
     expect(text).toBe("Message from you  ·  @1\n\nBody\n\ndone  ·  Message from alice  ·  @2\n\nok");
   });
 });

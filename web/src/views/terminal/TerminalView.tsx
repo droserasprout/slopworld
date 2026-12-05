@@ -3,34 +3,48 @@
 import { createEffect, createSignal, For, onSettled, Show, untrack } from "solid-js";
 import { useApp } from "../../app/context";
 import type { TerminalFeed } from "../../hub/terminal";
-import { acceptsImagePaste, choosePasteImage, PasteQueue, PasteRefused, readClipboard, readClipboardImage, writeClipboard, type ClipboardSelection } from "../../platform/clipboard";
-import { browserFontFallbacks, systemFontFallbacks, terminalFontPreference, terminalFontSpec, watchPixelRatio } from "../../platform/fonts";
+import {
+  acceptsImagePaste,
+  type ClipboardSelection,
+  choosePasteImage,
+  PasteQueue,
+  PasteRefused,
+  readClipboard,
+  readClipboardImage,
+  writeClipboard,
+} from "../../platform/clipboard";
+import {
+  browserFontFallbacks,
+  systemFontFallbacks,
+  terminalFontPreference,
+  terminalFontSpec,
+  watchPixelRatio,
+} from "../../platform/fonts";
 import { terminalTitle } from "../../terminal/commands";
 import type { Frame } from "../../terminal/frames";
 import { mapKey } from "../../terminal/keys";
 import { terminalLatency } from "../../terminal/latency";
-import { openUrl, type LinkSpan } from "../../terminal/links";
+import { type LinkSpan, openUrl } from "../../terminal/links";
 import { PendingScroll, TerminalWheel } from "../../terminal/mouse";
-import { scalarCount } from "../../terminal/sgr";
 import { TerminalRenderer } from "../../terminal/renderer";
+import { scalarCount } from "../../terminal/sgr";
 import { defaultTheme, tint } from "../../terminal/theme";
-import { bounded, terminalPalette } from "../../ui/themes/themes";
 import { useValue } from "../../ui/reactive";
+import { bounded, terminalPalette } from "../../ui/themes/themes";
 import { runSessionKey, sessionCommands } from "../agents/sessionActions";
 import type { ViewDefinition, ViewProps } from "../registry";
+import { HistoryBar } from "./HistoryBar";
 import { openPathMenu } from "./pathMenu";
 import { TerminalPointer, type TouchBubble } from "./pointer";
-import { HistoryBar } from "./HistoryBar";
 import { terminalMenuItems } from "./terminalMenu";
 import "./terminal.css";
 
 export const terminalView: ViewDefinition = {
   id: "terminal",
   icon: "terminal",
-  title: (props) => props.reader && props.label ? props.label : terminalTitle(props.session || "terminal"),
+  title: (props) => (props.reader && props.label ? props.label : terminalTitle(props.session || "terminal")),
   component: (props) => <TerminalView {...props} />,
 };
-
 
 type Paste = string | Uint8Array;
 
@@ -73,7 +87,10 @@ function TerminalView(props: ViewProps) {
   // Keystrokes the hub could not send while the daemon was away (`DroppedKeys`).
   const [dropped, setDropped] = createSignal(0);
   const status = useValue(app.hub.status);
-  const [hoverLink, setHoverLink] = createSignal<{ href: string; boxes: { left: number; top: number; width: number; height: number }[] } | null>(null);
+  const [hoverLink, setHoverLink] = createSignal<{
+    href: string;
+    boxes: { left: number; top: number; width: number; height: number }[];
+  } | null>(null);
   // A reopened terminal shows its last screen until the daemon sends a new one.
   const shown = (): Frame | null => feed?.history.get() ?? feed?.live.get() ?? app.hub.lastFrame(name()) ?? null;
   const autoResumePending = () => !!session()?.runtime?.autoResumePending;
@@ -173,7 +190,7 @@ function TerminalView(props: ViewProps) {
     const allowImage = selection === "clipboard" && acceptsImage();
     const text = await readClipboard(platform, selection);
     if (text || !allowImage) return text;
-    return await readClipboardImage(platform) ?? "";
+    return (await readClipboardImage(platform)) ?? "";
   }
 
   function deliverPaste(value: Promise<Paste>) {
@@ -184,9 +201,14 @@ function TerminalView(props: ViewProps) {
     const revision = target.reset.get();
     const focus = focusRevision;
     const run = target.runId;
-    const current = () => feed === target && target.reset.get() === revision && target.runId === run &&
-      generation === app.hub.generation && app.hub.connected &&
-      focus === focusRevision && app.workspace.focused.get() === props.pane.id;
+    const current = () =>
+      feed === target &&
+      target.reset.get() === revision &&
+      target.runId === run &&
+      generation === app.hub.generation &&
+      app.hub.connected &&
+      focus === focusRevision &&
+      app.workspace.focused.get() === props.pane.id;
     pasteQueue.submit(
       value,
       current,
@@ -214,7 +236,9 @@ function TerminalView(props: ViewProps) {
     bubble: setBubble,
     swipe: (position, deltaY) => scrollAt(position, { deltaMode: 0, deltaX: 0, deltaY }),
     platform,
-    sendText: () => { if (!composing) sendText(); },
+    sendText: () => {
+      if (!composing) sendText();
+    },
     paste: (selection: ClipboardSelection) => deliverPaste(readSystemPaste(selection)),
     copy: (text, selection) => {
       setFeedback("");
@@ -222,22 +246,27 @@ function TerminalView(props: ViewProps) {
     },
     openUrl: (href) => void openUrl(platform, href).catch(() => setFeedback("Could not open terminal link")),
     openPath: (request, x, y) => void openPathMenu(app, request, x, y),
-    hover: (link) => setHoverLink(link && document.activeElement === input ? { href: link.href, boxes: hoverBoxes(link.spans) } : null),
-    menu: (parts) => terminalMenuItems({
-      ...parts,
-      app,
-      paneId: props.pane.id,
-      session: name(),
-      scrolled: !!feed?.historyOff,
-      openUrl: (href) => void openUrl(platform, href).catch(() => setFeedback("Could not open terminal link")),
-      copyText: (text) => void writeClipboard(platform, "clipboard", text).catch(() => setFeedback("Clipboard write failed")),
-      paste: () => deliverPaste(readSystemPaste("clipboard")),
-      backToLive: () => {
-        pendingScroll.stop();
-        feed?.followLive();
-        pointer.clear();
-      },
-    }),
+    hover: (link) =>
+      setHoverLink(
+        link && document.activeElement === input ? { href: link.href, boxes: hoverBoxes(link.spans) } : null,
+      ),
+    menu: (parts) =>
+      terminalMenuItems({
+        ...parts,
+        app,
+        paneId: props.pane.id,
+        session: name(),
+        scrolled: !!feed?.historyOff,
+        openUrl: (href) => void openUrl(platform, href).catch(() => setFeedback("Could not open terminal link")),
+        copyText: (text) =>
+          void writeClipboard(platform, "clipboard", text).catch(() => setFeedback("Clipboard write failed")),
+        paste: () => deliverPaste(readSystemPaste("clipboard")),
+        backToLive: () => {
+          pendingScroll.stop();
+          feed?.followLive();
+          pointer.clear();
+        },
+      }),
   });
 
   /** Link spans in pane coordinates, drawn over the canvas (`DrawHover`). */
@@ -267,7 +296,10 @@ function TerminalView(props: ViewProps) {
   };
 
   /** Route wheel travel, or a touch swipe expressed as one, at a pointer position. */
-  function scrollAt(position: { clientX: number; clientY: number }, delta: Pick<WheelEvent, "deltaMode" | "deltaX" | "deltaY">) {
+  function scrollAt(
+    position: { clientX: number; clientY: number },
+    delta: Pick<WheelEvent, "deltaMode" | "deltaX" | "deltaY">,
+  ) {
     const frame = feed?.live.get();
     const metrics = renderer?.metrics;
     if (!feed || !frame || !metrics) return;
@@ -303,9 +335,12 @@ function TerminalView(props: ViewProps) {
       const { family } = terminalFontPreference.get();
       families = [];
       measureFont();
-      const loading = platform === "browser"
-        ? (app.hub.connected ? browserFontFallbacks(family, generation) : Promise.resolve([]))
-        : systemFontFallbacks(platform, family);
+      const loading =
+        platform === "browser"
+          ? app.hub.connected
+            ? browserFontFallbacks(family, generation)
+            : Promise.resolve([])
+          : systemFontFallbacks(platform, family);
       void loading.then((resolved) => {
         if (revision !== fontRevision || (platform === "browser" && generation !== app.hub.generation)) return;
         families = resolved;
@@ -315,7 +350,8 @@ function TerminalView(props: ViewProps) {
     const updateTheme = () => {
       const palette = terminalPalette(shared(), document.documentElement.dataset.appearance === "light");
       // Theme selections are opaque colours meant as a tint (`HexColor.Hex(selection, 0.35f)`).
-      selectionColor = palette.selection ? tint(palette.selection, 0.35)
+      selectionColor = palette.selection
+        ? tint(palette.selection, 0.35)
         : getComputedStyle(host).getPropertyValue("--selection").trim();
       renderer?.setTheme(palette.theme);
       renderer?.invalidate();
@@ -371,66 +407,65 @@ function TerminalView(props: ViewProps) {
     };
   });
 
-  createEffect(
-    name,
-    (name) => {
-      if (!name) return;
-      const handle = app.hub.openTerminal(name);
-      const target = handle.feed;
-      feed = target;
-      const update = () => {
-        setScrolled(target.history.get()?.off ?? 0);
-        setPosition(target.position);
-        setWaiting(shown() === null);
-        schedule();
-      };
-      let previous = target.live.get();
-      const offLive = target.live.subscribe((frame) => {
-        pointer.liveChanged(previous, frame);
-        if (!previous || frame?.cx !== previous.cx || frame.cy !== previous.cy) resetBlink();
-        previous = frame;
-        update();
-      });
-      const offHistory = target.history.subscribe((frame) => {
-        pointer.historyChanged(frame);
-        pointer.leave();
-        update();
-      });
-      const offReset = target.reset.subscribe(() => {
-        pendingScroll.stop();
-        pointer.cancel(false);
-        pointer.clear();
-        pasteQueue.reset();
-        window.clearTimeout(compositionTimer);
-        compositionCommit = undefined;
-        composing = false;
-        resetInput();
-        update();
-      });
-      renderer?.invalidate();
-      // Snapshot reads: the name is this effect's source, and visibility has its own effect.
-      untrack(() => {
-        fit();
-        update();
-      });
-      return () => {
-        pointer.cancel();
-        pointer.clear();
-        pasteQueue.reset();
-        offLive();
-        offHistory();
-        offReset();
-        pendingScroll.stop();
-        setHoverLink(null);
-        handle.release();
-        feed = null;
-      };
-    },
-  );
+  createEffect(name, (name) => {
+    if (!name) return;
+    const handle = app.hub.openTerminal(name);
+    const target = handle.feed;
+    feed = target;
+    const update = () => {
+      setScrolled(target.history.get()?.off ?? 0);
+      setPosition(target.position);
+      setWaiting(shown() === null);
+      schedule();
+    };
+    let previous = target.live.get();
+    const offLive = target.live.subscribe((frame) => {
+      pointer.liveChanged(previous, frame);
+      if (!previous || frame?.cx !== previous.cx || frame.cy !== previous.cy) resetBlink();
+      previous = frame;
+      update();
+    });
+    const offHistory = target.history.subscribe((frame) => {
+      pointer.historyChanged(frame);
+      pointer.leave();
+      update();
+    });
+    const offReset = target.reset.subscribe(() => {
+      pendingScroll.stop();
+      pointer.cancel(false);
+      pointer.clear();
+      pasteQueue.reset();
+      window.clearTimeout(compositionTimer);
+      compositionCommit = undefined;
+      composing = false;
+      resetInput();
+      update();
+    });
+    renderer?.invalidate();
+    // Snapshot reads: the name is this effect's source, and visibility has its own effect.
+    untrack(() => {
+      fit();
+      update();
+    });
+    return () => {
+      pointer.cancel();
+      pointer.clear();
+      pasteQueue.reset();
+      offLive();
+      offHistory();
+      offReset();
+      pendingScroll.stop();
+      setHoverLink(null);
+      handle.release();
+      feed = null;
+    };
+  });
 
   createEffect(
     () => status().kind === "connected",
-    (online) => { if (online) setDropped(0); },
+    (online) => {
+      if (online) setDropped(0);
+    },
   );
 
   createEffect(
@@ -455,13 +490,15 @@ function TerminalView(props: ViewProps) {
   function onKeyDown(event: KeyboardEvent) {
     const down = stopped();
     if (down) {
-      if (!event.ctrlKey && !event.altKey && !event.metaKey && runSessionKey(app, down, event.key)) event.preventDefault();
+      if (!event.ctrlKey && !event.altKey && !event.metaKey && runSessionKey(app, down, event.key))
+        event.preventDefault();
       return;
     }
     // Keep input out of the resume picker while the daemon resumes the agent.
     // Workspace chords were already taken in the capture phase.
     if (autoResumePending()) {
-      if (event.key !== "Shift" && event.key !== "Control" && event.key !== "Alt" && event.key !== "Meta") event.preventDefault();
+      if (event.key !== "Shift" && event.key !== "Control" && event.key !== "Alt" && event.key !== "Meta")
+        event.preventDefault();
       return;
     }
     if (!feed || event.isComposing || composing || event.keyCode === 229 || event.getModifierState("AltGraph")) return;
@@ -482,8 +519,14 @@ function TerminalView(props: ViewProps) {
       return;
     }
     const live = feed.live.get();
-    if (!live?.altScreen && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey &&
-        (event.key === "PageUp" || event.key === "PageDown")) {
+    if (
+      !live?.altScreen &&
+      event.shiftKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      (event.key === "PageUp" || event.key === "PageDown")
+    ) {
       event.preventDefault();
       pendingScroll.stop();
       // A page jump is not a gesture: no easing (`SmoothScroll.JumpTo`).
@@ -529,7 +572,9 @@ function TerminalView(props: ViewProps) {
 
   return (
     <section class="terminal-view">
-      <div ref={host} class="terminal-body"
+      <div
+        ref={host}
+        class="terminal-body"
         onPointerDown={(event) => pointer.down(event)}
         onPointerMove={(event) => pointer.move(event)}
         onPointerUp={(event) => pointer.up(event)}
@@ -537,10 +582,13 @@ function TerminalView(props: ViewProps) {
         onLostPointerCapture={() => pointer.cancel()}
         onPointerLeave={() => pointer.leave()}
         onContextMenu={(event) => pointer.menu(event)}
-        onAuxClick={(event) => event.preventDefault()}>
+        onAuxClick={(event) => event.preventDefault()}
+      >
         <canvas ref={canvas} class="terminal-canvas" />
         <Show when={waiting() && !stopped()}>
-          <div class="terminal-waiting">{status().kind === "connected" ? "Waiting for output" : `Daemon ${status().kind}`}</div>
+          <div class="terminal-waiting">
+            {status().kind === "connected" ? "Waiting for output" : `Daemon ${status().kind}`}
+          </div>
         </Show>
         <Show when={status().kind !== "connected" && !waiting()}>
           <div class="terminal-offline" role="status">
@@ -552,8 +600,16 @@ function TerminalView(props: ViewProps) {
           {(link) => (
             <For each={link().boxes}>
               {(box) => (
-                <div class="terminal-link-hover" title={`${link().href}\n\nCtrl+click to open it on the host`}
-                  style={{ left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` }} />
+                <div
+                  class="terminal-link-hover"
+                  title={`${link().href}\n\nCtrl+click to open it on the host`}
+                  style={{
+                    left: `${box.left}px`,
+                    top: `${box.top}px`,
+                    width: `${box.width}px`,
+                    height: `${box.height}px`,
+                  }}
+                />
               )}
             </For>
           )}
@@ -564,10 +620,14 @@ function TerminalView(props: ViewProps) {
               <p>{down.host ? "Shell is stopped" : "Agent is stopped"}</p>
               <div class="terminal-actions">
                 {sessionCommands(app, down).map((command) => (
-                  <button type="button" class={["terminal-action", { danger: command.danger }]}
-                    disabled={command.disabled} title={command.description}
+                  <button
+                    type="button"
+                    class={["terminal-action", { danger: command.danger }]}
+                    disabled={command.disabled}
+                    title={command.description}
                     onPointerDown={(event) => event.stopPropagation()}
-                    onClick={() => command.run()}>
+                    onClick={() => command.run()}
+                  >
                     <span>{command.label}</span>
                     <kbd>{command.key === "Delete" ? "Del" : command.key?.toUpperCase()}</kbd>
                   </button>
@@ -577,18 +637,27 @@ function TerminalView(props: ViewProps) {
           )}
         </Show>
         <Show when={scrolled() > 0}>
-          <button class="terminal-badge" type="button" title="Back to the live view" onClick={() => {
-            pendingScroll.stop();
-            feed?.followLive();
-            pointer.clear();
-          }}>
+          <button
+            class="terminal-badge"
+            type="button"
+            title="Back to the live view"
+            onClick={() => {
+              pendingScroll.stop();
+              feed?.followLive();
+              pointer.clear();
+            }}
+          >
             history −{scrolled()}
           </button>
-          <HistoryBar position={position} max={() => feed?.historyMax ?? 0} rows={() => feed?.live.get()?.rows ?? 1}
+          <HistoryBar
+            position={position}
+            max={() => feed?.historyMax ?? 0}
+            rows={() => feed?.live.get()?.rows ?? 1}
             scrollTo={(next) => {
               pendingScroll.stop();
               feed?.scrollTo(next);
-            }} />
+            }}
+          />
         </Show>
         <Show when={bubble()} keyed>
           {(shown) => {
@@ -601,26 +670,45 @@ function TerminalView(props: ViewProps) {
               run();
             };
             return (
-              <div class="terminal-bubble" role="toolbar" aria-label="Touch actions" style={{ left: `${left}px`, top: `${top}px` }}
-                onPointerDown={(event) => event.stopPropagation()} onContextMenu={(event) => event.preventDefault()}
+              <div
+                class="terminal-bubble"
+                role="toolbar"
+                aria-label="Touch actions"
+                style={{ left: `${left}px`, top: `${top}px` }}
+                onPointerDown={(event) => event.stopPropagation()}
+                onContextMenu={(event) => event.preventDefault()}
                 // A pressed button would take focus from the input and drop the soft keyboard.
-                onMouseDown={(event) => event.preventDefault()}>
-                {shown.kind === "hold"
-                  ? <button type="button" title="Select" aria-label="Select" onClick={act(() => pointer.touchSelect())}>
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6M9 20h6M12 4v16M5 9v6M19 9v6" /></svg>
-                    </button>
-                  : <button type="button" title="Copy" aria-label="Copy" onClick={act(() => pointer.touchCopy())}>
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg>
-                    </button>}
+                onMouseDown={(event) => event.preventDefault()}
+              >
+                {shown.kind === "hold" ? (
+                  <button type="button" title="Select" aria-label="Select" onClick={act(() => pointer.touchSelect())}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M9 4h6M9 20h6M12 4v16M5 9v6M19 9v6" />
+                    </svg>
+                  </button>
+                ) : (
+                  <button type="button" title="Copy" aria-label="Copy" onClick={act(() => pointer.touchCopy())}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <rect x="8" y="8" width="12" height="12" rx="2" />
+                      <path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" />
+                    </svg>
+                  </button>
+                )}
                 <button type="button" title="Menu" aria-label="Menu" onClick={act(() => pointer.touchMenu())}>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="19" cy="12" r="1.5" /></svg>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="5" cy="12" r="1.5" />
+                    <circle cx="12" cy="12" r="1.5" />
+                    <circle cx="19" cy="12" r="1.5" />
+                  </svg>
                 </button>
               </div>
             );
           }}
         </Show>
         <Show when={feedback()}>
-          <span class="terminal-feedback" role="status">{feedback()}</span>
+          <span class="terminal-feedback" role="status">
+            {feedback()}
+          </span>
         </Show>
         <textarea
           ref={input}

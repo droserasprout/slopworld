@@ -18,15 +18,15 @@ import type { LayoutNode } from "../../workspace/layout";
 import { groups } from "../../workspace/layout";
 import {
   OPEN_SECTION,
-  projectNodeId,
-  sessionNodeId,
-  viewNodeId,
   type ProjectNode,
+  projectNodeId,
   type SectionNode,
   type SessionNode,
   type SessionRole,
+  sessionNodeId,
   type TreeNode,
   type ViewNode,
+  viewNodeId,
 } from "./nodes";
 
 export function sessionRole(session: SessionView): SessionRole {
@@ -94,8 +94,15 @@ export interface AgentTreeInput {
   readonly visible?: (session: SessionView) => boolean;
 }
 
-export function agentTree({ sessions, projects, visible = () => true, projectVisible = () => true }: AgentTreeInput): TreeNode[] {
-  const rows = sessions.filter((session) => projectVisible(session.project, session.ephemeral) && !isReaderSession(session));
+export function agentTree({
+  sessions,
+  projects,
+  visible = () => true,
+  projectVisible = () => true,
+}: AgentTreeInput): TreeNode[] {
+  const rows = sessions.filter(
+    (session) => projectVisible(session.project, session.ephemeral) && !isReaderSession(session),
+  );
   const byName = new Map(rows.map((session) => [session.name, session]));
   const shown = new Set(rows.filter((s) => s.worker?.enabled !== true && visible(s)).map((s) => s.name));
 
@@ -129,8 +136,13 @@ export function agentTree({ sessions, projects, visible = () => true, projectVis
     name: session.name,
     role: sessionRole(session),
     session,
-    children: depth > 32 ? [] : (workersByParent.get(session.name) ?? [])
-      .slice().sort(byRow).map((worker) => node(worker, depth + 1)),
+    children:
+      depth > 32
+        ? []
+        : (workersByParent.get(session.name) ?? [])
+            .slice()
+            .sort(byRow)
+            .map((worker) => node(worker, depth + 1)),
   });
 
   // Count configured agents per project over the whole catalog, filtered or not.
@@ -145,7 +157,11 @@ export function agentTree({ sessions, projects, visible = () => true, projectVis
   }
 
   // Orphan workers without a project get a trailing "no project" header.
-  const keys = new Set<string>([...projects.filter((name) => projectVisible(name)), ...sessionsByProject.keys(), ...workersByProject.keys()]);
+  const keys = new Set<string>([
+    ...projects.filter((name) => projectVisible(name)),
+    ...sessionsByProject.keys(),
+    ...workersByProject.keys(),
+  ]);
   keys.delete("");
   const ordered = [...keys].sort(ordinal);
   if (workersByProject.has("")) ordered.push("");
@@ -203,9 +219,15 @@ export function openViewNodes(layout: LayoutNode | null, filesOnly = true): View
 export function editorPaneProps(session: SessionView): Record<string, string> {
   const reader = session.reader;
   return {
-    session: session.name, reader: "files", intent: "edit", scope: reader?.scope ?? "",
-    key: reader?.key ?? "", path: reader?.key ?? "", line: reader?.line ? String(reader.line) : "",
-    label: session.label, pinned: "1",
+    session: session.name,
+    reader: "files",
+    intent: "edit",
+    scope: reader?.scope ?? "",
+    key: reader?.key ?? "",
+    path: reader?.key ?? "",
+    line: reader?.line ? String(reader.line) : "",
+    label: session.label,
+    pinned: "1",
   };
 }
 
@@ -220,8 +242,15 @@ export function openSection(layout: LayoutNode | null, sessions: readonly Sessio
   for (const session of sessions) {
     if (session.intent !== "edit" || shown.has(session.name)) continue;
     children.push({
-      kind: "view", id: viewNodeId(`editor:${session.name}`), paneId: "", view: "terminal",
-      props: editorPaneProps(session), collection: "files", pinned: true, shown: false, children: [],
+      kind: "view",
+      id: viewNodeId(`editor:${session.name}`),
+      paneId: "",
+      view: "terminal",
+      props: editorPaneProps(session),
+      collection: "files",
+      pinned: true,
+      shown: false,
+      children: [],
     });
   }
   return children.length ? { kind: "section", id: OPEN_SECTION, label: "Open", children } : null;

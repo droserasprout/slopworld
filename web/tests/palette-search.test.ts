@@ -14,13 +14,18 @@ describe("fuzzy matching", () => {
     const start = fuzzyMatch("Git: Stage All", "sa")!.score;
     const middle = fuzzyMatch("Git: Unstage All", "sa")!.score;
     expect(start).toBeGreaterThan(middle);
-    expect(fuzzyMatch("View: Zoom In", "zoom")!.score).toBeGreaterThan(fuzzyMatch("View: Toggle Board", "zoom") ?.score ?? -Infinity);
+    expect(fuzzyMatch("View: Zoom In", "zoom")!.score).toBeGreaterThan(
+      fuzzyMatch("View: Toggle Board", "zoom")?.score ?? -Infinity,
+    );
   });
 
   it("marks the matched positions as runs", () => {
     const match = fuzzyMatch("Help: Keyboard Shortcuts", "key")!;
     expect(match.hits).toEqual([6, 7, 8]);
-    expect(highlightRuns("Help: Key", match.hits)).toEqual([{ text: "Help: ", hit: false }, { text: "Key", hit: true }]);
+    expect(highlightRuns("Help: Key", match.hits)).toEqual([
+      { text: "Help: ", hit: false },
+      { text: "Key", hit: true },
+    ]);
   });
 });
 
@@ -47,7 +52,10 @@ describe("palette search", () => {
   });
 
   it("keeps placeholder rows until a filter and drops them after", () => {
-    const options = [{ label: "(no agents)", enabled: false }, { label: "alpha", enabled: true }];
+    const options = [
+      { label: "(no agents)", enabled: false },
+      { label: "alpha", enabled: true },
+    ];
     expect(searchOptions(options, "").map((hit) => hit.index)).toEqual([0, 1]);
     expect(searchOptions(options, "a").map((hit) => hit.index)).toEqual([1]);
   });

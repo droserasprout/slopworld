@@ -26,8 +26,12 @@ export function parseAgentStatus(value: unknown): number {
 
 export function formatAgentStatus(mask: number): string {
   if (mask === allStatuses) return "all";
-  return Object.entries(statusBits).filter(([, bit]) => mask & bit)
-    .map(([label]) => label.toLowerCase()).join(",") || "none";
+  return (
+    Object.entries(statusBits)
+      .filter(([, bit]) => mask & bit)
+      .map(([label]) => label.toLowerCase())
+      .join(",") || "none"
+  );
 }
 
 export function matchesStatus(mask: number, session: SessionView): boolean {
@@ -40,8 +44,12 @@ export const savedAgent = (s: SessionView) => !s.ephemeral && !s.host;
 export const editableAgent = (s: SessionView) => !s.host && (!s.ephemeral || !!s.worker?.enabled);
 export const duplicableAgent = (s: SessionView) => !s.host && !s.worker?.enabled && !!s.project;
 export const shellAgent = (s: SessionView) => duplicableAgent(s) && !s.ephemeral;
-export const resumableAgent = (s: SessionView) => savedAgent(s) && !s.worker?.enabled && !s.runtime?.alive
-  && !s.runtime?.autoResumePending && s.launch?.resumeSupported === true;
+export const resumableAgent = (s: SessionView) =>
+  savedAgent(s) &&
+  !s.worker?.enabled &&
+  !s.runtime?.alive &&
+  !s.runtime?.autoResumePending &&
+  s.launch?.resumeSupported === true;
 
 export function labelError(label: string): string | null {
   return [...label.trim()].length > 60 ? "Use at most 60 characters." : null;

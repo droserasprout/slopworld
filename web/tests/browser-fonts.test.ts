@@ -5,14 +5,19 @@ afterEach(() => vi.unstubAllGlobals());
 
 const primary = { hash: "a".repeat(64), coverage: [[0x20, 0x7e]] };
 const fallback = { family: "Noto Color Emoji", hash: "b".repeat(64), coverage: [[0x1f600, 0x1f600]] };
-const alias = (font: { hash: string; family?: string }) => `slop-${font.family?.includes("Emoji") ? "emoji-" : ""}${font.hash}`;
+const alias = (font: { hash: string; family?: string }) =>
+  `slop-${font.family?.includes("Emoji") ? "emoji-" : ""}${font.hash}`;
 
 it("registers the daemon's ordered coverage and eagerly loads only the primary font", async () => {
   const add = vi.fn();
   const load = vi.fn();
   class Face {
     status = "unloaded";
-    constructor(public family: string, public source: string, public descriptors: FontFaceDescriptors) {}
+    constructor(
+      public family: string,
+      public source: string,
+      public descriptors: FontFaceDescriptors,
+    ) {}
     async load() {
       load(this.family);
       this.status = "loaded";
@@ -26,7 +31,8 @@ it("registers the daemon's ordered coverage and eagerly loads only the primary f
 
   const chain = await browserFontFallbacks("Selected Font", 1);
   expect(get).toHaveBeenCalledWith("api/fonts?family=Selected+Font", {
-    credentials: "same-origin", redirect: "error",
+    credentials: "same-origin",
+    redirect: "error",
   });
   expect(chain).toEqual([alias(primary), alias(fallback)]);
   expect(load.mock.calls).toEqual([[alias(primary)]]);
@@ -45,8 +51,14 @@ it("drops a stale catalog and retries an unavailable catalog after reconnect", a
   const add = vi.fn();
   vi.stubGlobal("document", { fonts: { add } });
   let complete!: (reply: Response) => void;
-  const get = vi.fn()
-    .mockImplementationOnce(() => new Promise<Response>((resolve) => { complete = resolve; }))
+  const get = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          complete = resolve;
+        }),
+    )
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
     .mockResolvedValueOnce(Response.json({ faces: [] }));
   vi.stubGlobal("fetch", get);

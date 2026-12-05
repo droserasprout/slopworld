@@ -1,7 +1,6 @@
 import { create, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { checkoutPath, FilesService } from "../src/app/services/files";
-import { fileActionCommand } from "../src/views/readers/pagerCommands";
 import type { PreferenceLayer } from "../src/app/services/preferences";
 import { NO_PROJECT, ProjectsService } from "../src/app/services/projects";
 import { SearchService } from "../src/app/services/search";
@@ -16,33 +15,46 @@ import {
   WorktreesReplySchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
+import { fileActionCommand } from "../src/views/readers/pagerCommands";
 import "../src/sidebar/index";
+import { sidebarTabs } from "../src/sidebar/registry";
 import { flatten, sessionOrder } from "../src/sidebar/tree/nodes";
 import { agentTree } from "../src/sidebar/tree/policy";
-import { sidebarTabs } from "../src/sidebar/registry";
 import "../src/views/index";
-import { viewDefinition } from "../src/views/registry";
 import { parseLineTarget, resolveRelative } from "../src/views/readers/targets";
+import { viewDefinition } from "../src/views/registry";
 
 function deferred<T>() {
   let resolve!: (result: T) => void;
-  const promise = new Promise<T>((done) => { resolve = done; });
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
   return { promise, resolve };
 }
 
 function matches(path: string, text: string): Uint8Array {
-  return toBinary(SearchResultSchema, create(SearchResultSchema, {
-    path, matches: [{ path: "src/main.rs", line: 4n, column: 1n, text }],
-  }));
+  return toBinary(
+    SearchResultSchema,
+    create(SearchResultSchema, {
+      path,
+      matches: [{ path: "src/main.rs", line: 4n, column: 1n, text }],
+    }),
+  );
 }
 
 class BrowseTransport implements Transport {
   readonly kind = "browser";
   readonly searchRequests: URLSearchParams[] = [];
   readonly directories: string[] = [];
-  projectList = (): Promise<Uint8Array> => Promise.resolve(toBinary(ProjectsReplySchema, create(ProjectsReplySchema, {
-    projects: [{ id: "project-id", name: "repo", dir: this.root }],
-  })));
+  projectList = (): Promise<Uint8Array> =>
+    Promise.resolve(
+      toBinary(
+        ProjectsReplySchema,
+        create(ProjectsReplySchema, {
+          projects: [{ id: "project-id", name: "repo", dir: this.root }],
+        }),
+      ),
+    );
   root = "/repo";
   worktrees = ["main"];
   failMutation = false;
@@ -52,14 +64,22 @@ class BrowseTransport implements Transport {
   async http(method: HttpMethod, target: string): Promise<Uint8Array> {
     const url = new URL(target, "http://example.test");
     switch (url.pathname) {
-      case "/api/projects": return this.projectList();
+      case "/api/projects":
+        return this.projectList();
       case "/api/worktrees":
         if (this.failWorktreeList) throw new Error("worktrees unavailable");
-        return toBinary(WorktreesReplySchema, create(WorktreesReplySchema, {
-          worktrees: this.worktrees.map((id) => ({
-            id, projectId: "project-id", name: id, path: id === "main" ? this.root : this.root + "-" + id, phase: "ready",
-          })),
-        }));
+        return toBinary(
+          WorktreesReplySchema,
+          create(WorktreesReplySchema, {
+            worktrees: this.worktrees.map((id) => ({
+              id,
+              projectId: "project-id",
+              name: id,
+              path: id === "main" ? this.root : this.root + "-" + id,
+              phase: "ready",
+            })),
+          }),
+        );
       case "/api/search":
         this.searchRequests.push(url.searchParams);
         return this.search(url.searchParams);
@@ -76,9 +96,18 @@ class BrowseTransport implements Transport {
 
   async connect(handlers: SocketHandlers): Promise<DaemonSocket> {
     // Like `send_initial_snapshot`: the projects push follows the open socket.
-    setTimeout(() => handlers.message(toBinary(EventSchema, create(EventSchema, {
-      payload: { case: "projects", value: {} },
-    }))), 0);
+    setTimeout(
+      () =>
+        handlers.message(
+          toBinary(
+            EventSchema,
+            create(EventSchema, {
+              payload: { case: "projects", value: {} },
+            }),
+          ),
+        ),
+      0,
+    );
     return { send() {}, close() {} };
   }
 }
@@ -168,9 +197,17 @@ describe("shared checkout browsing", () => {
       create(SessionViewSchema, { name: "temporary", project: "generated", ephemeral: true }),
       create(SessionViewSchema, { name: "scoped", project: "repo", ephemeral: true }),
     ];
-    const order = () => sessionOrder(flatten(agentTree({
-      sessions, projects: ["repo"], projectVisible: projects.projectVisibility(),
-    }), new Set()));
+    const order = () =>
+      sessionOrder(
+        flatten(
+          agentTree({
+            sessions,
+            projects: ["repo"],
+            projectVisible: projects.projectVisibility(),
+          }),
+          new Set(),
+        ),
+      );
 
     projects.toggleProject("project-id");
     expect(order()).toEqual(["loose", "temporary"]);
@@ -208,8 +245,8 @@ describe("shared checkout browsing", () => {
   it("rejects late search replies and reruns the submitted options when the scope changes", async () => {
     const { transport, projects, search } = await setup();
     const old = deferred<Uint8Array>();
-    transport.search = (query) => query.get("q") === "old"
-      ? old.promise : Promise.resolve(matches(query.get("path")!, "new result"));
+    transport.search = (query) =>
+      query.get("q") === "old" ? old.promise : Promise.resolve(matches(query.get("path")!, "new result"));
     search.update({ q: "old" });
     search.submit();
     search.update({ q: "new", include: "src", useInclude: true });
@@ -309,8 +346,8 @@ describe("file coordinates", () => {
   });
 
   it("substitutes original file-action tokens once and quotes apostrophes", () => {
-    expect(fileActionCommand("inspect {{ absolute_path }} {{ relative_path }}",
-      "/repo/{{ relative_path }}", "it's here"))
-      .toBe("inspect '/repo/{{ relative_path }}' 'it'\\''s here'");
+    expect(
+      fileActionCommand("inspect {{ absolute_path }} {{ relative_path }}", "/repo/{{ relative_path }}", "it's here"),
+    ).toBe("inspect '/repo/{{ relative_path }}' 'it'\\''s here'");
   });
 });

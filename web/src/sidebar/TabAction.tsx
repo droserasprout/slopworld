@@ -13,9 +13,13 @@ export function TabAction(props: {
   reset?: () => void;
   run: (anchor: HTMLElement) => void;
 }): JSX.Element {
-  const tip = () => props.reset ? `${props.tip} Middle-click to reset this filter.` : props.tip;
+  const tip = () => (props.reset ? `${props.tip} Middle-click to reset this filter.` : props.tip);
   return (
-    <button type="button" class={["browse-action", "tab-action", { active: props.active }]} title={tip()} aria-label={tip()}
+    <button
+      type="button"
+      class={["browse-action", "tab-action", { active: props.active }]}
+      title={tip()}
+      aria-label={tip()}
       aria-pressed={props.active === undefined ? undefined : props.active ? "true" : "false"}
       onClick={(event) => props.run(event.currentTarget)}
       onAuxClick={(event) => {
@@ -23,7 +27,10 @@ export function TabAction(props: {
         event.preventDefault();
         props.reset();
       }}
-      onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}>
+      onMouseDown={(event) => {
+        if (event.button === 1) event.preventDefault();
+      }}
+    >
       <Icon slot={props.icon} class="browse-icon" />
     </button>
   );
@@ -31,6 +38,12 @@ export function TabAction(props: {
 
 /** Fold all / Unfold all. */
 export function FoldAction(props: { folded: boolean; setAll: (folded: boolean) => void }): JSX.Element {
-  return <TabAction icon={props.folded ? "expand_all" : "collapse_all"} tip={props.folded ? "Unfold all." : "Fold all."}
-    active={props.folded} run={() => props.setAll(!props.folded)} />;
+  return (
+    <TabAction
+      icon={props.folded ? "expand_all" : "collapse_all"}
+      tip={props.folded ? "Unfold all." : "Fold all."}
+      active={props.folded}
+      run={() => props.setAll(!props.folded)}
+    />
+  );
 }

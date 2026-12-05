@@ -2,11 +2,21 @@ import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { usageIconGroups, usageIconSlots } from "../src/app/services/usageAppearance";
 import {
-  amountText, chipText, footerText, resetText, rowProblem, rowStale, span, statusLines, UNSAID, windowTick,
+  amountText,
+  chipText,
+  footerText,
+  resetText,
+  rowProblem,
+  rowStale,
+  span,
+  statusLines,
+  UNSAID,
+  windowTick,
 } from "../src/app/services/usageFormat";
 import { UsageRowSchema, UsageSnapshotSchema, UsageWindowSchema } from "../src/protocol/gen/slopworld_pb";
 
-const pct = (value: number) => create(UsageWindowSchema, { key: "claude_session", label: "session", pct: value, unit: "pct" });
+const pct = (value: number) =>
+  create(UsageWindowSchema, { key: "claude_session", label: "session", pct: value, unit: "pct" });
 const usd = (amount: number, limit?: number) =>
   create(UsageWindowSchema, { key: "openrouter_balance", label: "balance", pct: 0, unit: "usd", amount, limit });
 
@@ -29,8 +39,17 @@ describe("usage figures", () => {
   });
 
   it("counts down to the reset from the provider's own fetch time", () => {
-    const row = create(UsageRowSchema, { key: "claude_session", provider: "anthropic", poll: true, window: { ...pct(5), resetsIn: 3600n } });
-    const snapshot = create(UsageSnapshotSchema, { fetchedMs: 1n, sourceFetchedMs: { anthropic: 1_000_000n }, rows: [row] });
+    const row = create(UsageRowSchema, {
+      key: "claude_session",
+      provider: "anthropic",
+      poll: true,
+      window: { ...pct(5), resetsIn: 3600n },
+    });
+    const snapshot = create(UsageSnapshotSchema, {
+      fetchedMs: 1n,
+      sourceFetchedMs: { anthropic: 1_000_000n },
+      rows: [row],
+    });
     expect(resetText(snapshot, row, 1_000_000 + 600_000)).toBe("Resets in 50m");
     expect(resetText(snapshot, row, 1_000_000 + 4_000_000)).toBe("Resets any moment");
     expect(span(207 * 86_400 + 5 * 3600 + 59)).toBe("207d 5h");
@@ -39,7 +58,12 @@ describe("usage figures", () => {
 
   it("marks failed providers stale and falls back to age without provider status", () => {
     const row = create(UsageRowSchema, { key: "claude_session", provider: "anthropic", poll: true, window: pct(5) });
-    const failed = create(UsageSnapshotSchema, { fetchedMs: 1000n, failedSources: ["anthropic"], error: "401", rows: [row] });
+    const failed = create(UsageSnapshotSchema, {
+      fetchedMs: 1000n,
+      failedSources: ["anthropic"],
+      error: "401",
+      rows: [row],
+    });
     expect(rowStale(failed, row, 2000)).toBe(true);
     expect(statusLines(failed, row, 2000)).toContain("Last poll failed: 401");
     expect(rowProblem(failed, row)).toBe("Last poll failed: 401");
@@ -52,7 +76,11 @@ describe("usage figures", () => {
   it("waits for a missed poll at the provider's own interval before calling a row stale", () => {
     const row = create(UsageRowSchema, { key: "claude_session", provider: "anthropic", poll: true, window: pct(5) });
     // Anthropic polls every 300 s at the fastest: a 4-minute-old figure is current.
-    const snapshot = create(UsageSnapshotSchema, { fetchedMs: 1000n, sourcePollSecs: { anthropic: 300n }, rows: [row] });
+    const snapshot = create(UsageSnapshotSchema, {
+      fetchedMs: 1000n,
+      sourcePollSecs: { anthropic: 300n },
+      rows: [row],
+    });
     expect(rowStale(snapshot, row, 1000 + 240_000)).toBe(false);
     expect(rowStale(snapshot, row, 1000 + 500_000)).toBe(false);
     expect(rowStale(snapshot, row, 1000 + 601_000)).toBe(true);
@@ -65,7 +93,9 @@ describe("usage figures", () => {
   it("puts the you're-here tick at the share of the window gone, like a date", () => {
     const fiveHours = 5n * 3600n;
     const row = create(UsageRowSchema, {
-      key: "claude_session", provider: "anthropic", window: { ...pct(30), resetsIn: 3600n, periodSecs: fiveHours },
+      key: "claude_session",
+      provider: "anthropic",
+      window: { ...pct(30), resetsIn: 3600n, periodSecs: fiveHours },
     });
     const snapshot = create(UsageSnapshotSchema, { sourceFetchedMs: { anthropic: 1_000_000n }, rows: [row] });
     // One hour of five left: 80% of the window gone.
@@ -78,7 +108,11 @@ describe("usage figures", () => {
 
 describe("usage icons", () => {
   it("gives built-in windows their provider's mark, honors choices and gives others distinct pool icons", () => {
-    const slots = usageIconSlots({ usageIcons: { claude_week: "briefcase" } }, ["zz_new", "claude_session"], ["aa_other"]);
+    const slots = usageIconSlots(
+      { usageIcons: { claude_week: "briefcase" } },
+      ["zz_new", "claude_session"],
+      ["aa_other"],
+    );
     expect(slots.get("claude_session")).toBe("usage_claude");
     expect(slots.get("claude_week_opus")).toBe("usage_claude");
     expect(slots.get("openai_week")).toBe("usage_openai");
@@ -92,7 +126,11 @@ describe("usage icons", () => {
 describe("usage chips", () => {
   it("puts windows that share an icon in the chip of the first one", () => {
     const slots: Record<string, "usage_claude" | "usage_openai" | undefined> = {
-      claude_session: "usage_claude", openai_week: "usage_openai", claude_week: "usage_claude", loose: undefined, other: undefined,
+      claude_session: "usage_claude",
+      openai_week: "usage_openai",
+      claude_week: "usage_claude",
+      loose: undefined,
+      other: undefined,
     };
     const groups = usageIconGroups(Object.keys(slots), (key) => slots[key]);
     expect(groups).toEqual([

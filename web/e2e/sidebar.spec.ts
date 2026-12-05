@@ -1,7 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 // Wave 3: the sidebar node tree, the F9 open-files pane, keys and the stopped grid.
 
@@ -13,7 +13,9 @@ test.beforeEach(async ({ page }) => {
 
 const tree = (page: Page) => page.getByRole("tree", { name: "Agents" });
 const row = (page: Page, label: string) =>
-  tree(page).locator("[data-session]").filter({ has: page.getByText(label, { exact: true }) });
+  tree(page)
+    .locator("[data-session]")
+    .filter({ has: page.getByText(label, { exact: true }) });
 
 async function confirm(page: Page, action: string) {
   const dialog = page.getByRole("dialog");
@@ -29,7 +31,9 @@ test("the Agents tree lists loose shells first and folds projects", async ({ pag
   await expect(head).toContainText("0/0");
 
   // Sessions without a project come before every project header.
-  const labels = await items.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-expanded") === null ? "row" : "head"));
+  const labels = await items.evaluateAll((nodes) =>
+    nodes.map((node) => (node.getAttribute("aria-expanded") === null ? "row" : "head")),
+  );
   const firstHead = labels.indexOf("head");
   expect(firstHead).toBeGreaterThan(0);
   expect(labels.slice(0, firstHead).every((kind) => kind === "row")).toBe(true);
@@ -39,9 +43,15 @@ test("the Agents tree lists loose shells first and folds projects", async ({ pag
   // Device preferences save after a short debounce; let the fold reach the daemon.
   await page.waitForTimeout(1_000);
   await page.reload();
-  await expect(tree(page).getByRole("treeitem").filter({ hasText: "E2E-Checkout" })).toHaveAttribute("aria-expanded", "false");
+  await expect(tree(page).getByRole("treeitem").filter({ hasText: "E2E-Checkout" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
   await tree(page).getByRole("treeitem").filter({ hasText: "E2E-Checkout" }).click();
-  await expect(tree(page).getByRole("treeitem").filter({ hasText: "E2E-Checkout" })).toHaveAttribute("aria-expanded", "true");
+  await expect(tree(page).getByRole("treeitem").filter({ hasText: "E2E-Checkout" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
 });
 
 test("sidebar keys act on the cursor row and Alt+1 selects by position", async ({ page }) => {
@@ -78,7 +88,7 @@ test("the tree is always on; panes are tree rows; tab buttons sit in a row below
   const [one, two] = [await buttons.nth(0).boundingBox(), await buttons.nth(1).boundingBox()];
   expect(Math.abs(one!.y - two!.y)).toBeLessThan(2);
   expect(two!.x).toBeGreaterThan(one!.x);
-  if (await page.getByRole("region", { name: "Files" }).count() === 0) await page.keyboard.press("F2");
+  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
   await expect(page.getByRole("region", { name: "Files" })).toBeVisible();
   await page.keyboard.press("F2");
   await expect(page.getByRole("region", { name: "Files" })).toHaveCount(0);
@@ -87,7 +97,7 @@ test("the tree is always on; panes are tree rows; tab buttons sit in a row below
 
   // Opening a file adds a preview row to the Open section, not a tab strip.
   const root = page.locator("aside .browse-heading").filter({ hasText: "E2E-Checkout" });
-  if (await root.getAttribute("aria-expanded") !== "true") await root.click();
+  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
   await page.locator("aside .browse-row").filter({ hasText: "notes.md" }).click();
   const open = tree(page).locator(".tree-section");
   await expect(open).toHaveAttribute("aria-expanded", "true");
@@ -142,7 +152,9 @@ test("the + menu opens a project shell, and a stopped shell shows its action gri
   await page.getByRole("menuitem", { name: /^E2E-Checkout/ }).click();
   const head = tree(page).getByRole("treeitem").filter({ hasText: "E2E-Checkout" });
   await expect(head).toHaveAttribute("aria-expanded", "true");
-  const shell = tree(page).locator(".role-shell[data-session]").filter({ hasNot: page.getByText("E2E-Shell", { exact: true }) })
+  const shell = tree(page)
+    .locator(".role-shell[data-session]")
+    .filter({ hasNot: page.getByText("E2E-Shell", { exact: true }) })
     .filter({ hasNot: page.getByText("E2E-Other-Shell", { exact: true }) });
   await expect(shell).toHaveCount(1);
   const name = (await shell.getAttribute("data-session"))!;
@@ -160,7 +172,7 @@ test("the + menu opens a project shell, and a stopped shell shows its action gri
 });
 
 test("dragging the divider moves the tree by the pointer distance below the filter", async ({ page }) => {
-  if (await page.getByRole("region", { name: "Files" }).count() === 0) await page.keyboard.press("F2");
+  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
   const divider = page.getByRole("separator", { name: "Resize workspace tree" });
   const box = (await divider.boundingBox())!;
   const x = box.x + box.width / 2;
@@ -172,8 +184,10 @@ test("dragging the divider moves the tree by the pointer distance below the filt
   await expect.poll(async () => Math.abs((await divider.boundingBox())!.y - box.y - 12)).toBeLessThan(2);
 });
 
-test("the shared project filter hides browsing roots and project rows without hiding loose shells", async ({ page }) => {
-  if (await page.getByRole("region", { name: "Files" }).count() === 0) await page.keyboard.press("F2");
+test("the shared project filter hides browsing roots and project rows without hiding loose shells", async ({
+  page,
+}) => {
+  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
   const project = tree(page).getByRole("treeitem").filter({ hasText: "E2E-Checkout" });
   const root = page.locator("aside .browse-heading").filter({ hasText: "E2E-Checkout" });
   await expect(project).toBeVisible();
@@ -243,10 +257,10 @@ test("Search groups matches by checkout and file with line:column", async ({ pag
 });
 
 test("Files header folds every checkout and filters dotfiles and Git-ignored files", async ({ page }) => {
-  if (await page.getByRole("region", { name: "Files" }).count() === 0) await page.keyboard.press("F2");
+  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
   const files = page.getByRole("region", { name: "Files" });
   const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-  if (await root.getAttribute("aria-expanded") !== "true") await root.click();
+  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
 
   await files.getByRole("button", { name: "Fold all.", exact: true }).click();
   await expect(root).toHaveAttribute("aria-expanded", "false");
@@ -283,27 +297,38 @@ test("View: Filter Projects shows a hidden sidebar and opens its project filter"
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menuitemcheckbox", { name: "E2E-Checkout", exact: true })).toBeHidden();
   } finally {
-    if (!await filter.isVisible()) await runCommand(page, "View: Toggle Sidebar");
+    if (!(await filter.isVisible())) await runCommand(page, "View: Toggle Sidebar");
   }
 });
 
-test("Files rows take the catalog icon: names before the longest extension, dotfiles by name only", async ({ page }) => {
+test("Files rows take the catalog icon: names before the longest extension, dotfiles by name only", async ({
+  page,
+}) => {
   const folder = join(dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!), "icon-probe");
   const svg = fileURLToPath(new URL("../../assets/fileicons/svg", import.meta.url));
-  const url = async (icon: string) => `data:image/svg+xml,${encodeURIComponent(await readFile(join(svg, `${icon}.svg`), "utf8"))}`;
+  const url = async (icon: string) =>
+    `data:image/svg+xml,${encodeURIComponent(await readFile(join(svg, `${icon}.svg`), "utf8"))}`;
   // `FileIcons.Pick`: the name table wins (package.json, Cargo.lock, README.md), then the
   // longest extension (tar.gz before gz), else a plain page; a leading dot starts no extension.
   const cases: Record<string, string> = {
-    "package.json": "nodejs", "Cargo.lock": "lock", "README.md": "readme", "readme.md": "readme",
-    "notes.json": "json", "tool.py": "python", "bundle.tar.gz": "zip", "unknown.xyz": "document",
-    ".gitignore": "git", ".md": "document", "Makefile": "makefile",
+    "package.json": "nodejs",
+    "Cargo.lock": "lock",
+    "README.md": "readme",
+    "readme.md": "readme",
+    "notes.json": "json",
+    "tool.py": "python",
+    "bundle.tar.gz": "zip",
+    "unknown.xyz": "document",
+    ".gitignore": "git",
+    ".md": "document",
+    Makefile: "makefile",
   };
   await mkdir(folder, { recursive: true });
   for (const name of Object.keys(cases)) await writeFile(join(folder, name), "");
   // The page loaded before the folder existed; list it afresh.
   await page.reload();
   await expect(page.locator(".status")).toHaveText("connected");
-  if (await page.getByRole("region", { name: "Files" }).count() === 0) await page.keyboard.press("F2");
+  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
   const files = page.getByRole("region", { name: "Files" });
   const filter = files.getByRole("button", { name: /Click to (change the filters|choose which files to show)\./ });
   const dotfiles = page.getByRole("menuitemcheckbox", { name: "Dotfiles" });
@@ -315,11 +340,11 @@ test("Files rows take the catalog icon: names before the longest extension, dotf
     if (shown !== "true") await dotfiles.click();
     await page.keyboard.press("Escape");
     const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-    if (await root.getAttribute("aria-expanded") !== "true") await root.click();
+    if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
     const dir = files.locator(".browse-row").filter({ hasText: "icon-probe" });
     await expect(dir).toBeVisible({ timeout: 10_000 });
     await expect(dir.locator("img.browse-file-icon")).toHaveAttribute("src", await url("folder-base"));
-    if (await dir.getAttribute("aria-expanded") !== "true") await dir.click();
+    if ((await dir.getAttribute("aria-expanded")) !== "true") await dir.click();
     for (const [name, icon] of Object.entries(cases)) {
       const row = files.locator(".browse-row").filter({ has: page.getByText(name, { exact: true }) });
       await expect(row.locator("img.browse-file-icon"), name).toHaveAttribute("src", await url(icon));

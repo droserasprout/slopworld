@@ -10,8 +10,12 @@ export function nativeContextMenuAllowed(target: ContextMenuTarget | null): bool
 
 /** Cancels the browser menu before component handlers run; their own menus still open. */
 export function suppressNativeContextMenu(root: Document = document): void {
-  root.addEventListener("contextmenu", (event) => {
-    const target = event.target instanceof Element ? event.target : null;
-    if (!nativeContextMenuAllowed(target)) event.preventDefault();
-  }, true);
+  root.addEventListener(
+    "contextmenu",
+    (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!nativeContextMenuAllowed(target)) event.preventDefault();
+    },
+    true,
+  );
 }

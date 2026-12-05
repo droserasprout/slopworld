@@ -7,19 +7,21 @@ import { baseName, checkoutPath, type FileTarget } from "../../app/services/file
 import { writeClipboard } from "../../platform/clipboard";
 import type { DesktopApp, LibraryItem } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
-import type { MenuItem } from "../../ui/kit/overlay";
 import { fail } from "../../ui/kit/failure";
+import type { MenuItem } from "../../ui/kit/overlay";
 import { confirmDialog, promptFileName, showAlert } from "../../ui/kit/prompts";
 import { groups } from "../../workspace/layout";
-import { editFile, viewInPager, type ReaderCollection } from "../readers/hostReaders";
+import { openFileDiff } from "../git/gitDiffs";
+import { editFile, type ReaderCollection, viewInPager } from "../readers/hostReaders";
 import { fileActionCommand, quote } from "../readers/pagerCommands";
 import { openReader } from "../readers/targets";
 import { canView, isMarkdown, isText, useNativePreview } from "./fileTypes";
-import { openFileDiff } from "../git/gitDiffs";
 import { nativeAppPickerCommand } from "./nativeAppPicker";
 
 function attempt(title: string, run: () => Promise<unknown>): () => void {
-  return () => { void run().catch((error: unknown) => fail(title, error)); };
+  return () => {
+    void run().catch((error: unknown) => fail(title, error));
+  };
 }
 
 function copy(app: AppContext, text: string): MenuItem["run"] {
@@ -35,7 +37,13 @@ function refreshAfterFileAction(app: AppContext): void {
 /**
  * Show a file in its reader: Markdown and images natively, other text in the pager.
  */
-export function viewFile(app: AppContext, target: FileTarget, line = 0, collection: ReaderCollection = "files", pinned = false): void {
+export function viewFile(
+  app: AppContext,
+  target: FileTarget,
+  line = 0,
+  collection: ReaderCollection = "files",
+  pinned = false,
+): void {
   if (useNativePreview(baseName(target.path), line)) {
     openReader(app, target, line || undefined, collection, pinned);
     return;
@@ -53,9 +61,16 @@ export function editInEditor(app: AppContext, target: FileTarget, line = 0): voi
 }
 
 /** View / View in pager / Edit (`FilesActions.AddReaderActions`). Git may edit any present file. */
-export function readerActions(app: AppContext, target: FileTarget, options: {
-  line?: number; collection?: ReaderCollection; allowNonTextEdit?: boolean; nativeSource?: boolean;
-} = {}): MenuItem[] {
+export function readerActions(
+  app: AppContext,
+  target: FileTarget,
+  options: {
+    line?: number;
+    collection?: ReaderCollection;
+    allowNonTextEdit?: boolean;
+    nativeSource?: boolean;
+  } = {},
+): MenuItem[] {
   const name = baseName(target.path);
   const items: MenuItem[] = [];
   if (canView(name)) {
@@ -77,10 +92,16 @@ export function readerActions(app: AppContext, target: FileTarget, options: {
 export function fileActionItems(app: AppContext, target: FileTarget): MenuItem[] {
   const actions = app.services.library.items.value.get()?.filter((item) => item.kind === "fa") ?? [];
   if (!actions.length) return [];
-  return [{
-    label: "File actions",
-    children: () => actions.map((action) => ({ label: action.name || "File action", run: () => runFileAction(app, target, action) })),
-  }];
+  return [
+    {
+      label: "File actions",
+      children: () =>
+        actions.map((action) => ({
+          label: action.name || "File action",
+          run: () => runFileAction(app, target, action),
+        })),
+    },
+  ];
 }
 
 function runFileAction(app: AppContext, target: FileTarget, action: LibraryItem): void {
@@ -113,7 +134,10 @@ function runFileAction(app: AppContext, target: FileTarget, action: LibraryItem)
     case "nothing":
       void files.runAction(target, command).then(
         () => refreshAfterFileAction(app),
-        (error: unknown) => { refreshAfterFileAction(app); fail("File action failed", error); },
+        (error: unknown) => {
+          refreshAfterFileAction(app);
+          fail("File action failed", error);
+        },
       );
       return;
     case "show_result":
@@ -123,8 +147,14 @@ function runFileAction(app: AppContext, target: FileTarget, action: LibraryItem)
       terminal();
       return;
     default:
-      showAlert({ title: name, message: "Show the result here, or run it in a terminal?",
-        primary: "Show result", onPrimary: show, secondary: "Open terminal", onSecondary: terminal });
+      showAlert({
+        title: name,
+        message: "Show the result here, or run it in a terminal?",
+        primary: "Show result",
+        onPrimary: show,
+        secondary: "Open terminal",
+        onSecondary: terminal,
+      });
   }
 }
 
@@ -139,35 +169,56 @@ export function openInItems(app: AppContext, target: FileTarget): MenuItem[] {
   let apps: readonly DesktopApp[] | undefined;
   let error = "";
   void app.hub.call("openApps", "GET", { query: { path } }).then(
-    (reply) => { apps = reply.apps; },
-    (failure: unknown) => { error = describeError(failure); },
-  );
-  const launch = (command: string) => attempt("Could not open the file", async () => {
-    await app.services.files.runAction(target, command);
-  })();
-  return [{
-    label: "Open in",
-    children: () => {
-      const other: MenuItem[] = [{ label: "", separator: true }, { label: "Other", run: () => launch(nativeAppPickerCommand(path)) }];
-      if (error) return [{ label: "Could not load applications", disabled: true, tip: error }, ...other];
-      if (!apps) return [{ label: "Loading applications", disabled: true }, ...other];
-      // `gio launch` takes a desktop-file path, which the daemon resolved for us.
-      const rows = apps.filter((entry) => entry.id && entry.desktopFile).map((entry) => ({
-        label: entry.name,
-        run: () => launch(fileActionCommand("gio launch " + quote(entry.desktopFile!) + " {{ absolute_path }}", path)),
-      }));
-      return [...(rows.length ? rows : [{ label: "No associated applications", disabled: true }]), ...other];
+    (reply) => {
+      apps = reply.apps;
     },
-  }];
+    (failure: unknown) => {
+      error = describeError(failure);
+    },
+  );
+  const launch = (command: string) =>
+    attempt("Could not open the file", async () => {
+      await app.services.files.runAction(target, command);
+    })();
+  return [
+    {
+      label: "Open in",
+      children: () => {
+        const other: MenuItem[] = [
+          { label: "", separator: true },
+          { label: "Other", run: () => launch(nativeAppPickerCommand(path)) },
+        ];
+        if (error) return [{ label: "Could not load applications", disabled: true, tip: error }, ...other];
+        if (!apps) return [{ label: "Loading applications", disabled: true }, ...other];
+        // `gio launch` takes a desktop-file path, which the daemon resolved for us.
+        const rows = apps
+          .filter((entry) => entry.id && entry.desktopFile)
+          .map((entry) => ({
+            label: entry.name,
+            run: () =>
+              launch(fileActionCommand("gio launch " + quote(entry.desktopFile!) + " {{ absolute_path }}", path)),
+          }));
+        return [...(rows.length ? rows : [{ label: "No associated applications", disabled: true }]), ...other];
+      },
+    },
+  ];
 }
 
 /**
  * The Files row or heading menu (`FilesActions.Menu`). `heading` adds the checkout's
  * host terminal; the checkout root itself can't be renamed or removed.
  */
-export function fileMenu(app: AppContext, target: FileTarget, directory: boolean, options: {
-  heading?: boolean; line?: number; collection?: ReaderCollection; nativeSource?: boolean;
-} = {}): MenuItem[] {
+export function fileMenu(
+  app: AppContext,
+  target: FileTarget,
+  directory: boolean,
+  options: {
+    heading?: boolean;
+    line?: number;
+    collection?: ReaderCollection;
+    nativeSource?: boolean;
+  } = {},
+): MenuItem[] {
   const path = checkoutPath(target.scope.root, target.path);
   if (!path) return [];
   const items: MenuItem[] = [{ label: "Copy path", run: copy(app, path) }];
@@ -216,9 +267,15 @@ export function focusInFiles(app: AppContext, target: FileTarget): void {
 }
 
 /** An open-file row: the file menu plus Focus in Files and Diff (`FilesActions.ReaderMenu`). */
-export function readerRowMenu(app: AppContext, target: FileTarget, options: {
-  line?: number; collection?: ReaderCollection; nativeSource?: boolean;
-} = {}): MenuItem[] {
+export function readerRowMenu(
+  app: AppContext,
+  target: FileTarget,
+  options: {
+    line?: number;
+    collection?: ReaderCollection;
+    nativeSource?: boolean;
+  } = {},
+): MenuItem[] {
   const items: MenuItem[] = [
     { label: "Focus in Files", run: () => focusInFiles(app, target) },
     ...fileMenu(app, target, false, options),
@@ -258,17 +315,25 @@ function rename(app: AppContext, target: FileTarget): void {
 
 function remove(app: AppContext, target: FileTarget, directory: boolean): void {
   const what = directory ? "folder and everything inside it" : "file";
-  confirmDialog(`Remove ${what} '${baseName(target.path)}'?`, attempt("Remove failed", async () => {
-    await app.services.files.mutate(target, "DELETE");
-    followReaders(app, target);
-    refreshAfterFileAction(app);
-    app.services.search.refresh();
-  }), true);
+  confirmDialog(
+    `Remove ${what} '${baseName(target.path)}'?`,
+    attempt("Remove failed", async () => {
+      await app.services.files.mutate(target, "DELETE");
+      followReaders(app, target);
+      refreshAfterFileAction(app);
+      app.services.search.refresh();
+    }),
+    true,
+  );
 }
 
 function create(app: AppContext, target: FileTarget, kind: "file" | "folder"): void {
-  promptFileName(kind === "folder" ? "New folder" : "New file", kind === "folder" ? "new-folder" : "untitled", async (name) => {
-    await app.services.files.mutate(target, "POST", name, kind);
-    refreshAfterFileAction(app);
-  });
+  promptFileName(
+    kind === "folder" ? "New folder" : "New file",
+    kind === "folder" ? "new-folder" : "untitled",
+    async (name) => {
+      await app.services.files.mutate(target, "POST", name, kind);
+      refreshAfterFileAction(app);
+    },
+  );
 }

@@ -1,10 +1,10 @@
 //! Card labels and checklist in the card window. Each edit is one `BoardEdit`; the
 //! daemon's reply redraws the card, so these editors hold only the text being typed.
 
-import { createSignal, For, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import { createSignal, For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
-import { PICTURE_LIMIT, PICTURE_TYPES, type BoardChange } from "../../app/services/boards";
+import { type BoardChange, PICTURE_LIMIT, PICTURE_TYPES } from "../../app/services/boards";
 import type { BoardAttachment, BoardCard, BoardCheckItem, ProjectBoard } from "../../protocol/gen/slopworld_pb";
 import { Icon } from "../../ui/kit/Icon";
 import { checklistProgress, labelHue, labelSuggestions } from "./boardModel";
@@ -37,7 +37,7 @@ export function CardLabels(props: {
   const [focused, setFocused] = createSignal(false);
   let field!: HTMLInputElement;
 
-  const suggestions = () => focused() ? labelSuggestions(props.board, props.card, text()).slice(0, 6) : [];
+  const suggestions = () => (focused() ? labelSuggestions(props.board, props.card, text()).slice(0, 6) : []);
   const reset = () => {
     setText("");
     if (field) field.value = "";
@@ -49,9 +49,12 @@ export function CardLabels(props: {
   const add = (label: string) => {
     const name = label.trim();
     if (!props.editable || !name) return;
-    void props.save({ action: "label", text: name }).then(() => {
-      if (text().trim() === name) reset();
-    }, () => {});
+    void props.save({ action: "label", text: name }).then(
+      () => {
+        if (text().trim() === name) reset();
+      },
+      () => {},
+    );
   };
 
   return (
@@ -63,8 +66,14 @@ export function CardLabels(props: {
             <span class="board-label" style={{ "--label-hue": labelHue(label()) }}>
               {label()}
               <Show when={props.writable}>
-                <button type="button" class="board-label-remove" aria-label={`Remove label ${label()}`} title="Remove label"
-                  disabled={!props.editable} onClick={() => void props.save({ action: "unlabel", text: label() }).catch(() => {})}>
+                <button
+                  type="button"
+                  class="board-label-remove"
+                  aria-label={`Remove label ${label()}`}
+                  title="Remove label"
+                  disabled={!props.editable}
+                  onClick={() => void props.save({ action: "unlabel", text: label() }).catch(() => {})}
+                >
                   <Icon slot="cross" />
                 </button>
               </Show>
@@ -75,23 +84,43 @@ export function CardLabels(props: {
           <p class="card-empty">No labels.</p>
         </Show>
         <Show when={props.writable}>
-          <Show when={open()} fallback={
-            <button type="button" class="card-add-link" disabled={!props.editable} onClick={() => setOpen(true)}>
-              <Icon slot="add" /> Add label
-            </button>
-          }>
+          <Show
+            when={open()}
+            fallback={
+              <button type="button" class="card-add-link" disabled={!props.editable} onClick={() => setOpen(true)}>
+                <Icon slot="add" /> Add label
+              </button>
+            }
+          >
             <div class="card-link-field card-label-field">
-              <input ref={(element) => { field = element; queueMicrotask(() => element.focus()); }} class="input"
-                aria-label="Label" placeholder="Label" autocomplete="off" maxlength={LABEL_LIMIT} value={text()}
+              <input
+                ref={(element) => {
+                  field = element;
+                  queueMicrotask(() => element.focus());
+                }}
+                class="input"
+                aria-label="Label"
+                placeholder="Label"
+                autocomplete="off"
+                maxlength={LABEL_LIMIT}
+                value={text()}
                 onInput={(event) => setText(event.currentTarget.value)}
                 onFocus={() => setFocused(true)}
                 onBlur={() => setTimeout(() => setFocused(false), 120)}
-                onKeyDown={entryKeys(() => add(text()), close)} />
+                onKeyDown={entryKeys(() => add(text()), close)}
+              />
               <Show when={suggestions().length}>
                 <ul class="card-link-suggestions" role="listbox" aria-label="Labels on this board">
                   <For each={suggestions()}>
                     {(label) => (
-                      <li role="option" aria-selected="false" onMouseDown={(event) => { event.preventDefault(); add(label); }}>
+                      <li
+                        role="option"
+                        aria-selected="false"
+                        onMouseDown={(event) => {
+                          event.preventDefault();
+                          add(label);
+                        }}
+                      >
                         {label}
                       </li>
                     )}
@@ -120,7 +149,7 @@ export function CardChecklist(props: {
   let field!: HTMLInputElement;
 
   const progress = () => checklistProgress(props.card);
-  const percent = () => progress().total ? Math.round((progress().done / progress().total) * 100) : 0;
+  const percent = () => (progress().total ? Math.round((progress().done / progress().total) * 100) : 0);
   const close = () => {
     setText("");
     setAdding(false);
@@ -129,21 +158,32 @@ export function CardChecklist(props: {
     const item = text().trim();
     if (!props.editable || !item) return;
     // Keep the field open for the next item, as in a list editor.
-    void props.save({ action: "add-check", text: item }).then(() => {
-      if (text().trim() !== item) return;
-      setText("");
-      if (field) field.value = "";
-    }, () => {});
+    void props.save({ action: "add-check", text: item }).then(
+      () => {
+        if (text().trim() !== item) return;
+        setText("");
+        if (field) field.value = "";
+      },
+      () => {},
+    );
   };
 
   return (
     <section class="card-section" aria-label="Checklist">
-      <h3><Icon slot="check" /> Checklist</h3>
+      <h3>
+        <Icon slot="check" /> Checklist
+      </h3>
       <Show when={progress().total}>
         <div class="card-checklist-progress">
           <span>{percent()}%</span>
-          <span class="card-checklist-bar" role="progressbar" aria-valuemin={0} aria-valuemax={progress().total}
-            aria-valuenow={progress().done} aria-label="Checklist progress">
+          <span
+            class="card-checklist-bar"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={progress().total}
+            aria-valuenow={progress().done}
+            aria-label="Checklist progress"
+          >
             <span style={{ width: `${percent()}%` }} />
           </span>
         </div>
@@ -157,17 +197,31 @@ export function CardChecklist(props: {
         <p class="card-empty">No checklist.</p>
       </Show>
       <Show when={props.writable}>
-        <Show when={adding()} fallback={
-          <button type="button" class="card-add-link" disabled={!props.editable} onClick={() => setAdding(true)}>
-            <Icon slot="add" /> Add an item
-          </button>
-        }>
+        <Show
+          when={adding()}
+          fallback={
+            <button type="button" class="card-add-link" disabled={!props.editable} onClick={() => setAdding(true)}>
+              <Icon slot="add" /> Add an item
+            </button>
+          }
+        >
           <div class="card-link-editor">
-            <input ref={(element) => { field = element; queueMicrotask(() => element.focus()); }} class="input"
-              aria-label="Checklist item" placeholder="Add an item" autocomplete="off" value={text()}
+            <input
+              ref={(element) => {
+                field = element;
+                queueMicrotask(() => element.focus());
+              }}
+              class="input"
+              aria-label="Checklist item"
+              placeholder="Add an item"
+              autocomplete="off"
+              value={text()}
               onInput={(event) => setText(event.currentTarget.value)}
-              onKeyDown={entryKeys(add, close)} />
-            <button type="button" class="btn primary" disabled={!props.editable || !text().trim()} onClick={add}>Add</button>
+              onKeyDown={entryKeys(add, close)}
+            />
+            <button type="button" class="btn primary" disabled={!props.editable || !text().trim()} onClick={add}>
+              Add
+            </button>
             <button type="button" class="board-icon-button" aria-label="Cancel" title="Cancel" onClick={close}>
               <Icon slot="cross" />
             </button>
@@ -197,28 +251,51 @@ function CheckRow(props: {
 
   return (
     <li class={["card-check", { done: props.item.done }]}>
-      <input type="checkbox" checked={props.item.done} disabled={!props.editable}
+      <input
+        type="checkbox"
+        checked={props.item.done}
+        disabled={!props.editable}
         aria-label={`${props.item.done ? "Uncheck" : "Check"} ${props.item.text}`}
         onChange={(event) => {
           // Show the committed state until the daemon answers.
           event.currentTarget.checked = props.item.done;
           quiet({ action: props.item.done ? "uncheck" : "check" });
-        }} />
-      <Show when={draft() !== null} fallback={
-        <Show when={props.writable} fallback={<span class="card-check-text">{props.item.text}</span>}>
-          <button type="button" class="card-check-text editable" disabled={!props.editable}
-            onClick={() => setDraft(props.item.text)}>{props.item.text}</button>
-        </Show>
-      }>
-        <input class="input card-check-edit" aria-label="Checklist item" value={draft() ?? ""}
+        }}
+      />
+      <Show
+        when={draft() !== null}
+        fallback={
+          <Show when={props.writable} fallback={<span class="card-check-text">{props.item.text}</span>}>
+            <button
+              type="button"
+              class="card-check-text editable"
+              disabled={!props.editable}
+              onClick={() => setDraft(props.item.text)}
+            >
+              {props.item.text}
+            </button>
+          </Show>
+        }
+      >
+        <input
+          class="input card-check-edit"
+          aria-label="Checklist item"
+          value={draft() ?? ""}
           ref={(element) => queueMicrotask(() => element.focus())}
           onInput={(event) => setDraft(event.currentTarget.value)}
           onBlur={commit}
-          onKeyDown={entryKeys(commit, () => setDraft(null))} />
+          onKeyDown={entryKeys(commit, () => setDraft(null))}
+        />
       </Show>
       <Show when={props.writable}>
-        <button type="button" class="board-icon-button card-check-remove" aria-label={`Remove ${props.item.text}`}
-          title="Remove item" disabled={!props.editable} onClick={() => quiet({ action: "remove-check" })}>
+        <button
+          type="button"
+          class="board-icon-button card-check-remove"
+          aria-label={`Remove ${props.item.text}`}
+          title="Remove item"
+          disabled={!props.editable}
+          onClick={() => quiet({ action: "remove-check" })}
+        >
           <Icon slot="cross" />
         </button>
       </Show>
@@ -235,7 +312,10 @@ export function pictureFiles(data: DataTransfer | null): File[] {
  * Attach pictures one at a time: the board service saves one change at a time.
  * Returns why a file was skipped, or null.
  */
-export async function attachPictures(files: readonly File[], save: (body: BoardChange) => Promise<void>): Promise<string | null> {
+export async function attachPictures(
+  files: readonly File[],
+  save: (body: BoardChange) => Promise<void>,
+): Promise<string | null> {
   let skipped: string | null = null;
   for (const file of files) {
     if (!PICTURE_TYPES.includes(file.type)) {
@@ -265,7 +345,12 @@ export function CardPictures(props: {
   const pick = () => {
     const files = [...(picker.files ?? [])];
     picker.value = "";
-    void attachPictures(files, props.save).then((skipped) => { if (skipped) props.onError(skipped); }, () => {});
+    void attachPictures(files, props.save).then(
+      (skipped) => {
+        if (skipped) props.onError(skipped);
+      },
+      () => {},
+    );
   };
 
   return (
@@ -279,9 +364,14 @@ export function CardPictures(props: {
                 <li class="card-picture">
                   <Thumbnail picture={picture()} open={(url) => setShown({ url, name: picture().name })} />
                   <Show when={props.writable}>
-                    <button type="button" class="board-icon-button card-picture-remove" aria-label={`Remove ${picture().name}`}
-                      title="Remove picture" disabled={!props.editable}
-                      onClick={() => void props.save({ action: "detach", text: picture().id }).catch(() => {})}>
+                    <button
+                      type="button"
+                      class="board-icon-button card-picture-remove"
+                      aria-label={`Remove ${picture().name}`}
+                      title="Remove picture"
+                      disabled={!props.editable}
+                      onClick={() => void props.save({ action: "detach", text: picture().id }).catch(() => {})}
+                    >
                       <Icon slot="cross" />
                     </button>
                   </Show>
@@ -291,8 +381,13 @@ export function CardPictures(props: {
           </ul>
         </Show>
         <Show when={props.writable}>
-          <button type="button" class="card-add-link" disabled={!props.editable} onClick={() => picker.click()}
-            title="Or paste (Ctrl+V) or drop a picture anywhere on the card">
+          <button
+            type="button"
+            class="card-add-link"
+            disabled={!props.editable}
+            onClick={() => picker.click()}
+            title="Or paste (Ctrl+V) or drop a picture anywhere on the card"
+          >
             <Icon slot="add" /> Add picture
           </button>
           <input ref={picker} type="file" accept={PICTURE_TYPES.join(",")} multiple hidden onChange={pick} />
@@ -311,13 +406,31 @@ function Thumbnail(props: { picture: BoardAttachment; open: (url: string) => voi
   const [failed, setFailed] = createSignal(false);
   onSettled(() => {
     let live = true;
-    app.services.boards.picture(props.picture.id).then((value) => { if (live) setUrl(value); }, () => { if (live) setFailed(true); });
-    return () => { live = false; };
+    app.services.boards.picture(props.picture.id).then(
+      (value) => {
+        if (live) setUrl(value);
+      },
+      () => {
+        if (live) setFailed(true);
+      },
+    );
+    return () => {
+      live = false;
+    };
   });
   const title = () => `${props.picture.name} · ${Math.max(1, Math.round(Number(props.picture.size) / 1024))} KiB`;
   return (
-    <button type="button" class="card-picture-open" title={title()} aria-label={`Open ${props.picture.name}`}
-      disabled={!url()} onClick={() => { const value = url(); if (value) props.open(value); }}>
+    <button
+      type="button"
+      class="card-picture-open"
+      title={title()}
+      aria-label={`Open ${props.picture.name}`}
+      disabled={!url()}
+      onClick={() => {
+        const value = url();
+        if (value) props.open(value);
+      }}
+    >
       <Show when={url()} fallback={<span class="card-picture-status">{failed() ? "Unavailable" : "Loading…"}</span>}>
         {(value) => <img src={value()} alt={props.picture.name} loading="lazy" />}
       </Show>
@@ -328,7 +441,11 @@ function Thumbnail(props: { picture: BoardAttachment; open: (url: string) => voi
 /** The picture at full size over the card; a click or Escape closes it. */
 function PictureViewer(props: { url: string; name: string; close: () => void }): JSX.Element {
   return (
-    <div class="card-picture-viewer" role="dialog" aria-label={props.name} tabindex="-1"
+    <div
+      class="card-picture-viewer"
+      role="dialog"
+      aria-label={props.name}
+      tabindex="-1"
       ref={(element) => queueMicrotask(() => element.focus())}
       onClick={props.close}
       onKeyDown={(event) => {
@@ -336,7 +453,8 @@ function PictureViewer(props: { url: string; name: string; close: () => void }):
         // The card window closes on Escape unless the key is already handled.
         event.preventDefault();
         props.close();
-      }}>
+      }}
+    >
       <img src={props.url} alt={props.name} />
     </div>
   );

@@ -3,7 +3,10 @@
 import type { LibraryItem } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 
-export type LibraryDraft = Pick<LibraryItem, "name" | "kind" | "link" | "mode" | "text" | "command" | "host" | "agentTemplate" | "project">;
+export type LibraryDraft = Pick<
+  LibraryItem,
+  "name" | "kind" | "link" | "mode" | "text" | "command" | "host" | "agentTemplate" | "project"
+>;
 export type TimerDraft = RequestOf<"timerPreview", "POST">;
 
 export function calendarFields(timer: TimerDraft): { days: string; time: string } {
@@ -26,5 +29,13 @@ export function libraryRequest(draft: LibraryDraft, timer: TimerDraft): RequestO
   if (draft.kind === "shell" && !host && !agentTemplate) throw new Error("Choose Host or an agent template.");
   if (draft.kind === "prompt" && !host && !agentTemplate) return { ...body, link: "ask", text };
   if (link === "project" && !project?.trim()) throw new Error("Choose a project or a way to choose one at run time.");
-  return { ...body, text, host, agentTemplate, command: command || undefined, link, project: link === "ask" ? undefined : project };
+  return {
+    ...body,
+    text,
+    host,
+    agentTemplate,
+    command: command || undefined,
+    link,
+    project: link === "ask" ? undefined : project,
+  };
 }

@@ -12,16 +12,28 @@ test("the Library tab groups, searches, filters, details and deletes entries", a
   await expect(page.locator(".status")).toHaveText("connected");
   const created = await page.request.post(`${url()}/api/library`, {
     headers: { "content-type": "application/x-protobuf" },
-    data: Buffer.from(toBinary(LibraryItemSchema, create(LibraryItemSchema, {
-      name: "e2e-note", kind: "prompt", link: "project", project: "", host: false, agentTemplate: "", text: "E2E reusable text\nsecond line",
-    }))),
+    data: Buffer.from(
+      toBinary(
+        LibraryItemSchema,
+        create(LibraryItemSchema, {
+          name: "e2e-note",
+          kind: "prompt",
+          link: "project",
+          project: "",
+          host: false,
+          agentTemplate: "",
+          text: "E2E reusable text\nsecond line",
+        }),
+      ),
+    ),
   });
   expect(created.ok(), await created.text()).toBe(true);
 
   await page.locator(".sidebar-tabs").getByRole("button", { name: "Library" }).click();
   const library = page.getByRole("region", { name: "Library", exact: true });
   const entries = library.getByRole("tree", { name: "Library entries" });
-  const heading = (name: string) => entries.locator(".browse-heading").filter({ has: page.locator(".browse-label", { hasText: name }) });
+  const heading = (name: string) =>
+    entries.locator(".browse-heading").filter({ has: page.locator(".browse-label", { hasText: name }) });
   const row = (name: string) => entries.getByRole("treeitem", { name, exact: true });
 
   await expect(heading("Prompts")).toBeVisible();

@@ -1,10 +1,15 @@
-import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
+import { create, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import { expect, it, vi } from "vitest";
 import { JukeboxService, likeStamp, navigate, titleParts } from "../src/app/services/jukebox";
 import { Hub } from "../src/hub/hub";
 import { LocalPlayback } from "../src/platform/audio";
 import {
-  AudioStateSchema, EventSchema, JukeboxCatalogSchema, JukeboxLikeSchema, LibrespotResultSchema, RecognizeReqSchema,
+  AudioStateSchema,
+  EventSchema,
+  JukeboxCatalogSchema,
+  JukeboxLikeSchema,
+  LibrespotResultSchema,
+  RecognizeReqSchema,
   RecognizeResultSchema,
   SessionResultSchema,
 } from "../src/protocol/gen/slopworld_pb";
@@ -13,14 +18,20 @@ import { fromBinaryClient } from "./support";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => { resolve = done; });
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
   return { promise, resolve };
 }
 
 const settle = () => new Promise<void>((done) => setTimeout(done, 0));
-const catalog = (id: string) => toBinary(JukeboxCatalogSchema, create(JukeboxCatalogSchema, {
-  stations: [{ id, metadata: { name: id }, defaultRate: 128, streams: [{ key: "main", rate: 128 }] }],
-}));
+const catalog = (id: string) =>
+  toBinary(
+    JukeboxCatalogSchema,
+    create(JukeboxCatalogSchema, {
+      stations: [{ id, metadata: { name: id }, defaultRate: 128, streams: [{ key: "main", rate: 128 }] }],
+    }),
+  );
 
 class Daemon implements Transport {
   readonly kind = "browser";
@@ -61,12 +72,22 @@ class Decoder extends EventTarget {
   paused = false;
   released = false;
 
-  constructor(readonly start = Promise.resolve()) { super(); }
+  constructor(readonly start = Promise.resolve()) {
+    super();
+  }
 
-  play(): Promise<void> { return this.start; }
-  pause(): void { this.paused = true; }
-  removeAttribute(name: string): void { if (name === "src") this.src = ""; }
-  load(): void { this.released = true; }
+  play(): Promise<void> {
+    return this.start;
+  }
+  pause(): void {
+    this.paused = true;
+  }
+  removeAttribute(name: string): void {
+    if (name === "src") this.src = "";
+  }
+  load(): void {
+    this.released = true;
+  }
 }
 
 async function fixture(radio?: LocalPlayback) {
@@ -108,9 +129,18 @@ it("uses live audio updates and discards a snapshot from the disconnected genera
   expect(jukebox.playback.get().title).toBe("Live title");
   hub.stop();
   expect(jukebox.playback.get().title).toBe("");
-  daemon.answers.set("/api/audio", Promise.resolve(toBinary(AudioStateSchema, create(AudioStateSchema, {
-    playing: true, title: "Reconnected",
-  }))));
+  daemon.answers.set(
+    "/api/audio",
+    Promise.resolve(
+      toBinary(
+        AudioStateSchema,
+        create(AudioStateSchema, {
+          playing: true,
+          title: "Reconnected",
+        }),
+      ),
+    ),
+  );
   hub.start();
   await settle();
   stale.resolve(toBinary(AudioStateSchema, create(AudioStateSchema, { title: "Old title" })));
@@ -138,14 +168,18 @@ it("releases local streams on output switch and disconnect, ignoring a canceled 
   const decoders: Decoder[] = [];
   const oldTitle = deferred<Response>();
   const requests: { url: string; signal?: AbortSignal | null }[] = [];
-  const radio = new LocalPlayback(() => {
-    const decoder = new Decoder();
-    decoders.push(decoder);
-    return decoder as unknown as HTMLAudioElement;
-  }, async (url: RequestInfo | URL, options?: RequestInit) => {
-    requests.push({ url: String(url), signal: options?.signal });
-    return oldTitle.promise;
-  }, () => `listener-${decoders.length}`);
+  const radio = new LocalPlayback(
+    () => {
+      const decoder = new Decoder();
+      decoders.push(decoder);
+      return decoder as unknown as HTMLAudioElement;
+    },
+    async (url: RequestInfo | URL, options?: RequestInit) => {
+      requests.push({ url: String(url), signal: options?.signal });
+      return oldTitle.promise;
+    },
+    () => `listener-${decoders.length}`,
+  );
   const { daemon, hub, jukebox } = await fixture(radio);
   jukebox.setOutput("local");
   jukebox.setVolume(0.28);
@@ -164,7 +198,8 @@ it("releases local streams on output switch and disconnect, ignoring a canceled 
   expect(jukebox.playback.get().title).toBe("");
   jukebox.pickOst();
   expect(daemon.sent.at(-1)?.payload).toMatchObject({
-    case: "audio", value: { change: { case: "transport", value: "ost" } },
+    case: "audio",
+    value: { change: { case: "transport", value: "ost" } },
   });
   jukebox.setOutput("local");
   jukebox.play();
@@ -183,12 +218,19 @@ it("releases local streams on output switch and disconnect, ignoring a canceled 
 it("exposes a gesture state and starts a fresh media attempt on click", async () => {
   const blocked = deferred<void>();
   let count = 0;
-  const radio = new LocalPlayback(() => {
-    const decoder = new Decoder(count++ === 0 ? blocked.promise.then(() => {
-      throw new DOMException("Gesture required", "NotAllowedError");
-    }) : Promise.resolve());
-    return decoder as unknown as HTMLAudioElement;
-  }, async () => Response.json({ title: "A track" }));
+  const radio = new LocalPlayback(
+    () => {
+      const decoder = new Decoder(
+        count++ === 0
+          ? blocked.promise.then(() => {
+              throw new DOMException("Gesture required", "NotAllowedError");
+            })
+          : Promise.resolve(),
+      );
+      return decoder as unknown as HTMLAudioElement;
+    },
+    async () => Response.json({ title: "A track" }),
+  );
   const { hub, jukebox } = await fixture(radio);
   jukebox.setOutput("local");
   jukebox.playStation("station", "main");
@@ -226,21 +268,30 @@ it("polls the title with the browser's fetch called unbound", async () => {
   }
 });
 
-const stations =(...entries: { id: string; rates: number[]; playlist?: boolean }[]) =>
-  toBinary(JukeboxCatalogSchema, create(JukeboxCatalogSchema, {
-    stations: entries.map(({ id, rates, playlist }) => ({
-      id, metadata: { name: id.toUpperCase() }, defaultRate: rates[0],
-      streams: rates.map((rate) => ({ key: playlist ? "main" : String(rate), rate, playlist })),
-    })),
-  }));
+const stations = (...entries: { id: string; rates: number[]; playlist?: boolean }[]) =>
+  toBinary(
+    JukeboxCatalogSchema,
+    create(JukeboxCatalogSchema, {
+      stations: entries.map(({ id, rates, playlist }) => ({
+        id,
+        metadata: { name: id.toUpperCase() },
+        defaultRate: rates[0],
+        streams: rates.map((rate) => ({ key: playlist ? "main" : String(rate), rate, playlist })),
+      })),
+    }),
+  );
 
 function decoders() {
   const made: Decoder[] = [];
-  const radio = new LocalPlayback(() => {
-    const decoder = new Decoder();
-    made.push(decoder);
-    return decoder as unknown as HTMLAudioElement;
-  }, async () => Response.json({ title: "terry fail - pace" }), () => `listener-${made.length}`);
+  const radio = new LocalPlayback(
+    () => {
+      const decoder = new Decoder();
+      made.push(decoder);
+      return decoder as unknown as HTMLAudioElement;
+    },
+    async () => Response.json({ title: "terry fail - pace" }),
+    () => `listener-${made.length}`,
+  );
   return { made, radio };
 }
 
@@ -254,7 +305,8 @@ async function localFixture(catalogBytes: Uint8Array) {
 
 it("plays the OST station locally by default, one playlist entry at a time", async () => {
   const { hub, jukebox, daemon, made } = await localFixture(
-    stations({ id: "ost", rates: [192], playlist: true }, { id: "radio", rates: [128] }));
+    stations({ id: "ost", rates: [192], playlist: true }, { id: "radio", rates: [128] }),
+  );
   jukebox.play();
   await settle();
   const first = new URL(made[0]!.src, "http://client");
@@ -287,8 +339,9 @@ it("ends a live station on its stream end instead of advancing", async () => {
 });
 
 it("steps through visible stations locally at the closest rate, lower on a tie", async () => {
-  const { hub, jukebox, made } = await localFixture(stations(
-    { id: "one", rates: [128] }, { id: "hidden", rates: [128] }, { id: "two", rates: [96, 160] }));
+  const { hub, jukebox, made } = await localFixture(
+    stations({ id: "one", rates: [128] }, { id: "hidden", rates: [128] }, { id: "two", rates: [96, 160] }),
+  );
   jukebox.hidden.set(["hidden"]);
   const playing = () => Object.fromEntries(new URL(made.at(-1)!.src, "http://client").searchParams);
   jukebox.playStation("one", "128");
@@ -307,12 +360,15 @@ it("sends server transport with this client's hidden sources", async () => {
   const { daemon, hub, jukebox } = await fixture();
   jukebox.hidden.set(["station"]);
   for (const [run, action] of [
-    [() => jukebox.previous(), "previous"], [() => jukebox.next(), "next"],
-    [() => jukebox.shuffle(), "shuffle"], [() => jukebox.pickOst(), "ost"],
+    [() => jukebox.previous(), "previous"],
+    [() => jukebox.next(), "next"],
+    [() => jukebox.shuffle(), "shuffle"],
+    [() => jukebox.pickOst(), "ost"],
   ] as const) {
     run();
     expect(daemon.sent.at(-1)?.payload).toMatchObject({
-      case: "audio", value: { change: { case: "transport", value: action } },
+      case: "audio",
+      value: { change: { case: "transport", value: action } },
     });
   }
   expect(daemon.sent.at(-2)?.payload).toMatchObject({ value: { hiddenSources: ["station"] } });
@@ -339,14 +395,35 @@ it("formats a station title with its regex, case-insensitive, needing both group
 async function playingStation() {
   const fixtureState = await fixture();
   const { daemon, jukebox } = fixtureState;
-  daemon.answers.set("/api/jukebox", Promise.resolve(toBinary(JukeboxCatalogSchema, create(JukeboxCatalogSchema, {
-    stations: [{ id: "station", metadata: { name: "Station", titleRegex: "^(?<artist>.+?) - (?<title>.+)$" }, defaultRate: 128,
-      streams: [{ key: "main", rate: 128 }] }],
-  }))));
+  daemon.answers.set(
+    "/api/jukebox",
+    Promise.resolve(
+      toBinary(
+        JukeboxCatalogSchema,
+        create(JukeboxCatalogSchema, {
+          stations: [
+            {
+              id: "station",
+              metadata: { name: "Station", titleRegex: "^(?<artist>.+?) - (?<title>.+)$" },
+              defaultRate: 128,
+              streams: [{ key: "main", rate: 128 }],
+            },
+          ],
+        }),
+      ),
+    ),
+  );
   await jukebox.catalog.refresh();
-  const audio = (title: string) => daemon.push({ case: "audio", value: {
-    playing: true, active: true, title, selection: { station: "station", stream: "main" },
-  } });
+  const audio = (title: string) =>
+    daemon.push({
+      case: "audio",
+      value: {
+        playing: true,
+        active: true,
+        title,
+        selection: { station: "station", stream: "main" },
+      },
+    });
   audio("Raw Artist - Raw Song");
   return { ...fixtureState, audio };
 }
@@ -356,8 +433,13 @@ it("likes the formatted parts and keeps the station's own values as the original
   expect(jukebox.playback.get().title).toBe("Raw Artist - Raw Song");
   await jukebox.like();
   const like = fromBinary(JukeboxLikeSchema, daemon.bodies.get("/api/jukebox/likes")!);
-  expect(like).toMatchObject({ source: "Station", artist: "Raw Artist", title: "Raw Song",
-    originalArtist: "Raw Artist", originalTitle: "Raw Artist - Raw Song" });
+  expect(like).toMatchObject({
+    source: "Station",
+    artist: "Raw Artist",
+    title: "Raw Song",
+    originalArtist: "Raw Artist",
+    originalTitle: "Raw Artist - Raw Song",
+  });
 });
 
 it("applies a recognition only while the same track plays, and likes the recognized song", async () => {
@@ -366,14 +448,19 @@ it("applies a recognition only while the same track plays, and likes the recogni
   daemon.answers.set("/api/jukebox/recognize", reply.promise);
   const running = jukebox.recognize();
   expect(jukebox.recognition.get().running).toBe(true);
-  expect(fromBinary(RecognizeReqSchema, daemon.bodies.get("/api/jukebox/recognize")!))
-    .toMatchObject({ station: "station", stream: "main" });
+  expect(fromBinary(RecognizeReqSchema, daemon.bodies.get("/api/jukebox/recognize")!)).toMatchObject({
+    station: "station",
+    stream: "main",
+  });
   reply.resolve(toBinary(RecognizeResultSchema, create(RecognizeResultSchema, { artist: "Real", title: "Song" })));
   await running;
   expect(jukebox.playback.get()).toMatchObject({ title: "Real - Song", recognized: true });
   await jukebox.like();
-  expect(fromBinary(JukeboxLikeSchema, daemon.bodies.get("/api/jukebox/likes")!))
-    .toMatchObject({ artist: "Real", title: "Song", originalTitle: "Raw Artist - Raw Song" });
+  expect(fromBinary(JukeboxLikeSchema, daemon.bodies.get("/api/jukebox/likes")!)).toMatchObject({
+    artist: "Real",
+    title: "Song",
+    originalTitle: "Raw Artist - Raw Song",
+  });
 
   // The next track drops the recognized song; a late result for the old one is refused.
   audio("Next - Track");
@@ -402,11 +489,21 @@ it("cancels a recognition without applying its result", async () => {
 
 it("plays Spotify here one track per response, following on and waiting while nothing plays", async () => {
   const { hub, jukebox, daemon, made } = await localFixture(stations({ id: "radio", rates: [128] }));
-  daemon.push({ case: "capabilities", value: { audioPlayback: true, radioRelay: true, librespot: true, hostname: "tank" } });
+  daemon.push({
+    case: "capabilities",
+    value: { audioPlayback: true, radioRelay: true, librespot: true, hostname: "tank" },
+  });
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
-    daemon.answers.set("/api/librespot", Promise.resolve(toBinary(LibrespotResultSchema,
-      create(LibrespotResultSchema, { ok: true, session: "spotify-device", signIn: true }))));
+    daemon.answers.set(
+      "/api/librespot",
+      Promise.resolve(
+        toBinary(
+          LibrespotResultSchema,
+          create(LibrespotResultSchema, { ok: true, session: "spotify-device", signIn: true }),
+        ),
+      ),
+    );
     const opened: string[] = [];
     await jukebox.playSpotifyHere((session) => opened.push(session));
     // A device that still needs its sign-in opens its terminal.

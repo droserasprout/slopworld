@@ -3,8 +3,9 @@ import { headingSlug, renderMarkdown, resolveReference } from "../src/views/mark
 
 describe("Markdown rendering", () => {
   it("keeps fenced code whitespace and names the language in a data attribute", () => {
-    expect(renderMarkdown("```ts\n  const value = 1;\n```"))
-      .toBe('<pre data-lang="ts"><code>  const value = 1;\n</code></pre>\n');
+    expect(renderMarkdown("```ts\n  const value = 1;\n```")).toBe(
+      '<pre data-lang="ts"><code>  const value = 1;\n</code></pre>\n',
+    );
   });
 
   it("renders nested lists, tables with alignment, and strikethrough", () => {
@@ -31,7 +32,9 @@ describe("Markdown rendering", () => {
   });
 
   it("passes raw HTML on for the sanitizer", () => {
-    expect(renderMarkdown("<details><summary>More</summary>\n\nBody\n</details>")).toContain("<details><summary>More</summary>");
+    expect(renderMarkdown("<details><summary>More</summary>\n\nBody\n</details>")).toContain(
+      "<details><summary>More</summary>",
+    );
   });
 });
 
@@ -39,7 +42,10 @@ describe("Markdown references", () => {
   it("resolves checkout files relative to the document, root-relative with a leading slash", () => {
     expect(resolveReference("docs/guide/a.md", "../b.md")).toEqual({ kind: "local", path: "docs/b.md" });
     expect(resolveReference("docs/a.md", "/src/main.rs#L12")).toEqual({ kind: "local", path: "src/main.rs", line: 12 });
-    expect(resolveReference("docs/a.md", "img%20one.png?raw=1", true)).toEqual({ kind: "local", path: "docs/img one.png" });
+    expect(resolveReference("docs/a.md", "img%20one.png?raw=1", true)).toEqual({
+      kind: "local",
+      path: "docs/img one.png",
+    });
   });
 
   it("refuses paths that climb out of the checkout", () => {
@@ -50,9 +56,15 @@ describe("Markdown references", () => {
     expect(resolveReference("a.md", "https://example.com")).toEqual({ kind: "external", url: "https://example.com" });
     expect(resolveReference("a.md", "mailto:a@b.c")).toEqual({ kind: "external", url: "mailto:a@b.c" });
     expect(resolveReference("a.md", "#install")).toEqual({ kind: "anchor", id: "install" });
-    expect(resolveReference("a.md", "https://example.com/x.png", true)).toEqual({ kind: "external", url: "https://example.com/x.png" });
+    expect(resolveReference("a.md", "https://example.com/x.png", true)).toEqual({
+      kind: "external",
+      url: "https://example.com/x.png",
+    });
     expect(resolveReference("a.md", "mailto:a@b.c", true)).toEqual({ kind: "none" });
     expect(resolveReference("a.md", "javascript:alert(1)")).toEqual({ kind: "none" });
-    expect(resolveReference("a.md", "data:image/png;base64,AAAA", true)).toEqual({ kind: "data", url: "data:image/png;base64,AAAA" });
+    expect(resolveReference("a.md", "data:image/png;base64,AAAA", true)).toEqual({
+      kind: "data",
+      url: "data:image/png;base64,AAAA",
+    });
   });
 });

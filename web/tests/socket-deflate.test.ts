@@ -22,12 +22,12 @@ const text = (value: string) => new TextEncoder().encode(value);
 
 describe("socket deflate (socket_deflate.rs)", () => {
   it("restores each message of one stream in order, including back-references", async () => {
-    const messages = Array.from({ length: 120 }, (_, i) => text(`row ${i % 5} `.repeat(1 + (i * 37) % 700) + i));
+    const messages = Array.from({ length: 120 }, (_, i) => text(`row ${i % 5} `.repeat(1 + ((i * 37) % 700)) + i));
     const inflater = new MessageInflater();
     const compressed = await segments(messages);
     // Repeated rows compress to a few bytes once the stream has seen them.
     expect(compressed.at(-1)!.length).toBeLessThan(messages.at(-1)!.length / 10);
-    compressed.forEach((segment, i) => expect(inflater.inflate(segment)).toEqual(messages[i]));
+    for (const [i, segment] of compressed.entries()) expect(inflater.inflate(segment)).toEqual(messages[i]);
   });
 
   it("restores an empty message", async () => {

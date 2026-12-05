@@ -24,17 +24,21 @@ export function ProjectField(props: {
   const error = useValue(catalog.error);
   return (
     <Field label={props.label ?? "Project"} error={error()}>
-      <Select value={() => props.value ?? ""} onChange={(name) => {
-        if (name === "@new") props.onCreate?.();
-        else props.onChange(name);
-      }} options={[
-        { value: "", label: props.optional ? (props.label ? "None" : "Default directory") : "Choose a project" },
-        ...(props.value && !projects()?.some((project) => project.name === props.value)
-          ? [{ value: props.value, label: props.value }]
-          : []),
-        ...(projects() ?? []).flatMap(({ name }) => name ? [{ value: name, label: name }] : []),
-        ...(props.onCreate ? [{ value: "@new", label: "Create new project" }] : []),
-      ]} />
+      <Select
+        value={() => props.value ?? ""}
+        onChange={(name) => {
+          if (name === "@new") props.onCreate?.();
+          else props.onChange(name);
+        }}
+        options={[
+          { value: "", label: props.optional ? (props.label ? "None" : "Default directory") : "Choose a project" },
+          ...(props.value && !projects()?.some((project) => project.name === props.value)
+            ? [{ value: props.value, label: props.value }]
+            : []),
+          ...(projects() ?? []).flatMap(({ name }) => (name ? [{ value: name, label: name }] : [])),
+          ...(props.onCreate ? [{ value: "@new", label: "Create new project" }] : []),
+        ]}
+      />
     </Field>
   );
 }
@@ -50,16 +54,23 @@ export function WorktreeField(props: {
   const worktrees = () => entry()?.worktrees.filter(({ id }) => id !== "main");
   return (
     <Field label="Worktree" error={entry()?.error}>
-      <Select value={() => props.value} onChange={props.onChange} options={[
-        { value: "", label: "Main checkout" },
-        ...(worktrees() ?? []).filter((tree) => tree.phase === "ready" || tree.id === props.value).map((tree) => ({
-          value: tree.id, label: tree.branch ? `${tree.name} · ${tree.branch}` : tree.name,
-        })),
-        ...(props.allowNew ? [{ value: "@new", label: "Create a worktree" }] : []),
-        ...(props.value && props.value !== "@new" && !worktrees()?.some((tree) => tree.id === props.value)
-          ? [{ value: props.value, label: props.value }]
-          : []),
-      ]} />
+      <Select
+        value={() => props.value}
+        onChange={props.onChange}
+        options={[
+          { value: "", label: "Main checkout" },
+          ...(worktrees() ?? [])
+            .filter((tree) => tree.phase === "ready" || tree.id === props.value)
+            .map((tree) => ({
+              value: tree.id,
+              label: tree.branch ? `${tree.name} · ${tree.branch}` : tree.name,
+            })),
+          ...(props.allowNew ? [{ value: "@new", label: "Create a worktree" }] : []),
+          ...(props.value && props.value !== "@new" && !worktrees()?.some((tree) => tree.id === props.value)
+            ? [{ value: props.value, label: props.value }]
+            : []),
+        ]}
+      />
     </Field>
   );
 }
@@ -72,7 +83,13 @@ export function ProjectMounts(props: { project: string }) {
       <details class="agent-mounts">
         <summary>Project mounts ({mounts().length})</summary>
         <ul>
-          <For each={mounts()}>{(mount) => <li>{mount.from} → {mount.to} ({mount.mode})</li>}</For>
+          <For each={mounts()}>
+            {(mount) => (
+              <li>
+                {mount.from} → {mount.to} ({mount.mode})
+              </li>
+            )}
+          </For>
         </ul>
       </details>
     </Show>

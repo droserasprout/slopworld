@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BoardsService, type BoardChange } from "../src/app/services/boards";
+import { type BoardChange, BoardsService } from "../src/app/services/boards";
 import type { Hub } from "../src/hub/hub";
 import { attachPictures, pictureFiles } from "../src/views/board/CardMetadata";
 
@@ -17,12 +17,15 @@ describe("attaching pictures", () => {
       saved.push(body);
       saving = false;
     };
-    const skipped = await attachPictures([
-      file("a.png", "image/png"),
-      file("vector.svg", "image/svg+xml"),
-      file("b.webp", "image/webp", 5),
-      file("huge.png", "image/png", 10 * 1024 * 1024 + 1),
-    ], save);
+    const skipped = await attachPictures(
+      [
+        file("a.png", "image/png"),
+        file("vector.svg", "image/svg+xml"),
+        file("b.webp", "image/webp", 5),
+        file("huge.png", "image/png", 10 * 1024 * 1024 + 1),
+      ],
+      save,
+    );
     expect(saved.map((body) => [body.action, body.kind, body.text, body.data?.length])).toEqual([
       ["attach", "image/png", "a.png", 3],
       ["attach", "image/webp", "b.webp", 5],
@@ -33,7 +36,9 @@ describe("attaching pictures", () => {
 
 describe("pasted and dropped data", () => {
   it("keeps only image files", () => {
-    const data = { files: [file("a.png", "image/png"), file("notes.txt", "text/plain"), file("b.svg", "image/svg+xml")] };
+    const data = {
+      files: [file("a.png", "image/png"), file("notes.txt", "text/plain"), file("b.svg", "image/svg+xml")],
+    };
     expect(pictureFiles(data as unknown as DataTransfer).map((each) => each.name)).toEqual(["a.png", "b.svg"]);
     expect(pictureFiles(null)).toEqual([]);
   });

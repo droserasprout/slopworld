@@ -39,7 +39,7 @@ export class TerminalWheel {
       case "mouse":
         return { kind, action: delta < 0 ? "wheelup" : "wheeldown", count };
       case "keys":
-        return { kind, key: horizontal ? delta < 0 ? "Left" : "Right" : delta < 0 ? "Up" : "Down", count };
+        return { kind, key: horizontal ? (delta < 0 ? "Left" : "Right") : delta < 0 ? "Up" : "Down", count };
     }
   }
 }

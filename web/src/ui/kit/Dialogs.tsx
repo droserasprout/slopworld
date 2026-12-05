@@ -8,17 +8,20 @@
 import { createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import { useValue } from "../reactive";
-import { DEFAULT_MIN_SIZE, moveRect, resizeRect, type Rect, type Size } from "./dialogGeometry";
-import { MenuFrame } from "./Menu";
-import { closeOverlay, overlays, type Overlay } from "./overlay";
+import { DEFAULT_MIN_SIZE, moveRect, type Rect, resizeRect, type Size } from "./dialogGeometry";
 import { Icon } from "./Icon";
+import { MenuFrame } from "./Menu";
+import { closeOverlay, type Overlay, overlays } from "./overlay";
 
 export function Overlays() {
   const list = useValue(overlays);
   return (
     <For each={list()} keyed={(o) => o.id}>
       {(overlay) => (
-        <Show when={overlay().kind === "menu"} fallback={<DialogFrame overlay={overlay() as Extract<Overlay, { kind: "dialog" }>} />}>
+        <Show
+          when={overlay().kind === "menu"}
+          fallback={<DialogFrame overlay={overlay() as Extract<Overlay, { kind: "dialog" }>} />}
+        >
           <MenuFrame overlay={overlay() as Extract<Overlay, { kind: "menu" }>} />
         </Show>
       )}
@@ -26,7 +29,8 @@ export function Overlays() {
   );
 }
 
-const FOCUSABLE = "input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex='-1'])";
+const FOCUSABLE =
+  "input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex='-1'])";
 
 function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
   const app = useApp();
@@ -91,8 +95,7 @@ function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
     const titleHeight = (e.currentTarget as HTMLElement).offsetHeight;
     track(e, (start, dx, dy) => moveRect(start, dx, dy, viewport(), titleHeight));
   };
-  const startResize = (e: PointerEvent) =>
-    track(e, (start, dx, dy) => resizeRect(start, dx, dy, minSize, viewport()));
+  const startResize = (e: PointerEvent) => track(e, (start, dx, dy) => resizeRect(start, dx, dy, minSize, viewport()));
   // Keep a placed dialog reachable when the window shrinks.
   const refit = () => {
     const placed = rect();
@@ -117,7 +120,9 @@ function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
       position: "fixed" as const,
       left: `${placed.x}px`,
       top: `${placed.y}px`,
-      ...(props.overlay.resizable ? { width: `${placed.width}px`, height: `${placed.height}px`, "max-height": "none" } : {}),
+      ...(props.overlay.resizable
+        ? { width: `${placed.width}px`, height: `${placed.height}px`, "max-height": "none" }
+        : {}),
     };
   };
   return (
@@ -138,11 +143,14 @@ function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
             e.stopPropagation();
             dismiss();
           }
-        }}>
+        }}
+      >
         <header class="dialog-title" onPointerDown={startMove}>
           <span class="dialog-title-text">{props.overlay.title}</span>
           <Show when={props.overlay.closable}>
-            <button type="button" class="dialog-close" aria-label="Close" title="Close" tabindex="-1" onClick={dismiss}><Icon slot="cross" /></button>
+            <button type="button" class="dialog-close" aria-label="Close" title="Close" tabindex="-1" onClick={dismiss}>
+              <Icon slot="cross" />
+            </button>
           </Show>
         </header>
         <div class="dialog-body">{props.overlay.render(close)}</div>

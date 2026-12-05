@@ -38,29 +38,48 @@ export function readerAction(view: string, props: Readonly<Record<string, string
  * @param scope the checkout the reader captured (`props.scope`), when still known.
  * @param soleMain whether the main checkout is the only one of its project shown.
  */
-export function readerStatus(view: string, props: Readonly<Record<string, string>>, options: {
-  scope?: BrowseScope; soleMain?: boolean; session?: string;
-} = {}): ReaderStatus | null {
+export function readerStatus(
+  view: string,
+  props: Readonly<Record<string, string>>,
+  options: {
+    scope?: BrowseScope;
+    soleMain?: boolean;
+    session?: string;
+  } = {},
+): ReaderStatus | null {
   const action = readerAction(view, props);
   if (!action) return null;
   const { scope } = options;
   const relative = (props.path ?? "").replace(/^\/+/, "");
   const main = !!scope && scope.worktree === "main";
-  const checkout = main ? "" : scope?.name ?? "";
+  const checkout = main ? "" : (scope?.name ?? "");
   const mainRoot = main && !options.soleMain;
-  const title = action === "diff"
-    ? relative && relative !== "." ? name(relative) : "Working changes"
-    : name(relative) || (action === "edit" ? "Editor" : "File viewer");
+  const title =
+    action === "diff"
+      ? relative && relative !== "."
+        ? name(relative)
+        : "Working changes"
+      : name(relative) || (action === "edit" ? "Editor" : "File viewer");
   const context = action === "diff" ? checkout : join(" · ", checkout, relative);
-  const absolute = scope && relative ? `${scope.root.replace(/\/+$/, "")}/${relative}` : scope?.root ?? relative;
+  const absolute = scope && relative ? `${scope.root.replace(/\/+$/, "")}/${relative}` : (scope?.root ?? relative);
   // Native readers show what they render; host readers show their action.
-  const icon: IconSlot = view === "reader" ? isImage(title) ? "image_preview" : "markdown_preview"
-    : action === "edit" ? "edit" : action === "diff" ? "diff" : "eye";
-  const tooltip = join("\n",
+  const icon: IconSlot =
+    view === "reader"
+      ? isImage(title)
+        ? "image_preview"
+        : "markdown_preview"
+      : action === "edit"
+        ? "edit"
+        : action === "diff"
+          ? "diff"
+          : "eye";
+  const tooltip = join(
+    "\n",
     title,
     absolute,
-    join(" · ", scope?.project, scope ? main ? "Main worktree" : checkout : ""),
-    options.session ? `Session: ${options.session}` : "");
+    join(" · ", scope?.project, scope ? (main ? "Main worktree" : checkout) : ""),
+    options.session ? `Session: ${options.session}` : "",
+  );
   return { action, icon, title, context, mainRoot, tooltip };
 }
 

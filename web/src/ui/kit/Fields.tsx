@@ -2,8 +2,8 @@
 //! owning form holds the draft (Solid 2: never bind `value` to a committed value
 //! while the user is typing — seed once, read on input).
 
-import { Show, type Accessor } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import { type Accessor, Show } from "solid-js";
 import { Selector } from "./Selector";
 
 export function Button(props: {
@@ -20,7 +20,8 @@ export function Button(props: {
       class={["btn", props.kind ?? "plain"]}
       disabled={props.disabled}
       title={props.title}
-      onClick={(e) => props.onClick?.(e)}>
+      onClick={(e) => props.onClick?.(e)}
+    >
       {props.children}
     </button>
   );
@@ -77,7 +78,15 @@ export function TextInput(props: {
   );
 }
 
-export function TextArea(props: { label?: string; initial?: string; value?: string; rows?: number; monospace?: boolean; placeholder?: string; onInput: (value: string) => void }) {
+export function TextArea(props: {
+  label?: string;
+  initial?: string;
+  value?: string;
+  rows?: number;
+  monospace?: boolean;
+  placeholder?: string;
+  onInput: (value: string) => void;
+}) {
   return (
     <textarea
       class={["input", "textarea", { mono: props.monospace }]}
@@ -86,7 +95,8 @@ export function TextArea(props: { label?: string; initial?: string; value?: stri
       rows={props.rows ?? 4}
       placeholder={props.placeholder}
       spellcheck={false}
-      onInput={(e) => props.onInput(e.currentTarget.value)} />
+      onInput={(e) => props.onInput(e.currentTarget.value)}
+    />
   );
 }
 
@@ -98,17 +108,37 @@ export function Select<T extends string>(props: {
   disabled?: boolean;
   placeholder?: string;
 }) {
-  return <Selector value={props.value} options={props.options} onChange={props.onChange} disabled={props.disabled} placeholder={props.placeholder} />;
+  return (
+    <Selector
+      value={props.value}
+      options={props.options}
+      onChange={props.onChange}
+      disabled={props.disabled}
+      placeholder={props.placeholder}
+    />
+  );
 }
 
 export function Checkbox(props: {
-  checked: Accessor<boolean>; label: string; bare?: boolean; disabled?: boolean; title?: string; onChange: (value: boolean) => void;
+  checked: Accessor<boolean>;
+  label: string;
+  bare?: boolean;
+  disabled?: boolean;
+  title?: string;
+  onChange: (value: boolean) => void;
 }) {
   return (
     <label class="checkbox" title={props.title}>
-      <input type="checkbox" aria-label={props.bare ? props.label : undefined} checked={props.checked()} disabled={props.disabled}
-        onChange={(e) => props.onChange(e.currentTarget.checked)} />
-      <Show when={!props.bare}><span>{props.label}</span></Show>
+      <input
+        type="checkbox"
+        aria-label={props.bare ? props.label : undefined}
+        checked={props.checked()}
+        disabled={props.disabled}
+        onChange={(e) => props.onChange(e.currentTarget.checked)}
+      />
+      <Show when={!props.bare}>
+        <span>{props.label}</span>
+      </Show>
     </label>
   );
 }

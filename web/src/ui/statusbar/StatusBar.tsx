@@ -7,8 +7,8 @@ import { Show } from "solid-js";
 import { clientUpdate } from "../../app/bundleUpdates";
 import { useApp } from "../../app/context";
 import { useValue } from "../reactive";
-import { JukeboxStatus } from "./JukeboxStatus";
 import { DaemonStatus } from "./DaemonStatus";
+import { JukeboxStatus } from "./JukeboxStatus";
 import "./statusbar.css";
 
 export function StatusBar() {
@@ -19,11 +19,19 @@ export function StatusBar() {
     <footer class="statusbar" aria-label="Workspace status">
       <DaemonStatus />
       <Show when={update()}>
-        <button type="button" class="statusbar-update" title="A newer build of the web client is available"
-          onClick={() => location.reload()}>Update available · Reload</button>
+        <button
+          type="button"
+          class="statusbar-update"
+          title="A newer build of the web client is available"
+          onClick={() => location.reload()}
+        >
+          Update available · Reload
+        </button>
       </Show>
       <span class="statusbar-fill" />
-      <Show when={layers().device.statusbarJukebox !== false}><JukeboxStatus /></Show>
+      <Show when={layers().device.statusbarJukebox !== false}>
+        <JukeboxStatus />
+      </Show>
     </footer>
   );
 }

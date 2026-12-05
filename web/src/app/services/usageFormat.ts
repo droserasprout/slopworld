@@ -10,7 +10,7 @@ const STALE_AFTER_MS = 150_000;
 /** What a row shows when the daemon has sent no figure: neither a spent "0" nor an off "-". */
 export const UNSAID = "...";
 
-const money = (value: number) => value >= 10 ? `$${Math.round(value)}` : `$${value.toFixed(2)}`;
+const money = (value: number) => (value >= 10 ? `$${Math.round(value)}` : `$${value.toFixed(2)}`);
 const exact = (value: number) => `$${value.toFixed(2)}`;
 const isMoney = (window: UsageWindow) => window.unit === "usd" && window.amount !== undefined;
 const left = (window: UsageWindow) => Math.max(0, 100 - window.pct);
@@ -34,7 +34,8 @@ export function chipText(window: UsageWindow | undefined, spent: boolean): strin
 export function amountText(window: UsageWindow, spent: boolean): string | undefined {
   if (!isMoney(window)) return undefined;
   const limit = window.limit !== undefined && window.limit >= 0 ? window.limit : undefined;
-  if (spent) return limit === undefined ? `${exact(window.amount!)} spent` : `${exact(window.amount!)} spent of ${exact(limit)}`;
+  if (spent)
+    return limit === undefined ? `${exact(window.amount!)} spent` : `${exact(window.amount!)} spent of ${exact(limit)}`;
   if (limit === undefined) return undefined;
   return `${exact(Math.max(0, limit - window.amount!))} left of ${exact(limit)}`;
 }
@@ -116,7 +117,8 @@ export function statusLines(snapshot: UsageSnapshot, row: UsageRow, now: number)
 export function footerText(snapshot: UsageSnapshot, now: number): string {
   const fetched = Math.max(Number(snapshot.fetchedMs), ...Object.values(snapshot.sourceFetchedMs).map(Number));
   return [snapshot.plan && `Plan: ${snapshot.plan}`, fetched > 0 && `Refreshed ${span((now - fetched) / 1000)} ago`]
-    .filter(Boolean).join(" · ");
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** Severity of a window by how much is spent, for the bar's color. */

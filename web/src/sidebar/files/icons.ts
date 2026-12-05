@@ -3,9 +3,13 @@
 import manifest from "../../../../assets/fileicons/manifest.toml?raw";
 
 const images = import.meta.glob<string>("../../../../assets/fileicons/svg/*.svg", {
-  eager: true, query: "?raw", import: "default",
+  eager: true,
+  query: "?raw",
+  import: "default",
 });
-const urls = new Map(Object.entries(images).map(([path, svg]) => [path, `data:image/svg+xml,${encodeURIComponent(svg)}`]));
+const urls = new Map(
+  Object.entries(images).map(([path, svg]) => [path, `data:image/svg+xml,${encodeURIComponent(svg)}`]),
+);
 const names = new Map<string, string>();
 const extensions = new Map<string, string>();
 let icon = "";

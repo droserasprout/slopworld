@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { LibraryItemSchema, SessionsReplySchema } from "../src/protocol/gen/slopworld_pb";
 
 // File and Git operations run against the daemon, through their menus and notices.
@@ -21,10 +21,10 @@ async function menu(page: Page, target: ReturnType<Page["locator"]>, item: strin
 }
 
 test("Files creates, renames and removes a file in a folder", async ({ page }) => {
-  if (await page.getByRole("region", { name: "Files" }).count() === 0) await page.keyboard.press("F2");
+  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
   const files = page.getByRole("region", { name: "Files" });
   const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-  if (await root.getAttribute("aria-expanded") !== "true") await root.click();
+  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
   const docs = files.locator(".browse-row").filter({ hasText: /^docs$/ });
 
   await menu(page, docs, "New file");
@@ -32,7 +32,7 @@ test("Files creates, renames and removes a file in a folder", async ({ page }) =
   await expect(create.getByRole("textbox")).toHaveValue("untitled");
   await create.getByRole("textbox").fill("made.txt");
   await create.getByRole("textbox").press("Enter");
-  if (await docs.getAttribute("aria-expanded") !== "true") await docs.click();
+  if ((await docs.getAttribute("aria-expanded")) !== "true") await docs.click();
   const made = files.locator(".browse-row").filter({ hasText: /^made\.txt$/ });
   await expect(made).toBeVisible();
   expect(await readFile(join(checkout(), "docs", "made.txt"), "utf8")).toBe("");
@@ -67,8 +67,15 @@ test("Git stages, commits and discards through the daemon", async ({ page }) => 
 
   // Only the staged file is committed; untracked fixtures stay under Unstaged.
   await head.click({ button: "right" });
-  await expect(page.getByRole("menuitem")).toHaveText(
-    ["Refresh", "Copy repository path", "Stage all", "Unstage all", "Commit staged changes", "Diff all", "Terminal (host)"]);
+  await expect(page.getByRole("menuitem")).toHaveText([
+    "Refresh",
+    "Copy repository path",
+    "Stage all",
+    "Unstage all",
+    "Commit staged changes",
+    "Diff all",
+    "Terminal (host)",
+  ]);
   await page.getByRole("menuitem", { name: "Commit staged changes" }).click();
   const commit = page.getByRole("dialog", { name: "Commit 'E2E-Checkout'" });
   await expect(commit).toContainText("Only staged changes will be committed.");
@@ -96,16 +103,21 @@ test("Search opens a match in its own pager at the line and jumps within it", as
   const query = search.getByRole("searchbox", { name: "Search files" });
   await query.fill("open task");
   await query.press("Enter");
-  const reader = () => page.evaluate(() => {
-    type Pane = { id: string; view: string; props: Record<string, string> };
-    type Node = { panes?: Pane[]; children?: Node[] };
-    const app = (window as unknown as { slopApp: { workspace: { layout: { get(): Node | null } } } }).slopApp;
-    const all: Pane[] = [];
-    const walk = (node: Node | null) => { if (!node) return; all.push(...node.panes ?? []); node.children?.forEach(walk); };
-    walk(app.workspace.layout.get());
-    const pane = all.find((entry) => entry.props.reader === "search" && entry.props.path === "docs/guide.md");
-    return pane ? { id: pane.id, session: pane.props.session, line: pane.props.line } : null;
-  });
+  const reader = () =>
+    page.evaluate(() => {
+      type Pane = { id: string; view: string; props: Record<string, string> };
+      type Node = { panes?: Pane[]; children?: Node[] };
+      const app = (window as unknown as { slopApp: { workspace: { layout: { get(): Node | null } } } }).slopApp;
+      const all: Pane[] = [];
+      const walk = (node: Node | null) => {
+        if (!node) return;
+        all.push(...(node.panes ?? []));
+        node.children?.forEach(walk);
+      };
+      walk(app.workspace.layout.get());
+      const pane = all.find((entry) => entry.props.reader === "search" && entry.props.path === "docs/guide.md");
+      return pane ? { id: pane.id, session: pane.props.session, line: pane.props.line } : null;
+    });
   await search.locator(".search-match").filter({ hasText: "open task" }).click();
   await expect.poll(reader, { timeout: 15_000 }).toMatchObject({ line: "4" });
   const first = (await reader())!;
@@ -121,14 +133,19 @@ test("Search opens a match in its own pager at the line and jumps within it", as
 const agents = (page: Page) => page.getByRole("tree", { name: "Agents" });
 
 test("the ~ host shell is temporary: stopping it removes its row", async ({ page }) => {
-  const before = await agents(page).locator("[data-session]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-session")));
+  const before = await agents(page)
+    .locator("[data-session]")
+    .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-session")));
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("menuitem", { name: /^Host shell/ }).click();
   await page.getByRole("menuitem", { name: /^~/ }).click();
   const shell = agents(page).locator("[data-session]").filter({ hasNotText: /^$/ });
-  await expect.poll(async () => (await shell.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-session")))).length).toBe(before.length + 1);
-  const name = (await shell.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-session"))))
-    .find((each) => !before.includes(each))!;
+  await expect
+    .poll(async () => (await shell.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-session")))).length)
+    .toBe(before.length + 1);
+  const name = (await shell.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-session")))).find(
+    (each) => !before.includes(each),
+  )!;
   const row = agents(page).locator(`[data-session="${name}"]`);
   await expect(row).toHaveClass(/role-shell/);
   // A shell stops without a confirm; the ~ shell is temporary, so its row goes with it.
@@ -140,10 +157,20 @@ test("the ~ host shell is temporary: stopping it removes its row", async ({ page
 test("Library Run starts a host session shown as a compact row under its project", async ({ page }) => {
   const created = await page.request.post(`${process.env.SLOPWORLD_E2E_URL!}/api/library`, {
     headers: { "content-type": "application/x-protobuf" },
-    data: Buffer.from(toBinary(LibraryItemSchema, create(LibraryItemSchema, {
-      name: "e2e-errand", kind: "shell", link: "project", project: "E2E-Checkout", host: true, agentTemplate: "",
-      text: "echo errand-$((40 + 2)); sleep 60",
-    }))),
+    data: Buffer.from(
+      toBinary(
+        LibraryItemSchema,
+        create(LibraryItemSchema, {
+          name: "e2e-errand",
+          kind: "shell",
+          link: "project",
+          project: "E2E-Checkout",
+          host: true,
+          agentTemplate: "",
+          text: "echo errand-$((40 + 2)); sleep 60",
+        }),
+      ),
+    ),
   });
   expect(created.ok(), await created.text()).toBe(true);
   await page.locator(".sidebar-tabs").getByRole("button", { name: "Library" }).click();
@@ -161,10 +188,19 @@ test("Library Run starts a host session shown as a compact row under its project
 test("Library Run of an Ask item can start the errand in a temporary project", async ({ page }) => {
   const created = await page.request.post(`${process.env.SLOPWORLD_E2E_URL!}/api/library`, {
     headers: { "content-type": "application/x-protobuf" },
-    data: Buffer.from(toBinary(LibraryItemSchema, create(LibraryItemSchema, {
-      name: "e2e-scratch", kind: "shell", link: "ask", host: true, agentTemplate: "",
-      text: "echo scratch-$((40 + 2)); pwd; sleep 60",
-    }))),
+    data: Buffer.from(
+      toBinary(
+        LibraryItemSchema,
+        create(LibraryItemSchema, {
+          name: "e2e-scratch",
+          kind: "shell",
+          link: "ask",
+          host: true,
+          agentTemplate: "",
+          text: "echo scratch-$((40 + 2)); pwd; sleep 60",
+        }),
+      ),
+    ),
   });
   expect(created.ok(), await created.text()).toBe(true);
   await page.locator(".sidebar-tabs").getByRole("button", { name: "Library" }).click();
@@ -179,7 +215,10 @@ test("Library Run of an Ask item can start the errand in a temporary project", a
   await scratch.click();
 
   await expect(page.getByRole("textbox", { name: /^Terminal input for e2e-scratch/ })).toBeFocused({ timeout: 15_000 });
-  const sessions = fromBinary(SessionsReplySchema, await (await page.request.get(`${process.env.SLOPWORLD_E2E_URL!}/api/sessions`)).body()).sessions;
+  const sessions = fromBinary(
+    SessionsReplySchema,
+    await (await page.request.get(`${process.env.SLOPWORLD_E2E_URL!}/api/sessions`)).body(),
+  ).sessions;
   const errand = sessions.find(({ name }) => name.startsWith("e2e-scratch"))!;
   // A new scratch directory under the daemon's temporary root, not the checkout.
   expect(errand.ephemeral).toBe(true);

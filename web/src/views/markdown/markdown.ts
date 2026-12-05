@@ -13,7 +13,12 @@ renderer.core.ruler.push("slop_tasks", (state) => {
   const tokens = state.tokens;
   for (let i = 2; i < tokens.length; i++) {
     const inline = tokens[i]!;
-    if (inline.type !== "inline" || tokens[i - 1]!.type !== "paragraph_open" || tokens[i - 2]!.type !== "list_item_open") continue;
+    if (
+      inline.type !== "inline" ||
+      tokens[i - 1]!.type !== "paragraph_open" ||
+      tokens[i - 2]!.type !== "list_item_open"
+    )
+      continue;
     const first = inline.children?.[0];
     const mark = first?.type === "text" ? /^\[([ xX])\][ \t]/.exec(first.content) : null;
     if (!first || !mark) continue;
@@ -58,7 +63,11 @@ renderer.renderer.rules.fence = (tokens, index) => {
 };
 
 export function headingSlug(text: string): string {
-  return text.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+    .replace(/\s/g, "-");
 }
 
 export function renderMarkdown(text: string): string {
@@ -82,7 +91,8 @@ export function resolveReference(documentPath: string, source: string, image = f
   source = source.trim();
   if (!source) return { kind: "none" };
   if (source.startsWith("#")) return image ? { kind: "none" } : { kind: "anchor", id: decode(source.slice(1)) ?? "" };
-  if (/^data:image\/(?:png|jpeg|gif|webp|bmp|avif|svg\+xml)[;,]/i.test(source)) return image ? { kind: "data", url: source } : { kind: "none" };
+  if (/^data:image\/(?:png|jpeg|gif|webp|bmp|avif|svg\+xml)[;,]/i.test(source))
+    return image ? { kind: "data", url: source } : { kind: "none" };
   if (/^[a-z][a-z\d+.-]*:/i.test(source) || source.startsWith("//")) {
     const external = image ? /^https?:/i.test(source) : /^(?:https?:|mailto:)/i.test(source);
     return external ? { kind: "external", url: source } : { kind: "none" };

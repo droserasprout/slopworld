@@ -10,23 +10,40 @@ import { controls, Group, options } from "../controls";
 export function Appearance() {
   const c = controls();
   const layers = useValue(useApp().services.preferences.layers);
-  return <>
-    <Group title="Color" scope="shared">
-      {c.select("shared", "uiTheme", "UI theme", () => [
-        { value: "default", label: "SlopWorld" },
-        ...palettes(layers().shared, "ui").map(({ id, label }) => ({ value: id, label })),
-      ], DEFAULT_THEME)}
-      {c.select("shared", "colorMode", "Color mode", options(["dark", "Dark"], ["light", "Light"], ["system", "System"]), "dark")}
-      <ThemeImport kind="ui" />
-    </Group>
-    <FontPicker kind="ui" />
-    <Group title="Display" scope="device">
-      {c.number("device", "uiScale", "UI scale", 1, 0.75, 1.75, 0.05)}
-    </Group>
-    <Preview>
-      <div class="settings-actions"><Button kind="primary">Primary</Button><Button>Secondary</Button></div>
-      <Status>Agent connected</Status>
-      <span class="muted">The quick brown fox jumps over the lazy dog.</span>
-    </Preview>
-  </>;
+  return (
+    <>
+      <Group title="Color" scope="shared">
+        {c.select(
+          "shared",
+          "uiTheme",
+          "UI theme",
+          () => [
+            { value: "default", label: "SlopWorld" },
+            ...palettes(layers().shared, "ui").map(({ id, label }) => ({ value: id, label })),
+          ],
+          DEFAULT_THEME,
+        )}
+        {c.select(
+          "shared",
+          "colorMode",
+          "Color mode",
+          options(["dark", "Dark"], ["light", "Light"], ["system", "System"]),
+          "dark",
+        )}
+        <ThemeImport kind="ui" />
+      </Group>
+      <FontPicker kind="ui" />
+      <Group title="Display" scope="device">
+        {c.number("device", "uiScale", "UI scale", 1, 0.75, 1.75, 0.05)}
+      </Group>
+      <Preview>
+        <div class="settings-actions">
+          <Button kind="primary">Primary</Button>
+          <Button>Secondary</Button>
+        </div>
+        <Status>Agent connected</Status>
+        <span class="muted">The quick brown fox jumps over the lazy dog.</span>
+      </Preview>
+    </>
+  );
 }

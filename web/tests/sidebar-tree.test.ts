@@ -1,10 +1,10 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
-import { SessionViewSchema, type SessionView } from "../src/protocol/gen/slopworld_pb";
+import { type SessionView, SessionViewSchema } from "../src/protocol/gen/slopworld_pb";
 import { Navigation } from "../src/sidebar/tree/model";
-import { flatten, sessionOrder, type FlatRow, type TreeNode } from "../src/sidebar/tree/nodes";
+import { type FlatRow, flatten, sessionOrder, type TreeNode } from "../src/sidebar/tree/nodes";
 import { agentTree, compareNames, openViewNodes, workspaceTree } from "../src/sidebar/tree/policy";
-import { group, pane, splitBeside, type LayoutNode } from "../src/workspace/layout";
+import { group, type LayoutNode, pane, splitBeside } from "../src/workspace/layout";
 
 type Init = {
   name: string;
@@ -26,7 +26,7 @@ function session(init: Init): SessionView {
     host: init.host ?? false,
     ephemeral: init.ephemeral ?? false,
     intent: init.intent ?? "",
-    launch: { agent: init.host || init.worker ? "" : init.agent ?? "claude" },
+    launch: { agent: init.host || init.worker ? "" : (init.agent ?? "claude") },
     runtime: { alive, state: alive ? init.state : "" },
     worker: init.worker ? { enabled: true, parent: init.parent ?? "" } : undefined,
   });
@@ -34,10 +34,13 @@ function session(init: Init): SessionView {
 
 /** Compact picture of visible rows: "#project", "name", nested names indented. */
 function picture(rows: readonly FlatRow[]): string[] {
-  return rows.map(({ node, depth }) => node.kind === "project"
-    ? `#${node.project || "no project"} ${node.active}/${node.total}`
-    : node.kind === "section" ? `[${node.label}]`
-    : `${"  ".repeat(depth)}${node.kind === "session" ? node.name : node.id}`);
+  return rows.map(({ node, depth }) =>
+    node.kind === "project"
+      ? `#${node.project || "no project"} ${node.active}/${node.total}`
+      : node.kind === "section"
+        ? `[${node.label}]`
+        : `${"  ".repeat(depth)}${node.kind === "session" ? node.name : node.id}`,
+  );
 }
 
 const tree = (sessions: SessionView[], projects: string[] = [], visible?: (s: SessionView) => boolean) =>
@@ -45,12 +48,15 @@ const tree = (sessions: SessionView[], projects: string[] = [], visible?: (s: Se
 
 describe("sidebar tree policy", () => {
   it("puts project-less sessions on top and projects A to Z with counts", () => {
-    const roots = tree([
-      session({ name: "b-agent", project: "beta", state: "working" }),
-      session({ name: "loose" }),
-      session({ name: "a-agent", project: "alpha", state: "idle" }),
-      session({ name: "a-two", project: "alpha", state: "working" }),
-    ], ["gamma"]);
+    const roots = tree(
+      [
+        session({ name: "b-agent", project: "beta", state: "working" }),
+        session({ name: "loose" }),
+        session({ name: "a-agent", project: "alpha", state: "idle" }),
+        session({ name: "a-two", project: "alpha", state: "working" }),
+      ],
+      ["gamma"],
+    );
     expect(picture(flatten(roots, new Set()))).toEqual([
       "loose",
       "#alpha 1/2",
@@ -80,22 +86,18 @@ describe("sidebar tree policy", () => {
       session({ name: "w3", project: "p", worker: true, parent: "w1" }),
       session({ name: "w4", worker: true, parent: "missing" }),
     ]);
-    expect(picture(flatten(roots, new Set()))).toEqual([
-      "#p 0/1",
-      "w2",
-      "w3",
-      "lead",
-      "  w1",
-      "#no project 0/0",
-      "w4",
-    ]);
+    expect(picture(flatten(roots, new Set()))).toEqual(["#p 0/1", "w2", "w3", "lead", "  w1", "#no project 0/0", "w4"]);
   });
 
   it("un-nests workers whose parent is filtered out but keeps header counts", () => {
-    const roots = tree([
-      session({ name: "lead", project: "p", state: "down" }),
-      session({ name: "w1", project: "p", worker: true, parent: "lead", state: "working" }),
-    ], [], (s) => s.worker?.enabled === true || s.runtime?.alive === true);
+    const roots = tree(
+      [
+        session({ name: "lead", project: "p", state: "down" }),
+        session({ name: "w1", project: "p", worker: true, parent: "lead", state: "working" }),
+      ],
+      [],
+      (s) => s.worker?.enabled === true || s.runtime?.alive === true,
+    );
     expect(picture(flatten(roots, new Set()))).toEqual(["#p 0/1", "w1"]);
   });
 
@@ -105,7 +107,10 @@ describe("sidebar tree policy", () => {
   });
 
   it("folds by node id and keeps fold state across regrouping", () => {
-    const sessions = [session({ name: "a", project: "p" }), session({ name: "w", project: "p", worker: true, parent: "a" })];
+    const sessions = [
+      session({ name: "a", project: "p" }),
+      session({ name: "w", project: "p", worker: true, parent: "a" }),
+    ];
     const folded = new Set(["project:p"]);
     expect(picture(flatten(tree(sessions), folded))).toEqual(["#p 0/1"]);
     expect(flatten(tree(sessions), folded)[0]!.folded).toBe(true);
@@ -157,7 +162,13 @@ describe("workspace tree", () => {
     const reader = pane("reader", { scope: "s", path: "a.ts", source: "files" });
     const layout = group([terminal, settings, reader], reader.id);
     const roots = workspaceTree(layout, { sessions: [session({ name: "x", project: "p" })], projects: [] });
-    expect(picture(flatten(roots, new Set()))).toEqual(["[Open]", `pane:${settings.id}`, `pane:${reader.id}`, "#p 0/1", "x"]);
+    expect(picture(flatten(roots, new Set()))).toEqual([
+      "[Open]",
+      `pane:${settings.id}`,
+      `pane:${reader.id}`,
+      "#p 0/1",
+      "x",
+    ]);
     expect(roots[0]!.kind).toBe("section");
     const views = roots[0]!.children;
     expect(views.map((node) => node.kind === "view" && [node.view, node.collection, node.shown])).toEqual([
@@ -171,7 +182,14 @@ describe("workspace tree", () => {
 
   it("keeps an editor without a pane in the Open section, as its session outlives the pane", () => {
     const editor = session({ name: "edit-1", host: true, ephemeral: true, intent: "edit" });
-    editor.reader = { $typeName: "slopworld.SessionReaderView", path: "/c/a.ts", key: "a.ts", scope: "s", pinned: true, line: 4 };
+    editor.reader = {
+      $typeName: "slopworld.SessionReaderView",
+      path: "/c/a.ts",
+      key: "a.ts",
+      scope: "s",
+      pinned: true,
+      line: 4,
+    };
     const shown = pane("terminal", { session: "edit-1", reader: "files", intent: "edit" });
     // With its pane open, the pane is the row; it is not listed twice.
     const withPane = workspaceTree(group([shown]), { sessions: [editor], projects: [] });
@@ -179,9 +197,20 @@ describe("workspace tree", () => {
     // Closing the pane leaves a row that reopens the editor's terminal.
     const roots = workspaceTree(null, { sessions: [editor], projects: [] });
     const node = roots[0]!.children[0]!;
-    expect(node.kind === "view" && [node.paneId, node.props]).toEqual(["", {
-      session: "edit-1", reader: "files", intent: "edit", scope: "s", key: "a.ts", path: "a.ts", line: "4", label: "", pinned: "1",
-    }]);
+    expect(node.kind === "view" && [node.paneId, node.props]).toEqual([
+      "",
+      {
+        session: "edit-1",
+        reader: "files",
+        intent: "edit",
+        scope: "s",
+        key: "a.ts",
+        path: "a.ts",
+        line: "4",
+        label: "",
+        pinned: "1",
+      },
+    ]);
   });
 });
 
@@ -206,7 +235,13 @@ describe("preview slots", () => {
   it("shows another session in a pager's pane without keeping the pager's reader props", async () => {
     const { Workspace } = await import("../src/workspace/workspace");
     const workspace = new Workspace(() => true);
-    const pane = workspace.open("terminal", { session: "pager-1", reader: "files", intent: "view", path: "a.ts", scope: "s" });
+    const pane = workspace.open("terminal", {
+      session: "pager-1",
+      reader: "files",
+      intent: "view",
+      path: "a.ts",
+      scope: "s",
+    });
     workspace.show("terminal", { session: "agent-1" });
     const { findPane } = await import("../src/workspace/layout");
     // Merged props would leave the agent's pane marked as a reader the watcher stops.
@@ -220,15 +255,19 @@ describe("preview slots", () => {
     const app = { workspace } as unknown as Parameters<typeof openFileView>[0];
     const read = (path: string, source = "files") =>
       openFileView(app, "reader", { scope: "s", path, line: "", source }, ["scope", "path", "source"]);
-    const files = () => openViewNodes(workspace.layout.get()).map(({ props, pinned, collection }) =>
-      `${collection}:${props.path ?? props.file}${pinned ? "!" : ""}`);
+    const files = () =>
+      openViewNodes(workspace.layout.get()).map(
+        ({ props, pinned, collection }) => `${collection}:${props.path ?? props.file}${pinned ? "!" : ""}`,
+      );
 
     const first = read("a.ts");
     expect(read("b.ts")).toBe(first);
     expect(files()).toEqual(["files:b.ts"]);
 
     // A pager diff shares the Files collection and takes over the same slot.
-    openFileView(app, "terminal", { session: "diff-c", reader: "files", intent: "diff", scope: "s", path: "c.ts" }, ["session"]);
+    openFileView(app, "terminal", { session: "diff-c", reader: "files", intent: "diff", scope: "s", path: "c.ts" }, [
+      "session",
+    ]);
     expect(files()).toEqual(["files:c.ts"]);
     expect(workspace.focusedPane()?.view).toBe("terminal");
 
@@ -242,7 +281,13 @@ describe("preview slots", () => {
 
     // Reopening an open file focuses it instead of replacing the preview.
     read("e.ts");
-    const pinned = openFileView(app, "reader", { scope: "s", path: "f.ts", line: "", source: "files" }, ["scope", "path", "source"], true);
+    const pinned = openFileView(
+      app,
+      "reader",
+      { scope: "s", path: "f.ts", line: "", source: "files" },
+      ["scope", "path", "source"],
+      true,
+    );
     expect(files()).toEqual(["files:c.ts!", "search:d.ts", "files:e.ts", "files:f.ts!"]);
     expect(workspace.focused.get()).toBe(pinned);
   });

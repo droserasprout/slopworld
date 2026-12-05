@@ -34,7 +34,14 @@ export interface DaemonSocket {
 export interface Transport {
   readonly kind: "browser" | "tauri";
   /** `path` is a daemon route such as `/api/sessions`. */
-  http(method: HttpMethod, path: string, body?: Uint8Array, keepalive?: boolean, caller?: string, signal?: AbortSignal): Promise<Uint8Array>;
+  http(
+    method: HttpMethod,
+    path: string,
+    body?: Uint8Array,
+    keepalive?: boolean,
+    caller?: string,
+    signal?: AbortSignal,
+  ): Promise<Uint8Array>;
   /** Resolves once the socket is open; rejects if it never opens. */
   connect(handlers: SocketHandlers): Promise<DaemonSocket>;
 }

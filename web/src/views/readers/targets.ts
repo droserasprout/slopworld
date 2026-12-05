@@ -5,21 +5,39 @@
 //! replaces in place. Pinning (double-click) keeps a pane; pinned panes are never
 //! replaced. An already open file is focused instead of opened twice.
 
-import { type AppContext } from "../../app/context";
-import { type FileTarget } from "../../app/services/files";
+import type { AppContext } from "../../app/context";
+import type { FileTarget } from "../../app/services/files";
 import { openViewNodes, viewCollection } from "../../sidebar/tree/policy";
 import { findView } from "../../workspace/layout";
 
-export function openReader(app: AppContext, target: FileTarget, line?: number, source = "files", pinned = false): string {
-  return openFileView(app, "reader", {
-    scope: target.scope.key, path: target.path,
-    line: line ? String(line) : "", source,
-  }, ["scope", "path", "source"], pinned);
+export function openReader(
+  app: AppContext,
+  target: FileTarget,
+  line?: number,
+  source = "files",
+  pinned = false,
+): string {
+  return openFileView(
+    app,
+    "reader",
+    {
+      scope: target.scope.key,
+      path: target.path,
+      line: line ? String(line) : "",
+      source,
+    },
+    ["scope", "path", "source"],
+    pinned,
+  );
 }
 
 /** Open a file view through its collection's preview slot. Returns the pane id. */
 export function openFileView(
-  app: AppContext, view: string, props: Record<string, string>, reuseBy: readonly string[], pinned = false,
+  app: AppContext,
+  view: string,
+  props: Record<string, string>,
+  reuseBy: readonly string[],
+  pinned = false,
 ): string {
   const { workspace } = app;
   const layout = workspace.layout.get();
@@ -30,8 +48,10 @@ export function openFileView(
     return id;
   }
   const collection = viewCollection(view, props);
-  const slot = pinned || !collection ? undefined
-    : openViewNodes(layout).find((node) => node.collection === collection && !node.pinned);
+  const slot =
+    pinned || !collection
+      ? undefined
+      : openViewNodes(layout).find((node) => node.collection === collection && !node.pinned);
   if (slot) {
     workspace.replace(slot.paneId, view, { ...props, pinned: "" });
     return slot.paneId;

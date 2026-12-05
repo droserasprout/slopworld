@@ -33,11 +33,20 @@ function probes(app: AppContext): Probe[] {
   const found: Probe[] = [];
   for (const { panes } of groups(layout)) {
     for (const pane of panes) {
-      const pager = pane.view === "terminal" && !!pane.props.reader && (pane.props.intent === "view" || pane.props.intent === "search");
+      const pager =
+        pane.view === "terminal" &&
+        !!pane.props.reader &&
+        (pane.props.intent === "view" || pane.props.intent === "search");
       if (pane.view !== "reader" && !pager) continue;
       const scope = scopes.find(({ key }) => key === pane.props.scope);
       if (!scope || !pane.props.path) continue;
-      found.push({ paneId: pane.id, identity: identityOf(pane), target: { scope, path: pane.props.path }, props: pane.props, pager });
+      found.push({
+        paneId: pane.id,
+        identity: identityOf(pane),
+        target: { scope, path: pane.props.path },
+        props: pane.props,
+        pager,
+      });
     }
   }
   return found;
@@ -95,7 +104,9 @@ export function watchReaderFiles(app: AppContext): () => void {
   const timer = setInterval(() => {
     if (checking || !app.hub.connected) return;
     checking = true;
-    void sweep().finally(() => { checking = false; });
+    void sweep().finally(() => {
+      checking = false;
+    });
   }, INTERVAL_MS);
   return () => clearInterval(timer);
 }

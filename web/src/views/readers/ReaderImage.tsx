@@ -6,7 +6,8 @@ import { Status } from "../../ui/kit/Fields";
 
 /** The type to label bytes with: sniffed from the header, SVG by name (it has none). */
 export function imageMime(bytes: Uint8Array, name: string): string {
-  const at = (offset: number, text: string) => [...text].every((char, index) => bytes[offset + index] === char.charCodeAt(0));
+  const at = (offset: number, text: string) =>
+    [...text].every((char, index) => bytes[offset + index] === char.charCodeAt(0));
   if (bytes[0] === 0x89 && at(1, "PNG")) return "image/png";
   if (bytes[0] === 0xff && bytes[1] === 0xd8) return "image/jpeg";
   if (at(0, "GIF8")) return "image/gif";
@@ -36,25 +37,38 @@ export function ReaderImage(props: {
 }) {
   const [url, setUrl] = createSignal("");
   const [failed, setFailed] = createSignal(false);
-  createEffect(() => props.bytes, (bytes) => {
-    const next = imageUrl(bytes, props.name);
-    setFailed(false);
-    setUrl(next);
-    props.onSize(undefined);
-    return () => URL.revokeObjectURL(next);
-  });
+  createEffect(
+    () => props.bytes,
+    (bytes) => {
+      const next = imageUrl(bytes, props.name);
+      setFailed(false);
+      setUrl(next);
+      props.onSize(undefined);
+      return () => URL.revokeObjectURL(next);
+    },
+  );
   return (
-    <Show when={!failed()} fallback={<Status error={`Could not display image: the browser cannot decode ${props.name}.`} />}>
+    <Show
+      when={!failed()}
+      fallback={<Status error={`Could not display image: the browser cannot decode ${props.name}.`} />}
+    >
       <Show when={url()}>
         <div class={["reader-image-frame", { actual: props.actualSize }]}>
-          <img class="reader-image" src={url()} alt={props.name}
+          <img
+            class="reader-image"
+            src={url()}
+            alt={props.name}
             title={props.actualSize ? "Click to fit" : "Click for 100%"}
             onClick={() => props.onToggle()}
             onLoad={(event) => {
               const image = event.currentTarget;
               props.onSize(image.naturalWidth ? { width: image.naturalWidth, height: image.naturalHeight } : undefined);
             }}
-            onError={() => { setFailed(true); props.onSize(undefined); }} />
+            onError={() => {
+              setFailed(true);
+              props.onSize(undefined);
+            }}
+          />
         </div>
       </Show>
     </Show>

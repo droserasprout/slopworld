@@ -4,9 +4,15 @@
 //! `libraryActions.ts` performs the actions.
 
 import type {
-  AgentTemplate, CommandPreset, LibraryItem, Mount, Project, SandboxPreset, Worktree,
+  AgentTemplate,
+  CommandPreset,
+  LibraryItem,
+  Mount,
+  Project,
+  SandboxPreset,
+  Worktree,
 } from "../../protocol/gen/slopworld_pb";
-import { FilterSelection } from "../filterSelection";
+import type { FilterSelection } from "../filterSelection";
 
 export const CATEGORY = {
   templates: "Agent templates",
@@ -22,7 +28,12 @@ export const CATEGORY = {
 export type Category = (typeof CATEGORY)[keyof typeof CATEGORY];
 export const CATEGORY_ORDER: readonly Category[] = Object.values(CATEGORY);
 /** Sections that list catalog objects rather than Library entries; Fold all folds them too. */
-export const MAIN_CATEGORIES: readonly Category[] = [CATEGORY.projects, CATEGORY.worktrees, CATEGORY.sandboxPresets, CATEGORY.appPresets];
+export const MAIN_CATEGORIES: readonly Category[] = [
+  CATEGORY.projects,
+  CATEGORY.worktrees,
+  CATEGORY.sandboxPresets,
+  CATEGORY.appPresets,
+];
 
 /** The project key for entries without a project (`Sidebar.NoProject`). */
 export const NO_PROJECT = "(no project)";
@@ -66,18 +77,25 @@ export interface LibraryInputs {
 
 /** Shell scripts always run; prompts run with the host or an agent template (`LibraryItemInfo.Runnable`). */
 export function runnable(item: LibraryItem): boolean {
-  return item.kind === "shell" || ((item.kind ?? "prompt") === "prompt" && (!!item.host || !!item.agentTemplate?.trim()));
+  return (
+    item.kind === "shell" || ((item.kind ?? "prompt") === "prompt" && (!!item.host || !!item.agentTemplate?.trim()))
+  );
 }
 
 export function itemCategory(item: LibraryItem): Category {
-  return item.kind === "shell" ? CATEGORY.shell
-    : item.kind === "timer" ? CATEGORY.timers
-    : item.kind === "fa" ? CATEGORY.fileActions
-    : CATEGORY.prompts;
+  return item.kind === "shell"
+    ? CATEGORY.shell
+    : item.kind === "timer"
+      ? CATEGORY.timers
+      : item.kind === "fa"
+        ? CATEGORY.fileActions
+        : CATEGORY.prompts;
 }
 
-const contains = (value: string | undefined, query: string) => (value ?? "").toLowerCase().includes(query.toLowerCase());
-const matchesAny = (query: string, ...values: (string | undefined)[]) => !query || values.some((value) => contains(value, query));
+const contains = (value: string | undefined, query: string) =>
+  (value ?? "").toLowerCase().includes(query.toLowerCase());
+const matchesAny = (query: string, ...values: (string | undefined)[]) =>
+  !query || values.some((value) => contains(value, query));
 const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });
 /** Ordinal (code unit) comparison for Library entries. */
 const ordinal = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -113,7 +131,8 @@ export function buildSections(input: LibraryInputs): LibrarySection[] {
 
   // Global entries stay; project entries follow the Library's own filter. Search
   // matches names and content (`LibraryView.EnsureRows` uses the untrimmed query).
-  const textMatch = (name: string, text: string | undefined) => contains(name, input.query) || contains(text, input.query);
+  const textMatch = (name: string, text: string | undefined) =>
+    contains(name, input.query) || contains(text, input.query);
   for (const item of input.items) {
     if (!item.name || (item.project && !passesProject(input.projectFilter, item.project))) continue;
     const category = itemCategory(item);
@@ -123,39 +142,68 @@ export function buildSections(input: LibraryInputs): LibrarySection[] {
   }
   for (const template of input.templates) {
     if (!kindOn(CATEGORY.templates) || !textMatch(template.name, template.description)) continue;
-    add(CATEGORY.templates, { key: `template:${template.name}`, label: template.name, icon: "agents", target: { kind: "template", template } });
+    add(CATEGORY.templates, {
+      key: `template:${template.name}`,
+      label: template.name,
+      icon: "agents",
+      target: { kind: "template", template },
+    });
   }
 
-  const projects = input.projects.filter(({ project }) => project.name && passesProject(input.projectFilter, project.name))
+  const projects = input.projects
+    .filter(({ project }) => project.name && passesProject(input.projectFilter, project.name))
     .sort((a, b) => byName(a.project.name!, b.project.name!));
   if (kindOn(CATEGORY.projects)) {
     for (const { project } of projects) {
       if (!matchesAny(query, CATEGORY.projects, project.name, project.dir)) continue;
-      add(CATEGORY.projects, { key: `action:project:${project.name}`, label: project.name!, icon: "files", target: { kind: "project", project } });
+      add(CATEGORY.projects, {
+        key: `action:project:${project.name}`,
+        label: project.name!,
+        icon: "files",
+        target: { kind: "project", project },
+      });
     }
   }
   if (kindOn(CATEGORY.worktrees)) {
     for (const { project, worktrees } of projects) {
-      const sorted = [...worktrees].sort((a, b) => (a.id === "main" ? 0 : 1) - (b.id === "main" ? 0 : 1) || byName(a.name, b.name));
+      const sorted = [...worktrees].sort(
+        (a, b) => (a.id === "main" ? 0 : 1) - (b.id === "main" ? 0 : 1) || byName(a.name, b.name),
+      );
       for (const tree of sorted) {
         if (!matchesAny(query, CATEGORY.worktrees, project.name, treeName(tree), tree.path, tree.branch)) continue;
         add(CATEGORY.worktrees, {
-          key: `action:worktree:${project.name}:${tree.id}`, label: `${project.name}  ·  ${treeName(tree)}`, icon: "git",
+          key: `action:worktree:${project.name}:${tree.id}`,
+          label: `${project.name}  ·  ${treeName(tree)}`,
+          icon: "git",
           target: { kind: "worktree", project: project.name!, tree },
         });
       }
     }
   }
   if (kindOn(CATEGORY.sandboxPresets)) {
-    for (const preset of [...input.sandboxPresets].filter(({ source }) => source !== "system").sort((a, b) => byName(a.name ?? "", b.name ?? ""))) {
+    for (const preset of [...input.sandboxPresets]
+      .filter(({ source }) => source !== "system")
+      .sort((a, b) => byName(a.name ?? "", b.name ?? ""))) {
       if (!matchesAny(query, CATEGORY.sandboxPresets, preset.name, preset.description)) continue;
-      add(CATEGORY.sandboxPresets, { key: `action:sandbox:${preset.name}`, label: presetLabel(preset.name, preset.source), icon: "shield", target: { kind: "sandbox", preset } });
+      add(CATEGORY.sandboxPresets, {
+        key: `action:sandbox:${preset.name}`,
+        label: presetLabel(preset.name, preset.source),
+        icon: "shield",
+        target: { kind: "sandbox", preset },
+      });
     }
   }
   if (kindOn(CATEGORY.appPresets)) {
-    for (const preset of [...input.appPresets].filter(({ source }) => source !== "system").sort((a, b) => byName(a.name ?? "", b.name ?? ""))) {
+    for (const preset of [...input.appPresets]
+      .filter(({ source }) => source !== "system")
+      .sort((a, b) => byName(a.name ?? "", b.name ?? ""))) {
       if (!matchesAny(query, CATEGORY.appPresets, preset.name, preset.description, preset.cmd)) continue;
-      add(CATEGORY.appPresets, { key: `action:app:${preset.name}`, label: presetLabel(preset.name, preset.source), icon: "terminal", target: { kind: "app", preset } });
+      add(CATEGORY.appPresets, {
+        key: `action:app:${preset.name}`,
+        label: presetLabel(preset.name, preset.source),
+        icon: "terminal",
+        target: { kind: "app", preset },
+      });
     }
   }
 
@@ -180,16 +228,25 @@ export function firstLine(text: string | undefined): string {
 
 const KIND_NAMES: Record<string, string> = { shell: "Shell", timer: "Timer", fa: "File Action" };
 const TRIGGERS: Record<string, string> = {
-  calendar: "Calendar", startup: "After daemon startup", active: "After activation", interval: "Repeat interval",
+  calendar: "Calendar",
+  startup: "After daemon startup",
+  active: "After activation",
+  interval: "Repeat interval",
 };
 const ACTIONS: Record<string, string> = { prompt: "Prompt", worker: "Worker", shell: "Shell script" };
-const FILE_MODES: Record<string, string> = { show_result: "Show result", open_terminal: "Open terminal", nothing: "Nothing" };
+const FILE_MODES: Record<string, string> = {
+  show_result: "Show result",
+  open_terminal: "Open terminal",
+  nothing: "Nothing",
+};
 
 /** Where an errand runs, in the few words a row has (`LibraryView.Where`). */
 export function where(item: LibraryItem): string {
-  return item.link === "temp" ? "a temporary project"
-    : item.link === "ask" ? "a project you choose at run time"
-    : item.project || "no project";
+  return item.link === "temp"
+    ? "a temporary project"
+    : item.link === "ask"
+      ? "a project you choose at run time"
+      : item.project || "no project";
 }
 
 export interface RowDetails {
@@ -205,9 +262,13 @@ function itemSummary(item: LibraryItem, stamp: (seconds: bigint) => string): str
   const lines = [item.name ?? "", KIND_NAMES[item.kind ?? ""] ?? "Prompt"];
   const timer = item.kind === "timer" ? item.timer : undefined;
   if (timer) {
-    lines.push(`${timer.enabled ? "Enabled" : "Paused"} · ${TRIGGERS[timer.trigger] ?? "Choose a trigger"} · ${timer.schedule}`
-      + (timer.trigger === "calendar" ? ` ${timer.timezone}` : ""));
-    lines.push(`${ACTIONS[timer.action] ?? "Choose an action"}: ${timer.action === "shell" ? timer.shell : timer.prompt}`);
+    lines.push(
+      `${timer.enabled ? "Enabled" : "Paused"} · ${TRIGGERS[timer.trigger] ?? "Choose a trigger"} · ${timer.schedule}` +
+        (timer.trigger === "calendar" ? ` ${timer.timezone}` : ""),
+    );
+    lines.push(
+      `${ACTIONS[timer.action] ?? "Choose an action"}: ${timer.action === "shell" ? timer.shell : timer.prompt}`,
+    );
     if (timer.action === "worker") lines.push(`${timer.template} · ${timer.project}`);
     const status = item.timerStatus;
     if (status) {
@@ -244,16 +305,22 @@ function visible(lines: (string | undefined)[]): { lines: string[]; tooltip: str
 /** Extra mounts beside the project directory itself (`ProjectInfo.IsPrimaryMount`). */
 export function projectSummary(project: Project): string {
   const normal = (path: string) => {
-    const parts = path.split("/").filter((part) => part && part !== ".").join("/");
+    const parts = path
+      .split("/")
+      .filter((part) => part && part !== ".")
+      .join("/");
     return path.startsWith("/") ? `/${parts}` : parts;
   };
   const dir = normal(project.dir ?? "");
-  const primary = (mount: Mount) => !!dir && normal(mount.from) === dir && (normal(mount.to) === dir || normal(mount.to) === "");
+  const primary = (mount: Mount) =>
+    !!dir && normal(mount.from) === dir && (normal(mount.to) === dir || normal(mount.to) === "");
   const extras = project.mounts.filter((mount) => !primary(mount)).length;
-  return [project.temp ? "temporary" : "", extras === 0 ? "no extra mounts" : `${extras} shared mounts`].filter(Boolean).join(", ");
+  return [project.temp ? "temporary" : "", extras === 0 ? "no extra mounts" : `${extras} shared mounts`]
+    .filter(Boolean)
+    .join(", ");
 }
 
-const sourceName = (source: string | undefined) => source === "override" ? "user override" : "user";
+const sourceName = (source: string | undefined) => (source === "override" ? "user override" : "user");
 
 export function rowDetails(target: LibraryTarget, stamp: (seconds: bigint) => string): RowDetails {
   switch (target.kind) {
@@ -263,7 +330,9 @@ export function rowDetails(target: LibraryTarget, stamp: (seconds: bigint) => st
       if (item.kind === "timer") return { lines, tooltip, primary: "Run now", secondary: "Edit", more: true };
       const run = runnable(item);
       return {
-        lines, tooltip, more: true,
+        lines,
+        tooltip,
+        more: true,
         primary: run ? (item.link === "ask" ? "Choose a project" : "Run") : "Edit",
         secondary: run ? "Edit" : (item.kind ?? "prompt") === "prompt" ? "Copy text" : undefined,
       };
@@ -274,34 +343,54 @@ export function rowDetails(target: LibraryTarget, stamp: (seconds: bigint) => st
     }
     case "project": {
       const { project } = target;
-      return { ...visible([project.name, "Project", project.dir, projectSummary(project)]), primary: "Edit", secondary: "Worktrees", more: true };
+      return {
+        ...visible([project.name, "Project", project.dir, projectSummary(project)]),
+        primary: "Edit",
+        secondary: "Worktrees",
+        more: true,
+      };
     }
     case "worktree": {
       const { tree } = target;
       return {
         ...visible([
-          tree.id === "main" ? "main" : tree.name, `Worktree · ${target.project}`, `Phase: ${tree.phase || "unknown"}`,
-          `Branch: ${tree.branch || "detached"}`, tree.path, tree.head ? `HEAD: ${tree.head}` : "",
-          tree.attachments.length ? `Attached: ${tree.attachments.join(", ")}` : "", tree.error,
+          tree.id === "main" ? "main" : tree.name,
+          `Worktree · ${target.project}`,
+          `Phase: ${tree.phase || "unknown"}`,
+          `Branch: ${tree.branch || "detached"}`,
+          tree.path,
+          tree.head ? `HEAD: ${tree.head}` : "",
+          tree.attachments.length ? `Attached: ${tree.attachments.join(", ")}` : "",
+          tree.error,
         ]),
-        primary: "Terminal", secondary: "Project", more: true,
+        primary: "Terminal",
+        secondary: "Project",
+        more: true,
       };
     }
     case "sandbox": {
       const { preset } = target;
       return {
         ...visible(sandboxDetails(preset)),
-        primary: "Edit", secondary: preset.source === "override" ? "Reset" : "Remove", more: false,
+        primary: "Edit",
+        secondary: preset.source === "override" ? "Reset" : "Remove",
+        more: false,
       };
     }
     case "app": {
       const { preset } = target;
       return {
         ...visible([
-          preset.name, `App preset · ${sourceName(preset.source)}`, preset.description, `Kind: ${preset.kind || "agent"}`,
-          preset.cmd ? `Command: ${preset.cmd}` : "", preset.sandbox.length ? `Sandbox: ${preset.sandbox.join(", ")}` : "",
+          preset.name,
+          `App preset · ${sourceName(preset.source)}`,
+          preset.description,
+          `Kind: ${preset.kind || "agent"}`,
+          preset.cmd ? `Command: ${preset.cmd}` : "",
+          preset.sandbox.length ? `Sandbox: ${preset.sandbox.join(", ")}` : "",
         ]),
-        primary: "Edit", secondary: preset.source === "override" ? "Reset" : "Remove", more: false,
+        primary: "Edit",
+        secondary: preset.source === "override" ? "Reset" : "Remove",
+        more: false,
       };
     }
   }
@@ -310,12 +399,21 @@ export function rowDetails(target: LibraryTarget, stamp: (seconds: bigint) => st
 function sandboxDetails(preset: SandboxPreset): string[] {
   // Every path and variable the preset asks for (`PresetInfo.Gives`).
   const gives = [
-    ...(preset.tmux ? ["SlopWorld tmux socket"] : []), ...(preset.daemonConfig ? ["SlopWorld daemon config (read-only)"] : []),
-    ...preset.ro, ...preset.rw, ...preset.cache, ...preset.dev, ...preset.shared, ...preset.private, ...preset.env,
+    ...(preset.tmux ? ["SlopWorld tmux socket"] : []),
+    ...(preset.daemonConfig ? ["SlopWorld daemon config (read-only)"] : []),
+    ...preset.ro,
+    ...preset.rw,
+    ...preset.cache,
+    ...preset.dev,
+    ...preset.shared,
+    ...preset.private,
+    ...preset.env,
     ...Object.entries(preset.setenv).map(([key, value]) => `${key}=${value}`),
   ];
   return [
-    preset.name ?? "", `Sandbox preset · ${sourceName(preset.source)}`, preset.description ?? "",
+    preset.name ?? "",
+    `Sandbox preset · ${sourceName(preset.source)}`,
+    preset.description ?? "",
     preset.requires.length ? `Requires: ${preset.requires.join(", ")}` : "",
     gives.length ? `Provides: ${gives.join(", ")}` : "",
   ];
@@ -331,7 +429,11 @@ export function rowTooltip(row: LibraryRow, stamp: (seconds: bigint) => string):
       return [...lines, ...(content ? [firstLine(content)] : [])].join("\n");
     }
     case "template":
-      return [target.template.name, "Agent template", ...(target.template.description ? [firstLine(target.template.description)] : [])].join("\n");
+      return [
+        target.template.name,
+        "Agent template",
+        ...(target.template.description ? [firstLine(target.template.description)] : []),
+      ].join("\n");
     case "project":
       return `${target.project.name}  -  ${target.project.dir}`;
     case "worktree":

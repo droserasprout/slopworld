@@ -6,27 +6,27 @@
 //! close pane. Feature commands live with their features and register through
 //! `CommandRegistry`.
 
-import { visibleAgentState } from "./services/sessions";
 import { sidebarTabs } from "../sidebar/registry";
 import { foldedIds, setFolded } from "../sidebar/tree/folds";
 import { OPEN_SECTION, sessionOrder } from "../sidebar/tree/nodes";
 import { terminalCommands } from "../terminal/commands";
 import { openPaletteAt } from "../ui/CommandPalette";
-import { creationEntries } from "./creation";
-import { shellCommands } from "./shellCommands";
-import { taskCommands } from "../views/tasks/taskCommands";
-import { libraryCommands } from "../views/library/libraryCommands";
-import { agentCommands } from "../views/agents/agentCommands";
-import { browseCommands } from "../views/git/gitCommands";
-import { jukeboxCommands } from "../views/jukebox/jukeboxCommands";
-import { projectCommands } from "../views/projects/projectCommands";
-import { toggleBoard } from "../views/board/BoardView";
-import { toggleHelp } from "../views/help/ShortcutHelpView";
 import { showHint } from "../ui/kit/bubble";
-import { randomTip } from "./tips";
+import { agentCommands } from "../views/agents/agentCommands";
+import { toggleBoard } from "../views/board/BoardView";
+import { browseCommands } from "../views/git/gitCommands";
+import { toggleHelp } from "../views/help/ShortcutHelpView";
+import { jukeboxCommands } from "../views/jukebox/jukeboxCommands";
+import { libraryCommands } from "../views/library/libraryCommands";
+import { projectCommands } from "../views/projects/projectCommands";
 import { openSettings } from "../views/settings/SettingsView";
+import { taskCommands } from "../views/tasks/taskCommands";
 import type { Command } from "../workspace/commands";
 import type { AppContext } from "./context";
+import { creationEntries } from "./creation";
+import { visibleAgentState } from "./services/sessions";
+import { shellCommands } from "./shellCommands";
+import { randomTip } from "./tips";
 
 /** Focus is somewhere keys are text: a field, an editor, or a terminal's input. */
 export function typingTarget(element: Element | null = document.activeElement): boolean {
@@ -47,15 +47,18 @@ export function toggleTerminal(app: AppContext): void {
   }
   const sessions = app.services.sessions.catalog.value.get() ?? [];
   const live = new Set(sessions.filter((s) => s.runtime?.alive).map((s) => s.name));
-  const name = [sidebar.navigation.last(false), ...sessionOrder(sidebar.agentRows()), ...live]
-    .find((candidate) => candidate !== undefined && live.has(candidate));
+  const name = [sidebar.navigation.last(false), ...sessionOrder(sidebar.agentRows()), ...live].find(
+    (candidate) => candidate !== undefined && live.has(candidate),
+  );
   if (name) workspace.open("terminal", { session: name }, { reuseBy: ["session"] });
 }
 
 /** The status bar's SlopWorld mark, or the bottom-left corner while it is hidden. */
 function coreAnchor(): { x: number; y: number } {
   const mark = document.querySelector(".statusbar-mark")?.getBoundingClientRect();
-  return mark && mark.width > 0 ? { x: mark.left + mark.width / 2, y: mark.top } : { x: 24, y: window.innerHeight - 24 };
+  return mark && mark.width > 0
+    ? { x: mark.left + mark.width / 2, y: mark.top }
+    : { x: 24, y: window.innerHeight - 24 };
 }
 
 export function workspaceCommands(app: AppContext): Command[] {
@@ -66,7 +69,12 @@ export function workspaceCommands(app: AppContext): Command[] {
   const commands: Command[] = [
     { id: "workspace.settings", title: "Settings", category: "Workspace", run: () => openSettings(app) },
     { id: "board.toggle", title: "Toggle Board", category: "View", keys: ["F10"], run: () => toggleBoard(app) },
-    { id: "jukebox.open", title: "Open jukebox", category: "Workspace", run: () => workspace.open("jukebox", {}, { reuseBy: [] }) },
+    {
+      id: "jukebox.open",
+      title: "Open jukebox",
+      category: "Workspace",
+      run: () => workspace.open("jukebox", {}, { reuseBy: [] }),
+    },
     {
       id: "workspace.palette",
       title: "Command palette",
@@ -95,7 +103,13 @@ export function workspaceCommands(app: AppContext): Command[] {
     },
     // The palette has no menu anchor, so the bubble rises from the SlopWorld mark.
     { id: "help.hint", title: "Hint", category: "Help", run: () => showHint(coreAnchor(), randomTip) },
-    { id: "workspace.terminal", title: "Toggle Terminal", category: "View", keys: ["F12"], run: () => toggleTerminal(app) },
+    {
+      id: "workspace.terminal",
+      title: "Toggle Terminal",
+      category: "View",
+      keys: ["F12"],
+      run: () => toggleTerminal(app),
+    },
     {
       id: "workspace.sidebar.toggle",
       title: "Toggle Sidebar",
@@ -141,18 +155,90 @@ export function workspaceCommands(app: AppContext): Command[] {
       enabled: () => workspace.focused.get() !== null,
       run: () => workspace.close(),
     },
-    { id: "pane.split.right", title: "Split right", category: "Pane", keys: ["Alt+Shift+\\"], run: () => workspace.splitFocused("right") },
-    { id: "pane.split.down", title: "Split down", category: "Pane", keys: ["Alt+Shift+-"], run: () => workspace.splitFocused("down") },
-    { id: "pane.focus.left", title: "Focus pane left", category: "Pane", keys: ["Alt+Shift+Left"], run: () => workspace.focusDirection("left") },
-    { id: "pane.focus.right", title: "Focus pane right", category: "Pane", keys: ["Alt+Shift+Right"], run: () => workspace.focusDirection("right") },
-    { id: "pane.focus.up", title: "Focus pane up", category: "Pane", keys: ["Alt+Shift+Up"], run: () => workspace.focusDirection("up") },
-    { id: "pane.focus.down", title: "Focus pane down", category: "Pane", keys: ["Alt+Shift+Down"], run: () => workspace.focusDirection("down") },
-    { id: "pane.tab.next", title: "Next tab", category: "Pane", keys: ["Ctrl+PageDown"], run: () => workspace.cycleTab(1) },
-    { id: "pane.tab.previous", title: "Previous tab", category: "Pane", keys: ["Ctrl+PageUp"], run: () => workspace.cycleTab(-1) },
-    { id: "session.next", title: "Next Session", category: "Navigation", keys: ["Alt+X"], run: () => sidebar.stepSession(1) },
-    { id: "session.previous", title: "Previous Session", category: "Navigation", keys: ["Alt+Z"], run: () => sidebar.stepSession(-1) },
-    { id: "file.next", title: "Next Open File", category: "Navigation", keys: ["Alt+S"], run: () => sidebar.stepFile(1) },
-    { id: "file.previous", title: "Previous Open File", category: "Navigation", keys: ["Alt+A"], run: () => sidebar.stepFile(-1) },
+    {
+      id: "pane.split.right",
+      title: "Split right",
+      category: "Pane",
+      keys: ["Alt+Shift+\\"],
+      run: () => workspace.splitFocused("right"),
+    },
+    {
+      id: "pane.split.down",
+      title: "Split down",
+      category: "Pane",
+      keys: ["Alt+Shift+-"],
+      run: () => workspace.splitFocused("down"),
+    },
+    {
+      id: "pane.focus.left",
+      title: "Focus pane left",
+      category: "Pane",
+      keys: ["Alt+Shift+Left"],
+      run: () => workspace.focusDirection("left"),
+    },
+    {
+      id: "pane.focus.right",
+      title: "Focus pane right",
+      category: "Pane",
+      keys: ["Alt+Shift+Right"],
+      run: () => workspace.focusDirection("right"),
+    },
+    {
+      id: "pane.focus.up",
+      title: "Focus pane up",
+      category: "Pane",
+      keys: ["Alt+Shift+Up"],
+      run: () => workspace.focusDirection("up"),
+    },
+    {
+      id: "pane.focus.down",
+      title: "Focus pane down",
+      category: "Pane",
+      keys: ["Alt+Shift+Down"],
+      run: () => workspace.focusDirection("down"),
+    },
+    {
+      id: "pane.tab.next",
+      title: "Next tab",
+      category: "Pane",
+      keys: ["Ctrl+PageDown"],
+      run: () => workspace.cycleTab(1),
+    },
+    {
+      id: "pane.tab.previous",
+      title: "Previous tab",
+      category: "Pane",
+      keys: ["Ctrl+PageUp"],
+      run: () => workspace.cycleTab(-1),
+    },
+    {
+      id: "session.next",
+      title: "Next Session",
+      category: "Navigation",
+      keys: ["Alt+X"],
+      run: () => sidebar.stepSession(1),
+    },
+    {
+      id: "session.previous",
+      title: "Previous Session",
+      category: "Navigation",
+      keys: ["Alt+Z"],
+      run: () => sidebar.stepSession(-1),
+    },
+    {
+      id: "file.next",
+      title: "Next Open File",
+      category: "Navigation",
+      keys: ["Alt+S"],
+      run: () => sidebar.stepFile(1),
+    },
+    {
+      id: "file.previous",
+      title: "Previous Open File",
+      category: "Navigation",
+      keys: ["Alt+A"],
+      run: () => sidebar.stepFile(-1),
+    },
     {
       id: "session.next.working",
       title: "Next Working Session",
@@ -188,6 +274,14 @@ export function workspaceCommands(app: AppContext): Command[] {
     });
   }
 
-  return [...commands, ...terminalCommands(hub, () => !!currentSession()), ...agentCommands(app), ...projectCommands(app),
-    ...taskCommands(app), ...libraryCommands(app), ...browseCommands(app), ...jukeboxCommands(app)];
+  return [
+    ...commands,
+    ...terminalCommands(hub, () => !!currentSession()),
+    ...agentCommands(app),
+    ...projectCommands(app),
+    ...taskCommands(app),
+    ...libraryCommands(app),
+    ...browseCommands(app),
+    ...jukeboxCommands(app),
+  ];
 }

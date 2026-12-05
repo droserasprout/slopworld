@@ -1,6 +1,6 @@
 //! Adapts framework-free hub values to Solid accessors.
 
-import { createSignal, onSettled, type Accessor } from "solid-js";
+import { type Accessor, createSignal, onSettled } from "solid-js";
 import type { Value } from "../hub/value";
 
 /** Track a hub value for the lifetime of the calling component. */

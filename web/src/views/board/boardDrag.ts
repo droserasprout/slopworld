@@ -76,9 +76,22 @@ export class BoardDrag {
   press(event: PointerEvent, kind: DragKind, id: string, element: HTMLElement, draggable: boolean): void {
     if (event.button !== 0 || this.#press || this.active) return;
     const touch = event.pointerType === "touch";
-    const press: Press = { kind, id, element, pointer: event.pointerId, touch, startX: event.clientX, startY: event.clientY, held: false };
+    const press: Press = {
+      kind,
+      id,
+      element,
+      pointer: event.pointerId,
+      touch,
+      startX: event.clientX,
+      startY: event.clientY,
+      held: false,
+    };
     this.#press = press;
-    if (touch && draggable) press.timer = setTimeout(() => { press.held = true; this.#begin(press.startX, press.startY); }, TOUCH_HOLD_MS);
+    if (touch && draggable)
+      press.timer = setTimeout(() => {
+        press.held = true;
+        this.#begin(press.startX, press.startY);
+      }, TOUCH_HOLD_MS);
 
     const move = (e: PointerEvent) => {
       if (e.pointerId !== press.pointer) return;
@@ -113,7 +126,9 @@ export class BoardDrag {
     };
     // The pressed item leaves its slot once dragged, and its touches keep targeting it
     // there: a listener on the board would no longer hear them.
-    const touchMove = (e: TouchEvent) => { if (this.active) e.preventDefault(); };
+    const touchMove = (e: TouchEvent) => {
+      if (this.active) e.preventDefault();
+    };
     if (touch) element.addEventListener("touchmove", touchMove, { passive: false });
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -134,7 +149,9 @@ export class BoardDrag {
    * pans without waiting for the press's own listener to cancel the move.
    */
   holdTouch(element: HTMLElement): () => void {
-    const touchMove = (e: TouchEvent) => { if (this.active) e.preventDefault(); };
+    const touchMove = (e: TouchEvent) => {
+      if (this.active) e.preventDefault();
+    };
     element.addEventListener("touchmove", touchMove, { passive: false });
     return () => element.removeEventListener("touchmove", touchMove);
   }
@@ -157,9 +174,16 @@ export class BoardDrag {
     if (!press) return;
     const box = press.element.getBoundingClientRect();
     this.state.set({
-      kind: press.kind, id: press.id, x, y,
-      offsetX: x - box.left, offsetY: y - box.top, width: box.width, height: box.height,
-      column: null, before: null,
+      kind: press.kind,
+      id: press.id,
+      x,
+      y,
+      offsetX: x - box.left,
+      offsetY: y - box.top,
+      width: box.width,
+      height: box.height,
+      column: null,
+      before: null,
     });
     this.#retarget();
     this.#lastFrame = performance.now();
@@ -190,7 +214,9 @@ export class BoardDrag {
     // The click that ends a drag is dispatched with its pointerup, before any timer runs.
     if (this.active) {
       this.#justDropped = true;
-      setTimeout(() => { this.#justDropped = false; });
+      setTimeout(() => {
+        this.#justDropped = false;
+      });
     }
     this.state.set(null);
   }
@@ -201,8 +227,9 @@ export class BoardDrag {
     const lists = this.lists();
     if (!state || !lists) return;
     // The view hides the dragged item, but the DOM may not have caught up yet.
-    const columns = [...lists.querySelectorAll<HTMLElement>("[data-column]")]
-      .filter((column) => state.kind !== "column" || column.dataset.column !== state.id);
+    const columns = [...lists.querySelectorAll<HTMLElement>("[data-column]")].filter(
+      (column) => state.kind !== "column" || column.dataset.column !== state.id,
+    );
     if (state.kind === "column") {
       const after = columns.filter((column) => {
         const box = column.getBoundingClientRect();
@@ -216,7 +243,9 @@ export class BoardDrag {
       this.state.set({ ...state, column: null, before: null });
       return;
     }
-    const cards = [...column.querySelectorAll<HTMLElement>("[data-card]")].filter((card) => card.dataset.card !== state.id);
+    const cards = [...column.querySelectorAll<HTMLElement>("[data-card]")].filter(
+      (card) => card.dataset.card !== state.id,
+    );
     const at = cards.filter((card) => {
       const box = card.getBoundingClientRect();
       return box.top + box.height / 2 < state.y;

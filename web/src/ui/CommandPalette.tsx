@@ -4,15 +4,15 @@
 //! Backspace on an empty filter goes back. Ranking lives in `workspace/paletteSearch`.
 
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { useApp, type AppContext } from "../app/context";
+import { type AppContext, useApp } from "../app/context";
 import { readLocal, writeLocal } from "../app/services/preferences";
 import { Value } from "../hub/value";
 import { openSession } from "../sidebar/agents/AgentsTree";
+import { type Command, type CommandChoice, shortcutLabel } from "../workspace/commands";
 import { highlightRuns } from "../workspace/fuzzy";
-import { loadHistory, searchCommands, searchOptions, trackHistory, type SearchEntry } from "../workspace/paletteSearch";
-import { useValue } from "./reactive";
+import { loadHistory, type SearchEntry, searchCommands, searchOptions, trackHistory } from "../workspace/paletteSearch";
 import { Icon } from "./kit/Icon";
-import { shortcutLabel, type Command, type CommandChoice } from "../workspace/commands";
+import { useValue } from "./reactive";
 
 /** A level to start in, set before opening the palette (Add…, a command's picker). */
 export interface PaletteLevel {
@@ -33,23 +33,33 @@ export function openPaletteAt(app: AppContext, level: PaletteLevel): void {
  * A command that picks its target in a palette level. The
  * rows are built when the level opens; `empty` is the disabled placeholder row.
  */
-export function pickerCommand<T>(app: AppContext, spec: {
-  id: string;
-  category: string;
-  title: string;
-  group?: string;
-  enabled?: () => boolean;
-  items: () => readonly T[];
-  label: (item: T) => string;
-  empty: string | (() => string);
-  run: (item: T) => void;
-}): Command {
+export function pickerCommand<T>(
+  app: AppContext,
+  spec: {
+    id: string;
+    category: string;
+    title: string;
+    group?: string;
+    enabled?: () => boolean;
+    items: () => readonly T[];
+    label: (item: T) => string;
+    empty: string | (() => string);
+    run: (item: T) => void;
+  },
+): Command {
   const children = (): CommandChoice[] => {
     const rows = spec.items().map((item) => ({ label: spec.label(item), run: () => spec.run(item) }));
-    return rows.length ? rows : [{ label: typeof spec.empty === "string" ? spec.empty : spec.empty(), enabled: () => false }];
+    return rows.length
+      ? rows
+      : [{ label: typeof spec.empty === "string" ? spec.empty : spec.empty(), enabled: () => false }];
   };
   return {
-    id: spec.id, title: spec.title, category: spec.category, group: spec.group, enabled: spec.enabled, children,
+    id: spec.id,
+    title: spec.title,
+    category: spec.category,
+    group: spec.group,
+    enabled: spec.enabled,
+    children,
     run: () => openPaletteAt(app, { title: `${spec.category}: ${spec.title}`, command: spec.id, entries: children }),
   };
 }
@@ -62,8 +72,26 @@ const HISTORY_KEY = "slopworld.palette.history";
 const PAGE = 10;
 
 /** Group headings follow the catalog order; other groups follow it. */
-const GROUP_ORDER = ["Create", "Agent", "Project", "Navigation", "Task", "View", "Terminal", "Library", "Host",
-  "Daemon", "Refresh", "Search", "Git", "Focus", "Settings", "Configuration", "Help", "Jukebox"];
+const GROUP_ORDER = [
+  "Create",
+  "Agent",
+  "Project",
+  "Navigation",
+  "Task",
+  "View",
+  "Terminal",
+  "Library",
+  "Host",
+  "Daemon",
+  "Refresh",
+  "Search",
+  "Git",
+  "Focus",
+  "Settings",
+  "Configuration",
+  "Help",
+  "Jukebox",
+];
 
 /** The row text: "Category: Title" unless the command names its own label. */
 export function commandLabel(command: Command): string {
@@ -135,9 +163,12 @@ function PaletteBody() {
   };
   const enter = (level: Omit<Level, "entries" | "filter" | "index">, replace = false) => {
     const current = levels().at(-1);
-    if (current) { current.filter = query(); current.index = index(); } else root = { filter: query(), index: index() };
+    if (current) {
+      current.filter = query();
+      current.index = index();
+    } else root = { filter: query(), index: index() };
     const next: Level = { ...level, entries: level.source(), filter: "", index: 0 };
-    setLevels((stack) => replace ? [next] : [...stack, next]);
+    setLevels((stack) => (replace ? [next] : [...stack, next]));
     setFilter("");
     input.focus();
   };
@@ -170,7 +201,10 @@ function PaletteBody() {
       paletteStart.set(null);
       startAt(level);
     });
-    return () => { commands(); moved(); };
+    return () => {
+      commands();
+      moved();
+    };
   });
 
   const close = () => {
@@ -180,7 +214,10 @@ function PaletteBody() {
 
   const levelRows = (level: Level): Row[] => {
     const choices = level.entries.filter((entry) => !entry.separator);
-    const entries: SearchEntry[] = choices.map((entry) => ({ label: entry.label, enabled: !entry.enabled || entry.enabled() }));
+    const entries: SearchEntry[] = choices.map((entry) => ({
+      label: entry.label,
+      enabled: !entry.enabled || entry.enabled(),
+    }));
     return searchOptions(entries, query().trim()).map(({ index: at, hits }) => {
       const entry = choices[at]!;
       return {
@@ -211,11 +248,15 @@ function PaletteBody() {
       const at = GROUP_ORDER.indexOf(commandGroup(command));
       return at < 0 ? GROUP_ORDER.length : at;
     };
-    const ordered = commands.map((command, order) => ({ command, order }))
+    const ordered = commands
+      .map((command, order) => ({ command, order }))
       .sort((a, b) => groupRank(a.command) - groupRank(b.command) || a.order - b.order)
       .map(({ command }) => command);
     const entries: SearchEntry[] = ordered.map((command) => ({
-      label: commandLabel(command), id: command.id, group: commandGroup(command), enabled: !command.enabled || command.enabled(),
+      label: commandLabel(command),
+      id: command.id,
+      group: commandGroup(command),
+      enabled: !command.enabled || command.enabled(),
     }));
     const filter = query().trim();
     const result = searchCommands(entries, filter, history());
@@ -244,10 +285,22 @@ function PaletteBody() {
     const sessionRows = sessions().flatMap((session): (Row & { score: number })[] => {
       const label = `Go to ${session.label || session.name}`;
       const match = searchOptions([{ label, enabled: true }], filter)[0];
-      return match ? [{
-        key: `session:${session.name}`, label, hits: match.hits, detail: session.runtime?.title ?? "", keys: "", score: 0,
-        choose: () => { close(); openSession(session.name, false); },
-      }] : [];
+      return match
+        ? [
+            {
+              key: `session:${session.name}`,
+              label,
+              hits: match.hits,
+              detail: session.runtime?.title ?? "",
+              keys: "",
+              score: 0,
+              choose: () => {
+                close();
+                openSession(session.name, false);
+              },
+            },
+          ]
+        : [];
     });
     return [...rows, ...sessionRows];
   };
@@ -257,7 +310,10 @@ function PaletteBody() {
     const level = levels().at(-1);
     return level ? levelRows(level) : commandRows();
   });
-  const checklist = () => levels().at(-1)?.entries.some((entry) => entry.checked !== undefined) ?? false;
+  const checklist = () =>
+    levels()
+      .at(-1)
+      ?.entries.some((entry) => entry.checked !== undefined) ?? false;
 
   const select = (at: number) => {
     setIndex(at);
@@ -329,7 +385,9 @@ function PaletteBody() {
       <div class="palette" role="dialog" aria-label="Command palette">
         <div class="palette-field">
           <Show when={prompt()}>
-            <span class="palette-prompt" title={`${prompt()}:`}>{prompt()}:</span>
+            <span class="palette-prompt" title={`${prompt()}:`}>
+              {prompt()}:
+            </span>
           </Show>
           <input
             ref={input}
@@ -350,7 +408,9 @@ function PaletteBody() {
             {(row, i) => (
               <>
                 <Show when={row().heading && row().heading !== rows()[i() - 1]?.heading}>
-                  <li class="palette-group" role="presentation">{row().heading}</li>
+                  <li class="palette-group" role="presentation">
+                    {row().heading}
+                  </li>
                 </Show>
                 <li
                   class={["palette-item", { selected: i() === index(), disabled: row().disabled }]}
@@ -360,15 +420,18 @@ function PaletteBody() {
                     e.preventDefault();
                     setIndex(i());
                     choose(row());
-                  }}>
+                  }}
+                >
                   <Show when={row().checked !== undefined}>
                     <span class="palette-tick" aria-label={row().checked ? "Selected" : "Unselected"}>
-                      <Show when={row().checked}><Icon slot="check" /></Show>
+                      <Show when={row().checked}>
+                        <Icon slot="check" />
+                      </Show>
                     </span>
                   </Show>
                   <span class="palette-title">
                     <For each={highlightRuns(row().label, row().hits)}>
-                      {(run) => run.hit ? <mark>{run.text}</mark> : run.text}
+                      {(run) => (run.hit ? <mark>{run.text}</mark> : run.text)}
                     </For>
                   </span>
                   <span class="palette-detail">{row().detail}</span>

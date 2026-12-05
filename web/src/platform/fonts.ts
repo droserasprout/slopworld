@@ -4,8 +4,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Value } from "../hub/value";
 import { media } from "../protocol/gen/routes";
-import { daemonPath } from "../transport/daemonPath";
 import type { FontSpec } from "../terminal/renderer";
+import { daemonPath } from "../transport/daemonPath";
 import type { ClipboardHost } from "./clipboard";
 
 export interface TerminalFontPreference {
@@ -43,18 +43,35 @@ export function setTerminalFont(preference: Partial<TerminalFontPreference>): vo
   }
 }
 
-const fallback = ["JetBrainsMono Nerd Font Mono", "JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono", "Noto Color Emoji"];
+const fallback = [
+  "JetBrainsMono Nerd Font Mono",
+  "JetBrains Mono",
+  "DejaVu Sans Mono",
+  "Noto Sans Mono",
+  "Noto Color Emoji",
+];
 /** Color emoji families, by name; daemon faces carry `emoji` in their alias. */
 const isEmojiFamily = (name: string) => /emoji/i.test(name);
 const nativeFallbacks = new Map<string, Promise<readonly string[]>>();
 
-export function terminalFontSpec(preference: TerminalFontPreference, resolved: readonly string[] = [], host: ClipboardHost = "tauri"): FontSpec {
-  const names = [...new Set([
-    ...(host === "browser" ? [...resolved, preference.family] : [preference.family, ...resolved]),
-    ...fallback,
-  ].filter(Boolean))];
+export function terminalFontSpec(
+  preference: TerminalFontPreference,
+  resolved: readonly string[] = [],
+  host: ClipboardHost = "tauri",
+): FontSpec {
+  const names = [
+    ...new Set(
+      [
+        ...(host === "browser" ? [...resolved, preference.family] : [preference.family, ...resolved]),
+        ...fallback,
+      ].filter(Boolean),
+    ),
+  ];
   // Quote font names and escape CSS string delimiters.
-  const quote = (list: readonly string[]) => list.map((name) => `"${name.replace(/["\\\r\n\f]/g, (char) => `\\${char.charCodeAt(0).toString(16)} `)}"`).join(", ");
+  const quote = (list: readonly string[]) =>
+    list
+      .map((name) => `"${name.replace(/["\\\r\n\f]/g, (char) => `\\${char.charCodeAt(0).toString(16)} `)}"`)
+      .join(", ");
   const family = `${quote(names)}, monospace`;
   return { size: preference.size, family, emoji: `${quote(names.filter(isEmojiFamily))}, ${family}` };
 }
@@ -97,10 +114,12 @@ let browserGeneration = -1;
 function registerFace(font: BrowserFont): FontFace {
   const cached = browserFaces.get(font.hash);
   if (cached) return cached;
-  const range = font.coverage.map(([first, last]) => {
-    const start = first.toString(16);
-    return first === last ? `U+${start}` : `U+${start}-${last.toString(16)}`;
-  }).join(", ");
+  const range = font.coverage
+    .map(([first, last]) => {
+      const start = first.toString(16);
+      return first === last ? `U+${start}` : `U+${start}-${last.toString(16)}`;
+    })
+    .join(", ");
   const url = media.fontObject.replace(":hash", font.hash);
   // The alias keeps the emoji role visible to `terminalFontSpec`.
   const alias = isEmojiFamily(font.family ?? "") ? `slop-emoji-${font.hash}` : `slop-${font.hash}`;
@@ -126,21 +145,24 @@ export function browserFontFallbacks(family: string, generation: number): Promis
   if (cached) return cached;
   const query = new URLSearchParams({ family });
   const loading = fetch(`${daemonPath(media.fontCatalog)}?${query}`, {
-    credentials: "same-origin", redirect: "error",
-  }).then(async (response) => {
-    if (!response.ok) throw new Error(`Font catalog HTTP ${response.status}`);
-    const { faces } = await response.json() as { faces: BrowserFont[] };
-    if (browserGeneration !== generation) return [];
-    const registered = faces
-      .filter((font) => /^[0-9a-f]{64}$/.test(font.hash) && font.coverage.length > 0)
-      .map(registerFace);
-    await registered[0]?.load().catch(() => undefined);
-    if (browserGeneration !== generation) return [];
-    return registered.filter((face) => face.status !== "error").map((face) => face.family);
-  }).catch(() => {
-    if (browserCatalogs.get(family) === loading) browserCatalogs.delete(family);
-    return [];
-  });
+    credentials: "same-origin",
+    redirect: "error",
+  })
+    .then(async (response) => {
+      if (!response.ok) throw new Error(`Font catalog HTTP ${response.status}`);
+      const { faces } = (await response.json()) as { faces: BrowserFont[] };
+      if (browserGeneration !== generation) return [];
+      const registered = faces
+        .filter((font) => /^[0-9a-f]{64}$/.test(font.hash) && font.coverage.length > 0)
+        .map(registerFace);
+      await registered[0]?.load().catch(() => undefined);
+      if (browserGeneration !== generation) return [];
+      return registered.filter((face) => face.status !== "error").map((face) => face.family);
+    })
+    .catch(() => {
+      if (browserCatalogs.get(family) === loading) browserCatalogs.delete(family);
+      return [];
+    });
   browserCatalogs.set(family, loading);
   return loading;
 }
@@ -152,8 +174,12 @@ export interface InstalledFont {
 
 export async function installedFonts(hub: import("../hub/hub").Hub): Promise<readonly InstalledFont[]> {
   if (hub.transport.kind === "tauri") return invoke<InstalledFont[]>("window_installed_fonts");
-  const response = await fetch(daemonPath(media.fontCatalog), { credentials: "same-origin", redirect: "error", cache: "no-store" });
+  const response = await fetch(daemonPath(media.fontCatalog), {
+    credentials: "same-origin",
+    redirect: "error",
+    cache: "no-store",
+  });
   if (!response.ok) throw new Error(`Font catalog HTTP ${response.status}`);
-  const catalog = await response.json() as { families: InstalledFont[] };
+  const catalog = (await response.json()) as { families: InstalledFont[] };
   return catalog.families;
 }

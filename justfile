@@ -44,9 +44,9 @@ clean: clean-coverage
 [group('Build and run')]
 uninstall: daemon-uninstall cli-uninstall
 
-# Format Python and Rust sources
+# Format Python, Rust and TypeScript sources
 [group('Check and fix')]
-format: bench-format tools-format daemon-format
+format: bench-format tools-format daemon-format client-format
 
 # Check sources without rewriting them
 [group('Check and fix')]

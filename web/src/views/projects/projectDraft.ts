@@ -11,14 +11,16 @@ export function temporaryPath(name: string, preview: { name: string; dir: string
 
 function normalize(path: string | undefined): string {
   if (!path) return "";
-  const parts = path.split("/").filter((part) => part && part !== ".").join("/");
+  const parts = path
+    .split("/")
+    .filter((part) => part && part !== ".")
+    .join("/");
   return path.startsWith("/") ? `/${parts}` : parts || ".";
 }
 
 export function isPrimaryMount(project: Pick<Project, "dir" | "expandedDir">, mount: DraftMount): boolean {
   const paths = [normalize(project.dir), normalize(project.expandedDir)].filter(Boolean);
-  return paths.includes(normalize(mount.from)) &&
-    (paths.includes(normalize(mount.to)) || normalize(mount.to) === ".");
+  return paths.includes(normalize(mount.from)) && (paths.includes(normalize(mount.to)) || normalize(mount.to) === ".");
 }
 
 export function projectRequest(
@@ -34,8 +36,10 @@ export function projectRequest(
   const all = primary && primary.mode !== "rw" ? [primary, ...mounts] : mounts;
   if (all.some((mount) => !mount.to.trim())) throw new Error("Enter a destination for every mount.");
   return {
-    ...fields, name,
-    mounts: all.filter((mount) => !(mount.mode === "rw" && isPrimaryMount(fields, mount)))
+    ...fields,
+    name,
+    mounts: all
+      .filter((mount) => !(mount.mode === "rw" && isPrimaryMount(fields, mount)))
       .map(({ from, to, mode }) => ({ from, to, mode })),
   };
 }

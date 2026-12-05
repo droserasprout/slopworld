@@ -6,7 +6,16 @@ import { createSignal, For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import { usageIconGroups, usageIconSlots, usageName } from "../../app/services/usageAppearance";
 import {
-  amountText, chipText, footerText, resetText, rowProblem, rowStale, shownPercent, statusLines, usageTone, windowTick,
+  amountText,
+  chipText,
+  footerText,
+  resetText,
+  rowProblem,
+  rowStale,
+  shownPercent,
+  statusLines,
+  usageTone,
+  windowTick,
 } from "../../app/services/usageFormat";
 import type { UsageRow } from "../../protocol/gen/slopworld_pb";
 import { openSettings } from "../../views/settings/SettingsView";
@@ -33,20 +42,36 @@ export function UsageWidget() {
   });
   // The card closes on a press outside it or Escape, like a menu.
   onSettled(() => {
-    const press = (event: PointerEvent) => { if (open() && !root.contains(event.target as Node)) setOpen(false); };
+    const press = (event: PointerEvent) => {
+      if (open() && !root.contains(event.target as Node)) setOpen(false);
+    };
     const key = (event: KeyboardEvent) => {
-      if (open() && event.key === "Escape") { event.preventDefault(); setOpen(false); }
+      if (open() && event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+      }
     };
     document.addEventListener("pointerdown", press, true);
     window.addEventListener("keydown", key);
-    return () => { document.removeEventListener("pointerdown", press, true); window.removeEventListener("keydown", key); };
+    return () => {
+      document.removeEventListener("pointerdown", press, true);
+      window.removeEventListener("keydown", key);
+    };
   });
 
   const device = () => layers().device;
   const spent = () => device().usageSpent === true;
-  const rows = () => device().statusbarUsage === false ? [] : (snapshot()?.rows ?? []).filter(({ poll }) => poll);
-  const icons = () => usageIconSlots(device(), rows().map(({ key }) => key), (snapshot()?.catalog ?? []).map(({ key }) => key));
-  const groups = () => { const slots = icons(); return usageIconGroups(rows(), (row) => slots.get(row.key)); };
+  const rows = () => (device().statusbarUsage === false ? [] : (snapshot()?.rows ?? []).filter(({ poll }) => poll));
+  const icons = () =>
+    usageIconSlots(
+      device(),
+      rows().map(({ key }) => key),
+      (snapshot()?.catalog ?? []).map(({ key }) => key),
+    );
+  const groups = () => {
+    const slots = icons();
+    return usageIconGroups(rows(), (row) => slots.get(row.key));
+  };
   const name = (row: UsageRow) => usageName(device(), row.key) || row.label;
   const stale = (row: UsageRow) => status().kind !== "connected" || (!!snapshot() && rowStale(snapshot()!, row, now()));
   const tip = (row: UsageRow) => {
@@ -58,8 +83,14 @@ export function UsageWidget() {
   return (
     <Show when={rows().length}>
       <div class="usage-widget" ref={root}>
-        <button type="button" class="usage-pill" aria-haspopup="dialog" aria-expanded={open() ? "true" : "false"}
-          aria-label="Usage" onClick={() => setOpen(!open())}>
+        <button
+          type="button"
+          class="usage-pill"
+          aria-haspopup="dialog"
+          aria-expanded={open() ? "true" : "false"}
+          aria-label="Usage"
+          onClick={() => setOpen(!open())}
+        >
           <For each={groups()} keyed={(group) => group.slot ?? group.rows[0]!.key}>
             {(group) => (
               <span class="usage-chip">
@@ -67,8 +98,13 @@ export function UsageWidget() {
                 <For each={group().rows} keyed={(row) => row.key}>
                   {(row, index) => (
                     <>
-                      <Show when={index() > 0}><i class="usage-chip-sep" aria-hidden="true" /></Show>
-                      <span class={["usage-chip-figure", { stale: stale(row()), unsaid: !row().window }]} title={tip(row())}>
+                      <Show when={index() > 0}>
+                        <i class="usage-chip-sep" aria-hidden="true" />
+                      </Show>
+                      <span
+                        class={["usage-chip-figure", { stale: stale(row()), unsaid: !row().window }]}
+                        title={tip(row())}
+                      >
                         {chipText(row().window, spent())}
                       </span>
                     </>
@@ -81,11 +117,22 @@ export function UsageWidget() {
         <Show when={open()}>
           <div class="usage-card" role="dialog" aria-label="Usage">
             <For each={rows()} keyed={(row) => row.key}>
-              {(row) => <UsageCardRow row={row()} name={name(row())} spent={spent()} stale={stale(row())} now={now()} />}
+              {(row) => (
+                <UsageCardRow row={row()} name={name(row())} spent={spent()} stale={stale(row())} now={now()} />
+              )}
             </For>
-            <Show when={snapshot() && footerText(snapshot()!, now())}>{(text) => <p class="usage-card-footer">{text()}</p>}</Show>
+            <Show when={snapshot() && footerText(snapshot()!, now())}>
+              {(text) => <p class="usage-card-footer">{text()}</p>}
+            </Show>
             <hr />
-            <button type="button" class="usage-card-action" onClick={() => { setOpen(false); openSettings(app, "usage"); }}>
+            <button
+              type="button"
+              class="usage-card-action"
+              onClick={() => {
+                setOpen(false);
+                openSettings(app, "usage");
+              }}
+            >
               Settings
             </button>
           </div>
@@ -96,11 +143,16 @@ export function UsageWidget() {
 }
 
 function UsageCardRow(props: { row: UsageRow; name: string; spent: boolean; stale: boolean; now: number }) {
-  const { services: { usage } } = useApp();
+  const {
+    services: { usage },
+  } = useApp();
   const snapshot = useValue(usage.value);
   const window = () => props.row.window;
-  const percent = () => window() ? shownPercent(window()!, props.spent) : 0;
-  const tick = () => { const shown = snapshot(); return shown ? windowTick(shown, props.row, props.now) : undefined; };
+  const percent = () => (window() ? shownPercent(window()!, props.spent) : 0);
+  const tick = () => {
+    const shown = snapshot();
+    return shown ? windowTick(shown, props.row, props.now) : undefined;
+  };
   return (
     <section class={["usage-card-row", { stale: props.stale }]} aria-label={props.name}>
       <header>
@@ -111,19 +163,30 @@ function UsageCardRow(props: { row: UsageRow; name: string; spent: boolean; stal
       </header>
       <Show when={window()}>
         {(shown) => (
-          <div class={["usage-bar", usageTone(shown()), { left: !props.spent }]} role="meter" aria-valuemin="0" aria-valuemax="100"
-            aria-valuenow={Math.round(percent())} aria-label={`${props.name} ${props.spent ? "spent" : "left"}`}>
+          <div
+            class={["usage-bar", usageTone(shown()), { left: !props.spent }]}
+            role="meter"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow={Math.round(percent())}
+            aria-label={`${props.name} ${props.spent ? "spent" : "left"}`}
+          >
             <span style={{ width: `${Math.min(100, Math.max(0, percent()))}%` }} />
             <Show when={tick() !== undefined}>
-              <i class="usage-bar-tick" style={{ left: `${tick()}%` }}
-                title={`You're here: ${Math.round(tick()!)}% of the window gone`} />
+              <i
+                class="usage-bar-tick"
+                style={{ left: `${tick()}%` }}
+                title={`You're here: ${Math.round(tick()!)}% of the window gone`}
+              />
             </Show>
           </div>
         )}
       </Show>
       <Show when={window() && amountText(window()!, props.spent)}>{(text) => <p>{text()}</p>}</Show>
       <Show when={snapshot() && resetText(snapshot()!, props.row, props.now)}>{(text) => <p>{text()}</p>}</Show>
-      <Show when={snapshot() && rowProblem(snapshot()!, props.row)}>{(text) => <p class="usage-card-status">{text()}</p>}</Show>
+      <Show when={snapshot() && rowProblem(snapshot()!, props.row)}>
+        {(text) => <p class="usage-card-status">{text()}</p>}
+      </Show>
     </section>
   );
 }

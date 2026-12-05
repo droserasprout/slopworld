@@ -12,7 +12,7 @@ export type PreferenceLayer = Readonly<Record<string, unknown>>;
 type Layers = Record<Scope, PreferenceLayer>;
 
 export function object(value: unknown): PreferenceLayer {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as PreferenceLayer : {};
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as PreferenceLayer) : {};
 }
 
 export function readLocal(key: string): unknown {
@@ -36,7 +36,9 @@ const CACHE = "slopworld.preferences.v1";
 function deviceId(): string {
   const saved = readLocal(`${CACHE}.device`);
   if (typeof saved === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(saved)) return saved;
-  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join(
+    "",
+  );
   writeLocal(`${CACHE}.device`, id);
   return id;
 }
@@ -54,7 +56,10 @@ export class PreferencesService {
   #latest = 0n;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(readonly hub: Hub, device = deviceId()) {
+  constructor(
+    readonly hub: Hub,
+    device = deviceId(),
+  ) {
     this.device = device;
     const cached = object(readLocal(CACHE));
     this.#accepted = { shared: object(cached.shared), device: object(cached.device) };
@@ -145,15 +150,18 @@ export class PreferencesService {
       const deviceJson = Object.keys(sent.device).length ? JSON.stringify(layers.device) : undefined;
       if (sharedJson !== undefined || deviceJson !== undefined) {
         const reply = await this.hub.call("clientPreferences", "PUT", {
-          params, body: { expectedRevision, sharedJson, deviceJson },
+          params,
+          body: { expectedRevision, sharedJson, deviceJson },
         });
         if (!current()) return;
         for (const scope of ["shared", "device"] as const) {
           this.#pending = {
             ...this.#pending,
-            [scope]: Object.fromEntries(Object.entries(this.#pending[scope]).filter(
-              ([key, value]) => !Object.hasOwn(sent[scope], key) || sent[scope][key] !== value,
-            )),
+            [scope]: Object.fromEntries(
+              Object.entries(this.#pending[scope]).filter(
+                ([key, value]) => !Object.hasOwn(sent[scope], key) || sent[scope][key] !== value,
+              ),
+            ),
           };
         }
         if (reply.revision >= this.#latest) {

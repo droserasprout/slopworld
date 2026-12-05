@@ -42,7 +42,9 @@ export class HistoryRows {
 
   #same(frame: Frame): boolean {
     const viewport = this.#viewport;
-    return !!viewport && viewport.cols === frame.cols && viewport.rows === frame.rows && viewport.alt === frame.altScreen;
+    return (
+      !!viewport && viewport.cols === frame.cols && viewport.rows === frame.rows && viewport.alt === frame.altScreen
+    );
   }
 
   line(global: number): string | undefined {
@@ -112,8 +114,13 @@ export class HistoryRows {
    * windows on stable boundaries, up to sixteen of them, about eight screens. Stable
    * boundaries keep a touchpad from asking for nearly identical captures every row.
    */
-  prefetchOffset(target: number, rows: number, up: boolean, max: number,
-    coming?: (global: number) => boolean): number | undefined {
+  prefetchOffset(
+    target: number,
+    rows: number,
+    up: boolean,
+    max: number,
+    coming?: (global: number) => boolean,
+  ): number | undefined {
     max = Math.max(0, Math.min(this.maxHistory(), max));
     if (!max) return;
     const span = Math.max(1, Math.floor(rows / 2));

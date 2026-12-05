@@ -11,7 +11,7 @@ interface KeyboardLock {
 }
 
 const keyboard = (): KeyboardLock | undefined =>
-  (globalThis.navigator as Navigator & { keyboard?: Partial<KeyboardLock> } | undefined)?.keyboard?.lock
+  (globalThis.navigator as (Navigator & { keyboard?: Partial<KeyboardLock> }) | undefined)?.keyboard?.lock
     ? (navigator as unknown as { keyboard: KeyboardLock }).keyboard
     : undefined;
 

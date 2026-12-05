@@ -22,21 +22,41 @@ export class GitStatus {
     this.staged = pair[0] ?? " ";
     this.worktree = pair[1] ?? " ";
   }
-  get untracked(): boolean { return this.pair === "??"; }
-  get unknown(): boolean { return !this.pair; }
-  get unmerged(): boolean { return ["AA", "DD", "AU", "UD", "UA", "DU", "UU"].includes(this.pair); }
-  get needsStage(): boolean { return this.unknown || this.untracked || this.worktree !== " "; }
-  get isStaged(): boolean { return !this.unknown && !this.untracked && !this.unmerged && this.staged !== " "; }
+  get untracked(): boolean {
+    return this.pair === "??";
+  }
+  get unknown(): boolean {
+    return !this.pair;
+  }
+  get unmerged(): boolean {
+    return ["AA", "DD", "AU", "UD", "UA", "DU", "UU"].includes(this.pair);
+  }
+  get needsStage(): boolean {
+    return this.unknown || this.untracked || this.worktree !== " ";
+  }
+  get isStaged(): boolean {
+    return !this.unknown && !this.untracked && !this.unmerged && this.staged !== " ";
+  }
   get present(): boolean {
     return this.unknown || this.untracked || (this.worktree !== "D" && !(this.staged === "D" && this.worktree === " "));
   }
   get mark(): string {
-    return this.unknown || this.untracked ? "?" : this.staged !== " " && this.staged !== "?" ? this.staged : this.worktree;
+    return this.unknown || this.untracked
+      ? "?"
+      : this.staged !== " " && this.staged !== "?"
+        ? this.staged
+        : this.worktree;
   }
 }
 
 const WORDS: Record<string, string> = {
-  M: "modified", A: "added", D: "deleted", R: "renamed", C: "copied", T: "type changed", U: "unmerged",
+  M: "modified",
+  A: "added",
+  D: "deleted",
+  R: "renamed",
+  C: "copied",
+  T: "type changed",
+  U: "unmerged",
 };
 
 /** The row tooltip's description of a status. */
@@ -97,8 +117,16 @@ const fileKey = (file: GitFile) => recordKey(file.path, file.status === "??");
 /** Build a section tree from sorted paths. */
 function section(files: readonly GitFile[], staged: boolean): GitNode {
   const root: GitNode = {
-    name: staged ? "Staged" : "Unstaged", rel: "", staged, section: true, directory: false, depth: -1,
-    status: new GitStatus(), added: -1, deleted: -1, kids: [],
+    name: staged ? "Staged" : "Unstaged",
+    rel: "",
+    staged,
+    section: true,
+    directory: false,
+    depth: -1,
+    status: new GitStatus(),
+    added: -1,
+    deleted: -1,
+    kids: [],
   };
   for (const file of files) {
     if (!file.path) continue;
@@ -109,19 +137,35 @@ function section(files: readonly GitFile[], staged: boolean): GitNode {
     for (let i = 0; i < parts.length - 1; i++) {
       // Paths are sorted, so only the last child can still grow.
       let last = at.kids[at.kids.length - 1];
-      if (!last || !last.directory || last.name !== parts[i]) {
+      if (!last?.directory || last.name !== parts[i]) {
         last = {
-          name: parts[i]!, rel: at.rel ? `${at.rel}/${parts[i]}` : parts[i]!, staged, section: false, directory: true,
-          depth: at.depth + 1, status: new GitStatus(), added: -1, deleted: -1, kids: [],
+          name: parts[i]!,
+          rel: at.rel ? `${at.rel}/${parts[i]}` : parts[i]!,
+          staged,
+          section: false,
+          directory: true,
+          depth: at.depth + 1,
+          status: new GitStatus(),
+          added: -1,
+          deleted: -1,
+          kids: [],
         };
         at.kids.push(last);
       }
       at = last;
     }
     at.kids.push({
-      name: parts[parts.length - 1]!, rel: file.path, staged, section: false, directory: false, depth: at.depth + 1,
-      status, source: file.source, added: file.added === undefined ? -1 : Number(file.added),
-      deleted: file.deleted === undefined ? -1 : Number(file.deleted), kids: [],
+      name: parts[parts.length - 1]!,
+      rel: file.path,
+      staged,
+      section: false,
+      directory: false,
+      depth: at.depth + 1,
+      status,
+      source: file.source,
+      added: file.added === undefined ? -1 : Number(file.added),
+      deleted: file.deleted === undefined ? -1 : Number(file.deleted),
+      kids: [],
     });
   }
   return root;
@@ -172,8 +216,20 @@ export function hasStaged(repo: GitRepo): boolean {
 
 function emptyRepo(scope: BrowseScope): GitRepo {
   return {
-    scope, asked: false, loading: false, isRepo: false, root: "", branch: "", changed: 0, truncated: false,
-    added: 0, deleted: 0, countsComplete: false, changes: new Map(), sections: [], nextRefresh: 0,
+    scope,
+    asked: false,
+    loading: false,
+    isRepo: false,
+    root: "",
+    branch: "",
+    changed: 0,
+    truncated: false,
+    added: 0,
+    deleted: 0,
+    countsComplete: false,
+    changes: new Map(),
+    sections: [],
+    nextRefresh: 0,
   };
 }
 
@@ -200,7 +256,10 @@ export class GitService {
   readonly busy = new Value(false);
   readonly #generation = new Map<string, number>();
 
-  constructor(readonly hub: Hub, readonly projects: ProjectsService) {
+  constructor(
+    readonly hub: Hub,
+    readonly projects: ProjectsService,
+  ) {
     projects.scopes.subscribe((scopes) => {
       // Forget checkouts that left the catalog or moved; a moved root reads fresh.
       const keep = new Map<string, GitRepo>();
@@ -260,7 +319,12 @@ export class GitService {
     } catch (error) {
       if (!this.#current(scope, generation)) return;
       // Clear stale status too, so Files cannot offer diffs from a failed read.
-      this.#set(scope, { ...emptyRepo(scope), asked: true, error: describeError(error), nextRefresh: Date.now() + POLL_MS });
+      this.#set(scope, {
+        ...emptyRepo(scope),
+        asked: true,
+        error: describeError(error),
+        nextRefresh: Date.now() + POLL_MS,
+      });
       return;
     }
     if (!this.#current(scope, generation)) return;
@@ -269,15 +333,29 @@ export class GitService {
       return;
     }
     const previous = this.get(scope);
-    const sameTree = sameStatus(previous, result) && previous.root === result.root
-      && previous.changed === Number(result.changed) && previous.truncated === result.truncated;
+    const sameTree =
+      sameStatus(previous, result) &&
+      previous.root === result.root &&
+      previous.changed === Number(result.changed) &&
+      previous.truncated === result.truncated;
     const repo = this.#set(scope, {
-      asked: true, loading: false, isRepo: true, root: result.root, branch: result.branch,
-      changed: Number(result.changed), truncated: result.truncated, nextRefresh: Date.now() + POLL_MS,
-      ...(sameTree ? {} : {
-        changes: new Map(result.files.filter((file) => file.path).map((file) => [fileKey(file), file])),
-        sections: changeTree(result.files), added: 0, deleted: 0, countsComplete: false,
-      }),
+      asked: true,
+      loading: false,
+      isRepo: true,
+      root: result.root,
+      branch: result.branch,
+      changed: Number(result.changed),
+      truncated: result.truncated,
+      nextRefresh: Date.now() + POLL_MS,
+      ...(sameTree
+        ? {}
+        : {
+            changes: new Map(result.files.filter((file) => file.path).map((file) => [fileKey(file), file])),
+            sections: changeTree(result.files),
+            added: 0,
+            deleted: 0,
+            countsComplete: false,
+          }),
     });
     if (!repo.truncated && repo.changed > 0) void this.#counts(scope, generation);
   }
@@ -304,7 +382,10 @@ export class GitService {
     const sections = repo.sections.map((node) => structuredCloneNode(node));
     sections.forEach(apply);
     this.#set(scope, {
-      sections, added: Number(result.added ?? 0), deleted: Number(result.deleted ?? 0), countsComplete: true,
+      sections,
+      added: Number(result.added ?? 0),
+      deleted: Number(result.deleted ?? 0),
+      countsComplete: true,
     });
   }
 

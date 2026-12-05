@@ -1,8 +1,13 @@
 // The entire fixture runs on global-setup's private daemon and tmux socket.
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import {
-  ClientPreferencesSchema, ClientPreferencesUpdateSchema, ErrorSchema, SaveTemplateRequestSchema, SessionConfigSchema, SpawnWorkerReqSchema,
+  ClientPreferencesSchema,
+  ClientPreferencesUpdateSchema,
+  ErrorSchema,
+  SaveTemplateRequestSchema,
+  SessionConfigSchema,
+  SpawnWorkerReqSchema,
   StoredStatesSchema,
 } from "../src/protocol/gen/slopworld_pb";
 
@@ -18,7 +23,8 @@ async function post(page: Page, path: string, bytes: Uint8Array, caller?: string
     headers: { "content-type": "application/x-protobuf", ...(caller ? { "x-slop-session": caller } : {}) },
     data: Buffer.from(bytes),
   });
-  if (!response.ok()) throw new Error(`${path}: ${response.status()} ${fromBinary(ErrorSchema, await response.body()).error}`);
+  if (!response.ok())
+    throw new Error(`${path}: ${response.status()} ${fromBinary(ErrorSchema, await response.body()).error}`);
 }
 
 async function palette(page: Page, title: string) {
@@ -29,15 +35,45 @@ async function palette(page: Page, title: string) {
   return dialog;
 }
 
-test("Agents groups and filters workers, runs session actions, and trashes a duplicate", async ({ page, request }, testInfo) => {
-  await post(page, "sessions", toBinary(SessionConfigSchema, create(SessionConfigSchema, {
-    name, project, cmd: "/bin/sleep 600", network: "host", autostart: false,
-    workers: { enabled: true, templates: [template] },
-  })));
-  await post(page, "templates", toBinary(SaveTemplateRequestSchema, create(SaveTemplateRequestSchema, { name: template, source: name })));
-  await post(page, "workers", toBinary(SpawnWorkerReqSchema, create(SpawnWorkerReqSchema, {
-    name: worker, project, template, body: "Agents sidebar fixture", durable: false,
-  })), name);
+test("Agents groups and filters workers, runs session actions, and trashes a duplicate", async ({
+  page,
+  request,
+}, testInfo) => {
+  await post(
+    page,
+    "sessions",
+    toBinary(
+      SessionConfigSchema,
+      create(SessionConfigSchema, {
+        name,
+        project,
+        cmd: "/bin/sleep 600",
+        network: "host",
+        autostart: false,
+        workers: { enabled: true, templates: [template] },
+      }),
+    ),
+  );
+  await post(
+    page,
+    "templates",
+    toBinary(SaveTemplateRequestSchema, create(SaveTemplateRequestSchema, { name: template, source: name })),
+  );
+  await post(
+    page,
+    "workers",
+    toBinary(
+      SpawnWorkerReqSchema,
+      create(SpawnWorkerReqSchema, {
+        name: worker,
+        project,
+        template,
+        body: "Agents sidebar fixture",
+        durable: false,
+      }),
+    ),
+    name,
+  );
   const diagnostics: string[] = [];
   page.on("pageerror", (error) => diagnostics.push(error.message));
   page.on("console", (message) => {
@@ -53,7 +89,13 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
     const head = tree.locator(".tree-head").filter({ hasText: project });
     await expect(head).toBeVisible();
     await head.click({ button: "right" });
-    await expect(page.getByRole("menuitem")).toHaveText(["Edit", "Duplicate", "Terminal (host)", "Spawn worker", "Delete (1 configured session)"]);
+    await expect(page.getByRole("menuitem")).toHaveText([
+      "Edit",
+      "Duplicate",
+      "Terminal (host)",
+      "Spawn worker",
+      "Delete (1 configured session)",
+    ]);
     await expect(page.getByRole("menuitem", { name: /Delete/ })).toBeDisabled();
     await page.keyboard.press("Escape");
     await expect(lead).toHaveClass(/down/);
@@ -76,7 +118,16 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
     await lead.hover();
     await lead.getByRole("button", { name: `Actions for ${name}` }).click();
     await expect(menu.getByRole("menuitem")).toHaveText([
-      "Start", "Terminal", "Edit label", "Delegate task", "Spawn worker", "Edit", "Duplicate", "Shell", "Storage", "Remove",
+      "Start",
+      "Terminal",
+      "Edit label",
+      "Delegate task",
+      "Spawn worker",
+      "Edit",
+      "Duplicate",
+      "Shell",
+      "Storage",
+      "Remove",
     ]);
     await expect(menu.getByRole("menuitem", { name: "Terminal" })).toBeDisabled();
     await page.screenshot({ path: testInfo.outputPath("agent-menu.png") });
@@ -116,7 +167,11 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
     await page.getByRole("dialog").getByRole("button", { name: "Delete agent" }).click();
     await expect(duplicate).toHaveCount(0);
     const inventory = await page.request.get(base() + "/api/state?sizes=false");
-    expect(fromBinary(StoredStatesSchema, await inventory.body()).entries.some((e) => e.kind === "trash" && e.session === name + "-2")).toBe(true);
+    expect(
+      fromBinary(StoredStatesSchema, await inventory.body()).entries.some(
+        (e) => e.kind === "trash" && e.session === name + "-2",
+      ),
+    ).toBe(true);
     await lead.click({ button: "right" });
     await menu.getByRole("menuitem", { name: "Edit label" }).click();
     await label.getByRole("button", { name: "Remove" }).click();
@@ -128,7 +183,9 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
     await menu.getByRole("menuitem", { name: "Shell" }).click();
     const shell = tree.locator(".role-errand").filter({ hasNotText: "E2E-" });
     await expect(shell).toHaveCount(1);
-    await expect(page.getByRole("textbox", { name: `Terminal input for ${await shell.getAttribute("data-session")}` })).toBeFocused();
+    await expect(
+      page.getByRole("textbox", { name: `Terminal input for ${await shell.getAttribute("data-session")}` }),
+    ).toBeFocused();
     await shell.click({ button: "right" });
     await menu.getByRole("menuitem", { name: "Stop" }).click();
     await expect(shell).toHaveCount(0);
@@ -140,18 +197,31 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
   } finally {
     // Release this device's saved filter and folds. The settings import test shares
     // the daemon and exercises its first-run eligibility.
-    const device = await page.evaluate(() => JSON.parse(localStorage.getItem("slopworld.preferences.v1.device") ?? "null"));
+    const device = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem("slopworld.preferences.v1.device") ?? "null"),
+    );
     await page.close();
     if (device) {
       const path = base() + "/api/client/preferences/" + encodeURIComponent(device);
-      await expect.poll(async () => {
-        const previous = fromBinary(ClientPreferencesSchema, await (await request.get(path)).body());
-        return (await request.put(path, { headers: { "content-type": "application/x-protobuf" },
-          data: Buffer.from(toBinary(ClientPreferencesUpdateSchema, create(ClientPreferencesUpdateSchema, {
-            expectedRevision: previous.revision, deviceJson: "{}",
-          }))),
-        })).status();
-      }).toBe(200);
+      await expect
+        .poll(async () => {
+          const previous = fromBinary(ClientPreferencesSchema, await (await request.get(path)).body());
+          return (
+            await request.put(path, {
+              headers: { "content-type": "application/x-protobuf" },
+              data: Buffer.from(
+                toBinary(
+                  ClientPreferencesUpdateSchema,
+                  create(ClientPreferencesUpdateSchema, {
+                    expectedRevision: previous.revision,
+                    deviceJson: "{}",
+                  }),
+                ),
+              ),
+            })
+          ).status();
+        })
+        .toBe(200);
     }
     for (const session of [worker, name + "-2", name]) {
       await request.delete(`${base()}/api/sessions/${session}`);
@@ -172,9 +242,19 @@ test("Resume lists supported agents and reports missing conversation history", a
   try {
     for (const provider of providers) {
       const session = "history-" + provider;
-      await post(page, "sessions", toBinary(SessionConfigSchema, create(SessionConfigSchema, {
-        name: session, project, cmd: provider, autostart: false,
-      })));
+      await post(
+        page,
+        "sessions",
+        toBinary(
+          SessionConfigSchema,
+          create(SessionConfigSchema, {
+            name: session,
+            project,
+            cmd: provider,
+            autostart: false,
+          }),
+        ),
+      );
       await expect(row(page, session)).toBeVisible();
       const list = await palette(page, "Agent: Resume");
       await list.getByText(new RegExp(session)).click();
@@ -190,9 +270,20 @@ test("Resume lists supported agents and reports missing conversation history", a
 
 test("an agent that stops under its open terminal shows Agent is stopped with its actions", async ({ page }) => {
   const agent = "stopped-probe";
-  await post(page, "sessions", toBinary(SessionConfigSchema, create(SessionConfigSchema, {
-    name: agent, project, cmd: "/bin/sleep 600", network: "host", autostart: false,
-  })));
+  await post(
+    page,
+    "sessions",
+    toBinary(
+      SessionConfigSchema,
+      create(SessionConfigSchema, {
+        name: agent,
+        project,
+        cmd: "/bin/sleep 600",
+        network: "host",
+        autostart: false,
+      }),
+    ),
+  );
   try {
     await post(page, `sessions/${agent}/start`, new Uint8Array());
     await page.goto(base());
@@ -209,7 +300,9 @@ test("an agent that stops under its open terminal shows Agent is stopped with it
     await expect(grid).toBeHidden();
     await expect(page.getByRole("textbox", { name: `Terminal input for ${agent}` })).toBeVisible();
   } finally {
-    await page.request.post(`${base()}/api/sessions/${agent}/stop`, { headers: { "content-type": "application/x-protobuf" } });
+    await page.request.post(`${base()}/api/sessions/${agent}/stop`, {
+      headers: { "content-type": "application/x-protobuf" },
+    });
     await page.request.delete(`${base()}/api/sessions/${agent}`);
   }
 });

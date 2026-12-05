@@ -1,7 +1,7 @@
 import { rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { ClientMessageSchema, EventSchema } from "../src/protocol/gen/slopworld_pb";
 
 // Terminal history while output streams (`TerminalHistory`): live rows rebuilt from row
@@ -43,7 +43,9 @@ async function openOwnShell(page: Page) {
   shell = (await input.getAttribute("aria-label"))!.replace("Terminal input for ", "");
 }
 
-test("an inline UI streaming below a history reader keeps rows in place and the reader in history", async ({ page }) => {
+test("an inline UI streaming below a history reader keeps rows in place and the reader in history", async ({
+  page,
+}) => {
   test.setTimeout(120_000);
   const script = join(dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!), "stream.py");
   await writeFile(script, SCRIPT);
@@ -54,8 +56,19 @@ test("an inline UI streaming below a history reader keeps rows in place and the 
 
     // Record every live frame the page builds, by sequence.
     await page.evaluate((name) => {
-      const app = (window as unknown as { slopApp: { hub: { openTerminal(name: string): { feed: {
-        live: { get(): { seq: bigint; lines: readonly string[] } | null; subscribe?(fn: () => void): void } } } } } }).slopApp;
+      const app = (
+        window as unknown as {
+          slopApp: {
+            hub: {
+              openTerminal(name: string): {
+                feed: {
+                  live: { get(): { seq: bigint; lines: readonly string[] } | null; subscribe?(fn: () => void): void };
+                };
+              };
+            };
+          };
+        }
+      ).slopApp;
       const { feed } = app.hub.openTerminal(name);
       const seen = new Map<string, string[]>();
       const views: { scrolled: number; off: number; lines: string[] }[] = [];
@@ -63,7 +76,9 @@ test("an inline UI streaming below a history reader keeps rows in place and the 
       setInterval(() => {
         const frame = feed.live.get();
         if (frame) seen.set(String(frame.seq), [...frame.lines]);
-        const view = (feed as unknown as { history: { get(): { off: number; lines: readonly string[] } | null } }).history.get();
+        const view = (
+          feed as unknown as { history: { get(): { off: number; lines: readonly string[] } | null } }
+        ).history.get();
         // A view is built at one count and then pinned: its rows are checked against the
         // count when its lines were built, and only rows already in history then.
         const scrolledNow = (frame as unknown as { scrolled: number } | null)?.scrolled ?? 0;
@@ -92,13 +107,20 @@ test("an inline UI streaming below a history reader keeps rows in place and the 
       const view = message.payload.value;
       if (view.name === session() && view.off === 0 && view.requestId === 0n) {
         truth.set(String(view.seq), [...view.lines]);
-        view.lines.forEach((line, row) => rows.set(Number(view.scrolled) + row, line));
+        for (const [row, line] of view.lines.entries()) rows.set(Number(view.scrolled) + row, line);
       }
     };
-    await new Promise((resolve) => { socket.onopen = resolve; });
-    socket.send(toBinary(ClientMessageSchema, create(ClientMessageSchema, {
-      payload: { case: "sub", value: { name: session(), rowDelta: false } },
-    })));
+    await new Promise((resolve) => {
+      socket.onopen = resolve;
+    });
+    socket.send(
+      toBinary(
+        ClientMessageSchema,
+        create(ClientMessageSchema, {
+          payload: { case: "sub", value: { name: session(), rowDelta: false } },
+        }),
+      ),
+    );
 
     const input = terminalInput(page);
     await input.pressSequentially(`python3 ${script}`);
@@ -109,7 +131,8 @@ test("an inline UI streaming below a history reader keeps rows in place and the 
     for (const by of [3, 2, 5, 10]) {
       await page.waitForTimeout(250);
       const next = await page.evaluate((by) => {
-        const feed = (window as unknown as { feedForTest: { scrollBy(n: number): void; position: number } }).feedForTest;
+        const feed = (window as unknown as { feedForTest: { scrollBy(n: number): void; position: number } })
+          .feedForTest;
         const before = feed.position;
         feed.scrollBy(by);
         return { before, after: feed.position };
@@ -117,13 +140,17 @@ test("an inline UI streaming below a history reader keeps rows in place and the 
       expect(next.before, "the reader stayed in history while output streamed").toBeGreaterThanOrEqual(position);
       position = next.after;
     }
-    await expect.poll(() => [...truth.values()].some((lines) => lines.some((line) => line.includes("stream-done"))),
-      { timeout: 60_000 }).toBe(true);
+    await expect
+      .poll(() => [...truth.values()].some((lines) => lines.some((line) => line.includes("stream-done"))), {
+        timeout: 60_000,
+      })
+      .toBe(true);
     await page.waitForTimeout(500);
     socket.close();
 
-    const seen = new Map<string, string[]>(await page.evaluate(() =>
-      [...(window as unknown as { seen: Map<string, string[]> }).seen.entries()]));
+    const seen = new Map<string, string[]>(
+      await page.evaluate(() => [...(window as unknown as { seen: Map<string, string[]> }).seen.entries()]),
+    );
     let compared = 0;
     const strip = (lines: string[]) => lines.map((line) => line.replace(/\x1b\[[0-9;:?]*[A-Za-z]/g, "").trimEnd());
     for (const [seq, lines] of seen) {
@@ -132,8 +159,9 @@ test("an inline UI streaming below a history reader keeps rows in place and the 
       compared++;
       expect(strip(lines), `seq ${seq}`).toEqual(strip(expected));
     }
-    const views: { scrolled: number; off: number; lines: string[] }[] = await page.evaluate(() =>
-      (window as unknown as { views: never }).views);
+    const views: { scrolled: number; off: number; lines: string[] }[] = await page.evaluate(
+      () => (window as unknown as { views: never }).views,
+    );
     const strip1 = (line: string) => line.replace(/\x1b\[[0-9;:?]*[A-Za-z]/g, "").trimEnd();
     let wrong = 0;
     let checked = 0;
@@ -145,7 +173,10 @@ test("an inline UI streaming below a history reader keeps rows in place and the 
         if (expected === undefined) return;
         checked++;
         if (strip1(expected) !== strip1(line)) {
-          if (wrong++ < 5) console.error(`history row ${view.scrolled + global} (off ${view.off}): shown ${JSON.stringify(strip1(line))} expected ${JSON.stringify(strip1(expected))}`);
+          if (wrong++ < 5)
+            console.error(
+              `history row ${view.scrolled + global} (off ${view.off}): shown ${JSON.stringify(strip1(line))} expected ${JSON.stringify(strip1(expected))}`,
+            );
         }
       });
     }

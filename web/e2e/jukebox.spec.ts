@@ -46,10 +46,18 @@ test("History lists the daemon's likes, copies a field and edits the document", 
   const url = process.env.SLOPWORLD_E2E_URL!;
   const liked = await page.request.post(`${url}/api/jukebox/likes`, {
     headers: { "content-type": "application/x-protobuf" },
-    data: Buffer.from(toBinary(JukeboxLikeSchema, create(JukeboxLikeSchema, {
-      at: "2026-12-04T10:00:00Z", source: "E2E Radio", artist: "E2E Artist", title: "E2E Song",
-      originalTitle: "E2E ARTIST - E2E SONG (radio edit)",
-    }))),
+    data: Buffer.from(
+      toBinary(
+        JukeboxLikeSchema,
+        create(JukeboxLikeSchema, {
+          at: "2026-12-04T10:00:00Z",
+          source: "E2E Radio",
+          artist: "E2E Artist",
+          title: "E2E Song",
+          originalTitle: "E2E ARTIST - E2E SONG (radio edit)",
+        }),
+      ),
+    ),
   });
   expect(liked.ok(), await liked.text()).toBe(true);
   await page.goto(url);

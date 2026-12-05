@@ -84,7 +84,7 @@ export function flatten(roots: readonly TreeNode[], folded: ReadonlySet<string>)
 
 /** Session names in display order, for position and cycling shortcuts. */
 export function sessionOrder(rows: readonly FlatRow[]): string[] {
-  return rows.flatMap(({ node }) => node.kind === "session" ? [node.name] : []);
+  return rows.flatMap(({ node }) => (node.kind === "session" ? [node.name] : []));
 }
 
 /** Every node id in the tree, folded or not. */

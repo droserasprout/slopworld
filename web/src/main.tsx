@@ -1,26 +1,26 @@
 //! Entry point: pick the shell transport, build the long-lived owners, render.
 
 import { render } from "@solidjs/web";
-import { workspaceCommands } from "./app/commands";
-import { AppCtx, installApp, type AppContext } from "./app/context";
 import { clientUpdate, watchBundleUpdates } from "./app/bundleUpdates";
+import { workspaceCommands } from "./app/commands";
+import { type AppContext, AppCtx, installApp } from "./app/context";
 import { watchLayoutRedraw } from "./app/layoutRedraw";
-import { watchReaderPanes } from "./views/readers/hostReaders";
-import { watchReaderFiles } from "./views/readers/readerRefresh";
 import { createServices } from "./app/services";
 import { Hub } from "./hub/hub";
 import { guardMiddleClickPaste } from "./platform/clipboard";
 import { suppressNativeContextMenu } from "./platform/contextMenu";
 import { bindVisualViewport } from "./platform/viewport";
 import { bindWindow } from "./platform/window";
+import { watchReaderPanes } from "./views/readers/hostReaders";
+import { watchReaderFiles } from "./views/readers/readerRefresh";
 import "./sidebar/index";
 import { SidebarModel } from "./sidebar/tree/model";
 import { selectTransport } from "./transport";
 import { App } from "./ui/App";
 import { applyAppearance } from "./ui/themes/themes";
 import "./views/index";
-import { bindPreferences } from "./views/settings/bindings";
 import { isKnownView } from "./views/registry";
+import { bindPreferences } from "./views/settings/bindings";
 import { CommandRegistry } from "./workspace/commands";
 import { Workspace } from "./workspace/workspace";
 import "./ui/theme.css";

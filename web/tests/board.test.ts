@@ -1,22 +1,50 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import {
-  BoardCardSchema, BoardColumnSchema, BoardLinkSchema, ProjectBoardSchema, SessionViewSchema, TaskSchema,
-  type BoardCard, type ProjectBoard,
+  type BoardCard,
+  BoardCardSchema,
+  BoardColumnSchema,
+  BoardLinkSchema,
+  type ProjectBoard,
+  ProjectBoardSchema,
+  SessionViewSchema,
+  TaskSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import {
-  assigneeChoices, assigneeLabel, boardColumns, boardLabel, cardMatches, checklistProgress, initials, labelHue,
-  labelSuggestions, priorityLabel, linkKinds, linkLabel, linkReady,
-  linkSuggestions, resolveCard, shownBoard, storedTarget, suggestionText, type LinkContext,
+  assigneeChoices,
+  assigneeLabel,
+  boardColumns,
+  boardLabel,
+  cardMatches,
+  checklistProgress,
+  initials,
+  type LinkContext,
+  labelHue,
+  labelSuggestions,
+  linkKinds,
+  linkLabel,
+  linkReady,
+  linkSuggestions,
+  priorityLabel,
+  resolveCard,
+  shownBoard,
+  storedTarget,
+  suggestionText,
 } from "../src/views/board/boardModel";
 
 const session = (fields: MessageInitShape<typeof SessionViewSchema>) => create(SessionViewSchema, fields);
 const card = (id: string, fields: MessageInitShape<typeof BoardCardSchema> = {}): BoardCard =>
   create(BoardCardSchema, { id, key: id.toUpperCase(), title: `Title ${id}`, ...fields });
 
-function board(id: string, columns: Record<string, BoardCard[]>, fields: MessageInitShape<typeof ProjectBoardSchema> = {}): ProjectBoard {
+function board(
+  id: string,
+  columns: Record<string, BoardCard[]>,
+  fields: MessageInitShape<typeof ProjectBoardSchema> = {},
+): ProjectBoard {
   return create(ProjectBoardSchema, {
-    id, name: id, prefix: "B",
+    id,
+    name: id,
+    prefix: "B",
     columns: Object.entries(columns).map(([name, cards]) => create(BoardColumnSchema, { id: name, name, cards })),
     ...fields,
   });
@@ -26,7 +54,10 @@ const ids = (cards: readonly BoardCard[]) => cards.map((each) => each.id);
 
 describe("board filters", () => {
   const sample = board("b", {
-    todo: [card("a", { title: "Fix login", assignee: "host" }), card("b", { description: "flaky TEST", assignee: "bot" })],
+    todo: [
+      card("a", { title: "Fix login", assignee: "host" }),
+      card("b", { description: "flaky TEST", assignee: "bot" }),
+    ],
     done: [card("c", { previousKeys: ["OLD-7"] })],
   });
 
@@ -53,21 +84,28 @@ describe("pending moves", () => {
 
   it("shows a card move before the daemon answers", () => {
     const columns = boardColumns(sample, "", null, { kind: "card", card: "a", column: "done", before: "d" });
-    expect(columns.map((column) => ids(column.cards))).toEqual([["b", "c"], ["a", "d"]]);
+    expect(columns.map((column) => ids(column.cards))).toEqual([
+      ["b", "c"],
+      ["a", "d"],
+    ]);
   });
 
   it("appends a card when before is empty, and reorders within a list", () => {
-    expect(ids(boardColumns(sample, "", null, { kind: "card", card: "a", column: "todo", before: "" })[0]!.cards))
-      .toEqual(["b", "c", "a"]);
-    expect(ids(boardColumns(sample, "", null, { kind: "card", card: "c", column: "todo", before: "a" })[0]!.cards))
-      .toEqual(["c", "a", "b"]);
+    expect(
+      ids(boardColumns(sample, "", null, { kind: "card", card: "a", column: "todo", before: "" })[0]!.cards),
+    ).toEqual(["b", "c", "a"]);
+    expect(
+      ids(boardColumns(sample, "", null, { kind: "card", card: "c", column: "todo", before: "a" })[0]!.cards),
+    ).toEqual(["c", "a", "b"]);
   });
 
   it("moves a list before another or to the end", () => {
-    expect(boardColumns(sample, "", null, { kind: "column", column: "done", before: "todo" }).map((column) => column.id))
-      .toEqual(["done", "todo"]);
-    expect(boardColumns(sample, "", null, { kind: "column", column: "todo", before: "" }).map((column) => column.id))
-      .toEqual(["done", "todo"]);
+    expect(
+      boardColumns(sample, "", null, { kind: "column", column: "done", before: "todo" }).map((column) => column.id),
+    ).toEqual(["done", "todo"]);
+    expect(
+      boardColumns(sample, "", null, { kind: "column", column: "todo", before: "" }).map((column) => column.id),
+    ).toEqual(["done", "todo"]);
   });
 
   it("ignores a move whose card has gone", () => {
@@ -85,9 +123,19 @@ describe("assignees and labels", () => {
 
   it("lists Unassigned, You, agents before workers, then names only on cards", () => {
     const sample = board("b", { todo: [card("a", { assignee: "zed" }), card("b", { assignee: "alice" })] });
-    const choices = assigneeChoices(sample, [session({ name: "w1", worker: { enabled: true } }), session({ name: "bob", worker: { enabled: false } }), session({ name: "alice" })]);
-    expect(choices.map((choice) => choice.label))
-      .toEqual(["Unassigned", "You", "Agent · alice", "Agent · bob", "Worker · w1", "zed"]);
+    const choices = assigneeChoices(sample, [
+      session({ name: "w1", worker: { enabled: true } }),
+      session({ name: "bob", worker: { enabled: false } }),
+      session({ name: "alice" }),
+    ]);
+    expect(choices.map((choice) => choice.label)).toEqual([
+      "Unassigned",
+      "You",
+      "Agent · alice",
+      "Agent · bob",
+      "Worker · w1",
+      "zed",
+    ]);
   });
 
   it("offers only agents and workers, classified as the sidebar does", () => {
@@ -124,7 +172,9 @@ describe("card links", () => {
   const there = board("there", { todo: [card("c", { key: "K-1" }), card("d", { key: "X-9", title: "Elsewhere" })] });
   const task = create(TaskSchema, { id: "t1", body: "Do the thing", status: "working" });
   const context: LinkContext = {
-    boards: [here, there], board: here, tasks: [task],
+    boards: [here, there],
+    board: here,
+    tasks: [task],
     worktrees: [{ path: "/w/feature", project: "proj", label: "feature" }],
   };
 
@@ -164,9 +214,14 @@ describe("card links", () => {
     expect(linkSuggestions("card", "else", owner, context).map((choice) => choice.value)).toEqual(["d"]);
     expect(linkSuggestions("card", "", owner, context).map((choice) => choice.value)).not.toContain("a");
     expect(linkSuggestions("task", "thing", owner, context).map((choice) => choice.value)).toEqual(["t1"]);
-    expect(linkSuggestions("worktree", "", owner, context)[0]).toEqual({ value: "/w/feature", label: "proj / feature" });
+    expect(linkSuggestions("worktree", "", owner, context)[0]).toEqual({
+      value: "/w/feature",
+      label: "proj / feature",
+    });
     const many = board("many", { todo: Array.from({ length: 9 }, (_, i) => card(`m${i}`)) });
-    expect(linkSuggestions("card", "", many.columns[0]!.cards[0]!, { ...context, boards: [many], board: many })).toHaveLength(6);
+    expect(
+      linkSuggestions("card", "", many.columns[0]!.cards[0]!, { ...context, boards: [many], board: many }),
+    ).toHaveLength(6);
   });
 
   it("fills a picked card by key when the key resolves back to it", () => {
@@ -207,7 +262,12 @@ describe("labels, priority and checklist", () => {
   it("names priorities and counts finished checklist items", () => {
     expect(priorityLabel("")).toBe("No priority");
     expect(priorityLabel("urgent")).toBe("Urgent");
-    const checked = card("c", { checklist: [{ id: 1n, text: "x", done: true }, { id: 2n, text: "y" }] });
+    const checked = card("c", {
+      checklist: [
+        { id: 1n, text: "x", done: true },
+        { id: 2n, text: "y" },
+      ],
+    });
     expect(checklistProgress(checked)).toEqual({ done: 1, total: 2 });
   });
 });

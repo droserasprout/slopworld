@@ -19,7 +19,11 @@ describe("dialog geometry", () => {
   });
 
   it("resizes from the corner without going below the minimum", () => {
-    expect(resizeRect(start, 100, 50, { width: 150, height: 150 }, viewport)).toEqual({ ...start, width: 500, height: 350 });
+    expect(resizeRect(start, 100, 50, { width: 150, height: 150 }, viewport)).toEqual({
+      ...start,
+      width: 500,
+      height: 350,
+    });
     expect(resizeRect(start, -1000, -1000, { width: 400, height: 300 }, viewport)).toEqual(start);
   });
 

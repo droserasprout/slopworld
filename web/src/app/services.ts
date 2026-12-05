@@ -6,15 +6,15 @@
 
 import type { Hub } from "../hub/hub";
 import { BoardsService } from "./services/boards";
+import { createLaunchCatalog } from "./services/catalog";
+import { FilesService } from "./services/files";
 import { GitService } from "./services/git";
 import { JukeboxService } from "./services/jukebox";
 import { LibraryService } from "./services/library";
-import { FilesService } from "./services/files";
 import { PreferencesService } from "./services/preferences";
 import { ProjectsService } from "./services/projects";
 import { ReadersService } from "./services/readers";
 import { SearchService } from "./services/search";
-import { createLaunchCatalog } from "./services/catalog";
 import { Sessions } from "./services/sessions";
 import { Tasks } from "./services/tasks";
 import { createUsage } from "./services/usage";

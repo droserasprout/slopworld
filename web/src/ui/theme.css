@@ -77,5 +77,9 @@
   --space-3: calc(6px * var(--ui-scale, 1));
   --space-4: calc(9px * var(--ui-scale, 1));
 }
-:root[data-sidebar-side="right"] .app .activity { order: 2; }
-:root[data-sidebar-side="right"] .app .sidebar { order: 1; }
+:root[data-sidebar-side="right"] .app .activity {
+  order: 2;
+}
+:root[data-sidebar-side="right"] .app .sidebar {
+  order: 1;
+}

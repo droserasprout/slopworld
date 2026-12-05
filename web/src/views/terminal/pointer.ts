@@ -7,10 +7,10 @@
 import type { TerminalFeed } from "../../hub/terminal";
 import type { ClipboardHost, ClipboardSelection } from "../../platform/clipboard";
 import type { Frame } from "../../terminal/frames";
-import { pathLinkAt, urlAt, type LinkSpan, type TerminalPathRequest } from "../../terminal/links";
+import { type LinkSpan, pathLinkAt, type TerminalPathRequest, urlAt } from "../../terminal/links";
 import type { TerminalRenderer } from "../../terminal/renderer";
-import { contentColumns, Selection, type Cell } from "../../terminal/selection";
-import { openMenu, type MenuItem } from "../../ui/kit/overlay";
+import { type Cell, contentColumns, Selection } from "../../terminal/selection";
+import { type MenuItem, openMenu } from "../../ui/kit/overlay";
 
 interface Pane {
   host(): HTMLDivElement;
@@ -145,8 +145,13 @@ export class TerminalPointer {
       event.preventDefault();
       if (this.#bubble?.kind === "hold") this.#showBubble(null);
       const touch: Touch = {
-        id: event.pointerId, startX: event.clientX, startY: event.clientY, lastY: event.clientY,
-        moved: false, held: false, timer: 0,
+        id: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        lastY: event.clientY,
+        moved: false,
+        held: false,
+        timer: 0,
       };
       if (!this.#touchSelecting) {
         touch.timer = window.setTimeout(() => {
@@ -187,14 +192,13 @@ export class TerminalPointer {
       }
     }
     this.clear();
-    const forwarded = !event.shiftKey && !feed.historyOff && frame.appMouse &&
-      feed.mouse("press", cell.col, cell.row);
+    const forwarded = !event.shiftKey && !feed.historyOff && frame.appMouse && feed.mouse("press", cell.col, cell.row);
     if (forwarded) {
       this.#click = null;
     } else {
       const click = this.#click;
       const nearby = click && Math.abs(cell.col - click.cell.col) <= 1 && cell.row === click.cell.row;
-      const count = nearby && event.timeStamp - click.time <= 450 ? click.count % 3 + 1 : 1;
+      const count = nearby && event.timeStamp - click.time <= 450 ? (click.count % 3) + 1 : 1;
       this.#click = { cell, time: event.timeStamp, count };
       // A double-click past the row's text selects nothing (`DoubleClickSelect`).
       const blank = count === 2 && cell.col >= contentColumns(frame.lines[cell.row] ?? "", frame.cols);
@@ -305,8 +309,12 @@ export class TerminalPointer {
 
   liveChanged(previous: Frame | null, next: Frame | null): void {
     if (!previous || !next) return;
-    if (next.altScreen !== previous.altScreen || next.cols !== previous.cols ||
-        next.rows !== previous.rows || next.history < previous.history) {
+    if (
+      next.altScreen !== previous.altScreen ||
+      next.cols !== previous.cols ||
+      next.rows !== previous.rows ||
+      next.history < previous.history
+    ) {
       this.cancel();
       this.clear();
       return;
@@ -335,7 +343,8 @@ export class TerminalPointer {
   /** Underline the URL under the pointer while the pane is focused. */
   #trackHover(event: PointerEvent, frame: Frame | null): void {
     const box = this.pane.canvas().getBoundingClientRect();
-    const inside = event.clientX >= box.left && event.clientX < box.right && event.clientY >= box.top && event.clientY < box.bottom;
+    const inside =
+      event.clientX >= box.left && event.clientX < box.right && event.clientY >= box.top && event.clientY < box.bottom;
     const link = frame && inside && event.pointerType !== "touch" ? urlAt(frame, this.cellAt(event, frame)) : undefined;
     const key = link ? link.href + JSON.stringify(link.spans) : null;
     if (key === this.#hovered) return;
@@ -421,7 +430,9 @@ export class TerminalPointer {
   menu(event: MouseEvent): void {
     event.preventDefault();
     // A long press is the bubble's: drop the browser's own long-press menu.
-    const touch = (event as PointerEvent).pointerType === "touch" || this.#touch ||
+    const touch =
+      (event as PointerEvent).pointerType === "touch" ||
+      this.#touch ||
       event.timeStamp - this.#touchEnded < TOUCH_MENU_GRACE_MS;
     if (touch) return;
     this.#openMenu(event.clientX, event.clientY);
@@ -441,7 +452,9 @@ export class TerminalPointer {
       url: frame ? urlAt(frame, this.cellAt({ clientX, clientY }, frame))?.href : undefined,
       selection: this.#selection?.copy() ?? null,
       current,
-      copySelection: () => { this.copy(); },
+      copySelection: () => {
+        this.copy();
+      },
       selectAll: () => this.selectAll(),
     });
     openMenu(clientX, clientY, items, { keepFocus: touch });

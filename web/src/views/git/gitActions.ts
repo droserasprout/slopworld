@@ -2,7 +2,7 @@
 //! a success notice and a failure notice, the status refresh is the service's.
 
 import type { AppContext } from "../../app/context";
-import { hasStaged, type GitOperation, type GitRepo } from "../../app/services/git";
+import { type GitOperation, type GitRepo, hasStaged } from "../../app/services/git";
 import type { BrowseScope } from "../../app/services/projects";
 import { fail } from "../../ui/kit/failure";
 import { showNotice } from "../../ui/kit/notice";
@@ -38,7 +38,7 @@ export function commitStaged(app: AppContext, scope: BrowseScope): void {
     title: `Commit '${scope.label}'`,
     note: "Only staged changes will be committed.",
     action: "Commit",
-    validate: (message) => message.trim() ? null : "Enter a commit message.",
+    validate: (message) => (message.trim() ? null : "Enter a commit message."),
     submit: async (message) => {
       const current = app.services.git.known(scope.key);
       if (!current || !hasStaged(current)) throw new Error("no staged changes to commit");

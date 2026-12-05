@@ -1,4 +1,4 @@
-import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
+import { create, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 import { Sessions } from "../src/app/services/sessions";
 import { Tasks } from "../src/app/services/tasks";
@@ -6,15 +6,23 @@ import { createUsage } from "../src/app/services/usage";
 import { resetDeadline } from "../src/app/services/usageFormat";
 import { Hub, type HubClock } from "../src/hub/hub";
 import {
-  AckSchema, ConfigResultSchema, EventSchema, SessionsReplySchema,
-  SessionViewSchema, TasksReplySchema, UsageSnapshotSchema,
+  AckSchema,
+  ConfigResultSchema,
+  EventSchema,
+  SessionsReplySchema,
+  type SessionViewSchema,
+  TasksReplySchema,
+  UsageSnapshotSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
 
 function pending<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
   return { promise, resolve, reject };
 }
 
@@ -42,9 +50,12 @@ type SessionInit = MessageInitShape<typeof SessionViewSchema>;
 
 const nextTurn = () => new Promise((done) => setTimeout(done, 0));
 const ack = toBinary(AckSchema, create(AckSchema, { ok: true }));
-const catalogBytes = (sessions: SessionInit[]) => toBinary(SessionsReplySchema, create(SessionsReplySchema, { sessions }));
+const catalogBytes = (sessions: SessionInit[]) =>
+  toBinary(SessionsReplySchema, create(SessionsReplySchema, { sessions }));
 const agent = (name: string, stateId: string, runId = 1n): SessionInit => ({
-  name, launch: { stateId }, runtime: { alive: true, runId },
+  name,
+  launch: { stateId },
+  runtime: { alive: true, runId },
 });
 
 class TestDaemon implements Transport {
@@ -70,9 +81,12 @@ class TestDaemon implements Transport {
     }
     if (method === "PUT" && path.startsWith("/api/sessions/")) return this.nextUpdate ?? ack;
     if (path === "/api/config") {
-      return toBinary(ConfigResultSchema, create(ConfigResultSchema, {
-        values: { session: [{ name: "old", stateId: "original", sandbox: ["pinned"], autostart: false }] },
-      }));
+      return toBinary(
+        ConfigResultSchema,
+        create(ConfigResultSchema, {
+          values: { session: [{ name: "old", stateId: "original", sandbox: ["pinned"], autostart: false }] },
+        }),
+      );
     }
     if (path === "/api/workers") {
       this.workerFailure = true;
@@ -90,25 +104,40 @@ class TestDaemon implements Transport {
     this.sockets.push(handlers);
     // Like `send_initial_snapshot`: the catalog and usage follow the open socket.
     setTimeout(() => {
-      handlers.message(toBinary(EventSchema, create(EventSchema, {
-        payload: { case: "sessions", value: { sessions: this.sessions } },
-      })));
+      handlers.message(
+        toBinary(
+          EventSchema,
+          create(EventSchema, {
+            payload: { case: "sessions", value: { sessions: this.sessions } },
+          }),
+        ),
+      );
       handlers.message(toBinary(EventSchema, create(EventSchema, { payload: { case: "usage", value: this.usage } })));
     }, 0);
     return { send() {}, close() {} };
   }
 
   invalidateSessions(...names: string[]) {
-    this.sockets.at(-1)!.message(toBinary(EventSchema, create(EventSchema, {
-      payload: { case: "sessions", value: { sessions: names.map((name) => ({ name })) } },
-    })));
+    this.sockets.at(-1)!.message(
+      toBinary(
+        EventSchema,
+        create(EventSchema, {
+          payload: { case: "sessions", value: { sessions: names.map((name) => ({ name })) } },
+        }),
+      ),
+    );
   }
 
   /** The daemon pushes the whole snapshot; the client applies it whole. */
   pushUsage() {
-    this.sockets.at(-1)!.message(toBinary(EventSchema, create(EventSchema, {
-      payload: { case: "usage", value: this.usage },
-    })));
+    this.sockets.at(-1)!.message(
+      toBinary(
+        EventSchema,
+        create(EventSchema, {
+          payload: { case: "usage", value: this.usage },
+        }),
+      ),
+    );
   }
 }
 

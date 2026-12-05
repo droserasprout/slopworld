@@ -122,9 +122,7 @@ export function normalize(node: LayoutNode | null): LayoutNode | null {
 export function addTab(root: LayoutNode | null, ref: PaneRef, groupId?: string): LayoutNode {
   if (!root) return group([ref]);
   const target = groupId ?? groups(root)[0]!.id;
-  return normalize(
-    mapGroups(root, (g) => (g.id === target ? { ...g, panes: [...g.panes, ref], active: ref.id } : g)),
-  )!;
+  return normalize(mapGroups(root, (g) => (g.id === target ? { ...g, panes: [...g.panes, ref], active: ref.id } : g)))!;
 }
 
 /** Place `ref` in a new group beside the group holding `paneId`. */

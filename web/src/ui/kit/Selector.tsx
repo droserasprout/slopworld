@@ -5,10 +5,10 @@
 //! framed checkbox lists with groups, locked and warning rows; tables have fixed and
 //! flexible columns.
 
-import { createSignal, For, Show, type Accessor } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { closeOverlay, openMenuUnder, type MenuItem, type MenuTone } from "./overlay";
+import { type Accessor, createSignal, For, Show } from "solid-js";
 import { Icon } from "./Icon";
+import { closeOverlay, type MenuItem, type MenuTone, openMenuUnder } from "./overlay";
 
 export interface SelectorOption<T> {
   readonly value?: T;
@@ -92,9 +92,12 @@ export function Selector<T>(props: {
         if (e.key !== "Enter" && e.key !== " " && e.key !== "ArrowDown") return;
         e.preventDefault();
         toggle(e.currentTarget);
-      }}>
+      }}
+    >
       <span class="selector-value">{current()}</span>
-      <span class="selector-arrow" aria-hidden="true"><Icon slot="chevron_down" /></span>
+      <span class="selector-arrow" aria-hidden="true">
+        <Icon slot="chevron_down" />
+      </span>
     </button>
   );
 }
@@ -109,12 +112,25 @@ export interface MultiChoice {
  * Several independent toggles behind one control (`UiSelector.MultiSelectRow`). The
  * summary lists the checked labels, or "None"; Space toggles without closing.
  */
-export function MultiSelect(props: { choices: () => readonly MultiChoice[]; summary?: () => string | undefined; disabled?: boolean; label?: string }) {
+export function MultiSelect(props: {
+  choices: () => readonly MultiChoice[];
+  summary?: () => string | undefined;
+  disabled?: boolean;
+  label?: string;
+}) {
   const [open, setOpen] = createSignal<number | null>(null);
   const [version, setVersion] = createSignal(0);
   const summary = () => {
     version();
-    return props.summary?.() ?? (props.choices().filter((choice) => choice.selected()).map((choice) => choice.label).join(", ") || "None");
+    return (
+      props.summary?.() ??
+      (props
+        .choices()
+        .filter((choice) => choice.selected())
+        .map((choice) => choice.label)
+        .join(", ") ||
+        "None")
+    );
   };
   const items = (): MenuItem[] =>
     props.choices().map((choice) => ({
@@ -157,18 +173,29 @@ export function MultiSelect(props: { choices: () => readonly MultiChoice[]; summ
         if (e.key !== "Enter" && e.key !== " " && e.key !== "ArrowDown") return;
         e.preventDefault();
         toggle(e.currentTarget);
-      }}>
+      }}
+    >
       <span class="selector-value">{summary()}</span>
-      <span class="selector-arrow" aria-hidden="true"><Icon slot="chevron_down" /></span>
+      <span class="selector-arrow" aria-hidden="true">
+        <Icon slot="chevron_down" />
+      </span>
     </button>
   );
 }
 
 /** A labelled form row with the control right-aligned (`UiSelector.DrawRow`). */
-export function FormRow(props: { class?: string; label: string; hint?: string; disabled?: boolean; children: JSX.Element }) {
+export function FormRow(props: {
+  class?: string;
+  label: string;
+  hint?: string;
+  disabled?: boolean;
+  children: JSX.Element;
+}) {
   return (
     <div class={["form-row", props.class, { disabled: props.disabled }]}>
-      <span class="form-row-label" title={props.hint}>{props.label}</span>
+      <span class="form-row-label" title={props.hint}>
+        {props.label}
+      </span>
       <div class="form-row-control">{props.children}</div>
     </div>
   );
@@ -190,7 +217,12 @@ export interface Choice {
  * A framed, scrolling checkbox list with optional group headings (`UiChoiceList`).
  * Adapters compute implicit and locked state; the list only reports changes.
  */
-export function ChoiceList(props: { choices: readonly Choice[]; empty: string; onChange: (key: string, on: boolean) => void; maxHeight?: string }) {
+export function ChoiceList(props: {
+  choices: readonly Choice[];
+  empty: string;
+  onChange: (key: string, on: boolean) => void;
+  maxHeight?: string;
+}) {
   const grouped = () => {
     const rows: ({ heading: string } | Choice)[] = [];
     let group: string | undefined;
@@ -206,7 +238,10 @@ export function ChoiceList(props: { choices: readonly Choice[]; empty: string; o
       <Show when={props.choices.length > 0} fallback={<div class="choice-empty">{props.empty}</div>}>
         <For each={grouped()}>
           {(row) => (
-            <Show when={"heading" in row ? row : null} fallback={<ChoiceRow choice={row as Choice} onChange={props.onChange} />}>
+            <Show
+              when={"heading" in row ? row : null}
+              fallback={<ChoiceRow choice={row as Choice} onChange={props.onChange} />}
+            >
               {(heading) => <div class="choice-heading">{heading().heading}</div>}
             </Show>
           )}
@@ -242,21 +277,38 @@ export interface Column<T> {
  * A compact settings table (`UiTable`): fixed columns keep their width, flexible ones
  * share the rest, and when the table is narrow fixed columns shrink together.
  */
-export function Table<T>(props: { columns: readonly Column<T>[]; rows: readonly T[]; empty?: string; key?: (row: T) => string }) {
-  const template = () => props.columns.map((column) => (column.width ? `minmax(0, ${column.width}px)` : "minmax(0, 1fr)")).join(" ");
+export function Table<T>(props: {
+  columns: readonly Column<T>[];
+  rows: readonly T[];
+  empty?: string;
+  key?: (row: T) => string;
+}) {
+  const template = () =>
+    props.columns.map((column) => (column.width ? `minmax(0, ${column.width}px)` : "minmax(0, 1fr)")).join(" ");
   return (
     <div class="kit-table" role="table" style={{ "grid-template-columns": template() }}>
       <div class="kit-table-row head" role="row">
         <For each={props.columns}>
-          {(column) => <div class={["kit-table-cell", column.align ?? "start"]} role="columnheader">{column.label}</div>}
+          {(column) => (
+            <div class={["kit-table-cell", column.align ?? "start"]} role="columnheader">
+              {column.label}
+            </div>
+          )}
         </For>
       </div>
-      <Show when={props.rows.length > 0} fallback={<div class="kit-table-empty">{props.empty ?? "Nothing to show."}</div>}>
+      <Show
+        when={props.rows.length > 0}
+        fallback={<div class="kit-table-empty">{props.empty ?? "Nothing to show."}</div>}
+      >
         <For each={props.rows}>
           {(row) => (
             <div class="kit-table-row" role="row">
               <For each={props.columns}>
-                {(column) => <div class={["kit-table-cell", column.align ?? "start"]} role="cell">{column.cell(row)}</div>}
+                {(column) => (
+                  <div class={["kit-table-cell", column.align ?? "start"]} role="cell">
+                    {column.cell(row)}
+                  </div>
+                )}
               </For>
             </div>
           )}
@@ -284,14 +336,19 @@ export function TabbedForm<K extends string>(props: {
   };
   return (
     <div class="tabbed-form">
-      <div class="tabbed-rail" role="tablist" aria-orientation="vertical" onKeyDown={(e) => {
-        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-          e.preventDefault();
-          move(e.key === "ArrowDown" ? 1 : -1);
-          const rail = e.currentTarget;
-          queueMicrotask(() => rail.querySelector<HTMLElement>(".tabbed-tab.active")?.focus());
-        }
-      }}>
+      <div
+        class="tabbed-rail"
+        role="tablist"
+        aria-orientation="vertical"
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            move(e.key === "ArrowDown" ? 1 : -1);
+            const rail = e.currentTarget;
+            queueMicrotask(() => rail.querySelector<HTMLElement>(".tabbed-tab.active")?.focus());
+          }
+        }}
+      >
         <For each={props.tabs}>
           {(tab) => (
             <button
@@ -300,7 +357,8 @@ export function TabbedForm<K extends string>(props: {
               class={["tabbed-tab", { active: tab.key === props.active() }]}
               aria-selected={tab.key === props.active() ? "true" : "false"}
               tabindex={tab.key === props.active() ? 0 : -1}
-              onClick={() => props.onSelect(tab.key)}>
+              onClick={() => props.onSelect(tab.key)}
+            >
               <span>{tab.label}</span>
               <Show when={tab.badge}>
                 <span class="tabbed-badge">{tab.badge}</span>
@@ -309,7 +367,9 @@ export function TabbedForm<K extends string>(props: {
           )}
         </For>
       </div>
-      <div class="tabbed-body" role="tabpanel">{props.children}</div>
+      <div class="tabbed-body" role="tabpanel">
+        {props.children}
+      </div>
       <Show when={props.footer}>
         <footer class="tabbed-footer dialog-actions">{props.footer}</footer>
       </Show>

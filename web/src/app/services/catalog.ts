@@ -15,9 +15,10 @@ export function createLaunchCatalog(hub: Hub) {
     async saveTemplate(body: RequestOf<"template", "PUT">, previous?: string) {
       const generation = requireConnection(hub);
       if (previous) await hub.call("template", "PUT", { params: { name: previous }, body });
-      else await hub.call("templates", "POST", {
-        body: { name: body.name, description: body.description, version: body.version, defaults: body.defaults },
-      });
+      else
+        await hub.call("templates", "POST", {
+          body: { name: body.name, description: body.description, version: body.version, defaults: body.defaults },
+        });
       requireConnection(hub, generation);
       void templates.refresh();
     },
@@ -25,7 +26,10 @@ export function createLaunchCatalog(hub: Hub) {
     async removeTemplate(template: { name: string; version: bigint }) {
       const generation = requireConnection(hub);
       try {
-        await hub.call("template", "DELETE", { params: { name: template.name }, query: { version: String(template.version) } });
+        await hub.call("template", "DELETE", {
+          params: { name: template.name },
+          query: { version: String(template.version) },
+        });
       } finally {
         if (generation === hub.generation) void templates.refresh();
       }

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { fileNameError } from "../src/ui/kit/fileNames";
 import { FilterSelection, MenuTree, placeRoot, placeSubmenu } from "../src/ui/kit/menuModel";
 import type { MenuItem } from "../src/ui/kit/overlay";
-import { fileNameError } from "../src/ui/kit/fileNames";
 
 function tree(items: readonly MenuItem[] | (() => readonly MenuItem[])) {
   const hooks = { close: vi.fn(), changed: vi.fn() };
@@ -117,9 +117,16 @@ describe("submenus", () => {
 describe("toggle rows", () => {
   it("refreshes a multi-selection row after pointer or Enter activation without closing", () => {
     let checked = false;
-    const { tree: t, hooks } = tree(() => [{
-      label: "Project", checked, keepOpen: true, run: () => { checked = !checked; },
-    }]);
+    const { tree: t, hooks } = tree(() => [
+      {
+        label: "Project",
+        checked,
+        keepOpen: true,
+        run: () => {
+          checked = !checked;
+        },
+      },
+    ]);
     t.activate(0, 0);
     expect(t.active.items[0]?.checked).toBe(true);
     key(t, "Enter");
@@ -149,12 +156,22 @@ describe("placement", () => {
   const screen = { width: 1000, height: 800 };
 
   it("hangs a selector menu under its control, at least as wide, and flips above at the bottom", () => {
-    expect(placeRoot({ width: 120, height: 200 }, { x: 10, y: 100, width: 180, height: 24 }, screen)).toEqual({ x: 10, y: 124, width: 180, height: 200 });
+    expect(placeRoot({ width: 120, height: 200 }, { x: 10, y: 100, width: 180, height: 24 }, screen)).toEqual({
+      x: 10,
+      y: 124,
+      width: 180,
+      height: 200,
+    });
     expect(placeRoot({ width: 120, height: 200 }, { x: 10, y: 700, width: 180, height: 24 }, screen).y).toBe(500);
   });
 
   it("keeps a pointer menu on screen", () => {
-    expect(placeRoot({ width: 200, height: 300 }, { x: 950, y: 700 }, screen)).toEqual({ x: 800, y: 500, width: 200, height: 300 });
+    expect(placeRoot({ width: 200, height: 300 }, { x: 950, y: 700 }, screen)).toEqual({
+      x: 800,
+      y: 500,
+      width: 200,
+      height: 300,
+    });
   });
 
   it("opens a submenu on the right, or on the left when the right edge is blocked", () => {

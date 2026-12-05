@@ -10,7 +10,11 @@ import type { BrowseScope, ProjectsService } from "./projects";
 
 export function checkoutPath(root: string, relative: string): string | undefined {
   if (!root.startsWith("/") || relative.split("/").some((part) => part === "." || part === "..")) return;
-  if (relative && (relative.startsWith("/") || relative.includes("//") || relative.endsWith("/") || relative.includes("\0"))) return;
+  if (
+    relative &&
+    (relative.startsWith("/") || relative.includes("//") || relative.endsWith("/") || relative.includes("\0"))
+  )
+    return;
   const directory = root.replace(/\/+$/, "") || "/";
   return relative ? `${directory === "/" ? "" : directory}/${relative}` : directory;
 }
@@ -45,7 +49,10 @@ export class FilesService {
   readonly themes: Resource<HighlightThemes>;
   readonly #listings = new Map<string, TreeListing>();
 
-  constructor(readonly hub: Hub, readonly projects: ProjectsService) {
+  constructor(
+    readonly hub: Hub,
+    readonly projects: ProjectsService,
+  ) {
     this.themes = new Resource(hub, { load: (hub) => hub.call("highlightThemes", "GET") });
     this.listingOptions.subscribe(() => this.refresh());
     this.projects.scopes.subscribe(() => this.refresh());
@@ -101,7 +108,9 @@ export class FilesService {
           load: async (hub) => {
             const { path } = this.#path(target);
             const { hidden, ignored } = this.listingOptions.get();
-            const result = await hub.call("browse", "GET", { query: { path, files: true, hidden, gitignore: !ignored } });
+            const result = await hub.call("browse", "GET", {
+              query: { path, files: true, hidden, gitignore: !ignored },
+            });
             if (result.path !== path) throw new Error("The daemon resolved this directory to a different path.");
             this.#path(target);
             return result;
@@ -116,7 +125,10 @@ export class FilesService {
       retain: () => {
         entry.users++;
         const release = entry.resource.retain();
-        return () => { entry.users--; release(); };
+        return () => {
+          entry.users--;
+          release();
+        };
       },
     };
   }
@@ -135,7 +147,8 @@ export class FilesService {
   /** Whether the path is still a file, and its change stamp. */
   async stat(target: FileTarget): Promise<{ isFile: boolean; stamp: string }> {
     const { current, path } = this.#path(target);
-    return this.hub.call("fileStat", "GET", { query: { path, root: current.root } })
+    return this.hub
+      .call("fileStat", "GET", { query: { path, root: current.root } })
       .then(({ isFile, stamp }) => ({ isFile, stamp }));
   }
 
@@ -152,7 +165,12 @@ export class FilesService {
     return this.hub.call("highlight", "POST", { body }).then((reply) => reply.text);
   }
 
-  async mutate(target: FileTarget, method: "POST" | "PUT" | "DELETE", name?: string, kind?: "file" | "folder"): Promise<void> {
+  async mutate(
+    target: FileTarget,
+    method: "POST" | "PUT" | "DELETE",
+    name?: string,
+    kind?: "file" | "folder",
+  ): Promise<void> {
     const { path } = this.#path(target);
     if (!target.path && method !== "POST") throw new Error("Choose a file or folder inside the checkout.");
     if (method !== "DELETE" && (!name || name === "." || name === ".." || /[/\0]/.test(name))) {
@@ -184,8 +202,15 @@ export class FilesService {
     return this.#write(async () => {
       const result = await this.hub.call("run", "POST", {
         body: {
-          project: current.project, worktree: current.worktree, host, temp: host, kind: "shell",
-          path, command, hold: true, label: `fa-${baseName(path)}`,
+          project: current.project,
+          worktree: current.worktree,
+          host,
+          temp: host,
+          kind: "shell",
+          path,
+          command,
+          hold: true,
+          label: `fa-${baseName(path)}`,
         },
       });
       if (!result.ok || !result.session) throw new Error("The daemon did not start a terminal.");
@@ -198,12 +223,19 @@ export class FilesService {
     const { current, path } = this.#path(target);
     const cwd = directory ? path : path.slice(0, path.lastIndexOf("/")) || "/";
     // Host errands take argv: quote once for bash and again for the daemon splitter.
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the login shell expands it.
     const command = "bash -lc " + quote("cd -- " + quote(cwd) + ' && exec "${SHELL:-bash}"');
     return this.#write(async () => {
       const result = await this.hub.call("run", "POST", {
         body: {
-          project: current.project, worktree: current.worktree, host: true, temp: !current.project, kind: "shell",
-          path: cwd, command, label: `shell-${baseName(cwd)}`,
+          project: current.project,
+          worktree: current.worktree,
+          host: true,
+          temp: !current.project,
+          kind: "shell",
+          path: cwd,
+          command,
+          label: `shell-${baseName(cwd)}`,
         },
       });
       if (!result.ok || !result.session) throw new Error("The daemon did not start a terminal.");
@@ -215,7 +247,8 @@ export class FilesService {
     const generation = this.hub.generation;
     try {
       const result = await run();
-      if (this.hub.generation !== generation) throw new Error("The connection changed. Check the refreshed file listing.");
+      if (this.hub.generation !== generation)
+        throw new Error("The connection changed. Check the refreshed file listing.");
       return result;
     } finally {
       if (this.hub.generation === generation) this.refresh();

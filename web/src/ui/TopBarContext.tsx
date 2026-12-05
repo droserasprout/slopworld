@@ -7,15 +7,15 @@
 import { createEffect, Match, Show, Switch } from "solid-js";
 import { useApp } from "../app/context";
 import { visibleAgentState } from "../app/services/sessions";
-import { rowSummary } from "../sidebar/agents/agentModel";
-import { viewDefinition } from "../views/registry";
-import { sessionMenuItems } from "../views/agents/sessionActions";
-import { readerStatus, soleMainCheckout } from "../views/readers/readerStatus";
 import { viewMenuItems } from "../sidebar/agents/AgentsTree";
+import { rowSummary } from "../sidebar/agents/agentModel";
 import { viewNodeId } from "../sidebar/tree/nodes";
 import { viewCollection } from "../sidebar/tree/policy";
-import { openMenu } from "./kit/overlay";
+import { sessionMenuItems } from "../views/agents/sessionActions";
+import { readerStatus, soleMainCheckout } from "../views/readers/readerStatus";
+import { viewDefinition } from "../views/registry";
 import { Icon } from "./kit/Icon";
+import { openMenu } from "./kit/overlay";
 import { useValue } from "./reactive";
 
 export function TopBarContext() {
@@ -42,15 +42,20 @@ export function TopBarContext() {
     const current = pane();
     if (!current) return null;
     const scope = scopes().find(({ key }) => key === current.props.scope);
-    return readerStatus(current.view, current.props,
-      { scope, soleMain: soleMainCheckout(scope, selected()), session: current.props.session });
+    return readerStatus(current.view, current.props, {
+      scope,
+      soleMain: soleMainCheckout(scope, selected()),
+      session: current.props.session,
+    });
   };
   /** A host shell or errand outside the main checkout names its checkout (`PanelStatus` context). */
   const checkout = () => {
     const current = session();
     if (!current || !(current.host || current.ephemeral) || !current.worktree || current.worktree === "main") return "";
-    return scopes().find(({ project, worktree }) => project === current.project && worktree === current.worktree)?.name
-      ?? current.worktree;
+    return (
+      scopes().find(({ project, worktree }) => project === current.project && worktree === current.worktree)?.name ??
+      current.worktree
+    );
   };
   // Count every listed session here.
   const count = () => sessions().length;
@@ -60,9 +65,17 @@ export function TopBarContext() {
     const status = reader();
     if (status) {
       event.preventDefault();
-      const node = { kind: "view" as const, id: viewNodeId(current.id), paneId: current.id, view: current.view,
-        props: current.props, collection: viewCollection(current.view, current.props),
-        pinned: current.props.pinned === "1", shown: true, children: [] };
+      const node = {
+        kind: "view" as const,
+        id: viewNodeId(current.id),
+        paneId: current.id,
+        view: current.view,
+        props: current.props,
+        collection: viewCollection(current.view, current.props),
+        pinned: current.props.pinned === "1",
+        shown: true,
+        children: [],
+      };
       openMenu(event.clientX, event.clientY, viewMenuItems(app, node, status.title));
       return;
     }
@@ -80,25 +93,39 @@ export function TopBarContext() {
   const liveTitles = useValue(app.hub.terminalTitles);
   const tabTitle = () => {
     const current = pane();
-    const name = reader()?.title ?? session()?.name
-      ?? (current ? viewDefinition(current.view)?.title(current.props) ?? current.view : "");
+    const name =
+      reader()?.title ??
+      session()?.name ??
+      (current ? (viewDefinition(current.view)?.title(current.props) ?? current.view) : "");
     const hostname = host()?.hostname ?? "";
     return [name, hostname, "SlopWorld"].filter(Boolean).join(" · ");
   };
-  createEffect(tabTitle, (title) => { document.title = title; });
+  createEffect(tabTitle, (title) => {
+    document.title = title;
+  });
 
   return (
-    <span class={["topbar-context", { centered: preferences().device.statusbarSummaryPosition === "center" }]} aria-live="polite"
-      onContextMenu={menu} title={reader()?.tooltip}>
+    <span
+      class={["topbar-context", { centered: preferences().device.statusbarSummaryPosition === "center" }]}
+      aria-live="polite"
+      onContextMenu={menu}
+      title={reader()?.tooltip}
+    >
       <Switch>
         <Match when={reader()}>
           {(status) => (
             <>
-              <span class={["topbar-mark", `reader-${status().action}`]} aria-hidden="true"><Icon slot={status().icon} /></span>
+              <span class={["topbar-mark", `reader-${status().action}`]} aria-hidden="true">
+                <Icon slot={status().icon} />
+              </span>
               <span class="topbar-name">{status().title}</span>
               <Show when={status().context || status().mainRoot}>
                 <span class="topbar-tail">
-                  <Show when={status().mainRoot}><span class="topbar-root" title="Main checkout"><Icon slot="root" /></span></Show>
+                  <Show when={status().mainRoot}>
+                    <span class="topbar-root" title="Main checkout">
+                      <Icon slot="root" />
+                    </span>
+                  </Show>
                   {status().context}
                 </span>
               </Show>
@@ -114,8 +141,14 @@ export function TopBarContext() {
                   <Icon slot={current().host ? "terminal" : "agents"} />
                 </span>
                 <span class="topbar-name">{current().name}</span>
-                <span class="topbar-tail">{[rowSummary(current(), host()?.hostname ?? "", liveTitles().get(current().name)) || state(),
-                  checkout()].filter(Boolean).join(" · ")}</span>
+                <span class="topbar-tail">
+                  {[
+                    rowSummary(current(), host()?.hostname ?? "", liveTitles().get(current().name)) || state(),
+                    checkout(),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
               </>
             );
           }}
@@ -125,7 +158,13 @@ export function TopBarContext() {
             const definition = () => viewDefinition(current().view);
             return (
               <>
-                <Show when={definition()?.icon}>{(icon) => <span class="topbar-mark"><Icon slot={icon()} /></span>}</Show>
+                <Show when={definition()?.icon}>
+                  {(icon) => (
+                    <span class="topbar-mark">
+                      <Icon slot={icon()} />
+                    </span>
+                  )}
+                </Show>
                 <span class="topbar-name">{definition()?.title(current().props) ?? current().view}</span>
                 <Show when={definition()?.tooltip?.(current().props)}>
                   {(tip) => <span class="topbar-tail">{tip()}</span>}
@@ -135,7 +174,9 @@ export function TopBarContext() {
           }}
         </Match>
         <Match when={status().kind === "connected"}>
-          <span class="topbar-tail">{count()} agent{count() === 1 ? "" : "s"}</span>
+          <span class="topbar-tail">
+            {count()} agent{count() === 1 ? "" : "s"}
+          </span>
         </Match>
         <Match when={true}>
           <span class="topbar-tail">daemon {status().kind}</span>

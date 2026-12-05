@@ -24,13 +24,28 @@ import { WorkersSettings } from "./pages/workers";
 import { Notifications, Sidebar } from "./pages/workspace";
 
 export type PageId =
-  | "general" | "display"
-  | "appearance" | "interface" | "workspace" | "terminal" | "code"
-  | "integrations" | "credentials" | "usage"
-  | "agents" | "summaries" | "workers"
-  | "sandbox" | "storage"
-  | "commands" | "defaults" | "apps" | "binaries"
-  | "keyboard" | "audio" | "about";
+  | "general"
+  | "display"
+  | "appearance"
+  | "interface"
+  | "workspace"
+  | "terminal"
+  | "code"
+  | "integrations"
+  | "credentials"
+  | "usage"
+  | "agents"
+  | "summaries"
+  | "workers"
+  | "sandbox"
+  | "storage"
+  | "commands"
+  | "defaults"
+  | "apps"
+  | "binaries"
+  | "keyboard"
+  | "audio"
+  | "about";
 
 export interface SettingsPage {
   readonly id: PageId;
@@ -45,7 +60,17 @@ export const settingsPages: readonly SettingsPage[] = [
   { id: "display", label: "Display", component: DisplaySettings },
   { id: "appearance", label: "Appearance" },
   { id: "interface", label: "Interface", parent: "appearance", component: Appearance },
-  { id: "workspace", label: "Workspace", parent: "appearance", component: () => <><Sidebar /><Notifications /></> },
+  {
+    id: "workspace",
+    label: "Workspace",
+    parent: "appearance",
+    component: () => (
+      <>
+        <Sidebar />
+        <Notifications />
+      </>
+    ),
+  },
   { id: "terminal", label: "Terminal", parent: "appearance", component: Terminal },
   { id: "code", label: "Code", parent: "appearance", component: Reader },
   { id: "integrations", label: "Integrations" },

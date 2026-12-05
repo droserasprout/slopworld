@@ -86,55 +86,74 @@ export class LocalPlayback {
     };
     const unsupported = "This browser could not decode the selected station.";
     const options = { signal: run.cancel.signal };
-    audio.addEventListener("error", () => {
-      // The daemon answers 204 while no track plays: keep waiting for one.
-      if (spotify && audio.error?.code === 4 && ended) {
+    audio.addEventListener(
+      "error",
+      () => {
+        // The daemon answers 204 while no track plays: keep waiting for one.
+        if (spotify && audio.error?.code === 4 && ended) {
+          if (this.#attempt !== run) return;
+          this.#release();
+          this.state.set({ phase: "starting" });
+          this.#retry = setTimeout(() => {
+            this.#retry = undefined;
+            ended();
+          }, SPOTIFY_RETRY_MS);
+          return;
+        }
+        const format = audio.error?.code === 3 || audio.error?.code === 4;
+        fail(format ? unsupported : "Radio stream unavailable. Press Play to retry.", format);
+      },
+      options,
+    );
+    audio.addEventListener(
+      "ended",
+      () => {
         if (this.#attempt !== run) return;
+        if (!playlist || !ended) {
+          fail("The live stream ended. Press Play to reconnect.");
+          return;
+        }
         this.#release();
         this.state.set({ phase: "starting" });
-        this.#retry = setTimeout(() => { this.#retry = undefined; ended(); }, SPOTIFY_RETRY_MS);
-        return;
-      }
-      const format = audio.error?.code === 3 || audio.error?.code === 4;
-      fail(format ? unsupported : "Radio stream unavailable. Press Play to retry.", format);
-    }, options);
-    audio.addEventListener("ended", () => {
-      if (this.#attempt !== run) return;
-      if (!playlist || !ended) {
-        fail("The live stream ended. Press Play to reconnect.");
-        return;
-      }
-      this.#release();
-      this.state.set({ phase: "starting" });
-      ended();
-    }, options);
-    audio.addEventListener("pause", () => {
-      // The OS can pause playback independently of the jukebox controls.
-      if (!audio.ended) fail("Playback paused. Press Play to resume.");
-    }, options);
+        ended();
+      },
+      options,
+    );
+    audio.addEventListener(
+      "pause",
+      () => {
+        // The OS can pause playback independently of the jukebox controls.
+        if (!audio.ended) fail("Playback paused. Press Play to resume.");
+      },
+      options,
+    );
 
     if (spotify) {
-      audio.src = daemonPath(media.spotifyRelay) + "?" + new URLSearchParams({ listener: run.listener, follow: source.follow! });
+      audio.src =
+        daemonPath(media.spotifyRelay) + "?" + new URLSearchParams({ listener: run.listener, follow: source.follow! });
     } else {
       const query = new URLSearchParams({ station: source.station, stream, listener: run.listener });
       if (playlist) query.set("entry", String(source.entry));
       audio.src = daemonPath(media.radioRelay) + "?" + query;
     }
-    void audio.play().then(() => {
-      if (this.#attempt !== run) return;
-      this.state.set({ phase: "playing", title: "" });
-      void this.#pollTitle(run, daemonPath(spotify ? media.spotifyRelayTitle : media.radioRelayTitle));
-    }, (error: unknown) => {
-      if (this.#attempt !== run) return;
-      const name = error instanceof Error ? error.name : "";
-      if (name === "NotAllowedError") {
-        this.#release();
-        this.state.set({ phase: "gesture" });
-      } else {
-        const format = name === "NotSupportedError";
-        fail(format ? unsupported : "Radio playback failed. Press Play to retry.", format);
-      }
-    });
+    void audio.play().then(
+      () => {
+        if (this.#attempt !== run) return;
+        this.state.set({ phase: "playing", title: "" });
+        void this.#pollTitle(run, daemonPath(spotify ? media.spotifyRelayTitle : media.radioRelayTitle));
+      },
+      (error: unknown) => {
+        if (this.#attempt !== run) return;
+        const name = error instanceof Error ? error.name : "";
+        if (name === "NotAllowedError") {
+          this.#release();
+          this.state.set({ phase: "gesture" });
+        } else {
+          const format = name === "NotSupportedError";
+          fail(format ? unsupported : "Radio playback failed. Press Play to retry.", format);
+        }
+      },
+    );
   }
 
   async #pollTitle(run: Attempt, route: string): Promise<void> {
@@ -147,7 +166,7 @@ export class LocalPlayback {
         redirect: "error",
       });
       if (response.ok) {
-        const { title } = await response.json() as { title?: unknown };
+        const { title } = (await response.json()) as { title?: unknown };
         const next = typeof title === "string" ? title.trim() : "";
         const current = this.state.get();
         if (this.#attempt === run && current.phase === "playing" && current.title !== next) {

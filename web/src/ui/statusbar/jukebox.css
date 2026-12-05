@@ -8,7 +8,8 @@
   flex: 0 1 auto;
 }
 
-.jukebox-open, .jukebox-toggle {
+.jukebox-open,
+.jukebox-toggle {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -20,11 +21,25 @@
   white-space: nowrap;
 }
 
-.jukebox-open { min-width: 0; }
-.jukebox-toggle { flex: none; }
-.jukebox-open:hover, .jukebox-toggle:enabled:hover { background: var(--surface-3); }
-.jukebox-toggle:disabled { color: var(--fg-faint); cursor: default; }
-.jukebox-status-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jukebox-open {
+  min-width: 0;
+}
+.jukebox-toggle {
+  flex: none;
+}
+.jukebox-open:hover,
+.jukebox-toggle:enabled:hover {
+  background: var(--surface-3);
+}
+.jukebox-toggle:disabled {
+  color: var(--fg-faint);
+  cursor: default;
+}
+.jukebox-status-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .jukebox-notice:not(:empty) {
   position: fixed;

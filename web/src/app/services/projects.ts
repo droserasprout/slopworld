@@ -7,7 +7,7 @@ import type { Project, Worktree } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { describeError } from "../../protocol/wire";
 import type { PreferencesService } from "./preferences";
-import { MAIN, ScopeChoices, scopeKey, type ScopeSelection } from "./scopeChoices";
+import { MAIN, ScopeChoices, type ScopeSelection, scopeKey } from "./scopeChoices";
 
 // The empty project ID represents loose sessions. Null includes future projects;
 // an empty array deliberately hides every project and loose session.
@@ -67,7 +67,10 @@ export class ProjectsService {
 
   readonly projectFilter: Value<readonly string[] | null>;
 
-  constructor(readonly hub: Hub, private readonly preferences: Pick<PreferencesService, "layers" | "set">) {
+  constructor(
+    readonly hub: Hub,
+    private readonly preferences: Pick<PreferencesService, "layers" | "set">,
+  ) {
     const filter = () => readProjectFilter(preferences.layers.get().device[projectFilterKey]);
     this.projectFilter = new Value(filter());
     preferences.layers.subscribe(() => {
@@ -83,31 +86,36 @@ export class ProjectsService {
       snapshot: true,
       load: async (hub) => {
         const { projects } = await hub.call("projects", "GET");
-        return Promise.all(projects.map(async (project) => {
-          try {
-            const { worktrees } = await hub.call("worktrees", "GET", { query: { project: project.name } });
-            return { project, worktrees };
-          } catch (error) {
-            return { project, worktrees: [], error: describeError(error) };
-          }
-        }));
+        return Promise.all(
+          projects.map(async (project) => {
+            try {
+              const { worktrees } = await hub.call("worktrees", "GET", { query: { project: project.name } });
+              return { project, worktrees };
+            } catch (error) {
+              return { project, worktrees: [], error: describeError(error) };
+            }
+          }),
+        );
       },
     });
     this.catalog.value.subscribe((catalog) => {
-      const scopes = catalog?.flatMap(({ project, worktrees }) => {
-        if (!project.id || !project.name) return [];
-        const ready = worktrees.filter((tree) => tree.phase === "ready" && tree.path.startsWith("/") && tree.projectId === project.id);
-        return ready.map((tree) => ({
-          key: scopeKey(project.id!, tree.id),
-          project: project.name!,
-          projectId: project.id!,
-          worktree: tree.id,
-          label: tree.id === "main" ? project.name! : `${project.name} / ${tree.name}`,
-          root: tree.path,
-          name: tree.id === "main" ? "Main checkout" : tree.name,
-          branch: tree.branch,
-        }));
-      }) ?? [];
+      const scopes =
+        catalog?.flatMap(({ project, worktrees }) => {
+          if (!project.id || !project.name) return [];
+          const ready = worktrees.filter(
+            (tree) => tree.phase === "ready" && tree.path.startsWith("/") && tree.projectId === project.id,
+          );
+          return ready.map((tree) => ({
+            key: scopeKey(project.id!, tree.id),
+            project: project.name!,
+            projectId: project.id!,
+            worktree: tree.id,
+            label: tree.id === "main" ? project.name! : `${project.name} / ${tree.name}`,
+            root: tree.path,
+            name: tree.id === "main" ? "Main checkout" : tree.name,
+            branch: tree.branch,
+          }));
+        }) ?? [];
       this.acceptedGeneration.set(catalog ? this.hub.generation : -1);
       this.scopes.set(scopes);
       this.#selectScopes();
@@ -131,8 +139,12 @@ export class ProjectsService {
 
   toggleProject(id: string): void {
     if (!this.hasCurrentCatalog()) return;
-    const visible = new Set(this.projectFilter.get() ??
-      [NO_PROJECT, ...(this.catalog.value.get() ?? []).flatMap(({ project }) => project.id ? [project.id] : [])]);
+    const visible = new Set(
+      this.projectFilter.get() ?? [
+        NO_PROJECT,
+        ...(this.catalog.value.get() ?? []).flatMap(({ project }) => (project.id ? [project.id] : [])),
+      ],
+    );
     if (!visible.delete(id)) visible.add(id);
     this.setProjectFilter([...visible]);
   }
@@ -160,8 +172,9 @@ export class ProjectsService {
   /** Every worktree of a project, ready or not: Main first, then by name. */
   worktrees(projectId: string): Worktree[] {
     const entry = this.catalog.value.get()?.find(({ project }) => project.id === projectId);
-    return [...entry?.worktrees ?? []].sort((a, b) =>
-      Number(b.id === MAIN) - Number(a.id === MAIN) || a.name.localeCompare(b.name));
+    return [...(entry?.worktrees ?? [])].sort(
+      (a, b) => Number(b.id === MAIN) - Number(a.id === MAIN) || a.name.localeCompare(b.name),
+    );
   }
 
   hasWorktrees(projectId: string): boolean {
@@ -195,13 +208,16 @@ export class ProjectsService {
     const hidden = !this.passes(projectId);
     if (hidden) this.toggleProject(projectId);
     if (hidden && this.chosen(projectId, worktree)) return;
-    const ready = this.worktrees(projectId).filter((tree) => tree.phase === "ready").map((tree) => tree.id);
+    const ready = this.worktrees(projectId)
+      .filter((tree) => tree.phase === "ready")
+      .map((tree) => tree.id);
     this.#setChoices(this.choices.get().toggle(projectId, worktree, ready));
   }
 
   /** "All worktrees": off when on and shown, else on and the project shown (`SidebarScopes.ToggleAll`). */
   toggleAllWorktrees(projectId: string): void {
-    if (this.passes(projectId) && this.allChosen(projectId)) this.#setChoices(this.choices.get().deselectAll(projectId));
+    if (this.passes(projectId) && this.allChosen(projectId))
+      this.#setChoices(this.choices.get().deselectAll(projectId));
     else this.selectAllWorktrees(projectId);
   }
 
@@ -220,8 +236,9 @@ export class ProjectsService {
 
   /** Show a checkout just created or opened elsewhere: choose it and show its project. */
   includeCheckout(project: string, worktree: string): void {
-    const id = this.catalog.value.get()?.find((entry) => entry.project.name === project)?.project.id
-      ?? this.scopes.get().find((entry) => entry.project === project)?.projectId;
+    const id =
+      this.catalog.value.get()?.find((entry) => entry.project.name === project)?.project.id ??
+      this.scopes.get().find((entry) => entry.project === project)?.projectId;
     if (!id) return;
     this.#setChoices(this.choices.get().select(id, worktree || MAIN));
     const filter = this.projectFilter.get();
@@ -241,8 +258,9 @@ export class ProjectsService {
 
   #selectScopes(): void {
     const choices = this.choices.get();
-    const selected = this.scopes.get().filter(({ projectId, worktree }) =>
-      choices.chosen(projectId, worktree) && this.passes(projectId));
+    const selected = this.scopes
+      .get()
+      .filter(({ projectId, worktree }) => choices.chosen(projectId, worktree) && this.passes(projectId));
     const previous = this.selected.get();
     if (selected.length !== previous.length || selected.some((scope, index) => scope !== previous[index])) {
       this.selected.set(selected);
@@ -273,7 +291,14 @@ export class ProjectsService {
   focusStorage(path: string, label: string): void {
     const name = label || path;
     this.storageFocus.set({
-      key: `storage:${path}`, project: "", projectId: "", worktree: "", label: name, root: path, name, branch: "",
+      key: `storage:${path}`,
+      project: "",
+      projectId: "",
+      worktree: "",
+      label: name,
+      root: path,
+      name,
+      branch: "",
     });
   }
 
@@ -289,15 +314,16 @@ export class ProjectsService {
       throw new Error("Waiting for the current checkout catalog.");
     }
     const current = this.scopes.get().find(({ key }) => key === scope.key);
-    if (!current || current.root !== scope.root) throw new Error("The checkout moved or is unavailable. Reopen it from Files.");
+    if (!current || current.root !== scope.root)
+      throw new Error("The checkout moved or is unavailable. Reopen it from Files.");
     return current;
   }
 
   async save(previous: Project | undefined, body: RequestOf<"projects", "POST">): Promise<void> {
     const name = previous ? this.currentProjectName(previous) : undefined;
-    await this.#mutate(() => name
-      ? this.hub.call("project", "PUT", { params: { name }, body })
-      : this.hub.call("projects", "POST", { body }));
+    await this.#mutate(() =>
+      name ? this.hub.call("project", "PUT", { params: { name }, body }) : this.hub.call("projects", "POST", { body }),
+    );
   }
 
   async remove(project: Project): Promise<void> {
@@ -307,8 +333,12 @@ export class ProjectsService {
 
   currentProjectName(project: Project): string {
     const current = this.catalog.value.get()?.find((entry) => entry.project.id === project.id);
-    if (this.acceptedGeneration.get() !== this.hub.generation || !current?.project.name ||
-      current.project.name !== project.name) throw new Error("The project changed. Open it again from Projects.");
+    if (
+      this.acceptedGeneration.get() !== this.hub.generation ||
+      !current?.project.name ||
+      current.project.name !== project.name
+    )
+      throw new Error("The project changed. Open it again from Projects.");
     return current.project.name;
   }
 
@@ -320,9 +350,11 @@ export class ProjectsService {
   }
 
   async saveWorktree(body: RequestOf<"worktrees", "POST">, id?: string): Promise<void> {
-    const tree = await this.#mutate(() => id
-      ? this.hub.call("worktree", "PUT", { params: { id }, query: { project: body.project }, body })
-      : this.hub.call("worktrees", "POST", { body }));
+    const tree = await this.#mutate(() =>
+      id
+        ? this.hub.call("worktree", "PUT", { params: { id }, query: { project: body.project }, body })
+        : this.hub.call("worktrees", "POST", { body }),
+    );
     if (!id && body.project) this.includeCheckout(body.project, tree.id);
   }
 
@@ -344,6 +376,7 @@ export class ProjectsService {
   }
 
   #checkGeneration(generation: number): void {
-    if (this.hub.generation !== generation) throw new Error("The connection changed. Check the refreshed project list.");
+    if (this.hub.generation !== generation)
+      throw new Error("The connection changed. Check the refreshed project list.");
   }
 }

@@ -16,7 +16,7 @@ export function JukeboxStatus() {
   const layers = useValue(preferences.layers);
   const canPlay = useValue(jukebox.canPlay);
   const active = () => playback().phase === "playing" || playback().phase === "starting";
-  const action = () => active() ? "Pause" : playback().phase === "gesture" ? "Click to start" : "Play";
+  const action = () => (active() ? "Pause" : playback().phase === "gesture" ? "Click to start" : "Play");
   const label = () => playback().title || playback().label || "Jukebox";
   // `JukeboxMenu.IconTip`: the song alone for the OST, else the source above it.
   const tip = () => {
@@ -26,8 +26,14 @@ export function JukeboxStatus() {
   };
 
   createEffect(notice, (title) => {
-    if (!title || !document.hidden || preferences.layers.get().device.desktopNotifications !== true
-      || !("Notification" in globalThis) || Notification.permission !== "granted") return;
+    if (
+      !title ||
+      !document.hidden ||
+      preferences.layers.get().device.desktopNotifications !== true ||
+      !("Notification" in globalThis) ||
+      Notification.permission !== "granted"
+    )
+      return;
     try {
       new Notification("SlopWorld Jukebox", { body: title, tag: "slopworld-jukebox" });
     } catch {
@@ -46,16 +52,30 @@ export function JukeboxStatus() {
 
   return (
     <div class="jukebox-status">
-      <button type="button" class="jukebox-open" title={tip()} aria-label={`Jukebox menu · ${label()}`}
-        aria-haspopup="menu" onClick={(event) => openJukeboxMenu(app, event.currentTarget)}>
+      <button
+        type="button"
+        class="jukebox-open"
+        title={tip()}
+        aria-label={`Jukebox menu · ${label()}`}
+        aria-haspopup="menu"
+        onClick={(event) => openJukeboxMenu(app, event.currentTarget)}
+      >
         <Icon slot="music" />
         <span class="jukebox-status-title">{label()}</span>
       </button>
-      <button type="button" class="jukebox-toggle" title={action()} aria-label={action()} disabled={!canPlay()}
-        onClick={() => jukebox.toggle()}>
+      <button
+        type="button"
+        class="jukebox-toggle"
+        title={action()}
+        aria-label={action()}
+        disabled={!canPlay()}
+        onClick={() => jukebox.toggle()}
+      >
         {playback().phase === "gesture" ? "Click to start" : active() ? <Icon slot="pause" /> : <Icon slot="play" />}
       </button>
-      <div class="jukebox-notice" role="status" aria-live="polite">{layers().device.showAlerts !== false ? notice() : ""}</div>
+      <div class="jukebox-notice" role="status" aria-live="polite">
+        {layers().device.showAlerts !== false ? notice() : ""}
+      </div>
     </div>
   );
 }

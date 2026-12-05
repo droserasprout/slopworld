@@ -11,6 +11,8 @@ describe("reader restart", () => {
     expect(restartable({ ...pager, session: "" })).toBe(false);
     // A diff opened before its command was recorded cannot be rebuilt.
     expect(restartable({ reader: "files", session: "d1", intent: "diff", scope: "k", path: "" })).toBe(false);
-    expect(restartable({ reader: "files", session: "d1", intent: "diff", scope: "k", path: "", diff: "git diff" })).toBe(true);
+    expect(
+      restartable({ reader: "files", session: "d1", intent: "diff", scope: "k", path: "", diff: "git diff" }),
+    ).toBe(true);
   });
 });

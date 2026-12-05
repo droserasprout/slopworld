@@ -1,6 +1,6 @@
 import { appendFile, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 // The native Markdown and image readers.
 
@@ -11,12 +11,12 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function openDoc(page: Page, name: string) {
-  if (await page.getByRole("region", { name: "Files" }).count() === 0) await page.keyboard.press("F2");
+  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
   const files = page.getByRole("region", { name: "Files" });
   const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-  if (await root.getAttribute("aria-expanded") !== "true") await root.click();
+  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
   const folder = files.locator(".browse-row").filter({ hasText: /^docs/ }).first();
-  if (await folder.getAttribute("aria-expanded") !== "true") await folder.click();
+  if ((await folder.getAttribute("aria-expanded")) !== "true") await folder.click();
   await files.locator(".browse-row").filter({ hasText: name }).click();
   await expect(page.locator(".pane-host:not(.hidden) .reader-path")).toContainText(name);
 }
@@ -25,10 +25,15 @@ const body = (page: Page) => page.locator(".pane-host:not(.hidden) .reader-body"
 
 test("Markdown renders GFM, keeps HTML safe, and loads checkout and web images", async ({ page }) => {
   // The web image is served here; one that fails keeps its alt text.
-  await page.route("https://example.com/remote.png", (route) => route.fulfill({
-    contentType: "image/png",
-    body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"),
-  }));
+  await page.route("https://example.com/remote.png", (route) =>
+    route.fulfill({
+      contentType: "image/png",
+      body: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    }),
+  );
   await page.route("https://example.com/missing.png", (route) => route.fulfill({ status: 404 }));
   await openDoc(page, "guide.md");
   const doc = body(page).locator(".markdown-reader");
@@ -43,12 +48,16 @@ test("Markdown renders GFM, keeps HTML safe, and loads checkout and web images",
   await expect(doc.locator("script")).toHaveCount(0);
   expect(await page.evaluate(() => (window as { __pwned?: number }).__pwned)).toBeUndefined();
   const remote = doc.getByRole("img", { name: "remote badge" });
-  await expect.poll(() => remote.evaluate((image: HTMLImageElement) => image.complete ? image.naturalWidth : 0)).toBe(1);
+  await expect
+    .poll(() => remote.evaluate((image: HTMLImageElement) => (image.complete ? image.naturalWidth : 0)))
+    .toBe(1);
   expect(await remote.getAttribute("referrerpolicy")).toBe("no-referrer");
   await expect(doc.locator(".markdown-image-missing")).toHaveText("missing badge");
   await expect(doc.locator("pre[data-lang=ts] code")).toHaveText("const x = 1;");
   const pixel = doc.getByRole("img", { name: "pixel" });
-  await expect.poll(() => pixel.evaluate((image: HTMLImageElement) => image.complete ? image.naturalWidth : 0)).toBe(1);
+  await expect
+    .poll(() => pixel.evaluate((image: HTMLImageElement) => (image.complete ? image.naturalWidth : 0)))
+    .toBe(1);
   expect(await pixel.getAttribute("src")).toMatch(/^blob:/);
 
   // The text menu copies the selection and a link's address.
@@ -118,25 +127,34 @@ test("an open reader follows its file: reloads on change and closes when it is g
   await writeFile(file, "# Changed\n");
   await expect(doc.getByRole("heading", { name: "Changed" })).toBeVisible({ timeout: 15_000 });
   await unlink(file);
-  await expect(page.getByRole("tree", { name: "Agents" }).getByRole("treeitem", { name: /live\.md/ })).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByRole("tree", { name: "Agents" }).getByRole("treeitem", { name: /live\.md/ })).toHaveCount(0, {
+    timeout: 15_000,
+  });
 });
 
 test("a pager restarts on its changed file in the same pane", async ({ page }) => {
-  if (await page.getByRole("region", { name: "Files" }).count() === 0) await page.keyboard.press("F2");
+  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
   const files = page.getByRole("region", { name: "Files" });
   const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-  if (await root.getAttribute("aria-expanded") !== "true") await root.click();
+  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
   await files.locator(".browse-row").filter({ hasText: "editable.txt" }).click();
-  const pager = () => page.evaluate(() => {
-    type Pane = { id: string; view: string; props: Record<string, string> };
-    type Node = { panes?: Pane[]; children?: Node[] };
-    const app = (window as unknown as { slopApp: { workspace: { layout: { get(): Node | null } } } }).slopApp;
-    const all: Pane[] = [];
-    const walk = (node: Node | null) => { if (!node) return; all.push(...node.panes ?? []); node.children?.forEach(walk); };
-    walk(app.workspace.layout.get());
-    const pane = all.find((entry) => entry.view === "terminal" && entry.props.intent === "view" && entry.props.path === "editable.txt");
-    return pane ? `${pane.id} ${pane.props.session}` : "";
-  });
+  const pager = () =>
+    page.evaluate(() => {
+      type Pane = { id: string; view: string; props: Record<string, string> };
+      type Node = { panes?: Pane[]; children?: Node[] };
+      const app = (window as unknown as { slopApp: { workspace: { layout: { get(): Node | null } } } }).slopApp;
+      const all: Pane[] = [];
+      const walk = (node: Node | null) => {
+        if (!node) return;
+        all.push(...(node.panes ?? []));
+        node.children?.forEach(walk);
+      };
+      walk(app.workspace.layout.get());
+      const pane = all.find(
+        (entry) => entry.view === "terminal" && entry.props.intent === "view" && entry.props.path === "editable.txt",
+      );
+      return pane ? `${pane.id} ${pane.props.session}` : "";
+    });
   await expect.poll(pager, { timeout: 15_000 }).not.toBe("");
   const [paneId, session] = (await pager()).split(" ");
   await page.waitForTimeout(6_000);
@@ -167,23 +185,31 @@ test("a pager restarts on its changed file in the same pane", async ({ page }) =
 });
 
 test("stepping sessions with Alt+X from a pager pane stops no session it passes", async ({ page }) => {
-  if (await page.getByRole("region", { name: "Files" }).count() === 0) await page.keyboard.press("F2");
+  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
   const files = page.getByRole("region", { name: "Files" });
   const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-  if (await root.getAttribute("aria-expanded") !== "true") await root.click();
+  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
   await files.locator(".browse-row").filter({ hasText: "editable.txt" }).click();
   await expect(page.locator(".topbar-context")).toContainText("editable.txt", { timeout: 15_000 });
   const shown = () => page.locator(".topbar-context .topbar-name").textContent();
   // A reader names its file in the top bar and its Open row, not its session.
   await expect(page.locator(".topbar-context .topbar-name")).toHaveText("editable.txt");
   await expect(page.locator(".topbar-context .topbar-mark")).toHaveClass(/reader-view/);
-  await expect(page.locator(".topbar-context")).toHaveAttribute("title", /^editable\.txt\n.*\/editable\.txt\nE2E-Checkout · Main worktree\nSession: /);
+  await expect(page.locator(".topbar-context")).toHaveAttribute(
+    "title",
+    /^editable\.txt\n.*\/editable\.txt\nE2E-Checkout · Main worktree\nSession: /,
+  );
   const open = page.getByRole("tree", { name: "Agents" }).locator(".role-view.reader-view");
   await expect(open.locator(".tree-name")).toHaveText("editable.txt");
-  const alive = (name: string) => page.evaluate((session) => {
-    const app = (window as unknown as { slopApp: { hub: { sessions: { get(): { name: string; runtime?: { alive: boolean } }[] } } } }).slopApp;
-    return app.hub.sessions.get().find((entry) => entry.name === session)?.runtime?.alive ?? false;
-  }, name);
+  const alive = (name: string) =>
+    page.evaluate((session) => {
+      const app = (
+        window as unknown as {
+          slopApp: { hub: { sessions: { get(): { name: string; runtime?: { alive: boolean } }[] } } };
+        }
+      ).slopApp;
+      return app.hub.sessions.get().find((entry) => entry.name === session)?.runtime?.alive ?? false;
+    }, name);
   // The pager pane becomes a session pane, then steps on; the session left behind
   // was never a reader and must keep running.
   const pager = (await shown())!;
@@ -197,32 +223,45 @@ test("stepping sessions with Alt+X from a pager pane stops no session it passes"
 });
 
 test("an editor outlives its pane and stops only after confirming", async ({ page }) => {
-  if (await page.getByRole("region", { name: "Files" }).count() === 0) await page.keyboard.press("F2");
+  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
   const files = page.getByRole("region", { name: "Files" });
   const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-  if (await root.getAttribute("aria-expanded") !== "true") await root.click();
+  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
   await files.locator(".browse-row").filter({ hasText: "editable.txt" }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
-  const session = () => page.evaluate(() => {
-    type Pane = { id: string; view: string; props: Record<string, string> };
-    type Node = { panes?: Pane[]; children?: Node[] };
-    const app = (window as unknown as { slopApp: { workspace: { layout: { get(): Node | null } } } }).slopApp;
-    const all: Pane[] = [];
-    const walk = (node: Node | null) => { if (!node) return; all.push(...node.panes ?? []); node.children?.forEach(walk); };
-    walk(app.workspace.layout.get());
-    return all.find((entry) => entry.view === "terminal" && entry.props.intent === "edit")?.props.session ?? "";
-  });
+  const session = () =>
+    page.evaluate(() => {
+      type Pane = { id: string; view: string; props: Record<string, string> };
+      type Node = { panes?: Pane[]; children?: Node[] };
+      const app = (window as unknown as { slopApp: { workspace: { layout: { get(): Node | null } } } }).slopApp;
+      const all: Pane[] = [];
+      const walk = (node: Node | null) => {
+        if (!node) return;
+        all.push(...(node.panes ?? []));
+        node.children?.forEach(walk);
+      };
+      walk(app.workspace.layout.get());
+      return all.find((entry) => entry.view === "terminal" && entry.props.intent === "edit")?.props.session ?? "";
+    });
   await expect.poll(session, { timeout: 15_000 }).not.toBe("");
   const name = await session();
-  const alive = () => page.evaluate((target) => {
-    const app = (window as unknown as { slopApp: { hub: { sessions: { get(): { name: string; runtime?: { alive: boolean } }[] } } } }).slopApp;
-    return app.hub.sessions.get().find((entry) => entry.name === target)?.runtime?.alive ?? false;
-  }, name);
+  const alive = () =>
+    page.evaluate((target) => {
+      const app = (
+        window as unknown as {
+          slopApp: { hub: { sessions: { get(): { name: string; runtime?: { alive: boolean } }[] } } };
+        }
+      ).slopApp;
+      return app.hub.sessions.get().find((entry) => entry.name === target)?.runtime?.alive ?? false;
+    }, name);
   await expect.poll(alive).toBe(true);
 
   // Closing the pane keeps the editor running and listed; middle-click asks before stopping it.
   // Earlier specs leave a pager row for the same file; the title tells the editor apart.
-  const row = page.getByRole("tree", { name: "Agents" }).locator('.role-view[title*="Editor. Middle-click or Delete to stop it."]').filter({ hasText: "editable.txt" });
+  const row = page
+    .getByRole("tree", { name: "Agents" })
+    .locator('.role-view[title*="Editor. Middle-click or Delete to stop it."]')
+    .filter({ hasText: "editable.txt" });
   await expect(row).toHaveCount(1);
   await page.keyboard.press("Shift+Escape");
   await expect.poll(session).toBe("");
@@ -251,14 +290,19 @@ test("an editor outlives its pane and stops only after confirming", async ({ pag
 test("a restored reader pane whose session ended while away closes on connect", async ({ page }) => {
   type App = { workspace: { open(view: string, props: Record<string, string>): string; layout: { get(): unknown } } };
   const stale = "e2e-ended-reader";
-  const holds = () => page.evaluate((name) => {
-    const app = (window as unknown as { slopApp: App }).slopApp;
-    return JSON.stringify(app.workspace.layout.get() ?? null).includes(name);
-  }, stale);
+  const holds = () =>
+    page.evaluate((name) => {
+      const app = (window as unknown as { slopApp: App }).slopApp;
+      return JSON.stringify(app.workspace.layout.get() ?? null).includes(name);
+    }, stale);
   // A pager pane saved in the layout, whose session the daemon no longer lists.
   await page.evaluate((name) => {
     (window as unknown as { slopApp: App }).slopApp.workspace.open("terminal", {
-      session: name, reader: "files", intent: "view", path: "docs/ended.md", label: "ended.md",
+      session: name,
+      reader: "files",
+      intent: "view",
+      path: "docs/ended.md",
+      label: "ended.md",
     });
   }, stale);
   expect(await holds()).toBe(true);

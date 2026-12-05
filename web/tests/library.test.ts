@@ -1,12 +1,25 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import {
-  AgentTemplateSchema, CommandPresetSchema, LibraryItemSchema, ProjectSchema, SandboxPresetSchema, WorktreeSchema,
+  AgentTemplateSchema,
+  CommandPresetSchema,
   type LibraryItem,
+  LibraryItemSchema,
+  ProjectSchema,
+  SandboxPresetSchema,
+  WorktreeSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import { FilterSelection } from "../src/sidebar/filterSelection";
 import {
-  buildSections, CATEGORY, firstLine, NO_PROJECT, projectFilterLabel, projectSummary, rowDetails, runnable, type LibraryInputs,
+  buildSections,
+  CATEGORY,
+  firstLine,
+  type LibraryInputs,
+  NO_PROJECT,
+  projectFilterLabel,
+  projectSummary,
+  rowDetails,
+  runnable,
 } from "../src/sidebar/library/libraryModel";
 
 type ItemInit = Parameters<typeof create<typeof LibraryItemSchema>>[1];
@@ -20,18 +33,45 @@ function inputs(extra: Partial<LibraryInputs> = {}): LibraryInputs {
       item({ name: "Alpha", text: "first\nsecond", project: "web" }),
       item({ name: "build", kind: "shell", text: "make" }),
       item({ name: "open", kind: "fa", command: "xdg-open {{ absolute_path }}", mode: "show_result" }),
-      item({ name: "nightly", kind: "timer", timer: { enabled: true, trigger: "calendar", schedule: "* 02:00", timezone: "UTC", action: "shell", shell: "make" } }),
+      item({
+        name: "nightly",
+        kind: "timer",
+        timer: {
+          enabled: true,
+          trigger: "calendar",
+          schedule: "* 02:00",
+          timezone: "UTC",
+          action: "shell",
+          shell: "make",
+        },
+      }),
     ],
     templates: [create(AgentTemplateSchema, { name: "codex", description: "Coding agent" })],
     projects: [
-      { project: create(ProjectSchema, { name: "web", dir: "/src/web", mounts: [{ from: "/src/web", to: "/src/web" }, { from: "/data", to: "/data" }] }),
-        worktrees: [create(WorktreeSchema, { id: "wt1", name: "feature", path: "/src/wt", branch: "feat" }), create(WorktreeSchema, { id: "main", path: "/src/web", branch: "main" })] },
+      {
+        project: create(ProjectSchema, {
+          name: "web",
+          dir: "/src/web",
+          mounts: [
+            { from: "/src/web", to: "/src/web" },
+            { from: "/data", to: "/data" },
+          ],
+        }),
+        worktrees: [
+          create(WorktreeSchema, { id: "wt1", name: "feature", path: "/src/wt", branch: "feat" }),
+          create(WorktreeSchema, { id: "main", path: "/src/web", branch: "main" }),
+        ],
+      },
       { project: create(ProjectSchema, { name: "api", dir: "/src/api" }), worktrees: [] },
     ],
-    sandboxPresets: [create(SandboxPresetSchema, { name: "net", source: "user", requires: ["base"], tmux: true }),
-      create(SandboxPresetSchema, { name: "base", source: "system" })],
+    sandboxPresets: [
+      create(SandboxPresetSchema, { name: "net", source: "user", requires: ["base"], tmux: true }),
+      create(SandboxPresetSchema, { name: "base", source: "system" }),
+    ],
     appPresets: [create(CommandPresetSchema, { name: "claude", source: "override", cmd: "claude" })],
-    query: "", kind: "", projectFilter: new FilterSelection<string>(),
+    query: "",
+    kind: "",
+    projectFilter: new FilterSelection<string>(),
     ...extra,
   };
 }
@@ -40,15 +80,30 @@ describe("library sections", () => {
   it("groups by type in section order and sorts entries ordinally", () => {
     const sections = buildSections(inputs());
     expect(sections.map(({ key }) => key)).toEqual([
-      CATEGORY.templates, CATEGORY.prompts, CATEGORY.shell, CATEGORY.fileActions, CATEGORY.timers,
-      CATEGORY.projects, CATEGORY.worktrees, CATEGORY.sandboxPresets, CATEGORY.appPresets,
+      CATEGORY.templates,
+      CATEGORY.prompts,
+      CATEGORY.shell,
+      CATEGORY.fileActions,
+      CATEGORY.timers,
+      CATEGORY.projects,
+      CATEGORY.worktrees,
+      CATEGORY.sandboxPresets,
+      CATEGORY.appPresets,
     ]);
     // Ordinal: capitals first.
     expect(sections[1]!.rows.map(({ label }) => label)).toEqual(["Alpha", "zeta"]);
-    expect(sections.find(({ key }) => key === CATEGORY.projects)!.rows.map(({ label }) => label)).toEqual(["api", "web"]);
-    expect(sections.find(({ key }) => key === CATEGORY.worktrees)!.rows.map(({ label }) => label)).toEqual(["web  ·  main", "web  ·  feature"]);
+    expect(sections.find(({ key }) => key === CATEGORY.projects)!.rows.map(({ label }) => label)).toEqual([
+      "api",
+      "web",
+    ]);
+    expect(sections.find(({ key }) => key === CATEGORY.worktrees)!.rows.map(({ label }) => label)).toEqual([
+      "web  ·  main",
+      "web  ·  feature",
+    ]);
     // System presets are left to Settings; overrides are marked.
-    expect(sections.find(({ key }) => key === CATEGORY.sandboxPresets)!.rows.map(({ label }) => label)).toEqual(["net"]);
+    expect(sections.find(({ key }) => key === CATEGORY.sandboxPresets)!.rows.map(({ label }) => label)).toEqual([
+      "net",
+    ]);
     expect(sections.at(-1)!.rows[0]!.label).toBe("claude  (override)");
   });
 
@@ -77,13 +132,20 @@ describe("library details", () => {
     const ask = rowDetails({ kind: "item", item: item({ name: "a", host: true, link: "ask" }) }, stamp);
     expect([ask.primary, ask.secondary]).toEqual(["Choose a project", "Edit"]);
     expect(ask.lines).toContain("Runs with: Host");
-    const fa = rowDetails({ kind: "item", item: item({ name: "f", kind: "fa", command: "x", mode: "show_result" }) }, stamp);
+    const fa = rowDetails(
+      { kind: "item", item: item({ name: "f", kind: "fa", command: "x", mode: "show_result" }) },
+      stamp,
+    );
     expect([fa.primary, fa.secondary, fa.lines[2]]).toEqual(["Edit", undefined, "Host · Show result"]);
     const timer = rowDetails({ kind: "item", item: inputs().items[4]! }, stamp);
     expect(timer.primary).toBe("Run now");
     expect(timer.lines.slice(2, 4)).toEqual(["Enabled · Calendar · * 02:00 UTC", "Shell script: make"]);
     const preset = rowDetails({ kind: "sandbox", preset: inputs().sandboxPresets[0]! }, stamp);
-    expect([preset.secondary, preset.more, preset.lines.at(-1)]).toEqual(["Remove", false, "Provides: SlopWorld tmux socket"]);
+    expect([preset.secondary, preset.more, preset.lines.at(-1)]).toEqual([
+      "Remove",
+      false,
+      "Provides: SlopWorld tmux socket",
+    ]);
   });
 
   it("knows runnable entries and project summaries", () => {

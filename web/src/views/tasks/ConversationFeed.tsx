@@ -2,13 +2,13 @@
 //! badge, `prefix · sender · age` with the exact time on
 //! hover, and selectable text. Agent senders open their terminal on click.
 
-import { For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import { For, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import { formatLocal } from "../../platform/locale";
 import { useValue } from "../../ui/reactive";
 import { openTerminal } from "../agents/sessionUi";
-import { relativeTime, senderLabel, type FeedMessage } from "./feed";
+import { type FeedMessage, relativeTime, senderLabel } from "./feed";
 import "./tasks.css";
 import { Icon } from "../../ui/kit/Icon";
 
@@ -28,40 +28,64 @@ export function ConversationFeed(props: { entries: readonly ConversationEntry[];
   const layers = useValue(app.services.preferences.layers);
   const sessions = useValue(app.hub.sessions);
   const isAgent = (sender: string) => !!sender && sender !== "host" && sessions().some(({ name }) => name === sender);
-  const exact = (timeMs: number) => timeMs <= 0 ? "unknown time" : formatLocal(new Date(timeMs), layers().device);
+  const exact = (timeMs: number) => (timeMs <= 0 ? "unknown time" : formatLocal(new Date(timeMs), layers().device));
   return (
     <ol class="conversation" aria-label="Messages">
       <For each={props.entries} keyed={(entry) => entry.key}>
         {(entry) => {
           const message = () => entry().message;
           const agent = () => isAgent(message().sender);
-          const open = () => { if (agent()) openTerminal(app, message().sender); };
+          const open = () => {
+            if (agent()) openTerminal(app, message().sender);
+          };
           return (
             <li class="conversation-message">
-              <button type="button" class={["conversation-avatar", { host: message().sender === "host" }]}
-                disabled={!agent()} onClick={open}
-                title={agent() ? `Message from ${senderLabel(message().sender)}\nClick to open this agent's terminal.`
-                  : `Message from ${senderLabel(message().sender)}`}>
+              <button
+                type="button"
+                class={["conversation-avatar", { host: message().sender === "host" }]}
+                disabled={!agent()}
+                onClick={open}
+                title={
+                  agent()
+                    ? `Message from ${senderLabel(message().sender)}\nClick to open this agent's terminal.`
+                    : `Message from ${senderLabel(message().sender)}`
+                }
+              >
                 {message().sender === "host" ? <Icon slot="home" /> : (message().sender[0] ?? "?").toUpperCase()}
               </button>
               <div class="conversation-card">
                 <header class="conversation-header">
                   <span>{prefix(message().status)}</span>
                   <Show when={agent()} fallback={<span>{senderLabel(message().sender)}</span>}>
-                    <button type="button" class="conversation-sender" title={`Click to open ${message().sender}'s terminal.`}
-                      onClick={open}>{message().sender}</button>
+                    <button
+                      type="button"
+                      class="conversation-sender"
+                      title={`Click to open ${message().sender}'s terminal.`}
+                      onClick={open}
+                    >
+                      {message().sender}
+                    </button>
                   </Show>
                   <Show when={message().timeMs > 0}>
                     <span title={exact(message().timeMs)}>{`  ·  ${relativeTime(message().timeMs, props.now)}`}</span>
                   </Show>
                   <Show when={entry().menu}>
                     {(menu) => (
-                      <button type="button" class="conversation-menu" aria-label="Message actions" aria-haspopup="menu"
-                        onClick={(event) => menu()(event.currentTarget)}>···</button>
+                      <button
+                        type="button"
+                        class="conversation-menu"
+                        aria-label="Message actions"
+                        aria-haspopup="menu"
+                        onClick={(event) => menu()(event.currentTarget)}
+                      >
+                        ···
+                      </button>
                     )}
                   </Show>
                 </header>
-                <Show when={message().body}><p class="conversation-body">{message().body}</p></Show>
+                <Show when={message().body}>
+                  <p class="conversation-body">{message().body}</p>
+                </Show>
               </div>
             </li>
           );

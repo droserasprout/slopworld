@@ -3,11 +3,11 @@
 //! state to rows. Rows reflect state when a level opens.
 
 import type { AppContext } from "../../app/context";
+import type { Recognition } from "../../app/services/jukebox";
 import type { Station } from "../../protocol/gen/slopworld_pb";
 import { openSession } from "../../sidebar/agents/AgentsTree";
-import { openMenu, openMenuUnder, type MenuItem } from "../../ui/kit/overlay";
+import { type MenuItem, openMenu, openMenuUnder } from "../../ui/kit/overlay";
 import { openSettings } from "../settings/SettingsView";
-import type { Recognition } from "../../app/services/jukebox";
 import { openJukeboxHistory } from "./JukeboxHistory";
 
 /** The browser's product name for the Output row (`workspace-audio.js` in slopweb). */
@@ -49,8 +49,14 @@ export function jukeboxMenu(app: AppContext): MenuItem[] {
   // Now playing, else the shared player's status and selection.
   if (playback.phase === "playing" && playback.title) items.push({ label: playback.title, disabled: true });
   else if (server && playback.label) {
-    const status = playback.phase === "playing" ? "Playing" : playback.phase === "starting"
-      ? (spotify ? "Player open" : "Starting") : "Paused";
+    const status =
+      playback.phase === "playing"
+        ? "Playing"
+        : playback.phase === "starting"
+          ? spotify
+            ? "Player open"
+            : "Starting"
+          : "Paused";
     items.push({ label: `${status} · ${playback.label}`, disabled: true });
   }
   const message = jukebox.error.get() || playback.error || (server ? serverUnavailable(app) : undefined);
@@ -72,8 +78,12 @@ export function jukeboxMenu(app: AppContext): MenuItem[] {
   if (browser) items.push({ label: "Output", children: () => outputOptions(app) });
   if (!server && spotify) {
     if (playback.phase === "starting") items.push({ label: spotifyWaiting(app), disabled: true });
-    items.push({ label: "Open Spotify device", disabled: !jukebox.spotifyDevice.get(),
-      tip: "librespot's terminal: its sign-in and log", run: () => openSession(jukebox.spotifyDevice.get(), true) });
+    items.push({
+      label: "Open Spotify device",
+      disabled: !jukebox.spotifyDevice.get(),
+      tip: "librespot's terminal: its sign-in and log",
+      run: () => openSession(jukebox.spotifyDevice.get(), true),
+    });
   } else if (spotify && app.hub.capabilities.get()?.ncspot && !jukebox.hidden.get().includes("spotify")) {
     items.push({ label: "Open Spotify player", run: () => openSpotify(app) });
   } else if (app.hub.capabilities.get()?.songrec) {
@@ -117,7 +127,7 @@ function recognizeRow(app: AppContext): MenuItem {
     label: recognizeLabel(recognition),
     disabled: !recognition.running && (playback.phase !== "playing" || playback.spotify || playback.playlist),
     tip: playback.playlist ? "The soundtrack names its own songs." : undefined,
-    run: () => recognition.running ? jukebox.cancelRecognition() : void jukebox.recognize(),
+    run: () => (recognition.running ? jukebox.cancelRecognition() : void jukebox.recognize()),
   };
 }
 
@@ -155,8 +165,11 @@ export function tuneOptions(app: AppContext): MenuItem[] {
     });
   } else if ((spotifyAvailable || browser) && !hidden.includes("spotify")) {
     options.push({
-      label: mark(spotifyAvailable ? "Spotify (ncspot)"
-        : `Spotify · ${serverUnavailable(app) ?? "ncspot is unavailable"}`, current === "spotify", playing),
+      label: mark(
+        spotifyAvailable ? "Spotify (ncspot)" : `Spotify · ${serverUnavailable(app) ?? "ncspot is unavailable"}`,
+        current === "spotify",
+        playing,
+      ),
       disabled: !spotifyAvailable,
       run: () => openSpotify(app),
     });
@@ -184,10 +197,12 @@ function rateOptions(app: AppContext, station: Station): MenuItem[] {
   const current = jukebox.currentSource();
   const phase = jukebox.playback.get().phase;
   const playing = phase === "playing" || phase === "starting";
-  return [...station.streams].sort((a, b) => a.rate - b.rate).map((stream) => ({
-    label: mark(`${stream.rate} kbps`, current === `${station.id}:${stream.key}`, playing),
-    run: () => jukebox.playStation(station.id, stream.key),
-  }));
+  return [...station.streams]
+    .sort((a, b) => a.rate - b.rate)
+    .map((stream) => ({
+      label: mark(`${stream.rate} kbps`, current === `${station.id}:${stream.key}`, playing),
+      run: () => jukebox.playStation(station.id, stream.key),
+    }));
 }
 
 /** `JukeboxMenu.OutputOptions`: this device, or the daemon's shared player. */

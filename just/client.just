@@ -16,7 +16,12 @@ client-generate:
 client-dev:
     cd {{client_dir}} && npm exec vite
 
-# Typecheck the client
+# Format the client and apply Biome's safe lint fixes
+[group('client')]
+client-format:
+    cd {{client_dir}} && npm run --silent format
+
+# Typecheck the client and check its formatting and lint rules
 [group('client')]
 client-lint:
     cd {{client_dir}} && npm run --silent check

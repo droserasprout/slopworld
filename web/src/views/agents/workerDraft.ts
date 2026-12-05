@@ -3,8 +3,14 @@
 import type { RequestOf } from "../../protocol/rpc";
 
 export function workerRequest(draft: {
-  name: string; project: string; worktree: string; worktreeName: string;
-  commit: string; template: string; body: string; durable: boolean;
+  name: string;
+  project: string;
+  worktree: string;
+  worktreeName: string;
+  commit: string;
+  template: string;
+  body: string;
+  durable: boolean;
 }): RequestOf<"workers", "POST"> {
   const newWorktree = draft.worktree === "@new";
   if (newWorktree && !draft.commit) throw new Error("Resolve the new worktree's base revision.");

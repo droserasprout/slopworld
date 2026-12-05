@@ -11,24 +11,38 @@ import { diffAll } from "./gitDiffs";
 
 export function browseCommands(app: AppContext): Command[] {
   const { files, git, projects, search } = app.services;
-  const checkout = (id: string, title: string, run: (app: AppContext, scope: BrowseScope) => void) => pickerCommand(app, {
-    id, category: "Git", title,
-    items: () => projects.selected.get(),
-    label: (scope) => `${scope.project} / ${scope.name}  -  ${scope.root}`,
-    empty: "(no available checkouts)",
-    // The level can outlive the checkout: never fall back to another one.
-    run: (scope) => {
-      if (projects.selected.get().some((each) => each.key === scope.key)) run(app, scope);
-      else fail("Git", "checkout is no longer available");
-    },
-  });
+  const checkout = (id: string, title: string, run: (app: AppContext, scope: BrowseScope) => void) =>
+    pickerCommand(app, {
+      id,
+      category: "Git",
+      title,
+      items: () => projects.selected.get(),
+      label: (scope) => `${scope.project} / ${scope.name}  -  ${scope.root}`,
+      empty: "(no available checkouts)",
+      // The level can outlive the checkout: never fall back to another one.
+      run: (scope) => {
+        if (projects.selected.get().some((each) => each.key === scope.key)) run(app, scope);
+        else fail("Git", "checkout is no longer available");
+      },
+    });
   return [
     { id: "files.reload", title: "Reload", category: "Files", group: "Refresh", run: () => files.refresh() },
-    { id: "search.open", title: "Find in Files", category: "Search", group: "View", run: () => app.workspace.openSidebarTab("search") },
+    {
+      id: "search.open",
+      title: "Find in Files",
+      category: "Search",
+      group: "View",
+      run: () => app.workspace.openSidebarTab("search"),
+    },
     { id: "search.run", title: "Run Search", category: "Search", run: () => search.submit() },
     {
-      id: "git.refresh", title: "Refresh", category: "Git", group: "Refresh",
-      run: () => { for (const scope of projects.selected.get()) void git.fetch(scope); },
+      id: "git.refresh",
+      title: "Refresh",
+      category: "Git",
+      group: "Refresh",
+      run: () => {
+        for (const scope of projects.selected.get()) void git.fetch(scope);
+      },
     },
     checkout("git.diff-all", "Diff All", diffAll),
     checkout("git.stage-all", "Stage All", stageAll),

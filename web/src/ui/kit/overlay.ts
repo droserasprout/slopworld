@@ -6,8 +6,8 @@
 
 import type { JSX } from "@solidjs/web";
 import { Value } from "../../hub/value";
-import type { Box } from "./menuModel";
 import type { IconSlot } from "./Icon";
+import type { Box } from "./menuModel";
 
 export type MenuTone = "warn" | "danger" | "host-control";
 
@@ -114,22 +114,42 @@ export function closeMenus(): void {
 }
 
 /** Open a menu at a point. A new menu replaces any open one. Returns its id. */
-export function openMenu(x: number, y: number, items: MenuItems, options: { onClose?: () => void; keepFocus?: boolean } = {}): number {
+export function openMenu(
+  x: number,
+  y: number,
+  items: MenuItems,
+  options: { onClose?: () => void; keepFocus?: boolean } = {},
+): number {
   return openMenuAt({ x, y }, items, options);
 }
 
 /** Open a menu under a control (`UiSelector.Menu`), at least as wide as the control. */
 export function openMenuUnder(element: Element, items: MenuItems, options: { onClose?: () => void } = {}): number {
   const box = element.getBoundingClientRect();
-  return openMenuAt({ x: box.left, y: box.top, width: box.width, height: box.height }, items, { ...options, source: element });
+  return openMenuAt({ x: box.left, y: box.top, width: box.width, height: box.height }, items, {
+    ...options,
+    source: element,
+  });
 }
 
-function openMenuAt(at: { x: number; y: number } | Box, items: MenuItems, options: { onClose?: () => void; source?: Element; keepFocus?: boolean }): number {
+function openMenuAt(
+  at: { x: number; y: number } | Box,
+  items: MenuItems,
+  options: { onClose?: () => void; source?: Element; keepFocus?: boolean },
+): number {
   // A second press on the control that opened the menu closes it.
   const shown = options.source && overlays.get().find((each) => each.kind === "menu" && each.source === options.source);
   closeMenus();
   if (shown) return shown.id;
-  const menu: Overlay = { kind: "menu", id: nextId++, at, items, onClose: options.onClose, source: options.source, keepFocus: options.keepFocus };
+  const menu: Overlay = {
+    kind: "menu",
+    id: nextId++,
+    at,
+    items,
+    onClose: options.onClose,
+    source: options.source,
+    keepFocus: options.keepFocus,
+  };
   overlays.set([...overlays.get(), menu]);
   return menu.id;
 }
@@ -143,7 +163,10 @@ export function openDialog(
   // A dialog takes the keyboard; a menu left open behind it would keep stale actions.
   closeMenus();
   const id = nextId++;
-  overlays.set([...overlays.get(), { kind: "dialog", id, title, ...options, closable: options.closable ?? true, render }]);
+  overlays.set([
+    ...overlays.get(),
+    { kind: "dialog", id, title, ...options, closable: options.closable ?? true, render },
+  ]);
   return () => closeOverlay(id);
 }
 

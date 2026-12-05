@@ -3,17 +3,17 @@
 //! are edited or deleted by admins; task entries are removed from the feed locally
 //! through the shared preference `taskFeedDismissals`.
 
-import { createMemo, createSignal, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useApp, type AppContext } from "../../app/context";
+import { createMemo, createSignal, onSettled, Show } from "solid-js";
+import { type AppContext, useApp } from "../../app/context";
 import type { BoardChange } from "../../app/services/boards";
 import type { BoardCard, ProjectBoard, Task } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { Button, Select, TextInput } from "../../ui/kit/Fields";
 import { Icon } from "../../ui/kit/Icon";
-import { openMenuUnder, type MenuItem } from "../../ui/kit/overlay";
+import { type MenuItem, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
-import { ConversationFeed, type ConversationEntry } from "./ConversationFeed";
+import { type ConversationEntry, ConversationFeed } from "./ConversationFeed";
 import { buildFeed, FEED_FILTERS, type FeedFilter, type FeedItem } from "./feed";
 import "./tasks.css";
 
@@ -61,8 +61,9 @@ export function CardFeed(props: {
 
   const items = createMemo<FeedItem[]>(() => {
     const hidden = (layers(), dismissals(app));
-    return buildFeed(props.card ?? null, props.tasks, filter())
-      .filter((item) => !item.taskEntryKey || !hidden.has(item.taskEntryKey));
+    return buildFeed(props.card ?? null, props.tasks, filter()).filter(
+      (item) => !item.taskEntryKey || !hidden.has(item.taskEntryKey),
+    );
   });
 
   const entryMenu = (item: FeedItem): ((anchor: HTMLElement) => void) | undefined => {
@@ -72,53 +73,86 @@ export function CardFeed(props: {
       return (anchor) => {
         const menu: MenuItem[] = [];
         if (!item.activity) {
-          menu.push({ label: "Edit comment", run: () => { setEditing(entry.id); setComment(entry.text); } });
+          menu.push({
+            label: "Edit comment",
+            run: () => {
+              setEditing(entry.id);
+              setComment(entry.text);
+            },
+          });
         }
         menu.push({
           label: item.activity ? "Delete activity" : "Delete comment",
-          run: () => save({ ...ids(), action: item.activity ? "remove-activity" : "remove-comment", text: String(entry.id) }),
+          run: () =>
+            save({ ...ids(), action: item.activity ? "remove-activity" : "remove-comment", text: String(entry.id) }),
         });
         openMenuUnder(anchor, menu);
       };
     }
     const key = item.taskEntryKey;
-    return key ? (anchor) => openMenuUnder(anchor, [{ label: "Remove from feed", run: () => dismiss(app, key) }]) : undefined;
+    return key
+      ? (anchor) => openMenuUnder(anchor, [{ label: "Remove from feed", run: () => dismiss(app, key) }])
+      : undefined;
   };
 
   const post = () => {
     const text = comment();
     if (!props.card || !text.trim() || !props.writable || busy()) return;
     const entry = editing();
-    save(entry === null
-      ? { ...ids(), action: "comment", text }
-      : { ...ids(), action: "edit-comment", entryId: entry, text },
-    () => {
-      if (comment() !== text) return;
-      setComment("");
-      setEditing(null);
-    });
+    save(
+      entry === null
+        ? { ...ids(), action: "comment", text }
+        : { ...ids(), action: "edit-comment", entryId: entry, text },
+      () => {
+        if (comment() !== text) return;
+        setComment("");
+        setEditing(null);
+      },
+    );
   };
 
-  const entries = (): ConversationEntry[] => items().map((item, index) => ({
-    key: item.taskEntryKey ?? `${item.activity ? "activity" : "comment"}:${item.entry?.id ?? index}`,
-    message: item.message,
-    menu: entryMenu(item),
-  }));
+  const entries = (): ConversationEntry[] =>
+    items().map((item, index) => ({
+      key: item.taskEntryKey ?? `${item.activity ? "activity" : "comment"}:${item.entry?.id ?? index}`,
+      message: item.message,
+      menu: entryMenu(item),
+    }));
 
   return (
     <div class={["task-feed", props.class]}>
       <div class="task-feed-head">
         <span>Feed</span>
         <span class="task-feed-filter">
-          <Select value={filter} onChange={setFilter} options={FEED_FILTERS.map((value) => ({ value, label: value }))} />
+          <Select
+            value={filter}
+            onChange={setFilter}
+            options={FEED_FILTERS.map((value) => ({ value, label: value }))}
+          />
         </span>
       </div>
       <Show when={props.card && props.writable}>
         <div class="task-reader-row">
-          <TextInput label="Comment" value={comment()} placeholder="Write a comment…" onInput={setComment} onEnter={post} />
-          <Button disabled={busy() || !comment().trim()} onClick={post}>{editing() === null ? "Post" : "Save"}</Button>
+          <TextInput
+            label="Comment"
+            value={comment()}
+            placeholder="Write a comment…"
+            onInput={setComment}
+            onEnter={post}
+          />
+          <Button disabled={busy() || !comment().trim()} onClick={post}>
+            {editing() === null ? "Post" : "Save"}
+          </Button>
           <Show when={editing() !== null}>
-            <Button kind="plain" title="Stop editing" onClick={() => { setEditing(null); setComment(""); }}><Icon slot="cross" /></Button>
+            <Button
+              kind="plain"
+              title="Stop editing"
+              onClick={() => {
+                setEditing(null);
+                setComment("");
+              }}
+            >
+              <Icon slot="cross" />
+            </Button>
           </Show>
         </div>
       </Show>

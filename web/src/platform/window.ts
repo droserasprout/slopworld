@@ -15,7 +15,10 @@ export function openDevtools(): void {
 }
 
 export function bindWindow(app: AppContext): void {
-  const { hub, services: { preferences, jukebox } } = app;
+  const {
+    hub,
+    services: { preferences, jukebox },
+  } = app;
   const stop = () => {
     const device = preferences.layers.get().device;
     const generation = hub.generation;
@@ -24,16 +27,20 @@ export function bindWindow(app: AppContext): void {
     const sessions = hub.sessions.get().filter(({ host, runtime }) => !host && runtime?.alive);
     return Promise.allSettled([
       radio,
-      ...sessions.map(({ name }) => hub.generation === generation
-        ? hub.call("sessionStop", "POST", { params: { name }, keepalive: true })
-        : undefined),
+      ...sessions.map(({ name }) =>
+        hub.generation === generation
+          ? hub.call("sessionStop", "POST", { params: { name }, keepalive: true })
+          : undefined,
+      ),
     ]);
   };
 
   // Closing never asks first.
   if (hub.transport.kind === "browser") {
     bindBrowserFullscreen();
-    window.addEventListener("pagehide", (event) => { if (!event.persisted) void stop(); });
+    window.addEventListener("pagehide", (event) => {
+      if (!event.persisted) void stop();
+    });
     return;
   }
 
@@ -74,10 +81,12 @@ export function bindWindow(app: AppContext): void {
       closing = false;
     }
   };
-  void desktop.onCloseRequested((event) => {
-    event.preventDefault();
-    void close();
-  }).catch((error) => windowError.set(describeError(error)));
+  void desktop
+    .onCloseRequested((event) => {
+      event.preventDefault();
+      void close();
+    })
+    .catch((error) => windowError.set(describeError(error)));
 }
 
 /** The webview does not name its window: copy `document.title` to it on every change. */

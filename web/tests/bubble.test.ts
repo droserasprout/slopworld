@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BubbleSequence, placeBubble } from "../src/ui/kit/bubble";
 import { parseAdvice, parseTips } from "../src/app/tips";
+import { BubbleSequence, placeBubble } from "../src/ui/kit/bubble";
 
 class FakeClock {
   timers = new Map<number, { callback: () => void; ms: number }>();

@@ -27,44 +27,71 @@ export interface AlertOptions {
 
 /** Informational message or question (`AlertDialog`). The message scrolls when long. */
 export function showAlert(options: AlertOptions): () => void {
-  return openDialog(options.title ?? "SlopWorld", (close) => {
-    const [checked, setChecked] = createSignal(false);
-    const accept = () => {
-      close();
-      options.onPrimary?.();
-    };
-    return (
-      <div class="alert" onKeyDown={(e) => {
-        if (e.key === "Enter" && !(e.target as HTMLElement).matches("button")) {
-          e.preventDefault();
-          accept();
-        }
-      }}>
-        <p class="dialog-message alert-message">{options.message}</p>
-        <Show when={options.checkbox}>
-          {(box) => <Checkbox label={box().label} checked={checked} onChange={(value) => {
-            setChecked(value);
-            box().onChange(value);
-          }} />}
-        </Show>
-        <footer class="dialog-actions">
-          <Show when={options.secondary}>
-            <Button kind="plain" onClick={() => {
-              close();
-              options.onSecondary?.();
-            }}>{options.secondary}</Button>
+  return openDialog(
+    options.title ?? "SlopWorld",
+    (close) => {
+      const [checked, setChecked] = createSignal(false);
+      const accept = () => {
+        close();
+        options.onPrimary?.();
+      };
+      return (
+        <div
+          class="alert"
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !(e.target as HTMLElement).matches("button")) {
+              e.preventDefault();
+              accept();
+            }
+          }}
+        >
+          <p class="dialog-message alert-message">{options.message}</p>
+          <Show when={options.checkbox}>
+            {(box) => (
+              <Checkbox
+                label={box().label}
+                checked={checked}
+                onChange={(value) => {
+                  setChecked(value);
+                  box().onChange(value);
+                }}
+              />
+            )}
           </Show>
-          <span class="dialog-actions-gap" />
-          <Button kind={options.danger ? "danger" : "primary"} onClick={accept}>{options.primary ?? "OK"}</Button>
-        </footer>
-      </div>
-    );
-  }, { closable: false, resizable: true, minSize: { width: 360, height: 180 } });
+          <footer class="dialog-actions">
+            <Show when={options.secondary}>
+              <Button
+                kind="plain"
+                onClick={() => {
+                  close();
+                  options.onSecondary?.();
+                }}
+              >
+                {options.secondary}
+              </Button>
+            </Show>
+            <span class="dialog-actions-gap" />
+            <Button kind={options.danger ? "danger" : "primary"} onClick={accept}>
+              {options.primary ?? "OK"}
+            </Button>
+          </footer>
+        </div>
+      );
+    },
+    { closable: false, resizable: true, minSize: { width: 360, height: 180 } },
+  );
 }
 
 /** Confirm / Cancel (`ConfirmDialog`). Destructive actions get the danger button. */
 export function confirmDialog(message: string, confirmed: () => void, destructive = false): () => void {
-  return showAlert({ title: "Confirm", message, primary: "Confirm", onPrimary: confirmed, secondary: "Cancel", danger: destructive });
+  return showAlert({
+    title: "Confirm",
+    message,
+    primary: "Confirm",
+    onPrimary: confirmed,
+    secondary: "Cancel",
+    danger: destructive,
+  });
 }
 
 /** Confirmation whose action may fail and be retried from the same dialog. */
@@ -72,10 +99,14 @@ export function confirmSubmission(title: string, message: string, run: () => Pro
   openDialog(title, (close) => {
     const submit = useSubmission();
     return (
-      <form class="text-form" aria-busy={submit.busy() ? "true" : "false"} onSubmit={(event) => {
-        event.preventDefault();
-        void submit.run(run, close);
-      }}>
+      <form
+        class="text-form"
+        aria-busy={submit.busy() ? "true" : "false"}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit.run(run, close);
+        }}
+      >
         <p class="dialog-message">{message}</p>
         <FormActions close={close} busy={submit.busy()} error={submit.error()} submit={title} danger />
       </form>
@@ -118,10 +149,14 @@ function TextForm(props: { options: TextPromptOptions; close: () => void }) {
     void submit.run(async () => props.options.submit(text), props.close);
   };
   return (
-    <form class="text-form" aria-busy={submit.busy() ? "true" : "false"} onSubmit={(e) => {
-      e.preventDefault();
-      void accept();
-    }}>
+    <form
+      class="text-form"
+      aria-busy={submit.busy() ? "true" : "false"}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void accept();
+      }}
+    >
       <Show when={props.options.note}>
         <p class="dialog-note">{props.options.note}</p>
       </Show>
@@ -138,16 +173,24 @@ function TextForm(props: { options: TextPromptOptions; close: () => void }) {
       />
       <Status busy={submit.busy()} error={error() ?? submit.error()} />
       <footer class="dialog-actions">
-        <Button onClick={props.close} disabled={submit.busy()}>Cancel</Button>
+        <Button onClick={props.close} disabled={submit.busy()}>
+          Cancel
+        </Button>
         <span class="dialog-actions-gap" />
-        <Button kind="primary" type="submit" disabled={submit.busy()}>{props.options.action ?? "Save"}</Button>
+        <Button kind="primary" type="submit" disabled={submit.busy()}>
+          {props.options.action ?? "Save"}
+        </Button>
       </footer>
     </form>
   );
 }
 
 /** Ask for one path component (`FileNameDialog`); the caller's row decides the operation. */
-export function promptFileName(title: string, initial: string, done: (name: string) => void | Promise<void>): () => void {
+export function promptFileName(
+  title: string,
+  initial: string,
+  done: (name: string) => void | Promise<void>,
+): () => void {
   return promptText({ title, initial, validate: fileNameError, submit: (name) => done(name.trim()) });
 }
 
@@ -156,7 +199,9 @@ export function promptFileName(title: string, initial: string, done: (name: stri
  * host filesystem, so the daemon lists it. Filter is case-sensitive and server-side.
  */
 export function browseDirectory(hub: Hub, start: string, pick: (path: string) => void): () => void {
-  return openDialog("Choose a directory", (close) => <BrowseForm hub={hub} start={start} close={close} pick={pick} />, { resizable: true });
+  return openDialog("Choose a directory", (close) => <BrowseForm hub={hub} start={start} close={close} pick={pick} />, {
+    resizable: true,
+  });
 }
 
 /** Read-only daemon directory explorer. */
@@ -198,7 +243,13 @@ function BrowseForm(props: { hub: Hub; start: string; close: () => void; pick?: 
       const result = await props.hub.call("browse", "GET", { query: { path, filter, files: !props.pick } });
       if (!current()) return;
       if (!result?.path) throw new Error("The daemon returned no directory path.");
-      setListing({ path: result.path, parent: result.parent || undefined, dirs: result.dirs, files: result.files, truncated: result.truncated });
+      setListing({
+        path: result.path,
+        parent: result.parent || undefined,
+        dirs: result.dirs,
+        files: result.files,
+        truncated: result.truncated,
+      });
     } catch (failure) {
       if (!current()) return;
       setError(describeError(failure));
@@ -224,38 +275,67 @@ function BrowseForm(props: { hub: Hub; start: string; close: () => void; pick?: 
 
   return (
     <div class="browse-dialog">
-      <div class="browse-path mono" title={listing()?.path}>{listing()?.path ?? (pending() ? "Loading" : error() ?? "No directory selected")}</div>
-      <form class="browse-filter" onSubmit={(e) => {
-        e.preventDefault();
-        if (props.pick) useCurrent();
-        else filterCurrent();
-      }}>
-        <input ref={filterInput} class="input" placeholder="Filter" spellcheck={false} autocomplete="off" autofocus
-          onInput={(e) => (filter = e.currentTarget.value)} />
-        <Button onClick={filterCurrent} disabled={pending() || !listing()}>Filter</Button>
+      <div class="browse-path mono" title={listing()?.path}>
+        {listing()?.path ?? (pending() ? "Loading" : (error() ?? "No directory selected"))}
+      </div>
+      <form
+        class="browse-filter"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (props.pick) useCurrent();
+          else filterCurrent();
+        }}
+      >
+        <input
+          ref={filterInput}
+          class="input"
+          placeholder="Filter"
+          spellcheck={false}
+          autocomplete="off"
+          autofocus
+          onInput={(e) => (filter = e.currentTarget.value)}
+        />
+        <Button onClick={filterCurrent} disabled={pending() || !listing()}>
+          Filter
+        </Button>
       </form>
       <p class={["dialog-note", { error: !!error() }]}>
-        {error() ?? (listing()?.truncated
-          ? "More directories exist. Filter by name to find omitted entries."
-          : "Filter by directory name (case-sensitive). Clear it to show all names.")}
+        {error() ??
+          (listing()?.truncated
+            ? "More directories exist. Filter by name to find omitted entries."
+            : "Filter by directory name (case-sensitive). Clear it to show all names.")}
       </p>
       <div class="browse-list" role="group" aria-label="Directories" aria-busy={pending() ? "true" : "false"}>
         <Show when={!pending()}>
           <Show when={listing()?.parent}>
-            {(parent) => <button type="button" class="browse-entry" onClick={() => void load(parent())}>..</button>}
+            {(parent) => (
+              <button type="button" class="browse-entry" onClick={() => void load(parent())}>
+                ..
+              </button>
+            )}
           </Show>
           <For each={listing()?.dirs ?? []}>
-            {(dir) => <button type="button" class="browse-entry" onClick={() => void load(join(listing()!.path, dir))}>{dir}</button>}
+            {(dir) => (
+              <button type="button" class="browse-entry" onClick={() => void load(join(listing()!.path, dir))}>
+                {dir}
+              </button>
+            )}
           </For>
         </Show>
       </div>
       <Show when={!props.pick}>
-        <ul class="browse-files"><For each={listing()?.files ?? []}>{(file) => <li>{file}</li>}</For></ul>
+        <ul class="browse-files">
+          <For each={listing()?.files ?? []}>{(file) => <li>{file}</li>}</For>
+        </ul>
       </Show>
       <footer class="dialog-actions">
         <Button onClick={props.close}>{props.pick ? "Cancel" : "Close"}</Button>
         <span class="dialog-actions-gap" />
-        <Show when={props.pick}><Button kind="primary" disabled={pending() || !listing()} onClick={useCurrent}>Use this directory</Button></Show>
+        <Show when={props.pick}>
+          <Button kind="primary" disabled={pending() || !listing()} onClick={useCurrent}>
+            Use this directory
+          </Button>
+        </Show>
       </footer>
     </div>
   );

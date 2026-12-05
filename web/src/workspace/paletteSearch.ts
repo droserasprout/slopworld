@@ -32,7 +32,11 @@ export interface CommandResult {
  * first-seen group order and catalog order within a group. With one: label matches,
  * then penalized ID matches, by score, recency breaking ties, catalog order last.
  */
-export function searchCommands(entries: readonly SearchEntry[], filter: string, recent: readonly string[]): CommandResult {
+export function searchCommands(
+  entries: readonly SearchEntry[],
+  filter: string,
+  recent: readonly string[],
+): CommandResult {
   if (!filter) {
     const listed = new Set<number>();
     const hits: SearchHit[] = [];
@@ -52,7 +56,11 @@ export function searchCommands(entries: readonly SearchEntry[], filter: string, 
       groups.set(entry.group, list);
     });
     for (const list of groups.values()) {
-      for (const index of list) if (!listed.has(index)) { listed.add(index); hits.push({ index, hits: [] }); }
+      for (const index of list)
+        if (!listed.has(index)) {
+          listed.add(index);
+          hits.push({ index, hits: [] });
+        }
     }
     return { hits, recentCount };
   }

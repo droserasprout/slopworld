@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { mapKey, type KeyChord } from "../src/terminal/keys";
+import { type KeyChord, mapKey } from "../src/terminal/keys";
 
 const chord = (key: string, code: string, mods: Partial<KeyChord> = {}): KeyChord => ({
-  key, code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...mods,
+  key,
+  code,
+  ctrlKey: false,
+  altKey: false,
+  shiftKey: false,
+  metaKey: false,
+  ...mods,
 });
 
 describe("mapKey", () => {

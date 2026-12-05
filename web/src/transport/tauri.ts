@@ -25,7 +25,13 @@ export class TauriTransport implements Transport {
   #active: number | undefined;
   #attempt = 0;
 
-  async http(method: HttpMethod, path: string, body?: Uint8Array, _keepalive?: boolean, caller?: string): Promise<Uint8Array> {
+  async http(
+    method: HttpMethod,
+    path: string,
+    body?: Uint8Array,
+    _keepalive?: boolean,
+    caller?: string,
+  ): Promise<Uint8Array> {
     const id = this.#active;
     if (id === undefined) throw new Error("Waiting for the daemon connection.");
     try {

@@ -1,7 +1,12 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import {
-  CreateTaskReqSchema, SessionConfigSchema, SessionsReplySchema, TaskResultSchema, TasksReplySchema, UpdateTaskReqSchema,
+  CreateTaskReqSchema,
+  SessionConfigSchema,
+  SessionsReplySchema,
+  TaskResultSchema,
+  TasksReplySchema,
+  UpdateTaskReqSchema,
 } from "../src/protocol/gen/slopworld_pb";
 
 // The Tasks tab, its filters, the task reader and batch actions.
@@ -11,7 +16,8 @@ const protobuf = { "content-type": "application/x-protobuf" };
 
 async function delegate(page: Page, to: string, body: string): Promise<string> {
   const response = await page.request.post(`${url()}/api/tasks`, {
-    headers: { ...protobuf, "x-slop-session": "host" }, data: Buffer.from(toBinary(CreateTaskReqSchema, create(CreateTaskReqSchema, { to, body }))),
+    headers: { ...protobuf, "x-slop-session": "host" },
+    data: Buffer.from(toBinary(CreateTaskReqSchema, create(CreateTaskReqSchema, { to, body }))),
   });
   expect(response.ok(), await response.text()).toBe(true);
   return fromBinary(TaskResultSchema, await response.body()).task!.id;
@@ -20,7 +26,10 @@ async function delegate(page: Page, to: string, body: string): Promise<string> {
 test("the Tasks tab lists, filters, opens, cancels and removes delegated tasks", async ({ page }) => {
   await page.goto(url());
   await expect(page.locator(".status")).toHaveText("connected");
-  const sessions = fromBinary(SessionsReplySchema, await (await page.request.get(`${url()}/api/sessions`)).body()).sessions;
+  const sessions = fromBinary(
+    SessionsReplySchema,
+    await (await page.request.get(`${url()}/api/sessions`)).body(),
+  ).sessions;
   // Any session other than the terminal fixture can receive host tasks.
   const other = sessions.find(({ name }) => name !== process.env.SLOPWORLD_E2E_SESSION)!.name;
   const first = await delegate(page, other, "E2E first task\nwith a second line");
@@ -71,9 +80,19 @@ test("the Tasks tab lists, filters, opens, cancels and removes delegated tasks",
 test("Add › Task delegates from the dialog and the reader shows the agent's progress", async ({ page }) => {
   const agent = "delegate-target";
   const created = await page.request.post(`${url()}/api/sessions`, {
-    headers: protobuf, data: Buffer.from(toBinary(SessionConfigSchema, create(SessionConfigSchema, {
-      name: agent, project: "E2E-Checkout", cmd: "/bin/sleep 600", network: "host", autostart: false,
-    }))),
+    headers: protobuf,
+    data: Buffer.from(
+      toBinary(
+        SessionConfigSchema,
+        create(SessionConfigSchema, {
+          name: agent,
+          project: "E2E-Checkout",
+          cmd: "/bin/sleep 600",
+          network: "host",
+          autostart: false,
+        }),
+      ),
+    ),
   });
   expect(created.ok(), await created.text()).toBe(true);
   try {
@@ -101,13 +120,21 @@ test("Add › Task delegates from the dialog and the reader shows the agent's pr
     const board = page.getByRole("region", { name: "Tasks", exact: true });
     const row = board.getByRole("option").filter({ hasText: "E2E delegated from the dialog" });
     await expect(row).toContainText(`you -> ${agent}`);
-    const tasks = fromBinary(TasksReplySchema, await (await page.request.get(`${url()}/api/tasks`, {
-      headers: { "x-slop-session": "host" },
-    })).body()).tasks;
+    const tasks = fromBinary(
+      TasksReplySchema,
+      await (
+        await page.request.get(`${url()}/api/tasks`, {
+          headers: { "x-slop-session": "host" },
+        })
+      ).body(),
+    ).tasks;
     const id = tasks.find((task) => task.body === "E2E delegated from the dialog")!.id;
 
     // The agent reports progress; the conversation reader shows it with the agent as sender.
-    for (const [status, note] of [["accepted", undefined], ["working", "E2E working on it"]] as const) {
+    for (const [status, note] of [
+      ["accepted", undefined],
+      ["working", "E2E working on it"],
+    ] as const) {
       const update = await page.request.post(`${url()}/api/tasks/${id}`, {
         headers: { ...protobuf, "x-slop-session": agent },
         data: Buffer.from(toBinary(UpdateTaskReqSchema, create(UpdateTaskReqSchema, { status, note }))),

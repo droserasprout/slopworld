@@ -4,8 +4,8 @@
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { AppContext } from "../../app/context";
 import { useApp } from "../../app/context";
-import type { ViewDefinition } from "../registry";
 import { shortcutLabel } from "../../workspace/commands";
+import type { ViewDefinition } from "../registry";
 import "./help.css";
 
 export const helpView: ViewDefinition = {
@@ -91,13 +91,17 @@ function ShortcutHelpView() {
       // The ten position commands read better as one row.
       if (!keys.length || command.id.startsWith("session.position.")) continue;
       const category = command.category ?? "General";
-      grouped.set(category, [...grouped.get(category) ?? [], [keys.map(shortcutLabel).join(", "), command.title]]);
+      grouped.set(category, [...(grouped.get(category) ?? []), [keys.map(shortcutLabel).join(", "), command.title]]);
     }
     const positions = app.commands.keysFor("session.position.1");
     if (positions.length) {
-      grouped.set("Navigation", [...grouped.get("Navigation") ?? [], ["Alt+1..9, Alt+0", "Select a session by its position in the workspace tree"]]);
+      grouped.set("Navigation", [
+        ...(grouped.get("Navigation") ?? []),
+        ["Alt+1..9, Alt+0", "Select a session by its position in the workspace tree"],
+      ]);
     }
-    return [...grouped].sort(([a], [b]) => a.localeCompare(b))
+    return [...grouped]
+      .sort(([a], [b]) => a.localeCompare(b))
       .map(([category, rows]) => [`Configurable · ${category}`, rows.sort(byKey)] as const);
   });
 
@@ -105,12 +109,13 @@ function ShortcutHelpView() {
     <section class="help-view">
       <div class="help-band">
         <h1>Keyboard shortcuts</h1>
-        <p class="help-note">Rebind configurable keys in Settings › Keyboard. Press ? outside a terminal or field to open or leave this page.</p>
+        <p class="help-note">
+          Rebind configurable keys in Settings › Keyboard. Press ? outside a terminal or field to open or leave this
+          page.
+        </p>
         {/* One key column for every group, so the actions line up. */}
         <div class="help-groups">
-          <For each={categories()}>{([category, rows]) => (
-            <HelpGroup title={category} rows={rows} />
-          )}</For>
+          <For each={categories()}>{([category, rows]) => <HelpGroup title={category} rows={rows} />}</For>
           <For each={builtIn}>{(group) => <HelpGroup title={group.title} rows={group.rows} />}</For>
         </div>
       </div>
@@ -123,12 +128,18 @@ function HelpGroup(props: { title: string; rows: readonly (readonly [string, str
     <section class="help-group" aria-label={props.title}>
       <h2>{props.title}</h2>
       <dl>
-        <For each={props.rows}>{([keys, action]) => (
-          <>
-            <dt><Show when={keys} fallback="—"><kbd>{keys}</kbd></Show></dt>
-            <dd>{action}</dd>
-          </>
-        )}</For>
+        <For each={props.rows}>
+          {([keys, action]) => (
+            <>
+              <dt>
+                <Show when={keys} fallback="—">
+                  <kbd>{keys}</kbd>
+                </Show>
+              </dt>
+              <dd>{action}</dd>
+            </>
+          )}
+        </For>
       </dl>
     </section>
   );

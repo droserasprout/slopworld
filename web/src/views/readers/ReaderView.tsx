@@ -3,20 +3,20 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import { baseName, isImage, isMarkdown } from "../../app/services/files";
+import { writeClipboard } from "../../platform/clipboard";
 import { describeError } from "../../protocol/wire";
 import { parseLine } from "../../terminal/sgr";
 import { css, defaultTheme } from "../../terminal/theme";
 import { Button, Select, Status } from "../../ui/kit/Fields";
-import { openMenu, type MenuItem } from "../../ui/kit/overlay";
 import { showNotice } from "../../ui/kit/notice";
+import { type MenuItem, openMenu } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
-import { writeClipboard } from "../../platform/clipboard";
-import { MarkdownPreview, type CodeHighlighter } from "../markdown/MarkdownPreview";
+import { type CodeHighlighter, MarkdownPreview } from "../markdown/MarkdownPreview";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { codeTheme } from "./codeTheme";
-import { parseLineTarget } from "./targets";
+import { type ImageSize, ReaderImage } from "./ReaderImage";
 import { readerRevisions } from "./readerRefresh";
-import { ReaderImage, type ImageSize } from "./ReaderImage";
+import { parseLineTarget } from "./targets";
 import "./reader.css";
 
 export const readerView: ViewDefinition = {
@@ -29,7 +29,11 @@ export const readerView: ViewDefinition = {
 
 function ReaderView(props: ViewProps) {
   const app = useApp();
-  const { hub, workspace, services: { projects, files, preferences } } = app;
+  const {
+    hub,
+    workspace,
+    services: { projects, files, preferences },
+  } = app;
   const scopes = useValue(projects.knownScopes);
   const catalog = useValue(projects.catalog.value);
   const generation = useValue(projects.acceptedGeneration);
@@ -68,10 +72,13 @@ function ReaderView(props: ViewProps) {
     const text = content.querySelector<HTMLElement>(".reader-source, .markdown-reader");
     if (!text) return;
     event.preventDefault();
-    const copy = (value: string) => () => void writeClipboard(hub.transport.kind, "clipboard", value)
-      .catch(() => showNotice("Could not copy to the clipboard", "danger"));
+    const copy = (value: string) => () =>
+      void writeClipboard(hub.transport.kind, "clipboard", value).catch(() =>
+        showNotice("Could not copy to the clipboard", "danger"),
+      );
     const selection = window.getSelection();
-    const selected = selection && !selection.isCollapsed && text.contains(selection.anchorNode) ? selection.toString() : "";
+    const selected =
+      selection && !selection.isCollapsed && text.contains(selection.anchorNode) ? selection.toString() : "";
     const items: MenuItem[] = [
       { label: "Copy", disabled: !selected, run: copy(selected) },
       {
@@ -86,12 +93,12 @@ function ReaderView(props: ViewProps) {
     ];
     // A link's own address, which the browser menu this replaces would have offered.
     const link = (event.target as Element | null)?.closest?.("a[href]");
-    const href = link && text.contains(link) ? (link as HTMLAnchorElement).getAttribute("href") ?? "" : "";
+    const href = link && text.contains(link) ? ((link as HTMLAnchorElement).getAttribute("href") ?? "") : "";
     if (href && !href.startsWith("#")) items.push({ label: "Copy link address", run: copy(href) });
     openMenu(event.clientX, event.clientY, items);
   }
 
-  createEffect(themePath, (plain) => plain ? files.themes.retain() : undefined);
+  createEffect(themePath, (plain) => (plain ? files.themes.retain() : undefined));
 
   createEffect(
     () => [identity(), revision(), changed(), connection().kind, generation()] as const,
@@ -117,14 +124,21 @@ function ReaderView(props: ViewProps) {
       const read = isImage(path)
         ? files.image(location).then((image) => ({ image }))
         : files.text(location).then((text) => ({ text }));
-      void read.then((result) => {
-        if (active()) setData(result);
-      }, (failure: unknown) => {
-        if (active()) setError(describeError(failure));
-      }).finally(() => {
-        if (active()) setBusy(false);
-      });
-      return () => { current = false; };
+      void read
+        .then(
+          (result) => {
+            if (active()) setData(result);
+          },
+          (failure: unknown) => {
+            if (active()) setError(describeError(failure));
+          },
+        )
+        .finally(() => {
+          if (active()) setBusy(false);
+        });
+      return () => {
+        current = false;
+      };
     },
   );
 
@@ -144,12 +158,17 @@ function ReaderView(props: ViewProps) {
       const generation = hub.generation;
       const name = baseName(props.pane.props.path ?? "");
       const language = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : name.toLowerCase();
-      void files.highlight({ text, language, engine, theme: codeTheme(engine, theme) }).then((value) => {
-        if (current && generation === hub.generation && value) setHighlighted(value);
-      }, (failure: unknown) => {
-        if (current && generation === hub.generation) setHighlightError(describeError(failure));
-      });
-      return () => { current = false; };
+      void files.highlight({ text, language, engine, theme: codeTheme(engine, theme) }).then(
+        (value) => {
+          if (current && generation === hub.generation && value) setHighlighted(value);
+        },
+        (failure: unknown) => {
+          if (current && generation === hub.generation) setHighlightError(describeError(failure));
+        },
+      );
+      return () => {
+        current = false;
+      };
     },
   );
 
@@ -158,8 +177,10 @@ function ReaderView(props: ViewProps) {
     const chosenEngine = engine();
     const chosen = theme();
     if (!online()) return undefined;
-    return (text, language) => files.highlight({ text, language, engine: chosenEngine, theme: codeTheme(chosenEngine, chosen) })
-      .then((value) => value || undefined);
+    return (text, language) =>
+      files
+        .highlight({ text, language, engine: chosenEngine, theme: codeTheme(chosenEngine, chosen) })
+        .then((value) => value || undefined);
   });
 
   function jump(line: number): void {
@@ -197,33 +218,52 @@ function ReaderView(props: ViewProps) {
   return (
     <section class="file-reader">
       <header class="browse-toolbar reader-toolbar">
-        <span class="reader-path" title={path()}>{path()}</span>
+        <span class="reader-path" title={path()}>
+          {path()}
+        </span>
         <Show when={isMarkdown(path())}>
-          <Button onClick={() => {
-            if (markdown()) setSource(true);
-            else {
-              workspace.setProps(props.pane.id, { ...props.pane.props, line: "" });
-              setSource(false);
-            }
-          }}>{markdown() ? "View source" : "Preview"}</Button>
+          <Button
+            onClick={() => {
+              if (markdown()) setSource(true);
+              else {
+                workspace.setProps(props.pane.id, { ...props.pane.props, line: "" });
+                setSource(false);
+              }
+            }}
+          >
+            {markdown() ? "View source" : "Preview"}
+          </Button>
         </Show>
         <Show when={isImage(path()) && imageBytes()}>
           <Button onClick={() => setActualSize((value) => !value)}>{actualSize() ? "Fit" : "100%"}</Button>
-          <Show when={imageSize()}>{(size) => <span class="reader-dimensions">{size().width} × {size().height}</span>}</Show>
+          <Show when={imageSize()}>
+            {(size) => (
+              <span class="reader-dimensions">
+                {size().width} × {size().height}
+              </span>
+            )}
+          </Show>
         </Show>
         <Show when={!isImage(path()) && !markdown()}>
-          <form onSubmit={(e) => {
-            e.preventDefault();
-            submitLine(String(new FormData(e.currentTarget).get("line")));
-          }}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              submitLine(String(new FormData(e.currentTarget).get("line")));
+            }}
+          >
             <input class="input reader-line-input" name="line" aria-label="Jump to line" placeholder=":line" />
           </form>
           <Show when={themes()?.themes.length}>
-            <label class="reader-theme">Theme
-              <Select value={theme} onChange={(value) => preferences.set("shared", `codeTheme/${engine()}`, value)} options={[
-                { value: "", label: "Default" },
-                ...(themes()?.themes ?? []).map((name) => ({ value: name, label: name })),
-              ]} />
+            <label class="reader-theme">
+              Theme
+              <Select
+                value={theme}
+                onChange={(value) => preferences.set("shared", `codeTheme/${engine()}`, value)}
+                options={[
+                  { value: "", label: "Default" },
+                  ...(themes()?.themes ?? []).map((name) => ({ value: name, label: name })),
+                ]}
+              />
             </label>
           </Show>
         </Show>
@@ -234,16 +274,35 @@ function ReaderView(props: ViewProps) {
         <div class="reader-notice">Syntax highlighting unavailable. {highlightError() || themeError()}</div>
       </Show>
       <div class="reader-body" ref={content} onContextMenu={textMenu}>
-        <Show when={imageBytes()}>{(bytes) => (
-          <ReaderImage bytes={bytes()} name={baseName(path())} actualSize={actualSize()}
-            onToggle={() => setActualSize((value) => !value)} onSize={setImageSize} />
-        )}</Show>
+        <Show when={imageBytes()}>
+          {(bytes) => (
+            <ReaderImage
+              bytes={bytes()}
+              name={baseName(path())}
+              actualSize={actualSize()}
+              onToggle={() => setActualSize((value) => !value)}
+              onSize={setImageSize}
+            />
+          )}
+        </Show>
         <Show when={text() !== undefined}>
-          <Show when={markdown() && target()} fallback={
-            <SourceText text={text() ?? ""} highlighted={highlighted()} line={readerLine()} numbers={layers().shared.codeLineNumbers !== false} />
-          }>
-            <MarkdownPreview text={text() ?? ""} target={target()!} source={props.pane.props.source ?? "files"}
-              highlight={highlightFence()} />
+          <Show
+            when={markdown() && target()}
+            fallback={
+              <SourceText
+                text={text() ?? ""}
+                highlighted={highlighted()}
+                line={readerLine()}
+                numbers={layers().shared.codeLineNumbers !== false}
+              />
+            }
+          >
+            <MarkdownPreview
+              text={text() ?? ""}
+              target={target()!}
+              source={props.pane.props.source ?? "files"}
+              highlight={highlightFence()}
+            />
           </Show>
         </Show>
       </div>
@@ -255,25 +314,41 @@ export function SourceText(props: { text: string; highlighted?: string; line?: n
   const raw = createMemo(() => props.text.split(/\r?\n/));
   const colored = createMemo(() => props.highlighted?.split(/\r?\n/).map((line) => parseLine(line, defaultTheme)));
   return (
-    <pre class="reader-source"><For each={raw()} keyed={false}>
-      {(text, index) => {
-        const runs = () => {
-          const line = colored()?.[index];
-          return line?.map((run) => run.text).join("") === text() ? line : undefined;
-        };
-        return (
-          <span class={["reader-line", { "reader-current-line": props.line === index + 1 }]} data-line={index + 1}>
-            <Show when={props.numbers}><span class="reader-number" aria-hidden="true">{index + 1}</span></Show>
-            <code><Show when={runs()} fallback={text()}>
-              <For each={runs()}>{(run) => <span style={{
-                color: run.fg === defaultTheme.fg ? undefined : css(run.fg),
-                "font-weight": run.bold ? "bold" : undefined,
-              }}>{run.text}</span>}</For>
-            </Show>{"\n"}</code>
-          </span>
-        );
-      }}
-    </For></pre>
+    <pre class="reader-source">
+      <For each={raw()} keyed={false}>
+        {(text, index) => {
+          const runs = () => {
+            const line = colored()?.[index];
+            return line?.map((run) => run.text).join("") === text() ? line : undefined;
+          };
+          return (
+            <span class={["reader-line", { "reader-current-line": props.line === index + 1 }]} data-line={index + 1}>
+              <Show when={props.numbers}>
+                <span class="reader-number" aria-hidden="true">
+                  {index + 1}
+                </span>
+              </Show>
+              <code>
+                <Show when={runs()} fallback={text()}>
+                  <For each={runs()}>
+                    {(run) => (
+                      <span
+                        style={{
+                          color: run.fg === defaultTheme.fg ? undefined : css(run.fg),
+                          "font-weight": run.bold ? "bold" : undefined,
+                        }}
+                      >
+                        {run.text}
+                      </span>
+                    )}
+                  </For>
+                </Show>
+                {"\n"}
+              </code>
+            </span>
+          );
+        }}
+      </For>
+    </pre>
   );
 }
-

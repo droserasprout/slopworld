@@ -14,38 +14,73 @@ export function Keybindings() {
   const [list, setList] = createSignal(commands.list());
   const [active, setActive] = createSignal("");
   onSettled(() => commands.subscribe(() => setList(commands.list())));
-  const keys = (id: string) => { list(); return commands.keysFor(id); };
-  const conflicts = (id: string) => list().filter((other) =>
-    other.id !== id && keys(id).some((key) => keys(other.id).includes(key)));
+  const keys = (id: string) => {
+    list();
+    return commands.keysFor(id);
+  };
+  const conflicts = (id: string) =>
+    list().filter((other) => other.id !== id && keys(id).some((key) => keys(other.id).includes(key)));
   const change = (id: string, key: string) => {
     const overrides = { ...object(c.read("shared", "keybindings")) };
     overrides[id] = key ? [key] : [];
     c.set("shared", "keybindings", overrides);
   };
-  return <Group title="Commands" scope="shared">
-    <div class="settings-actions">
-      <Button onClick={() => { c.reset("shared", "keybindings"); setActive(""); }}>Restore defaults</Button>
-      <span>Press Ctrl+Shift+Backspace while rebinding to clear a shortcut.</span>
-    </div>
-    <For each={list()} keyed={(command) => command.id}>{(command) => {
-      const id = command().id;
-      const customized = () => Object.hasOwn(object(c.read("shared", "keybindings")), id) &&
-        JSON.stringify(keys(id)) !== JSON.stringify((command().keys ?? []).map(normalizeChord));
-      return <SettingRow label={command().title} reset={customized() ? () => c.removeEntry("shared", "keybindings", id) : undefined}>
-        <button class="btn" type="button" data-keybinding aria-label={`Rebind ${command().title}`}
-          onClick={() => setActive(id)} onBlur={() => setActive("")} onKeyDown={(event) => {
-            if (active() !== id) return;
-            event.preventDefault();
-            event.stopPropagation();
-            const key = captureKey(event);
-            if (key === undefined) return;
+  return (
+    <Group title="Commands" scope="shared">
+      <div class="settings-actions">
+        <Button
+          onClick={() => {
+            c.reset("shared", "keybindings");
             setActive("");
-            if (key !== null) change(id, key);
-          }}>{active() === id ? "Press a key…" : keys(id).map(shortcutLabel).join(", ") || "Unbound"}</button>
-        <Show when={conflicts(id).length}>
-          <small class="field-error">Also assigned to {conflicts(id).map(({ title }) => title).join(", ")}.</small>
-        </Show>
-      </SettingRow>;
-    }}</For>
-  </Group>;
+          }}
+        >
+          Restore defaults
+        </Button>
+        <span>Press Ctrl+Shift+Backspace while rebinding to clear a shortcut.</span>
+      </div>
+      <For each={list()} keyed={(command) => command.id}>
+        {(command) => {
+          const id = command().id;
+          const customized = () =>
+            Object.hasOwn(object(c.read("shared", "keybindings")), id) &&
+            JSON.stringify(keys(id)) !== JSON.stringify((command().keys ?? []).map(normalizeChord));
+          return (
+            <SettingRow
+              label={command().title}
+              reset={customized() ? () => c.removeEntry("shared", "keybindings", id) : undefined}
+            >
+              <button
+                class="btn"
+                type="button"
+                data-keybinding
+                aria-label={`Rebind ${command().title}`}
+                onClick={() => setActive(id)}
+                onBlur={() => setActive("")}
+                onKeyDown={(event) => {
+                  if (active() !== id) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  const key = captureKey(event);
+                  if (key === undefined) return;
+                  setActive("");
+                  if (key !== null) change(id, key);
+                }}
+              >
+                {active() === id ? "Press a key…" : keys(id).map(shortcutLabel).join(", ") || "Unbound"}
+              </button>
+              <Show when={conflicts(id).length}>
+                <small class="field-error">
+                  Also assigned to{" "}
+                  {conflicts(id)
+                    .map(({ title }) => title)
+                    .join(", ")}
+                  .
+                </small>
+              </Show>
+            </SettingRow>
+          );
+        }}
+      </For>
+    </Group>
+  );
 }

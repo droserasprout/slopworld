@@ -5,7 +5,7 @@
 //! OSC 8 links. Daemon columns own glyph widths: never re-derive them from Unicode
 //! tables or font metrics.
 
-import type { Theme, Rgb } from "./theme";
+import type { Rgb, Theme } from "./theme";
 
 export interface Run {
   readonly text: string;

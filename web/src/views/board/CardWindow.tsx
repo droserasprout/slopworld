@@ -4,24 +4,36 @@
 //! worktrees, tasks and cards, the card's feed, and the card actions (Delegate to
 //! agent, Spawn worker, Delete card). Read-only boards show the same content.
 
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import type { BoardChange } from "../../app/services/boards";
 import type { BoardCard, BoardLink, ProjectBoard } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
-import { Selector } from "../../ui/kit/Selector";
 import { Icon } from "../../ui/kit/Icon";
 import { confirmAction, openMenuUnder } from "../../ui/kit/overlay";
+import { Selector } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
 import { openAssignmentDialog, openWorkerDialog } from "../agents/TaskDialogs";
 import { CardFeed } from "../tasks/CardFeed";
-import { attachPictures, CardChecklist, CardLabels, CardPictures, pictureFiles } from "./CardMetadata";
 import { openTask } from "../tasks/taskActions";
 import {
-  assigneeChoices, assigneeLabel, PRIORITIES, priorityLabel, linkKinds, linkLabel, linkReady, linkSuggestions, resolveCard, storedTarget,
-  suggestionText, type Choice, type LinkContext, type WorktreeTarget,
+  assigneeChoices,
+  assigneeLabel,
+  type Choice,
+  type LinkContext,
+  linkKinds,
+  linkLabel,
+  linkReady,
+  linkSuggestions,
+  PRIORITIES,
+  priorityLabel,
+  resolveCard,
+  storedTarget,
+  suggestionText,
+  type WorktreeTarget,
 } from "./boardModel";
+import { attachPictures, CardChecklist, CardLabels, CardPictures, pictureFiles } from "./CardMetadata";
 
 export function CardWindow(props: {
   boards: readonly ProjectBoard[];
@@ -56,8 +68,8 @@ export function CardWindow(props: {
       .filter((scope) => !projectName() || scope.project === projectName())
       .map((scope): WorktreeTarget => ({ path: scope.root, project: scope.project, label: scope.label })),
   }));
-  const linkedTasks = () => (tasks() ?? []).filter((task) =>
-    props.card.links.some((link) => link.kind === "task" && link.target === task.id));
+  const linkedTasks = () =>
+    (tasks() ?? []).filter((task) => props.card.links.some((link) => link.kind === "task" && link.target === task.id));
 
   // Drafts are null until edited and shown over the card's value. A derived signal
   // would recompute from each polled card snapshot and drop text mid-edit.
@@ -79,23 +91,35 @@ export function CardWindow(props: {
   const [describing, setDescribing] = createSignal(false);
 
   const attach = (task: string) => {
-    void save({ action: "link", kind: "task", text: task })
-      .catch((failure) => props.onError(`Could not attach task ${task}. ${describeError(failure)}`));
+    void save({ action: "link", kind: "task", text: task }).catch((failure) =>
+      props.onError(`Could not attach task ${task}. ${describeError(failure)}`),
+    );
   };
   const delegate = () => openAssignmentDialog(props.card.assignee, { body: props.card.title, created: attach });
   const spawn = (anchor: HTMLElement) => {
     const name = projectName();
     const open = (project: string) => openWorkerDialog(project, undefined, { body: props.card.title, created: attach });
     if (name) open(name);
-    else openMenuUnder(anchor, (projects() ?? []).filter(({ project }) => project.name)
-      .map(({ project }) => ({ label: project.name!, run: () => open(project.name!) })));
+    else
+      openMenuUnder(
+        anchor,
+        (projects() ?? [])
+          .filter(({ project }) => project.name)
+          .map(({ project }) => ({ label: project.name!, run: () => open(project.name!) })),
+      );
   };
   const remove = () => {
     const generation = app.hub.generation;
-    confirmAction("Delete card", "Delete this card with its comments and links?", "Delete card", () => {
-      if (generation === app.hub.generation) quiet({ action: "remove-card" });
-      else props.onError("Connection changed. Reopen the card before deleting it.");
-    }, true);
+    confirmAction(
+      "Delete card",
+      "Delete this card with its comments and links?",
+      "Delete card",
+      () => {
+        if (generation === app.hub.generation) quiet({ action: "remove-card" });
+        else props.onError("Connection changed. Reopen the card before deleting it.");
+      },
+      true,
+    );
   };
 
   const activate = (link: BoardLink) => {
@@ -121,7 +145,12 @@ export function CardWindow(props: {
       props.onError("Wait for the current change to save, then add the picture again.");
       return;
     }
-    void attachPictures(files, save).then((skipped) => { if (skipped) props.onError(skipped); }, () => {});
+    void attachPictures(files, save).then(
+      (skipped) => {
+        if (skipped) props.onError(skipped);
+      },
+      () => {},
+    );
   };
 
   let dialog!: HTMLDivElement;
@@ -130,7 +159,7 @@ export function CardWindow(props: {
     dialog.focus();
     // Escape closes the card even when focus fell back to the page (a button that
     // disabled itself), but not while a menu or a dialog above it takes the key.
-    const escape = (event: KeyboardEvent) => {
+    const onEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       const target = event.target instanceof Element ? event.target : null;
       const owner = target?.closest("[role=dialog]");
@@ -139,25 +168,55 @@ export function CardWindow(props: {
       event.stopPropagation();
       props.close();
     };
-    document.addEventListener("keydown", escape);
+    document.addEventListener("keydown", onEscape);
     return () => {
-      document.removeEventListener("keydown", escape);
+      document.removeEventListener("keydown", onEscape);
       previous?.focus?.();
     };
   });
 
   return (
-    <div class="card-window-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) props.close(); }}>
-      <div ref={dialog} class="card-window" role="dialog" aria-modal="true" aria-label={`Card ${props.card.key}`} tabindex="-1"
-        onPaste={receivePictures} onDrop={receivePictures}
-        onDragOver={(event) => { if (props.writable && event.dataTransfer?.types.includes("Files")) event.preventDefault(); }}>
+    <div
+      class="card-window-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) props.close();
+      }}
+    >
+      <div
+        ref={dialog}
+        class="card-window"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Card ${props.card.key}`}
+        tabindex="-1"
+        onPaste={receivePictures}
+        onDrop={receivePictures}
+        onDragOver={(event) => {
+          if (props.writable && event.dataTransfer?.types.includes("Files")) event.preventDefault();
+        }}
+      >
         <header class="card-window-head">
           <span class="card-window-key">{props.card.key}</span>
-          <button type="button" class="board-icon-button card-window-close" aria-label="Close card" title="Close (Esc)"
-            onClick={props.close}><Icon slot="cross" /></button>
+          <button
+            type="button"
+            class="board-icon-button card-window-close"
+            aria-label="Close card"
+            title="Close (Esc)"
+            onClick={props.close}
+          >
+            <Icon slot="cross" />
+          </button>
           <Show when={props.writable} fallback={<h2 class="card-window-title">{props.card.title}</h2>}>
-            <textarea class="card-window-title editable" rows={1} aria-label="Card title" value={title()} readonly={props.busy}
-              onInput={(event) => { setTitle(event.currentTarget.value); grow(event.currentTarget); }}
+            <textarea
+              class="card-window-title editable"
+              rows={1}
+              aria-label="Card title"
+              value={title()}
+              readonly={props.busy}
+              onInput={(event) => {
+                setTitle(event.currentTarget.value);
+                grow(event.currentTarget);
+              }}
               ref={(element) => queueMicrotask(() => grow(element))}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
@@ -170,44 +229,91 @@ export function CardWindow(props: {
                   event.currentTarget.blur();
                 }
               }}
-              onBlur={saveTitle} />
+              onBlur={saveTitle}
+            />
           </Show>
           <div class="card-window-meta">
             <span class="card-window-label">In list</span>
             <Show when={editable()} fallback={<span class="card-window-chip">{column()?.name}</span>}>
-              <Selector label="List" value={() => column()?.id ?? ""} onChange={(destination) => {
-                if (destination !== column()?.id) quiet({ action: "move-card", column: destination });
-              }} options={props.board.columns.map((each) => ({ value: each.id, label: each.name }))} />
+              <Selector
+                label="List"
+                value={() => column()?.id ?? ""}
+                onChange={(destination) => {
+                  if (destination !== column()?.id) quiet({ action: "move-card", column: destination });
+                }}
+                options={props.board.columns.map((each) => ({ value: each.id, label: each.name }))}
+              />
             </Show>
             <span class="card-window-label">Assigned to</span>
-            <Show when={editable()} fallback={<span class="card-window-chip">{assigneeLabel(props.card.assignee)}</span>}>
-              <Selector label="Assigned to" value={() => props.card.assignee} placeholder={assigneeLabel(props.card.assignee)}
-                onChange={(assignee) => { if (assignee !== props.card.assignee) quiet({ action: "assign", text: assignee }); }}
-                options={() => assigneeChoices(props.board, sessions())} />
+            <Show
+              when={editable()}
+              fallback={<span class="card-window-chip">{assigneeLabel(props.card.assignee)}</span>}
+            >
+              <Selector
+                label="Assigned to"
+                value={() => props.card.assignee}
+                placeholder={assigneeLabel(props.card.assignee)}
+                onChange={(assignee) => {
+                  if (assignee !== props.card.assignee) quiet({ action: "assign", text: assignee });
+                }}
+                options={() => assigneeChoices(props.board, sessions())}
+              />
             </Show>
             <span class="card-window-label">Priority</span>
-            <Show when={editable()} fallback={<span class="card-window-chip">{priorityLabel(props.card.priority)}</span>}>
-              <Selector label="Priority" value={() => props.card.priority}
-                onChange={(priority) => { if (priority !== props.card.priority) quiet({ action: "priority", text: priority }); }}
-                options={PRIORITIES} />
+            <Show
+              when={editable()}
+              fallback={<span class="card-window-chip">{priorityLabel(props.card.priority)}</span>}
+            >
+              <Selector
+                label="Priority"
+                value={() => props.card.priority}
+                onChange={(priority) => {
+                  if (priority !== props.card.priority) quiet({ action: "priority", text: priority });
+                }}
+                options={PRIORITIES}
+              />
             </Show>
           </div>
         </header>
         <div class="card-window-body">
           <div class="card-window-main">
-            <CardLabels board={props.board} card={props.card} writable={props.writable} editable={editable()} save={save} />
+            <CardLabels
+              board={props.board}
+              card={props.card}
+              writable={props.writable}
+              editable={editable()}
+              save={save}
+            />
             <section class="card-section" aria-label="Description">
-              <h3><Icon slot="description" /> Description</h3>
-              <Show when={props.writable} fallback={
-                <p class={["card-description", { empty: !props.card.description }]}>{props.card.description || "No description."}</p>
-              }>
-                <Show when={describing()} fallback={
-                  <button type="button" class={["card-description", "editable", { empty: !props.card.description }]}
-                    disabled={!editable()} onClick={() => setDescribing(true)}>
-                    {props.card.description || "Add a more detailed description…"}
-                  </button>
-                }>
-                  <textarea class="input card-description-edit" rows={6} aria-label="Description" value={description()}
+              <h3>
+                <Icon slot="description" /> Description
+              </h3>
+              <Show
+                when={props.writable}
+                fallback={
+                  <p class={["card-description", { empty: !props.card.description }]}>
+                    {props.card.description || "No description."}
+                  </p>
+                }
+              >
+                <Show
+                  when={describing()}
+                  fallback={
+                    <button
+                      type="button"
+                      class={["card-description", "editable", { empty: !props.card.description }]}
+                      disabled={!editable()}
+                      onClick={() => setDescribing(true)}
+                    >
+                      {props.card.description || "Add a more detailed description…"}
+                    </button>
+                  }
+                >
+                  <textarea
+                    class="input card-description-edit"
+                    rows={6}
+                    aria-label="Description"
+                    value={description()}
                     ref={(element) => queueMicrotask(() => element.focus())}
                     onInput={(event) => setDescription(event.currentTarget.value)}
                     onKeyDown={(event) => {
@@ -216,35 +322,95 @@ export function CardWindow(props: {
                         setDescription(null);
                         setDescribing(false);
                       }
-                    }} />
+                    }}
+                  />
                   <div class="board-entry-actions">
-                    <button type="button" class="btn primary" disabled={props.busy || description() === props.card.description}
-                      onClick={() => void save({ action: "describe", text: description() }).then(() => { setDescription(null); setDescribing(false); }, () => {})}>Save</button>
-                    <button type="button" class="btn plain" onClick={() => { setDescription(null); setDescribing(false); }}>Cancel</button>
+                    <button
+                      type="button"
+                      class="btn primary"
+                      disabled={props.busy || description() === props.card.description}
+                      onClick={() =>
+                        void save({ action: "describe", text: description() }).then(
+                          () => {
+                            setDescription(null);
+                            setDescribing(false);
+                          },
+                          () => {},
+                        )
+                      }
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      class="btn plain"
+                      onClick={() => {
+                        setDescription(null);
+                        setDescribing(false);
+                      }}
+                    >
+                      Cancel
+                    </button>
                   </div>
                 </Show>
               </Show>
             </section>
             <CardChecklist card={props.card} writable={props.writable} editable={editable()} save={save} />
-            <CardPictures card={props.card} writable={props.writable} editable={editable()} save={save} onError={props.onError} />
+            <CardPictures
+              card={props.card}
+              writable={props.writable}
+              editable={editable()}
+              save={save}
+              onError={props.onError}
+            />
             <section class="card-section" aria-label="Links">
-              <h3><Icon slot="link" /> Links</h3>
-              <Show when={props.card.links.length} fallback={<Show when={!props.writable}><p class="card-empty">No links.</p></Show>}>
+              <h3>
+                <Icon slot="link" /> Links
+              </h3>
+              <Show
+                when={props.card.links.length}
+                fallback={
+                  <Show when={!props.writable}>
+                    <p class="card-empty">No links.</p>
+                  </Show>
+                }
+              >
                 <ul class="card-links">
                   <For each={props.card.links} keyed={(link) => `${link.kind}\0${link.target}`}>
                     {(link) => (
                       <li class="card-link">
                         <span class="card-link-kind">{link().kind}</span>
-                        <Show when={link().kind === "url" && /^https?:\/\//i.test(link().target)} fallback={
-                          <Show when={actionable(link())} fallback={<span class="card-link-label">{linkLabel(link(), context())}</span>}>
-                            <button type="button" class="card-link-label link" onClick={() => activate(link())}>{linkLabel(link(), context())}</button>
-                          </Show>
-                        }>
-                          <a class="card-link-label link" href={link().target} target="_blank" rel="noopener noreferrer">{link().target}</a>
+                        <Show
+                          when={link().kind === "url" && /^https?:\/\//i.test(link().target)}
+                          fallback={
+                            <Show
+                              when={actionable(link())}
+                              fallback={<span class="card-link-label">{linkLabel(link(), context())}</span>}
+                            >
+                              <button type="button" class="card-link-label link" onClick={() => activate(link())}>
+                                {linkLabel(link(), context())}
+                              </button>
+                            </Show>
+                          }
+                        >
+                          <a
+                            class="card-link-label link"
+                            href={link().target}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {link().target}
+                          </a>
                         </Show>
                         <Show when={props.writable}>
-                          <button type="button" class="board-icon-button" aria-label={`Remove link ${link().target}`} title="Remove link"
-                            disabled={!editable()} onClick={() => quiet({ action: "unlink", kind: link().kind, text: link().target })}>
+                          <button
+                            type="button"
+                            class="board-icon-button"
+                            aria-label={`Remove link ${link().target}`}
+                            title="Remove link"
+                            disabled={!editable()}
+                            onClick={() => quiet({ action: "unlink", kind: link().kind, text: link().target })}
+                          >
                             <Icon slot="cross" />
                           </button>
                         </Show>
@@ -254,24 +420,45 @@ export function CardWindow(props: {
                 </ul>
               </Show>
               <Show when={props.writable}>
-                <LinkEditor card={props.card} context={context()} kinds={linkKinds(props.board)} editable={editable()}
-                  save={(kind, text) => save({ action: "link", kind, text })} />
+                <LinkEditor
+                  card={props.card}
+                  context={context()}
+                  kinds={linkKinds(props.board)}
+                  editable={editable()}
+                  save={(kind, text) => save({ action: "link", kind, text })}
+                />
               </Show>
             </section>
             <section class="card-section" aria-label="Feed">
-              <CardFeed board={props.board} card={props.card} tasks={linkedTasks()} writable={editable()} admin={props.admin}
-                onError={props.onError} class="card-feed" />
+              <CardFeed
+                board={props.board}
+                card={props.card}
+                tasks={linkedTasks()}
+                writable={editable()}
+                admin={props.admin}
+                onError={props.onError}
+                class="card-feed"
+              />
             </section>
           </div>
           <Show when={props.writable}>
             <aside class="card-window-actions" aria-label="Card actions">
               <h4>Actions</h4>
-              <button type="button" class="card-action" disabled={!editable()} onClick={delegate}><Icon slot="agents" /> Delegate to agent</button>
-              <button type="button" class="card-action" disabled={!editable()} onClick={(event) => spawn(event.currentTarget)}>
+              <button type="button" class="card-action" disabled={!editable()} onClick={delegate}>
+                <Icon slot="agents" /> Delegate to agent
+              </button>
+              <button
+                type="button"
+                class="card-action"
+                disabled={!editable()}
+                onClick={(event) => spawn(event.currentTarget)}
+              >
                 <Icon slot="person" /> Spawn worker
               </button>
               <Show when={props.admin}>
-                <button type="button" class="card-action danger" disabled={!editable()} onClick={remove}><Icon slot="trash" /> Delete card…</button>
+                <button type="button" class="card-action danger" disabled={!editable()} onClick={remove}>
+                  <Icon slot="trash" /> Delete card…
+                </button>
               </Show>
             </aside>
           </Show>
@@ -305,8 +492,12 @@ function LinkEditor(props: {
   const [focused, setFocused] = createSignal(false);
   let field!: HTMLInputElement;
 
-  const suggestions = () => focused() ? linkSuggestions(kind(), text(), props.card, props.context)
-    .filter((choice) => choice.value !== storedTarget(kind(), text(), props.context, picked())) : [];
+  const suggestions = () =>
+    focused()
+      ? linkSuggestions(kind(), text(), props.card, props.context).filter(
+          (choice) => choice.value !== storedTarget(kind(), text(), props.context, picked()),
+        )
+      : [];
   const ready = () => props.editable && linkReady(kind(), text(), props.card, props.context, picked());
   const reset = () => {
     setText("");
@@ -317,11 +508,14 @@ function LinkEditor(props: {
     if (!ready()) return;
     const kindNow = kind();
     const typed = text();
-    void props.save(kindNow, storedTarget(kindNow, typed, props.context, picked())).then(() => {
-      if (kind() !== kindNow || text() !== typed) return;
-      reset();
-      setOpen(false);
-    }, () => {});
+    void props.save(kindNow, storedTarget(kindNow, typed, props.context, picked())).then(
+      () => {
+        if (kind() !== kindNow || text() !== typed) return;
+        reset();
+        setOpen(false);
+      },
+      () => {},
+    );
   };
   const choose = (choice: Choice) => {
     const value = suggestionText(kind(), choice, props.context);
@@ -332,17 +526,37 @@ function LinkEditor(props: {
   };
 
   return (
-    <Show when={open()} fallback={
-      <button type="button" class="card-add-link" disabled={!props.editable} onClick={() => setOpen(true)}>
-        <Icon slot="add" /> Add link
-      </button>
-    }>
+    <Show
+      when={open()}
+      fallback={
+        <button type="button" class="card-add-link" disabled={!props.editable} onClick={() => setOpen(true)}>
+          <Icon slot="add" /> Add link
+        </button>
+      }
+    >
       <div class="card-link-editor">
-        <Selector label="Link kind" value={kind} onChange={(next) => { setKind(next); reset(); field.focus(); }}
-          options={props.kinds.map((value) => ({ value, label: value }))} />
+        <Selector
+          label="Link kind"
+          value={kind}
+          onChange={(next) => {
+            setKind(next);
+            reset();
+            field.focus();
+          }}
+          options={props.kinds.map((value) => ({ value, label: value }))}
+        />
         <div class="card-link-field">
-          <input ref={(element) => { field = element; queueMicrotask(() => element.focus()); }} class="input" aria-label="Link value"
-            placeholder="Link value" autocomplete="off" spellcheck={false} value={text()}
+          <input
+            ref={(element) => {
+              field = element;
+              queueMicrotask(() => element.focus());
+            }}
+            class="input"
+            aria-label="Link value"
+            placeholder="Link value"
+            autocomplete="off"
+            spellcheck={false}
+            value={text()}
             onInput={(event) => {
               setText(event.currentTarget.value);
               if (picked()?.label !== event.currentTarget.value) setPicked(undefined);
@@ -358,12 +572,20 @@ function LinkEditor(props: {
                 reset();
                 setOpen(false);
               }
-            }} />
+            }}
+          />
           <Show when={suggestions().length}>
             <ul class="card-link-suggestions" role="listbox" aria-label="Suggestions">
               <For each={suggestions()} keyed={(choice) => choice.value}>
                 {(choice) => (
-                  <li role="option" aria-selected="false" onMouseDown={(event) => { event.preventDefault(); choose(choice()); }}>
+                  <li
+                    role="option"
+                    aria-selected="false"
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                      choose(choice());
+                    }}
+                  >
                     {choice().label}
                   </li>
                 )}
@@ -371,8 +593,19 @@ function LinkEditor(props: {
             </ul>
           </Show>
         </div>
-        <button type="button" class="btn primary" disabled={!ready()} onClick={submit}>Add</button>
-        <button type="button" class="board-icon-button" aria-label="Cancel" title="Cancel" onClick={() => { reset(); setOpen(false); }}>
+        <button type="button" class="btn primary" disabled={!ready()} onClick={submit}>
+          Add
+        </button>
+        <button
+          type="button"
+          class="board-icon-button"
+          aria-label="Cancel"
+          title="Cancel"
+          onClick={() => {
+            reset();
+            setOpen(false);
+          }}
+        >
           <Icon slot="cross" />
         </button>
       </div>

@@ -2,18 +2,18 @@
 //! then results grouped project › checkout › file › match. The daemon runs ripgrep.
 
 import { For, onSettled, Show } from "solid-js";
-import { currentApp, useApp, type AppContext } from "../../app/context";
+import { type AppContext, currentApp, useApp } from "../../app/context";
 import type { FileTarget } from "../../app/services/files";
 import type { SearchDraft, SearchGroup } from "../../app/services/search";
-import type { SearchMatch } from "../../protocol/gen/slopworld_pb";
 import { writeClipboard } from "../../platform/clipboard";
+import type { SearchMatch } from "../../protocol/gen/slopworld_pb";
 import { fail } from "../../ui/kit/failure";
-import { openMenu, type MenuItem } from "../../ui/kit/overlay";
+import { type MenuItem, openMenu } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import { editInEditor, fileActionItems } from "../../views/files/FileMenu";
 import { CheckoutStatus } from "../../views/projects/CheckoutStatus";
 import { viewInPager } from "../../views/readers/hostReaders";
-import { HeadingRow, NoteRow, RowActions, type RowAct } from "../browse/BrowseRows";
+import { HeadingRow, NoteRow, type RowAct, RowActions } from "../browse/BrowseRows";
 import type { SidebarTab } from "../registry";
 import { FoldAction } from "../TabAction";
 import "./search.css";
@@ -22,8 +22,15 @@ import { Icon } from "../../ui/kit/Icon";
 /** Every project, checkout and file fold of the current results. */
 function resultKeys(): string[] {
   const groups = currentApp().services.search.results.value.get() ?? [];
-  return [...new Set(groups.flatMap((group) => [projectKey(group), group.scope.key,
-    ...byFile(group.matches).map(([path]) => fileKey(group, path))]))];
+  return [
+    ...new Set(
+      groups.flatMap((group) => [
+        projectKey(group),
+        group.scope.key,
+        ...byFile(group.matches).map(([path]) => fileKey(group, path)),
+      ]),
+    ),
+  ];
 }
 
 const searchFolds = {
@@ -35,13 +42,21 @@ const searchFolds = {
 };
 
 export const searchTab: SidebarTab = {
-  id: "search", title: "Search", icon: "search", key: "F4", order: 4, component: SearchTab, actions: SearchActions,
+  id: "search",
+  title: "Search",
+  icon: "search",
+  key: "F4",
+  order: 4,
+  component: SearchTab,
+  actions: SearchActions,
   folds: searchFolds,
 };
 
 /** Fold all. */
 function SearchActions() {
-  const { services: { search } } = useApp();
+  const {
+    services: { search },
+  } = useApp();
   const collapsed = useValue(search.folds.collapsed);
   const results = useValue(search.results.value);
   const folded = () => (collapsed(), results(), searchFolds.allFolded());
@@ -74,35 +89,75 @@ function SearchTab() {
     search.update({ [key]: !search.draft.get()[key] });
     if (search.draft.get().q) search.submit();
   };
-  const seed = (key: keyof Pick<SearchDraft, "q" | "include" | "exclude">) =>
-    (element: HTMLInputElement) => { element.value = search.draft.get()[key]; };
+  const seed = (key: keyof Pick<SearchDraft, "q" | "include" | "exclude">) => (element: HTMLInputElement) => {
+    element.value = search.draft.get()[key];
+  };
 
   return (
     <section class="workspace-search">
       <CheckoutStatus />
-      <form class="search-form" onSubmit={(event) => { event.preventDefault(); query.blur(); search.submit(); }}>
+      <form
+        class="search-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          query.blur();
+          search.submit();
+        }}
+      >
         <div class="search-query">
-          <input ref={(element) => { query = element; seed("q")(element); }} class="input" type="search"
-            aria-label="Search files" spellcheck={false}
+          <input
+            ref={(element) => {
+              query = element;
+              seed("q")(element);
+            }}
+            class="input"
+            type="search"
+            aria-label="Search files"
+            spellcheck={false}
             onInput={(event) => search.update({ q: event.currentTarget.value })}
-            onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.currentTarget.blur(); } }} />
-          <button type="submit" class="btn primary" title="Search">›</button>
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.currentTarget.blur();
+              }
+            }}
+          />
+          <button type="submit" class="btn primary" title="Search">
+            ›
+          </button>
         </div>
         <div class="search-options">
-          <For each={OPTIONS}>{(option) => (
-            <button type="button" class={["search-option", { on: draft()[option.key] }]} title={option.tip}
-              aria-pressed={draft()[option.key] ? "true" : "false"} onClick={() => toggle(option.key)}>{option.label}</button>
-          )}</For>
+          <For each={OPTIONS}>
+            {(option) => (
+              <button
+                type="button"
+                class={["search-option", { on: draft()[option.key] }]}
+                title={option.tip}
+                aria-pressed={draft()[option.key] ? "true" : "false"}
+                onClick={() => toggle(option.key)}
+              >
+                {option.label}
+              </button>
+            )}
+          </For>
         </div>
         <Show when={draft().useInclude}>
           <label class="search-path" title={PATH_TIP}>
-            <input class="input mono" ref={seed("include")} onInput={(event) => search.update({ include: event.currentTarget.value })} />
+            <input
+              class="input mono"
+              ref={seed("include")}
+              onInput={(event) => search.update({ include: event.currentTarget.value })}
+            />
             <span>inc</span>
           </label>
         </Show>
         <Show when={draft().useExclude}>
           <label class="search-path" title={PATH_TIP}>
-            <input class="input mono" ref={seed("exclude")} onInput={(event) => search.update({ exclude: event.currentTarget.value })} />
+            <input
+              class="input mono"
+              ref={seed("exclude")}
+              onInput={(event) => search.update({ exclude: event.currentTarget.value })}
+            />
             <span>exc</span>
           </label>
         </Show>
@@ -131,7 +186,9 @@ function byFile(matches: readonly SearchMatch[]): [string, SearchMatch[]][] {
 
 /** The result hierarchy. */
 function Results() {
-  const { services: { search } } = useApp();
+  const {
+    services: { search },
+  } = useApp();
   const groups = useValue(search.results.value);
   const loading = useValue(search.results.loading);
   const submitted = useValue(search.submitted);
@@ -147,13 +204,20 @@ function Results() {
     }
     return [...byProject].filter(([, entries]) => loading() || entries.some(hasResults));
   };
-  const note = () => list().length === 0 || (!loading() && !list().some(hasResults))
-    ? loading() ? "Searching" : !submitted()?.q.trim() ? "Type a query and press Enter." : "No results."
-    : undefined;
+  const note = () =>
+    list().length === 0 || (!loading() && !list().some(hasResults))
+      ? loading()
+        ? "Searching"
+        : !submitted()?.q.trim()
+          ? "Type a query and press Enter."
+          : "No results."
+      : undefined;
 
   return (
     <div class="browse-tree" role="tree">
-      <Show when={note()}><NoteRow>{note()}</NoteRow></Show>
+      <Show when={note()}>
+        <NoteRow>{note()}</NoteRow>
+      </Show>
       <For each={projects()} keyed={([key]) => key}>
         {(project) => {
           const [key, entries] = project();
@@ -162,10 +226,17 @@ function Results() {
           const merged = entries.length === 1 && first.scope.worktree === "main";
           return (
             <>
-              <HeadingRow label={first.scope.project} depth={0} collapsed={folds().has(key)} mainCheckout={merged}
-                tooltip={merged ? `${first.scope.project}\n${first.matches.length} matching lines` : first.scope.project}
+              <HeadingRow
+                label={first.scope.project}
+                depth={0}
+                collapsed={folds().has(key)}
+                mainCheckout={merged}
+                tooltip={
+                  merged ? `${first.scope.project}\n${first.matches.length} matching lines` : first.scope.project
+                }
                 tail={merged ? <span class="browse-figure dim">{first.matches.length}</span> : undefined}
-                onToggle={() => search.folds.toggle(key)} />
+                onToggle={() => search.folds.toggle(key)}
+              />
               <Show when={!folds().has(key)}>
                 <For each={entries.filter((group) => loading() || hasResults(group))}>
                   {(group) => <Checkout group={group} merged={merged} />}
@@ -175,34 +246,50 @@ function Results() {
           );
         }}
       </For>
-      <Show when={loading() && list().length > 0}><NoteRow>Searching</NoteRow></Show>
+      <Show when={loading() && list().length > 0}>
+        <NoteRow>Searching</NoteRow>
+      </Show>
     </div>
   );
 }
 
 function Checkout(props: { group: SearchGroup; merged: boolean }) {
-  const { services: { search } } = useApp();
+  const {
+    services: { search },
+  } = useApp();
   const folds = useValue(search.folds.collapsed);
   const main = () => props.group.scope.worktree === "main";
-  const label = () => main() ? "" : props.group.scope.name;
-  const base = () => props.merged ? 1 : 2;
+  const label = () => (main() ? "" : props.group.scope.name);
+  const base = () => (props.merged ? 1 : 2);
   return (
     <>
       <Show when={!props.merged}>
-        <HeadingRow label={label()} depth={1} collapsed={folds().has(props.group.scope.key)} mainCheckout={main()}
+        <HeadingRow
+          label={label()}
+          depth={1}
+          collapsed={folds().has(props.group.scope.key)}
+          mainCheckout={main()}
           tooltip={`${label()}\n${props.group.matches.length} matching lines`}
           tail={<span class="browse-figure dim">{props.group.matches.length}</span>}
-          onToggle={() => search.folds.toggle(props.group.scope.key)} />
+          onToggle={() => search.folds.toggle(props.group.scope.key)}
+        />
       </Show>
       <Show when={props.merged || !folds().has(props.group.scope.key)}>
-        <Show when={props.group.error} fallback={
-          <For each={byFile(props.group.matches)}>
-            {([path, matches]) => <FileMatches group={props.group} path={path} matches={matches} depth={base()} />}
-          </For>
-        }>
-          <NoteRow depth={base()} tone="danger">{props.group.error}</NoteRow>
+        <Show
+          when={props.group.error}
+          fallback={
+            <For each={byFile(props.group.matches)}>
+              {([path, matches]) => <FileMatches group={props.group} path={path} matches={matches} depth={base()} />}
+            </For>
+          }
+        >
+          <NoteRow depth={base()} tone="danger">
+            {props.group.error}
+          </NoteRow>
         </Show>
-        <Show when={props.group.truncated}><NoteRow depth={base()}>More matches are not listed.</NoteRow></Show>
+        <Show when={props.group.truncated}>
+          <NoteRow depth={base()}>More matches are not listed.</NoteRow>
+        </Show>
       </Show>
     </>
   );
@@ -216,22 +303,30 @@ function FileMatches(props: { group: SearchGroup; path: string; matches: SearchM
   const target = (): FileTarget => ({ scope: props.group.scope, path: props.path });
   return (
     <>
-      <div class="browse-row directory" role="treeitem" aria-expanded={folds().has(key()) ? "false" : "true"}
+      <div
+        class="browse-row directory"
+        role="treeitem"
+        aria-expanded={folds().has(key()) ? "false" : "true"}
         style={{ "padding-inline-start": `calc(var(--space-2) + ${props.depth * INDENT}px)` }}
         title={`${props.path}\n${props.matches.length} matching lines\n\nClick to ${folds().has(key()) ? "unfold" : "fold"}.`}
         onClick={() => search.folds.toggle(key())}
         onContextMenu={(event) => {
           event.preventDefault();
           openMenu(event.clientX, event.clientY, matchMenu(app, target(), props.matches[0]!));
-        }}>
-        <span class="browse-chevron" aria-hidden="true"><Icon slot={folds().has(key()) ? "chevron_right" : "chevron_down"} /></span>
+        }}
+      >
+        <span class="browse-chevron" aria-hidden="true">
+          <Icon slot={folds().has(key()) ? "chevron_right" : "chevron_down"} />
+        </span>
         <span class="browse-label">{props.path}</span>
-        <span class="browse-tail"><span class="browse-figure dim">{props.matches.length}</span></span>
+        <span class="browse-tail">
+          <span class="browse-figure dim">{props.matches.length}</span>
+        </span>
       </div>
       <Show when={!folds().has(key())}>
-        <For each={props.matches}>{(match) => (
-          <MatchRow target={target()} match={match} depth={props.depth + 1} />
-        )}</For>
+        <For each={props.matches}>
+          {(match) => <MatchRow target={target()} match={match} depth={props.depth + 1} />}
+        </For>
       </Show>
     </>
   );
@@ -240,9 +335,12 @@ function FileMatches(props: { group: SearchGroup; path: string; matches: SearchM
 function MatchRow(props: { target: FileTarget; match: SearchMatch; depth: number }) {
   const app = useApp();
   const line = () => Number(props.match.line);
-  const act = (action: RowAct) => action === "edit" ? editInEditor(app, props.target, line()) : open(app, props.target, line());
+  const act = (action: RowAct) =>
+    action === "edit" ? editInEditor(app, props.target, line()) : open(app, props.target, line());
   return (
-    <div class="browse-row search-match" role="treeitem"
+    <div
+      class="browse-row search-match"
+      role="treeitem"
       style={{ "padding-inline-start": `calc(var(--space-2) + ${props.depth * INDENT}px)` }}
       title={`${props.match.path}:${props.match.line}:${props.match.column}\n${props.match.text.trim()}`}
       onClick={() => open(app, props.target, line())}
@@ -250,25 +348,31 @@ function MatchRow(props: { target: FileTarget; match: SearchMatch; depth: number
       onContextMenu={(event) => {
         event.preventDefault();
         openMenu(event.clientX, event.clientY, matchMenu(app, props.target, props.match));
-      }}>
+      }}
+    >
       <span class="search-at">{`${props.match.line}:${props.match.column}`}</span>
       <span class="browse-label search-text">{props.match.text.trim()}</span>
-      <span class="browse-hover"><RowActions acts={["view", "edit"]} run={act} /></span>
+      <span class="browse-hover">
+        <RowActions acts={["view", "edit"]} run={act} />
+      </span>
     </div>
   );
 }
 
 /** The pager at the match's line; an open search reader jumps instead. */
 function open(app: AppContext, target: FileTarget, line: number, pinned = false): void {
-  void viewInPager(app, target, { line, collection: "search", pinned })
-    .catch((error: unknown) => fail("Could not open the reader", error));
+  void viewInPager(app, target, { line, collection: "search", pinned }).catch((error: unknown) =>
+    fail("Could not open the reader", error),
+  );
 }
 
 /** A match or file row's menu. */
 function matchMenu(app: AppContext, target: FileTarget, match: SearchMatch): MenuItem[] {
   const absolute = `${target.scope.root.replace(/\/+$/, "")}/${match.path}`;
-  const copy = (text: string) => () => void writeClipboard(app.hub.transport.kind, "clipboard", text)
-    .catch((error: unknown) => fail("Copy failed", error));
+  const copy = (text: string) => () =>
+    void writeClipboard(app.hub.transport.kind, "clipboard", text).catch((error: unknown) =>
+      fail("Copy failed", error),
+    );
   const line = Number(match.line);
   return [
     { label: "Copy path", run: copy(absolute) },

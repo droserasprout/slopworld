@@ -6,7 +6,7 @@ export function statusChoices(preferences: PreferencesService) {
   const current = () => parseAgentStatus(preferences.layers.get().device.sidebarAgentStatus);
   return Object.entries({ All: allStatuses, ...statusBits }).map(([label, bit]) => ({
     label,
-    checked: () => bit === allStatuses ? current() === allStatuses : !!(current() & bit),
+    checked: () => (bit === allStatuses ? current() === allStatuses : !!(current() & bit)),
     keepOpen: true,
     run: () => {
       const mask = current();

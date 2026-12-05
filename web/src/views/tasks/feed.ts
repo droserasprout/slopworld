@@ -2,8 +2,8 @@
 //! moves, then each task's body and status updates, newest first. The task reader
 //! and the board both render these through `ConversationFeed`.
 
-import type { BoardCard, BoardComment, Task } from "../../protocol/gen/slopworld_pb";
 import { taskStatus } from "../../app/services/tasks";
+import type { BoardCard, BoardComment, Task } from "../../protocol/gen/slopworld_pb";
 
 export type FeedFilter = "All" | "Comments" | "Status changes";
 export const FEED_FILTERS: readonly FeedFilter[] = ["All", "Comments", "Status changes"];
@@ -33,7 +33,10 @@ export function buildFeed(card: BoardCard | null, tasks: readonly Task[], filter
 function* items(card: BoardCard | null, tasks: readonly Task[], filter: FeedFilter): Generator<FeedItem> {
   if (card && filter !== "Status changes") {
     for (const comment of [...card.comments].reverse()) {
-      yield { entry: comment, message: { body: comment.text, sender: comment.author, timeMs: Number(comment.timestampMs), status: "" } };
+      yield {
+        entry: comment,
+        message: { body: comment.text, sender: comment.author, timeMs: Number(comment.timestampMs), status: "" },
+      };
     }
   }
   if (filter === "Comments") return;
@@ -50,7 +53,12 @@ function* items(card: BoardCard | null, tasks: readonly Task[], filter: FeedFilt
       if (status === previous && (!note || note === lastNote)) return;
       updates.push({
         taskEntryKey: `${task.id}/update/${update.timestampMs}/${index}`,
-        message: { body: update.note ?? "", sender: update.sender, timeMs: Number(update.timestampMs), status: `${prefix} · ${status}` },
+        message: {
+          body: update.note ?? "",
+          sender: update.sender,
+          timeMs: Number(update.timestampMs),
+          status: `${prefix} · ${status}`,
+        },
       });
       previous = status;
       lastNote = note;
@@ -60,7 +68,12 @@ function* items(card: BoardCard | null, tasks: readonly Task[], filter: FeedFilt
     if (!task.history.length && (status !== "queued" || task.note?.trim())) {
       yield {
         taskEntryKey: `${task.id}/status/${task.updatedMs}`,
-        message: { body: task.note ?? "", sender: task.to, timeMs: Number(task.updatedMs), status: `${prefix} · ${status}` },
+        message: {
+          body: task.note ?? "",
+          sender: task.to,
+          timeMs: Number(task.updatedMs),
+          status: `${prefix} · ${status}`,
+        },
       };
     }
     if (filter === "All") {
@@ -89,7 +102,8 @@ function* moves(card: BoardCard): Generator<FeedItem> {
       transition = `${source} → ${destination}`;
     } else continue;
     yield {
-      entry, activity: true,
+      entry,
+      activity: true,
       message: { body: transition, sender: entry.author, timeMs: Number(entry.timestampMs), status: "Card moved" },
     };
   }

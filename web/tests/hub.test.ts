@@ -1,8 +1,8 @@
 import { create, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 import { Hub, type HubClock } from "../src/hub/hub";
-import { EventSchema, SessionsReplySchema, fromBinaryClient } from "./support";
 import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/types";
+import { EventSchema, fromBinaryClient, SessionsReplySchema } from "./support";
 
 class FakeClock implements HubClock {
   timers: (() => void)[] = [];
@@ -14,7 +14,7 @@ class FakeClock implements HubClock {
   fire(): void {
     const timers = this.timers;
     this.timers = [];
-    timers.forEach((t) => t());
+    for (const t of timers) t();
   }
 }
 
@@ -39,9 +39,17 @@ class FakeTransport implements Transport {
 const sessionsBytes = (...names: string[]) =>
   toBinary(SessionsReplySchema, create(SessionsReplySchema, { sessions: names.map((name) => ({ name })) }));
 const pushSessions = (...names: string[]) =>
-  toBinary(EventSchema, create(EventSchema, { payload: { case: "sessions", value: { sessions: names.map((name) => ({ name })) } } }));
+  toBinary(
+    EventSchema,
+    create(EventSchema, { payload: { case: "sessions", value: { sessions: names.map((name) => ({ name })) } } }),
+  );
 const screenEvent = (name: string, seq: bigint, lines: string[], baseSeq?: bigint) =>
-  toBinary(EventSchema, create(EventSchema, { payload: { case: "screen", value: { name, seq, lines, baseSeq, deltaRows: baseSeq ? [0] : [] } } }));
+  toBinary(
+    EventSchema,
+    create(EventSchema, {
+      payload: { case: "screen", value: { name, seq, lines, baseSeq, deltaRows: baseSeq ? [0] : [] } },
+    }),
+  );
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 describe("Hub", () => {
@@ -95,9 +103,18 @@ describe("Hub", () => {
     hub.start();
     await tick();
     const { handlers, sent } = transport.sockets[0]!;
-    const runs = (runId?: bigint) => handlers.message(toBinary(EventSchema, create(EventSchema, {
-      payload: { case: "sessions", value: { sessions: [{ name: "device", runtime: runId === undefined ? undefined : { runId } }] } },
-    })));
+    const runs = (runId?: bigint) =>
+      handlers.message(
+        toBinary(
+          EventSchema,
+          create(EventSchema, {
+            payload: {
+              case: "sessions",
+              value: { sessions: [{ name: "device", runtime: runId === undefined ? undefined : { runId } }] },
+            },
+          }),
+        ),
+      );
     const subs = () => sent.map((b) => fromBinaryClient(b).payload).filter((p) => p.case === "sub").length;
     runs(1n);
     hub.openTerminal("device");
@@ -117,22 +134,33 @@ describe("Hub", () => {
     const hub = new Hub(transport, clock);
     hub.start();
     await tick();
-    const runs = (socket: number, runId: bigint) => transport.sockets[socket]!.handlers.message(toBinary(EventSchema, create(EventSchema, {
-      payload: { case: "sessions", value: { sessions: [{ name: "shell", runtime: { runId } }] } },
-    })));
+    const runs = (socket: number, runId: bigint) =>
+      transport.sockets[socket]!.handlers.message(
+        toBinary(
+          EventSchema,
+          create(EventSchema, {
+            payload: { case: "sessions", value: { sessions: [{ name: "shell", runtime: { runId } }] } },
+          }),
+        ),
+      );
     runs(0, 3n);
     const { feed } = hub.openTerminal("shell");
     // A restarted daemon numbers the surviving run afresh.
     transport.sockets[0]!.handlers.closed("restart");
     clock.fire();
     await tick();
-    const input = () => transport.sockets[1]!.sent.map((b) => fromBinaryClient(b).payload)
-      .filter((p) => p.case === "keys" || p.case === "paste");
+    const input = () =>
+      transport.sockets[1]!.sent.map((b) => fromBinaryClient(b).payload).filter(
+        (p) => p.case === "keys" || p.case === "paste",
+      );
     expect(feed.keys(["e"], true)).toBe(true);
     feed.paste("cho");
     expect(input()).toEqual([]);
     runs(1, 0n);
-    expect(input().map((p) => [p.case, p.value.runId])).toEqual([["keys", 0n], ["paste", 0n]]);
+    expect(input().map((p) => [p.case, p.value.runId])).toEqual([
+      ["keys", 0n],
+      ["paste", 0n],
+    ]);
     feed.keys(["!"], true);
     expect(input().at(-1)?.value.runId).toBe(0n);
   });
@@ -166,7 +194,8 @@ describe("Hub", () => {
       };
       push({ payload: { case: "sessions", value: { sessions: [{ name: "agent", runtime: { runId: 2n } }] } } });
       const terminal = hub.openTerminal("agent");
-      const clip = (runId: bigint, text: string) => push({ payload: { case: "clipboard", value: { name: "agent", runId, text } } });
+      const clip = (runId: bigint, text: string) =>
+        push({ payload: { case: "clipboard", value: { name: "agent", runId, text } } });
       clip(1n, "old");
       clip(2n, "active");
       terminal.release();
@@ -212,9 +241,14 @@ describe("Hub", () => {
     await tick();
     const socket = transport.sockets[0]!;
     const { feed } = hub.openTerminal("agent");
-    socket.handlers.message(toBinary(EventSchema, create(EventSchema, {
-      payload: { case: "screen", value: { name: "agent", seq: 1n, lines: ["a"], history: 10 } },
-    })));
+    socket.handlers.message(
+      toBinary(
+        EventSchema,
+        create(EventSchema, {
+          payload: { case: "screen", value: { name: "agent", seq: 1n, lines: ["a"], history: 10 } },
+        }),
+      ),
+    );
     feed.scrollBy(2);
     expect(feed.historyOff).toBe(2);
     expect(hub.send({ case: "pastePrompt", value: { name: "agent", prompt: "stored" } })).toBe(true);
@@ -222,4 +256,3 @@ describe("Hub", () => {
     expect(fromBinaryClient(socket.sent.at(-1)!).payload.case).toBe("pastePrompt");
   });
 });
-

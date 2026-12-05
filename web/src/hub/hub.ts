@@ -12,12 +12,19 @@
 
 import { fromBinary } from "@bufbuild/protobuf";
 import { writeClipboard } from "../platform/clipboard";
-import { HealthSchema, type Capabilities, type Event, type Health, type ScreenView, type SessionView } from "../protocol/gen/slopworld_pb";
-import { call, type CallOptions, type ReplyOf, type RouteMethod, type RouteName } from "../protocol/rpc";
-import { decodeEvent, describeError, encodeClient, type ClientPayload } from "../protocol/wire";
-import { DeltaError, LiveDeltas, toFrame, type Frame } from "../terminal/frames";
+import {
+  type Capabilities,
+  type Event,
+  type Health,
+  HealthSchema,
+  type ScreenView,
+  type SessionView,
+} from "../protocol/gen/slopworld_pb";
+import { type CallOptions, call, type ReplyOf, type RouteMethod, type RouteName } from "../protocol/rpc";
+import { type ClientPayload, decodeEvent, describeError, encodeClient } from "../protocol/wire";
+import { DeltaError, type Frame, LiveDeltas, toFrame } from "../terminal/frames";
 import type { DaemonSocket, Transport } from "../transport/types";
-import { TerminalFeed, type HistoryAnchor } from "./terminal";
+import { type HistoryAnchor, TerminalFeed } from "./terminal";
 import { Value } from "./value";
 
 export type ConnectionStatus =
@@ -162,7 +169,10 @@ export class Hub {
   /** Subscribe to one socket event kind. Listeners only see the current connection. */
   on<C extends EventCase>(kind: C, listener: (value: EventValue<C>) => void): () => void {
     let set = this.#eventListeners.get(kind);
-    if (!set) this.#eventListeners.set(kind, (set = new Set()));
+    if (!set) {
+      set = new Set();
+      this.#eventListeners.set(kind, set);
+    }
     set.add(listener as (value: never) => void);
     return () => set.delete(listener as (value: never) => void);
   }
@@ -233,7 +243,8 @@ export class Hub {
       case "clipboard": {
         const { name, runId, text } = payload.value;
         const subscription = this.#feeds.get(name);
-        const current = () => this.#live === live && this.#feeds.get(name) === subscription && subscription?.runId === runId;
+        const current = () =>
+          this.#live === live && this.#feeds.get(name) === subscription && subscription?.runId === runId;
         if (!current()) return;
         void writeClipboard(this.transport.kind, "clipboard", text, current).catch(() => {
           if (current()) this.lastError.set("Clipboard write failed");

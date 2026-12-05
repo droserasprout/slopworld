@@ -90,10 +90,12 @@ For documentation changes, run `just docs-build`. See
 | Scope | Format | Lint | Test |
 | --- | --- | --- | --- |
 | Daemon | `daemon-format` | `daemon-lint` | `daemon-test` |
-| Client | — | `client-lint` | `client-test` |
+| Client | `client-format` | `client-lint` | `client-test` |
 | Python tools and container entrypoint | `tools-format` | `tools-lint` | `tools-test` |
 
 Prefix each recipe with `just`. Python formatting uses 120 columns, single quotes, and sorted imports.
+Biome formats the client at 120 columns with two-space indents and sorted imports; `web/biome.json`
+lists the generated files it skips and the lint rules turned off.
 
 `just test-tools` also checks pager integration.
 Use `just tools-test-pager` for pager checks alone.

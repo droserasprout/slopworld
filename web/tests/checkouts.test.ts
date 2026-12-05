@@ -4,8 +4,14 @@ import { effectiveTools, resolveBat } from "../src/app/services/readers";
 import { checkoutHeadings, checkoutLabel } from "../src/sidebar/browse/checkouts";
 
 const scope = (project: string, worktree: string, branch = ""): BrowseScope => ({
-  key: `${project}/${worktree}`, project, projectId: project, worktree, branch,
-  name: worktree === "main" ? "Main checkout" : worktree, label: project, root: `/src/${project}/${worktree}`,
+  key: `${project}/${worktree}`,
+  project,
+  projectId: project,
+  worktree,
+  branch,
+  name: worktree === "main" ? "Main checkout" : worktree,
+  label: project,
+  root: `/src/${project}/${worktree}`,
 });
 
 describe("checkout headings", () => {
@@ -15,7 +21,10 @@ describe("checkout headings", () => {
   });
 
   it("nests worktrees under a project heading with their branches", () => {
-    const headings = checkoutHeadings([scope("app", "main", "trunk"), scope("app", "topic", "feature")], (entry) => entry.branch);
+    const headings = checkoutHeadings(
+      [scope("app", "main", "trunk"), scope("app", "topic", "feature")],
+      (entry) => entry.branch,
+    );
     expect(headings.map(({ label, depth, parentKey }) => [label, depth, !!parentKey])).toEqual([
       ["app", 0, false],
       ["trunk", 1, true],

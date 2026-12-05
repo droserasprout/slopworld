@@ -6,7 +6,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { ConfigResultSchema, ErrorSchema, LibraryReplySchema } from "../src/protocol/gen/slopworld_pb";
 
 const run = promisify(execFile);
@@ -24,21 +24,35 @@ test.beforeEach(async ({ page }) => {
 test.afterAll(async ({ request }) => {
   const call = (method: "post" | "delete", path: string) =>
     request[method](base() + path, { headers: { "content-type": "application/x-protobuf" } });
-  for (const name of ["editor-agent-renamed", "editor-agent", "editor-from-template", "editor-one-shot", "editor-submit"]) {
+  for (const name of [
+    "editor-agent-renamed",
+    "editor-agent",
+    "editor-from-template",
+    "editor-one-shot",
+    "editor-submit",
+  ]) {
     await call("post", `/api/sessions/${name}/stop`);
     await call("delete", `/api/sessions/${name}`);
   }
   for (const name of ["editor-template", "editor-worker-template"]) await call("delete", `/api/templates/${name}`);
-  for (const name of ["editor-prompt", "editor-shell", "editor-count", "editor-timer"]) await call("delete", `/api/library/${name}`);
+  for (const name of ["editor-prompt", "editor-shell", "editor-count", "editor-timer"])
+    await call("delete", `/api/library/${name}`);
   for (const name of ["Editor-Project", "Submit-Project"]) await call("delete", `/api/projects/${name}`);
 });
 
 /** Choose an option of a kit selector (`Field` label → menu button). */
 const selector = (scope: Locator, label: string) =>
-  scope.locator("label.field").filter({ has: scope.page().locator(".field-label").getByText(label, { exact: true }) }).locator("button.selector");
+  scope
+    .locator("label.field")
+    .filter({ has: scope.page().locator(".field-label").getByText(label, { exact: true }) })
+    .locator("button.selector");
 
 const input = (scope: Locator, label: string) =>
-  scope.locator("label.field").filter({ has: scope.page().locator(".field-label").getByText(label, { exact: true }) }).locator("input, textarea").first();
+  scope
+    .locator("label.field")
+    .filter({ has: scope.page().locator(".field-label").getByText(label, { exact: true }) })
+    .locator("input, textarea")
+    .first();
 
 async function pick(page: Page, scope: Locator, label: string, option: string | RegExp) {
   await selector(scope, label).click();
@@ -68,7 +82,9 @@ test("the agent editor saves every tab and reopens with the saved values", async
   await expect(selector(dialog, "Worktree")).toHaveText(/Main checkout/);
   await expect(dialog.getByText("If blank, the daemon runs its default agent.")).toBeVisible();
   await input(dialog, "Command line override").fill("/bin/sh -c 'sleep 600'");
-  await expect(dialog.getByText("This custom command does not use an app preset or its sandbox settings.")).toBeVisible();
+  await expect(
+    dialog.getByText("This custom command does not use an app preset or its sandbox settings."),
+  ).toBeVisible();
   await input(dialog, "Arguments").fill("--flag 'two words'");
   await dialog.getByRole("checkbox", { name: "Persistent /tmp" }).check();
 
@@ -113,7 +129,11 @@ test("the agent editor saves every tab and reopens with the saved values", async
 
   const saved = await savedSession(page, name);
   expect(saved).toMatchObject({
-    project, cmd: "/bin/sh -c 'sleep 600'", args: "--flag 'two words'", persistentTmp: true, network: "host",
+    project,
+    cmd: "/bin/sh -c 'sleep 600'",
+    args: "--flag 'two words'",
+    persistentTmp: true,
+    network: "host",
     dns: { mode: "servers", servers: ["1.1.1.1", "9.9.9.9"] },
     limits: { memoryMb: 512, pids: 256 },
     workers: { enabled: true, recursive: true },
@@ -225,7 +245,10 @@ test("a template saves, reloads, creates an agent and spawns a worker that leave
   await pick(page, agent, "Project", project);
   await agent.getByRole("button", { name: "Save", exact: true }).click();
   await expect(agent).toHaveCount(0);
-  expect(await savedSession(page, "editor-from-template")).toMatchObject({ cmd: "/bin/sh -c 'sleep 8'", persistentTmp: true });
+  expect(await savedSession(page, "editor-from-template")).toMatchObject({
+    cmd: "/bin/sh -c 'sleep 8'",
+    persistentTmp: true,
+  });
 
   // Spawn a one-shot worker from the project header: it appears, runs, and is removed on exit.
   await page.keyboard.press("F1");
@@ -256,7 +279,18 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
   const root = dirname(dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!));
   const repo = join(root, "editor-repo");
   await mkdir(repo, { recursive: true });
-  const git = (...args: string[]) => run("git", ["-c", "user.name=E2E", "-c", "user.email=e2e@example.invalid", "-c", "commit.gpgsign=false", "-C", repo, ...args]);
+  const git = (...args: string[]) =>
+    run("git", [
+      "-c",
+      "user.name=E2E",
+      "-c",
+      "user.email=e2e@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "-C",
+      repo,
+      ...args,
+    ]);
   await git("init", "--quiet");
   await writeFile(join(repo, "README"), "editor fixture\n");
   await git("add", "README");
@@ -276,7 +310,10 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
   await browse.getByPlaceholder("Filter").fill("editor");
   // Enter would pick the current directory (`AcceptOnEnter(UseCurrent)`); the button filters.
   await browse.getByRole("button", { name: "Filter", exact: true }).click();
-  await browse.getByRole("group", { name: "Directories" }).getByRole("button", { name: "editor-repo", exact: true }).click();
+  await browse
+    .getByRole("group", { name: "Directories" })
+    .getByRole("button", { name: "editor-repo", exact: true })
+    .click();
   await expect(browse.locator(".browse-path")).toHaveText(repo);
   await browse.getByRole("button", { name: "Use this directory" }).click();
   await expect(input(dialog, "Directory")).toHaveValue(repo);
@@ -297,18 +334,26 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toHaveCount(0);
 
-  const saved = async () => fromBinary(ConfigResultSchema, await (await page.request.get(base() + "/api/config")).body())
-    .values?.project.find((entry) => entry.name === name);
+  const saved = async () =>
+    fromBinary(ConfigResultSchema, await (await page.request.get(base() + "/api/config")).body()).values?.project.find(
+      (entry) => entry.name === name,
+    );
   const stored = await saved();
   expect(stored?.dir).toBe(repo);
-  expect(stored?.mounts).toEqual(expect.arrayContaining([
-    expect.objectContaining({ from: "/usr/share", to: "/opt/share", mode: "ro" }),
-    expect.objectContaining({ to: ".cache/tool", mode: "cache" }),
-  ]));
+  expect(stored?.mounts).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ from: "/usr/share", to: "/opt/share", mode: "ro" }),
+      expect.objectContaining({ to: ".cache/tool", mode: "cache" }),
+    ]),
+  );
 
   // Edit: enable the board, then manage worktrees on the saved project.
   await page.keyboard.press("F1");
-  await page.getByRole("tree", { name: "Agents" }).locator(".tree-head").filter({ hasText: name }).click({ button: "right" });
+  await page
+    .getByRole("tree", { name: "Agents" })
+    .locator(".tree-head")
+    .filter({ hasText: name })
+    .click({ button: "right" });
   await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
   const edit = page.getByRole("dialog", { name: `Edit '${name}'` });
   await expect(edit.getByRole("checkbox", { name: /^Temporary/ })).toBeDisabled();
@@ -345,9 +390,15 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
   await register.getByRole("button", { name: "Add", exact: true }).click();
   await expect(register).toHaveCount(0);
   const outside = rows.filter({ hasText: external });
-  await expect(outside.getByRole("button", { name: "Unregister" })).toHaveAttribute("title", "Unregister this worktree (keep files)");
+  await expect(outside.getByRole("button", { name: "Unregister" })).toHaveAttribute(
+    "title",
+    "Unregister this worktree (keep files)",
+  );
   await outside.getByRole("button", { name: "Unregister" }).click();
-  await page.getByRole("dialog", { name: "Unregister worktree" }).getByRole("button", { name: "Unregister worktree" }).click();
+  await page
+    .getByRole("dialog", { name: "Unregister worktree" })
+    .getByRole("button", { name: "Unregister worktree" })
+    .click();
   await expect(outside).toHaveCount(0, { timeout: 15_000 });
   expect(existsSync(join(external, "README"))).toBe(true);
   await edit.getByRole("button", { name: "Save", exact: true }).click();
@@ -365,14 +416,17 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
   await temp.getByRole("button", { name: "Cancel" }).click();
 });
 
-test("Library dialogs save a prompt, a shell script, a file action and a timer; the file action shows its result", async ({ page }) => {
+test("Library dialogs save a prompt, a shell script, a file action and a timer; the file action shows its result", async ({
+  page,
+}) => {
   const add = async (kind: string) => {
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await page.getByRole("menuitem", { name: /^Library/ }).click();
     await page.getByRole("menuitem", { name: kind, exact: true }).click();
     return page.getByRole("dialog", { name: `New ${kind.toLowerCase()}` });
   };
-  const library = async () => fromBinary(LibraryReplySchema, await (await page.request.get(base() + "/api/library")).body()).library;
+  const library = async () =>
+    fromBinary(LibraryReplySchema, await (await page.request.get(base() + "/api/library")).body()).library;
 
   // A prompt defaults to reusable text: no run location or command override.
   const prompt = await add("Prompt");
@@ -416,13 +470,27 @@ test("Library dialogs save a prompt, a shell script, a file action and a timer; 
   const item = (name: string) => items.find((entry) => entry.name === name);
   expect(item("editor-prompt")).toMatchObject({ kind: "prompt", text: "Say hello." });
   expect(item("editor-prompt")?.host).toBeFalsy();
-  expect(item("editor-shell")).toMatchObject({ kind: "shell", host: true, link: "project", project, text: "echo editor-shell-ran" });
+  expect(item("editor-shell")).toMatchObject({
+    kind: "shell",
+    host: true,
+    link: "project",
+    project,
+    text: "echo editor-shell-ran",
+  });
   expect(item("editor-count")).toMatchObject({ kind: "fa", mode: "show_result", command: "wc -l {{ relative_path }}" });
-  expect(item("editor-timer")?.timer).toMatchObject({ trigger: "calendar", schedule: "Mon..Fri 09:30", action: "shell", shell: "editor-shell" });
+  expect(item("editor-timer")?.timer).toMatchObject({
+    trigger: "calendar",
+    schedule: "Mon..Fri 09:30",
+    action: "shell",
+    shell: "editor-shell",
+  });
 
   // Editing keeps the saved values; the file action runs from the Files menu and shows its output.
   await page.getByRole("navigation", { name: "Sidebar tabs" }).getByRole("button", { name: "Library" }).click();
-  const entry = page.getByRole("region", { name: "Library" }).locator(".browse-row").filter({ hasText: "editor-timer" });
+  const entry = page
+    .getByRole("region", { name: "Library" })
+    .locator(".browse-row")
+    .filter({ hasText: "editor-timer" });
   await entry.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
   const edit = page.getByRole("dialog", { name: "Edit 'editor-timer'" });
@@ -433,8 +501,11 @@ test("Library dialogs save a prompt, a shell script, a file action and a timer; 
   await page.getByRole("navigation", { name: "Sidebar tabs" }).getByRole("button", { name: "Files" }).click();
   const files = page.getByRole("region", { name: "Files" });
   const root = files.locator(".browse-heading").filter({ hasText: project });
-  if (await root.getAttribute("aria-expanded") !== "true") await root.click();
-  await files.locator(".browse-row").filter({ hasText: /^editable\.txt/ }).click({ button: "right" });
+  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
+  await files
+    .locator(".browse-row")
+    .filter({ hasText: /^editable\.txt/ })
+    .click({ button: "right" });
   await page.getByRole("menuitem", { name: /^File actions/ }).click();
   await page.getByRole("menuitem", { name: "editor-count" }).click();
   const result = page.getByRole("dialog", { name: "File action: editor-count" });
@@ -448,23 +519,38 @@ test("Library dialogs save a prompt, a shell script, a file action and a timer; 
  */
 async function failFirstSave(page: Page, method: string, path: string) {
   let release!: () => void;
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  let arrive!: () => void;
-  const arrived = new Promise<void>((resolve) => { arrive = resolve; });
-  let seen = false;
-  await page.route((url) => url.pathname === path, async (route) => {
-    if (route.request().method() !== method || seen) return route.fallback();
-    seen = true;
-    arrive();
-    await held;
-    await route.fulfill({ status: 409, contentType: "application/x-protobuf",
-      body: Buffer.from(toBinary(ErrorSchema, create(ErrorSchema, { error: "injected save failure" }))) });
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
   });
+  let arrive!: () => void;
+  const arrived = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  let seen = false;
+  await page.route(
+    (url) => url.pathname === path,
+    async (route) => {
+      if (route.request().method() !== method || seen) return route.fallback();
+      seen = true;
+      arrive();
+      await held;
+      await route.fulfill({
+        status: 409,
+        contentType: "application/x-protobuf",
+        body: Buffer.from(toBinary(ErrorSchema, create(ErrorSchema, { error: "injected save failure" }))),
+      });
+    },
+  );
   return { arrived, release };
 }
 
 /** `DialogSubmitState`: one pending save, the form locked meanwhile, a failure kept in place for retry. */
-async function expectSubmitState(dialog: Locator, save: { arrived: Promise<void>; release: () => void }, kept: Locator, value: string) {
+async function expectSubmitState(
+  dialog: Locator,
+  save: { arrived: Promise<void>; release: () => void },
+  kept: Locator,
+  value: string,
+) {
   const form = dialog.locator("form");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await save.arrived;
@@ -493,7 +579,12 @@ test("agent and project editors lock while saving and keep the form after a fail
   await agent.getByRole("tab", { name: "Sandbox" }).click();
   await pick(page, agent, "Network", /^Host network/);
   await agent.getByRole("tab", { name: "General" }).click();
-  await expectSubmitState(agent, await failFirstSave(page, "POST", "/api/sessions"), input(agent, "Name"), "editor-submit");
+  await expectSubmitState(
+    agent,
+    await failFirstSave(page, "POST", "/api/sessions"),
+    input(agent, "Name"),
+    "editor-submit",
+  );
   await expect(row(page, "editor-submit")).toBeVisible();
   expect(await savedSession(page, "editor-submit")).toMatchObject({ project, cmd: "/bin/sleep 600" });
 
@@ -504,7 +595,13 @@ test("agent and project editors lock while saving and keep the form after a fail
   await editor.getByRole("checkbox", { name: /^Temporary/ }).check();
   // Save waits for the daemon to name the temporary directory.
   await expect(editor.getByText("/tmp/slopworld/Submit-Project")).toBeVisible();
-  await expectSubmitState(editor, await failFirstSave(page, "POST", "/api/projects"), input(editor, "Name"), "Submit-Project");
-  const projects = fromBinary(ConfigResultSchema, await (await page.request.get(base() + "/api/config")).body()).values?.project ?? [];
+  await expectSubmitState(
+    editor,
+    await failFirstSave(page, "POST", "/api/projects"),
+    input(editor, "Name"),
+    "Submit-Project",
+  );
+  const projects =
+    fromBinary(ConfigResultSchema, await (await page.request.get(base() + "/api/config")).body()).values?.project ?? [];
   expect(projects.map(({ name }) => name)).toContain("Submit-Project");
 });

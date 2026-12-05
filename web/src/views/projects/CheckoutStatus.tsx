@@ -8,7 +8,9 @@ import { useValue } from "../../ui/reactive";
 import "./projects.css";
 
 export function CheckoutStatus() {
-  const { services: { projects } } = useApp();
+  const {
+    services: { projects },
+  } = useApp();
   const projectFilter = useValue(projects.projectFilter);
   const catalog = useValue(projects.catalog.value);
   const loading = useValue(projects.catalog.loading);
@@ -16,7 +18,9 @@ export function CheckoutStatus() {
   return (
     <div class="browse-scope">
       <Status busy={loading() && !catalog()} error={error()} />
-      <For each={catalog()?.filter(({ project, error }) => error && (projectFilter()?.includes(project.id ?? "") ?? true))}>
+      <For
+        each={catalog()?.filter(({ project, error }) => error && (projectFilter()?.includes(project.id ?? "") ?? true))}
+      >
         {(entry) => <Status error={`${entry.project.name}: ${entry.error}`} />}
       </For>
     </div>

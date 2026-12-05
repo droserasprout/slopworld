@@ -5,7 +5,16 @@ import type { Task } from "../../protocol/gen/slopworld_pb";
 import { FilterSelection } from "../filterSelection";
 
 export { FilterSelection };
-import { HOST, TASK_STATUSES, taskIncoming, taskIsClosed, taskOutgoing, taskStatus, type TaskStatus } from "../../app/services/tasks";
+
+import {
+  HOST,
+  TASK_STATUSES,
+  type TaskStatus,
+  taskIncoming,
+  taskIsClosed,
+  taskOutgoing,
+  taskStatus,
+} from "../../app/services/tasks";
 
 export type TaskDirection = "incoming" | "outgoing" | "peer";
 export const TASK_DIRECTIONS: readonly TaskDirection[] = ["incoming", "outgoing", "peer"];
@@ -28,12 +37,16 @@ export class TaskFilters {
     if (!this.status.contains(taskStatus(task.status))) return false;
     const incoming = taskIncoming(task);
     const outgoing = taskOutgoing(task);
-    const direction = (incoming && this.direction.contains("incoming"))
-      || (outgoing && this.direction.contains("outgoing"))
-      || (!incoming && !outgoing && this.direction.contains("peer"));
-    return direction && (this.agent.allSelected
-      || (task.from !== HOST && this.agent.contains(task.from))
-      || (task.to !== HOST && this.agent.contains(task.to)));
+    const direction =
+      (incoming && this.direction.contains("incoming")) ||
+      (outgoing && this.direction.contains("outgoing")) ||
+      (!incoming && !outgoing && this.direction.contains("peer"));
+    return (
+      direction &&
+      (this.agent.allSelected ||
+        (task.from !== HOST && this.agent.contains(task.from)) ||
+        (task.to !== HOST && this.agent.contains(task.to)))
+    );
   }
 
   clear(): void {
@@ -84,9 +97,11 @@ export function taskRows(tasks: readonly Task[], filters: TaskFilters): TaskRows
 /** `12 tasks  ·  1 incoming  ·  3 sent  ·  2 between agents  ·  2 selected` (`TasksView.DrawHeader`). */
 export function headerText(rows: TaskRows, total: number, filtering: boolean, selected: number): string {
   const count = filtering ? `${rows.visible.length} of ${total}` : String(total);
-  return `${count} tasks  ·  ${rows.incoming} incoming  ·  ${rows.outgoing} sent`
-    + (rows.peer > 0 ? `  ·  ${rows.peer} between agents` : "")
-    + (selected > 0 ? `  ·  ${selected} selected` : "");
+  return (
+    `${count} tasks  ·  ${rows.incoming} incoming  ·  ${rows.outgoing} sent` +
+    (rows.peer > 0 ? `  ·  ${rows.peer} between agents` : "") +
+    (selected > 0 ? `  ·  ${selected} selected` : "")
+  );
 }
 
 /** Agent filter choices: every non-host session and task party, A–Z ignoring case. */

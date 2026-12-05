@@ -3,16 +3,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PreferencesService } from "../src/app/services/preferences";
 import { Hub } from "../src/hub/hub";
 import {
-  ClientPreferencesSchema, ClientPreferencesUpdateSchema, type ClientPreferencesUpdate,
+  ClientPreferencesSchema,
+  type ClientPreferencesUpdate,
+  ClientPreferencesUpdateSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import { DaemonHttpError, type HttpMethod, type SocketHandlers, type Transport } from "../src/transport/types";
 import { parseTheme } from "../src/ui/themes/themes";
 import { Draft } from "../src/views/settings/draft";
 
 const preference = (revision: bigint, shared: object = {}, device: object = {}) =>
-  toBinary(ClientPreferencesSchema, create(ClientPreferencesSchema, {
-    revision, sharedJson: JSON.stringify(shared), deviceJson: JSON.stringify(device),
-  }));
+  toBinary(
+    ClientPreferencesSchema,
+    create(ClientPreferencesSchema, {
+      revision,
+      sharedJson: JSON.stringify(shared),
+      deviceJson: JSON.stringify(device),
+    }),
+  );
 
 class Daemon implements Transport {
   readonly kind = "browser";
@@ -27,7 +34,9 @@ class Daemon implements Transport {
 
   async http(method: HttpMethod, path: string, body?: Uint8Array): Promise<Uint8Array> {
     if (path === "/api/client/preferences/desktop") {
-      return method === "GET" ? this.readPreferences() : this.savePreferences(fromBinary(ClientPreferencesUpdateSchema, body!));
+      return method === "GET"
+        ? this.readPreferences()
+        : this.savePreferences(fromBinary(ClientPreferencesUpdateSchema, body!));
     }
     return new Uint8Array();
   }
@@ -51,15 +60,18 @@ describe("daemon preferences", () => {
     daemon.readPreferences = async () => preference(1n, { uiTheme: "nord" });
     const { preferences } = setup(daemon);
     await wait();
-    daemon.savePreferences.mockImplementationOnce(async () => {
-      daemon.readPreferences = async () => preference(2n, { uiTheme: "dracula" });
-      throw new DaemonHttpError(409, new Uint8Array(), "conflict");
-    }).mockImplementationOnce(async () => preference(3n, { uiTheme: "dracula", colorMode: "light" }));
+    daemon.savePreferences
+      .mockImplementationOnce(async () => {
+        daemon.readPreferences = async () => preference(2n, { uiTheme: "dracula" });
+        throw new DaemonHttpError(409, new Uint8Array(), "conflict");
+      })
+      .mockImplementationOnce(async () => preference(3n, { uiTheme: "dracula", colorMode: "light" }));
     preferences.set("shared", "colorMode", "light");
     await wait(450);
     expect(daemon.savePreferences).toHaveBeenCalledTimes(2);
     expect(daemon.savePreferences.mock.calls[1]?.[0]).toMatchObject({
-      expectedRevision: 2n, sharedJson: '{"uiTheme":"dracula","colorMode":"light"}',
+      expectedRevision: 2n,
+      sharedJson: '{"uiTheme":"dracula","colorMode":"light"}',
     });
     expect(preferences.layers.get().shared).toEqual({ uiTheme: "dracula", colorMode: "light" });
   });
@@ -68,10 +80,12 @@ describe("daemon preferences", () => {
     daemon.readPreferences = async () => preference(1n, {}, { uiFont: "Example Mono", sidebarWidth: 300 });
     const { preferences } = setup(daemon);
     await wait();
-    daemon.savePreferences.mockImplementationOnce(async () => {
-      daemon.readPreferences = async () => preference(2n, {}, { uiFont: "Updated Mono", sidebarWidth: 340 });
-      throw new DaemonHttpError(409, new Uint8Array(), "conflict");
-    }).mockImplementationOnce(async () => preference(3n, {}, { sidebarWidth: 340 }));
+    daemon.savePreferences
+      .mockImplementationOnce(async () => {
+        daemon.readPreferences = async () => preference(2n, {}, { uiFont: "Updated Mono", sidebarWidth: 340 });
+        throw new DaemonHttpError(409, new Uint8Array(), "conflict");
+      })
+      .mockImplementationOnce(async () => preference(3n, {}, { sidebarWidth: 340 }));
     preferences.reset("device", "uiFont");
     expect(preferences.layers.get().device).toEqual({ sidebarWidth: 300 });
     await wait(450);
@@ -97,7 +111,7 @@ it("preserves edits and identifies conflicts when daemon drafts are reloaded", (
 
 it("loads legacy UI palettes with hex colors and rejects invalid theme IDs", () => {
   const text = [
-    'version = 1',
+    "version = 1",
     'id = "example"',
     'label = "Example #1" # comment',
     'accent = "#112233"',

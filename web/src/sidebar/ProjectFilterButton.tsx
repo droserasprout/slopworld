@@ -14,23 +14,35 @@ export function ProjectFilterButton() {
   const status = useValue(app.hub.status);
   const ready = () => status().kind === "connected" && generation() === app.hub.generation;
   const label = () => {
-    const ids = new Set((catalog() ?? []).flatMap(({ project }) => project.id ? [project.id] : []));
+    const ids = new Set((catalog() ?? []).flatMap(({ project }) => (project.id ? [project.id] : [])));
     const shown = filter()?.filter((id) => ids.has(id)).length ?? ids.size;
     return `${shown}/${ids.size} projects`;
   };
   return (
-    <button type="button" class={["project-filter", { active: filter() !== null }]}
-      aria-label="Filter projects" aria-haspopup="menu" id="sidebar-project-filter"
-      disabled={!ready()} title={!ready() ? "Waiting for the project catalog"
-        : filter() === null ? "Every project. Click to show only some of them, or choose worktrees. Middle-click to reset this filter."
-        : "Showing some projects. Click to tick another, or all of them. Middle-click to reset this filter."}
+    <button
+      type="button"
+      class={["project-filter", { active: filter() !== null }]}
+      aria-label="Filter projects"
+      aria-haspopup="menu"
+      id="sidebar-project-filter"
+      disabled={!ready()}
+      title={
+        !ready()
+          ? "Waiting for the project catalog"
+          : filter() === null
+            ? "Every project. Click to show only some of them, or choose worktrees. Middle-click to reset this filter."
+            : "Showing some projects. Click to tick another, or all of them. Middle-click to reset this filter."
+      }
       onClick={(event) => openProjectFilter(projects, event.currentTarget)}
-      onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
+      onMouseDown={(event) => {
+        if (event.button === 1) event.preventDefault();
+      }}
       onAuxClick={(event) => {
         if (event.button !== 1 || !ready()) return;
         event.preventDefault();
         projects.resetFilter();
-      }}>
+      }}
+    >
       <span class="project-filter-label">{catalog() ? label() : "Projects"}</span>
       <Icon slot="chevron_down" />
     </button>

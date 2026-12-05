@@ -5,17 +5,17 @@
 //! On narrow screens the column floats over the workspace and a bookmark on its edge
 //! folds and unfolds it.
 
-import { createMemo, createSignal, For, Show } from "solid-js";
 import { Dynamic } from "@solidjs/web";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { useApp } from "../app/context";
 import { creationEntries, creationMenu } from "../app/creation";
 import { AgentsTree } from "../sidebar/agents/AgentsTree";
 import { sidebarTab, sidebarTabs } from "../sidebar/registry";
 import { clampFraction, setTreeFraction, treeFraction } from "../sidebar/tree/folds";
+import { Icon } from "./kit/Icon";
 import { openMenu } from "./kit/overlay";
 import { useValue } from "./reactive";
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarWidth } from "./themes/themes";
-import { Icon } from "./kit/Icon";
 
 export function Sidebar() {
   const app = useApp();
@@ -56,7 +56,13 @@ export function Sidebar() {
     }
     if (!delta && event.key !== "Home" && event.key !== "End") return;
     event.preventDefault();
-    saveWidth(event.key === "Home" ? SIDEBAR_MIN_WIDTH : event.key === "End" ? SIDEBAR_MAX_WIDTH : sidebarWidth(width() + delta * sign));
+    saveWidth(
+      event.key === "Home"
+        ? SIDEBAR_MIN_WIDTH
+        : event.key === "End"
+          ? SIDEBAR_MAX_WIDTH
+          : sidebarWidth(width() + delta * sign),
+    );
   };
 
   const startDrag = (event: PointerEvent) => {
@@ -87,30 +93,53 @@ export function Sidebar() {
 
   return (
     <aside class="sidebar" ref={column} style={previewWidth() === undefined ? undefined : { width: `${width()}px` }}>
-      <div class={["sidebar-width-handle", { dragging: previewWidth() !== undefined }]} role="separator" tabindex="0"
-        aria-orientation="vertical" aria-label="Resize sidebar" aria-valuemin={SIDEBAR_MIN_WIDTH}
-        aria-valuemax={SIDEBAR_MAX_WIDTH} aria-valuenow={width()} title="Resize sidebar · double-click or press Enter to reset"
+      <div
+        class={["sidebar-width-handle", { dragging: previewWidth() !== undefined }]}
+        role="separator"
+        tabindex="0"
+        aria-orientation="vertical"
+        aria-label="Resize sidebar"
+        aria-valuemin={SIDEBAR_MIN_WIDTH}
+        aria-valuemax={SIDEBAR_MAX_WIDTH}
+        aria-valuenow={width()}
+        title="Resize sidebar · double-click or press Enter to reset"
         onDblClick={() => app.services.preferences.reset("device", "sidebarWidth")}
-        onPointerDown={startResize} onPointerMove={(event) => {
+        onPointerDown={startResize}
+        onPointerMove={(event) => {
           if (event.pointerId === resize?.id) setPreviewWidth(widthAt(event.clientX));
         }}
-        onPointerUp={(event) => stopResize(event, true)} onPointerCancel={(event) => stopResize(event, false)}
-        onLostPointerCapture={(event) => stopResize(event, false)} onKeyDown={resizeByKey} />
+        onPointerUp={(event) => stopResize(event, true)}
+        onPointerCancel={(event) => stopResize(event, false)}
+        onLostPointerCapture={(event) => stopResize(event, false)}
+        onKeyDown={resizeByKey}
+      />
       <SidebarBookmark open />
-      <section class="sidebar-tree" aria-label="Workspace tree"
-        style={tabOpen() ? { flex: `0 0 ${fraction() * 100}%` } : { flex: "1 1 0" }}>
+      <section
+        class="sidebar-tree"
+        aria-label="Workspace tree"
+        style={tabOpen() ? { flex: `0 0 ${fraction() * 100}%` } : { flex: "1 1 0" }}
+      >
         <AgentsTree />
       </section>
       <Show when={tabOpen()}>
-        <div class={["sidebar-divider", { dragging: dragging() }]} role="separator" aria-orientation="horizontal"
-          aria-label="Resize workspace tree" onPointerDown={startDrag} />
+        <div
+          class={["sidebar-divider", { dragging: dragging() }]}
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize workspace tree"
+          onPointerDown={startDrag}
+        />
       </Show>
       <Show when={tabOpen()}>
         <section class="sidebar-pane" aria-label={sidebarTab(tab()).title}>
           <header class="sidebar-title">
             <span>{sidebarTab(tab()).title}</span>
             <Show when={sidebarTab(tab()).actions}>
-              {(actions) => <span class="sidebar-title-actions"><Dynamic component={actions()} /></span>}
+              {(actions) => (
+                <span class="sidebar-title-actions">
+                  <Dynamic component={actions()} />
+                </span>
+              )}
             </Show>
           </header>
           <div class="sidebar-content">
@@ -119,8 +148,16 @@ export function Sidebar() {
         </section>
       </Show>
       <nav class="sidebar-tabs" aria-label="Sidebar tabs">
-        <button type="button" class="sidebar-tab sidebar-add" aria-label="Add" title="Add" aria-haspopup="menu"
-          onClick={addMenu}><Icon slot="add" /></button>
+        <button
+          type="button"
+          class="sidebar-tab sidebar-add"
+          aria-label="Add"
+          title="Add"
+          aria-haspopup="menu"
+          onClick={addMenu}
+        >
+          <Icon slot="add" />
+        </button>
         <span class="sidebar-tabs-separator" aria-hidden="true" />
         <For each={sidebarTabs()} keyed={(t) => t.id}>
           {(t) => (
@@ -130,7 +167,8 @@ export function Sidebar() {
               title={t().key ? `${t().title} (${t().key})` : t().title}
               aria-label={t().title}
               aria-expanded={tabOpen() && tab() === t().id ? "true" : "false"}
-              onClick={() => app.workspace.showSidebarTab(t().id)}>
+              onClick={() => app.workspace.showSidebarTab(t().id)}
+            >
               <Icon slot={t().icon} />
             </button>
           )}
@@ -144,9 +182,14 @@ export function Sidebar() {
 export function SidebarBookmark(props: { open: boolean }) {
   const app = useApp();
   return (
-    <button type="button" class={["sidebar-bookmark", { open: props.open }]}
-      aria-label={props.open ? "Fold sidebar" : "Unfold sidebar"} aria-expanded={props.open ? "true" : "false"}
-      title={props.open ? "Fold sidebar" : "Unfold sidebar"} onClick={() => app.workspace.toggleSidebar()}>
+    <button
+      type="button"
+      class={["sidebar-bookmark", { open: props.open }]}
+      aria-label={props.open ? "Fold sidebar" : "Unfold sidebar"}
+      aria-expanded={props.open ? "true" : "false"}
+      title={props.open ? "Fold sidebar" : "Unfold sidebar"}
+      onClick={() => app.workspace.toggleSidebar()}
+    >
       <Icon slot="chevron_right" />
     </button>
   );

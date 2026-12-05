@@ -24,7 +24,11 @@ export class LibraryService {
     const release = this.items.retain();
     if (this.#readers++ === 0) {
       this.#poll = setInterval(() => {
-        if (!this.busy.get() && !this.items.loading.get() && this.items.value.get()?.some((item) => item.kind === "timer")) {
+        if (
+          !this.busy.get() &&
+          !this.items.loading.get() &&
+          this.items.value.get()?.some((item) => item.kind === "timer")
+        ) {
           void this.items.refresh();
         }
       }, 5000);
@@ -40,9 +44,11 @@ export class LibraryService {
 
   save(item: RequestOf<"library", "POST">, previousName?: string): Promise<void> {
     const body = { ...item, builtin: undefined, timerStatus: undefined };
-    return this.#change(() => previousName === undefined
-      ? this.hub.call("library", "POST", { body })
-      : this.hub.call("libraryItem", "PUT", { params: { name: previousName }, body }));
+    return this.#change(() =>
+      previousName === undefined
+        ? this.hub.call("library", "POST", { body })
+        : this.hub.call("libraryItem", "PUT", { params: { name: previousName }, body }),
+    );
   }
 
   remove(name: string): Promise<void> {
@@ -79,7 +85,8 @@ export class LibraryService {
     this.busy.set(true);
     try {
       await write();
-      if (generation !== this.hub.generation) throw new Error("Connection changed during the operation. Check the Library before retrying.");
+      if (generation !== this.hub.generation)
+        throw new Error("Connection changed during the operation. Check the Library before retrying.");
     } finally {
       try {
         if (generation === this.hub.generation) await this.items.refresh();

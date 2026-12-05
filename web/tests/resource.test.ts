@@ -55,7 +55,9 @@ describe("Resource", () => {
     resource.retain();
     await tick();
     expect(resource.value.get()).toBe(1);
-    transport.handlers!.message(toBinary(EventSchema, create(EventSchema, { payload: { case: "projects", value: {} } })));
+    transport.handlers!.message(
+      toBinary(EventSchema, create(EventSchema, { payload: { case: "projects", value: {} } })),
+    );
     await tick();
     expect(resource.value.get()).toBe(2);
   });
@@ -88,9 +90,15 @@ describe("Resource", () => {
         snapshot: true,
       });
       resource.retain();
-      const push = (name: string) => transport.handlers!.message(toBinary(EventSchema, create(EventSchema, {
-        payload: { case: "library", value: { library: [{ name }] } },
-      })));
+      const push = (name: string) =>
+        transport.handlers!.message(
+          toBinary(
+            EventSchema,
+            create(EventSchema, {
+              payload: { case: "library", value: { library: [{ name }] } },
+            }),
+          ),
+        );
       return { hub, resource, timers, push, loads: () => loads };
     }
 

@@ -3,7 +3,13 @@
 
 import type { AppContext } from "../../app/context";
 import {
-  SETTABLE_STATUSES, taskCanCancel, taskCounterpart, taskIncoming, taskIsClosed, taskIsWorker, taskStatus,
+  SETTABLE_STATUSES,
+  taskCanCancel,
+  taskCounterpart,
+  taskIncoming,
+  taskIsClosed,
+  taskIsWorker,
+  taskStatus,
 } from "../../app/services/tasks";
 import type { Task } from "../../protocol/gen/slopworld_pb";
 import { fail } from "../../ui/kit/failure";
@@ -60,25 +66,35 @@ export function taskMenu(app: AppContext, task: Task, selection: readonly Task[]
 
 export function cancelTasks(app: AppContext, tasks: readonly Task[]): void {
   if (!tasks.length) return;
-  let prompt = tasks.length === 1
-    ? `Cancel task '${tasks[0]!.id}'? The daemon will cancel it for both participants.`
-    : `Cancel ${tasks.length} selected tasks? The daemon will cancel them for both participants.`;
+  let prompt =
+    tasks.length === 1
+      ? `Cancel task '${tasks[0]!.id}'? The daemon will cancel it for both participants.`
+      : `Cancel ${tasks.length} selected tasks? The daemon will cancel them for both participants.`;
   if (tasks.some(taskIsWorker)) {
     prompt += " Canceling a worker task prevents further task updates but does not stop its process.";
   }
   const ids = tasks.map(({ id }) => id);
-  confirmDialog(prompt, () => {
-    void app.services.tasks.cancelMany(ids).catch((error) => fail("Cancel", error));
-  }, true);
+  confirmDialog(
+    prompt,
+    () => {
+      void app.services.tasks.cancelMany(ids).catch((error) => fail("Cancel", error));
+    },
+    true,
+  );
 }
 
 export function removeTasks(app: AppContext, tasks: readonly Task[]): void {
   if (!tasks.length) return;
-  const prompt = tasks.length === 1
-    ? `Remove task '${tasks[0]!.id}'? The daemon will remove it from both participants' task lists.`
-    : `Remove ${tasks.length} selected tasks? The daemon will remove them from both participants' task lists.`;
+  const prompt =
+    tasks.length === 1
+      ? `Remove task '${tasks[0]!.id}'? The daemon will remove it from both participants' task lists.`
+      : `Remove ${tasks.length} selected tasks? The daemon will remove them from both participants' task lists.`;
   const ids = tasks.map(({ id }) => id);
-  confirmDialog(prompt, () => {
-    void app.services.tasks.removeMany(ids).catch((error) => fail("Remove", error));
-  }, true);
+  confirmDialog(
+    prompt,
+    () => {
+      void app.services.tasks.removeMany(ids).catch((error) => fail("Remove", error));
+    },
+    true,
+  );
 }

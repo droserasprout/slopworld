@@ -76,7 +76,7 @@ function bounds(line: string, col: number, cols: number, mode: SelectionMode): R
 function copyRow(line: string, cols: number, range: RowRange): string {
   const cells = rowGlyphs(line, cols);
   let out = "";
-  for (let col = range.start; col < range.end;) {
+  for (let col = range.start; col < range.end; ) {
     const glyph = cells[col];
     out += glyph?.text ?? " ";
     col = glyph?.end ?? col + 1;
@@ -112,7 +112,7 @@ export class Selection {
   }
 
   #remember(frame: Frame): void {
-    frame.lines.forEach((line, row) => this.#rows.set(row - frame.off, line));
+    for (const [row, line] of frame.lines.entries()) this.#rows.set(row - frame.off, line);
   }
 
   extend(frame: Frame, cell: Cell): void {
@@ -135,7 +135,7 @@ export class Selection {
   #ordered() {
     const a = this.#anchor;
     const b = this.#focus;
-    return a.row < b.row || (a.row === b.row && a.range.start <= b.range.start) ? [a, b] as const : [b, a] as const;
+    return a.row < b.row || (a.row === b.row && a.range.start <= b.range.start) ? ([a, b] as const) : ([b, a] as const);
   }
 
   range(row: number): RowRange | undefined {

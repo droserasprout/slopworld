@@ -10,14 +10,20 @@ describe("browser transport", () => {
 
     const transport = new BrowserTransport();
     expect(await transport.http("GET", "/api/health")).toEqual(Uint8Array.of(42));
-    expect(request).toHaveBeenCalledWith("api/health", expect.objectContaining({
-      credentials: "same-origin",
-      redirect: "error",
-    }));
+    expect(request).toHaveBeenCalledWith(
+      "api/health",
+      expect.objectContaining({
+        credentials: "same-origin",
+        redirect: "error",
+      }),
+    );
   });
 
   it("does not open a socket after a failed authentication check", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 401 })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 401 })),
+    );
     const socket = vi.fn();
     vi.stubGlobal("WebSocket", socket);
 

@@ -13,9 +13,11 @@ export interface IconChoice {
 }
 
 function Glyph(props: { choice?: IconChoice }) {
-  return <Show when={props.choice?.slot} fallback={props.choice?.label ?? "Automatic"}>
-    {(slot) => <Icon slot={slot()} />}
-  </Show>;
+  return (
+    <Show when={props.choice?.slot} fallback={props.choice?.label ?? "Automatic"}>
+      {(slot) => <Icon slot={slot()} />}
+    </Show>
+  );
 }
 
 export function IconPicker(props: {
@@ -25,11 +27,40 @@ export function IconPicker(props: {
   onChange: (value: string) => void;
 }) {
   const selected = () => props.choices.find(({ id }) => id === props.value);
-  return <Button onClick={() => openDialog(props.label, (close) =>
-    <div class="icon-picker-grid">
-      <For each={props.choices}>{(choice) => <button type="button" class="btn" title={choice.label}
-        aria-label={choice.label} aria-pressed={props.value === choice.id ? "true" : "false"}
-        onClick={() => { props.onChange(choice.id); close(); }}><Glyph choice={choice} /></button>}</For>
-    </div>,
-  )}><Show when={selected()?.slot}>{(slot) => <><Icon slot={slot()} />{" "}</>}</Show>{selected()?.label ?? "Automatic"}</Button>;
+  return (
+    <Button
+      onClick={() =>
+        openDialog(props.label, (close) => (
+          <div class="icon-picker-grid">
+            <For each={props.choices}>
+              {(choice) => (
+                <button
+                  type="button"
+                  class="btn"
+                  title={choice.label}
+                  aria-label={choice.label}
+                  aria-pressed={props.value === choice.id ? "true" : "false"}
+                  onClick={() => {
+                    props.onChange(choice.id);
+                    close();
+                  }}
+                >
+                  <Glyph choice={choice} />
+                </button>
+              )}
+            </For>
+          </div>
+        ))
+      }
+    >
+      <Show when={selected()?.slot}>
+        {(slot) => (
+          <>
+            <Icon slot={slot()} />{" "}
+          </>
+        )}
+      </Show>
+      {selected()?.label ?? "Automatic"}
+    </Button>
+  );
 }

@@ -13,8 +13,8 @@
 //!   `send_initial_snapshot`), so a connect reads nothing over HTTP and
 //!   applies those pushes directly. Only a missing push falls back to a read.
 
-import type { EventCase, EventValue, Hub } from "./hub";
 import { describeError } from "../protocol/wire";
+import type { EventCase, EventValue, Hub } from "./hub";
 import { Value } from "./value";
 
 /** How long a `snapshot` resource waits for its push after a connect before reading. */
@@ -113,10 +113,12 @@ export class Resource<T, C extends EventCase = EventCase> {
   #attach(): void {
     const offEndpoint = this.hub.endpointIdentity?.subscribe(() => this.#resetEndpoint());
     if (offEndpoint) this.#detach.push(offEndpoint);
-    this.#detach.push(this.hub.onConnected((generation) => {
-      if (this.options.snapshot) this.#awaitSnapshot(generation);
-      else void this.refresh();
-    }));
+    this.#detach.push(
+      this.hub.onConnected((generation) => {
+        if (this.options.snapshot) this.#awaitSnapshot(generation);
+        else void this.refresh();
+      }),
+    );
     for (const kind of this.options.refreshOn ?? []) {
       this.#detach.push(
         this.hub.on(kind, (pushed) => {

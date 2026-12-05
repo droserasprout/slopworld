@@ -10,7 +10,7 @@ let primary = "";
 let nativeQueue: Promise<unknown> = Promise.resolve();
 
 function native<T>(command: string, args: Record<string, unknown>, current?: () => boolean): Promise<T | undefined> {
-  const call = nativeQueue.then(() => (!current || current()) ? invoke<T>(command, args) : undefined);
+  const call = nativeQueue.then(() => (!current || current() ? invoke<T>(command, args) : undefined));
   nativeQueue = call.catch(() => undefined);
   return call;
 }
@@ -103,15 +103,19 @@ export class PasteQueue {
       return;
     }
     const revision = this.#revision;
-    this.#enqueue(this.#tail.then(() => {
-      if (revision === this.#revision) run();
-    }));
+    this.#enqueue(
+      this.#tail.then(() => {
+        if (revision === this.#revision) run();
+      }),
+    );
   }
 
   #enqueue(task: Promise<void>): void {
-    const tail = task.catch(() => undefined).then(() => {
-      if (this.#tail === tail) this.#tail = null;
-    });
+    const tail = task
+      .catch(() => undefined)
+      .then(() => {
+        if (this.#tail === tail) this.#tail = null;
+      });
     this.#tail = tail;
   }
 
@@ -122,13 +126,18 @@ export class PasteQueue {
     failed: (error: unknown) => void,
   ): void {
     const revision = this.#revision;
-    const result = read.then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
-    this.#enqueue((this.#tail ?? Promise.resolve()).then(async () => {
-      const next = await result;
-      if (revision !== this.#revision || !current()) return;
-      if (next.ok) await deliver(next.value);
-      else failed(next.error);
-    }));
+    const result = read.then(
+      (value) => ({ ok: true as const, value }),
+      (error: unknown) => ({ ok: false as const, error }),
+    );
+    this.#enqueue(
+      (this.#tail ?? Promise.resolve()).then(async () => {
+        const next = await result;
+        if (revision !== this.#revision || !current()) return;
+        if (next.ok) await deliver(next.value);
+        else failed(next.error);
+      }),
+    );
   }
 }
 
@@ -145,7 +154,9 @@ export function acceptsImagePaste(session: { host: boolean; launch?: { commandPr
 }
 
 /** What a middle-click lands on; `Element.closest` is all the guard needs. */
-export interface MiddleClickTarget { closest(selector: string): unknown }
+export interface MiddleClickTarget {
+  closest(selector: string): unknown;
+}
 
 /**
  * Whether a middle-click may keep the browser's default action. Firefox on Linux pastes
@@ -159,9 +170,13 @@ export function middleClickDefaultAllowed(target: MiddleClickTarget | null): boo
 
 /** Cancels the default of middle-clicks outside fields and links (see above). */
 export function guardMiddleClickPaste(root: Document = document): void {
-  root.addEventListener("auxclick", (event) => {
-    if (event.button !== 1) return;
-    const target = event.target instanceof Element ? event.target : null;
-    if (!middleClickDefaultAllowed(target)) event.preventDefault();
-  }, true);
+  root.addEventListener(
+    "auxclick",
+    (event) => {
+      if (event.button !== 1) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!middleClickDefaultAllowed(target)) event.preventDefault();
+    },
+    true,
+  );
 }

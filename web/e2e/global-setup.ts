@@ -1,14 +1,15 @@
 // Owns the daemon, Vite and private tmux server for the whole Playwright run.
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { createServer as createTcpServer } from "node:net";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ErrorSchema, ProjectSchema, RunReqSchema, SessionResultSchema } from "../src/protocol/gen/slopworld_pb";
 
 const run = promisify(execFile);
@@ -29,9 +30,13 @@ function start(binary: string, args: string[], env: NodeJS.ProcessEnv) {
   const child = spawn(binary, args, { cwd: clientDir, env, stdio: ["ignore", "pipe", "pipe"] });
   let log = "";
   for (const pipe of [child.stdout, child.stderr]) {
-    pipe.on("data", (chunk) => { log = (log + chunk).slice(-12_000); });
+    pipe.on("data", (chunk) => {
+      log = (log + chunk).slice(-12_000);
+    });
   }
-  child.on("error", (error) => { log += String(error); });
+  child.on("error", (error) => {
+    log += String(error);
+  });
   const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
   return { child, closed, log: () => log };
 }
@@ -150,11 +155,9 @@ export default async function setup() {
     await tmux("-f", "/dev/null", "start-server", ";", "set-option", "-s", "exit-empty", "off");
     const daemonPort = await freePort();
     daemonUrl = `http://${loopback}:${daemonPort}`;
-    await writeFile(
-      join(config, "config.toml"),
-      `[daemon]\nbind = "${loopback}:${daemonPort}"\ntoken = "${token}"\n`,
-      { mode: 0o600 },
-    );
+    await writeFile(join(config, "config.toml"), `[daemon]\nbind = "${loopback}:${daemonPort}"\ntoken = "${token}"\n`, {
+      mode: 0o600,
+    });
     await startDaemon();
     const checkout = join(root, "checkout");
     await mkdir(checkout);
@@ -167,21 +170,50 @@ export default async function setup() {
     await writeFile(join(checkout, "notes.md"), "# Notes\n\nE2E reader.\n");
     // A richer document and images for the native readers (readers.spec.ts).
     await mkdir(join(checkout, "docs"));
-    await writeFile(join(checkout, "docs", "guide.md"), [
-      "# Guide", "", "- [x] done task", "- [ ] open task", "  - nested item", "",
-      "| Left | Right |", "|:-----|------:|", "| a | b |", "",
-      "<details><summary>More</summary>", "", "Hidden body", "</details>", "",
-      "<script>window.__pwned = 1</script>", "",
-      '<img src="https://example.com/remote.png" alt="remote badge">', "",
-      "![missing badge](https://example.com/missing.png)", "",
-      "![pixel](pixel.png) [Notes](../notes.md) [Top](#guide)", "",
-      "```ts", "const x = 1;", "```", "",
-    ].join("\n"));
+    await writeFile(
+      join(checkout, "docs", "guide.md"),
+      [
+        "# Guide",
+        "",
+        "- [x] done task",
+        "- [ ] open task",
+        "  - nested item",
+        "",
+        "| Left | Right |",
+        "|:-----|------:|",
+        "| a | b |",
+        "",
+        "<details><summary>More</summary>",
+        "",
+        "Hidden body",
+        "</details>",
+        "",
+        "<script>window.__pwned = 1</script>",
+        "",
+        '<img src="https://example.com/remote.png" alt="remote badge">',
+        "",
+        "![missing badge](https://example.com/missing.png)",
+        "",
+        "![pixel](pixel.png) [Notes](../notes.md) [Top](#guide)",
+        "",
+        "```ts",
+        "const x = 1;",
+        "```",
+        "",
+      ].join("\n"),
+    );
     await writeFile(join(checkout, "docs", "live.md"), "# Live\n");
-    await writeFile(join(checkout, "docs", "pixel.png"), Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
-    await writeFile(join(checkout, "docs", "shape.svg"),
-      '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="teal"/></svg>');
+    await writeFile(
+      join(checkout, "docs", "pixel.png"),
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    );
+    await writeFile(
+      join(checkout, "docs", "shape.svg"),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="teal"/></svg>',
+    );
     const project = await fetch(`${daemonUrl}/api/projects`, {
       method: "POST",
       headers: { ...headers, "content-type": "application/x-protobuf" },
@@ -193,7 +225,10 @@ export default async function setup() {
       throw new Error(`Creating the checkout fixture failed: ${fromBinary(ErrorSchema, projectReply).error}`);
     }
     const sessionNames: string[] = [];
-    for (const [label, marker] of [["E2E-Shell", "fixture-ready"], ["E2E-Other-Shell", "other-ready"]]) {
+    for (const [label, marker] of [
+      ["E2E-Shell", "fixture-ready"],
+      ["E2E-Other-Shell", "other-ready"],
+    ]) {
       const shell = create(RunReqSchema, {
         host: true,
         label,
@@ -226,14 +261,23 @@ export default async function setup() {
     };
     const preview = !!process.env.SLOPWORLD_E2E_PREVIEW;
     if (preview) {
-      const build = spawn(process.execPath, ["node_modules/vite/bin/vite.js", "build", "--config", "e2e/vite.config.ts"], {
-        cwd: clientDir, env: viteEnv, stdio: "inherit",
-      });
+      const build = spawn(
+        process.execPath,
+        ["node_modules/vite/bin/vite.js", "build", "--config", "e2e/vite.config.ts"],
+        {
+          cwd: clientDir,
+          env: viteEnv,
+          stdio: "inherit",
+        },
+      );
       const [code] = await once(build, "exit");
       if (code !== 0) throw new Error("vite build failed");
     }
-    vite = start(process.execPath,
-      ["node_modules/vite/bin/vite.js", ...(preview ? ["preview"] : []), "--config", "e2e/vite.config.ts"], viteEnv);
+    vite = start(
+      process.execPath,
+      ["node_modules/vite/bin/vite.js", ...(preview ? ["preview"] : []), "--config", "e2e/vite.config.ts"],
+      viteEnv,
+    );
     await ready(vite, `${url}/api/health`);
     await once(control.listen(socket), "listening");
     process.env.SLOPWORLD_E2E_URL = url;

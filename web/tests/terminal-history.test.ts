@@ -8,9 +8,19 @@ import { liveShift } from "../src/terminal/historyRows";
 import { beforeProseDash, pathAt, resolveProjectPath } from "../src/terminal/pathScan";
 import { Selection } from "../src/terminal/selection";
 
-const view = (lines: string[], props = {}) => toFrame(create(ScreenViewSchema, {
-  name: "agent", seq: 1n, cols: 20, rows: lines.length, history: 0, lines, ...props,
-}), lines);
+const view = (lines: string[], props = {}) =>
+  toFrame(
+    create(ScreenViewSchema, {
+      name: "agent",
+      seq: 1n,
+      cols: 20,
+      rows: lines.length,
+      history: 0,
+      lines,
+      ...props,
+    }),
+    lines,
+  );
 
 describe("path scan (PathScan)", () => {
   it("trims wrappers and prose punctuation and reads line and column suffixes", () => {
@@ -76,28 +86,55 @@ describe("live scroll detection (ScreenBuf.LiveShift)", () => {
 describe("history view (TerminalPanel.Scrolling)", () => {
   function setup(history = 30, rows = 4, limit = 1000) {
     const sent: ClientPayload[] = [];
-    const feed = new TerminalFeed("agent", (message) => { sent.push(message); return true; }, {
-      setTimeout: () => 0,
-      clearTimeout: () => {},
-    }, () => limit);
+    const feed = new TerminalFeed(
+      "agent",
+      (message) => {
+        sent.push(message);
+        return true;
+      },
+      {
+        setTimeout: () => 0,
+        clearTimeout: () => {},
+      },
+      () => limit,
+    );
     let seq = 1n;
     let total = history;
     let screen = Array.from({ length: rows }, (_, i) => `l${history + i}`);
     // Lines are named by their index from the top of all output: history then screen.
-    const showLive = () => feed.receive(view(screen, {
-      history: Math.min(total, limit), scrolled: BigInt(total), rows, seq, cy: rows - 1,
-    }));
+    const showLive = () =>
+      feed.receive(
+        view(screen, {
+          history: Math.min(total, limit),
+          scrolled: BigInt(total),
+          rows,
+          seq,
+          cy: rows - 1,
+        }),
+      );
     showLive();
-    const scrolls = () => sent.flatMap((message) => message?.case === "scroll" ? [message.value as { off: number; requestId: bigint }] : []);
+    const scrolls = () =>
+      sent.flatMap((message) =>
+        message?.case === "scroll" ? [message.value as { off: number; requestId: bigint }] : [],
+      );
     const last = () => scrolls().at(-1)!;
     // A capture at `off`, taken now: rows from `off` lines above the screen's top.
     // `later` lines of output reached the daemon first but no live frame yet.
     const reply = (request = last(), later = 0) => {
       const top = total + later - request.off;
-      feed.receive(view(Array.from({ length: rows }, (_, i) => `l${top + i}`), {
-        history: Math.min(total + later, limit), scrolled: BigInt(total + later), rows, off: request.off,
-        requestId: request.requestId, seq,
-      }));
+      feed.receive(
+        view(
+          Array.from({ length: rows }, (_, i) => `l${top + i}`),
+          {
+            history: Math.min(total + later, limit),
+            scrolled: BigInt(total + later),
+            rows,
+            off: request.off,
+            requestId: request.requestId,
+            seq,
+          },
+        ),
+      );
     };
     const output = (lines: number) => {
       seq++;
@@ -132,7 +169,11 @@ describe("history view (TerminalPanel.Scrolling)", () => {
     reply();
     feed.scrollBy(10);
     // Lookahead on half-screen boundaries above the view, three requests at a time.
-    expect(scrolls().slice(1).map((request) => request.off)).toEqual([10, 12, 14]);
+    expect(
+      scrolls()
+        .slice(1)
+        .map((request) => request.off),
+    ).toEqual([10, 12, 14]);
     reply(scrolls()[1]);
     expect(feed.history.get()?.lines).toEqual(["l20", "l21", "l22", "l23"]);
     // Each reply frees a slot for the next window ahead.
@@ -203,7 +244,7 @@ describe("history view (TerminalPanel.Scrolling)", () => {
     expect(feed.history.get()!.lines).toEqual(["l32", "l33", "l34", "l35"]);
   });
 
-    it("forgets rows on reflow", () => {
+  it("forgets rows on reflow", () => {
     const { feed, reply } = setup();
     reply();
     feed.resize({ cols: 30, rows: 4 });
@@ -214,13 +255,31 @@ describe("history view (TerminalPanel.Scrolling)", () => {
 });
 
 describe("history restore on reopen (TerminalHistoryRestore)", () => {
-  const frame = (props: { seq?: bigint; history?: number; scrolled?: bigint; cols?: number; altScreen?: boolean } = {}) =>
-    view(["a", "b"], { seq: 5n, history: 40, scrolled: BigInt(props.history ?? 40), cols: 20, ...props });
-  const anchor = { runId: 2n, cols: 20, rows: 2, altScreen: false, seq: 5n, history: 40, scrolled: 40, position: 7, view: null };
+  const frame = (
+    props: { seq?: bigint; history?: number; scrolled?: bigint; cols?: number; altScreen?: boolean } = {},
+  ) => view(["a", "b"], { seq: 5n, history: 40, scrolled: BigInt(props.history ?? 40), cols: 20, ...props });
+  const anchor = {
+    runId: 2n,
+    cols: 20,
+    rows: 2,
+    altScreen: false,
+    seq: 5n,
+    history: 40,
+    scrolled: 40,
+    position: 7,
+    view: null,
+  };
   const feed = () => {
     const sent: ClientPayload[] = [];
-    const terminal = new TerminalFeed("agent", (message) => { sent.push(message); return true; },
-      { setTimeout: () => 0, clearTimeout: () => {} }, () => 1000);
+    const terminal = new TerminalFeed(
+      "agent",
+      (message) => {
+        sent.push(message);
+        return true;
+      },
+      { setTimeout: () => 0, clearTimeout: () => {} },
+      () => 1000,
+    );
     terminal.setRun(2n);
     return { terminal, sent };
   };

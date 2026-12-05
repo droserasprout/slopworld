@@ -3,14 +3,9 @@
 //! Generated types live in `gen/` (`npm run generate`). This module is the only
 //! place that frames socket messages; HTTP routes go through `rpc.ts`.
 
-import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
-import {
-  ClientMessageSchema,
-  ErrorSchema,
-  EventSchema,
-  type Event,
-} from "./gen/slopworld_pb";
+import { create, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import { DaemonHttpError } from "../transport/types";
+import { ClientMessageSchema, ErrorSchema, type Event, EventSchema } from "./gen/slopworld_pb";
 
 export type ClientPayload = MessageInitShape<typeof ClientMessageSchema>["payload"];
 

@@ -1,13 +1,13 @@
 //! Creation tree shared by the sidebar + menu and the palette's Add… command.
 //! Each surface adapts entries to its own navigation.
 
+import type { MenuItem } from "../ui/kit/overlay";
 import { openHostShell } from "../views/agents/SessionDialogs";
 import { openAgentFromTemplate, openSessionEditor, openTemplateEditor } from "../views/agents/SessionEditor";
 import { eligibleRecipient, openAssignmentDialog, openWorkerDialog } from "../views/agents/TaskDialogs";
 import { editLibraryItem, libraryKinds } from "../views/library/LibraryEditor";
-import { openSettings } from "../views/settings/SettingsView";
 import { editProject } from "../views/projects/ProjectsView";
-import type { MenuItem } from "../ui/kit/overlay";
+import { openSettings } from "../views/settings/SettingsView";
 import type { AppContext } from "./context";
 
 export interface CreationEntry {
@@ -24,17 +24,24 @@ export function creationEntries(app: AppContext): CreationEntry[] {
     const { projects } = app.services;
     const visible = projects.projectVisibility();
     return (projects.catalog.value.get() ?? [])
-      .flatMap(({ project }) => project.name && visible(project.name) ? [{ name: project.name, dir: project.dir }] : [])
+      .flatMap(({ project }) =>
+        project.name && visible(project.name) ? [{ name: project.name, dir: project.dir }] : [],
+      )
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   };
   const sessions = () => app.services.sessions.catalog.value.get() ?? [];
   return [
     { label: "Project", run: () => editProject() },
     {
-      label: "Agent", children: () => {
+      label: "Agent",
+      children: () => {
         const templates: CreationEntry[] = [...(app.services.launchCatalog.templates.value.get() ?? [])]
           .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
-          .map((template) => ({ label: template.name, detail: template.description, run: () => openAgentFromTemplate(template) }));
+          .map((template) => ({
+            label: template.name,
+            detail: template.description,
+            run: () => openAgentFromTemplate(template),
+          }));
         if (templates.length) templates.push({ label: "", separator: true });
         return [...templates, { label: "Custom", run: () => openSessionEditor() }];
       },
@@ -45,7 +52,9 @@ export function creationEntries(app: AppContext): CreationEntry[] {
         const list = projects();
         if (!list.length) return [{ label: "(no projects)", enabled: () => false }];
         return list.map((project) => ({
-          label: project.name, detail: project.dir ?? "", run: () => openWorkerDialog(project.name),
+          label: project.name,
+          detail: project.dir ?? "",
+          run: () => openWorkerDialog(project.name),
         }));
       },
     },
@@ -62,7 +71,9 @@ export function creationEntries(app: AppContext): CreationEntry[] {
       children: () => [
         { label: "~", detail: "home", run: () => openHostShell(app, "") },
         ...projects().map((project) => ({
-          label: project.name, detail: project.dir ?? "", run: () => openHostShell(app, project.name),
+          label: project.name,
+          detail: project.dir ?? "",
+          run: () => openHostShell(app, project.name),
         })),
       ],
     },
@@ -72,7 +83,10 @@ export function creationEntries(app: AppContext): CreationEntry[] {
 export function libraryCreationEntries(): CreationEntry[] {
   return [
     { label: "Agent template", run: () => openTemplateEditor() },
-    ...libraryKinds.map(({ label, value }) => ({ label, run: () => editLibraryItem(undefined, false, undefined, value) })),
+    ...libraryKinds.map(({ label, value }) => ({
+      label,
+      run: () => editLibraryItem(undefined, false, undefined, value),
+    })),
   ];
 }
 

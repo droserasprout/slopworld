@@ -6,9 +6,14 @@ import { expect, test } from "@playwright/test";
 test("the Audio page gates sources and radio output on what the daemon can play", async ({ page }) => {
   await page.goto(process.env.SLOPWORLD_E2E_URL!);
   await expect(page.locator(".status")).toHaveText("connected");
-  const playback = await page.evaluate(() => (window as unknown as {
-    slopApp: { hub: { capabilities: { get(): { audioPlayback?: boolean } | null } } };
-  }).slopApp.hub.capabilities.get()?.audioPlayback === true);
+  const playback = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          slopApp: { hub: { capabilities: { get(): { audioPlayback?: boolean } | null } } };
+        }
+      ).slopApp.hub.capabilities.get()?.audioPlayback === true,
+  );
 
   await page.keyboard.press("Control+Shift+p");
   const palette = page.getByRole("dialog", { name: "Command palette" });

@@ -1,6 +1,6 @@
 //! Agents › Workers: initial worker instructions.
 
-import { DaemonForm, type ConfigField } from "../ConfigPage";
+import { type ConfigField, DaemonForm } from "../ConfigPage";
 
 const fields: readonly ConfigField[] = [
   { path: "daemon.instructions.worker_prompt", label: "Initial worker instructions", kind: "text" },

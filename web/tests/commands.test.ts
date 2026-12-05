@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { chordOf, CommandRegistry, normalizeChord } from "../src/workspace/commands";
 import { routeUrl } from "../src/protocol/rpc";
+import { CommandRegistry, chordOf, normalizeChord } from "../src/workspace/commands";
 
 const key = (code: string, key: string, mods: Partial<KeyboardEvent> = {}) =>
   ({ code, key, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...mods }) as KeyboardEvent;
@@ -32,8 +32,9 @@ describe("commands", () => {
 
   it("fills route parameters and skips empty query values", () => {
     expect(routeUrl("/api/sessions/:name/stop", { name: "a b" })).toBe("/api/sessions/a%20b/stop");
-    expect(routeUrl("/api/read", undefined, { path: "x/y", line: 3, skip: undefined })).toBe("/api/read?path=x%2Fy&line=3");
+    expect(routeUrl("/api/read", undefined, { path: "x/y", line: 3, skip: undefined })).toBe(
+      "/api/read?path=x%2Fy&line=3",
+    );
     expect(() => routeUrl("/api/sessions/:name", {})).toThrow();
   });
-
 });

@@ -7,9 +7,18 @@ import { For, onSettled, Show, untrack } from "solid-js";
 import { useApp } from "../../app/context";
 import { Value } from "../../hub/value";
 import { useValue } from "../reactive";
-import { isChecked, MenuTree, placeRoot, placeSubmenu, selectable, SUBMENU_DELAY_MS, type Box, type MenuLevel } from "./menuModel";
-import { closeOverlay, type MenuItem, type Overlay } from "./overlay";
 import { Icon } from "./Icon";
+import {
+  type Box,
+  isChecked,
+  type MenuLevel,
+  MenuTree,
+  placeRoot,
+  placeSubmenu,
+  SUBMENU_DELAY_MS,
+  selectable,
+} from "./menuModel";
+import { closeOverlay, type MenuItem, type Overlay } from "./overlay";
 
 type MenuOverlay = Extract<Overlay, { kind: "menu" }>;
 
@@ -28,16 +37,19 @@ export function MenuFrame(props: { overlay: MenuOverlay }) {
   const overlay = untrack(() => props.overlay);
   // Item lists are built from live state, but only when a level opens or refreshes;
   // the tree is not a tracking scope.
-  const tree = untrack(() => new MenuTree(overlay.items, {
-    close: () => {
-      clearTimeout(hoverTimer);
-      closeOverlay(overlay.id);
-      if (overlay.keepFocus) return;
-      if (previousFocus?.isConnected && previousFocus !== document.body) previousFocus.focus();
-      else app.workspace.requestFocus();
-    },
-    changed: () => version.set(version.get() + 1),
-  }));
+  const tree = untrack(
+    () =>
+      new MenuTree(overlay.items, {
+        close: () => {
+          clearTimeout(hoverTimer);
+          closeOverlay(overlay.id);
+          if (overlay.keepFocus) return;
+          if (previousFocus?.isConnected && previousFocus !== document.body) previousFocus.focus();
+          else app.workspace.requestFocus();
+        },
+        changed: () => version.set(version.get() + 1),
+      }),
+  );
 
   const rowTop = (depth: number, index: number): number =>
     panels[depth]?.querySelector<HTMLElement>(`[data-index="${index}"]`)?.getBoundingClientRect().top ?? 0;
@@ -51,11 +63,18 @@ export function MenuFrame(props: { overlay: MenuOverlay }) {
       const panel = panels[depth];
       if (!panel) return;
       const size = { width: panel.offsetWidth, height: panel.offsetHeight };
-      const box = depth === 0
-        ? placeRoot(size, overlay.at, screen)
-        : placeSubmenu(boxes[depth - 1]!, boxes.slice(0, depth - 1), size, level.anchorY, screen);
+      const box =
+        depth === 0
+          ? placeRoot(size, overlay.at, screen)
+          : placeSubmenu(boxes[depth - 1]!, boxes.slice(0, depth - 1), size, level.anchorY, screen);
       boxes.push(box);
-      Object.assign(panel.style, { left: `${box.x}px`, top: `${box.y}px`, minWidth: `${box.width}px`, opacity: "", pointerEvents: "" });
+      Object.assign(panel.style, {
+        left: `${box.x}px`,
+        top: `${box.y}px`,
+        minWidth: `${box.width}px`,
+        opacity: "",
+        pointerEvents: "",
+      });
     });
     // A panel stays transparent until placed; the root takes the keyboard on its
     // first placement. Opacity, not visibility: WebKitGTK leaves rows of a panel
@@ -66,7 +85,9 @@ export function MenuFrame(props: { overlay: MenuOverlay }) {
     }
     if (tree.keyboard) {
       const level = tree.active;
-      panels[tree.levels.length - 1]?.querySelector(`[data-index="${level.selected}"]`)?.scrollIntoView({ block: "nearest" });
+      panels[tree.levels.length - 1]
+        ?.querySelector(`[data-index="${level.selected}"]`)
+        ?.scrollIntoView({ block: "nearest" });
     }
   };
 
@@ -88,20 +109,20 @@ export function MenuFrame(props: { overlay: MenuOverlay }) {
     };
     // The root takes focus a frame after it opens, and whatever opened it (a closing
     // palette) may move focus after that. Escape still dismisses the menu from there.
-    const escape = (e: KeyboardEvent) => {
+    const onEscape = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || root.contains(document.activeElement)) return;
       e.preventDefault();
       e.stopPropagation();
       tree.closeTree();
     };
     window.addEventListener("pointerdown", away, true);
-    window.addEventListener("keydown", escape, true);
+    window.addEventListener("keydown", onEscape, true);
     window.addEventListener("resize", resize);
     return () => {
       clearTimeout(hoverTimer);
       unsubscribe();
       window.removeEventListener("pointerdown", away, true);
-      window.removeEventListener("keydown", escape, true);
+      window.removeEventListener("keydown", onEscape, true);
       window.removeEventListener("resize", resize);
     };
   });
@@ -184,46 +205,66 @@ function MenuPanel(props: {
       class={["menu", { submenu: props.depth > 0 }]}
       role="menu"
       tabindex="-1"
-      style={{ opacity: "0", "pointer-events": "none" }}>
+      style={{ opacity: "0", "pointer-events": "none" }}
+    >
       <Show when={items().length > 0} fallback={<div class="menu-empty">Nothing here</div>}>
         <For each={items()}>
           {(item, index) => (
             <Show when={!item.separator} fallback={<div class="menu-separator" role="separator" />}>
               <Show when={!item.input} fallback={<MenuInput item={item} index={index()} />}>
-              <Show when={!item.buttons} fallback={<MenuButtons item={item} index={index()} tree={props.tree} />}>
-                <div
-                  data-index={index()}
-                  role={item.checked !== undefined ? "menuitemcheckbox" : "menuitem"}
-                  aria-checked={item.checked !== undefined ? (isChecked(item) ? "true" : item.mixed ? "mixed" : "false") : undefined}
-                  aria-disabled={item.disabled ? "true" : undefined}
-                  aria-haspopup={item.children ? "menu" : undefined}
-                  title={item.tip}
-                  data-tone={item.tone}
-                  class={[
-                    "menu-item",
-                    {
-                      danger: item.danger,
-                      disabled: item.disabled,
-                      active: (props.tick(), props.level.selected === index()),
-                      keyboard: (props.tick(), props.tree.keyboard),
-                      open: (props.tick(), props.level.open === index()),
-                    },
-                  ]}
-                  onMouseEnter={() => props.enter(props.depth, index(), item)}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={(e) => props.press(e, props.depth, index(), item)}>
-                  <Show when={ticks()}>
-                    <span class="menu-tick" aria-hidden="true">{(props.tick(), isChecked(item)) ? <Icon slot="check" /> : item.mixed ? <Icon slot="remove" /> : ""}</span>
-                  </Show>
-                  <span class="menu-label">{item.label}</span>
-                  <Show when={item.detail}>
-                    <span class="menu-detail">{item.detail}</span>
-                  </Show>
-                  <Show when={item.children}>
-                    <span class={["menu-arrow", { split: !!item.toggle }]} aria-hidden="true"><Icon slot="chevron_right" /></span>
-                  </Show>
-                </div>
-              </Show>
+                <Show when={!item.buttons} fallback={<MenuButtons item={item} index={index()} tree={props.tree} />}>
+                  <div
+                    data-index={index()}
+                    role={item.checked !== undefined ? "menuitemcheckbox" : "menuitem"}
+                    aria-checked={
+                      item.checked !== undefined
+                        ? isChecked(item)
+                          ? "true"
+                          : item.mixed
+                            ? "mixed"
+                            : "false"
+                        : undefined
+                    }
+                    aria-disabled={item.disabled ? "true" : undefined}
+                    aria-haspopup={item.children ? "menu" : undefined}
+                    title={item.tip}
+                    data-tone={item.tone}
+                    class={[
+                      "menu-item",
+                      {
+                        danger: item.danger,
+                        disabled: item.disabled,
+                        active: (props.tick(), props.level.selected === index()),
+                        keyboard: (props.tick(), props.tree.keyboard),
+                        open: (props.tick(), props.level.open === index()),
+                      },
+                    ]}
+                    onMouseEnter={() => props.enter(props.depth, index(), item)}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => props.press(e, props.depth, index(), item)}
+                  >
+                    <Show when={ticks()}>
+                      <span class="menu-tick" aria-hidden="true">
+                        {(props.tick(), isChecked(item)) ? (
+                          <Icon slot="check" />
+                        ) : item.mixed ? (
+                          <Icon slot="remove" />
+                        ) : (
+                          ""
+                        )}
+                      </span>
+                    </Show>
+                    <span class="menu-label">{item.label}</span>
+                    <Show when={item.detail}>
+                      <span class="menu-detail">{item.detail}</span>
+                    </Show>
+                    <Show when={item.children}>
+                      <span class={["menu-arrow", { split: !!item.toggle }]} aria-hidden="true">
+                        <Icon slot="chevron_right" />
+                      </span>
+                    </Show>
+                  </div>
+                </Show>
               </Show>
             </Show>
           )}
@@ -239,13 +280,20 @@ function MenuButtons(props: { item: MenuItem; index: number; tree: MenuTree }) {
     <div class="menu-buttons" data-index={props.index} role="group" aria-label={props.item.label}>
       <For each={props.item.buttons}>
         {(button) => (
-          <button type="button" class="menu-button" title={button.tip} aria-label={button.tip}
+          <button
+            type="button"
+            class="menu-button"
+            title={button.tip}
+            aria-label={button.tip}
             disabled={button.disabled}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               props.tree.closeTree();
               button.run();
-            }}><Icon slot={button.icon} /></button>
+            }}
+          >
+            <Icon slot={button.icon} />
+          </button>
         )}
       </For>
     </div>

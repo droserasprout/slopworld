@@ -2,8 +2,12 @@ import { expect, it } from "vitest";
 import { presetWarning } from "../src/views/settings/presetWarnings";
 
 it("inherits the strongest warning across sources, handles cycles and retains newlines", () => {
-  const root = { name: "user", requires: ["credentials", "missing", "tmux"], warningLevel: "sensitive",
-    escapes: "A local path.\nAnother local path." };
+  const root = {
+    name: "user",
+    requires: ["credentials", "missing", "tmux"],
+    warningLevel: "sensitive",
+    escapes: "A local path.\nAnother local path.",
+  };
   const dependencies = [
     { name: "credentials", requires: ["user"], daemonConfig: true },
     { name: "tmux", requires: ["credentials"], tmux: true },

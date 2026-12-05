@@ -1,7 +1,7 @@
 //! Checkout headings and their fold state, shared by Files, Git and Search. Pure grouping; each tab draws its own rows.
 
-import { Value } from "../../hub/value";
 import type { BrowseScope } from "../../app/services/projects";
+import { Value } from "../../hub/value";
 
 export interface CheckoutHeading {
   /** Fold identity: the project for a merged row, else the checkout. */
@@ -30,7 +30,9 @@ export function checkoutLabel(scope: BrowseScope, branch?: string): string {
  * main shares a single row. `showRootBranch` puts the main checkout's branch in Git.
  */
 export function checkoutHeadings(
-  scopes: readonly BrowseScope[], branch: (scope: BrowseScope) => string | undefined, showRootBranch = false,
+  scopes: readonly BrowseScope[],
+  branch: (scope: BrowseScope) => string | undefined,
+  showRootBranch = false,
 ): CheckoutHeading[] {
   const byProject = new Map<string, BrowseScope[]>();
   for (const scope of scopes) {
@@ -52,8 +54,12 @@ export function checkoutHeadings(
         label = merged ? `${scope.project}  · ${own}` : `· ${own}`;
       }
       headings.push({
-        key: merged ? projectKey(scope) : scope.key, label, path: scope.root, scope,
-        parentKey: merged ? undefined : projectKey(scope), depth: merged ? 0 : 1,
+        key: merged ? projectKey(scope) : scope.key,
+        label,
+        path: scope.root,
+        scope,
+        parentKey: merged ? undefined : projectKey(scope),
+        depth: merged ? 0 : 1,
         mainCheckout: scope.worktree === "main",
       });
     }

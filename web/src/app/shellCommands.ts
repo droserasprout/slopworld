@@ -1,18 +1,18 @@
 //! Palette commands for the workspace shell, under View, Terminal, Window, Daemon,
 //! Settings and Configuration. IDs stay stable because saved key bindings refer to them.
 
-import { visibleAgentState } from "./services/sessions";
-import { openBesideOrder } from "../views/terminal/terminalMenu";
+import { setBrowserFullscreen } from "../platform/fullscreen";
+import { openDevtools } from "../platform/window";
 import { sidebarTab } from "../sidebar/registry";
 import { foldedIds, setFolded } from "../sidebar/tree/folds";
 import { openPaletteAt } from "../ui/CommandPalette";
-import { openSettings } from "../views/settings/SettingsView";
 import { settingsPages } from "../views/settings/pages";
 import { openConfigWindow } from "../views/settings/pages/general";
+import { openSettings } from "../views/settings/SettingsView";
+import { openBesideOrder } from "../views/terminal/terminalMenu";
 import type { Command, CommandChoice } from "../workspace/commands";
-import { setBrowserFullscreen } from "../platform/fullscreen";
-import { openDevtools } from "../platform/window";
 import type { AppContext } from "./context";
+import { visibleAgentState } from "./services/sessions";
 
 /** UI zoom steps: snap to the coarse grid, within the web's range. */
 const COARSE = 0.25;
@@ -21,9 +21,8 @@ const SCALE_MAX = 1.75;
 
 export function zoomStep(scale: number, direction: 1 | -1): number {
   const grid = Math.round(scale / COARSE) * COARSE;
-  const next = direction > 0
-    ? (grid > scale + 0.001 ? grid : grid + COARSE)
-    : (grid < scale - 0.001 ? grid : grid - COARSE);
+  const next =
+    direction > 0 ? (grid > scale + 0.001 ? grid : grid + COARSE) : grid < scale - 0.001 ? grid : grid - COARSE;
   return Math.min(SCALE_MAX, Math.max(SCALE_MIN, Math.round(next * 100) / 100));
 }
 
@@ -32,10 +31,12 @@ export function shellCommands(app: AppContext): Command[] {
   const { preferences } = services;
   const device = () => preferences.layers.get().device;
   /** The sidebar view that has focus: the open tab, else the always-on tree. */
-  const openTab = () => workspace.sidebarVisible.get() && workspace.sidebarTabOpen.get()
-    ? sidebarTab(workspace.sidebarTab.get()) : undefined;
+  const openTab = () =>
+    workspace.sidebarVisible.get() && workspace.sidebarTabOpen.get()
+      ? sidebarTab(workspace.sidebarTab.get())
+      : undefined;
 
-  const treeProjects = () => sidebar.agentRows().flatMap(({ node }) => node.kind === "project" ? [node.id] : []);
+  const treeProjects = () => sidebar.agentRows().flatMap(({ node }) => (node.kind === "project" ? [node.id] : []));
   const folds = () => {
     const tab = openTab();
     if (tab) return tab.folds;
@@ -49,7 +50,7 @@ export function shellCommands(app: AppContext): Command[] {
   const filesTab = () => ["files", "git", "search"].includes(openTab()?.id ?? "");
   const toggle = (key: string) => preferences.set("device", key, device()[key] !== true);
   const zoom = (direction: 1 | -1) => {
-    const current = typeof device().uiScale === "number" ? device().uiScale as number : 1;
+    const current = typeof device().uiScale === "number" ? (device().uiScale as number) : 1;
     preferences.set("device", "uiScale", zoomStep(current, direction));
   };
 
@@ -75,10 +76,24 @@ export function shellCommands(app: AppContext): Command[] {
   };
 
   const commands: Command[] = [
-    { id: "view.back", title: "Back", category: "View", enabled: () => sidebar.history.canBack, run: () => sidebar.back() },
-    { id: "view.forward", title: "Forward", category: "View", enabled: () => sidebar.history.canForward, run: () => sidebar.forward() },
     {
-      id: "view.refresh-sidebar", title: "Refresh Sidebar", category: "View",
+      id: "view.back",
+      title: "Back",
+      category: "View",
+      enabled: () => sidebar.history.canBack,
+      run: () => sidebar.back(),
+    },
+    {
+      id: "view.forward",
+      title: "Forward",
+      category: "View",
+      enabled: () => sidebar.history.canForward,
+      run: () => sidebar.forward(),
+    },
+    {
+      id: "view.refresh-sidebar",
+      title: "Refresh Sidebar",
+      category: "View",
       run: () => {
         const tab = openTab();
         if (tab?.refresh) tab.refresh(app);
@@ -86,21 +101,43 @@ export function shellCommands(app: AppContext): Command[] {
       },
     },
     {
-      id: "view.fold-all", title: "Fold All", category: "View",
-      enabled: () => { const current = folds(); return !!current && !current.allFolded(); },
+      id: "view.fold-all",
+      title: "Fold All",
+      category: "View",
+      enabled: () => {
+        const current = folds();
+        return !!current && !current.allFolded();
+      },
       run: () => folds()?.setAll(true),
     },
     {
-      id: "view.unfold-all", title: "Unfold All", category: "View",
+      id: "view.unfold-all",
+      title: "Unfold All",
+      category: "View",
       enabled: () => !!folds()?.allFolded(),
       run: () => folds()?.setAll(false),
     },
-    { id: "view.dotfiles", title: "Toggle Dotfiles", category: "View", enabled: filesTab, run: () => toggle("sidebarHiddenFiles") },
-    { id: "view.gitignored", title: "Toggle Gitignored", category: "View", enabled: filesTab, run: () => toggle("sidebarIgnoredFiles") },
+    {
+      id: "view.dotfiles",
+      title: "Toggle Dotfiles",
+      category: "View",
+      enabled: filesTab,
+      run: () => toggle("sidebarHiddenFiles"),
+    },
+    {
+      id: "view.gitignored",
+      title: "Toggle Gitignored",
+      category: "View",
+      enabled: filesTab,
+      run: () => toggle("sidebarIgnoredFiles"),
+    },
     { id: "view.zoom-in", title: "Zoom In", category: "View", run: () => zoom(1) },
     { id: "view.zoom-out", title: "Zoom Out", category: "View", run: () => zoom(-1) },
     {
-      id: "window.fullscreen", title: "Toggle Fullscreen", category: "Window", keys: ["F11"],
+      id: "window.fullscreen",
+      title: "Toggle Fullscreen",
+      category: "Window",
+      keys: ["F11"],
       run: () => toggleFullscreen(app),
     },
     // The browser has its own; the desktop webview's inspector profiles WebKit itself.
@@ -108,24 +145,36 @@ export function shellCommands(app: AppContext): Command[] {
       ? [{ id: "window.devtools", title: "Open Developer Tools", category: "Window", run: openDevtools }]
       : []),
     {
-      id: "terminal.open-beside", title: "Open Beside", category: "Terminal",
-      enabled: () => !!focusedTerminal(), children: besideChoices,
+      id: "terminal.open-beside",
+      title: "Open Beside",
+      category: "Terminal",
+      enabled: () => !!focusedTerminal(),
+      children: besideChoices,
       run: () => openPaletteAt(app, { title: "Terminal: Open Beside", entries: besideChoices }),
     },
     {
-      id: "terminal.close-pane", title: "Close Focused Pane", category: "Terminal",
-      enabled: () => !!focusedTerminal(), run: () => workspace.close(),
+      id: "terminal.close-pane",
+      title: "Close Focused Pane",
+      category: "Terminal",
+      enabled: () => !!focusedTerminal(),
+      run: () => workspace.close(),
     },
-    { id: "daemon.reconnect", title: "Reconnect", category: "Daemon", run: () => app.hub.reconnect("requested from the palette") },
+    {
+      id: "daemon.reconnect",
+      title: "Reconnect",
+      category: "Daemon",
+      run: () => app.hub.reconnect("requested from the palette"),
+    },
     { id: "config.toml", title: "Edit config.toml", category: "Configuration", run: openConfigWindow },
   ];
 
   // One command per Settings page ("Settings: Appearance - Terminal").
   for (const page of settingsPages) {
     if (!page.component) continue;
-    const parent = page.parent ? settingsPages.find((entry) => entry.id === page.parent)?.label ?? "" : "";
+    const parent = page.parent ? (settingsPages.find((entry) => entry.id === page.parent)?.label ?? "") : "";
     commands.push({
-      id: `settings.${page.id}`, category: "Settings",
+      id: `settings.${page.id}`,
+      category: "Settings",
       title: parent ? `${parent} - ${page.label}` : page.label,
       run: () => openSettings(app, page.id),
     });

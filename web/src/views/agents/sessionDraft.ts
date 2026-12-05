@@ -102,7 +102,10 @@ export function sandboxDependencies(roots: readonly string[], catalog: readonly 
 }
 
 export function templateRequest(
-  draft: SessionDraft, description: string, version: bigint, command: CommandPreset | undefined,
+  draft: SessionDraft,
+  description: string,
+  version: bigint,
+  command: CommandPreset | undefined,
   available: readonly SandboxPreset[],
 ): RequestOf<"template", "PUT"> {
   if (draft.command && !command) throw new Error(`Unknown command: ${draft.command}`);
@@ -118,16 +121,24 @@ export function templateRequest(
     pending.push(...preset.requires);
   }
   return {
-    name: draft.name?.trim(), version, description,
+    name: draft.name?.trim(),
+    version,
+    description,
     defaults: {
       command: command ? { ...command, variants: [] } : undefined,
       cmd: draft.cmd?.trim() ? draft.cmd : undefined,
       args: draft.args?.trim() ? draft.args : undefined,
-      sandbox: [...sandbox], sandboxPresets,
-      network: draft.network, dns: draft.dns, limits: draft.limits,
-      workers: draft.workers, permissions: draft.permissions,
-      autostart: draft.autostart, autoResume: draft.autoResume,
-      persistentTmp: draft.persistentTmp, initialPrompt: draft.initialPrompt,
+      sandbox: [...sandbox],
+      sandboxPresets,
+      network: draft.network,
+      dns: draft.dns,
+      limits: draft.limits,
+      workers: draft.workers,
+      permissions: draft.permissions,
+      autostart: draft.autostart,
+      autoResume: draft.autoResume,
+      persistentTmp: draft.persistentTmp,
+      initialPrompt: draft.initialPrompt,
     },
   };
 }

@@ -1,15 +1,60 @@
-.workspace-search { box-sizing: border-box; height: 100%; overflow: auto; }
-.search-form { display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-3) var(--space-3); }
-.search-query, .search-path { display: flex; gap: var(--space-2); align-items: center; }
-.search-query .input, .search-path .input { min-width: 0; flex: 1; }
-.search-path span { color: var(--fg-muted); font-size: var(--text-xs); }
-.search-options { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.search-option {
-  padding: 1px var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm);
-  background: transparent; color: var(--fg-muted); font: var(--text-xs) var(--font-mono); cursor: pointer;
+.workspace-search {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: auto;
 }
-.search-option.on { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
-.search-match { font-size: var(--text-xs); }
-.search-at { flex: none; color: var(--fg); font-family: var(--font-mono); }
-.search-text { color: var(--fg-muted) !important; font-family: var(--font-mono); white-space: pre; }
-.search-match:hover .search-text { color: var(--fg) !important; }
+.search-form {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+}
+.search-query,
+.search-path {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+.search-query .input,
+.search-path .input {
+  min-width: 0;
+  flex: 1;
+}
+.search-path span {
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+}
+.search-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.search-option {
+  padding: 1px var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-muted);
+  font: var(--text-xs) var(--font-mono);
+  cursor: pointer;
+}
+.search-option.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+.search-match {
+  font-size: var(--text-xs);
+}
+.search-at {
+  flex: none;
+  color: var(--fg);
+  font-family: var(--font-mono);
+}
+.search-text {
+  color: var(--fg-muted) !important;
+  font-family: var(--font-mono);
+  white-space: pre;
+}
+.search-match:hover .search-text {
+  color: var(--fg) !important;
+}

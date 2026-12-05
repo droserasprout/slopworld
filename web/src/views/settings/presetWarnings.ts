@@ -19,7 +19,8 @@ export function presetWarning(root: WarningPreset, presets: readonly WarningPres
     if (seen.has(current.name)) continue;
     seen.add(current.name);
     const declared = current.warningLevel;
-    const host = current.tmux || current.daemonConfig || !!declared && declared !== "none" && declared !== "sensitive";
+    const host =
+      current.tmux || current.daemonConfig || (!!declared && declared !== "none" && declared !== "sensitive");
     if (host || declared === "sensitive") {
       if (host) tone = "host-control";
       else tone ??= "warn";

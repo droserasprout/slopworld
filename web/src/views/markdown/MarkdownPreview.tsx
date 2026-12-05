@@ -4,14 +4,14 @@
 //! images show as they are, and web images load lazily without a referrer. Links open checkout files in the reader, external pages
 //! in the browser, and `#section` scrolls within the document.
 
-import { createEffect, onCleanup } from "solid-js";
 import DOMPurify from "dompurify";
-import { useApp, type AppContext } from "../../app/context";
-import { isImage, type FileTarget } from "../../app/services/files";
+import { createEffect, onCleanup } from "solid-js";
+import { type AppContext, useApp } from "../../app/context";
+import { type FileTarget, isImage } from "../../app/services/files";
 import { describeError } from "../../protocol/wire";
+import { openUrl } from "../../terminal/links";
 import { parseLine } from "../../terminal/sgr";
 import { css, defaultTheme } from "../../terminal/theme";
-import { openUrl } from "../../terminal/links";
 import { showNotice } from "../../ui/kit/notice";
 import { canView } from "../files/fileTypes";
 import { imageUrl } from "../readers/ReaderImage";
@@ -41,13 +41,23 @@ function purify(): ReturnType<typeof DOMPurify> {
 const PURIFY_CONFIG = {
   RETURN_DOM_FRAGMENT: true as const,
   SANITIZE_NAMED_PROPS: true,
-  FORBID_TAGS: ["style", "form", "input", "button", "select", "textarea", "video", "audio", "source", "picture", "track"],
+  FORBID_TAGS: [
+    "style",
+    "form",
+    "input",
+    "button",
+    "select",
+    "textarea",
+    "video",
+    "audio",
+    "source",
+    "picture",
+    "track",
+  ],
   FORBID_ATTR: ["style", "class", "srcset", "background", "poster", "action", "formaction"],
 };
 
-export interface CodeHighlighter {
-  (code: string, language: string): Promise<string | undefined>;
-}
+export type CodeHighlighter = (code: string, language: string) => Promise<string | undefined>;
 
 interface PreviewProps {
   text: string;
@@ -80,11 +90,14 @@ export function MarkdownPreview(props: PreviewProps) {
     },
   );
   let painted = false;
-  createEffect(() => props.highlight, () => {
-    // The document effect painted the first highlighter itself.
-    if (painted) paintCode();
-    painted = true;
-  });
+  createEffect(
+    () => props.highlight,
+    () => {
+      // The document effect painted the first highlighter itself.
+      if (painted) paintCode();
+      painted = true;
+    },
+  );
 
   function onClick(event: MouseEvent): void {
     const link = (event.target as Element | null)?.closest?.("a[href]");
@@ -95,7 +108,8 @@ export function MarkdownPreview(props: PreviewProps) {
       const id = reference.id.startsWith(ID_PREFIX) ? reference.id : ID_PREFIX + reference.id;
       root.querySelector(`[id="${CSS.escape(id)}"], a[name="${CSS.escape(id)}"]`)?.scrollIntoView({
         // The OS "reduce motion" setting jumps instead.
-        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start",
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        block: "start",
       });
     } else if (reference.kind === "external") {
       void openUrl(app.hub.transport.kind, reference.url).catch(() => showNotice("Could not open the link", "danger"));
@@ -110,9 +124,14 @@ export function MarkdownPreview(props: PreviewProps) {
     const link = (event.target as Element | null)?.closest?.("a[href]");
     if (!link || link.hasAttribute("title")) return;
     const reference = resolveReference(props.target.path, link.getAttribute("href") ?? "");
-    const tip = reference.kind === "external" ? reference.url
-      : reference.kind === "local" ? reference.path + (reference.line ? `:${reference.line}` : "")
-      : reference.kind === "anchor" ? "" : "This link does not lead anywhere the reader can open";
+    const tip =
+      reference.kind === "external"
+        ? reference.url
+        : reference.kind === "local"
+          ? reference.path + (reference.line ? `:${reference.line}` : "")
+          : reference.kind === "anchor"
+            ? ""
+            : "This link does not lead anywhere the reader can open";
     if (tip) link.setAttribute("title", tip);
   }
 
@@ -159,28 +178,37 @@ function loadImages(app: AppContext, root: HTMLElement, target: FileTarget): () 
       const reference = resolveReference(target.path, image.dataset.source ?? "", true);
       if (reference.kind !== "local") continue;
       running++;
-      app.services.files.image({ scope: target.scope, path: reference.path }).then((bytes) => {
-        if (!live) return;
-        const url = imageUrl(bytes, reference.path);
-        urls.push(url);
-        image.onerror = () => unavailable(image, `The browser cannot decode ${reference.path}.`);
-        image.src = url;
-      }, (failure: unknown) => {
-        if (live) unavailable(image, `${reference.path}: ${describeError(failure)}`);
-      }).finally(() => {
-        running--;
-        pump();
-      });
+      app.services.files
+        .image({ scope: target.scope, path: reference.path })
+        .then(
+          (bytes) => {
+            if (!live) return;
+            const url = imageUrl(bytes, reference.path);
+            urls.push(url);
+            image.onerror = () => unavailable(image, `The browser cannot decode ${reference.path}.`);
+            image.src = url;
+          },
+          (failure: unknown) => {
+            if (live) unavailable(image, `${reference.path}: ${describeError(failure)}`);
+          },
+        )
+        .finally(() => {
+          running--;
+          pump();
+        });
     }
   };
-  const observer = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      observer.unobserve(entry.target);
-      queue.push(entry.target as HTMLImageElement);
-    }
-    pump();
-  }, { rootMargin: "600px 0px" });
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        observer.unobserve(entry.target);
+        queue.push(entry.target as HTMLImageElement);
+      }
+      pump();
+    },
+    { rootMargin: "600px 0px" },
+  );
 
   for (const image of root.querySelectorAll<HTMLImageElement>("img[data-source]")) {
     const source = image.dataset.source ?? "";
@@ -211,24 +239,31 @@ function highlightCode(root: HTMLElement, highlight: CodeHighlighter): () => voi
   for (const block of root.querySelectorAll<HTMLElement>("pre[data-lang] > code")) {
     const language = block.parentElement!.dataset.lang!;
     const code = block.textContent ?? "";
-    void highlight(code.replace(/\n$/, ""), language).then((colored) => {
-      if (!live || !colored) return;
-      const lines = colored.split(/\r?\n/).map((line) => parseLine(line, defaultTheme));
-      // A highlighter that changed the text is ignored, as the source reader does.
-      if (lines.map((runs) => runs.map((run) => run.text).join("")).join("\n") !== code.replace(/\n$/, "")) return;
-      const fragment = document.createDocumentFragment();
-      lines.forEach((runs, index) => {
-        for (const run of runs) {
-          const span = document.createElement("span");
-          span.textContent = run.text;
-          if (run.fg !== defaultTheme.fg) span.style.color = css(run.fg);
-          if (run.bold) span.style.fontWeight = "bold";
-          fragment.append(span);
-        }
-        if (index < lines.length - 1) fragment.append("\n");
-      });
-      block.replaceChildren(fragment);
-    }, () => { /* uncolored code is still readable */ });
+    void highlight(code.replace(/\n$/, ""), language).then(
+      (colored) => {
+        if (!live || !colored) return;
+        const lines = colored.split(/\r?\n/).map((line) => parseLine(line, defaultTheme));
+        // A highlighter that changed the text is ignored, as the source reader does.
+        if (lines.map((runs) => runs.map((run) => run.text).join("")).join("\n") !== code.replace(/\n$/, "")) return;
+        const fragment = document.createDocumentFragment();
+        lines.forEach((runs, index) => {
+          for (const run of runs) {
+            const span = document.createElement("span");
+            span.textContent = run.text;
+            if (run.fg !== defaultTheme.fg) span.style.color = css(run.fg);
+            if (run.bold) span.style.fontWeight = "bold";
+            fragment.append(span);
+          }
+          if (index < lines.length - 1) fragment.append("\n");
+        });
+        block.replaceChildren(fragment);
+      },
+      () => {
+        /* uncolored code is still readable */
+      },
+    );
   }
-  return () => { live = false; };
+  return () => {
+    live = false;
+  };
 }

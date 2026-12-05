@@ -5,11 +5,11 @@ import { useApp } from "../../app/context";
 import { requireConnection } from "../../app/services/connection";
 import type { Project, Worktree } from "../../protocol/gen/slopworld_pb";
 import { Button, Field, Status } from "../../ui/kit/Fields";
-import { Table, type Column } from "../../ui/kit/Selector";
 import { openDialog } from "../../ui/kit/overlay";
 import { confirmSubmission } from "../../ui/kit/prompts";
-import { useValue } from "../../ui/reactive";
+import { type Column, Table } from "../../ui/kit/Selector";
 import { FormActions, useSubmission } from "../../ui/kit/submission";
+import { useValue } from "../../ui/reactive";
 import { openTerminal } from "../agents/sessionUi";
 
 export function ProjectWorktrees(props: { project: Project }) {
@@ -25,13 +25,18 @@ export function ProjectWorktrees(props: { project: Project }) {
   const projectName = () => projects.currentProjectName(props.project);
 
   const edit = (mode: WorktreeMode, tree?: Worktree) => {
-    const title = mode === "create" ? "Create worktree" : mode === "register" ? "Add existing worktree" : "Rename worktree";
-    openDialog(title, (close) => <WorktreeEditor {...{ mode, tree, close, project: props.project }} />, { resizable: true });
+    const title =
+      mode === "create" ? "Create worktree" : mode === "register" ? "Add existing worktree" : "Rename worktree";
+    openDialog(title, (close) => <WorktreeEditor {...{ mode, tree, close, project: props.project }} />, {
+      resizable: true,
+    });
   };
 
   const remove = (tree: Worktree) => {
     const title = tree.managed ? "Remove worktree" : "Unregister worktree";
-    const message = tree.managed ? `Remove the checkout at ${tree.path}?` : `Unregister ${tree.path} and keep its files?`;
+    const message = tree.managed
+      ? `Remove the checkout at ${tree.path}?`
+      : `Unregister ${tree.path} and keep its files?`;
     confirmSubmission(title, message, async () => {
       const name = projectName();
       const current = rows().find(({ id }) => id === tree.id);
@@ -48,30 +53,55 @@ export function ProjectWorktrees(props: { project: Project }) {
       cell: (tree) => (
         <div class="worktree-info" title={tree.head}>
           <strong>{tree.id === "main" ? "Main" : tree.name}</strong>
-          <span class="browse-secondary">{tree.branch || "detached"} {tree.phase !== "ready" ? `(${tree.phase})` : ""}</span>
+          <span class="browse-secondary">
+            {tree.branch || "detached"} {tree.phase !== "ready" ? `(${tree.phase})` : ""}
+          </span>
           <div class="browse-secondary">{tree.path}</div>
           <Status error={tree.error} />
-          <Show when={tree.attachments.length}><div class="browse-secondary">Attached: {tree.attachments.join(", ")}</div></Show>
+          <Show when={tree.attachments.length}>
+            <div class="browse-secondary">Attached: {tree.attachments.join(", ")}</div>
+          </Show>
         </div>
       ),
     },
     {
-      label: "Actions", width: 260,
+      label: "Actions",
+      width: 260,
       cell: (tree) => (
         <div class="browse-toolbar">
-          <Button disabled={disabled() || tree.phase !== "ready"} onClick={() => {
-            void submit.run(() => sessions.shell(projectName(), tree.id === "main" ? "" : tree.id),
-              (session) => openTerminal(app, session.name));
-          }}>Terminal</Button>
+          <Button
+            disabled={disabled() || tree.phase !== "ready"}
+            onClick={() => {
+              void submit.run(
+                () => sessions.shell(projectName(), tree.id === "main" ? "" : tree.id),
+                (session) => openTerminal(app, session.name),
+              );
+            }}
+          >
+            Terminal
+          </Button>
           <Show when={tree.id !== "main"}>
             <Show when={tree.managed}>
-              <Button disabled={disabled() || !!tree.attachments.length || tree.phase !== "ready"}
-                onClick={() => edit("rename", tree)}>Rename</Button>
+              <Button
+                disabled={disabled() || !!tree.attachments.length || tree.phase !== "ready"}
+                onClick={() => edit("rename", tree)}
+              >
+                Rename
+              </Button>
             </Show>
-            <Button disabled={disabled() || !!tree.attachments.length}
-              title={tree.attachments.length ? "Detach agents and terminals before removing."
-                : tree.managed ? "Remove this worktree" : "Unregister this worktree (keep files)"}
-              onClick={() => remove(tree)}>{tree.managed ? "Remove" : "Unregister"}</Button>
+            <Button
+              disabled={disabled() || !!tree.attachments.length}
+              title={
+                tree.attachments.length
+                  ? "Detach agents and terminals before removing."
+                  : tree.managed
+                    ? "Remove this worktree"
+                    : "Unregister this worktree (keep files)"
+              }
+              onClick={() => remove(tree)}
+            >
+              {tree.managed ? "Remove" : "Unregister"}
+            </Button>
           </Show>
         </div>
       ),
@@ -81,9 +111,15 @@ export function ProjectWorktrees(props: { project: Project }) {
   return (
     <div class="project-fields">
       <div class="browse-toolbar">
-        <Button disabled={disabled()} onClick={() => edit("register")}>Add</Button>
-        <Button kind="primary" disabled={disabled()} onClick={() => edit("create")}>Create</Button>
-        <Button disabled={disabled()} onClick={() => void projects.catalog.refresh()}>Refresh</Button>
+        <Button disabled={disabled()} onClick={() => edit("register")}>
+          Add
+        </Button>
+        <Button kind="primary" disabled={disabled()} onClick={() => edit("create")}>
+          Create
+        </Button>
+        <Button disabled={disabled()} onClick={() => void projects.catalog.refresh()}>
+          Refresh
+        </Button>
       </div>
       <Status busy={disabled()} error={submit.error() ?? entry()?.error ?? catalogError()} />
       <Table rows={rows()} columns={columns} empty="No worktrees available." />
@@ -94,32 +130,46 @@ export function ProjectWorktrees(props: { project: Project }) {
 type WorktreeMode = "create" | "register" | "rename";
 
 function WorktreeEditor(props: { project: Project; mode: WorktreeMode; tree?: Worktree; close: () => void }) {
-  const { hub, services: { projects } } = useApp();
+  const {
+    hub,
+    services: { projects },
+  } = useApp();
   const generation = hub.generation;
   const submit = useSubmission();
   const action = props.mode === "rename" ? "Rename" : props.mode === "register" ? "Add" : "Create";
   return (
-    <form class="project-form" aria-busy={submit.busy() ? "true" : "false"} onSubmit={(event) => {
-      event.preventDefault();
-      const data = new FormData(event.currentTarget);
-      void submit.run(async () => {
-        requireConnection(hub, generation);
-        const project = projects.currentProjectName(props.project);
-        const name = String(data.get("name") ?? "").trim() || undefined;
-        const base = props.mode === "create" ? String(data.get("base") ?? "").trim() : undefined;
-        const path = props.mode === "register" ? String(data.get("path") ?? "").trim() : undefined;
-        if (props.mode === "rename" && !name) throw new Error("Choose a worktree name.");
-        if (props.mode === "register" && !path) throw new Error("Choose an existing worktree path.");
-        if (props.tree) {
-          const current = projects.catalog.value.get()?.find(({ project }) => project.id === props.project.id)
-            ?.worktrees.find(({ id }) => id === props.tree?.id);
-          if (!current?.managed || current.phase !== "ready" || current.attachments.length || current.path !== props.tree.path) {
-            throw new Error("The checkout changed. Refresh the worktree list.");
+    <form
+      class="project-form"
+      aria-busy={submit.busy() ? "true" : "false"}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        void submit.run(async () => {
+          requireConnection(hub, generation);
+          const project = projects.currentProjectName(props.project);
+          const name = String(data.get("name") ?? "").trim() || undefined;
+          const base = props.mode === "create" ? String(data.get("base") ?? "").trim() : undefined;
+          const path = props.mode === "register" ? String(data.get("path") ?? "").trim() : undefined;
+          if (props.mode === "rename" && !name) throw new Error("Choose a worktree name.");
+          if (props.mode === "register" && !path) throw new Error("Choose an existing worktree path.");
+          if (props.tree) {
+            const current = projects.catalog.value
+              .get()
+              ?.find(({ project }) => project.id === props.project.id)
+              ?.worktrees.find(({ id }) => id === props.tree?.id);
+            if (
+              !current?.managed ||
+              current.phase !== "ready" ||
+              current.attachments.length ||
+              current.path !== props.tree.path
+            ) {
+              throw new Error("The checkout changed. Refresh the worktree list.");
+            }
           }
-        }
-        await projects.saveWorktree({ project, name, base, path }, props.tree?.id);
-      }, props.close);
-    }}>
+          await projects.saveWorktree({ project, name, base, path }, props.tree?.id);
+        }, props.close);
+      }}
+    >
       <fieldset class="project-fields" disabled={submit.busy()}>
         <Field label={props.mode === "rename" ? "Name" : "Name (optional)"}>
           <input class="input" name="name" value={props.tree?.name ?? ""} />
@@ -130,7 +180,9 @@ function WorktreeEditor(props: { project: Project; mode: WorktreeMode; tree?: Wo
           </Field>
         </Show>
         <Show when={props.mode === "register"}>
-          <Field label="Existing worktree path"><input class="input mono" name="path" /></Field>
+          <Field label="Existing worktree path">
+            <input class="input mono" name="path" />
+          </Field>
         </Show>
       </fieldset>
       <FormActions close={props.close} busy={submit.busy()} error={submit.error()} submit={action} />

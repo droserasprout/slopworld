@@ -5,11 +5,11 @@ import { createSignal, For, onSettled, Show } from "solid-js";
 import type { AppContext } from "../../app/context";
 import { useApp } from "../../app/context";
 import { Value } from "../../hub/value";
-import { findView } from "../../workspace/layout";
 import { Status } from "../../ui/kit/Fields";
 import { useValue } from "../../ui/reactive";
+import { findView } from "../../workspace/layout";
 import type { ViewDefinition } from "../registry";
-import { resolvePage, settingsPages, type PageId } from "./pages";
+import { type PageId, resolvePage, settingsPages } from "./pages";
 import "./settings.css";
 
 export const settingsView: ViewDefinition = {
@@ -60,23 +60,49 @@ function SettingsView() {
     take(requestedPage.get());
     return requestedPage.subscribe(take);
   });
-  const { hub, services: { preferences } } = useApp();
+  const {
+    hub,
+    services: { preferences },
+  } = useApp();
   const endpoint = useValue(hub.endpointIdentity);
   const error = useValue(preferences.error);
   const shown = () => resolvePage(page());
   let body!: HTMLElement;
-  return <div class="settings-view"><div class="settings-band">
-    <nav class="settings-nav" aria-label="Settings pages">
-      <For each={settingsPages}>{(entry) =>
-        <button type="button" class={{ "settings-subpage": !!entry.parent }}
-          aria-current={shown().id === entry.id || (!entry.parent && shown().parent === entry.id) ? "page" : undefined}
-          onClick={() => { newPreset.set(false); storageAgent.set(""); setPage(entry.id); body.scrollTop = 0; }}>{entry.label}</button>
-      }</For>
-    </nav>
-    <article class="settings-page" ref={body}>
-      <h2>{shown().parent ? `${settingsPages.find((entry) => entry.id === shown().parent)?.label} › ` : ""}{shown().label}</h2>
-      <Status error={error()} />
-      <Show when={{ entry: shown(), endpoint: endpoint() }} keyed>{({ entry }) => entry.component?.(newPreset, storageAgent)}</Show>
-    </article>
-  </div></div>;
+  return (
+    <div class="settings-view">
+      <div class="settings-band">
+        <nav class="settings-nav" aria-label="Settings pages">
+          <For each={settingsPages}>
+            {(entry) => (
+              <button
+                type="button"
+                class={{ "settings-subpage": !!entry.parent }}
+                aria-current={
+                  shown().id === entry.id || (!entry.parent && shown().parent === entry.id) ? "page" : undefined
+                }
+                onClick={() => {
+                  newPreset.set(false);
+                  storageAgent.set("");
+                  setPage(entry.id);
+                  body.scrollTop = 0;
+                }}
+              >
+                {entry.label}
+              </button>
+            )}
+          </For>
+        </nav>
+        <article class="settings-page" ref={body}>
+          <h2>
+            {shown().parent ? `${settingsPages.find((entry) => entry.id === shown().parent)?.label} › ` : ""}
+            {shown().label}
+          </h2>
+          <Status error={error()} />
+          <Show when={{ entry: shown(), endpoint: endpoint() }} keyed>
+            {({ entry }) => entry.component?.(newPreset, storageAgent)}
+          </Show>
+        </article>
+      </div>
+    </div>
+  );
 }
