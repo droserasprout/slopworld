@@ -78,22 +78,26 @@
 
 .settings-form-row .form-row-label { white-space: normal; }
 .settings-form-row .form-row-control { flex: 0 1 58%; max-width: none; }
-.settings-form-row .form-row-control > .settings-row-input {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 28px;
-  align-items: start;
-  gap: var(--space-2);
-}
+.settings-form-row .form-row-control > .settings-row-input { position: relative; }
 .settings-row-input > :first-child { min-width: 0; }
 .settings-control { display: grid; gap: var(--space-2); }
 .settings-control > .checkbox { justify-self: start; }
 .settings-control input[type="range"] { width: 100%; }
+/* Reset sits inside the row's first field, at its end (before a selector's arrow).
+   Other controls (checkboxes, sliders) leave room for it at the row's end. */
 .settings-reset {
-  width: 28px;
-  height: 28px;
-  color: var(--fg-muted);
-  padding: 0;
+  position: absolute; inset-block-start: 1px; inset-inline-end: 1px;
+  display: grid; place-items: center; width: 26px; height: calc(1lh + 10px);
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--fg-muted);
+  padding: 0; cursor: pointer;
 }
+.settings-reset:hover { background: var(--surface-3); color: var(--fg); }
+.settings-reset:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.settings-row-input:has(> .settings-reset) .settings-control > .input:first-child { padding-inline-end: 30px; }
+.settings-row-input:has(> .settings-reset) .settings-control > .selector:first-child { padding-inline-end: 8px; }
+.settings-row-input:has(> .settings-control > .selector:first-child) > .settings-reset { inset-inline-end: 24px; }
+.settings-row-input:has(> .settings-reset):has(> .settings-control > .selector:first-child) .selector-value { padding-inline-end: 26px; }
+.settings-row-input:has(> .settings-reset):not(:has(> .settings-control > .input:first-child)) { padding-inline-end: 30px; }
 @container (max-width: 420px) {
   .settings-form-row { display: grid; }
   .settings-form-row .form-row-control { width: 100%; }
