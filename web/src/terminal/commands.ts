@@ -4,6 +4,7 @@ import { createSignal } from "solid-js";
 import type { Hub } from "../hub/hub";
 import { DEFAULT_TERMINAL_FONT, setTerminalFont, terminalFontPreference } from "../platform/fonts";
 import type { Command } from "../workspace/commands";
+import { rowSummary } from "../sidebar/agents/agentModel";
 import { terminalLatency } from "./latency";
 
 const [titles, setTitles] = createSignal<ReadonlyMap<string, string>>(new Map());
@@ -16,17 +17,19 @@ export function terminalCommands(hub: Hub, isTerminalFocused: () => boolean): Co
   const publish = () => {
     const liveTitles = hub.terminalTitles.get();
     const next = new Map<string, string>();
-    for (const [name, title] of liveTitles) next.set(name, title === name ? name : `${name} · ${title}`);
-    for (const { name, label, runtime } of hub.sessions.get()) {
-      const display = label || name;
-      const live = liveTitles.get(name) || runtime?.title;
-      next.set(name, live && display !== live ? `${display} · ${live}` : display);
+    const hostname = hub.health.get()?.hostname ?? "";
+    const named = (name: string, summary: string) => summary && summary !== name ? `${name} · ${summary}` : name;
+    for (const [name, title] of liveTitles) next.set(name, named(name, title));
+    // The mod's pane title is the sidebar row's (`SidebarRowRenderer.GhostText`).
+    for (const session of hub.sessions.get()) {
+      next.set(session.name, named(session.name, rowSummary(session, hostname, liveTitles.get(session.name))));
     }
     setTitles(next);
   };
   // The command registry, catalog and title-label adapter share the application lifetime.
   hub.sessions.subscribe(publish);
   hub.terminalTitles.subscribe(publish);
+  hub.health.subscribe(publish);
   publish();
 
   const step = (delta: number) => setTerminalFont({ size: terminalFontPreference.get().size + delta });

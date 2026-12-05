@@ -30,7 +30,7 @@ export const readerView: ViewDefinition = {
 function ReaderView(props: ViewProps) {
   const app = useApp();
   const { hub, workspace, services: { projects, files, preferences } } = app;
-  const scopes = useValue(projects.scopes);
+  const scopes = useValue(projects.knownScopes);
   const catalog = useValue(projects.catalog.value);
   const generation = useValue(projects.acceptedGeneration);
   const connection = useValue(hub.status);

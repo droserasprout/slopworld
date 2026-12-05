@@ -30,7 +30,7 @@ const identityOf = (pane: PaneRef) =>
 function probes(app: AppContext): Probe[] {
   const layout = app.workspace.layout.get();
   if (!layout) return [];
-  const scopes = app.services.projects.scopes.get();
+  const scopes = app.services.projects.knownScopes.get();
   const found: Probe[] = [];
   for (const { panes } of groups(layout)) {
     for (const pane of panes) {

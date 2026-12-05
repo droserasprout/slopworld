@@ -108,7 +108,7 @@ export function restartable(props: Readonly<Record<string, string>>): boolean {
  * session is then stopped.
  */
 export async function restartReader(app: AppContext, paneId: string, props: Readonly<Record<string, string>>): Promise<boolean> {
-  const scope = app.services.projects.scopes.get().find(({ key }) => key === props.scope);
+  const scope = app.services.projects.knownScopes.get().find(({ key }) => key === props.scope);
   if (!scope || !restartable(props)) return false;
   const readers = app.services.readers;
   const tools = await readers.tools();

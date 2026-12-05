@@ -6,6 +6,7 @@
 import { createEffect, Match, Show, Switch } from "solid-js";
 import { useApp } from "../app/context";
 import { visibleAgentState } from "../app/services/sessions";
+import { rowSummary } from "../sidebar/agents/agentModel";
 import { viewDefinition } from "../views/registry";
 import { readerRowMenu } from "../views/files/FileMenu";
 import { sessionMenuItems } from "../views/agents/sessionActions";
@@ -42,7 +43,7 @@ export function TopBarContext() {
       openMenu(event.clientX, event.clientY, sessionMenuItems(app, entry));
       return;
     }
-    const scope = app.services.projects.scopes.get().find(({ key }) => key === current.props.scope);
+    const scope = app.services.projects.knownScopes.get().find(({ key }) => key === current.props.scope);
     if (current.view !== "reader" || !scope || !current.props.path) return;
     event.preventDefault();
     const collection = current.props.source === "search" ? "search" : "files";
@@ -53,6 +54,7 @@ export function TopBarContext() {
   // The browser tab names the same item, then the daemon host: tabs on several
   // daemons or items stay apart.
   const host = useValue(app.hub.health);
+  const liveTitles = useValue(app.hub.terminalTitles);
   const tabTitle = () => {
     const current = pane();
     const name = session()?.name ?? (current ? viewDefinition(current.view)?.title(current.props) ?? current.view : "");
@@ -75,7 +77,7 @@ export function TopBarContext() {
                   <Icon slot={current().host ? "terminal" : "agents"} />
                 </span>
                 <span class="topbar-name">{current().name}</span>
-                <span class="topbar-tail">{current().label || (current().runtime?.alive && current().runtime?.title) || state()}</span>
+                <span class="topbar-tail">{rowSummary(current(), host()?.hostname ?? "", liveTitles().get(current().name)) || state()}</span>
               </>
             );
           }}

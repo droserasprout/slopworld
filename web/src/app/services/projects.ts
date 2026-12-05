@@ -57,6 +57,13 @@ export class ProjectsService {
   readonly scopes = new Value<readonly BrowseScope[]>([]);
   readonly selected = new Value<readonly BrowseScope[]>([]);
   readonly choices = new Value<ScopeChoices>(savedChoices());
+  /**
+   * A storage folder Files shows in place of the checkouts (mod `FilesStore.FocusDirectory`).
+   * It is a scope without a project, so file reads and listings resolve against its path.
+   */
+  readonly storageFocus = new Value<BrowseScope | null>(null);
+  /** Every scope a pane may name: the checkouts and a focused storage folder. Look panes up here. */
+  readonly knownScopes = new Value<readonly BrowseScope[]>([]);
 
   readonly projectFilter: Value<readonly string[] | null>;
 
@@ -106,6 +113,12 @@ export class ProjectsService {
       this.#selectScopes();
     });
     this.catalog.retain();
+    const known = () => {
+      const storage = this.storageFocus.get();
+      this.knownScopes.set(storage ? [...this.scopes.get(), storage] : this.scopes.get());
+    };
+    this.scopes.subscribe(known);
+    this.storageFocus.subscribe(known);
   }
 
   setProjectFilter(ids: readonly string[] | null): void {
@@ -256,7 +269,22 @@ export class ProjectsService {
     return "No ready checkouts are available.";
   }
 
+  /** Show one storage folder in Files instead of the checkouts. */
+  focusStorage(path: string, label: string): void {
+    const name = label || path;
+    this.storageFocus.set({
+      key: `storage:${path}`, project: "", projectId: "", worktree: "", label: name, root: path, name, branch: "",
+    });
+  }
+
   current(scope: BrowseScope): BrowseScope {
+    if (scope.key.startsWith("storage:")) {
+      const storage = this.storageFocus.get();
+      if (!this.hub.connected || storage?.key !== scope.key || storage.root !== scope.root) {
+        throw new Error("The storage folder is no longer shown in Files. Explore it again from Settings › Storage.");
+      }
+      return storage;
+    }
     if (!this.hub.connected || this.acceptedGeneration.get() !== this.hub.generation) {
       throw new Error("Waiting for the current checkout catalog.");
     }

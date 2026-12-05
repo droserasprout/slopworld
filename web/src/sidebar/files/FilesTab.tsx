@@ -5,6 +5,7 @@
 import { createEffect, For, onSettled, Show, untrack } from "solid-js";
 import { currentApp, useApp, type AppContext } from "../../app/context";
 import { baseName, type FileTarget } from "../../app/services/files";
+import type { BrowseScope } from "../../app/services/projects";
 import { openMenu, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import { editInEditor, fileMenu, openFile, viewFile } from "../../views/files/FileMenu";
@@ -21,6 +22,8 @@ import { Icon } from "../../ui/kit/Icon";
 
 /** Checkout heading keys of the shown checkouts: what Fold all folds. */
 function headingKeys(app: AppContext): string[] {
+  const storage = app.services.projects.storageFocus.get();
+  if (storage) return [storage.key];
   return checkoutHeadings(app.services.projects.selected.get(), (scope) => scope.branch).map(({ key }) => key);
 }
 
@@ -71,6 +74,7 @@ function FilesTab() {
   const app = useApp();
   const { services: { projects, files, library }, hub } = app;
   const scopes = useValue(projects.selected);
+  const storage = useValue(projects.storageFocus);
   const collapsed = useValue(files.folds.collapsed);
   // Diff buttons follow the cached Git status, as in the mod.
   const repos = useValue(app.services.git.repos);
@@ -84,12 +88,16 @@ function FilesTab() {
 
   return (
     <div class="workspace-files">
-      <CheckoutStatus />
-      <Show when={!scopes().length}>
-        <NoteRow>{emptyReason()}</NoteRow>
+      <Show when={storage()} keyed fallback={<>
+        <CheckoutStatus />
+        <Show when={!scopes().length}>
+          <NoteRow>{emptyReason()}</NoteRow>
+        </Show>
+      </>}>
+        {(root) => <StorageRoot scope={root} />}
       </Show>
       <div class="browse-tree" role="tree">
-        <For each={headings()} keyed={(heading) => heading.key}>
+        <For each={storage() ? [] : headings()} keyed={(heading) => heading.key}>
           {(heading) => (
             <Show when={!heading().parentKey || !collapsed().has(heading().parentKey!)}>
               <HeadingRow label={heading().label} depth={heading().depth} tooltip={heading().path || heading().label}
@@ -103,6 +111,31 @@ function FilesTab() {
           )}
         </For>
       </div>
+    </div>
+  );
+}
+
+/**
+ * A storage folder as the only root (mod `FilesStore.FocusDirectory`). The mod left it
+ * only through a reveal; the heading menu also offers the way back to the checkouts.
+ */
+function StorageRoot(props: { scope: BrowseScope }) {
+  const app = useApp();
+  const { files, projects } = app.services;
+  const collapsed = useValue(files.folds.collapsed);
+  const back = () => projects.storageFocus.set(null);
+  return (
+    <div class="browse-tree" role="tree">
+      <HeadingRow label={props.scope.label} depth={0} tooltip={props.scope.root}
+        collapsed={collapsed().has(props.scope.key)} onToggle={() => files.folds.toggle(props.scope.key)}
+        onMenu={(x, y) => openMenu(x, y, [
+          { label: "Show projects", run: back },
+          { label: "", separator: true },
+          ...fileMenu(app, { scope: props.scope, path: "" }, true, { heading: true }),
+        ])} />
+      <Show when={!collapsed().has(props.scope.key)}>
+        <Directory target={{ scope: props.scope, path: "" }} depth={1} />
+      </Show>
     </div>
   );
 }

@@ -3,6 +3,7 @@
 //! follow the mod; IDs keep the web's names where saved key bindings refer to them.
 
 import { visibleAgentState } from "./services/sessions";
+import { openBesideOrder } from "../views/terminal/terminalMenu";
 import { sidebarTab } from "../sidebar/registry";
 import { foldedIds, setFolded } from "../sidebar/tree/folds";
 import { openPaletteAt } from "../ui/CommandPalette";
@@ -56,15 +57,20 @@ export function shellCommands(app: AppContext): Command[] {
     const pane = workspace.focusedPane();
     return pane?.view === "terminal" ? pane.props.session : undefined;
   };
+  // Same order and reuse as the terminal menu (mod `OpenBesideSub` shares `OpenBesideOrder`).
   const besideChoices = (): CommandChoice[] => {
     const current = focusedTerminal();
-    const rows = (services.sessions.catalog.value.get() ?? [])
-      .filter((session) => session.runtime?.alive && session.name !== current)
-      .map((session) => ({
-        label: session.name,
-        detail: visibleAgentState(session),
-        run: () => workspace.open("terminal", { session: session.name }, { side: "right" }),
-      }));
+    const sessions = services.sessions.catalog.value.get() ?? [];
+    const rows = openBesideOrder(app)
+      .filter((name) => name !== current)
+      .map((name) => {
+        const session = sessions.find((item) => item.name === name);
+        return {
+          label: name,
+          detail: session ? visibleAgentState(session) : undefined,
+          run: () => workspace.open("terminal", { session: name }, { reuseBy: ["session"], side: "right" }),
+        };
+      });
     return rows.length ? rows : [{ label: "(no other sessions)", enabled: () => false }];
   };
 

@@ -46,4 +46,12 @@ describe("Agent actions and row labels", () => {
     expect(rowSummary(create(SessionViewSchema, { ...shell, label: " ..checkout " }), "tank")).toBe("..checkout");
     expect(rowSummary(create(SessionViewSchema, { host: true, runtime: { title: "Tank" } }), "tank")).toBe("");
   });
+
+  it("lets a label replace the live title and prefers a frame's title to the catalog's", () => {
+    const agent = create(SessionViewSchema, { name: "dev", runtime: { alive: true, title: "old" } });
+    expect(rowSummary(agent, "tank", "✳ Fixing tests")).toBe("✳ Fixing tests");
+    expect(rowSummary(agent, "tank")).toBe("old");
+    expect(rowSummary(create(SessionViewSchema, { ...agent, label: "Docs" }), "tank", "✳ Fixing tests")).toBe("Docs");
+    expect(rowSummary(agent, "tank", "tank")).toBe("");
+  });
 });
