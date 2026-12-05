@@ -39,7 +39,6 @@ export function Sidebar() {
   const startResize = (event: PointerEvent & { currentTarget: HTMLElement }) => {
     if (event.button !== 0 || resize) return;
     event.preventDefault();
-    event.currentTarget.focus();
     event.currentTarget.setPointerCapture(event.pointerId);
     resize = { id: event.pointerId, x: event.clientX, width: width(), direction: onRight() ? -1 : 1 };
     setPreviewWidth(width());
