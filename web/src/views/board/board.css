@@ -180,10 +180,8 @@ button.board-tag:hover:not(:disabled) { color: var(--fg); border-color: var(--li
 .board-entry-text { resize: vertical; min-height: 3.5em; font: inherit; font-size: var(--text-sm); }
 .board-entry-actions { display: flex; align-items: center; gap: 6px; }
 
-/* Phones and narrow panes: one list fills the view and lists snap into place. */
+/* Narrow panes: the search field takes its own row; lists keep their width and scroll. */
 @container (max-width: 650px) {
-  .board-lists { scroll-snap-type: x mandatory; padding: var(--space-3); }
-  .board-list { flex-basis: calc(100cqw - 48px); scroll-snap-align: center; }
   .board-search { width: 100%; order: 10; }
 }
 
