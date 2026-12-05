@@ -8,10 +8,12 @@ from unittest.mock import patch
 
 import pytest
 
+from tools import ROOT
 from tools.release import arch
 from tools.release import debian
 from tools.release import fedora
 from tools.release import native
+from tools.release import staging
 
 
 @pytest.mark.parametrize('distribution', ['arch', 'debian', 'fedora'])
@@ -27,15 +29,22 @@ def test_local_build_precedes_packaging(
     monkeypatch.setenv('RPM_DIR', str(tmp_path))
     monkeypatch.setattr(platform, 'machine', lambda: 'x86_64')
     commands = []
+    environments: list[dict[str, str] | None] = []
 
     def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         commands.append(arguments)
+        environments.append(kwargs.get('env'))  # type: ignore[arg-type]
         if (failure == 'probe' and '--version' in arguments) or (failure == 'build' and arguments[0] == 'just'):
             raise subprocess.CalledProcessError(1, arguments)
         return subprocess.CompletedProcess(arguments, 0, 'amd64\n' if arguments[0] == 'dpkg' else 'revision\n')
 
     packager = {'arch': arch, 'debian': debian, 'fedora': fedora}[distribution]
-    with patch.object(native, 'run', side_effect=run), patch.object(packager, 'package') as package:
+    bundle = tmp_path / 'web'
+    with (
+        patch.object(native, 'run', side_effect=run),
+        patch.object(staging, 'build_web_bundle', return_value=bundle) as build_bundle,
+        patch.object(packager, 'package') as package,
+    ):
         if failure:
             with pytest.raises(subprocess.CalledProcessError):
                 native.main()
@@ -43,6 +52,9 @@ def test_local_build_precedes_packaging(
         else:
             native.main()
             assert commands[-1] == ['just', 'BUILD=release', 'VERSION=1.0.0', 'daemon-build']
+            # slopd embeds the freshly built client, never a checkout's web/dist.
+            build_bundle.assert_called_once_with(ROOT, '1.0.0')
+            assert (environments[-1] or {}).get('SLOPWORLD_DIST') == str(bundle)
             assert package.call_args_list == [
                 call(tmp_path, 'revision', '1.0.0', 'amd64' if distribution == 'debian' else 'x86_64', product=product)
                 for product in ('slopd', 'slopctl')
