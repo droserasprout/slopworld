@@ -51,8 +51,6 @@
     <Compile Include="../Source/SlopWorld/UI/Views/Git/GitStore.cs" />
     <Compile Include="../Source/SlopWorld/UI/Views/Search/SearchStore.cs" />
     <Compile Include="../Source/SlopWorld/UI/Views/Search/SearchResultTree.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Settings/BinaryDiscovery.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Settings/HostBinaryProbe.cs" />
     <Compile Include="../Source/SlopWorld/UI/Views/Library/WorktreeInventory.cs" />
     <Compile Include="../Source/SlopWorld/UI/Views/Library/LibraryProjectFilter.cs" />
     <Compile Include="../Source/SlopWorld/UI/Chrome/FilterSelection.cs" />
@@ -74,7 +72,6 @@
     <Compile Include="../Source/SlopWorld/UI/Text/NativeTextScope.cs" />
     <Compile Include="../Source/SlopWorld/Patches/Chrome/NativeText.cs" />
     <Compile Include="../Source/SlopWorld/Patches/Chrome/NativeKeyDispatch.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Settings/UiScaleDrag.cs" />
     <Compile Include="../Source/SlopWorld/Patches/Chrome/SwapchainAcquireTimeout.cs" />
     <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/TerminalCachePaint.cs" />
     <Compile Include="../Source/SlopWorld/UI/Text/InstalledFontNames.cs" />
@@ -183,7 +180,6 @@
     <Compile Include="../Source/SlopWorld/UI/MarkdownPreview/MarkdownPreview.HtmlParsing.cs" Link="Source/UI/MarkdownPreview/MarkdownPreview.HtmlParsing.cs" />
     <Compile Include="../Source/SlopWorld/UI/MarkdownPreview/MarkdownPreview.Parsing.cs" Link="Source/UI/MarkdownPreview/MarkdownPreview.Parsing.cs" />
     <Compile Include="../Source/SlopWorld/UI/Async/RefreshQueue.cs" Link="Source/RefreshQueue.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Settings/CodeAppearanceDraft.cs" Link="Source/CodeAppearanceDraft.cs" />
     <Compile Include="../Source/SlopWorld/UI/Readers/CodeHighlight.cs" Link="Source/CodeHighlight.cs" />
     <Compile Include="../Source/SlopWorld/UI/Chrome/RowAct.cs" />
     <Compile Include="../Source/SlopWorld/UI/Readers/SessionRowAction.cs" />
@@ -221,21 +217,15 @@
     <Compile Include="../Source/SlopWorld/UI/Workspace/WorkspaceLayout.cs" Link="Source/UI/Workspace/WorkspaceLayout.cs" />
     <Compile Include="../Source/SlopWorld/UI/Chrome/UiMetrics.cs" Link="Source/UI/Chrome/UiMetrics.cs" />
     <Compile Include="../Source/SlopWorld/UI/Chrome/UiLayoutRect.cs" Link="Source/UI/Chrome/UiLayoutRect.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Settings/SettingsPreviewGeometry.cs" Link="Source/UI/Settings/SettingsPreviewGeometry.cs" />
     <Compile Include="../Source/SlopWorld/UI/Forms/SandboxPreviewLayout.cs" Link="Source/UI/Forms/SandboxPreviewLayout.cs" />
     <Compile Include="../Source/SlopWorld/UI/Scrolling/ScrollableGeometry.cs" Link="Source/UI/Scrolling/ScrollableGeometry.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Settings/PresetHierarchy.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Settings/SandboxLayout.cs" Link="Source/UI/Settings/SandboxLayout.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Settings/SandboxPage.Editors.cs" Link="Source/UI/Settings/SandboxPage.Editors.cs" />
     <Compile Include="../Source/SlopWorld/UI/Scrolling/ContentHeight.cs" Link="Source/UI/Scrolling/ContentHeight.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Settings/SettingsLayout.cs" Link="Source/UI/Settings/SettingsLayout.cs" />
     <Compile Include="../Source/SlopWorld/UI/Workspace/WorkspacePanel.cs" Link="Source/UI/Workspace/WorkspacePanel.cs" />
     <Compile Include="../Source/SlopWorld/UI/Workspace/WorkspaceSplit.cs" Link="Source/UI/Workspace/WorkspaceSplit.cs" />
     <Compile Include="../Source/SlopWorld/UI/Text/FieldFocusOrder.cs" Link="Source/UI/Text/FieldFocusOrder.cs" />
     <Compile Include="../Source/SlopWorld/UI/Terminal/Input/TerminalSelectionState.cs" />
     <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/TerminalPanelGeometry.cs" Link="Source/UI/Terminal/Rendering/TerminalPanelGeometry.cs" />
     <Compile Include="../Source/SlopWorld/Settings/VisualEffectsMode.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Settings/CreditsScroll.cs" />
     <Compile Include="../Source/SlopWorld/Settings/FramePolicy.cs" Link="Source/Settings/FramePolicy.cs" />
     <Compile Include="../Source/SlopWorld/Client/SessionHub/HubEventBatch.cs" Link="Source/Client/SessionHub/HubEventBatch.cs" />
     <Compile Include="../Source/SlopWorld/Client/Transport/IncomingMessageQueue.cs" Link="Source/IncomingMessageQueue.cs" />
@@ -276,9 +266,6 @@
     <Compile Include="../Source/SlopWorld/UI/Theme/ThemeCatalog.cs" Link="Source/UI/Theme/ThemeCatalog.cs" />
     <Compile Include="../Source/SlopWorld/Client/Daemon/DaemonConfig.cs" Link="Source/Client/Daemon/DaemonConfig.cs" />
     <Compile Include="../Source/SlopWorld/Client/Daemon/DaemonConfigDraft.cs" Link="Source/Client/Daemon/DaemonConfigDraft.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Settings/DaemonConfigValidation.cs" Link="Source/UI/Settings/DaemonConfigValidation.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Settings/DaemonConfigEndpoint.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Settings/DaemonConfigState.cs" />
     <Compile Include="../Source/SlopWorld/Client/Daemon/DaemonConfigStore.cs" />
     <Compile Include="../Source/SlopWorld/Client/Daemon/Endpoint.cs" Link="Source/Client/Daemon/Endpoint.cs" />
     <Compile Include="../Source/SlopWorld/Bootstrap/ApplicationPaths.cs" />
@@ -323,7 +310,6 @@
     <Compile Include="../Source/SlopWorld/UI/Text/TextSelectionRules.cs" Link="Source/UI/Text/TextSelectionRules.cs" />
     <Compile Include="../Source/SlopWorld/UI/Readers/PagerCommands.cs" Link="Source/UI/Readers/PagerCommands.cs" />
     <Compile Include="../Source/SlopWorld/UI/Async/OperationGate.cs" Link="Source/UI/Async/OperationGate.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Settings/StorageLoadState.cs" />
     <Compile Include="../Source/SlopWorld/UI/Async/AsyncLoadState.cs" Link="Source/UI/Async/AsyncLoadState.cs" />
     <Compile Include="../Source/SlopWorld/UI/Utilities/NameTools.cs" Link="Source/UI/Utilities/NameTools.cs" />
     <Compile Include="../Source/SlopWorld/UI/Jukebox/AudioSourceDraft.cs" Link="Source/UI/Jukebox/AudioSourceDraft.cs" />

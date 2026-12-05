@@ -1,5 +1,7 @@
 # Settings apply boundaries
 
+> The mod's `UI/Settings` pages were deleted on 2026-12-05; `web/src/views/settings/` owns them. The boundaries below still hold for the TS client.
+
 [Profile preferences](mod-settings.md), daemon settings, and RimWorld preferences
 have separate lifetimes. Profile controls usually apply live and flush after a quiet
 period or on close. UI scale applies on slider release so its target stays stable;

@@ -101,9 +101,11 @@ export function Select<T extends string>(props: {
   return <Selector value={props.value} options={props.options} onChange={props.onChange} disabled={props.disabled} placeholder={props.placeholder} />;
 }
 
-export function Checkbox(props: { checked: Accessor<boolean>; label: string; bare?: boolean; disabled?: boolean; onChange: (value: boolean) => void }) {
+export function Checkbox(props: {
+  checked: Accessor<boolean>; label: string; bare?: boolean; disabled?: boolean; title?: string; onChange: (value: boolean) => void;
+}) {
   return (
-    <label class="checkbox">
+    <label class="checkbox" title={props.title}>
       <input type="checkbox" aria-label={props.bare ? props.label : undefined} checked={props.checked()} disabled={props.disabled}
         onChange={(e) => props.onChange(e.currentTarget.checked)} />
       <Show when={!props.bare}><span>{props.label}</span></Show>
