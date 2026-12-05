@@ -53,10 +53,11 @@ export function controls() {
 
   return {
     read, set, reset, resetFor, removeEntry,
-    check: (scope: Scope, key: string, label: string, fallback = false, hint?: string) => {
+    /** `disabled` greys the row out where it cannot apply; its saved value stays. */
+    check: (scope: Scope, key: string, label: string, fallback = false, hint?: string, disabled = false) => {
       const value = () => typeof read(scope, key) === "boolean" ? read(scope, key) === true : fallback;
-      return <SettingRow label={label} hint={hint} reset={resetFor(scope, key, value(), fallback)}>
-        <Checkbox bare label={label} checked={value} onChange={(value) => set(scope, key, value)} />
+      return <SettingRow label={label} hint={hint} reset={disabled ? undefined : resetFor(scope, key, value(), fallback)}>
+        <Checkbox bare label={label} checked={value} disabled={disabled} onChange={(value) => set(scope, key, value)} />
       </SettingRow>;
     },
     select: (scope: Scope, key: string, label: string, options: Accessor<readonly SelectorOption<string>[]>, fallback: string) => {
