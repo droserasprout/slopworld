@@ -204,7 +204,29 @@ it("exposes a gesture state and starts a fresh media attempt on click", async ()
   hub.stop();
 });
 
-const stations = (...entries: { id: string; rates: number[]; playlist?: boolean }[]) =>
+it("polls the title with the browser's fetch called unbound", async () => {
+  // Browsers reject `fetch` invoked as another object's method ("Illegal invocation").
+  const fetch = vi.fn(function (this: unknown) {
+    if (this !== undefined && this !== globalThis) return Promise.reject(new TypeError("Illegal invocation"));
+    return Promise.resolve(Response.json({ title: "Artist - Song" }));
+  });
+  vi.stubGlobal("fetch", fetch);
+  try {
+    const radio = new LocalPlayback(() => new Decoder() as unknown as HTMLAudioElement);
+    const { hub, jukebox } = await fixture(radio);
+    jukebox.setOutput("local");
+    jukebox.playStation("station", "main");
+    await settle();
+    expect(fetch).toHaveBeenCalled();
+    expect(jukebox.playback.get()).toMatchObject({ phase: "playing", title: "Artist - Song" });
+    jukebox.closeLocal();
+    hub.stop();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+const stations =(...entries: { id: string; rates: number[]; playlist?: boolean }[]) =>
   toBinary(JukeboxCatalogSchema, create(JukeboxCatalogSchema, {
     stations: entries.map(({ id, rates, playlist }) => ({
       id, metadata: { name: id.toUpperCase() }, defaultRate: rates[0],
