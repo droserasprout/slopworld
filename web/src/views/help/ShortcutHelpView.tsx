@@ -60,6 +60,10 @@ const builtIn: readonly { title: string; rows: readonly [string, string][] }[] =
   },
 ];
 
+// By key, numbers in order (F2 before F10), then by action: unlike the mod's defName order.
+const byKey = ([a, actionA]: [string, string], [b, actionB]: [string, string]) =>
+  a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }) || actionA.localeCompare(actionB);
+
 function ShortcutHelpView() {
   const app = useApp();
   const [revision, setRevision] = createSignal(0);
@@ -94,7 +98,7 @@ function ShortcutHelpView() {
       grouped.set("Navigation", [...grouped.get("Navigation") ?? [], ["Alt+1..9, Alt+0", "Select a session by its position in the workspace tree"]]);
     }
     return [...grouped].sort(([a], [b]) => a.localeCompare(b))
-      .map(([category, rows]) => [`Configurable · ${category}`, rows.sort(([, a], [, b]) => a.localeCompare(b))] as const);
+      .map(([category, rows]) => [`Configurable · ${category}`, rows.sort(byKey)] as const);
   });
 
   return (
