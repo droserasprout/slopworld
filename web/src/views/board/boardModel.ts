@@ -81,7 +81,44 @@ export function cardMatches(card: BoardCard, search: string, assignee: string | 
   if (assignee !== null && card.assignee !== assignee) return false;
   const query = search.trim().toLowerCase();
   if (!query) return true;
-  return [card.key, ...card.previousKeys, card.title, card.description].some((text) => text.toLowerCase().includes(query));
+  return [card.key, ...card.previousKeys, card.title, card.description, ...card.labels]
+    .some((text) => text.toLowerCase().includes(query));
+}
+
+/** Priorities the daemon accepts, lowest first; empty is none. */
+export const PRIORITIES: readonly Choice[] = [
+  { value: "", label: "No priority" },
+  { value: "low", label: "Low" },
+  { value: "medium", label: "Medium" },
+  { value: "high", label: "High" },
+  { value: "urgent", label: "Urgent" },
+];
+
+export function priorityLabel(priority: string): string {
+  return PRIORITIES.find((choice) => choice.value === priority)?.label ?? priority;
+}
+
+/** A stable hue per label, so a label keeps its color on every card and board. */
+export function labelHue(label: string): number {
+  let hash = 0;
+  for (const char of label.toLowerCase()) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
+  return hash % 360;
+}
+
+/** Labels used elsewhere on the board, not on this card, that contain the query. */
+export function labelSuggestions(board: ProjectBoard, card: BoardCard, query: string): string[] {
+  const own = new Set(card.labels.map((label) => label.toLowerCase()));
+  const needle = query.trim().toLowerCase();
+  const found = new Map<string, string>();
+  for (const label of board.columns.flatMap((column) => column.cards.flatMap((each) => each.labels))) {
+    const key = label.toLowerCase();
+    if (!own.has(key) && key.includes(needle) && !found.has(key)) found.set(key, label);
+  }
+  return [...found.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+}
+
+export function checklistProgress(card: BoardCard): { done: number; total: number } {
+  return { done: card.checklist.filter((item) => item.done).length, total: card.checklist.length };
 }
 
 /** A move waiting on the daemon. `before` is the card or column it lands before; empty appends. */

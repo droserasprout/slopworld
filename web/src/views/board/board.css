@@ -136,6 +136,23 @@ button.board-tag:hover:not(:disabled) { color: var(--fg); border-color: var(--li
 .board-card-title { font-size: var(--text-sm); line-height: 1.35; white-space: pre-wrap; }
 .board-card-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--fg-muted); font-size: var(--text-xs); }
 .board-badge { display: inline-flex; align-items: center; gap: 4px; }
+.board-badge.complete { color: var(--working); }
+.board-card-labels { display: flex; flex-wrap: wrap; gap: 4px; }
+/* Hue comes from the label name, so a label looks the same everywhere. */
+.board-label {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
+  padding: 1px 8px; border-radius: 999px; font-size: var(--text-xs); line-height: 1.5;
+  background: hsl(var(--label-hue) 55% 45% / 0.28); color: hsl(var(--label-hue) 70% 78%);
+  border: 1px solid hsl(var(--label-hue) 55% 55% / 0.45);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.board-priority {
+  padding: 0 6px; border-radius: var(--radius-sm); font-weight: 600; line-height: 1.6;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+.board-priority.priority-medium { color: var(--warning); }
+.board-priority.priority-high { color: var(--danger); }
+.board-priority.priority-urgent { color: #fff; background: var(--danger); }
 .board-avatar {
   margin-left: auto; display: inline-flex; align-items: center; justify-content: center;
   min-width: 24px; height: 24px; padding: 0 5px; box-sizing: border-box; border-radius: 999px;
@@ -287,3 +304,30 @@ button.card-link-label { padding: 0; border: 0; background: none; font: inherit;
   .card-window-meta { grid-template-columns: auto minmax(0, 1fr); }
   .card-link-editor { grid-template-columns: 6rem minmax(0, 1fr) auto auto; }
 }
+
+/* ---- Labels and checklist ------------------------------------------------- */
+
+.card-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.card-labels .board-label { font-size: var(--text-sm); padding: 2px 4px 2px 10px; }
+.card-labels .board-label:not(:has(button)) { padding-right: 10px; }
+.board-label-remove {
+  display: inline-flex; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; opacity: 0.7;
+}
+.board-label-remove:hover:not(:disabled) { opacity: 1; }
+.card-label-field { width: 14rem; }
+.card-checklist-progress { display: flex; align-items: center; gap: 8px; font-size: var(--text-xs); color: var(--fg-muted); }
+.card-checklist-bar { flex: 1; height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.card-checklist-bar > span { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
+.card-checklist { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.card-check { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.card-check-text {
+  flex: 1; min-width: 0; padding: 4px 6px; border: 0; border-radius: var(--radius-sm); background: none;
+  color: var(--fg); font: inherit; font-size: var(--text-sm); text-align: left; overflow-wrap: anywhere;
+}
+.card-check-text.editable { cursor: text; }
+.card-check-text.editable:hover:not(:disabled) { background: var(--surface-2); }
+.card-check.done .card-check-text { color: var(--fg-muted); text-decoration: line-through; }
+.card-check-edit { flex: 1; min-width: 0; }
+.card-check-remove { opacity: 0; }
+.card-check:hover .card-check-remove, .card-check-remove:focus-visible { opacity: 1; }
+@media (hover: none) { .card-check-remove { opacity: 1; } }

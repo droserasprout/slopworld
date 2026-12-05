@@ -16,9 +16,10 @@ import { confirmAction, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import { openAssignmentDialog, openWorkerDialog } from "../agents/TaskDialogs";
 import { CardFeed } from "../tasks/CardFeed";
+import { CardChecklist, CardLabels } from "./CardMetadata";
 import { openTask } from "../tasks/taskActions";
 import {
-  assigneeChoices, assigneeLabel, linkKinds, linkLabel, linkReady, linkSuggestions, resolveCard, storedTarget,
+  assigneeChoices, assigneeLabel, PRIORITIES, priorityLabel, linkKinds, linkLabel, linkReady, linkSuggestions, resolveCard, storedTarget,
   suggestionText, type Choice, type LinkContext, type WorktreeTarget,
 } from "./boardModel";
 
@@ -166,10 +167,17 @@ export function CardWindow(props: {
                 onChange={(assignee) => { if (assignee !== props.card.assignee) quiet({ action: "assign", text: assignee }); }}
                 options={() => assigneeChoices(props.board, sessions())} />
             </Show>
+            <span class="card-window-label">Priority</span>
+            <Show when={editable()} fallback={<span class="card-window-chip">{priorityLabel(props.card.priority)}</span>}>
+              <Selector label="Priority" value={() => props.card.priority}
+                onChange={(priority) => { if (priority !== props.card.priority) quiet({ action: "priority", text: priority }); }}
+                options={PRIORITIES} />
+            </Show>
           </div>
         </header>
         <div class="card-window-body">
           <div class="card-window-main">
+            <CardLabels board={props.board} card={props.card} writable={props.writable} editable={editable()} save={save} />
             <section class="card-section" aria-label="Description">
               <h3><Icon slot="description" /> Description</h3>
               <Show when={props.writable} fallback={
@@ -199,6 +207,7 @@ export function CardWindow(props: {
                 </Show>
               </Show>
             </section>
+            <CardChecklist card={props.card} writable={props.writable} editable={editable()} save={save} />
             <section class="card-section" aria-label="Links">
               <h3><Icon slot="link" /> Links</h3>
               <Show when={props.card.links.length} fallback={<Show when={!props.writable}><p class="card-empty">No links.</p></Show>}>
