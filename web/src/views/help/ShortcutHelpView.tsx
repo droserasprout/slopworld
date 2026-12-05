@@ -99,13 +99,16 @@ function ShortcutHelpView() {
 
   return (
     <section class="help-view">
-      <h1>Keyboard shortcuts</h1>
-      <p class="help-note">Rebind configurable keys in Settings › Keyboard. Press ? outside a terminal or field to open or leave this page.</p>
-      <div class="help-groups">
-        <For each={categories()}>{([category, rows]) => (
-          <HelpGroup title={category} rows={rows} />
-        )}</For>
-        <For each={builtIn}>{(group) => <HelpGroup title={group.title} rows={group.rows} />}</For>
+      <div class="help-band">
+        <h1>Keyboard shortcuts</h1>
+        <p class="help-note">Rebind configurable keys in Settings › Keyboard. Press ? outside a terminal or field to open or leave this page.</p>
+        {/* One key column for every group (mod `KeyWidth`), so the actions line up. */}
+        <div class="help-groups">
+          <For each={categories()}>{([category, rows]) => (
+            <HelpGroup title={category} rows={rows} />
+          )}</For>
+          <For each={builtIn}>{(group) => <HelpGroup title={group.title} rows={group.rows} />}</For>
+        </div>
       </div>
     </section>
   );
