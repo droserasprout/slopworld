@@ -69,7 +69,8 @@ export function ProjectWorktrees(props: { project: Project }) {
                 onClick={() => edit("rename", tree)}>Rename</Button>
             </Show>
             <Button disabled={disabled() || !!tree.attachments.length}
-              title={tree.attachments.length ? "Detach agents and terminals before removing." : undefined}
+              title={tree.attachments.length ? "Detach agents and terminals before removing."
+                : tree.managed ? "Remove this worktree" : "Unregister this worktree (keep files)"}
               onClick={() => remove(tree)}>{tree.managed ? "Remove" : "Unregister"}</Button>
           </Show>
         </div>
