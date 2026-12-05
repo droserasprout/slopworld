@@ -33,6 +33,7 @@ import { workspaceTree } from "../tree/policy";
 import { allStatuses, parseAgentStatus, processName, rowSummary } from "./agentModel";
 import { statusChoices } from "./statusChoices";
 import { TabAction } from "../TabAction";
+import { ProjectFilterButton } from "../ProjectFilterButton";
 import "./agents-tree.css";
 import { Icon } from "../../ui/kit/Icon";
 
@@ -219,7 +220,7 @@ export function AgentsTree() {
   return (
     <div class="agent-sidebar tree-sidebar">
       <header class="tree-title">
-        <span>Agents</span>
+        <ProjectFilterButton />
         <span class="tree-title-actions">
           <TabAction icon="filter" tip="Filter agents by status." active={parseAgentStatus(layers().device.sidebarAgentStatus) !== allStatuses}
             reset={() => app.services.preferences.set("device", "sidebarAgentStatus", "all")}

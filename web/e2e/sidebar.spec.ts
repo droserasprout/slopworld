@@ -179,16 +179,20 @@ test("the shared project filter hides browsing roots and project rows without hi
   await expect(project).toBeVisible();
   await expect(root).toBeVisible();
 
-  await page.getByRole("button", { name: "Filter projects" }).click();
+  const filter = page.getByRole("button", { name: "Filter projects" });
+  const [, total] = (await filter.textContent())!.match(/^(\d+)\/\1 projects$/)!;
+  await filter.click();
   const toggle = page.getByRole("menuitemcheckbox", { name: "E2E-Checkout", exact: true });
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await expect(filter).toHaveText(`${Number(total) - 1}/${total} projects`);
   await expect(project).toHaveCount(0);
   await expect(root).toHaveCount(0);
   await expect(row(page, "E2E-Shell")).toBeVisible();
 
   await toggle.click();
   await page.keyboard.press("Escape");
+  await expect(filter).toHaveText(`${total}/${total} projects`);
   await expect(project).toBeVisible();
   await expect(root).toBeVisible();
 });
