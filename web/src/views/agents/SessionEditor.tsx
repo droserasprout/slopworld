@@ -162,6 +162,18 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
       { value: "@custom", label: "Custom command" },
     ];
   };
+  // `EditSessionDialog.CommandNote`.
+  const commandNote = () => {
+    const preset = selectedCommand();
+    if (preset) {
+      const sandbox = preset.sandbox.length ? `  Sandbox: ${preset.sandbox.join(", ")}.` : "";
+      return `If blank, the daemon runs '${preset.cmd}'.${sandbox}`;
+    }
+    if (draft().cmd?.trim()) return "This custom command does not use an app preset or its sandbox settings.";
+    if (props.recipe) return "If blank, a new agent uses the destination daemon's default command.";
+    const agent = editing ? props.source?.launch?.agent : undefined;
+    return agent ? `If blank, the daemon runs its default agent ('${agent}').` : "If blank, the daemon runs its default agent.";
+  };
   const sandboxChoices = () => {
     const selected = draft().sandbox ?? [];
     const inherited = selectedCommand()?.sandbox ?? [];
@@ -314,7 +326,7 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
                   onChange={(command) => patch(command === "" ? { command, cmd: undefined } :
                     { command: command === "@custom" ? "" : command })} />
               </Field>
-              <Field label="Command line override" hint={selectedCommand()?.cmd && `If blank, the daemon runs '${selectedCommand()?.cmd}'.`}>
+              <Field label="Command line override" hint={commandNote()}>
                 <TextInput value={draft().cmd} onInput={(cmd) => patch({ cmd })} monospace />
               </Field>
               <Field label="Arguments" hint="Appended to the command line. Quote values containing spaces.">

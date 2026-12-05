@@ -1,6 +1,6 @@
 //! Shared permissions and worker-spawning controls for the agent and template editor.
 
-import { For } from "solid-js";
+import { For, Show } from "solid-js";
 import type { SessionDraft } from "../../app/services/sessions";
 import type { AgentTemplate, ProjectBoard } from "../../protocol/gen/slopworld_pb";
 import { Checkbox, Field, Select, Status } from "../../ui/kit/Fields";
@@ -84,15 +84,18 @@ export function AgentPermissionsForm(props: {
       <Status>{props.recipe ? "New agents copy these permissions." : "Changes apply when saved, including to existing workers. No restart required."}</Status>
       <h3>Worker spawning</h3>
       <Checkbox label="Allow spawning workers" checked={() => !!workers()?.enabled} onChange={(enabled) => setWorkers({ enabled })} />
+      <Status>Applies to new workers. Edit existing workers separately.</Status>
       <Field label="Available templates">
         <MultiSelect label="Available templates" choices={templateChoices} disabled={!workers()?.enabled}
           summary={() => allTemplates() ? "All templates" : undefined} />
       </Field>
+      <Show when={!props.templates.length}><Status>No templates. Create one in Library.</Status></Show>
       <fieldset class="agent-fields" disabled={!workers()?.enabled}>
         <legend>Advanced</legend>
         <Checkbox label="Allow workers to spawn workers" checked={() => !!workers()?.recursive}
           onChange={(recursive) => setWorkers({ recursive })} />
       </fieldset>
+      <Status>Workers use the stricter limits of their parent and template.</Status>
     </>
   );
 }
