@@ -286,6 +286,14 @@ fn a_title_cannot_carry_an_escape() {
 }
 
 #[test]
+fn a_kitty_graphics_command_is_no_title() {
+    assert_eq!(clean_title("Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\n"), "");
+    assert_eq!(clean_title("Ga=d"), "");
+    assert_eq!(clean_title("Gi=1 is a title"), "Gi=1 is a title");
+    assert_eq!(clean_title("Git=fine"), "Git=fine");
+}
+
+#[test]
 fn capture_metadata_preserves_titles_and_parses_numeric_flags() {
     assert_eq!(
         CaptureMetadata::parse("1 12 3 1 0 1 0 0 1 fix the thing\n"),

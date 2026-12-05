@@ -29,6 +29,11 @@ async fn title_order_survives_hook_reinstallation_and_other_sessions() {
             "title ; #{pane_id} \"quoted\"",
         ),
         (
+            "kitty-graphics",
+            "\\033]2;Claude Code\\007\\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\\033\\\\\\033_Ga=d\\033\\\\",
+            "",
+        ),
+        (
             "zsh",
             "\\033]2;localhost\\007\\033k~/git/slopworld\\033\\\\",
             "~/git/slopworld",

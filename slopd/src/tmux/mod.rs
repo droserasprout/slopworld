@@ -1049,9 +1049,25 @@ impl CaptureMetadata {
     }
 }
 
-/// Strip controls so restored titles cannot inject escape sequences.
+/// Strip controls so restored titles cannot inject escape sequences. tmux takes any APC
+/// string as a pane title, so a Kitty graphics command such as Claude Code's support query
+/// (ESC _ Gi=31,a=q;AAAA ESC \) lands there too; that is no title. The live stream's own
+/// title replaces it at the application's next title update.
 fn clean_title(s: &str) -> String {
-    crate::emu::clean_title(s, 512)
+    let title = crate::emu::clean_title(s, 512);
+    if is_graphics_command(&title) {
+        return String::new();
+    }
+    title
+}
+
+/// `G`, one key letter and `=`, with no spaces anywhere: base64 payloads carry none.
+fn is_graphics_command(title: &str) -> bool {
+    let mut bytes = title.bytes();
+    bytes.next() == Some(b'G')
+        && bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
+        && bytes.next() == Some(b'=')
+        && !title.contains(char::is_whitespace)
 }
 
 fn parse_host_metadata_rows(mut output: &str) -> Option<HashMap<String, HostMetadata>> {
