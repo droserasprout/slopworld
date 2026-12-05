@@ -37,7 +37,3 @@ release-ci-verify mode='release':
 release-ci-publish:
     uv run --locked python -m tools.release.ci publish
 
-# Build separate sidecar distro packages for one Linux architecture
-[group('release')]
-release-sidecar architecture='amd64':
-    uv run --locked python -m tools.release.sidecar {{ quote(architecture) }}

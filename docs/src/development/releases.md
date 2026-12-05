@@ -21,12 +21,10 @@ Start with [Build from source](build.md) for the toolchain and checks.
 
 The **Release** workflow requires the tagged commit to belong to `origin/main`.
 It resolves one commit, runs the reusable test workflow against it, and then
-builds Arch, Debian, and Fedora packages.
-Separate native amd64 and arm64 jobs build independent
-`slopcar` Debian/Fedora packages; the amd64 job also builds its Arch package. The final bundle
-includes all launcher packages, the standalone `install.py` installer, and their checksums. The sidecar host-library
-baseline is Debian 13, using the existing Trixie builder for DEBs and native
-Fedora/Arch builders for those formats. Native
+builds Arch, Debian, and Fedora packages. The bundle includes the packages, the
+standalone `install.py` installer, and their checksums. A tagged release also
+publishes the multi-architecture container image `ghcr.io/droserasprout/slopd`
+from `docker/Dockerfile`, tagged with the version and `latest`. Native
 packages compile in their distribution containers. The build consumes committed
 artwork and checks protocol outputs and the documentation book.
 Run generators and review their changes before tagging; CI does not regenerate
@@ -75,10 +73,10 @@ Add `--source-digest <commit>` to require a particular source commit. After
 downloading all packages, run `sha256sum --check SHA256SUMS` as an additional
 integrity check. Checksums alone do not establish who built a file.
 
-The sidecar's provenance uses `.github/workflows/image.yml` as its signer:
+The container image's provenance uses `.github/workflows/image.yml` as its signer:
 
 ```sh
-gh attestation verify oci://ghcr.io/droserasprout/slopcar:{{#constant release_version}} \
+gh attestation verify oci://ghcr.io/droserasprout/slopd:{{#constant release_version}} \
   --repo droserasprout/slopworld \
   --signer-workflow droserasprout/slopworld/.github/workflows/image.yml \
   --source-ref refs/tags/{{#constant release_tag}} \
@@ -96,10 +94,7 @@ still receive updates.
 `just release-package` retains the full local generation, validation, and
 packaging flow. It requires a clean tagged commit on `main` (or a detached tagged
 commit belonging to `main`), an x86_64 Linux build host, and Podman. Set
-`CONTAINER=docker` to use Docker. Both local release commands build amd64 and
-arm64 sidecar packages, so the x86_64 host also needs working arm64 container
-emulation; see [architecture requirements](build.md#build). All native packages
-build in containers. Install [mdBook](contributing.md#documentation) for book
+`CONTAINER=docker` to use Docker. All native packages build in containers. Install [mdBook](contributing.md#documentation) for book
 validation. Output goes to
 `dist/{{#constant release_version}}/`; set `RELEASE_DIR` to override it.
 
@@ -112,7 +107,7 @@ tag to use the verifiable CI flow. Local commands never commit changes or move t
 ## Distribution packages
 
 These commands compile once and build separate `slopd` and `slopctl`
-packages without publishing or installing them. `slopcar` remains independently packaged.
+packages without publishing or installing them.
 Use `just package-product debian slopctl` (or another distro/product) to build only
 one package.
 Each needs the [build prerequisites](build.md#prerequisites) and its distribution's

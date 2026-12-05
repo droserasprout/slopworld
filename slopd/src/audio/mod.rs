@@ -139,9 +139,9 @@ impl Audio {
 
     /// `source` is a URL, file path, or directory. `volume` ranges from 0 to 1.
     pub fn play(&self, source: &str, volume: f32) {
-        if crate::runtime::is_slopcar() {
+        if crate::runtime::is_sidecar() {
             self.reject(
-                "Audio playback is unavailable in slopcar. Play on This device in the client.",
+                "Audio playback is unavailable in sidecar mode. Play on This device in the client.",
             );
             return;
         }

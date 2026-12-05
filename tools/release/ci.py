@@ -15,7 +15,6 @@ from tools import ROOT
 from tools.release import changelog
 from tools.release import gates
 from tools.release import publish
-from tools.release import sidecar
 from tools.release import staging
 from tools.utils import command
 from tools.utils import log
@@ -66,7 +65,6 @@ def asset_names(version: str) -> list[str]:
             for suffix in ('x86_64.pkg.tar.zst', 'amd64.deb', 'x86_64.rpm')
             for product in staging.NATIVE_PRODUCTS
         ),
-        *(name for architecture in sidecar.ARCHITECTURES for name in sidecar.asset_names(version, architecture)),
         'install.py',
         'SHA256SUMS',
         'release-notes.md',
@@ -128,7 +126,6 @@ def build(output: Path, release: gates.Release) -> None:
         release.revision,
         release.version,
         notes=notes,
-        sidecar_directory=Path(os.environ['SIDECAR_RELEASE_DIR']) if os.environ.get('SIDECAR_RELEASE_DIR') else None,
     )
     validate(release)
     (output / 'release.json').write_text(json.dumps(manifest(output, release), indent=2) + '\n')

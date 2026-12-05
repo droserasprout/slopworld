@@ -17,7 +17,7 @@ from tools import cli_completions
 def test_install_and_uninstall_preserve_other_clients(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     data = tmp_path / 'data'
     monkeypatch.setenv('XDG_DATA_HOME', str(data))
-    monkeypatch.setattr('sys.argv', ['completions', 'install', 'slopctl', 'slopcar'])
+    monkeypatch.setattr('sys.argv', ['completions', 'install', 'slopctl'])
     cli_completions.main()
     unrelated = data / 'zsh/site-functions/_unrelated'
     unrelated.write_text('keep')
@@ -29,7 +29,6 @@ def test_install_and_uninstall_preserve_other_clients(tmp_path: Path, monkeypatc
     cli_completions.main()
     for shell in cli_completions.SHELLS:
         assert not (data / cli_completions.relative_path(shell, 'slopctl')).exists()
-        assert (data / cli_completions.relative_path(shell, 'slopcar')).exists()
     assert unrelated.read_text() == 'keep'
 
 

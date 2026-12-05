@@ -55,9 +55,7 @@ To compile without installing, choose a target:
 | `just build` | Daemon and CLI |
 | `just daemon-build` | Daemon and CLI |
 | `just client-build` | Client bundle in `web/dist` |
-| `just sidecar-build` | Host-side container launcher; does not require protoc |
-| `just package-sidecar debian` | Independent slopcar package on the selected native distribution (`arch`, `debian`, or `fedora`) |
-| `just release-sidecar amd64` | Tagged sidecar distro packages for `amd64` or `arm64`; requires containers and matching architecture or emulation |
+| `just docker-image` | Sidecar container image `slopd:local` from `docker/Dockerfile` (uses `CONTAINER`, default `podman`) |
 
 Builds use Debug mode by default. Use `just BUILD=release build` for Release.
 Run `just clean` to remove build and coverage output.
@@ -88,9 +86,8 @@ For documentation changes, run `just docs-build`. See
 | Scope | Format | Lint | Test |
 | --- | --- | --- | --- |
 | Daemon | `daemon-format` | `daemon-lint` | `daemon-test` |
-| Sidecar | `sidecar-format` | `sidecar-lint` | `sidecar-test` |
 | Client | — | `client-lint` | `client-test` |
-| Python tools | `tools-format` | `tools-lint` | `tools-test` |
+| Python tools and container entrypoint | `tools-format` | `tools-lint` | `tools-test` |
 
 Prefix each recipe with `just`. Python formatting uses 120 columns, single quotes, and sorted imports.
 

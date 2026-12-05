@@ -12,7 +12,7 @@ and host resources behind them.
 | Daemon | Session lifecycle, projects, files, Git operations, tasks, workers, sandbox configuration, and terminal capture | [`slopd/src/`](https://github.com/droserasprout/slopworld/tree/main/slopd/src) |
 | Host tools | `slopctl` access to daemon operations | [`slopd/src/bin/`](https://github.com/droserasprout/slopworld/tree/main/slopd/src/bin) |
 | Shared protocol | Protobuf messages exchanged by the daemon and clients | [`shared/`](https://github.com/droserasprout/slopworld/tree/main/shared) |
-| Sidecar | Linux container packaging for the daemon and its runtime dependencies | [`slopcar/`](https://github.com/droserasprout/slopworld/tree/main/slopcar) |
+| Sidecar | Container image and compose file for the daemon and its runtime dependencies | [`docker/`](https://github.com/droserasprout/slopworld/tree/main/docker) |
 
 Within the daemon, `api/` owns transport and request handling, while
 `application/state.rs` composes API state and application feature dependencies.
@@ -52,7 +52,7 @@ The client connects to the selected daemon over HTTP and WebSocket.
 
 In sidecar mode, the client runs on the host and connects to a Docker container
 running the daemon, tmux, and agent sandboxes. Workspace paths must match between
-the host and container. Container tooling lives in `slopcar/`.
+the host and container. Container tooling lives in `docker/`.
 
 Replacing the container ends its tmux processes, while persistent private state
 can remain. See [Sidecar mode](../installation/sidecar.md) for setup and lifecycle procedures.

@@ -94,7 +94,7 @@ pub(crate) fn reconcile_mount(
     checkout: &Path,
     mount: &Mount,
 ) -> Result<Option<(PathBuf, PathBuf)>> {
-    if crate::runtime::is_slopcar() {
+    if crate::runtime::is_sidecar() {
         bail!(
             "relative cache links are unavailable in sidecar mode until host and container cache paths are mapped identically"
         );
@@ -130,7 +130,7 @@ pub(crate) fn reconcile_mount(
 }
 
 pub(crate) fn require_links(project: &ProjectCfg, checkout: &Path) -> Result<()> {
-    if crate::runtime::is_slopcar() && relative_mounts(project).next().is_some() {
+    if crate::runtime::is_sidecar() && relative_mounts(project).next().is_some() {
         bail!(
             "relative cache links are unavailable in sidecar mode until host and container cache paths are mapped identically"
         );

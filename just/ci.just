@@ -4,10 +4,10 @@
 [group('Check and fix')]
 ci: ci-tools ci-rust
 
-# Check daemon, sidecar and IPC benchmark Rust, collecting daemon coverage
+# Check daemon and IPC benchmark Rust, collecting daemon coverage
 [group('CI')]
-ci-rust: bench-lint daemon-lint daemon-coverage sidecar-lint sidecar-test
+ci-rust: bench-lint daemon-lint daemon-coverage
 
-# Check generated files and Python, pager, sidecar and benchmark tooling
+# Check generated files and Python, pager, container entrypoint and benchmark tooling
 [group('CI')]
 ci-tools: generate-check-protocol tools-lint test-tools

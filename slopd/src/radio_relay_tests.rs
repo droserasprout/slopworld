@@ -91,7 +91,7 @@ async fn radio_relay_streams_independently_and_cancels_silent_station() {
     let Some(root) = crate::test_support::isolated_with_env(|command, root| {
         command
             .env("SLOPD_CONFIG_ROOT", root)
-            .env("SLOPD_RUNTIME", "slopcar");
+            .env("SLOPD_RUNTIME", "sidecar");
     }) else {
         return;
     };
@@ -150,7 +150,7 @@ async fn radio_relay_accepts_browser_range_probes_and_closes_on_cookie_revocatio
     let Some(root) = crate::test_support::isolated_with_env(|command, root| {
         command
             .env("SLOPD_CONFIG_ROOT", root)
-            .env("SLOPD_RUNTIME", "slopcar");
+            .env("SLOPD_RUNTIME", "sidecar");
     }) else {
         return;
     };

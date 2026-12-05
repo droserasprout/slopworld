@@ -1,5 +1,5 @@
 //! Application roots and mode-specific host paths shared by the daemon and CLIs.
-//! Container mount targets stay fixed; slopcar maps these host paths into them.
+//! Container mount targets stay fixed; docker/compose.yaml maps these host paths into them.
 
 use std::ffi::OsString;
 use std::path::PathBuf;

@@ -4,7 +4,7 @@ SlopWorld on Fedora
 Packages have separate owners: slopd contains the daemon and user service and
 requires slopctl; slopctl is a standalone local/remote CLI. Install both for a
 local daemon, or only slopctl to reach a remote one. For a container setup,
-install the independent slopcar launcher instead. The tmux, pager and server
+use docker/compose.yaml from the repository instead. The tmux, pager and server
 audio dependencies belong to slopd. Configuration and user data are preserved
 when removing any individual package.
 

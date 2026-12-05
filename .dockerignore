@@ -1,4 +1,4 @@
-# Only send sidecar build inputs to the container builder.
+# Only send image build inputs (docker/Dockerfile) to the container builder.
 *
 !.dockerignore
 
@@ -23,11 +23,30 @@ slopd/*
 !slopd/presets/
 !slopd/presets/**
 
-!slopcar/
-slopcar/*
-!slopcar/Cargo.toml
-!slopcar/entrypoint.sh
-!slopcar/doctor.sh
+!docker/
+docker/*
+!docker/entrypoint.sh
+!docker/doctor.sh
+
+!web/
+web/*
+!web/package.json
+!web/package-lock.json
+!web/index.html
+!web/tsconfig.json
+!web/vite.config.ts
+!web/src/
+!web/src/**
+!web/tests/
+!web/tests/**
+!web/src-tauri/
+web/src-tauri/*
+!web/src-tauri/tauri.conf.json
+
+!assets/
+assets/*
+!assets/fileicons/
+!assets/fileicons/**
 
 !shared/
 shared/*

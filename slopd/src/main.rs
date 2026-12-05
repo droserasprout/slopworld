@@ -87,8 +87,8 @@ async fn main() -> Result<()> {
     tracing::info!("config: {}", cfg_path.display());
     tracing::info!(
         "runtime: {}",
-        if runtime::is_slopcar() {
-            runtime::SLOPCAR
+        if runtime::is_sidecar() {
+            runtime::SIDECAR
         } else {
             "native"
         }

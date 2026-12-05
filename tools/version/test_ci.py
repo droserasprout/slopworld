@@ -89,7 +89,7 @@ def test_image_tags_and_embedded_version_agree(
     assert result.returncode == 0
     metadata = output.read_text()
     assert f'version={expected}\n' in metadata
-    assert 'image=ghcr.io/testowner/slopcar\n' in metadata
+    assert 'image=ghcr.io/testowner/slopd\n' in metadata
     assert prepare['outputs'] == {
         'image': '${{ steps.image.outputs.image }}',
         'version': '${{ steps.image.outputs.version }}',
@@ -103,13 +103,14 @@ def test_image_tags_and_embedded_version_agree(
     assert build['meta-tags'].splitlines() == [
         'type=raw,value=sha-${{ github.sha }}',
         'type=raw,value=${{ needs.prepare.outputs.version }}',
+        "type=raw,value=latest,enable=${{ github.event_name != 'workflow_dispatch' }}",
     ]
     assert build['meta-flavor'] == 'latest=false'
     assert 'SLOPWORLD_BUILD_VERSION=${{ needs.prepare.outputs.version }}' in build['build-args']
     assert 'org.opencontainers.image.version=${{ needs.prepare.outputs.version }}' in build['labels']
 
 
-def test_sidecar_builds_are_coordinated_by_release_or_explicit_dispatch() -> None:
+def test_image_builds_are_coordinated_by_release_or_explicit_dispatch() -> None:
     # BaseLoader preserves the YAML key "on" instead of treating it as a boolean.
     workflow = yaml.load((ROOT / '.github/workflows/image.yml').read_text(), Loader=yaml.BaseLoader)
     assert set(workflow['on']) == {'workflow_call', 'workflow_dispatch'}

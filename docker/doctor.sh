@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-socket=slopcar-doctor-$$
+socket=slopd-doctor-$$
 cleanup() {
     tmux -L "$socket" kill-server >/dev/null 2>&1 || true
 }
@@ -24,11 +24,11 @@ for line in Path('/proc/self/status').read_text().splitlines():
     if line.startswith(('CapInh:', 'CapPrm:', 'CapEff:', 'CapBnd:', 'CapAmb:')):
         assert int(line.split()[1], 16) == 0, line
 PY
-ssh -G -F /dev/null localhost >/dev/null
+ssh -G -F /dev/null localhost >/dev/null 2>&1
 
 resolver=$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ { print $2; exit }' /etc/resolv.conf)
 if [ -z "$resolver" ]; then
-    echo "slopcar doctor: no IPv4 resolver in /etc/resolv.conf" >&2
+    echo "slopd-doctor: no IPv4 resolver in /etc/resolv.conf" >&2
     exit 1
 fi
 
@@ -76,10 +76,10 @@ pasta \
         -- /bin/sh -ec '
             test "$(id -u)" = "$1"
             test "$(id -g)" = "$2"
-            /usr/bin/ssh -G -F /dev/null localhost
+            /usr/bin/ssh -G -F /dev/null localhost >/dev/null 2>&1
         ' sh "$(id -u)" "$(id -g)" >/dev/null
 
 tmux -L "$socket" new-session -d -s doctor -- /usr/bin/sleep 5
 tmux -L "$socket" has-session -t doctor
 
-echo "slopcar doctor: accounts + SSH + bwrap + pasta + tmux passed. Resolver: $resolver"
+echo "slopd-doctor: accounts + SSH + bwrap + pasta + tmux passed. Resolver: $resolver"

@@ -35,8 +35,8 @@ Press Enter to apply changes, or Q/Esc to cancel. If terminal controls are
 unavailable, the installer falls back to numbered toggles.
 Installed components are preselected and their versions are shown alongside the
 target release. **Unchecking an installed component uninstalls it.** Selecting
-`slopd` also selects its required `slopctl` package. On ARM64, only `slopcar` is
-available, on Debian/Ubuntu and Fedora.
+`slopd` also selects its required `slopctl` package. Packages are x86_64 only; on
+ARM64, use the [container](sidecar.md).
 
 The installer downloads the selected packages and checksums from one GitHub release
 into a private directory under `/tmp`, verifies every package, and invokes the
@@ -57,7 +57,6 @@ Explicit actions skip the menu and leave unmentioned components unchanged:
 ```sh
 python3 install.py --install slopd
 python3 install.py --remove slopd slopctl
-python3 install.py --install slopcar --remove slopd
 ```
 
 `--install` installs or updates; selecting `slopd` also installs/updates `slopctl`.
@@ -82,10 +81,9 @@ Install a Linux binary package from the
 | --- | --- | --- |
 | `slopd` | Daemon and user service; requires `slopctl` | Native agent server |
 | `slopctl` | CLI for local or remote daemons | Server, administration machine, or CI |
-| `slopcar` | Container launcher | Sidecar host |
 
-For a local daemon, install `slopd` and `slopctl` together. For a sidecar host,
-install `slopcar`; `slopctl` is optional on that host.
+For a local daemon, install `slopd` and `slopctl` together. To run the daemon in
+Docker instead, see [sidecar mode](sidecar.md); `slopctl` is optional on that host.
 These examples require `wget` and use version {{#constant release_version}}.
 
 ### Arch Linux
