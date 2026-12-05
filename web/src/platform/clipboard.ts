@@ -143,3 +143,25 @@ export function acceptsImagePaste(session: { host: boolean; launch?: { commandPr
   const app = session.launch?.commandPreset.split("/")[0];
   return app === "codex" || app === "claude";
 }
+
+/** What a middle-click lands on; `Element.closest` is all the guard needs. */
+export interface MiddleClickTarget { closest(selector: string): unknown }
+
+/**
+ * Whether a middle-click may keep the browser's default action. Firefox on Linux pastes
+ * PRIMARY into the focused field on a middle-click anywhere, so a click on the sidebar
+ * would type into the terminal behind it. Fields and links keep their own middle-click
+ * (paste where clicked, open in a new tab); everywhere else SlopWorld decides.
+ */
+export function middleClickDefaultAllowed(target: MiddleClickTarget | null): boolean {
+  return !!target?.closest("input, textarea, [contenteditable=''], [contenteditable='true'], a[href]");
+}
+
+/** Cancels the default of middle-clicks outside fields and links (see above). */
+export function guardMiddleClickPaste(root: Document = document): void {
+  root.addEventListener("auxclick", (event) => {
+    if (event.button !== 1) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!middleClickDefaultAllowed(target)) event.preventDefault();
+  }, true);
+}
