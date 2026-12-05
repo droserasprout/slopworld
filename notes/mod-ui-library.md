@@ -1,5 +1,7 @@
 # UI Library
 
+> **Retired 2026-12-05.** The mod code this note describes was deleted after the TS client in `web/` reached verified parity. Its rules now live in `web/src/` (see the module headers there); keep this note only as history until the mod is gone.
+
 `UI/Views/Library/` owns rows and actions. Deferred actions retain typed identity and
 availability from catalog snapshots; selection survives filtering. The list viewport
 excludes search/details for scrolling and hit testing.
