@@ -1,5 +1,11 @@
-import { expect, test, type Page } from "@playwright/test";
+import { execFile } from "node:child_process";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
+import { dirname, join } from "node:path";
+import { promisify } from "node:util";
+import { fromBinary } from "@bufbuild/protobuf";
+import { expect, test, type Page } from "@playwright/test";
+import { ClientMessageSchema } from "../src/protocol/gen/slopworld_pb";
 
 declare global {
   interface Window {
@@ -252,4 +258,118 @@ test("Ctrl+click on a checkout path opens the file menu and views it at the line
   // Leave no project shell behind for the sidebar specs.
   await sessionButton(page, session).click({ button: "right" }).catch(() => undefined);
   await page.request.post(`${process.env.SLOPWORLD_E2E_URL}/api/sessions/${session}/stop`, { headers: { "content-type": "application/x-protobuf" } });
+});
+
+/** Open a project shell of its own from Add › Host shell; returns its session name. */
+async function openProjectShell(page: Page): Promise<string> {
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Host shell/ }).click();
+  await page.getByRole("menuitem", { name: /^E2E-Checkout/ }).click();
+  const input = page.getByRole("textbox", { name: /^Terminal input for / });
+  await expect(input).toBeFocused();
+  return (await input.getAttribute("aria-label"))!.replace("Terminal input for ", "");
+}
+
+async function removeSession(page: Page, name: string) {
+  await page.request.delete(`${process.env.SLOPWORLD_E2E_URL}/api/sessions/${name}`);
+}
+
+// Logs its size at start and on every SIGWINCH; "alt" runs it on the alternate screen.
+const PROBE = String.raw`
+import os, signal, sys, time
+log = open(sys.argv[2], "a", buffering=1)
+if sys.argv[1] == "alt":
+    sys.stdout.write("\x1b[?1049h")
+    sys.stdout.flush()
+def size():
+    c, r = os.get_terminal_size()
+    return "%d %d" % (c, r)
+signal.signal(signal.SIGWINCH, lambda *_: log.write("winch " + size() + "\n"))
+log.write("start " + size() + "\n")
+while True:
+    time.sleep(1)
+`;
+
+test("a layout change asks the daemon to redraw, which nudges only alternate-screen panes", async ({ page }) => {
+  test.setTimeout(60_000);
+  const dir = dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!);
+  const script = join(dir, "winch-probe.py");
+  const logs = { alt: join(dir, "winch-alt.log"), inline: join(dir, "winch-inline.log") };
+  await writeFile(script, PROBE);
+  const sent: string[] = [];
+  page.on("websocket", (socket) => socket.on("framesent", ({ payload }) => {
+    if (typeof payload === "string") return;
+    try {
+      sent.push(fromBinary(ClientMessageSchema, payload).payload.case ?? "");
+    } catch { /* not a client message */ }
+  }));
+  await page.reload();
+  await expect(page.locator(".status")).toHaveText("connected");
+  const shells: string[] = [];
+  const read = async (kind: keyof typeof logs) => (await readFile(logs[kind], "utf8").catch(() => "")).split("\n").filter(Boolean);
+  try {
+    for (const kind of ["alt", "inline"] as const) {
+      const shell = await openProjectShell(page);
+      shells.push(shell);
+      const input = page.getByRole("textbox", { name: `Terminal input for ${shell}` });
+      await input.pressSequentially(`python3 ${script} ${kind} ${logs[kind]}`);
+      await input.press("Enter");
+      await expect.poll(async () => (await read(kind))[0] ?? "").toMatch(/^start \d+ \d+$/);
+    }
+    // Cover both terminals, so the sidebar toggle resizes neither of them itself.
+    await paletteCommand(page, "Workspace: Open jukebox");
+    await expect(page.locator(".pane-host:not(.hidden) canvas.terminal-canvas")).toHaveCount(0);
+    // Covering a pane may resize it once more; wait until both probes are quiet.
+    let settled = "";
+    await expect.poll(async () => {
+      const now = JSON.stringify([await read("alt"), await read("inline")]);
+      const quiet = now === settled;
+      settled = now;
+      return quiet;
+    }, { intervals: [500] }).toBe(true);
+    const alt = await read("alt");
+    const [, cols, rows] = alt.at(-1)!.split(" ").map(Number);
+    const before = { alt: alt.length, inline: (await read("inline")).length };
+    sent.length = 0;
+
+    await paletteCommand(page, "View: Toggle Sidebar");
+    await expect.poll(() => sent).toContain("redraw");
+    // `nudge_redraw`: one column narrower, then back, so the application repaints.
+    await expect.poll(async () => (await read("alt")).slice(before.alt)).toEqual([`winch ${cols! - 1} ${rows}`, `winch ${cols} ${rows}`]);
+    // Inline applications reprint on resize, so they are left alone.
+    await page.waitForTimeout(1_000);
+    expect((await read("inline")).slice(before.inline)).toEqual([]);
+  } finally {
+    if (!await page.getByRole("button", { name: "Filter projects" }).isVisible()) await paletteCommand(page, "View: Toggle Sidebar");
+    for (const shell of shells) await removeSession(page, shell);
+    for (const path of [script, logs.alt, logs.inline]) await rm(path, { force: true });
+  }
+});
+
+test("a saved project shell starts again with the daemon when its tmux session is gone", async ({ page }) => {
+  test.setTimeout(60_000);
+  const shell = await openProjectShell(page);
+  const tmux = (...args: string[]) => promisify(execFile)("tmux", ["-L", "e2e", ...args],
+    { env: { ...process.env, TMUX_TMPDIR: process.env.SLOPWORLD_E2E_ROOT! }, timeout: 5_000 });
+  const pid = async () => (await tmux("display-message", "-p", "-t", `=${shell}:`, "#{pane_pid}")).stdout.trim();
+  try {
+    const first = await pid();
+    // A reboot loses tmux with the daemon: stop both, then start the daemon alone.
+    await controlDaemon("stop");
+    try {
+      await expect(page.locator(".status")).toHaveClass(/\boffline\b/);
+      await tmux("kill-session", "-t", `=${shell}`);
+    } finally {
+      await controlDaemon("start");
+    }
+    await expect(page.locator(".status")).toHaveText("connected");
+    // Host tabs autostart by default (`autostart_host_terminals`).
+    await expect.poll(async () => await pid().catch(() => ""), { timeout: 15_000 }).toMatch(/^\d+$/);
+    expect(await pid()).not.toBe(first);
+    const input = page.getByRole("textbox", { name: `Terminal input for ${shell}` });
+    await expect(input).toBeVisible();
+    await expect(page.getByRole("group", { name: `${shell} is stopped` })).toHaveCount(0);
+  } finally {
+    await removeSession(page, shell);
+  }
 });

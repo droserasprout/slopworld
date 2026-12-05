@@ -187,3 +187,29 @@ test("Resume lists supported agents and reports missing conversation history", a
     for (const provider of providers) await page.request.delete(base() + "/api/sessions/history-" + provider);
   }
 });
+
+test("an agent that stops under its open terminal shows Agent is stopped with its actions", async ({ page }) => {
+  const agent = "stopped-probe";
+  await post(page, "sessions", toBinary(SessionConfigSchema, create(SessionConfigSchema, {
+    name: agent, project, cmd: "/bin/sleep 600", network: "host", autostart: false,
+  })));
+  try {
+    await post(page, `sessions/${agent}/start`, new Uint8Array());
+    await page.goto(base());
+    await expect(page.locator(".status")).toHaveText("connected");
+    await row(page, agent).click();
+    await expect(page.getByRole("textbox", { name: `Terminal input for ${agent}` })).toBeVisible();
+
+    await post(page, `sessions/${agent}/stop`, new Uint8Array());
+    // `TerminalPanel.DrawStopped`: the dead screen gives way to the session's own actions.
+    const grid = page.getByRole("group", { name: `${agent} is stopped` });
+    await expect(grid).toContainText("Agent is stopped");
+    await expect(grid.getByRole("button", { name: /^Start/ })).toBeEnabled();
+    await grid.getByRole("button", { name: /^Start/ }).click();
+    await expect(grid).toBeHidden();
+    await expect(page.getByRole("textbox", { name: `Terminal input for ${agent}` })).toBeVisible();
+  } finally {
+    await page.request.post(`${base()}/api/sessions/${agent}/stop`, { headers: { "content-type": "application/x-protobuf" } });
+    await page.request.delete(`${base()}/api/sessions/${agent}`);
+  }
+});
