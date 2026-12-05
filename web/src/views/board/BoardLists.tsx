@@ -11,7 +11,7 @@ import type { BoardCard, ProjectBoard } from "../../protocol/gen/slopworld_pb";
 import { Icon } from "../../ui/kit/Icon";
 import { openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
-import { assigneeLabel, initials, type ColumnView } from "./boardModel";
+import { assigneeLabel, checklistProgress, initials, labelHue, priorityLabel, type ColumnView } from "./boardModel";
 import type { BoardDrag, DragState } from "./boardDrag";
 
 export function BoardLists(props: {
@@ -165,6 +165,7 @@ export function CardTile(props: { card: BoardCard; draggable: boolean; drag?: Bo
   let element!: HTMLLIElement;
   const comments = () => props.card.comments.length;
   const links = () => props.card.links.length;
+  const checklist = () => checklistProgress(props.card);
   return (
     <li ref={element} class={["board-card", { ghost: props.ghost }]} data-card={props.ghost ? undefined : props.card.id}
       tabindex={props.ghost ? undefined : 0} role={props.ghost ? undefined : "button"}
@@ -175,10 +176,28 @@ export function CardTile(props: { card: BoardCard; draggable: boolean; drag?: Bo
         event.preventDefault();
         element.dispatchEvent(new CustomEvent("board-open-card", { bubbles: true, detail: props.card.id }));
       }}>
+      <Show when={props.card.labels.length}>
+        <span class="board-card-labels">
+          <For each={props.card.labels}>
+            {(label) => <span class="board-label" style={{ "--label-hue": labelHue(label) }}>{label}</span>}
+          </For>
+        </span>
+      </Show>
       <span class="board-card-key">{props.card.key}</span>
       <span class="board-card-title">{props.card.title}</span>
-      <Show when={comments() || links() || props.card.assignee || props.card.description}>
+      <Show when={comments() || links() || props.card.assignee || props.card.description || props.card.priority || checklist().total}>
         <span class="board-card-badges">
+          <Show when={props.card.priority}>
+            <span class={`board-priority priority-${props.card.priority}`} title={`${priorityLabel(props.card.priority)} priority`}>
+              {priorityLabel(props.card.priority)}
+            </span>
+          </Show>
+          <Show when={checklist().total}>
+            <span class={["board-badge", { complete: checklist().done === checklist().total }]}
+              title={`${checklist().done} of ${checklist().total} checklist items done`}>
+              <Icon slot="check" />{checklist().done}/{checklist().total}
+            </span>
+          </Show>
           <Show when={props.card.description}>
             <span class="board-badge" title="This card has a description"><Icon slot="description" /></span>
           </Show>

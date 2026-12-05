@@ -5,7 +5,8 @@ import {
   type BoardCard, type ProjectBoard,
 } from "../src/protocol/gen/slopworld_pb";
 import {
-  assigneeChoices, assigneeLabel, boardColumns, boardLabel, initials, linkKinds, linkLabel, linkReady,
+  assigneeChoices, assigneeLabel, boardColumns, boardLabel, cardMatches, checklistProgress, initials, labelHue,
+  labelSuggestions, priorityLabel, linkKinds, linkLabel, linkReady,
   linkSuggestions, resolveCard, storedTarget, suggestionText, type LinkContext,
 } from "../src/views/board/boardModel";
 
@@ -177,5 +178,36 @@ describe("card links", () => {
   it("offers the standard kinds, then kinds other cards use", () => {
     const custom = board("c", { todo: [card("a", { links: [create(BoardLinkSchema, { kind: "pr", target: "1" })] })] });
     expect(linkKinds(custom)).toEqual(["worktree", "task", "card", "branch", "file", "url", "pr"]);
+  });
+});
+
+describe("labels, priority and checklist", () => {
+  const labelled = board("b", {
+    todo: [card("a", { labels: ["UI", "bug"] }), card("b", { labels: ["Ui", "docs"] })],
+  });
+  const first = labelled.columns[0]!.cards[0]!;
+
+  it("suggests board labels missing from the card, once per case-insensitive name", () => {
+    expect(labelSuggestions(labelled, first, "")).toEqual(["docs"]);
+    expect(labelSuggestions(labelled, card("c"), "")).toEqual(["bug", "docs", "UI"]);
+    expect(labelSuggestions(labelled, card("c"), "D")).toEqual(["docs"]);
+  });
+
+  it("gives a label the same hue regardless of case", () => {
+    expect(labelHue("Bug")).toBe(labelHue("bug"));
+    expect(labelHue("bug")).toBeGreaterThanOrEqual(0);
+    expect(labelHue("bug")).toBeLessThan(360);
+  });
+
+  it("finds cards by label in search", () => {
+    expect(cardMatches(first, "bu", null)).toBe(true);
+    expect(cardMatches(first, "docs", null)).toBe(false);
+  });
+
+  it("names priorities and counts finished checklist items", () => {
+    expect(priorityLabel("")).toBe("No priority");
+    expect(priorityLabel("urgent")).toBe("Urgent");
+    const checked = card("c", { checklist: [{ id: 1n, text: "x", done: true }, { id: 2n, text: "y" }] });
+    expect(checklistProgress(checked)).toEqual({ done: 1, total: 2 });
   });
 });
