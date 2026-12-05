@@ -234,3 +234,45 @@ test("the card window edits priority, labels, checklist and pictures", async ({ 
   await pictures.getByRole("button", { name: "Remove screen.png" }).click();
   await expect(pictures.getByRole("button", { name: /^Open / })).toHaveCount(0);
 });
+
+test.describe("on a touchscreen", () => {
+  test.use({ hasTouch: true });
+
+  test("a held card follows the finger while the board stays put", async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 800 });
+    await page.goto(url());
+    await expect(page.locator(".status")).toHaveText("connected");
+    await enableBoard(page);
+    await page.keyboard.press("F10");
+    const view = page.getByRole("region", { name: "Board", exact: true });
+    const first = view.locator("[data-column]").first();
+    const title = `Touch ${Date.now().toString(36)}`;
+    await first.getByRole("button", { name: "Add a card" }).click();
+    const entry = first.getByRole("textbox", { name: "Enter a title for this card…" });
+    await entry.fill(title);
+    await entry.press("Enter");
+    await entry.press("Escape");
+    const card = view.getByRole("button", { name: new RegExp(`^E2E-\\d+ ${title}$`) });
+    await expect(card).toBeVisible();
+
+    const lists = view.locator(".board-lists");
+    expect(await lists.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+    await lists.evaluate((element) => { element.scrollLeft = 0; });
+    const box = (await card.boundingBox())!;
+    const cdp = await page.context().newCDPSession(page);
+    let point = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    await page.waitForTimeout(450);
+    await expect(view.locator(".board-ghost")).toBeVisible();
+    // Leftward swipes would pan the board right if it moved with the finger.
+    for (let step = 0; step < 8; step++) {
+      point = { x: point.x - 8, y: point.y + 10 };
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [point] });
+    }
+    expect(await lists.evaluate((element) => element.scrollLeft)).toBe(0);
+    await expect(view.locator(".board-ghost")).toBeVisible();
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(view.locator(".board-ghost")).toBeHidden();
+    await expect(first.getByRole("button", { name: new RegExp(`${title}$`) })).toBeVisible();
+  });
+});

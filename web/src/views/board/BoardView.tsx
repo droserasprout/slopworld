@@ -153,7 +153,9 @@ function BoardView(props: ViewProps) {
       if (current) showCard(current.id, (event as CustomEvent<string>).detail);
     };
     view.addEventListener("board-open-card", open);
+    const releaseTouch = drag.holdTouch(view);
     return () => {
+      releaseTouch();
       view.removeEventListener("board-open-card", open);
       drag.cancel();
     };
