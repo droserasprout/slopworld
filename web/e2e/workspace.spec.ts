@@ -335,7 +335,8 @@ test("a layout change asks the daemon to redraw, which nudges only alternate-scr
       const input = page.getByRole("textbox", { name: `Terminal input for ${shell}` });
       await input.pressSequentially(`python3 ${script} ${kind} ${logs[kind]}`);
       await input.press("Enter");
-      await expect.poll(async () => (await read(kind))[0] ?? "").toMatch(/^start \d+ \d+$/);
+      // A fresh pane may still be fitting, so a resize can be logged before the start line.
+      await expect.poll(async () => (await read(kind)).some((line) => /^start \d+ \d+$/.test(line))).toBe(true);
     }
     // Cover both terminals, so the sidebar toggle resizes neither of them itself.
     await paletteCommand(page, "Workspace: Open jukebox");

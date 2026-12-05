@@ -1,18 +1,16 @@
 use super::{ActivityCache, CacheEntry, MAX_CACHE_ENTRIES, cache_path, trim_entries};
 use crate::session::State;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-fn test_path() -> std::path::PathBuf {
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    std::env::temp_dir().join(format!("slopworld-session-activity-{nonce}.toml"))
+/// A cache path inside a directory of its own; the directory goes with the guard.
+fn test_path() -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("session-activity.toml");
+    (dir, path)
 }
 
 #[test]
 fn activity_cache_round_trips_and_clears() {
-    let path = test_path();
+    let (_dir, path) = test_path();
     assert!(cache_path(&path).ends_with("session-activity.toml"));
 
     let cache = ActivityCache::load(path.clone());
@@ -29,8 +27,7 @@ fn activity_cache_round_trips_and_clears() {
     assert!(restored.get("renamed").is_some());
     restored.clear("renamed").unwrap();
     restored.flush().unwrap();
-    assert!(ActivityCache::load(path.clone()).get("renamed").is_none());
-    drop(std::fs::remove_file(path));
+    assert!(ActivityCache::load(path).get("renamed").is_none());
 }
 
 #[test]
@@ -85,7 +82,7 @@ fn loaded_entries_evict_old_overflow() {
 
 #[test]
 fn down_clears_an_entry_and_rename_replaces_the_destination() {
-    let path = test_path();
+    let (_dir, path) = test_path();
     let cache = ActivityCache::load(path.clone());
     cache.remember("old", State::Working, 10).unwrap();
     cache.remember("new", State::Idle, 20).unwrap();
@@ -96,14 +93,12 @@ fn down_clears_an_entry_and_rename_replaces_the_destination() {
     cache.remember("new", State::Down, 30).unwrap();
     assert!(cache.get("new").is_none());
     cache.flush().unwrap();
-    assert!(ActivityCache::load(path.clone()).get("new").is_none());
-
-    drop(std::fs::remove_file(path));
+    assert!(ActivityCache::load(path).get("new").is_none());
 }
 
 #[test]
 fn invalid_and_future_cache_files_are_ignored() {
-    let path = test_path();
+    let (_dir, path) = test_path();
     std::fs::write(&path, "not toml at all").unwrap();
     assert!(ActivityCache::load(path.clone()).get("agent").is_none());
 
@@ -112,14 +107,12 @@ fn invalid_and_future_cache_files_are_ignored() {
         "version = 999\n\n[[entries]]\nsession = \"agent\"\nstate = \"working\"\nstate_since = 1\n",
     )
     .unwrap();
-    assert!(ActivityCache::load(path.clone()).get("agent").is_none());
-
-    drop(std::fs::remove_file(path));
+    assert!(ActivityCache::load(path).get("agent").is_none());
 }
 
 #[test]
 fn burst_writer_keeps_latest_rename_clear_and_flushes_on_drop() {
-    let path = test_path();
+    let (_dir, path) = test_path();
     {
         let cache = ActivityCache::load(path.clone());
         for n in 1..2000 {
@@ -129,17 +122,16 @@ fn burst_writer_keeps_latest_rename_clear_and_flushes_on_drop() {
         cache.rename("agent", "final").unwrap();
         cache.clear("removed").unwrap();
     }
-    let restored = ActivityCache::load(path.clone());
+    let restored = ActivityCache::load(path);
     assert!(restored.get("agent").is_none());
     assert!(restored.get("removed").is_none());
     assert_eq!(restored.get("final").unwrap().state_since, 1999);
     drop(restored);
-    drop(std::fs::remove_file(path));
 }
 
 #[test]
 fn background_write_error_is_reported_and_unchanged_flush_retries() {
-    let root = test_path();
+    let (_dir, root) = test_path();
     std::fs::write(&root, "not a directory").unwrap();
     let cache = ActivityCache::load(root.join("activity.toml"));
     cache.remember("agent", State::Working, 10).unwrap();
@@ -156,12 +148,11 @@ fn background_write_error_is_reported_and_unchanged_flush_retries() {
         10
     );
     drop(cache);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn drop_waits_for_pending_write() {
-    let path = test_path();
+    let (_dir, path) = test_path();
     let (entered_tx, entered_rx) = std::sync::mpsc::channel();
     let gate = std::sync::Arc::new(std::sync::Barrier::new(2));
     let writer_gate = gate.clone();
@@ -189,17 +180,16 @@ fn drop_waits_for_pending_write() {
         .recv_timeout(std::time::Duration::from_secs(5))
         .unwrap();
     dropper.join().unwrap();
-    let restored = ActivityCache::load(path.clone());
+    let restored = ActivityCache::load(path);
     assert_eq!(restored.get("agent").unwrap().state_since, 123);
-    drop(restored);
-    std::fs::remove_file(path).unwrap();
 }
 
 #[test]
 fn failed_writes_never_advance_durability_and_flush_retries_once() {
     let attempts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let writer_attempts = attempts.clone();
-    let cache = ActivityCache::load_with_writer(test_path(), move |_, _| {
+    let (_dir, path) = test_path();
+    let cache = ActivityCache::load_with_writer(path, move |_, _| {
         writer_attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         anyhow::bail!("controlled write failure")
     });
