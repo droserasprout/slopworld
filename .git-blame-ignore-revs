@@ -1,0 +1,4 @@
+# Bulk reformats. GitHub skips these in blame; locally: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Format the web client with Biome
+3b7a23bdd2896130c3f33a36ab1981e22d68e656
