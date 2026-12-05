@@ -14,6 +14,7 @@ import "./sidebar/index";
 import { SidebarModel } from "./sidebar/tree/model";
 import { selectTransport } from "./transport";
 import { App } from "./ui/App";
+import { showAlert } from "./ui/kit/prompts";
 import { applyAppearance } from "./ui/themes/themes";
 import "./views/index";
 import { bindPreferences } from "./views/settings/bindings";
@@ -37,13 +38,13 @@ bindWindow(app);
 watchLayoutRedraw(app);
 watchReaderPanes(app);
 watchReaderFiles(app);
-watchBundleUpdates(() => void import("./ui/kit/prompts").then(({ showAlert }) => showAlert({
+watchBundleUpdates(() => showAlert({
   title: "Client updated",
   message: "A newer build of the web client is available. Reload to use it?",
   primary: "Reload",
   onPrimary: () => location.reload(),
   secondary: "Later",
-})));
+}));
 applyAppearance(services.preferences);
 hub.start();
 (globalThis as { slopApp?: AppContext }).slopApp = app;
