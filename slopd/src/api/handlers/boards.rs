@@ -88,7 +88,8 @@ fn required_access(edit: Option<&wire::BoardEdit>) -> crate::config::BoardAccess
         None => BoardAccess::Read,
         Some(
             "add-column" | "rename-column" | "move-column" | "add-card" | "move-card" | "title"
-            | "describe" | "assign" | "comment" | "link" | "unlink",
+            | "describe" | "assign" | "comment" | "link" | "unlink" | "priority" | "label"
+            | "unlabel" | "add-check" | "check" | "uncheck" | "edit-check" | "remove-check",
         ) => BoardAccess::Write,
         Some(_) => BoardAccess::Admin,
     }

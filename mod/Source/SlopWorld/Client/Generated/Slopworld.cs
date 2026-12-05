@@ -513,19 +513,22 @@ namespace SlopWorld.Wire {
             "Y2hpdmVkGAMgASgIEicKB2NvbHVtbnMYBCADKAsyFi5zbG9wd29ybGQuQm9h",
             "cmRDb2x1bW4SDgoGcHJlZml4GAUgASgJIkwKC0JvYXJkQ29sdW1uEgoKAmlk",
             "GAEgASgJEgwKBG5hbWUYAiABKAkSIwoFY2FyZHMYAyADKAsyFC5zbG9wd29y",
-            "bGQuQm9hcmRDYXJkIuwBCglCb2FyZENhcmQSCgoCaWQYASABKAkSDQoFdGl0",
+            "bGQuQm9hcmRDYXJkIrwCCglCb2FyZENhcmQSCgoCaWQYASABKAkSDQoFdGl0",
             "bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSEAoIYXNzaWduZWUYBCAB",
             "KAkSKQoIY29tbWVudHMYBSADKAsyFy5zbG9wd29ybGQuQm9hcmRDb21tZW50",
             "EiMKBWxpbmtzGAYgAygLMhQuc2xvcHdvcmxkLkJvYXJkTGluaxIpCghhY3Rp",
             "dml0eRgHIAMoCzIXLnNsb3B3b3JsZC5Cb2FyZENvbW1lbnQSCwoDa2V5GAgg",
-            "ASgJEhUKDXByZXZpb3VzX2tleXMYCSADKAkiTgoMQm9hcmRDb21tZW50EgoK",
-            "AmlkGAQgASgDEg4KBmF1dGhvchgBIAEoCRIMCgR0ZXh0GAIgASgJEhQKDHRp",
-            "bWVzdGFtcF9tcxgDIAEoAyIpCglCb2FyZExpbmsSDAoEa2luZBgBIAEoCRIO",
-            "CgZ0YXJnZXQYAiABKAkipwEKCUJvYXJkRWRpdBIOCgZhY3Rpb24YASABKAkS",
-            "DQoFYm9hcmQYAiABKAkSDgoGY29sdW1uGAMgASgJEgwKBGNhcmQYBCABKAkS",
-            "DgoGYmVmb3JlGAUgASgJEgwKBHRleHQYBiABKAkSDAoEa2luZBgHIAEoCRIP",
-            "Cgdjb25maXJtGAggASgIEhAKCGVudHJ5X2lkGAkgASgDEg4KBnByZWZpeBgK",
-            "IAEoCUIRqgIOU2xvcFdvcmxkLldpcmViBnByb3RvMw=="));
+            "ASgJEhUKDXByZXZpb3VzX2tleXMYCSADKAkSEAoIcHJpb3JpdHkYCiABKAkS",
+            "DgoGbGFiZWxzGAsgAygJEiwKCWNoZWNrbGlzdBgMIAMoCzIZLnNsb3B3b3Js",
+            "ZC5Cb2FyZENoZWNrSXRlbSI4Cg5Cb2FyZENoZWNrSXRlbRIKCgJpZBgBIAEo",
+            "AxIMCgR0ZXh0GAIgASgJEgwKBGRvbmUYAyABKAgiTgoMQm9hcmRDb21tZW50",
+            "EgoKAmlkGAQgASgDEg4KBmF1dGhvchgBIAEoCRIMCgR0ZXh0GAIgASgJEhQK",
+            "DHRpbWVzdGFtcF9tcxgDIAEoAyIpCglCb2FyZExpbmsSDAoEa2luZBgBIAEo",
+            "CRIOCgZ0YXJnZXQYAiABKAkipwEKCUJvYXJkRWRpdBIOCgZhY3Rpb24YASAB",
+            "KAkSDQoFYm9hcmQYAiABKAkSDgoGY29sdW1uGAMgASgJEgwKBGNhcmQYBCAB",
+            "KAkSDgoGYmVmb3JlGAUgASgJEgwKBHRleHQYBiABKAkSDAoEa2luZBgHIAEo",
+            "CRIPCgdjb25maXJtGAggASgIEhAKCGVudHJ5X2lkGAkgASgDEg4KBnByZWZp",
+            "eBgKIAEoCUIRqgIOU2xvcFdvcmxkLldpcmViBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -680,7 +683,8 @@ namespace SlopWorld.Wire {
             new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.BoardCatalog), global::SlopWorld.Wire.BoardCatalog.Parser, new[]{ "Boards", "CanWrite", "CanAdmin" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.ProjectBoard), global::SlopWorld.Wire.ProjectBoard.Parser, new[]{ "Id", "Name", "Archived", "Columns", "Prefix" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.BoardColumn), global::SlopWorld.Wire.BoardColumn.Parser, new[]{ "Id", "Name", "Cards" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.BoardCard), global::SlopWorld.Wire.BoardCard.Parser, new[]{ "Id", "Title", "Description", "Assignee", "Comments", "Links", "Activity", "Key", "PreviousKeys" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.BoardCard), global::SlopWorld.Wire.BoardCard.Parser, new[]{ "Id", "Title", "Description", "Assignee", "Comments", "Links", "Activity", "Key", "PreviousKeys", "Priority", "Labels", "Checklist" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.BoardCheckItem), global::SlopWorld.Wire.BoardCheckItem.Parser, new[]{ "Id", "Text", "Done" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.BoardComment), global::SlopWorld.Wire.BoardComment.Parser, new[]{ "Id", "Author", "Text", "TimestampMs" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.BoardLink), global::SlopWorld.Wire.BoardLink.Parser, new[]{ "Kind", "Target" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::SlopWorld.Wire.BoardEdit), global::SlopWorld.Wire.BoardEdit.Parser, new[]{ "Action", "Board", "Column", "Card", "Before", "Text", "Kind", "Confirm", "EntryId", "Prefix" }, null, null, null, null)
@@ -54481,6 +54485,9 @@ namespace SlopWorld.Wire {
       activity_ = other.activity_.Clone();
       key_ = other.key_;
       previousKeys_ = other.previousKeys_.Clone();
+      priority_ = other.priority_;
+      labels_ = other.labels_.Clone();
+      checklist_ = other.checklist_.Clone();
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -54594,6 +54601,49 @@ namespace SlopWorld.Wire {
       get { return previousKeys_; }
     }
 
+    /// <summary>Field number for the "priority" field.</summary>
+    public const int PriorityFieldNumber = 10;
+    private string priority_ = "";
+    /// <summary>
+    /// Empty, low, medium, high or urgent.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Priority {
+      get { return priority_; }
+      set {
+        priority_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    /// <summary>Field number for the "labels" field.</summary>
+    public const int LabelsFieldNumber = 11;
+    private static readonly pb::FieldCodec<string> _repeated_labels_codec
+        = pb::FieldCodec.ForString(90);
+    private readonly pbc::RepeatedField<string> labels_ = new pbc::RepeatedField<string>();
+    /// <summary>
+    /// Free-form names, sorted case-insensitively.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pbc::RepeatedField<string> Labels {
+      get { return labels_; }
+    }
+
+    /// <summary>Field number for the "checklist" field.</summary>
+    public const int ChecklistFieldNumber = 12;
+    private static readonly pb::FieldCodec<global::SlopWorld.Wire.BoardCheckItem> _repeated_checklist_codec
+        = pb::FieldCodec.ForMessage(98, global::SlopWorld.Wire.BoardCheckItem.Parser);
+    private readonly pbc::RepeatedField<global::SlopWorld.Wire.BoardCheckItem> checklist_ = new pbc::RepeatedField<global::SlopWorld.Wire.BoardCheckItem>();
+    /// <summary>
+    /// In list order.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pbc::RepeatedField<global::SlopWorld.Wire.BoardCheckItem> Checklist {
+      get { return checklist_; }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -54618,6 +54668,9 @@ namespace SlopWorld.Wire {
       if(!activity_.Equals(other.activity_)) return false;
       if (Key != other.Key) return false;
       if(!previousKeys_.Equals(other.previousKeys_)) return false;
+      if (Priority != other.Priority) return false;
+      if(!labels_.Equals(other.labels_)) return false;
+      if(!checklist_.Equals(other.checklist_)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -54634,6 +54687,9 @@ namespace SlopWorld.Wire {
       hash ^= activity_.GetHashCode();
       if (Key.Length != 0) hash ^= Key.GetHashCode();
       hash ^= previousKeys_.GetHashCode();
+      if (Priority.Length != 0) hash ^= Priority.GetHashCode();
+      hash ^= labels_.GetHashCode();
+      hash ^= checklist_.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -54676,6 +54732,12 @@ namespace SlopWorld.Wire {
         output.WriteString(Key);
       }
       previousKeys_.WriteTo(output, _repeated_previousKeys_codec);
+      if (Priority.Length != 0) {
+        output.WriteRawTag(82);
+        output.WriteString(Priority);
+      }
+      labels_.WriteTo(output, _repeated_labels_codec);
+      checklist_.WriteTo(output, _repeated_checklist_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -54710,6 +54772,12 @@ namespace SlopWorld.Wire {
         output.WriteString(Key);
       }
       previousKeys_.WriteTo(ref output, _repeated_previousKeys_codec);
+      if (Priority.Length != 0) {
+        output.WriteRawTag(82);
+        output.WriteString(Priority);
+      }
+      labels_.WriteTo(ref output, _repeated_labels_codec);
+      checklist_.WriteTo(ref output, _repeated_checklist_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -54739,6 +54807,11 @@ namespace SlopWorld.Wire {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(Key);
       }
       size += previousKeys_.CalculateSize(_repeated_previousKeys_codec);
+      if (Priority.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Priority);
+      }
+      size += labels_.CalculateSize(_repeated_labels_codec);
+      size += checklist_.CalculateSize(_repeated_checklist_codec);
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -54770,6 +54843,11 @@ namespace SlopWorld.Wire {
         Key = other.Key;
       }
       previousKeys_.Add(other.previousKeys_);
+      if (other.Priority.Length != 0) {
+        Priority = other.Priority;
+      }
+      labels_.Add(other.labels_);
+      checklist_.Add(other.checklist_);
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -54823,6 +54901,18 @@ namespace SlopWorld.Wire {
           }
           case 74: {
             previousKeys_.AddEntriesFrom(input, _repeated_previousKeys_codec);
+            break;
+          }
+          case 82: {
+            Priority = input.ReadString();
+            break;
+          }
+          case 90: {
+            labels_.AddEntriesFrom(input, _repeated_labels_codec);
+            break;
+          }
+          case 98: {
+            checklist_.AddEntriesFrom(input, _repeated_checklist_codec);
             break;
           }
         }
@@ -54880,6 +54970,290 @@ namespace SlopWorld.Wire {
             previousKeys_.AddEntriesFrom(ref input, _repeated_previousKeys_codec);
             break;
           }
+          case 82: {
+            Priority = input.ReadString();
+            break;
+          }
+          case 90: {
+            labels_.AddEntriesFrom(ref input, _repeated_labels_codec);
+            break;
+          }
+          case 98: {
+            checklist_.AddEntriesFrom(ref input, _repeated_checklist_codec);
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class BoardCheckItem : pb::IMessage<BoardCheckItem>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<BoardCheckItem> _parser = new pb::MessageParser<BoardCheckItem>(() => new BoardCheckItem());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<BoardCheckItem> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[152]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public BoardCheckItem() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public BoardCheckItem(BoardCheckItem other) : this() {
+      id_ = other.id_;
+      text_ = other.text_;
+      done_ = other.done_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public BoardCheckItem Clone() {
+      return new BoardCheckItem(this);
+    }
+
+    /// <summary>Field number for the "id" field.</summary>
+    public const int IdFieldNumber = 1;
+    private long id_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public long Id {
+      get { return id_; }
+      set {
+        id_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "text" field.</summary>
+    public const int TextFieldNumber = 2;
+    private string text_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Text {
+      get { return text_; }
+      set {
+        text_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    /// <summary>Field number for the "done" field.</summary>
+    public const int DoneFieldNumber = 3;
+    private bool done_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Done {
+      get { return done_; }
+      set {
+        done_ = value;
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as BoardCheckItem);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(BoardCheckItem other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (Id != other.Id) return false;
+      if (Text != other.Text) return false;
+      if (Done != other.Done) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (Id != 0L) hash ^= Id.GetHashCode();
+      if (Text.Length != 0) hash ^= Text.GetHashCode();
+      if (Done != false) hash ^= Done.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (Id != 0L) {
+        output.WriteRawTag(8);
+        output.WriteInt64(Id);
+      }
+      if (Text.Length != 0) {
+        output.WriteRawTag(18);
+        output.WriteString(Text);
+      }
+      if (Done != false) {
+        output.WriteRawTag(24);
+        output.WriteBool(Done);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (Id != 0L) {
+        output.WriteRawTag(8);
+        output.WriteInt64(Id);
+      }
+      if (Text.Length != 0) {
+        output.WriteRawTag(18);
+        output.WriteString(Text);
+      }
+      if (Done != false) {
+        output.WriteRawTag(24);
+        output.WriteBool(Done);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (Id != 0L) {
+        size += 1 + pb::CodedOutputStream.ComputeInt64Size(Id);
+      }
+      if (Text.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Text);
+      }
+      if (Done != false) {
+        size += 1 + 1;
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(BoardCheckItem other) {
+      if (other == null) {
+        return;
+      }
+      if (other.Id != 0L) {
+        Id = other.Id;
+      }
+      if (other.Text.Length != 0) {
+        Text = other.Text;
+      }
+      if (other.Done != false) {
+        Done = other.Done;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 8: {
+            Id = input.ReadInt64();
+            break;
+          }
+          case 18: {
+            Text = input.ReadString();
+            break;
+          }
+          case 24: {
+            Done = input.ReadBool();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 8: {
+            Id = input.ReadInt64();
+            break;
+          }
+          case 18: {
+            Text = input.ReadString();
+            break;
+          }
+          case 24: {
+            Done = input.ReadBool();
+            break;
+          }
         }
       }
     }
@@ -54902,7 +55276,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[152]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[153]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -55211,7 +55585,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[153]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[154]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -55449,7 +55823,7 @@ namespace SlopWorld.Wire {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[154]; }
+      get { return global::SlopWorld.Wire.SlopworldReflection.Descriptor.MessageTypes[155]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]

@@ -176,6 +176,11 @@ Storage requests may finish after the client disconnects.
 | `move-card` | `card`, destination `column`, optional card ID in `before` |
 | `title`, `describe`, `assign`, `comment` | `card`, value in `text`. Empty assignment clears the assignee. Comments use the authenticated author. |
 | `link`, `unlink` | `card`, resource `kind`, target in `text` |
+| `priority` | `card`, `low`, `medium`, `high` or `urgent` in `text`; empty clears it |
+| `label`, `unlabel` | `card`, label in `text`. Labels match case-insensitively and hold at most 40 characters. |
+| `add-check` | `card`, item text in `text` |
+| `check`, `uncheck`, `remove-check` | `card`, checklist item ID in `entry_id` |
+| `edit-check` | `card`, checklist item ID in `entry_id`, replacement `text` |
 | `remove-card` | `card` |
 | `delete-archive` | `confirm` set to true |
 

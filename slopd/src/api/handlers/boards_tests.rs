@@ -356,3 +356,28 @@ async fn disabling_board_hides_cards_until_project_enables_it_again() {
         "T-1"
     );
 }
+
+#[test]
+fn card_metadata_edits_need_write_but_entry_removal_needs_admin() {
+    use crate::config::BoardAccess;
+    let access = |action: &str| {
+        required_access(Some(&wire::BoardEdit {
+            action: action.into(),
+            ..Default::default()
+        }))
+    };
+    for action in [
+        "priority",
+        "label",
+        "unlabel",
+        "add-check",
+        "check",
+        "uncheck",
+        "edit-check",
+        "remove-check",
+    ] {
+        assert_eq!(access(action), BoardAccess::Write, "{action}");
+    }
+    assert_eq!(access("remove-comment"), BoardAccess::Admin);
+    assert_eq!(required_access(None), BoardAccess::Read);
+}

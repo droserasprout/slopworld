@@ -1222,6 +1222,17 @@ message BoardCard {
   repeated BoardComment activity = 7;
   string key = 8;
   repeated string previous_keys = 9;
+  // Empty, low, medium, high or urgent.
+  string priority = 10;
+  // Free-form names, sorted case-insensitively.
+  repeated string labels = 11;
+  // In list order.
+  repeated BoardCheckItem checklist = 12;
+}
+message BoardCheckItem {
+  int64 id = 1;
+  string text = 2;
+  bool done = 3;
 }
 message BoardComment {
   int64 id = 4;

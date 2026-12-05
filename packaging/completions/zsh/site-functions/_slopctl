@@ -551,6 +551,103 @@ _arguments "${_arguments_options[@]}" : \
 ':target:_default' \
 && ret=0
 ;;
+(priority)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':board:_default' \
+':card:_default' \
+'::level:(low medium high urgent)' \
+&& ret=0
+;;
+(label)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':board:_default' \
+':card:_default' \
+':name:_default' \
+&& ret=0
+;;
+(unlabel)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':board:_default' \
+':card:_default' \
+':name:_default' \
+&& ret=0
+;;
+(check-add)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':board:_default' \
+':card:_default' \
+':text:_default' \
+&& ret=0
+;;
+(check)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':board:_default' \
+':card:_default' \
+':item:_default' \
+&& ret=0
+;;
+(uncheck)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':board:_default' \
+':card:_default' \
+':item:_default' \
+&& ret=0
+;;
+(check-edit)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':board:_default' \
+':card:_default' \
+':item:_default' \
+':text:_default' \
+&& ret=0
+;;
+(check-remove)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':board:_default' \
+':card:_default' \
+':item:_default' \
+&& ret=0
+;;
 (delete-archive)
 _arguments "${_arguments_options[@]}" : \
 '--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
@@ -651,6 +748,38 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (unlink)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(priority)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(label)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(unlabel)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check-add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(uncheck)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check-edit)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check-remove)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1557,6 +1686,38 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(priority)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(label)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(unlabel)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check-add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(uncheck)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check-edit)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check-remove)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (delete-archive)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1943,6 +2104,14 @@ _slopctl__subcmd__board_commands() {
 'comment:' \
 'link:' \
 'unlink:' \
+'priority:Set the priority\: low, medium, high or urgent; omit it to clear' \
+'label:' \
+'unlabel:' \
+'check-add:Append a checklist item' \
+'check:Mark a checklist item done; IDs are in the card'\''s checklist' \
+'uncheck:' \
+'check-edit:' \
+'check-remove:' \
 'delete-archive:Permanently delete an archived board and its remaining cards' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -1962,6 +2131,26 @@ _slopctl__subcmd__board__subcmd__add-column_commands() {
 _slopctl__subcmd__board__subcmd__assign_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board assign commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__check_commands] )) ||
+_slopctl__subcmd__board__subcmd__check_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board check commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__check-add_commands] )) ||
+_slopctl__subcmd__board__subcmd__check-add_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board check-add commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__check-edit_commands] )) ||
+_slopctl__subcmd__board__subcmd__check-edit_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board check-edit commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__check-remove_commands] )) ||
+_slopctl__subcmd__board__subcmd__check-remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board check-remove commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__comment_commands] )) ||
 _slopctl__subcmd__board__subcmd__comment_commands() {
@@ -2006,6 +2195,14 @@ _slopctl__subcmd__board__subcmd__help_commands() {
 'comment:' \
 'link:' \
 'unlink:' \
+'priority:Set the priority\: low, medium, high or urgent; omit it to clear' \
+'label:' \
+'unlabel:' \
+'check-add:Append a checklist item' \
+'check:Mark a checklist item done; IDs are in the card'\''s checklist' \
+'uncheck:' \
+'check-edit:' \
+'check-remove:' \
 'delete-archive:Permanently delete an archived board and its remaining cards' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -2025,6 +2222,26 @@ _slopctl__subcmd__board__subcmd__help__subcmd__add-column_commands() {
 _slopctl__subcmd__board__subcmd__help__subcmd__assign_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board help assign commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__check_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__check_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help check commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__check-add_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__check-add_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help check-add commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__check-edit_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__check-edit_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help check-edit commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__check-remove_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__check-remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help check-remove commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__comment_commands] )) ||
 _slopctl__subcmd__board__subcmd__help__subcmd__comment_commands() {
@@ -2051,6 +2268,11 @@ _slopctl__subcmd__board__subcmd__help__subcmd__help_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board help help commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__label_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__label_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help label commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__link_commands] )) ||
 _slopctl__subcmd__board__subcmd__help__subcmd__link_commands() {
     local commands; commands=()
@@ -2070,6 +2292,11 @@ _slopctl__subcmd__board__subcmd__help__subcmd__move-card_commands() {
 _slopctl__subcmd__board__subcmd__help__subcmd__move-column_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board help move-column commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__priority_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__priority_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help priority commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__remove-activity_commands] )) ||
 _slopctl__subcmd__board__subcmd__help__subcmd__remove-activity_commands() {
@@ -2116,10 +2343,25 @@ _slopctl__subcmd__board__subcmd__help__subcmd__unassign_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board help unassign commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__uncheck_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__uncheck_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help uncheck commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__unlabel_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__unlabel_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help unlabel commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__unlink_commands] )) ||
 _slopctl__subcmd__board__subcmd__help__subcmd__unlink_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board help unlink commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__label_commands] )) ||
+_slopctl__subcmd__board__subcmd__label_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board label commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__link_commands] )) ||
 _slopctl__subcmd__board__subcmd__link_commands() {
@@ -2140,6 +2382,11 @@ _slopctl__subcmd__board__subcmd__move-card_commands() {
 _slopctl__subcmd__board__subcmd__move-column_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board move-column commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__priority_commands] )) ||
+_slopctl__subcmd__board__subcmd__priority_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board priority commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__remove-activity_commands] )) ||
 _slopctl__subcmd__board__subcmd__remove-activity_commands() {
@@ -2185,6 +2432,16 @@ _slopctl__subcmd__board__subcmd__title_commands() {
 _slopctl__subcmd__board__subcmd__unassign_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board unassign commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__uncheck_commands] )) ||
+_slopctl__subcmd__board__subcmd__uncheck_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board uncheck commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__unlabel_commands] )) ||
+_slopctl__subcmd__board__subcmd__unlabel_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board unlabel commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__unlink_commands] )) ||
 _slopctl__subcmd__board__subcmd__unlink_commands() {
@@ -2327,6 +2584,14 @@ _slopctl__subcmd__help__subcmd__board_commands() {
 'comment:' \
 'link:' \
 'unlink:' \
+'priority:Set the priority\: low, medium, high or urgent; omit it to clear' \
+'label:' \
+'unlabel:' \
+'check-add:Append a checklist item' \
+'check:Mark a checklist item done; IDs are in the card'\''s checklist' \
+'uncheck:' \
+'check-edit:' \
+'check-remove:' \
 'delete-archive:Permanently delete an archived board and its remaining cards' \
     )
     _describe -t commands 'slopctl help board commands' commands "$@"
@@ -2345,6 +2610,26 @@ _slopctl__subcmd__help__subcmd__board__subcmd__add-column_commands() {
 _slopctl__subcmd__help__subcmd__board__subcmd__assign_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help board assign commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__check_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__check_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board check commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__check-add_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__check-add_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board check-add commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__check-edit_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__check-edit_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board check-edit commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__check-remove_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__check-remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board check-remove commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__comment_commands] )) ||
 _slopctl__subcmd__help__subcmd__board__subcmd__comment_commands() {
@@ -2366,6 +2651,11 @@ _slopctl__subcmd__help__subcmd__board__subcmd__edit-comment_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help board edit-comment commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__label_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__label_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board label commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__link_commands] )) ||
 _slopctl__subcmd__help__subcmd__board__subcmd__link_commands() {
     local commands; commands=()
@@ -2385,6 +2675,11 @@ _slopctl__subcmd__help__subcmd__board__subcmd__move-card_commands() {
 _slopctl__subcmd__help__subcmd__board__subcmd__move-column_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help board move-column commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__priority_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__priority_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board priority commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__remove-activity_commands] )) ||
 _slopctl__subcmd__help__subcmd__board__subcmd__remove-activity_commands() {
@@ -2430,6 +2725,16 @@ _slopctl__subcmd__help__subcmd__board__subcmd__title_commands() {
 _slopctl__subcmd__help__subcmd__board__subcmd__unassign_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help board unassign commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__uncheck_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__uncheck_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board uncheck commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__unlabel_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__unlabel_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board unlabel commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__unlink_commands] )) ||
 _slopctl__subcmd__help__subcmd__board__subcmd__unlink_commands() {

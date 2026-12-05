@@ -116,11 +116,63 @@ pub(crate) enum BoardArgs {
         kind: String,
         target: String,
     },
+    #[command(flatten)]
+    Metadata(CardMetadataArgs),
     /// Permanently delete an archived board and its remaining cards
     DeleteArchive {
         board: String,
         #[arg(long, required = true)]
         confirm: bool,
+    },
+}
+
+/// Priority, label and checklist edits on one card.
+#[derive(Debug, PartialEq, Eq, clap::Subcommand)]
+pub(crate) enum CardMetadataArgs {
+    /// Set the priority: low, medium, high or urgent; omit it to clear
+    Priority {
+        board: String,
+        card: String,
+        #[arg(value_parser = ["low", "medium", "high", "urgent"])]
+        level: Option<String>,
+    },
+    Label {
+        board: String,
+        card: String,
+        name: String,
+    },
+    Unlabel {
+        board: String,
+        card: String,
+        name: String,
+    },
+    /// Append a checklist item
+    CheckAdd {
+        board: String,
+        card: String,
+        text: String,
+    },
+    /// Mark a checklist item done; IDs are in the card's checklist
+    Check {
+        board: String,
+        card: String,
+        item: i64,
+    },
+    Uncheck {
+        board: String,
+        card: String,
+        item: i64,
+    },
+    CheckEdit {
+        board: String,
+        card: String,
+        item: i64,
+        text: String,
+    },
+    CheckRemove {
+        board: String,
+        card: String,
+        item: i64,
     },
 }
 
@@ -213,10 +265,15 @@ pub(super) fn run(endpoint: &Endpoint, session: &str, args: BoardArgs) -> Result
             kind,
             target,
         } => json!({"action":"unlink","board":board,"card":card,"kind":kind,"text":target}),
+        Metadata(args) => metadata_body(args),
         DeleteArchive { board, confirm } => {
             json!({"action":"delete-archive","board":board,"confirm":confirm})
         }
     };
+    post(endpoint, session, body)
+}
+
+fn post(endpoint: &Endpoint, session: &str, body: Value) -> Result<(), String> {
     print_json(&request(
         endpoint,
         session,
@@ -225,6 +282,39 @@ pub(super) fn run(endpoint: &Endpoint, session: &str, args: BoardArgs) -> Result
         Some(body),
     )?);
     Ok(())
+}
+
+fn metadata_body(args: CardMetadataArgs) -> Value {
+    use CardMetadataArgs::*;
+    match args {
+        Priority { board, card, level } => {
+            json!({"action":"priority","board":board,"card":card,"text":level.unwrap_or_default()})
+        }
+        Label { board, card, name } => {
+            json!({"action":"label","board":board,"card":card,"text":name})
+        }
+        Unlabel { board, card, name } => {
+            json!({"action":"unlabel","board":board,"card":card,"text":name})
+        }
+        CheckAdd { board, card, text } => {
+            json!({"action":"add-check","board":board,"card":card,"text":text})
+        }
+        Check { board, card, item } => {
+            json!({"action":"check","board":board,"card":card,"entry_id":item})
+        }
+        Uncheck { board, card, item } => {
+            json!({"action":"uncheck","board":board,"card":card,"entry_id":item})
+        }
+        CheckEdit {
+            board,
+            card,
+            item,
+            text,
+        } => json!({"action":"edit-check","board":board,"card":card,"entry_id":item,"text":text}),
+        CheckRemove { board, card, item } => {
+            json!({"action":"remove-check","board":board,"card":card,"entry_id":item})
+        }
+    }
 }
 
 fn writable_card_board(

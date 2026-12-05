@@ -233,6 +233,8 @@ fn edit_card(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
         "remove-card" => {
             tx.execute("DELETE FROM cards WHERE id=?", [&e.card])?;
         }
+        "priority" | "label" | "unlabel" | "add-check" | "check" | "uncheck" | "edit-check"
+        | "remove-check" => edit_metadata(tx, e)?,
         _ => bail!("unknown board action"),
     }
     let activity = match e.action.as_str() {
@@ -241,6 +243,11 @@ fn edit_card(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
         "assign" => "Updated the assignment",
         "link" => "Attached a link",
         "unlink" => "Removed a link",
+        "priority" if e.text.trim().is_empty() => "Cleared the priority",
+        "priority" => "Changed the priority",
+        "label" => "Added a label",
+        "unlabel" => "Removed a label",
+        "check" => "Completed a checklist item",
         _ => return Ok(()),
     };
     if tx.changes() > 0 {
@@ -250,6 +257,93 @@ fn edit_card(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+/// Priority, labels and checklist items: card metadata that `edit_card` records as activity.
+fn edit_metadata(tx: &Transaction<'_>, e: &BoardEdit) -> Result<()> {
+    match e.action.as_str() {
+        "priority" => {
+            let priority = e.text.trim();
+            ensure!(
+                PRIORITIES.contains(&priority),
+                "priority must be empty, low, medium, high or urgent"
+            );
+            tx.execute(
+                "UPDATE cards SET priority=?1 WHERE id=?2 AND priority!=?1",
+                params![priority, e.card],
+            )?;
+        }
+        "label" => {
+            tx.execute(
+                "INSERT OR IGNORE INTO card_labels(card,label) VALUES(?,?)",
+                params![e.card, label(&e.text)?],
+            )?;
+        }
+        "unlabel" => {
+            tx.execute(
+                "DELETE FROM card_labels WHERE card=? AND label=?",
+                params![e.card, e.text.trim()],
+            )?;
+        }
+        "add-check" => {
+            required(&e.text, "checklist item")?;
+            tx.execute(
+                "INSERT INTO checklist_items(card,text) VALUES(?,?)",
+                params![e.card, e.text.trim()],
+            )?;
+        }
+        "check" | "uncheck" => {
+            let done = e.action == "check";
+            ensure!(check_item_exists(tx, e)?, "checklist item no longer exists");
+            tx.execute(
+                "UPDATE checklist_items SET done=?1 WHERE card=?2 AND sequence=?3 AND done!=?1",
+                params![done, e.card, e.entry_id],
+            )?;
+        }
+        "edit-check" => {
+            required(&e.text, "checklist item")?;
+            ensure!(
+                tx.execute(
+                    "UPDATE checklist_items SET text=? WHERE card=? AND sequence=?",
+                    params![e.text.trim(), e.card, e.entry_id],
+                )? == 1,
+                "checklist item no longer exists"
+            );
+        }
+        "remove-check" => {
+            ensure!(
+                tx.execute(
+                    "DELETE FROM checklist_items WHERE card=? AND sequence=?",
+                    params![e.card, e.entry_id],
+                )? == 1,
+                "checklist item no longer exists"
+            );
+        }
+        _ => bail!("unknown board action"),
+    }
+    Ok(())
+}
+
+/// Priorities in ascending order; empty means none.
+const PRIORITIES: [&str; 5] = ["", "low", "medium", "high", "urgent"];
+const LABEL_LIMIT: usize = 40;
+
+fn label(text: &str) -> Result<&str> {
+    let label = text.trim();
+    required(label, "label")?;
+    ensure!(
+        label.chars().count() <= LABEL_LIMIT,
+        "labels are at most {LABEL_LIMIT} characters"
+    );
+    Ok(label)
+}
+
+fn check_item_exists(tx: &Transaction<'_>, e: &BoardEdit) -> Result<bool> {
+    Ok(tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM checklist_items WHERE card=? AND sequence=?)",
+        params![e.card, e.entry_id],
+        |r| r.get(0),
+    )?)
 }
 
 fn column_position(tx: &Transaction<'_>, e: &BoardEdit) -> Result<i64> {
