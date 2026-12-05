@@ -16,13 +16,13 @@ pub(super) fn parse_openai(v: &Value) -> Snapshot {
     };
     let mut windows = Vec::new();
     for (field, fallback_key, fallback_label) in [
-        ("primary_window", OPENAI_SESSION, "session"),
-        ("secondary_window", OPENAI_WEEK, "weekly"),
+        ("primary_window", OPENAI_SESSION, "OpenAI session"),
+        ("secondary_window", OPENAI_WEEK, "OpenAI weekly"),
     ] {
         let w = &limits[field];
         let Some(pct) = percent(w) else { continue };
         let (key, label) = if w["limit_window_seconds"].as_u64() == Some(7 * 24 * 60 * 60) {
-            (OPENAI_WEEK, "weekly")
+            (OPENAI_WEEK, "OpenAI weekly")
         } else {
             (fallback_key, fallback_label)
         };
@@ -88,7 +88,7 @@ pub(super) fn parse_credits(v: &Value) -> Snapshot {
         fetched_ms: unix_ms(),
         windows: vec![Window {
             key: OPENROUTER_BALANCE.into(),
-            label: "balance".into(),
+            label: "OpenRouter balance".into(),
             // With no purchased credits, the remaining balance is zero.
             // Show 100% spent so an empty account does not appear full.
             pct: if credits > 0.0 {
@@ -193,7 +193,7 @@ fn spend(v: &Value) -> Option<Window> {
 
     Some(Window {
         key: CLAUDE_SPEND.into(),
-        label: "extra usage".into(),
+        label: "Claude extra usage".into(),
         pct,
         unit: if limit.is_some() {
             Unit::Usd
@@ -226,20 +226,35 @@ fn family(name: &str) -> Option<(String, String, u64)> {
     const FIVE_HOURS: u64 = 5 * 60 * 60;
     const WEEK: u64 = 7 * 24 * 60 * 60;
     if name == "five_hour" {
-        return Some((CLAUDE_SESSION.into(), "session".into(), FIVE_HOURS));
+        return Some((CLAUDE_SESSION.into(), "Claude session".into(), FIVE_HOURS));
     }
 
     if name == "seven_day" {
-        return Some((CLAUDE_WEEK.into(), "week".into(), WEEK));
+        return Some((CLAUDE_WEEK.into(), "Claude weekly".into(), WEEK));
     }
     let model = name
         .strip_prefix("seven_day_")
         .filter(|model| !model.is_empty())?;
     Some((
         format!("claude_week_{model}"),
-        format!("week ({})", model.replace('_', " ")),
+        format!("Claude {} weekly", title_words(model)),
         WEEK,
     ))
+}
+
+/// `oauth_apps` becomes `Oauth Apps`, so a model window reads like the built-in names.
+fn title_words(name: &str) -> String {
+    name.split('_')
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let mut chars = word.chars();
+            chars
+                .next()
+                .map(|first| first.to_uppercase().chain(chars).collect::<String>())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Read a percentage: 52.0 means 52%. Response headers use fractions instead.

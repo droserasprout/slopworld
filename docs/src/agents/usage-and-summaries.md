@@ -36,7 +36,7 @@ during a poll become available in Usage settings but start with polling disabled
 
 | Provider | Available usage | Default |
 | --- | --- | --- |
-| Anthropic | Session and weekly windows, Claude balance | Disabled |
+| Anthropic | Session and weekly windows, Claude extra usage | Disabled |
 | OpenAI / Codex | Account windows; free plans may expose only weekly usage | Disabled |
 | OpenRouter | Balance | Disabled; enable `openrouter_balance` |
 
