@@ -5,7 +5,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { AppContext } from "../app/context";
 import { Value } from "../hub/value";
 import { describeError } from "../protocol/wire";
-import { showAlert } from "../ui/kit/prompts";
 
 export const windowError = new Value("");
 
@@ -25,18 +24,8 @@ export function bindWindow(app: AppContext): void {
     ]);
   };
 
+  // Closing never asks first: the web client dropped the mod's "Ask before exiting".
   if (hub.transport.kind === "browser") {
-    const ask = (event: BeforeUnloadEvent) => {
-      if (preferences.layers.get().device.askOnExit === false) return;
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    const setPrompt = () => {
-      window.removeEventListener("beforeunload", ask);
-      if (preferences.layers.get().device.askOnExit !== false) window.addEventListener("beforeunload", ask);
-    };
-    preferences.layers.subscribe(setPrompt);
-    setPrompt();
     window.addEventListener("pagehide", (event) => { if (!event.persisted) void stop(); });
     return;
   }
@@ -66,7 +55,6 @@ export function bindWindow(app: AppContext): void {
   preferences.layers.subscribe(apply);
   apply();
   let closing = false;
-  let asking = false;
   const close = async () => {
     if (closing) return;
     closing = true;
@@ -80,13 +68,6 @@ export function bindWindow(app: AppContext): void {
   };
   void desktop.onCloseRequested((event) => {
     event.preventDefault();
-    if (closing || asking) return;
-    if (preferences.layers.get().device.askOnExit === false) {
-      void close();
-      return;
-    }
-    asking = true;
-    showAlert({ message: "Exit SlopWorld?", primary: "Exit", secondary: "Cancel",
-      onPrimary: () => { asking = false; void close(); }, onSecondary: () => { asking = false; } });
+    void close();
   }).catch((error) => windowError.set(describeError(error)));
 }
