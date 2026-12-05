@@ -98,6 +98,11 @@ shells, and serves Vite on loopback for the duration of the suite. Set
 `SLOPWORLD_E2E_SLOPD` to the absolute path of an existing, compatible daemon
 binary to skip the build.
 
+Set `SLOPWORLD_E2E_PREVIEW=1` to build the client and serve it with `vite preview`
+instead. Time anything against that: Solid's development build instruments every
+computation, and a 2,000-row Git tree takes about 4.6 s to draw there against 0.4 s
+in production.
+
 For a compatible system Chromium, set
 `SLOPWORLD_E2E_CHROMIUM=/usr/bin/chromium` when running the suite. Otherwise,
 `just client-e2e-browser` downloads Playwright's pinned headless Chromium to
