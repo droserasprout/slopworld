@@ -1,5 +1,7 @@
 # File reader lifetime
 
+> **Retired 2026-12-05.** The mod code this note describes was deleted after the TS client in `web/` reached verified parity. Its rules now live in `web/src/` (see the module headers there); keep this note only as history until the mod is gone.
+
 `FileReaders` owns shared Files/Git readers; Search has a separate collection.
 `FilesViewerController` owns native handoffs. Each collection has one replaceable
 preview plus pinned readers. Source and diff identities stay distinct. Tab/focus

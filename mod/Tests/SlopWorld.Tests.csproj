@@ -69,16 +69,6 @@
       <Private>true</Private>
     </Reference>
     <!-- Use the shipped parser and deterministic text metrics. -->
-    <Compile Include="../Source/SlopWorld/UI/Readers/CodeHighlight.cs" Link="Source/CodeHighlight.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Readers/SessionRowAction.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Readers/ReaderDismissal.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Readers/ReaderReplacement.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Readers/ReaderRow.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Workspace/PanelStatus.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Readers/Pager.cs" Link="Source/Pager.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Readers/ReaderSessionVisibility.cs" Link="Source/ReaderSessionVisibility.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Readers/OpenFilesVisibility.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Readers/PagerTabs.cs" Link="Source/PagerTabs.cs" />
     <Compile Include="../Source/SlopWorld/Settings/OptionLabels.cs" />
     <Compile Include="../Source/SlopWorld/Settings/PreferenceFormats.cs" Link="Source/Settings/PreferenceFormats.cs" />
     <Compile Include="../Source/SlopWorld/Settings/WorkspacePreferences.cs" Link="Source/Settings/WorkspacePreferences.cs" />
@@ -91,8 +81,6 @@
     <Compile Include="../Source/SlopWorld/Settings/VisualEffectsMode.cs" />
     <Compile Include="../Source/SlopWorld/Settings/FramePolicy.cs" Link="Source/Settings/FramePolicy.cs" />
     <Compile Include="../Source/SlopWorld/Sim/Lifecycle/PeriodicWork.cs" Link="Source/Sim/Lifecycle/PeriodicWork.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Readers/ReaderFileTarget.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Readers/RoutedSessionRows.cs" Link="Source/UI/Readers/RoutedSessionRows.cs" />
     <Compile Include="../Source/SlopWorld/UI/Terminal/Rendering/TerminalRepaint.cs" Link="Source/UI/Terminal/Rendering/TerminalRepaint.cs" />
     <!-- Keep the tests independent of the game-bound mod assembly. -->
     <Compile Include="../Source/SlopWorld/Serialization/Toml.cs" Link="Source/Serialization/Toml.cs" />
@@ -111,7 +99,6 @@
     <Compile Include="../Source/SlopWorld/UI/Text/TextSymbolData.cs" />
     <Compile Include="../Source/SlopWorld/UI/Text/TextSpriteCatalog.cs" Link="Source/UI/Text/TextSpriteCatalog.cs" />
     <Compile Include="../Source/SlopWorld/UI/Text/TextSpriteData.cs" Link="Source/UI/Text/TextSpriteData.cs" />
-    <Compile Include="../Source/SlopWorld/UI/Readers/PagerCommands.cs" Link="Source/UI/Readers/PagerCommands.cs" />
     <Compile Include="../Source/SlopWorld/Platform/Processes/SystemProcessRunner.cs" />
   </ItemGroup>
 

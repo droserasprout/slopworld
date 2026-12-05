@@ -174,6 +174,12 @@ test("stepping sessions with Alt+X from a pager pane stops no session it passes"
   await files.locator(".browse-row").filter({ hasText: "editable.txt" }).click();
   await expect(page.locator(".topbar-context")).toContainText("editable.txt", { timeout: 15_000 });
   const shown = () => page.locator(".topbar-context .topbar-name").textContent();
+  // A reader names its file in the top bar and its Open row, not its session (mod `PanelStatus`).
+  await expect(page.locator(".topbar-context .topbar-name")).toHaveText("editable.txt");
+  await expect(page.locator(".topbar-context .topbar-mark")).toHaveClass(/reader-view/);
+  await expect(page.locator(".topbar-context")).toHaveAttribute("title", /^editable\.txt\n.*\/editable\.txt\nE2E-Checkout · Main worktree\nSession: /);
+  const open = page.getByRole("tree", { name: "Agents" }).locator(".role-view.reader-view");
+  await expect(open.locator(".tree-name")).toHaveText("editable.txt");
   const alive = (name: string) => page.evaluate((session) => {
     const app = (window as unknown as { slopApp: { hub: { sessions: { get(): { name: string; runtime?: { alive: boolean } }[] } } } }).slopApp;
     return app.hub.sessions.get().find((entry) => entry.name === session)?.runtime?.alive ?? false;

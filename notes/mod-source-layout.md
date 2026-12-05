@@ -11,7 +11,8 @@ windowing and idle inhibition). The agent, project and Library editors (`UI/Agen
 `AgentPresentation.cs`, `UI/Forms`, `UI/Views/Projects`, `UI/Views/Library`, `BrowseDialog`) followed
 once `web/e2e/editors.spec.ts` covered them. `Client/Generated`, `Application/Jukebox`, `UI/Agents`,
 `UI/Browsing`, `UI/Chrome`, `UI/Dialogs`, `UI/Jukebox`, `UI/Theme`, `UI/Views/Conversation` and
-`UI/Text` except the terminal sprite owners followed on 2026-12-05, when no open ledger row read them.
+`UI/Text` except the terminal sprite owners followed on 2026-12-05, when no open ledger row read them,
+and `UI/Readers` and `UI/Workspace` once the reader rows and top bar matched (`web/src/views/readers/readerStatus.ts`).
 Rows below that name them are history. What remains is
 kept as the reference for rows still open in the parity ledger.
 Handwritten types use `SlopWorld`. The generator no longer emits C# protobuf types.

@@ -146,6 +146,10 @@ test("a Git diff runs through delta with its own line numbers", async ({ page })
     const diff = { intent: "diff" };
     await expect.poll(() => readerSession(page, diff), { timeout: 15_000 }).not.toBeNull();
     const { cmd, session } = (await readerSession(page, diff))!;
+    // The diff names its file, with the diff mark, in the top bar and the Open row.
+    await expect(page.locator(".topbar-context .topbar-name")).toHaveText("delta.txt");
+    await expect(page.locator(".topbar-context .topbar-mark")).toHaveClass(/reader-diff/);
+    await expect(page.getByRole("tree", { name: "Agents" }).locator(".role-view.reader-diff .tree-name")).toHaveText("delta.txt");
     expect(cmd).toMatch(/^env (BAT_THEME='[^']*' )?LESSANSIENDCHARS=mK DELTA_PAGER='/);
     expect(cmd).toContain("git -c delta.line-numbers=true");
     expect(cmd).toContain("core.pager=LESS=R delta --paging=always");

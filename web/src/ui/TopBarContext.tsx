@@ -1,6 +1,7 @@
 //! Top bar context (mod `TopBar.Status`): the focused session's state icon, name and
 //! title, the focused view's icon and title, or the session count and daemon status
-//! when nothing is open. Right-click opens the item's sidebar menu (`StatusMenu`).
+//! when nothing is open. File readers show their file instead of their session
+//! (`PanelStatus`, `readerStatus.ts`). Right-click opens the item's sidebar menu (`StatusMenu`).
 //! The browser tab title follows the same item.
 
 import { createEffect, Match, Show, Switch } from "solid-js";
@@ -8,8 +9,11 @@ import { useApp } from "../app/context";
 import { visibleAgentState } from "../app/services/sessions";
 import { rowSummary } from "../sidebar/agents/agentModel";
 import { viewDefinition } from "../views/registry";
-import { readerRowMenu } from "../views/files/FileMenu";
 import { sessionMenuItems } from "../views/agents/sessionActions";
+import { readerStatus, soleMainCheckout } from "../views/readers/readerStatus";
+import { viewMenuItems } from "../sidebar/agents/AgentsTree";
+import { viewNodeId } from "../sidebar/tree/nodes";
+import { viewCollection } from "../sidebar/tree/policy";
 import { openMenu } from "./kit/overlay";
 import { Icon } from "./kit/Icon";
 import { useValue } from "./reactive";
@@ -31,24 +35,43 @@ export function TopBarContext() {
     const current = pane();
     return current?.view === "terminal" ? sessions().find(({ name }) => name === current.props.session) : undefined;
   };
+  const scopes = useValue(app.services.projects.knownScopes);
+  const selected = useValue(app.services.projects.selected);
+  /** A file reader pane: what it shows, not the session that shows it. */
+  const reader = () => {
+    const current = pane();
+    if (!current) return null;
+    const scope = scopes().find(({ key }) => key === current.props.scope);
+    return readerStatus(current.view, current.props,
+      { scope, soleMain: soleMainCheckout(scope, selected()), session: current.props.session });
+  };
+  /** A host shell or errand outside the main checkout names its checkout (`PanelStatus` context). */
+  const checkout = () => {
+    const current = session();
+    if (!current || !(current.host || current.ephemeral) || !current.worktree || current.worktree === "main") return "";
+    return scopes().find(({ project, worktree }) => project === current.project && worktree === current.worktree)?.name
+      ?? current.worktree;
+  };
   // The mod counts every listed session here.
   const count = () => sessions().length;
   const menu = (event: MouseEvent) => {
     const current = pane();
     if (!current) return;
+    const status = reader();
+    if (status) {
+      event.preventDefault();
+      const node = { kind: "view" as const, id: viewNodeId(current.id), paneId: current.id, view: current.view,
+        props: current.props, collection: viewCollection(current.view, current.props),
+        pinned: current.props.pinned === "1", shown: true, children: [] };
+      openMenu(event.clientX, event.clientY, viewMenuItems(app, node, status.title));
+      return;
+    }
     if (current.view === "terminal") {
       const entry = session();
       if (!entry) return;
       event.preventDefault();
       openMenu(event.clientX, event.clientY, sessionMenuItems(app, entry));
-      return;
     }
-    const scope = app.services.projects.knownScopes.get().find(({ key }) => key === current.props.scope);
-    if (current.view !== "reader" || !scope || !current.props.path) return;
-    event.preventDefault();
-    const collection = current.props.source === "search" ? "search" : "files";
-    openMenu(event.clientX, event.clientY, readerRowMenu(app, { scope, path: current.props.path },
-      { line: Number(current.props.line) || undefined, collection, nativeSource: true }));
   };
 
   // The browser tab names the same item, then the daemon host: tabs on several
@@ -57,7 +80,8 @@ export function TopBarContext() {
   const liveTitles = useValue(app.hub.terminalTitles);
   const tabTitle = () => {
     const current = pane();
-    const name = session()?.name ?? (current ? viewDefinition(current.view)?.title(current.props) ?? current.view : "");
+    const name = reader()?.title ?? session()?.name
+      ?? (current ? viewDefinition(current.view)?.title(current.props) ?? current.view : "");
     const hostname = host()?.hostname ?? "";
     return [name, hostname, "SlopWorld"].filter(Boolean).join(" · ");
   };
@@ -66,8 +90,22 @@ export function TopBarContext() {
   return (
     <span class={["topbar-context", { centered: preferences().device.statusbarSummaryPosition === "center",
       "clock-centered": preferences().device.statusbarClockPosition === "center" }]} aria-live="polite"
-      onContextMenu={menu}>
+      onContextMenu={menu} title={reader()?.tooltip}>
       <Switch>
+        <Match when={reader()}>
+          {(status) => (
+            <>
+              <span class={["topbar-mark", `reader-${status().action}`]} aria-hidden="true"><Icon slot={status().icon} /></span>
+              <span class="topbar-name">{status().title}</span>
+              <Show when={status().context || status().mainRoot}>
+                <span class="topbar-tail">
+                  <Show when={status().mainRoot}><span class="topbar-root" title="Main checkout"><Icon slot="root" /></span></Show>
+                  {status().context}
+                </span>
+              </Show>
+            </>
+          )}
+        </Match>
         <Match when={session()}>
           {(current) => {
             const state = () => visibleAgentState(current());
@@ -77,7 +115,8 @@ export function TopBarContext() {
                   <Icon slot={current().host ? "terminal" : "agents"} />
                 </span>
                 <span class="topbar-name">{current().name}</span>
-                <span class="topbar-tail">{rowSummary(current(), host()?.hostname ?? "", liveTitles().get(current().name)) || state()}</span>
+                <span class="topbar-tail">{[rowSummary(current(), host()?.hostname ?? "", liveTitles().get(current().name)) || state(),
+                  checkout()].filter(Boolean).join(" · ")}</span>
               </>
             );
           }}

@@ -349,3 +349,7 @@ input, textarea, select { font: inherit; color: inherit; }
     transition-duration: 0.01ms !important; scroll-behavior: auto !important;
   }
 }
+/* Top bar reader marks share the Open rows' action tint (`ReaderRowChrome.Tint`). */
+.topbar-mark.reader-edit { color: var(--warning); }
+.topbar-mark.reader-diff { color: var(--idle); }
+.topbar-root { display: inline-flex; vertical-align: middle; margin-inline-end: var(--space-1); }

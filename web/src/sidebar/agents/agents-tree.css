@@ -83,5 +83,8 @@
 .role-view .tree-name { color: var(--fg-muted); }
 .role-view.shown .tree-name { color: var(--fg); }
 .role-view.preview .tree-name { font-style: italic; }
+/* Reader marks tint by action, as the mod's `ReaderRowChrome.Tint`: edits warn, diffs inform. */
+.role-view.reader-edit .tree-mark { color: var(--warning); }
+.role-view.reader-diff .tree-mark { color: var(--idle); }
 .tree-row.current { background: var(--selection); }
 .tree-row.open:not(.role-view) .tree-name { font-weight: 600; }

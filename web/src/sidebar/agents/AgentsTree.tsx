@@ -12,6 +12,7 @@ import { openMenu, openMenuUnder, type MenuItem } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import { readerRowMenu } from "../../views/files/FileMenu";
 import { pinFileView } from "../../views/readers/targets";
+import { readerStatus, soleMainCheckout } from "../../views/readers/readerStatus";
 import { confirmDialog } from "../../ui/kit/prompts";
 import { runSessionAction } from "../../views/agents/sessionUi";
 import { viewDefinition } from "../../views/registry";
@@ -408,11 +409,61 @@ function dismissView(app: AppContext, node: ViewNode): void {
   if (node.paneId && !isEditor(node)) app.workspace.close(node.paneId);
 }
 
+/** A file or pane row's menu, also opened from the top bar (mod `Sidebar.OpenFileMenu`). */
+export function viewMenuItems(app: AppContext, node: ViewNode, title: string): MenuItem[] {
+  const editor = isEditor(node);
+  const preview = node.collection !== null && !node.pinned;
+  const dismiss = () => dismissView(app, node);
+  const scope = app.services.projects.knownScopes.get().find(({ key }) => key === node.props.scope);
+  const isFileView = node.view === "reader" || (node.view === "terminal" && !!node.props.reader);
+  /** Session controls after the file actions. */
+  const sessionTail = (): MenuItem[] => {
+    if (!editor) {
+      return [
+        ...(preview ? [{ label: "Keep open", run: () => pinFileView(app, node.paneId) }] : []),
+        { label: "Close", run: dismiss },
+      ];
+    }
+    const session = app.hub.sessions.get().find(({ name }) => name === node.props.session);
+    const items: MenuItem[] = [{ label: "Terminal", run: () => showView(app, node) }];
+    if (!session) return items;
+    if (session.runtime?.alive) {
+      items.push({
+        label: "Stop editor",
+        run: () => confirmDialog(`Stop editor for '${node.props.path || title}'? Unsaved work will be lost.`,
+          () => runSessionAction(app, session, "stop"), true),
+      });
+    } else items.push({ label: "Start", run: () => runSessionAction(app, session, "start") });
+    return items;
+  };
+  if (isFileView && scope && node.props.path) {
+    const line = Number(node.props.line) || undefined;
+    const collection = node.collection === "search" ? "search" : "files";
+    // A native Markdown preview offers its source in the pager.
+    const nativeSource = node.view === "reader";
+    const items = readerRowMenu(app, { scope, path: node.props.path }, { line, collection, nativeSource });
+    if (items.length) items.push({ label: "", separator: true });
+    return [...items, ...sessionTail()];
+  }
+  return [
+    { label: "Show", run: () => showView(app, node) },
+    ...(node.collection ? [{ label: "Keep open", disabled: node.pinned, run: () => pinFileView(app, node.paneId) }] : []),
+    { label: "Close", run: dismiss },
+  ];
+}
+
 function ViewRow(props: { node: ViewNode; current: boolean; cursor: boolean; onPick: () => void }) {
   const app = useApp();
   const scopes = useValue(app.services.projects.knownScopes);
+  const selected = useValue(app.services.projects.selected);
   const definition = () => viewDefinition(props.node.view);
-  const title = () => definition()?.title(props.node.props) ?? props.node.view;
+  /** File readers name their file and show their action (mod `GhostText`, `ReaderRowChrome`). */
+  const reader = () => {
+    const scope = scopes().find(({ key }) => key === props.node.props.scope);
+    return readerStatus(props.node.view, props.node.props,
+      { scope, soleMain: soleMainCheckout(scope, selected()), session: props.node.props.session });
+  };
+  const title = () => reader()?.title ?? definition()?.title(props.node.props) ?? props.node.view;
   const preview = () => props.node.collection !== null && !props.node.pinned;
   /** Native readers and host pager/editor terminals name a checkout file. */
   const isFileView = () => props.node.view === "reader" || (props.node.view === "terminal" && !!props.node.props.reader);
@@ -422,48 +473,12 @@ function ViewRow(props: { node: ViewNode; current: boolean; cursor: boolean; onP
   };
   const editor = () => isEditor(props.node);
   const dismiss = () => dismissView(app, props.node);
-  const menu = (x: number, y: number) => {
-    const scope = scopes().find(({ key }) => key === props.node.props.scope);
-    if (isFileView() && scope && props.node.props.path) {
-      const line = Number(props.node.props.line) || undefined;
-      const collection = props.node.collection === "search" ? "search" : "files";
-      // A native Markdown preview offers its source in the pager.
-      const nativeSource = props.node.view === "reader";
-      const items = readerRowMenu(app, { scope, path: props.node.props.path }, { line, collection, nativeSource });
-      if (items.length) items.push({ label: "", separator: true });
-      openMenu(x, y, [...items, ...sessionTail()]);
-      return;
-    }
-    openMenu(x, y, [
-      { label: "Show", run: () => showView(app, props.node) },
-      ...(props.node.collection ? [{ label: "Keep open", disabled: props.node.pinned, run: () => pinFileView(app, props.node.paneId) }] : []),
-      { label: "Close", run: dismiss },
-    ]);
-  };
-  /** Session controls after the file actions (mod `Sidebar.OpenFileMenu`). */
-  const sessionTail = (): MenuItem[] => {
-    if (!editor()) {
-      return [
-        ...(preview() ? [{ label: "Keep open", run: () => pinFileView(app, props.node.paneId) }] : []),
-        { label: "Close", run: dismiss },
-      ];
-    }
-    const session = app.hub.sessions.get().find(({ name }) => name === props.node.props.session);
-    const items: MenuItem[] = [{ label: "Terminal", run: () => showView(app, props.node) }];
-    if (!session) return items;
-    if (session.runtime?.alive) {
-      items.push({
-        label: "Stop editor",
-        run: () => confirmDialog(`Stop editor for '${props.node.props.path || title()}'? Unsaved work will be lost.`,
-          () => runSessionAction(app, session, "stop"), true),
-      });
-    } else items.push({ label: "Start", run: () => runSessionAction(app, session, "start") });
-    return items;
-  };
+  const menu = (x: number, y: number) => openMenu(x, y, viewMenuItems(app, props.node, title()));
   return (
     <li id={rowDomId(props.node.id)} role="treeitem" data-pane={props.node.paneId}
-      class={["tree-row", "role-view", { preview: preview(), shown: props.node.shown, current: props.current, cursor: props.cursor }]}
-      title={`${definition()?.tooltip?.(props.node.props) ?? title()}${editor() ? "\n\nEditor. Stop it from the menu." : props.node.collection ? props.node.pinned
+      class={["tree-row", "role-view", reader() && `reader-${reader()!.action}`,
+        { preview: preview(), shown: props.node.shown, current: props.current, cursor: props.cursor }]}
+      title={`${reader()?.tooltip ?? definition()?.tooltip?.(props.node.props) ?? title()}${editor() ? "\n\nEditor. Stop it from the menu." : props.node.collection ? props.node.pinned
         ? "\n\nPinned. Middle-click to close."
         : "\n\nPreview. Double-click to keep it open. Middle-click to close." : ""}`}
       onClick={() => { props.onPick(); showView(app, props.node); }}
@@ -473,7 +488,7 @@ function ViewRow(props: { node: ViewNode; current: boolean; cursor: boolean; onP
       onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
       onAuxClick={(event) => { if (event.button === 1) dismiss(); }}
       onContextMenu={(event) => { event.preventDefault(); props.onPick(); menu(event.clientX, event.clientY); }}>
-      <span class="tree-mark" aria-hidden="true"><Icon slot={definition()?.icon ?? "dot"} /></span>
+      <span class="tree-mark" aria-hidden="true"><Icon slot={reader()?.icon ?? definition()?.icon ?? "dot"} /></span>
       <span class="tree-line tree-text">
         <span class="tree-name">{title()}</span>
         <Show when={context()}><span class="tree-context">{context()}</span></Show>
