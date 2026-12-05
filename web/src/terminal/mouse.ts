@@ -46,8 +46,7 @@ export class TerminalWheel {
 
 /**
  * Wheel travel waiting for the next animation frame. Several wheel events in one
- * frame move the view once, by their sum. Nothing is eased: like the mod's
- * `SmoothScroll.SpendWheel`, a notch lands at once and smoothness comes from the
+ * frame move the view once, by their sum. Nothing is eased: a notch lands at once and smoothness comes from the
  * fractional position, so the view never trails the hand.
  */
 export class PendingScroll {

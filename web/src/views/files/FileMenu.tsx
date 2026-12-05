@@ -1,4 +1,4 @@
-//! Path menus and host/file mutations (mod `FilesActions`). Menus capture the checkout
+//! Path menus and host/file mutations. Menus capture the checkout
 //! and path when they open. Successful mutations refresh Files, Search and Git, since
 //! each can show the changed path.
 
@@ -33,8 +33,7 @@ function refreshAfterFileAction(app: AppContext): void {
 }
 
 /**
- * Show a file in its reader: Markdown and images natively, other text in the pager
- * (mod `FilesViewerController.ViewFile`).
+ * Show a file in its reader: Markdown and images natively, other text in the pager.
  */
 export function viewFile(app: AppContext, target: FileTarget, line = 0, collection: ReaderCollection = "files", pinned = false): void {
   if (useNativePreview(baseName(target.path), line)) {
@@ -44,7 +43,7 @@ export function viewFile(app: AppContext, target: FileTarget, line = 0, collecti
   attempt("Could not open the reader", () => viewInPager(app, target, { line, collection, pinned }))();
 }
 
-/** A row click (mod `FilesViewerController.Open`): viewable files only. */
+/** A row click: viewable files only. */
 export function openFile(app: AppContext, target: FileTarget, pinned = false): void {
   if (canView(baseName(target.path))) viewFile(app, target, 0, "files", pinned);
 }
@@ -210,7 +209,7 @@ export function fileMenu(app: AppContext, target: FileTarget, directory: boolean
   return items;
 }
 
-/** Reveal a path in the Files tab (mod `FilesBrowser.FocusPath`). */
+/** Reveal a path in the Files tab. */
 export function focusInFiles(app: AppContext, target: FileTarget): void {
   app.services.files.reveal(target);
   app.workspace.openSidebarTab("files");

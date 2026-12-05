@@ -1,5 +1,4 @@
-//! Library execution and management (mod `LibraryActions`, `LibraryView.Interaction`
-//! menus, `LibraryRowEffects`). The sidebar's buttons and menus act through here.
+//! Library execution and management. The sidebar's buttons and menus act through here.
 
 import type { AppContext } from "../../app/context";
 import { requireConnection } from "../../app/services/connection";
@@ -18,7 +17,7 @@ import { presetRequest } from "../settings/PresetEditor";
 import { openSettings } from "../settings/SettingsView";
 import { editLibraryItem } from "./LibraryEditor";
 
-/** Menus open at the pointer, as the mod's `UiMenu` does. */
+/** Menus open at the pointer. */
 let pointer = { x: 0, y: 0 };
 if (typeof window !== "undefined") {
   window.addEventListener("pointerdown", (event) => { pointer = { x: event.clientX, y: event.clientY }; }, true);
@@ -134,7 +133,7 @@ export function worktreeMenu(app: AppContext, projectName: string, tree: { id: s
   if (tree.id !== "main") {
     items.push({
       label: "Remove",
-      // The daemon refuses to remove an attached worktree; the mod ignores the click.
+      // The daemon refuses to remove an attached worktree; the click does nothing.
       disabled: tree.attachments.length > 0,
       tip: tree.attachments.length ? `Attached: ${tree.attachments.join(", ")}` : undefined,
       run: () => confirmDialog(

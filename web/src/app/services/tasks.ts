@@ -1,5 +1,5 @@
-//! Task mailbox queries and operations, plus the mailbox semantics of one record
-//! (mod `TaskInfo`, `TaskStore`). Task records have no socket update event, so the
+//! Task mailbox queries and operations, plus the mailbox semantics of one record.
+//! Task records have no socket update event, so the
 //! feed polls every ten seconds while a reader holds it.
 
 import type { Hub } from "../../hub/hub";

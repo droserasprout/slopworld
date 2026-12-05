@@ -30,7 +30,7 @@ export function App() {
   };
   const sidebarVisible = useValue(app.workspace.sidebarVisible);
 
-  // Ctrl+sidebar key (mod `Sidebar.FocusLast`): with the sidebar view's current
+  // Ctrl+sidebar key: with the sidebar view's current
   // binding, jump to that view's latest target instead of toggling the view.
   const focusLastCommand = (chord: string) => {
     if (!chord.startsWith("Ctrl+")) return null;

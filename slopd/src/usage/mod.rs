@@ -54,7 +54,7 @@ pub struct Window {
     pub amount: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<f32>,
-    /// Time until reset. The mod uses its own clock to update the countdown between snapshots.
+    /// Time until reset. The client uses its own clock to update the countdown between snapshots.
     pub resets_in: Option<u64>,
     /// The window's whole length, when the provider states it: with `resets_in`, where
     /// in the window now is.
@@ -62,7 +62,7 @@ pub struct Window {
     pub period_secs: Option<u64>,
 }
 
-/// A daemon-owned usage row definition. The mod may choose icons and wording, but never
+/// A daemon-owned usage row definition. Clients may choose icons and wording, but never
 /// reconstructs provider/default-poll/rank policy from a key prefix.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct CatalogEntry {
@@ -100,7 +100,7 @@ pub struct Snapshot {
     pub error: Option<String>,
     /// The daemon reads this value from the credentials file. Examples include "pro" and "max".
     pub plan: String,
-    /// Unix millis of the last successful poll, so the mod can age the numbers.
+    /// Unix millis of the last successful poll, so the client can age the numbers.
     pub fetched_ms: u64,
     /// Last successful poll per provider, preserved when its values survive a failed poll.
     pub source_fetched_ms: HashMap<String, u64>,
@@ -112,7 +112,7 @@ pub struct Snapshot {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<String>,
     /// Enabled sources whose last poll failed.
-    /// `ok` describes the combined display. This list lets the mod dim only providers with outdated data.
+    /// `ok` describes the combined display. This list lets the client dim only providers with outdated data.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub failed_sources: Vec<String>,
     pub windows: Vec<Window>,

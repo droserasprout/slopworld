@@ -1,4 +1,4 @@
-//! Command palette (mod `CommandPalette`): fuzzy search over registered commands with
+//! Command palette: fuzzy search over registered commands with
 //! recent ones first, and nested, filterable levels for commands that pick a target.
 //! Each level keeps its filter and selection while a deeper one is open; Escape or
 //! Backspace on an empty filter goes back. Ranking lives in `workspace/paletteSearch`.
@@ -30,7 +30,7 @@ export function openPaletteAt(app: AppContext, level: PaletteLevel): void {
 }
 
 /**
- * A command that picks its target in a palette level (mod `CommandDef.For*`). The
+ * A command that picks its target in a palette level. The
  * rows are built when the level opens; `empty` is the disabled placeholder row.
  */
 export function pickerCommand<T>(app: AppContext, spec: {
@@ -61,7 +61,7 @@ const HISTORY_KEY = "slopworld.palette.history";
 /** Rows a PgUp / PgDn moves. */
 const PAGE = 10;
 
-/** Group headings follow the mod's catalog order; other groups follow it. */
+/** Group headings follow the catalog order; other groups follow it. */
 const GROUP_ORDER = ["Create", "Agent", "Project", "Navigation", "Task", "View", "Terminal", "Library", "Host",
   "Daemon", "Refresh", "Search", "Git", "Focus", "Settings", "Configuration", "Help", "Jukebox"];
 
@@ -159,7 +159,7 @@ function PaletteBody() {
     paletteStart.set(null);
     if (start) startAt(start);
     input.focus();
-    // Pickers list the task board as it stands; read it again on open, as the mod does.
+    // Pickers list the task board as it stands; read it again on open.
     void app.services.tasks.feed.refresh().catch(() => {});
     void app.services.library.items.refresh().catch(() => {});
     const commands = app.commands.subscribe(() => setRevision((r) => r + 1));

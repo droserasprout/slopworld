@@ -1,4 +1,4 @@
-//! Files sidebar (mod `FilesBrowser`, `FilesStore`): checkout headings, then a lazy tree.
+//! Files sidebar: checkout headings, then a lazy tree.
 //! Folders retain their listing only while expanded; loaded listings are polled because
 //! the daemon has no filesystem event stream.
 
@@ -41,7 +41,7 @@ export const filesTab: SidebarTab = {
   folds: fileFolds,
 };
 
-/** Fold all and the Dotfiles / Gitignored filter (mod `Sidebar.DrawFilesActions`). */
+/** Fold all and the Dotfiles / Gitignored filter. */
 function FilesActions() {
   const { services: { files, preferences, projects } } = useApp();
   const collapsed = useValue(files.folds.collapsed);
@@ -76,7 +76,7 @@ function FilesTab() {
   const scopes = useValue(projects.selected);
   const storage = useValue(projects.storageFocus);
   const collapsed = useValue(files.folds.collapsed);
-  // Diff buttons follow the cached Git status, as in the mod.
+  // Diff buttons follow the cached Git status.
   const repos = useValue(app.services.git.repos);
   const emptyReason = useEmptyReason();
   const headings = () => (repos(), checkoutHeadings(scopes(), (scope) => app.services.git.branch(scope) ?? scope.branch));
@@ -116,8 +116,7 @@ function FilesTab() {
 }
 
 /**
- * A storage folder as the only root (mod `FilesStore.FocusDirectory`). The mod left it
- * only through a reveal; the heading menu also offers the way back to the checkouts.
+ * A storage folder as the only root. A reveal leaves it, and the heading menu also offers the way back to the checkouts.
  */
 function StorageRoot(props: { scope: BrowseScope }) {
   const app = useApp();

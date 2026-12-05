@@ -59,7 +59,7 @@ function TerminalView(props: ViewProps) {
   let focusRevision = 0;
   let compositionTimer = 0;
 
-  // A stopped session shows the mod's session actions instead of a dead screen.
+  // A stopped session shows the session actions instead of a dead screen.
   const sessionList = useValue(app.hub.sessions);
   const stopped = () => {
     const current = sessionList().find((item) => item.name === name());
@@ -151,7 +151,7 @@ function TerminalView(props: ViewProps) {
     const run = target.runId;
     pasteQueue.perform(() => {
       if (feed !== target || run !== target.runId) return;
-      // The hub drops input while offline; count it for the banner, as the mod does.
+      // The hub drops input while offline; count it for the banner.
       if (generation !== app.hub.generation || !target.keys(keys, literal)) {
         setDropped((count) => count + (literal ? keys.reduce((sum, key) => sum + scalarCount(key), 0) : keys.length));
       }

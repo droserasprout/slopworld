@@ -52,7 +52,7 @@ export function GeneralSettings() {
   </>;
 }
 
-/** Configuration: Edit config.toml (mod `ConfigWindow.Open`). */
+/** Configuration: Edit config.toml. */
 export function openConfigWindow(): void {
   openDialog("Edit config.toml", () => <ConfigWindow />, { wide: true, resizable: true });
 }

@@ -1,10 +1,9 @@
-//! Host reader sessions: the pager, editor and diff terminals the mod opens for files
-//! (mod `Pager`, `PagerTabs`, `FilesViewerController.EditFile`, `GitView.OpenDiff`).
+//! Host reader sessions: the pager, editor and diff terminals opened for files.
 //!
 //! A reader is a host shell session with an `intent` and reader metadata, shown in a
 //! terminal pane whose props name its preview collection. Pager and diff readers
 //! belong to their pane: replacing or closing it stops the session (`Pager.StopIf`).
-//! Editors are pinned and outlive their pane, as editor tabs do in the mod.
+//! Editors are pinned and outlive their pane.
 
 import type { AppContext } from "../../app/context";
 import { requireConnection } from "../../app/services/connection";
@@ -102,7 +101,7 @@ export function restartable(props: Readonly<Record<string, string>>): boolean {
 
 /**
  * Start a pager or diff again in the same pane, with the current commands and theme:
- * on a changed file (mod `Pager.RefreshIfChanged`) or new reader settings
+ * on a changed file or new reader settings
  * (`RestartForAppearance`). The old session stops once no pane shows it
  * (`watchReaderPanes`). Resolves false when the pane moved on meanwhile; the new
  * session is then stopped.
@@ -136,7 +135,7 @@ export async function restartReader(app: AppContext, paneId: string, props: Read
   return true;
 }
 
-/** Offer to restart open pagers and diffs after reader settings change (mod `ReaderAppearance.OfferRestart`). */
+/** Offer to restart open pagers and diffs after reader settings change. */
 export function offerReaderRestart(app: AppContext): void {
   const layout = app.workspace.layout.get();
   if (!layout) return;
@@ -161,7 +160,7 @@ export function offerReaderRestart(app: AppContext): void {
 }
 
 /**
- * View a file in the configured pager (mod `Pager.ViewFile` / `ViewFileAt`). An open
+ * View a file in the configured pager. An open
  * reader for the same file is shown instead; a line jump reuses it with `<line>g`.
  */
 export async function viewInPager(
@@ -186,7 +185,7 @@ export async function viewInPager(
   });
 }
 
-/** Edit a file in the configured editor on the host (mod `FilesViewerController.EditFile`). */
+/** Edit a file in the configured editor on the host. */
 export async function editFile(app: AppContext, target: FileTarget, line = 0): Promise<void> {
   const path = filePath(target);
   const readers = app.services.readers;
@@ -198,7 +197,7 @@ export async function editFile(app: AppContext, target: FileTarget, line = 0): P
   });
 }
 
-/** Open a Git diff in the delta pager. A diff always starts fresh (mod `OpenFresh`). */
+/** Open a Git diff in the delta pager. A diff always starts fresh. */
 export async function openPagerDiff(app: AppContext, diff: {
   scope: BrowseScope; command: string; label: string; key: string; readerPath: string; path: string; pinned?: boolean;
 }): Promise<void> {
@@ -233,7 +232,7 @@ function daemonReader(app: AppContext, name: string): boolean {
   return !!session?.runtime?.alive && session.host && OWNED.has(session.intent);
 }
 
-/** Stop a pager or diff session once no pane shows it (mod `Pager.StopIf`). */
+/** Stop a pager or diff session once no pane shows it. */
 export function watchReaderPanes(app: AppContext): () => void {
   let previous = ownedSessions(app.workspace.layout.get());
   const closeGone = closeEndedReaders(app);
@@ -254,8 +253,8 @@ export function watchReaderPanes(app: AppContext): () => void {
 }
 
 /**
- * Close a reader pane once the daemon drops its session: the mod lists pager and
- * editor rows from their sessions, so a stopped (ephemeral, removed) reader leaves
+ * Close a reader pane once the daemon drops its session: pager and
+ * editor rows are listed from their sessions, so a stopped (ephemeral, removed) reader leaves
  * with its tab. Only a session seen listed and then gone counts; a reader launch
  * waits for the catalog to list its session before the pane opens.
  */

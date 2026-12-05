@@ -4,7 +4,7 @@
 //! (preferences) replace a command's chords by ID. The workspace's global key
 //! handler resolves a chord to at most one enabled command; terminals forward every
 //! other key to the application, so default chords stay on F-keys, Alt and
-//! Ctrl+backquote, matching the mod.
+//! Ctrl+backquote.
 
 /** A palette level entry: a choice that runs, or opens a nested level. */
 export interface CommandChoice {
@@ -21,12 +21,12 @@ export interface Command {
   readonly id: string;
   readonly title: string;
   readonly category?: string;
-  /** The palette row when it is not "Category: Title" (mod "Add…"). */
+  /** The palette row when it is not "Category: Title" ("Add…"). */
   readonly label?: string;
-  /** The palette heading when it is not the category (mod "Refresh" for "Agents: Refresh"). */
+  /** The palette heading when it is not the category ("Refresh" for "Agents: Refresh"). */
   readonly group?: string;
   /**
-   * Choosing the command opens these as a palette level (mod `CommandDef.SubAction`),
+   * Choosing the command opens these as a palette level,
    * such as a task picker. A chord opens the palette at that level; `run` is unused.
    */
   readonly children?: () => CommandChoice[];

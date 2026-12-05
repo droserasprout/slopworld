@@ -1,4 +1,4 @@
-//! Usage figures as the readout shows them (mod `UsageReadout`). The daemon sends
+//! Usage figures as the readout shows them. The daemon sends
 //! spent amounts; "left" is worked out here, floored at zero since a window can be
 //! spent past its limit.
 
@@ -71,7 +71,7 @@ export function resetText(snapshot: UsageSnapshot, row: UsageRow, now: number): 
 /**
  * A row is stale when the daemon marks it or its provider failed. Without a failure
  * report it is stale once it has missed a poll: older than twice its provider's poll
- * interval (Anthropic never polls under five minutes), and never sooner than the mod's
+ * interval (Anthropic never polls under five minutes), and never sooner than
  * 150 s, which is also the whole rule for a daemon that sends no intervals.
  */
 export function rowStale(snapshot: UsageSnapshot, row: UsageRow, now: number): boolean {

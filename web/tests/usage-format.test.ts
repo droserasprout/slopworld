@@ -56,7 +56,7 @@ describe("usage figures", () => {
     expect(rowStale(snapshot, row, 1000 + 240_000)).toBe(false);
     expect(rowStale(snapshot, row, 1000 + 500_000)).toBe(false);
     expect(rowStale(snapshot, row, 1000 + 601_000)).toBe(true);
-    // A fast poller still gets the mod's 150 s floor.
+    // A fast poller still gets the 150 s floor.
     const fast = create(UsageSnapshotSchema, { fetchedMs: 1000n, sourcePollSecs: { anthropic: 10n }, rows: [row] });
     expect(rowStale(fast, row, 1000 + 100_000)).toBe(false);
     expect(rowStale(fast, row, 1000 + 151_000)).toBe(true);

@@ -1,5 +1,4 @@
-//! The jukebox likes document (`jukebox.toml` in the data root), the file the native
-//! mod's Like appended to (`JukeboxLikeWriter`, `JukeboxHistory`). Clients capture what a
+//! The jukebox likes document (`jukebox.toml` in the data root). Clients capture what a
 //! like records; this module only appends, reads and replaces the document. Each
 //! `[[like]]` table is flat; a malformed one is skipped so one bad entry cannot hide
 //! the rest.
@@ -9,7 +8,7 @@ use std::sync::Mutex;
 
 use anyhow::{Context, Result};
 
-/// One liked track, as the mod writes it.
+/// One liked track, as a client writes it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Like {
     pub at: String,
@@ -78,7 +77,7 @@ fn append_in(path: &Path, like: &Like) -> Result<()> {
         .with_context(|| format!("writing {}", path.display()))
 }
 
-/// Replace the document when it still reads as `original` (the mod editor's check).
+/// Replace the document when it still reads as `original` (the editor's stale check).
 pub(crate) fn replace(text: &str, original: &str) -> Result<(), LikesError> {
     replace_in(&path(), text, original)
 }

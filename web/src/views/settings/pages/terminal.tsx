@@ -1,4 +1,4 @@
-//! Appearance › Terminal: terminal scheme, font and cursor (mod `TerminalPage`).
+//! Appearance › Terminal: terminal scheme, font and cursor.
 
 import { useApp } from "../../../app/context";
 import { terminalFontPreference, terminalFontSpec } from "../../../platform/fonts";

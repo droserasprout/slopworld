@@ -32,7 +32,7 @@ export function moveRect(start: Rect, dx: number, dy: number, viewport: Size, ti
 
 /**
  * Grow or shrink `start` from its bottom-right corner. The minimum never exceeds the
- * viewport (as the mod caps `minWindowSize` at the screen), and the corner never leaves it.
+ * viewport, and the corner never leaves it.
  */
 export function resizeRect(start: Rect, dx: number, dy: number, min: Size, viewport: Size): Rect {
   const minWidth = Math.min(min.width, viewport.width);

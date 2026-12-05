@@ -12,7 +12,7 @@ use super::{ApiResult, App, err};
 use crate::presets::PresetKind;
 
 /// Supply preset and command catalogs for the GUI.
-/// The mod can discover definitions added while it runs without maintaining a separate list.
+/// Clients can discover definitions added while it runs without maintaining a separate list.
 /// Include `source` to distinguish built-in definitions from user overrides.
 pub(crate) async fn presets(State(_m): State<App>) -> ApiResult<wire::PresetsReply> {
     let effective = crate::presets::table();

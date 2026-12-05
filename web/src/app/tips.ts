@@ -1,4 +1,4 @@
-//! The persona core's words (mod `Patch_LoadingTips.RandomTip`, `CoreTip.AdviceAnswers`):
+//! The persona core's words:
 //! both clients embed the canonical lists from `shared/`, so neither needs the daemon.
 
 import tipsText from "../../../shared/loading-tips.txt?raw";

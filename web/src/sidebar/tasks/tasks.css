@@ -1,4 +1,4 @@
-/* Tasks board (mod `TasksView`): a count header, then two-line rows. */
+/* Tasks board: a count header, then two-line rows. */
 .tasks-board { display: flex; flex-direction: column; min-height: 0; }
 .tasks-header {
   margin: 0 var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--line);

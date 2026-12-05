@@ -1,5 +1,4 @@
-//! Play audio on the host to keep station networking outside Unity.
-//! FMOD lacks TLS and AAC support and requires Content-Length, which Icecast omits.
+//! Play station and file audio on the host for daemon radio output.
 //! A feeder decodes URLs and files into a ring buffer suitable for audio callbacks.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -142,7 +141,7 @@ impl Audio {
     pub fn play(&self, source: &str, volume: f32) {
         if crate::runtime::is_slopcar() {
             self.reject(
-                "Audio playback is unavailable in slopcar. Playback stays in the native game.",
+                "Audio playback is unavailable in slopcar. Play on This device in the client.",
             );
             return;
         }

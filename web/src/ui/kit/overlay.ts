@@ -45,8 +45,8 @@ export interface MenuItem {
     submit(value: string): void;
   };
   /**
-   * A strip of icon buttons in one row (the mod's jukebox transport row). The pointer
-   * presses a button; keyboard navigation skips the row, as it does in the mod.
+   * A strip of icon buttons in one row (the jukebox transport row). The pointer
+   * presses a button; keyboard navigation skips the row.
    */
   readonly buttons?: readonly MenuButton[];
   run?(): void;

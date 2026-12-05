@@ -1,7 +1,6 @@
 //! Standard dialogs: alert, confirm, one-line text, file name and daemon directory browse.
 //!
-//! Mod owners: `AlertDialog`, `ConfirmDialog`, `TextDialog`, `FileNameDialog`,
-//! `BrowseDialog` + `BrowseDialogState`. Callers own field meaning and actions; these
+//! Callers own field meaning and actions; these
 //! own layout, Enter to accept, validation display and submit state.
 
 import { createSignal, For, onSettled, Show } from "solid-js";

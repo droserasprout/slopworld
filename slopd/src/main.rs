@@ -155,7 +155,7 @@ async fn main() -> Result<()> {
     // Spawn even when disabled so polling can be enabled without a restart.
     let usage = services.spawn_usage_poll(config_authority.daemon_settings());
 
-    // Monitor the jukebox. The mod selects what to play.
+    // Monitor the jukebox. The client selects what to play.
     let audio = services.spawn_music_poll();
 
     // Publish discovery information only after the listener is bound.

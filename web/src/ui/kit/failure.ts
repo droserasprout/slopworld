@@ -1,4 +1,4 @@
-//! A failed user action the user should see (mod `UiLayout.Fail`): a transient notice,
+//! A failed user action the user should see: a transient notice,
 //! not a dialog. Launch failures keep their own alert ("Session failed to start").
 
 import { describeError } from "../../protocol/wire";

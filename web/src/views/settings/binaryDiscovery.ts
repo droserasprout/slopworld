@@ -1,9 +1,8 @@
-//! The mod's PATH inventory, by the environment that uses each executable.
+//! The PATH inventory, by the environment that uses each executable.
 
 export const binaryInventory = [
   { group: "SlopWorld", name: "slopd", use: "daemon service", environment: "desktop" },
   { group: "SlopWorld", name: "slopctl", use: "agent coordination CLI", environment: "desktop" },
-  { group: "SlopWorld", name: "slopworld", use: "game launcher", environment: "desktop" },
   { group: "SlopWorld", name: "slopcar", use: "Linux sidecar launcher", environment: "desktop" },
   { group: "Runtime", name: "tmux", use: "session multiplexer", environment: "daemon" },
   { group: "Runtime", name: "bwrap", use: "sandbox isolation", environment: "daemon" },

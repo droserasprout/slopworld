@@ -1,6 +1,6 @@
 //! Reader pane identities, preview slots, and the terminal link handoff.
 //!
-//! Open files follow the mod's pager tabs: each collection (Files and Git share
+//! Open files as preview tabs: each collection (Files and Git share
 //! one, Search has its own) keeps a single unpinned preview that the next open
 //! replaces in place. Pinning (double-click) keeps a pane; pinned panes are never
 //! replaced. An already open file is focused instead of opened twice.

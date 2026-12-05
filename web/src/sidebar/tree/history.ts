@@ -1,4 +1,4 @@
-//! Sidebar view history (mod `SidebarViewHistory`): Back and Forward move through the
+//! Sidebar view history: Back and Forward move through the
 //! locations actually visited; each tab also keeps its latest target for Ctrl+tab key.
 //! A location names a tab and, when it has one, the pane it showed (view and props),
 //! so it survives pane and row rebuilds.

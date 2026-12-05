@@ -1,5 +1,4 @@
-//! Keep open readers on their files (mod `FilesViewerController.RefreshReadersIfDue`,
-//! `ReaderProbe`, `Pager.RefreshIfChanged`). Every five seconds each open reader's file
+//! Keep open readers on their files. Every five seconds each open reader's file
 //! is checked, one request at a time so many pinned readers cannot crowd out browsing.
 //! A file that is gone closes its reader; a changed stamp reloads a native reader in
 //! place and restarts a pager in the same pane. Editors and diffs are left alone.

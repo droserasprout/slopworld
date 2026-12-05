@@ -104,7 +104,7 @@ class TestDaemon implements Transport {
     })));
   }
 
-  /** The daemon pushes the whole snapshot; the client applies it as the mod does. */
+  /** The daemon pushes the whole snapshot; the client applies it whole. */
   pushUsage() {
     this.sockets.at(-1)!.message(toBinary(EventSchema, create(EventSchema, {
       payload: { case: "usage", value: this.usage },

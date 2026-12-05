@@ -1,4 +1,4 @@
-//! Image reader body (mod `ImagePreview`): the daemon's bounded bytes as an object URL,
+//! Image reader body: the daemon's bounded bytes as an object URL,
 //! fit to the pane or at 100%, over a checkerboard so transparency shows.
 
 import { createEffect, createSignal, Show } from "solid-js";

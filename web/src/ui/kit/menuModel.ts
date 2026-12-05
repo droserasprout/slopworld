@@ -1,8 +1,7 @@
 //! Menu state without rendering: the open chain of levels, keyboard selection and
 //! placement. `Menu.tsx` draws it; tests drive it directly.
 //!
-//! Mod owners: `UiMenu` (tree, hover delay, activation), `UiMenu.Input` (keys) and
-//! `MenuPlacement` (submenu side). Keyboard selection is independent of the pointer:
+//! Keyboard selection is independent of the pointer:
 //! a menu opened from a focused control may have no useful mouse position.
 
 import type { MenuItem } from "./overlay";

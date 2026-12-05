@@ -1,6 +1,5 @@
-//! Library rows without rendering (mod `LibraryView.Data`, `.Rows`, `.Cache`,
-//! `LibraryRowTarget`, `LibraryProjectFilter`): catalog entries grouped by type in the
-//! mod's section order, filtered by search, type and the Library's own project filter,
+//! Library rows without rendering: catalog entries grouped by type in
+//! section order, filtered by search, type and the Library's own project filter,
 //! with each row's detail lines and button labels. `LibraryTab.tsx` draws them and
 //! `libraryActions.ts` performs the actions.
 
@@ -28,7 +27,7 @@ export const MAIN_CATEGORIES: readonly Category[] = [CATEGORY.projects, CATEGORY
 /** The project key for entries without a project (`Sidebar.NoProject`). */
 export const NO_PROJECT = "(no project)";
 
-/** Manifest icon slots (`Icons.cs`) a row draws. */
+/** Manifest icon slots a row draws. */
 export type RowIcon = "agents" | "terminal" | "files" | "library" | "git" | "shield";
 
 /** What a row stands for; actions resolve against this snapshot, not a later lookup. */
@@ -80,7 +79,7 @@ export function itemCategory(item: LibraryItem): Category {
 const contains = (value: string | undefined, query: string) => (value ?? "").toLowerCase().includes(query.toLowerCase());
 const matchesAny = (query: string, ...values: (string | undefined)[]) => !query || values.some((value) => contains(value, query));
 const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });
-/** `string.CompareOrdinal`, as the mod sorts Library entries. */
+/** Ordinal (code unit) comparison for Library entries. */
 const ordinal = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export function passesProject(filter: FilterSelection<string>, project: string | undefined): boolean {

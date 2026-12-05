@@ -128,7 +128,7 @@ export function AudioSettings() {
       <Status error={playbackError() || playback().error || (host() ? serverUnavailable(app) : undefined)}>
         {muted() ? "Muted." : `Now playing: ${playback().title || playback().label || "nothing"}`}
       </Status>
-      {/* The mod's recognition line: what it listens to, or the last failure to retry. */}
+      {/* The recognition line: what it listens to, or the last failure to retry. */}
       <Show when={recognition().running || recognition().error}>
         <Status busy={recognition().running} error={recognition().error || undefined}>Recognizing…</Status>
       </Show>

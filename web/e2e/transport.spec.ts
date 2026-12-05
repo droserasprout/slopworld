@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-// The browser socket (mod `Client/Transport`): the daemon's compressed protocol is
+// The browser socket: the daemon's compressed protocol is
 // negotiated through the proxy, and the app runs on it.
 
 test("the browser negotiates the daemon's deflate protocol and stays connected on it", async ({ page }) => {

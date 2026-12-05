@@ -25,7 +25,7 @@ export function bindWindow(app: AppContext): void {
     ]);
   };
 
-  // Closing never asks first: the web client dropped the mod's "Ask before exiting".
+  // Closing never asks first.
   if (hub.transport.kind === "browser") {
     bindBrowserFullscreen();
     window.addEventListener("pagehide", (event) => { if (!event.persisted) void stop(); });

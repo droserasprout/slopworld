@@ -1,6 +1,6 @@
 //! Repaint request after workspace layout changes (`Sidebar.LayoutChanged`).
 //!
-//! The mod sends `Redraw` once the new layout is in place: after the sidebar is shown
+//! The client sends `Redraw` once the new layout is in place: after the sidebar is shown
 //! or hidden, moved to the other side, dragged to a new width, or the density changes.
 //! The daemon then nudges alternate-screen applications to repaint.
 

@@ -1,6 +1,5 @@
 //! Task board model without rendering: filters, visible rows with their counts, and
-//! row selection (mod `FilterSelection`, `TaskFilters`, `TaskBoardRows`,
-//! `TasksView.Selection`). `TasksTab.tsx` draws it and owns the menus.
+//! row selection. `TasksTab.tsx` draws it and owns the menus.
 
 import type { Task } from "../../protocol/gen/slopworld_pb";
 import { FilterSelection } from "../filterSelection";

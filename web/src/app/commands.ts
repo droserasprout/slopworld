@@ -1,6 +1,6 @@
 //! Workspace-level commands and their default chords.
 //!
-//! Defaults follow the mod (docs/src/reference/keyboard-shortcuts.md): F1 the
+//! Defaults (docs/src/reference/keyboard-shortcuts.md): F1 the
 //! workspace tree, F2–F6 sidebar tabs, F9 the Open section, F10 board, F12 terminal, ? help, Ctrl+` palette, Alt+Z/X
 //! sessions, Alt+A/S open files, Alt+1..0 session by tree position, Shift+Escape
 //! close pane. Feature commands live with their features and register through
@@ -35,7 +35,7 @@ export function typingTarget(element: Element | null = document.activeElement): 
 }
 
 /**
- * F12 (mod `WorkspaceHotkeys.Toggle`): leave a focused terminal by closing its pane;
+ * F12: leave a focused terminal by closing its pane;
  * otherwise show the sidebar's session, the last visited one, or any live one.
  */
 export function toggleTerminal(app: AppContext): void {
@@ -71,7 +71,7 @@ export function workspaceCommands(app: AppContext): Command[] {
       id: "workspace.palette",
       title: "Command palette",
       category: "Workspace",
-      // Not a palette row in the mod; still bindable.
+      // Not a palette row; still bindable.
       hidden: true,
       keys: ["Ctrl+`", "Ctrl+Shift+P"],
       run: () => app.workspace.paletteOpen.set(!app.workspace.paletteOpen.get()),
@@ -89,12 +89,12 @@ export function workspaceCommands(app: AppContext): Command[] {
       title: "Keyboard Shortcuts",
       category: "Help",
       keys: ["Shift+/"],
-      // Like the mod, `?` never competes with a terminal or a text field.
+      // `?` never competes with a terminal or a text field.
       enabled: () => !typingTarget() || workspace.focusedPane()?.view === "help",
       run: () => toggleHelp(app),
     },
-    // Mod "Game: Hint". The palette has no menu anchor, so the bubble rises from the SlopWorld mark.
-    { id: "game.hint", title: "Hint", category: "Game", run: () => showHint(coreAnchor(), randomTip) },
+    // The palette has no menu anchor, so the bubble rises from the SlopWorld mark.
+    { id: "help.hint", title: "Hint", category: "Help", run: () => showHint(coreAnchor(), randomTip) },
     { id: "workspace.terminal", title: "Toggle Terminal", category: "View", keys: ["F12"], run: () => toggleTerminal(app) },
     {
       id: "workspace.sidebar.toggle",

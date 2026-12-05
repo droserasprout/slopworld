@@ -1,4 +1,4 @@
-//! Appearance › Workspace: sidebar, density, status bar and clock (mod `WorkspacePage`).
+//! Appearance › Workspace: sidebar, density, status bar and clock.
 
 import { allStatuses, formatAgentStatus, parseAgentStatus, statusBits } from "../../../sidebar/agents/agentModel";
 import { useApp } from "../../../app/context";

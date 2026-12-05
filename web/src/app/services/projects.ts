@@ -25,7 +25,7 @@ export interface BrowseScope {
   readonly worktree: string;
   readonly label: string;
   readonly root: string;
-  /** The worktree's own name ("Main checkout" for main), as the mod's `BrowseScope.Label`. */
+  /** The worktree's own name ("Main checkout" for main). */
   readonly name: string;
   /** The branch the daemon last reported for this checkout; empty when detached or unknown. */
   readonly branch: string;
@@ -39,7 +39,7 @@ interface ProjectEntry {
 
 export { scopeKey };
 
-/** Checkout choices are this browser's, like the mod's `sidebarWorktrees`. */
+/** Checkout choices are this browser's. */
 const choicesStorage = "slopworld.browse-scopes.v2";
 function savedChoices(): ScopeChoices {
   try {
@@ -58,7 +58,7 @@ export class ProjectsService {
   readonly selected = new Value<readonly BrowseScope[]>([]);
   readonly choices = new Value<ScopeChoices>(savedChoices());
   /**
-   * A storage folder Files shows in place of the checkouts (mod `FilesStore.FocusDirectory`).
+   * A storage folder Files shows in place of the checkouts.
    * It is a scope without a project, so file reads and listings resolve against its path.
    */
   readonly storageFocus = new Value<BrowseScope | null>(null);
@@ -172,7 +172,7 @@ export class ProjectsService {
     return this.choices.get().chosen(projectId, worktree);
   }
 
-  /** Whether the Agents tree shows a session's checkout (mod `SidebarScopes.SessionChosen`). */
+  /** Whether the Agents tree shows a session's checkout. */
   sessionChosen(project: string, worktree: string): boolean {
     const id = this.catalog.value.get()?.find((entry) => entry.project.name === project)?.project.id;
     return !id || this.chosen(id, worktree || MAIN);
@@ -210,7 +210,7 @@ export class ProjectsService {
     if (!this.passes(projectId)) this.toggleProject(projectId);
   }
 
-  /** Middle-click on the filter: every project, every worktree (mod `Sidebar.ResetProjectFilter`). */
+  /** Middle-click on the filter: every project, every worktree. */
   resetFilter(): void {
     let choices = this.choices.get();
     for (const { project } of this.catalog.value.get() ?? []) if (project.id) choices = choices.selectAll(project.id);
@@ -249,7 +249,7 @@ export class ProjectsService {
     }
   }
 
-  /** Why Files, Git and Search show no checkout (mod `SidebarScopes.EmptyReason`). */
+  /** Why Files, Git and Search show no checkout. */
   emptyReason(): string {
     const status = this.hub.status.get();
     if (status.kind !== "connected") return `daemon ${status.kind}`;

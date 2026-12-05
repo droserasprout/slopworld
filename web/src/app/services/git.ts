@@ -1,4 +1,4 @@
-//! Git status per checkout (mod `GitStore`, `GitStatus`, `GitView.Actions`): snapshots,
+//! Git status per checkout: snapshots,
 //! the Staged/Unstaged trees, a five-second poll, and typed mutations. Folding and
 //! drawing belong to the Git tab; diffs open through `views/git/gitDiffs.ts`.
 
@@ -14,7 +14,7 @@ import type { BrowseScope, ProjectsService } from "./projects";
 
 export type GitOperation = NonNullable<RequestOf<"git", "POST">["operation"]>;
 
-/** One porcelain pair: actions, presence, labels and conflict styling (mod `GitStatus`). */
+/** One porcelain pair: actions, presence, labels and conflict styling. */
 export class GitStatus {
   readonly staged: string;
   readonly worktree: string;
@@ -39,7 +39,7 @@ const WORDS: Record<string, string> = {
   M: "modified", A: "added", D: "deleted", R: "renamed", C: "copied", T: "type changed", U: "unmerged",
 };
 
-/** The row tooltip's description of a status (mod `GitView.Says`). */
+/** The row tooltip's description of a status. */
 export function describeStatus(status: GitStatus): string {
   if (status.untracked) return "untracked";
   if (status.unmerged) return "unmerged";
@@ -49,7 +49,7 @@ export function describeStatus(status: GitStatus): string {
   return parts.length ? parts.join("; ") : status.pair;
 }
 
-/** A section, directory or file in a checkout's change tree (mod `GitStore.Node`). */
+/** A section, directory or file in a checkout's change tree. */
 export interface GitNode {
   readonly name: string;
   /** Relative to the repository root, which is what Git takes back. */
@@ -94,7 +94,7 @@ export interface GitRepo {
 const recordKey = (path: string, untracked: boolean) => `${untracked ? "?" : " "}${path}`;
 const fileKey = (file: GitFile) => recordKey(file.path, file.status === "??");
 
-/** Build a section tree from sorted paths (mod `GitStore.SectionTree`). */
+/** Build a section tree from sorted paths. */
 function section(files: readonly GitFile[], staged: boolean): GitNode {
   const root: GitNode = {
     name: staged ? "Staged" : "Unstaged", rel: "", staged, section: true, directory: false, depth: -1,
@@ -132,7 +132,7 @@ export function changeTree(files: readonly GitFile[]): GitNode[] {
   return [section(sorted, true), section(sorted, false)].filter((node) => node.kids.length > 0);
 }
 
-/** A rename needs both sides, including sources outside a selected directory (mod `DiffPaths`). */
+/** A rename needs both sides, including sources outside a selected directory. */
 export function diffPaths(repo: GitRepo, relative: string, staged?: boolean): string[] {
   const paths = new Set([relative]);
   const prefix = relative.replace(/\/+$/, "") + "/";
@@ -145,7 +145,7 @@ export function diffPaths(repo: GitRepo, relative: string, staged?: boolean): st
   return [...paths];
 }
 
-/** The daemon row for a path; `staged` limits it to one section (mod `Repo.File`). */
+/** The daemon row for a path; `staged` limits it to one section. */
 export function repoFile(repo: GitRepo, path: string, staged?: boolean): GitFile | undefined {
   if (staged !== true) {
     const untracked = repo.changes.get(recordKey(path, true));
@@ -216,7 +216,7 @@ export class GitService {
     return this.repos.get().get(scope.key) ?? emptyRepo(scope);
   }
 
-  /** A readable repository snapshot for this checkout, else undefined (mod `Known`). */
+  /** A readable repository snapshot for this checkout, else undefined. */
   known(scopeKey: string): GitRepo | undefined {
     const repo = this.repos.get().get(scopeKey);
     return repo?.isRepo && !repo.error && repo.root ? repo : undefined;
@@ -226,7 +226,7 @@ export class GitService {
     return this.known(scope.key)?.branch || undefined;
   }
 
-  /** The cached status of a checkout file, without fetching (mod `GitView.Changed`). */
+  /** The cached status of a checkout file, without fetching. */
   changedFile(target: FileTarget): { repo: GitRepo; rel: string; file: GitFile } | undefined {
     const repo = this.known(target.scope.key);
     const abs = checkoutPath(target.scope.root, target.path);
@@ -248,7 +248,7 @@ export class GitService {
     return this.#generation.get(scope.key) === generation && !!repo && repo.scope.root === scope.root;
   }
 
-  /** Read status, then line counts when the snapshot is complete (mod `GitStore.Fetch`). */
+  /** Read status, then line counts when the snapshot is complete. */
   async fetch(scope: BrowseScope): Promise<void> {
     if (!this.hub.connected) return;
     const generation = (this.#generation.get(scope.key) ?? 0) + 1;
@@ -308,7 +308,7 @@ export class GitService {
     });
   }
 
-  /** Fetch every shown checkout whose snapshot is due (mod `RefreshIfDue`). */
+  /** Fetch every shown checkout whose snapshot is due. */
   refreshIfDue(scopes: readonly BrowseScope[]): void {
     const now = Date.now();
     for (const scope of scopes) {
@@ -326,7 +326,7 @@ export class GitService {
     }
   }
 
-  /** A typed mutation against the snapshot's repository root (mod `GitView.GitAction`). */
+  /** A typed mutation against the snapshot's repository root. */
   async mutate(scope: BrowseScope, operation: GitOperation): Promise<void> {
     const repo = this.known(scope.key);
     if (!repo) throw new Error("repository is not available");

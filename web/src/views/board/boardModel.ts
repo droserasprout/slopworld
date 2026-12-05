@@ -1,5 +1,4 @@
-//! Board rules without the view (mod `BoardView.Filters`, `BoardCardLinks` and the
-//! link editor's suggestions): assignee choices, the filtered board with a pending
+//! Board rules without the view: assignee choices, the filtered board with a pending
 //! move applied until the daemon answers, card link resolution, and link labels and
 //! suggestions.
 
@@ -65,7 +64,7 @@ export function assigneeChoices(
   return choices;
 }
 
-/** Ordinal order, as LINQ `OrderBy` on strings sorts in the mod. */
+/** Ordinal (code unit) order. */
 function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }

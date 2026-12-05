@@ -1,5 +1,5 @@
-//! Creation tree shared by the sidebar + menu and the palette's Add… command
-//! (mod `CreationActions`). Each surface adapts entries to its own navigation.
+//! Creation tree shared by the sidebar + menu and the palette's Add… command.
+//! Each surface adapts entries to its own navigation.
 
 import { openHostShell } from "../views/agents/SessionDialogs";
 import { openAgentFromTemplate, openSessionEditor, openTemplateEditor } from "../views/agents/SessionEditor";

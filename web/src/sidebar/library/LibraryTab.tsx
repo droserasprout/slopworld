@@ -1,5 +1,5 @@
-//! Library sidebar tab (mod `LibraryView`): a search field and type selector, then
-//! foldable sections in the mod's order, and a details pane for the selected row with
+//! Library sidebar tab: a search field and type selector, then
+//! foldable sections in type order, and a details pane for the selected row with
 //! its buttons. Click selects; right-click selects and opens the row menu. The + bar at
 //! the foot of the sidebar owns creation.
 
@@ -26,7 +26,7 @@ import {
 import "../browse/browse.css";
 import "./library.css";
 
-// View state outlives the tab, as the mod's statics do; folds are in memory only.
+// View state outlives the tab; folds are in memory only.
 const projectFilter = new FilterSelection<string>();
 const folded = new Value<ReadonlySet<string>>(new Set());
 const filterRevision = new Value(0);
@@ -117,7 +117,7 @@ function LibraryTab() {
 
   onSettled(() => {
     const releases = [library.watch(), launchCatalog.presets.retain(), projects.catalog.retain()];
-    // Entering the tab reads every source again, as the mod's Entered does.
+    // Entering the tab reads every source again.
     void refreshLibrary(app).catch(() => {});
     void app.hub.call("config", "GET").then((reply) => setTemporaryRoot(reply.metadata?.temporaryRoot ?? ""), () => {});
     return () => { for (const release of releases) release(); };

@@ -1,4 +1,4 @@
-//! Agents › Workers: initial worker instructions (mod `WorkersPage`).
+//! Agents › Workers: initial worker instructions.
 
 import { DaemonForm, type ConfigField } from "../ConfigPage";
 

@@ -1,4 +1,4 @@
-//! Markdown to HTML for the native reader (mod `MarkdownPreview.Parsing`, Markdig):
+//! Markdown to HTML for the native reader:
 //! CommonMark with GFM tables, strikethrough, autolinks and task lists, plus GitHub
 //! style heading anchors. The HTML is not yet safe: `MarkdownPreview` sanitizes it and
 //! decides what links and images may reach.
@@ -74,8 +74,8 @@ export type Reference =
   | { kind: "none" };
 
 /**
- * Classify a link or image source against the document's checkout-relative path
- * (mod `MarkdownPathResolver`). Local paths stay inside the checkout: a leading `/`
+ * Classify a link or image source against the document's checkout-relative path.
+ * Local paths stay inside the checkout: a leading `/`
  * means its root, and `..` past it is refused. The daemon enforces the root again.
  */
 export function resolveReference(documentPath: string, source: string, image = false): Reference {

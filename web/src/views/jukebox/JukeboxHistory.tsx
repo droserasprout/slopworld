@@ -1,4 +1,4 @@
-//! Liked songs (mod `JukeboxHistoryView`, `JukeboxLikesEditor`): the daemon's likes
+//! Liked songs: the daemon's likes
 //! document as a table, the selected like's fields to copy, and the document's editor.
 //! `JukeboxService` owns the document; this file only shows and edits it.
 

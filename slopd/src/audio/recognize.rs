@@ -1,7 +1,6 @@
 //! Song recognition for a station: record a short clip from a fresh connection to its
-//! stream, then ask songrec to identify it. This replaces the mod's `SongRecognizer`,
-//! which recorded the client's speaker monitor; clients still own eligibility and
-//! discard results for a track that changed (`Radio.Recognition`).
+//! stream, then ask songrec to identify it. Clients own eligibility and
+//! discard results for a track that changed.
 //!
 //! A fresh connection starts where a listener would, so Ogg stations send their headers
 //! and the clip decodes on its own. Dropping the future cancels the recording and kills

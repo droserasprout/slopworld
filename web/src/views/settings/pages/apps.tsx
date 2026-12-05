@@ -24,7 +24,7 @@ function variantError(text: string): string | undefined {
   if (names.size !== entries.length) return "Variant names must be unique.";
 }
 
-/** Variants in the mod's order: recommended, then by name (`VariantOptions`). */
+/** Variants: recommended, then by name. */
 function ordered<V extends { name: string }>(list: readonly V[]): V[] {
   return [...list].sort((a, b) => Number(b.name === "recommended") - Number(a.name === "recommended") || a.name.localeCompare(b.name));
 }

@@ -99,7 +99,7 @@ describe("sidebar tree policy", () => {
     expect(picture(flatten(roots, new Set()))).toEqual(["#p 0/1", "w1"]);
   });
 
-  it("leaves mod reader sessions out of the tree", () => {
+  it("leaves reader sessions out of the tree", () => {
     const roots = tree([session({ name: "view-1", project: "p", host: true, ephemeral: true, intent: "view" })]);
     expect(picture(flatten(roots, new Set()))).toEqual([]);
   });

@@ -1,4 +1,4 @@
-//! "Open in › Other" (mod `NativeAppPicker`). The OpenURI portal limits choices to MIME
+//! "Open in › Other". The OpenURI portal limits choices to MIME
 //! handlers; GTK's chooser can also offer unrelated installed apps. GTK is optional:
 //! the portal is the fallback when the host cannot start it.
 

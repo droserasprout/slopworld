@@ -393,7 +393,7 @@ fn names(ev: &EventMessage) -> Vec<String> {
     }
 }
 
-/// Root is the mod: every event reaches it, and a session list is handed on whole.
+/// Root is the client: every event reaches it, and a session list is handed on whole.
 #[tokio::test]
 async fn root_sees_every_event_unfiltered() {
     let sessions = message(Event::Sessions {

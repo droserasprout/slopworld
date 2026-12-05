@@ -1,6 +1,5 @@
 //! Owns the daemon jukebox catalog, shared player state, and this client's local source: a
 //! station through the daemon relay, the built-in OST station unless chosen otherwise.
-//! Transport follows `Radio` in the mod.
 
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
@@ -28,7 +27,7 @@ interface Preferences {
   station?: StationSelection;
 }
 
-/** The device preference `radio`: `station:stream`; the mod's `ost` names the OST station. */
+/** The device preference `radio`: `station:stream`; `ost` names the OST station. */
 export function sourceKey(source: StationSelection): string {
   return `${source.station}:${source.stream}`;
 }
@@ -111,7 +110,7 @@ export function titleParts(pattern: string | undefined, raw: string): { artist: 
   return artist && title ? { artist, title } : undefined;
 }
 
-/** The like timestamp the mod writes: UTC to the second. */
+/** The like timestamp: UTC to the second. */
 export function likeStamp(date: Date): string {
   return date.toISOString().replace(/\.\d+Z$/, "Z");
 }

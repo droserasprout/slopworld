@@ -1,4 +1,4 @@
-//! Feed entries for a task or a board card (mod `FeedItem`): card comments, card
+//! Feed entries for a task or a board card: card comments, card
 //! moves, then each task's body and status updates, newest first. The task reader
 //! and the board both render these through `ConversationFeed`.
 

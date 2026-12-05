@@ -4,7 +4,7 @@ import {
   CreateTaskReqSchema, SessionConfigSchema, SessionsReplySchema, TaskResultSchema, TasksReplySchema, UpdateTaskReqSchema,
 } from "../src/protocol/gen/slopworld_pb";
 
-// The Tasks tab (mod `TasksView`), its filters, the task reader and batch actions.
+// The Tasks tab, its filters, the task reader and batch actions.
 
 const url = () => process.env.SLOPWORLD_E2E_URL!;
 const protobuf = { "content-type": "application/x-protobuf" };
@@ -80,7 +80,7 @@ test("Add › Task delegates from the dialog and the reader shows the agent's pr
     await page.goto(url());
     await expect(page.locator(".status")).toHaveText("connected");
 
-    // The mod's DelegateTaskDialog: eligible agents only, Delegate disabled until both are set.
+    // Delegate task: eligible agents only, Delegate disabled until both are set.
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await page.getByRole("menuitem", { name: "Task", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Delegate task" });
@@ -114,7 +114,7 @@ test("Add › Task delegates from the dialog and the reader shows the agent's pr
       });
       expect(update.ok(), await update.text()).toBe(true);
     }
-    // Task records have no push event; the mod polls every 10 s, Refresh reads them now.
+    // Task records have no push event; the client polls every 10 s, Refresh reads them now.
     await page.getByRole("button", { name: "Refresh the task list." }).click();
     await expect(row).toContainText("working");
     await row.click();

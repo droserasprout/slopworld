@@ -1,4 +1,4 @@
-//! Jukebox palette commands (mod `CommandPalette.Commands` Jukebox rows). They drive
+//! Jukebox palette commands. They drive
 //! the same service and rows as the jukebox menu.
 
 import type { AppContext } from "../../app/context";

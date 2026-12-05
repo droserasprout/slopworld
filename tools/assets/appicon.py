@@ -149,7 +149,7 @@ def main() -> int:
     # Step 2: composite
     icon = make_icon(rose)
     img = np.clip(icon * 255, 0, 255).astype(np.uint8)
-    # The face geometry uses pawn proportions with generous surrounding space.
+    # The face geometry leaves generous surrounding space.
     # Desktop launchers display the entire PNG, so fit the composite's ink bounds
     # halfway toward filling the canvas, retaining its aspect ratio. Limiting
     # enlargement keeps the small facial details from becoming overly soft.

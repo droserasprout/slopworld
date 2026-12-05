@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-// Settings: Audio (mod `AudioPage`, `AudioPage.Output`): sources, the shared-player
+// Settings: Audio: sources, the shared-player
 // options, and the daemon's radio output or why it has none.
 
 test("the Audio page gates sources and radio output on what the daemon can play", async ({ page }) => {

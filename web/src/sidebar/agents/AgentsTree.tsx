@@ -1,5 +1,5 @@
 //! Workspace tree: the always-on sidebar pane holding every session and open pane
-//! (the mod's Agents tab plus the workspace tab strips; F1 focuses it). Terminals are
+//! (F1 focuses it). Terminals are
 //! session rows, every other pane is a row in the Open section. Tree policy owns
 //! grouping; sessionActions owns the row menu, stopped grid and sidebar keys.
 
@@ -42,7 +42,7 @@ export function openSession(name: string, newTab: boolean): void {
 
 // ---- presentation ------------------------------------------------------------
 
-/** Age of the current state, as the mod prints it: <1m, 12m, 3h, 2d. */
+/** Age of the current state: <1m, 12m, 3h, 2d. */
 export function stateAge(session: SessionView, now: number): string {
   if (!session.runtime?.alive) return "";
   const since = Number(session.runtime.stateSince ?? 0n);
@@ -210,7 +210,7 @@ export function AgentsTree() {
 
   let list!: HTMLUListElement;
   onSettled(() => {
-    // Keep the keyboard cursor in step with pane focus, like the mod's selection.
+    // Keep the keyboard cursor in step with pane focus.
     const offFocus = app.workspace.focused.subscribe(() => setCursor(undefined));
     const offTree = app.workspace.treeFocusRequest.subscribe(() => list.focus());
     return () => { offFocus(); offTree(); };
@@ -394,7 +394,7 @@ function SectionHead(props: { row: FlatRow; node: SectionNode; cursor: boolean; 
   );
 }
 
-/** An editor outlives its pane and holds unsaved work: only Stop editor ends it (mod `DismissReader`). */
+/** An editor outlives its pane and holds unsaved work: only Stop editor ends it. */
 function isEditor(node: ViewNode): boolean {
   return node.view === "terminal" && node.props.intent === "edit";
 }
@@ -409,7 +409,7 @@ function dismissView(app: AppContext, node: ViewNode): void {
   if (node.paneId && !isEditor(node)) app.workspace.close(node.paneId);
 }
 
-/** A file or pane row's menu, also opened from the top bar (mod `Sidebar.OpenFileMenu`). */
+/** A file or pane row's menu, also opened from the top bar. */
 export function viewMenuItems(app: AppContext, node: ViewNode, title: string): MenuItem[] {
   const editor = isEditor(node);
   const preview = node.collection !== null && !node.pinned;
@@ -457,7 +457,7 @@ function ViewRow(props: { node: ViewNode; current: boolean; cursor: boolean; onP
   const scopes = useValue(app.services.projects.knownScopes);
   const selected = useValue(app.services.projects.selected);
   const definition = () => viewDefinition(props.node.view);
-  /** File readers name their file and show their action (mod `GhostText`, `ReaderRowChrome`). */
+  /** File readers name their file and show their action. */
   const reader = () => {
     const scope = scopes().find(({ key }) => key === props.node.props.scope);
     return readerStatus(props.node.view, props.node.props,

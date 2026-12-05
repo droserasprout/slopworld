@@ -4,7 +4,7 @@ Usage: uv run --locked --extra assets python -m tools.assets.web_icons [--font P
   --font    Override the bundled Symbols Nerd Font TTF file.
 
 Reads assets/icons/manifest.toml, plus the web-only slots in assets/icons/web.toml (chevrons, the row
-menu, jukebox controls: text glyphs in the mod), and writes web/src/ui/icons/glyphs.ts. The browser draws each
+menu, jukebox controls), and writes web/src/ui/icons/glyphs.ts. The browser draws each
 Codicon as an inline SVG path tinted with currentColor, so the client neither ships
 raster icons nor downloads the whole symbols font. Emoji slots keep their emoji text,
 which the browser draws with its emoji font.

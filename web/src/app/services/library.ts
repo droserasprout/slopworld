@@ -12,7 +12,7 @@ export class LibraryService {
   #poll: ReturnType<typeof setInterval> | undefined;
 
   constructor(readonly hub: Hub) {
-    // As the mod's `ApplyLibrary`, a push (the connect snapshot's too) triggers a read.
+    // A push (the connect snapshot's too) triggers a read.
     this.items = new Resource<LibraryItem[]>(hub, {
       refreshOn: ["library"],
       load: async () => (await hub.call("library", "GET")).library,

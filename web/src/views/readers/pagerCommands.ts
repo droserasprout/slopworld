@@ -1,4 +1,4 @@
-//! Host reader command lines (mod `PagerCommands`, `CodeHighlight`, `GitCommands`).
+//! Host reader command lines.
 //!
 //! The daemon splits a command line into argv the way a shell would, so every path
 //! is quoted here. Pager, editor and highlighter come from the daemon config; line

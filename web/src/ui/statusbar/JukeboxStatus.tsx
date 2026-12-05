@@ -1,5 +1,5 @@
 //! Always-available playback controls and track notices in the status bar. The ♫ button
-//! opens the jukebox menu, as the mod's status bar icon does.
+//! opens the jukebox menu.
 
 import { createEffect, onSettled } from "solid-js";
 import { useApp } from "../../app/context";

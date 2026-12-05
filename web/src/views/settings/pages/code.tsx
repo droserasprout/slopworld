@@ -95,7 +95,7 @@ export function Reader() {
         }
       }
       if (Object.hasOwn(changes, "commands.highlighter")) void files.themes.refresh();
-      // Running pagers keep the commands they started with (mod `CodePage.AfterSave`).
+      // Running pagers keep the commands they started with.
       if (Object.keys(changes).length) offerReaderRestart(app);
     }} />
     <Preview>

@@ -23,7 +23,7 @@ export async function openPathMenu(app: AppContext, request: TerminalPathRequest
   if (!info?.project) return;
   const scope = projects.scopes.get().find((item) => item.project === info.project && item.worktree === (info.worktree || "main"));
   if (!scope) return;
-  // Like the mod, a terminal whose directory cannot be read offers nothing.
+  // A terminal whose directory cannot be read offers nothing.
   let cwd: string;
   try {
     cwd = (await hub.call("sessionCwd", "GET", { params: { name: info.name } })).path;

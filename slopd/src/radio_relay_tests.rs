@@ -1,4 +1,4 @@
-//! Exercise the daemon's radio relay against real station sockets without starting a game.
+//! Exercise the daemon's radio relay against real station sockets.
 
 use super::{app, manager};
 use axum::Router;

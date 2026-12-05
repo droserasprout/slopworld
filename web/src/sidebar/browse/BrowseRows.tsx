@@ -1,4 +1,4 @@
-//! Row chrome shared by Files, Git and Search (mod `ContentTreeView`, `RowActions`):
+//! Row chrome shared by Files, Git and Search:
 //! checkout headings that fold, hover action buttons, and inline notes.
 
 import { For, Show } from "solid-js";
@@ -11,7 +11,7 @@ import "./browse.css";
 export type RowAct = "view" | "edit" | "diff" | "stage" | "unstage" | "discard";
 export type GroupAct = "diff" | "refresh";
 
-/** Drawing order, left to right (mod `RowActions.Order`). */
+/** Drawing order, left to right. */
 const ROW_ORDER: readonly RowAct[] = ["view", "edit", "diff", "stage", "unstage", "discard"];
 const ROW_ICONS: Record<RowAct, IconSlot> = { view: "eye", edit: "edit", diff: "diff", stage: "add", unstage: "remove", discard: "discard" };
 const ROW_TIPS: Record<RowAct, string> = {
@@ -90,7 +90,7 @@ export function NoteRow(props: { depth?: number; tone?: "faint" | "danger"; chil
   );
 }
 
-/** Right-aligned figures for a row or heading tail (mod `GitView.Tail`). */
+/** Right-aligned figures for a row or heading tail. */
 export function Figure(props: { tone: "dim" | "faint" | "yes" | "warn" | "bad"; children: JSX.Element }) {
   return <span class={["browse-figure", props.tone]}>{props.children}</span>;
 }

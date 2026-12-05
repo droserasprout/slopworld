@@ -63,8 +63,7 @@ export function agentCommands(app: AppContext): Command[] {
 }
 
 /**
- * Sidebar session keys (mod `KeyBindings.xml` Agent category: T, S, R, E, D, L,
- * Delete). Rebindable like every command, but only live while the workspace tree
+ * Sidebar session keys (T, S, R, E, D, L, Delete). Rebindable like every command, but only live while the workspace tree
  * has focus, so they never take a letter from a field or a terminal.
  */
 function sessionKeys(app: AppContext): Command[] {

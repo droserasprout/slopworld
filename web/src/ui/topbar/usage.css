@@ -28,7 +28,7 @@
 .usage-card-row p { margin: var(--space-2) 0 0; color: var(--fg-muted); font-size: var(--text-sm); }
 .usage-card-row .usage-card-status { color: var(--warning); font-size: var(--text-xs); }
 .usage-card-footer { margin: var(--space-2) 0 0; padding: 0 var(--space-5); color: var(--fg-faint); font-size: var(--text-xs); }
-/* Like the mod's readout, outdated figures are dimmed; colour is for running low. */
+/* Outdated figures are dimmed; colour is for running low. */
 .usage-card-row.stale .usage-card-figure, .usage-card-row.stale .usage-bar { opacity: 0.55; }
 
 .usage-bar { position: relative; height: 6px; margin-top: var(--space-3); border-radius: 3px; background: var(--surface-3); }

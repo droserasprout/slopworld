@@ -44,7 +44,7 @@ pub struct AgentCredential {
 }
 
 /// The capability that `auth` resolves from a request token.
-/// `Root` gives the mod read and write access to all sessions, including host sessions.
+/// `Root` gives the client read and write access to all sessions, including host sessions.
 /// Agent credentials never authorize host sessions.
 #[derive(Debug, Clone)]
 pub enum Cap {

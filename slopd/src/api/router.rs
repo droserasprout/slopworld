@@ -242,7 +242,7 @@ async fn bounded_request(m: App, req: Request, next: Next, shared: bool) -> Resp
     }
 }
 
-/// The default-deny half of the API: everything but the session read/drive routes is the mod's.
+/// The default-deny half of the API: everything but the session read/drive routes is the client's.
 /// Therefore, a scoped grant gets 403 here before a handler runs. The capability was resolved and
 /// hung on the request by `auth`, which is the outer layer, so it is always present by now.
 async fn require_root(

@@ -6,8 +6,7 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { expect, test, type Page } from "@playwright/test";
 import { ErrorSchema, SessionConfigSchema, StoredStatesSchema } from "../src/protocol/gen/slopworld_pb";
 
-// Host readers with the shared code appearance (mod `PagerCommands`, `CodeHighlight`,
-// `GitCommands`) and a storage folder rooted in Files (`FilesStore.FocusDirectory`).
+// Host readers with the shared code appearance and a storage folder rooted in Files.
 
 const base = () => process.env.SLOPWORLD_E2E_URL!;
 const checkout = () => dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!);
@@ -189,7 +188,7 @@ test("Storage Explore roots Files at the folder until Show projects", async ({ p
     const row = page.locator(".settings-page").getByRole("row").filter({ hasText: path });
     await row.getByRole("button", { name: "Explore" }).click();
 
-    // The mod labels the root by project, then session, then key.
+    // The root is labelled by project, then session, then key.
     const files = page.getByRole("region", { name: "Files" });
     const heading = files.locator(".browse-heading");
     await expect(heading).toHaveCount(1);

@@ -36,7 +36,7 @@
 .tree-age { flex: none; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .tree-indicators { flex: none; color: var(--fg-faint); letter-spacing: 0.05em; }
 
-/* State tint follows the mod: working green, idle blue, down grey. */
+/* State tint: working green, idle blue, down grey. */
 .tree-row.working .tree-name, .tree-row.working .tree-age { color: var(--working); }
 .tree-row.idle .tree-name, .tree-row.idle .tree-age { color: var(--idle); }
 .tree-row.down .tree-name { color: var(--fg-faint); }
@@ -83,7 +83,7 @@
 .role-view .tree-name { color: var(--fg-muted); }
 .role-view.shown .tree-name { color: var(--fg); }
 .role-view.preview .tree-name { font-style: italic; }
-/* Reader marks tint by action, as the mod's `ReaderRowChrome.Tint`: edits warn, diffs inform. */
+/* Reader marks tint by action: edits warn, diffs inform. */
 .role-view.reader-edit .tree-mark { color: var(--warning); }
 .role-view.reader-diff .tree-mark { color: var(--idle); }
 .tree-row.current { background: var(--selection); }

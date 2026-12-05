@@ -1,4 +1,4 @@
-//! Task state changes and their menus and confirmations (mod `TaskActions`). The
+//! Task state changes and their menus and confirmations. The
 //! sidebar rows, the task reader and the palette all act through here.
 
 import type { AppContext } from "../../app/context";

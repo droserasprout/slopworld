@@ -51,7 +51,7 @@ export class FilesService {
     this.projects.scopes.subscribe(() => this.refresh());
   }
 
-  /** Root Files at a storage folder (mod `FilesBrowser.FocusDirectory`); a reveal returns to the checkouts. */
+  /** Root Files at a storage folder; a reveal returns to the checkouts. */
   focusStorage(path: string, label: string): void {
     this.focus.set(null);
     this.projects.focusStorage(path, label);
@@ -132,7 +132,7 @@ export class FilesService {
     return this.hub.call("read", "GET", { query: { path, root: current.root } }).then((reply) => reply.text);
   }
 
-  /** Whether the path is still a file, and its change stamp (mod `ReaderProbe`). */
+  /** Whether the path is still a file, and its change stamp. */
   async stat(target: FileTarget): Promise<{ isFile: boolean; stamp: string }> {
     const { current, path } = this.#path(target);
     return this.hub.call("fileStat", "GET", { query: { path, root: current.root } })

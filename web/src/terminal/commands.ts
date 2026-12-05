@@ -20,7 +20,7 @@ export function terminalCommands(hub: Hub, isTerminalFocused: () => boolean): Co
     const hostname = hub.health.get()?.hostname ?? "";
     const named = (name: string, summary: string) => summary && summary !== name ? `${name} · ${summary}` : name;
     for (const [name, title] of liveTitles) next.set(name, named(name, title));
-    // The mod's pane title is the sidebar row's (`SidebarRowRenderer.GhostText`).
+    // The pane title is the sidebar row's.
     for (const session of hub.sessions.get()) {
       next.set(session.name, named(session.name, rowSummary(session, hostname, liveTitles.get(session.name))));
     }

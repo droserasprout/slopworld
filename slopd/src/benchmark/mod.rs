@@ -1,4 +1,4 @@
-//! Deterministic, game-free daemon performance benchmark.
+//! Deterministic daemon performance benchmark.
 
 #![expect(
     clippy::expect_used,
