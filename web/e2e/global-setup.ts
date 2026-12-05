@@ -240,6 +240,8 @@ export default async function setup() {
     process.env.SLOPWORLD_E2E_CONTROL = socket;
     process.env.SLOPWORLD_E2E_SESSION = sessionNames[0];
     process.env.SLOPWORLD_E2E_EDIT_FILE = editFile;
+    // The private tmux server is `tmux -L e2e` with TMUX_TMPDIR set to this root.
+    process.env.SLOPWORLD_E2E_ROOT = root;
     return cleanup;
   } catch (error) {
     await cleanup().catch((cleanupError: unknown) => console.error("E2E cleanup:", cleanupError));

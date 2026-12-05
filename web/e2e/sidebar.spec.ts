@@ -1,3 +1,6 @@
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 
 // Wave 3: the sidebar node tree, the F9 open-files pane, keys and the stopped grid.
@@ -256,4 +259,73 @@ test("Files header folds every checkout and filters dotfiles and Git-ignored fil
   // Middle-click shows everything again.
   await filter.click({ button: "middle" });
   await expect(files.getByRole("button", { name: /All files shown\./ })).toBeVisible();
+});
+
+async function runCommand(page: Page, title: string) {
+  await page.keyboard.press("Control+Shift+p");
+  const dialog = page.getByRole("dialog", { name: "Command palette" });
+  await dialog.getByRole("textbox").fill(title);
+  await dialog.getByText(title, { exact: true }).click();
+}
+
+test("View: Filter Projects shows a hidden sidebar and opens its project filter", async ({ page }) => {
+  const filter = page.getByRole("button", { name: "Filter projects" });
+  await runCommand(page, "View: Toggle Sidebar");
+  await expect(filter).toBeHidden();
+  try {
+    await runCommand(page, "View: Filter Projects");
+    await expect(filter).toBeVisible();
+    await expect(page.getByRole("menuitemcheckbox", { name: "E2E-Checkout", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menuitemcheckbox", { name: "E2E-Checkout", exact: true })).toBeHidden();
+  } finally {
+    if (!await filter.isVisible()) await runCommand(page, "View: Toggle Sidebar");
+  }
+});
+
+test("Files rows take the catalog icon: names before the longest extension, dotfiles by name only", async ({ page }) => {
+  const folder = join(dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!), "icon-probe");
+  const svg = fileURLToPath(new URL("../../assets/fileicons/svg", import.meta.url));
+  const url = async (icon: string) => `data:image/svg+xml,${encodeURIComponent(await readFile(join(svg, `${icon}.svg`), "utf8"))}`;
+  // `FileIcons.Pick`: the name table wins (package.json, Cargo.lock, README.md), then the
+  // longest extension (tar.gz before gz), else a plain page; a leading dot starts no extension.
+  const cases: Record<string, string> = {
+    "package.json": "nodejs", "Cargo.lock": "lock", "README.md": "readme", "readme.md": "readme",
+    "notes.json": "json", "tool.py": "python", "bundle.tar.gz": "zip", "unknown.xyz": "document",
+    ".gitignore": "git", ".md": "document", "Makefile": "makefile",
+  };
+  await mkdir(folder, { recursive: true });
+  for (const name of Object.keys(cases)) await writeFile(join(folder, name), "");
+  // The page loaded before the folder existed; list it afresh.
+  await page.reload();
+  await expect(page.locator(".status")).toHaveText("connected");
+  if (await page.getByRole("region", { name: "Files" }).count() === 0) await page.keyboard.press("F2");
+  const files = page.getByRole("region", { name: "Files" });
+  const filter = files.getByRole("button", { name: /Click to (change the filters|choose which files to show)\./ });
+  const dotfiles = page.getByRole("menuitemcheckbox", { name: "Dotfiles" });
+  let shown: string | null = null;
+  try {
+    // Show dotfiles for `.gitignore` and `.md`.
+    await filter.click();
+    shown = await dotfiles.getAttribute("aria-checked");
+    if (shown !== "true") await dotfiles.click();
+    await page.keyboard.press("Escape");
+    const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
+    if (await root.getAttribute("aria-expanded") !== "true") await root.click();
+    const dir = files.locator(".browse-row").filter({ hasText: "icon-probe" });
+    await expect(dir).toBeVisible({ timeout: 10_000 });
+    await expect(dir.locator("img.browse-file-icon")).toHaveAttribute("src", await url("folder-base"));
+    if (await dir.getAttribute("aria-expanded") !== "true") await dir.click();
+    for (const [name, icon] of Object.entries(cases)) {
+      const row = files.locator(".browse-row").filter({ has: page.getByText(name, { exact: true }) });
+      await expect(row.locator("img.browse-file-icon"), name).toHaveAttribute("src", await url(icon));
+    }
+  } finally {
+    if (shown !== null && shown !== "true") {
+      await filter.click();
+      await dotfiles.click();
+      await page.keyboard.press("Escape");
+    }
+    await rm(folder, { recursive: true, force: true });
+  }
 });
