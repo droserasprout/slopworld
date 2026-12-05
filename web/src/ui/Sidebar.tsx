@@ -10,7 +10,6 @@ import { Dynamic } from "@solidjs/web";
 import { useApp } from "../app/context";
 import { creationEntries, creationMenu } from "../app/creation";
 import { AgentsTree } from "../sidebar/agents/AgentsTree";
-import { openProjectFilter } from "../sidebar/projectFilter";
 import { sidebarTab, sidebarTabs } from "../sidebar/registry";
 import { clampFraction, setTreeFraction, treeFraction } from "../sidebar/tree/folds";
 import { openMenu } from "./kit/overlay";
@@ -20,10 +19,6 @@ import { Icon } from "./kit/Icon";
 
 export function Sidebar() {
   const app = useApp();
-  const projectFilter = useValue(app.services.projects.projectFilter);
-  const catalogGeneration = useValue(app.services.projects.acceptedGeneration);
-  const status = useValue(app.hub.status);
-  const filterReady = () => status().kind === "connected" && catalogGeneration() === app.hub.generation;
   const tab = useValue(app.workspace.sidebarTab);
   const tabOpen = useValue(app.workspace.sidebarTabOpen);
   const layers = useValue(app.services.preferences.layers);
@@ -102,20 +97,6 @@ export function Sidebar() {
         onPointerUp={(event) => stopResize(event, true)} onPointerCancel={(event) => stopResize(event, false)}
         onLostPointerCapture={(event) => stopResize(event, false)} onKeyDown={resizeByKey} />
       <SidebarBookmark open />
-      <button type="button" class={["sidebar-tab", "sidebar-project-filter", { active: projectFilter() !== null }]}
-        aria-label="Filter projects" aria-haspopup="menu" id="sidebar-project-filter"
-        disabled={!filterReady()} title={!filterReady() ? "Waiting for the project catalog"
-          : projectFilter() === null ? "Every project. Click to show only some of them, or choose worktrees. Middle-click to reset this filter."
-          : "Showing some projects. Click to tick another, or all of them. Middle-click to reset this filter."}
-        onClick={(event) => openProjectFilter(app.services.projects, event.currentTarget)}
-        onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
-        onAuxClick={(event) => {
-          if (event.button !== 1 || !filterReady()) return;
-          event.preventDefault();
-          app.services.projects.resetFilter();
-        }}>
-        {projectFilter() === null ? "All projects" : projectFilter()?.length ? "Filtered projects" : "No projects"}
-      </button>
       <section class="sidebar-tree" aria-label="Workspace tree"
         style={tabOpen() ? { flex: `0 0 ${fraction() * 100}%` } : { flex: "1 1 0" }}>
         <AgentsTree />

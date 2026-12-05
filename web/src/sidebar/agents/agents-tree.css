@@ -71,11 +71,19 @@
 /* Tree pane header and pane rows (the Open section). */
 .tree-sidebar { height: 100%; min-height: 0; padding: 0; gap: 0; }
 .tree-sidebar > .node-tree { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--space-2); }
+/* Heads the full-height sidebar level with the top bar beside it. */
 .tree-title {
-  flex: none; display: flex; align-items: center; justify-content: space-between;
-  padding: 6px 8px 4px 12px; color: var(--fg-muted); font-size: var(--text-xs);
-  text-transform: uppercase; letter-spacing: 0.08em;
+  flex: none; display: flex; align-items: center; gap: var(--space-2);
+  height: var(--topbar-h); padding-inline: 4px 8px; border-bottom: 1px solid var(--line);
 }
+.project-filter {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; align-self: stretch;
+  padding-inline: 8px; border: 0; background: transparent; color: var(--fg-muted); font: inherit;
+  text-align: start; cursor: pointer;
+}
+.project-filter:hover:not(:disabled) { color: var(--fg); background: var(--surface-2); }
+.project-filter.active { color: var(--accent); }
+.project-filter-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tree-title-actions { display: flex; gap: 2px; }
 .tree-title-button { border: 0; background: transparent; color: var(--fg-faint); cursor: pointer; border-radius: var(--radius-sm); padding: 0 4px; }
 .tree-title-button:hover:not(:disabled) { color: var(--fg); background: var(--surface-2); }
