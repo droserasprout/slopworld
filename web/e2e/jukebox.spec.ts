@@ -11,7 +11,8 @@ test("station presets update the jukebox catalog in another client", async ({ pa
     // The top-bar ♫ button is the playback menu; the station view opens from the palette.
     await client.keyboard.press("Control+Shift+p");
     const palette = client.getByRole("dialog", { name: "Command palette" }).getByRole("textbox");
-    await palette.fill("Open jukebox");
+    // The full label: with ncspot on the host, fuzzy "Open jukebox" ranks "Jukebox: Open Spotify Player" first.
+    await palette.fill("Workspace: Open jukebox");
     await palette.press("Enter");
     await expect(client.getByRole("region", { name: "Radio stations" })).toBeVisible();
   }

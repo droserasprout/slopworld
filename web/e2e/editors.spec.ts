@@ -5,9 +5,9 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { fromBinary } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { ConfigResultSchema, LibraryReplySchema } from "../src/protocol/gen/slopworld_pb";
+import { ConfigResultSchema, ErrorSchema, LibraryReplySchema } from "../src/protocol/gen/slopworld_pb";
 
 const run = promisify(execFile);
 const base = () => process.env.SLOPWORLD_E2E_URL!;
@@ -24,13 +24,13 @@ test.beforeEach(async ({ page }) => {
 test.afterAll(async ({ request }) => {
   const call = (method: "post" | "delete", path: string) =>
     request[method](base() + path, { headers: { "content-type": "application/x-protobuf" } });
-  for (const name of ["editor-agent-renamed", "editor-agent", "editor-from-template", "editor-one-shot"]) {
+  for (const name of ["editor-agent-renamed", "editor-agent", "editor-from-template", "editor-one-shot", "editor-submit"]) {
     await call("post", `/api/sessions/${name}/stop`);
     await call("delete", `/api/sessions/${name}`);
   }
   for (const name of ["editor-template", "editor-worker-template"]) await call("delete", `/api/templates/${name}`);
   for (const name of ["editor-prompt", "editor-shell", "editor-count", "editor-timer"]) await call("delete", `/api/library/${name}`);
-  await call("delete", "/api/projects/Editor-Project");
+  for (const name of ["Editor-Project", "Submit-Project"]) await call("delete", `/api/projects/${name}`);
 });
 
 /** Choose an option of a kit selector (`Field` label → menu button). */
@@ -440,4 +440,71 @@ test("Library dialogs save a prompt, a shell script, a file action and a timer; 
   const result = page.getByRole("dialog", { name: "File action: editor-count" });
   await expect(result).toContainText("editable.txt");
   await result.getByRole("button", { name: "Close" }).last().click();
+});
+
+/**
+ * Hold the first matching save until the test has seen the busy form, then fail it with a
+ * daemon error. Later saves reach the daemon.
+ */
+async function failFirstSave(page: Page, method: string, path: string) {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let arrive!: () => void;
+  const arrived = new Promise<void>((resolve) => { arrive = resolve; });
+  let seen = false;
+  await page.route((url) => url.pathname === path, async (route) => {
+    if (route.request().method() !== method || seen) return route.fallback();
+    seen = true;
+    arrive();
+    await held;
+    await route.fulfill({ status: 409, contentType: "application/x-protobuf",
+      body: Buffer.from(toBinary(ErrorSchema, create(ErrorSchema, { error: "injected save failure" }))) });
+  });
+  return { arrived, release };
+}
+
+/** `DialogSubmitState`: one pending save, the form locked meanwhile, a failure kept in place for retry. */
+async function expectSubmitState(dialog: Locator, save: { arrived: Promise<void>; release: () => void }, kept: Locator, value: string) {
+  const form = dialog.locator("form");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await save.arrived;
+  await expect(form).toHaveAttribute("aria-busy", "true");
+  await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeDisabled();
+  await expect(kept).toBeDisabled();
+  save.release();
+  await expect(form.locator(":scope > [role=status]")).toContainText("injected save failure");
+  await expect(form).toHaveAttribute("aria-busy", "false");
+  await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+  await expect(kept).toBeEnabled();
+  await expect(kept).toHaveValue(value);
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
+test("agent and project editors lock while saving and keep the form after a failed save", async ({ page }) => {
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Agent/ }).click();
+  await page.getByRole("menuitem", { name: /^Custom/ }).click();
+  const agent = page.getByRole("dialog", { name: "New agent" });
+  await input(agent, "Name").fill("editor-submit");
+  await pick(page, agent, "Project", project);
+  await input(agent, "Command line override").fill("/bin/sleep 600");
+  await agent.getByRole("tab", { name: "Sandbox" }).click();
+  await pick(page, agent, "Network", /^Host network/);
+  await agent.getByRole("tab", { name: "General" }).click();
+  await expectSubmitState(agent, await failFirstSave(page, "POST", "/api/sessions"), input(agent, "Name"), "editor-submit");
+  await expect(row(page, "editor-submit")).toBeVisible();
+  expect(await savedSession(page, "editor-submit")).toMatchObject({ project, cmd: "/bin/sleep 600" });
+
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Project", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "New project" });
+  await input(editor, "Name").fill("Submit-Project");
+  await editor.getByRole("checkbox", { name: /^Temporary/ }).check();
+  // Save waits for the daemon to name the temporary directory.
+  await expect(editor.getByText("/tmp/slopworld/Submit-Project")).toBeVisible();
+  await expectSubmitState(editor, await failFirstSave(page, "POST", "/api/projects"), input(editor, "Name"), "Submit-Project");
+  const projects = fromBinary(ConfigResultSchema, await (await page.request.get(base() + "/api/config")).body()).values?.project ?? [];
+  expect(projects.map(({ name }) => name)).toContain("Submit-Project");
 });
