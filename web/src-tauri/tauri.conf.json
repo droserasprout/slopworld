@@ -27,7 +27,7 @@
   "bundle": {
     "active": true,
     "icon": [
-      "icons/icon.png"
+      "../../assets/appicon/slopworld.png"
     ],
     "targets": [
       "deb",
