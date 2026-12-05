@@ -100,6 +100,18 @@ impl Store {
                     (SELECT 1 FROM columns JOIN cards ON cards.col=columns.id WHERE columns.board=boards.id);
                     PRAGMA user_version=2;")?;
             }
+            if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 2 {
+                // Stores created before priority lack the column; new ones get it from schema.sql.
+                let has_priority: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM pragma_table_info('cards') WHERE name='priority')",
+                    [],
+                    |r| r.get(0),
+                )?;
+                if !has_priority {
+                    tx.execute("ALTER TABLE cards ADD COLUMN priority TEXT NOT NULL DEFAULT ''", [])?;
+                }
+                tx.execute_batch("PRAGMA user_version=3;")?;
+            }
             reconcile(&tx, &projects)?;
             let result = operation(&tx)?;
             tx.commit()?;

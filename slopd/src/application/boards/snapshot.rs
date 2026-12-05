@@ -1,6 +1,6 @@
 //! Read the ordered board tree inside the same transaction as its mutation.
 use crate::shared::wire::{
-    BoardCard, BoardCatalog, BoardColumn, BoardComment, BoardLink, ProjectBoard,
+    BoardCard, BoardCatalog, BoardCheckItem, BoardColumn, BoardComment, BoardLink, ProjectBoard,
 };
 use rusqlite::{Params, Result, Row, Transaction};
 
@@ -48,7 +48,7 @@ pub(super) fn read_filtered(tx: &Transaction<'_>, task: Option<&str>) -> Result<
         for column in &mut board.columns {
             column.cards = rows(
                 tx,
-                "SELECT id,title,description,assignee,public_key FROM cards WHERE col=?1
+                "SELECT id,title,description,assignee,public_key,priority FROM cards WHERE col=?1
                  AND (?2 IS NULL OR id IN (SELECT card FROM links WHERE kind='task' AND target=?2))
                  ORDER BY position,id",
                 rusqlite::params![column.id, task],
@@ -59,40 +59,13 @@ pub(super) fn read_filtered(tx: &Transaction<'_>, task: Option<&str>) -> Result<
                         description: r.get(2)?,
                         assignee: r.get(3)?,
                         key: r.get(4)?,
+                        priority: r.get(5)?,
                         ..Default::default()
                     })
                 },
             )?;
             for card in &mut column.cards {
-                card.previous_keys = rows(
-                    tx,
-                    "SELECT public_key FROM card_key_aliases WHERE card=? AND public_key!=? ORDER BY public_key",
-                    rusqlite::params![card.id, card.key],
-                    |r| r.get(0),
-                )?;
-                card.comments = rows(
-                    tx,
-                    "SELECT author,text,timestamp_ms,sequence FROM comments WHERE card=? ORDER BY sequence",
-                    [&card.id],
-                    discussion_entry,
-                )?;
-                card.activity = rows(
-                    tx,
-                    "SELECT author,text,timestamp_ms,sequence FROM card_activity WHERE card=? ORDER BY sequence",
-                    [&card.id],
-                    discussion_entry,
-                )?;
-                card.links = rows(
-                    tx,
-                    "SELECT kind,target FROM links WHERE card=? ORDER BY kind,target",
-                    [&card.id],
-                    |r| {
-                        Ok(BoardLink {
-                            kind: r.get(0)?,
-                            target: r.get(1)?,
-                        })
-                    },
-                )?;
+                card_details(tx, card)?;
             }
         }
     }
@@ -106,6 +79,58 @@ pub(super) fn read_filtered(tx: &Transaction<'_>, task: Option<&str>) -> Result<
         boards,
         ..Default::default()
     })
+}
+
+/// Keys, discussion, metadata and links that hang off one card.
+fn card_details(tx: &Transaction<'_>, card: &mut BoardCard) -> Result<()> {
+    card.previous_keys = rows(
+        tx,
+        "SELECT public_key FROM card_key_aliases WHERE card=? AND public_key!=? ORDER BY public_key",
+        rusqlite::params![card.id, card.key],
+        |r| r.get(0),
+    )?;
+    card.comments = rows(
+        tx,
+        "SELECT author,text,timestamp_ms,sequence FROM comments WHERE card=? ORDER BY sequence",
+        [&card.id],
+        discussion_entry,
+    )?;
+    card.activity = rows(
+        tx,
+        "SELECT author,text,timestamp_ms,sequence FROM card_activity WHERE card=? ORDER BY sequence",
+        [&card.id],
+        discussion_entry,
+    )?;
+    card.labels = rows(
+        tx,
+        "SELECT label FROM card_labels WHERE card=? ORDER BY label COLLATE NOCASE",
+        [&card.id],
+        |r| r.get(0),
+    )?;
+    card.checklist = rows(
+        tx,
+        "SELECT sequence,text,done FROM checklist_items WHERE card=? ORDER BY sequence",
+        [&card.id],
+        |r| {
+            Ok(BoardCheckItem {
+                id: r.get(0)?,
+                text: r.get(1)?,
+                done: r.get(2)?,
+            })
+        },
+    )?;
+    card.links = rows(
+        tx,
+        "SELECT kind,target FROM links WHERE card=? ORDER BY kind,target",
+        [&card.id],
+        |r| {
+            Ok(BoardLink {
+                kind: r.get(0)?,
+                target: r.get(1)?,
+            })
+        },
+    )?;
+    Ok(())
 }
 
 fn discussion_entry(row: &Row<'_>) -> Result<BoardComment> {

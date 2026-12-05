@@ -1401,6 +1401,44 @@ fn worker_spawn_accepts_custom_name_before_task_text() {
 }
 
 #[test]
+fn board_card_metadata_commands_send_their_actions() {
+    for (words_, action, text, entry) in [
+        ("priority root SW-42 high", "priority", "high", None),
+        ("priority root SW-42", "priority", "", None),
+        ("label root SW-42 ui", "label", "ui", None),
+        ("unlabel root SW-42 ui", "unlabel", "ui", None),
+        ("check-add root SW-42 schema", "add-check", "schema", None),
+        ("check root SW-42 7", "check", "", Some(7)),
+        ("uncheck root SW-42 7", "uncheck", "", Some(7)),
+        (
+            "check-edit root SW-42 7 wire",
+            "edit-check",
+            "wire",
+            Some(7),
+        ),
+        ("check-remove root SW-42 7", "remove-check", "", Some(7)),
+    ] {
+        let (endpoint, server) = serve("200 OK", r#"{"boards":[]}"#);
+        let Command::Remote(cmd) = parse_command(&words(&format!("board {words_}"))).unwrap()
+        else {
+            panic!("expected board command")
+        };
+        cmd.run(&endpoint, "agent", true).unwrap();
+        let request = server.join().unwrap().unwrap();
+        let body: Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(body["action"], action, "{words_}");
+        assert_eq!(body["card"], "SW-42");
+        assert_eq!(body["text"].as_str().unwrap_or(""), text, "{words_}");
+        assert_eq!(
+            body["entry_id"].as_i64().unwrap_or(0),
+            entry.unwrap_or(0),
+            "{words_}"
+        );
+    }
+    parse_command(&words("board priority root SW-42 someday")).unwrap_err();
+}
+
+#[test]
 fn board_removals_send_the_entry_id_and_moves_require_one_board() {
     for (action, entry) in [("remove-comment", "13"), ("remove-activity", "47")] {
         let (endpoint, server) = serve("200 OK", r#"{"boards":[]}"#);
