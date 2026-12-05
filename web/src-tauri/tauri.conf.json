@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "SlopWorld Client",
-  "version": "0.0.0",
-  "identifier": "io.slopworld.next",
+  "productName": "slopworld",
+  "version": "0.2.1",
+  "identifier": "space.slopworld",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
@@ -39,12 +39,14 @@
     "linux": {
       "deb": {
         "section": "devel",
+        "desktopTemplate": "slopworld.desktop",
         "depends": [
           "fontconfig",
           "xdg-utils"
         ]
       },
       "rpm": {
+        "desktopTemplate": "slopworld.desktop",
         "depends": [
           "fontconfig",
           "xdg-utils"

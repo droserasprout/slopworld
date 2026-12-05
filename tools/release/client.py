@@ -46,8 +46,8 @@ def arch_metadata(payload: Path, version: str, architecture: str, epoch: int) ->
     size = sum(path.stat().st_size for path in payload.rglob('*') if path.is_file() and not path.is_symlink())
     return '\n'.join(
         [
-            'pkgname = slopworld-client',
-            'pkgbase = slopworld-client',
+            'pkgname = slopworld',
+            'pkgbase = slopworld',
             f'pkgver = {arch_version(version)}-1',
             'pkgdesc = SlopWorld desktop client',
             'url = https://github.com/droserasprout/slopworld',
@@ -65,11 +65,11 @@ def arch_metadata(payload: Path, version: str, architecture: str, epoch: int) ->
 def arch_bundle(payload: Path, output: Path, version: str, architecture: str, epoch: int) -> Path:
     # Tauri stages the executable, desktop entry and icons in its Debian payload.
     # Arch needs its own dependencies and package metadata around those same files.
-    license_path = payload / 'usr/share/licenses/slopworld-client/LICENSE'
+    license_path = payload / 'usr/share/licenses/slopworld/LICENSE'
     license_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(ROOT / 'LICENSE', license_path)
     (payload / '.PKGINFO').write_text(arch_metadata(payload, version, architecture, epoch))
-    archive = output / f'slopworld-client-{arch_version(version)}-1-{architecture}.pkg.tar.zst'
+    archive = output / f'slopworld-{arch_version(version)}-1-{architecture}.pkg.tar.zst'
     paths = ['.PKGINFO', *sorted(path.name for path in payload.iterdir() if path.name != '.PKGINFO')]
     owners = ['--uid', '0', '--gid', '0', '--uname', 'root', '--gname', 'root']
     run(

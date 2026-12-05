@@ -32,7 +32,7 @@ def test_archive_keeps_executable_and_has_arch_metadata(tmp_path: Path) -> None:
     binary.chmod(0o755)
 
     archive = arch_bundle(payload, tmp_path, '0.2.1', 'x86_64', 1)
-    assert archive.name == 'slopworld-client-0.2.1-1-x86_64.pkg.tar.zst'
+    assert archive.name == 'slopworld-0.2.1-1-x86_64.pkg.tar.zst'
     listing = subprocess.check_output(['bsdtar', '-tf', str(archive)], text=True).splitlines()
     assert '.MTREE' in listing
     assert '.PKGINFO' in listing
@@ -45,4 +45,4 @@ def test_archive_keeps_executable_and_has_arch_metadata(tmp_path: Path) -> None:
     unpacked.mkdir()
     subprocess.run(['bsdtar', '-xf', str(archive)], cwd=unpacked, check=True)
     assert (unpacked / 'usr/bin/slopworld').stat().st_mode & 0o111 == 0o111
-    assert (unpacked / 'usr/share/licenses/slopworld-client/LICENSE').is_file()
+    assert (unpacked / 'usr/share/licenses/slopworld/LICENSE').is_file()
