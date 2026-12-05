@@ -448,7 +448,7 @@ export class JukeboxService {
         await this.hub.refreshSessions(generation);
         if (!current()) return;
         openSession(reply.session);
-        showNotice("Spotify: open the link in the terminal, sign in, then paste the address you land on there.");
+        showNotice("Spotify: open the link in the terminal and sign in. The browser then fails to load 127.0.0.1; that is expected. Copy that address from the address bar and paste it into the terminal.");
       } else {
         showNotice(`Spotify: choose "SlopWorld (${this.hub.capabilities.get()?.hostname || "daemon"})" in a Spotify app.`);
       }

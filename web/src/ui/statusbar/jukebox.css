@@ -4,7 +4,8 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  flex: none;
+  /* Takes the free space up to the daemon item; the title shortens only when full. */
+  flex: 0 1 auto;
 }
 
 .jukebox-open, .jukebox-toggle {
@@ -19,11 +20,11 @@
   white-space: nowrap;
 }
 
-.jukebox-open { min-width: 0; max-width: min(32ch, 45vw); }
+.jukebox-open { min-width: 0; }
 .jukebox-toggle { flex: none; }
 .jukebox-open:hover, .jukebox-toggle:enabled:hover { background: var(--surface-3); }
 .jukebox-toggle:disabled { color: var(--fg-faint); cursor: default; }
-.jukebox-status-title { overflow: hidden; text-overflow: ellipsis; }
+.jukebox-status-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .jukebox-notice:not(:empty) {
   position: fixed;
