@@ -1,5 +1,7 @@
 # Settings and dialogs
 
+> `UI/Settings` and `UI/Dialogs` were deleted on 2026-12-05; `web/src/views/settings/` and `web/src/ui/kit/` own them. `ModOptions` remains with the game layer.
+
 `ModOptions` owns Settings navigation and lazily retained page instances.
 Apply behavior belongs to [Settings](ui-settings.md).
 

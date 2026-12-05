@@ -6,7 +6,6 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from tools.assets import emoji
 from tools.assets import emoji_atlas
 from tools.assets.artwork import fit
 from tools.assets.artwork import from_premultiplied
@@ -48,16 +47,6 @@ def test_single_pixel_ink_survives_and_empty_artwork_fails() -> None:
     assert fit(image, 16).getchannel('A').getbbox() == (0, 0, 16, 16)
     with pytest.raises(ValueError, match='no visible ink'):
         fit(Image.new('RGBA', (3, 3)), 16)
-
-
-def test_standalone_and_atlas_use_identical_fitting(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    rendered = Image.new('RGBA', (8, 8), (255, 20, 80, 128))
-    monkeypatch.setattr(emoji, 'render', lambda _key: rendered)
-    assert emoji.bake('x', 'color', 32, tmp_path, color=True)
-    assert emoji.bake('x', 'mono', 32, tmp_path)
-    with Image.open(tmp_path / 'color.png') as original, Image.open(tmp_path / 'mono.png') as mono:
-        np.testing.assert_array_equal(original, emoji_atlas.bake_one(rendered))
-        np.testing.assert_array_equal(original.getchannel('A'), mono.getchannel('A'))
 
 
 def test_identical_png_publication_preserves_mtime(tmp_path: Path) -> None:

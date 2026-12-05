@@ -1,5 +1,7 @@
 # Jukebox likes and recognition
 
+> **Retired 2026-12-05.** The mod code this note describes was deleted after the TS client in `web/` reached verified parity. Its rules now live in `web/src/` (see the module headers there); keep this note only as history until the mod is gone.
+
 `Radio` owns track identity and captures like records; `JukeboxActions` owns the
 handoff to `JukeboxLibrary` and player notifications. Likes preserve original station
 metadata separately from effective recognized/formatted artist and title.

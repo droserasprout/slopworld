@@ -36,9 +36,8 @@ def test_invalid_or_colliding_generated_identifiers_fail(names: list[str]) -> No
         wire_contract.validate_names(names, 'example')
 
 
-def test_string_controls_are_escaped_for_each_language() -> None:
+def test_string_controls_are_escaped_for_rust() -> None:
     assert wire_contract.rust_string('\r\t\x01') == '"\\r\\t\\u{1}"'
-    assert wire_contract.cs_string('\r\t\x01') == '"\\r\\t\\u0001"'
 
 
 def test_overlapping_mixed_routes_are_rejected_but_static_precedence_is_valid() -> None:

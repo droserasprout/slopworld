@@ -3,14 +3,13 @@
 Usage: uv run --locked --extra assets python -m tools.assets.web_icons [--font PATH]
   --font    Override the bundled Symbols Nerd Font TTF file.
 
-Reads assets/icons/manifest.toml, the same slots tools/assets/icons.py bakes into PNG
-files for the mod, plus the web-only slots in assets/icons/web.toml (chevrons, the row
+Reads assets/icons/manifest.toml, plus the web-only slots in assets/icons/web.toml (chevrons, the row
 menu, jukebox controls: text glyphs in the mod), and writes web/src/ui/icons/glyphs.ts. The browser draws each
 Codicon as an inline SVG path tinted with currentColor, so the client neither ships
 raster icons nor downloads the whole symbols font. Emoji slots keep their emoji text,
 which the browser draws with its emoji font.
 
-As in icons.py, one scale fits every glyph: each path sits centred in a shared square
+One scale fits every glyph: each path sits centred in a shared square
 whose side is the largest glyph extent, which keeps Codicons' designed size
 differences. The tool requires fontTools.
 """

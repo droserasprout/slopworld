@@ -1,5 +1,7 @@
 # Shared browse scopes
 
+> **Retired 2026-12-05.** The mod code this note describes was deleted after the TS client in `web/` reached verified parity. Its rules now live in `web/src/` (see the module headers there); keep this note only as history until the mod is gone.
+
 `BrowseScopeCatalog` owns checkout selection for Files, Git, Search, and global filters;
 `SidebarScopes` adapts/persists it. Project-name filtering and checkout selection are
 independent. Committed identities may arrive before descriptors.

@@ -72,9 +72,8 @@ class GeneratedFileTests(unittest.TestCase):
         shutil.copy(root / 'rust-toolchain.toml', self.directory / 'rust-toolchain.toml')
         command = [sys.executable, '-m', 'tools.protocol.api_contract']
         subprocess.run(command, cwd=self.directory, check=True, capture_output=True)
-        outputs = list((self.directory / 'mod').rglob('*.cs'))
-        outputs += list((self.directory / 'slopd').rglob('*.rs'))
-        self.assertEqual(len(outputs), 4)
+        outputs = list((self.directory / 'slopd').rglob('*.rs'))
+        self.assertEqual(len(outputs), 2)
         for path in outputs:
             os.utime(path, ns=(FIXED_MTIME_NS, FIXED_MTIME_NS))
         before = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in outputs}
