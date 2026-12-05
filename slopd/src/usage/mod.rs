@@ -56,6 +56,10 @@ pub struct Window {
     pub limit: Option<f32>,
     /// Time until reset. The mod uses its own clock to update the countdown between snapshots.
     pub resets_in: Option<u64>,
+    /// The window's whole length, when the provider states it: with `resets_in`, where
+    /// in the window now is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub period_secs: Option<u64>,
 }
 
 /// A daemon-owned usage row definition. The mod may choose icons and wording, but never
@@ -100,6 +104,9 @@ pub struct Snapshot {
     pub fetched_ms: u64,
     /// Last successful poll per provider, preserved when its values survive a failed poll.
     pub source_fetched_ms: HashMap<String, u64>,
+    /// Each enabled provider's current poll interval (seconds). A row is overdue only after
+    /// missing a poll at its own cadence; Anthropic, for one, never polls under five minutes.
+    pub source_poll_secs: HashMap<String, u64>,
     /// Enabled providers with credentials, including those without responses.
     /// Failed requests keep placeholder icons; missing credentials hide the provider.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -129,6 +136,7 @@ impl Snapshot {
             && self.error == other.error
             && self.plan == other.plan
             && self.failed_sources == other.failed_sources
+            && self.source_poll_secs == other.source_poll_secs
             && self.windows == other.windows
             && self.sources == other.sources
             && self.catalog == other.catalog
@@ -145,6 +153,7 @@ impl Default for Snapshot {
             plan: String::new(),
             fetched_ms: 0,
             source_fetched_ms: HashMap::new(),
+            source_poll_secs: HashMap::new(),
             sources: Vec::new(),
             failed_sources: Vec::new(),
             windows: Vec::new(),

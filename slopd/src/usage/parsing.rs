@@ -34,6 +34,7 @@ pub(super) fn parse_openai(v: &Value) -> Snapshot {
             amount: None,
             limit: None,
             resets_in: resets_in(w),
+            period_secs: w["limit_window_seconds"].as_u64().filter(|secs| *secs > 0),
         });
     }
 
@@ -100,6 +101,7 @@ pub(super) fn parse_credits(v: &Value) -> Snapshot {
             limit: Some(wire_number(credits)),
             // Credits are bought rather than granted, so there is no reset to count to.
             resets_in: None,
+            period_secs: None,
         }],
         ..Default::default()
     }
@@ -114,7 +116,7 @@ pub(super) fn parse(v: &Value, plan: String) -> Snapshot {
     // these want reading in.
     if let Some(obj) = v.as_object() {
         for (name, w) in obj {
-            let Some((key, label)) = family(name) else {
+            let Some((key, label, period)) = family(name) else {
                 continue;
             };
             // A window the plan does not have is null, which is not an error.
@@ -130,6 +132,7 @@ pub(super) fn parse(v: &Value, plan: String) -> Snapshot {
                 amount: None,
                 limit: None,
                 resets_in: resets_in(w),
+                period_secs: Some(period),
             });
         }
     }
@@ -201,6 +204,7 @@ fn spend(v: &Value) -> Option<Window> {
         limit,
         // Monthly, and the payload does not say when.
         resets_in: None,
+        period_secs: None,
     })
 }
 
@@ -217,13 +221,16 @@ fn budget(e: &Value) -> Option<f32> {
 }
 
 /// None for everything else in the payload, which is most of it.
-fn family(name: &str) -> Option<(String, String)> {
+/// A Claude window's key, label and length in seconds; the field name states the length.
+fn family(name: &str) -> Option<(String, String, u64)> {
+    const FIVE_HOURS: u64 = 5 * 60 * 60;
+    const WEEK: u64 = 7 * 24 * 60 * 60;
     if name == "five_hour" {
-        return Some((CLAUDE_SESSION.into(), "session".into()));
+        return Some((CLAUDE_SESSION.into(), "session".into(), FIVE_HOURS));
     }
 
     if name == "seven_day" {
-        return Some((CLAUDE_WEEK.into(), "week".into()));
+        return Some((CLAUDE_WEEK.into(), "week".into(), WEEK));
     }
     let model = name
         .strip_prefix("seven_day_")
@@ -231,6 +238,7 @@ fn family(name: &str) -> Option<(String, String)> {
     Some((
         format!("claude_week_{model}"),
         format!("week ({})", model.replace('_', " ")),
+        WEEK,
     ))
 }
 
