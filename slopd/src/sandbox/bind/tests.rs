@@ -954,6 +954,29 @@ fn persistent_tmp_is_bound_from_the_agent_state_tree() {
     );
 }
 
+#[test]
+fn persistent_tmp_keeps_a_project_under_tmp_mounted() {
+    // Temporary projects live under /tmp; the persistent /tmp must not hide them.
+    let cfg = Config::default();
+    let s = SessionCfg {
+        name: "a".into(),
+        state_id: "persistent-tmp-project-test".into(),
+        project: "p".into(),
+        persistent_tmp: true,
+        ..Default::default()
+    };
+    let p = ProjectCfg {
+        name: "p".into(),
+        dir: "/tmp/scratch-project".into(),
+        ..Default::default()
+    };
+    let a = build_argv(&cfg, &s, &p).expect("persistent tmp sandbox argv");
+    assert_eq!(
+        effective_mount(&a, "/tmp/scratch-project/src"),
+        Some(("--bind", "/tmp/scratch-project", "/tmp/scratch-project"))
+    );
+}
+
 // Later mounts at an ancestor hide earlier mounts at a descendant target.
 fn effective_mount<'a>(args: &'a [String], target: &str) -> Option<(&'a str, &'a str, &'a str)> {
     args.windows(3)
