@@ -3,6 +3,7 @@
 import { render } from "@solidjs/web";
 import { workspaceCommands } from "./app/commands";
 import { AppCtx, installApp, type AppContext } from "./app/context";
+import { watchBundleUpdates } from "./app/bundleUpdates";
 import { watchLayoutRedraw } from "./app/layoutRedraw";
 import { watchReaderPanes } from "./views/readers/hostReaders";
 import { watchReaderFiles } from "./views/readers/readerRefresh";
@@ -36,6 +37,13 @@ bindWindow(app);
 watchLayoutRedraw(app);
 watchReaderPanes(app);
 watchReaderFiles(app);
+watchBundleUpdates(() => void import("./ui/kit/prompts").then(({ showAlert }) => showAlert({
+  title: "Client updated",
+  message: "A newer build of the web client is available. Reload to use it?",
+  primary: "Reload",
+  onPrimary: () => location.reload(),
+  secondary: "Later",
+})));
 applyAppearance(services.preferences);
 hub.start();
 (globalThis as { slopApp?: AppContext }).slopApp = app;
