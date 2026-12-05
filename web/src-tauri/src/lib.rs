@@ -13,6 +13,7 @@ pub fn run() {
         .manage(window::IdleInhibitor::default())
         .invoke_handler(tauri::generate_handler![
             window::window_inhibit_idle,
+            window::window_open_devtools,
             window::window_installed_fonts,
             window::window_find_binaries,
             daemon::daemon_http,

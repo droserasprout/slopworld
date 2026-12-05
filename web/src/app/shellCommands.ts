@@ -11,6 +11,7 @@ import { settingsPages } from "../views/settings/pages";
 import { openConfigWindow } from "../views/settings/pages/general";
 import type { Command, CommandChoice } from "../workspace/commands";
 import { setBrowserFullscreen } from "../platform/fullscreen";
+import { openDevtools } from "../platform/window";
 import type { AppContext } from "./context";
 
 /** UI zoom steps: snap to the coarse grid, within the web's range. */
@@ -102,6 +103,10 @@ export function shellCommands(app: AppContext): Command[] {
       id: "window.fullscreen", title: "Toggle Fullscreen", category: "Window", keys: ["F11"],
       run: () => toggleFullscreen(app),
     },
+    // The browser has its own; the desktop webview's inspector profiles WebKit itself.
+    ...(app.hub.transport.kind === "tauri"
+      ? [{ id: "window.devtools", title: "Open Developer Tools", category: "Window", run: openDevtools }]
+      : []),
     {
       id: "terminal.open-beside", title: "Open Beside", category: "Terminal",
       enabled: () => !!focusedTerminal(), children: besideChoices,
