@@ -12,7 +12,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .muted { color: var(--fg-muted); }
 .placeholder { margin: auto; color: var(--fg-muted); }
 
-.app { display: flex; flex-direction: column; height: 100%; }
+.app { display: flex; flex-direction: column; height: var(--viewport-h, 100%); }
 
 .topbar {
   display: flex; align-items: center; gap: var(--space-4);
@@ -49,6 +49,34 @@ input, textarea, select { font: inherit; color: inherit; }
 [data-sidebar-side="right"] .sidebar-width-handle { inset-inline-end: auto; inset-inline-start: -4px; }
 .sidebar-width-handle:hover, .sidebar-width-handle.dragging, .sidebar-width-handle:focus-visible {
   background: var(--focus-ring); opacity: 0.6;
+}
+/* Narrow screens (phones, a portrait tablet, a landscape phone): the sidebar floats over
+   the workspace instead of taking its width, and a bookmark on its outer edge folds it.
+   Folded, the bookmark waits on the screen edge alone. */
+.sidebar-bookmark { display: none; }
+@media (max-width: 760px), (pointer: coarse) and (max-height: 520px) {
+  .body { position: relative; }
+  .sidebar {
+    position: absolute; z-index: 30; inset-block: 0; inset-inline-start: 0;
+    max-width: calc(100% - 32px); box-shadow: var(--shadow);
+  }
+  :root[data-sidebar-side="right"] .sidebar { inset-inline-start: auto; inset-inline-end: 0; }
+  .sidebar-bookmark {
+    position: absolute; z-index: 31; top: 50%; inset-inline-start: 0; transform: translateY(-50%);
+    display: flex; align-items: center; justify-content: center; width: 20px; height: 56px; padding: 0;
+    border: 1px solid var(--line); border-inline-start: 0; border-radius: 0 var(--radius-md) var(--radius-md) 0;
+    background: var(--surface-1); color: var(--fg-muted); cursor: pointer; box-shadow: var(--shadow);
+  }
+  .sidebar-bookmark.open { inset-inline-start: 100%; }
+  .sidebar-bookmark.open .icon { transform: scaleX(-1); }
+  :root[data-sidebar-side="right"] .sidebar-bookmark {
+    inset-inline-start: auto; inset-inline-end: 0;
+    border-inline-start: 1px solid var(--line); border-inline-end: 0; border-radius: var(--radius-md) 0 0 var(--radius-md);
+  }
+  :root[data-sidebar-side="right"] .sidebar-bookmark.open { inset-inline-end: 100%; }
+  :root[data-sidebar-side="right"] .sidebar-bookmark .icon { transform: scaleX(-1); }
+  :root[data-sidebar-side="right"] .sidebar-bookmark.open .icon { transform: none; }
+  .sidebar-bookmark:hover { color: var(--fg); }
 }
 .sidebar-tree { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .sidebar-divider {

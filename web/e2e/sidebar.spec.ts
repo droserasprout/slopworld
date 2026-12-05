@@ -329,3 +329,33 @@ test("Files rows take the catalog icon: names before the longest extension, dotf
     await rm(folder, { recursive: true, force: true });
   }
 });
+
+test("on a narrow screen the sidebar floats and folds behind an edge bookmark", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  const sidebar = page.locator("aside.sidebar");
+  await expect(sidebar).toBeVisible();
+  // Floating: the workspace keeps the full width beneath it.
+  const column = await page.locator(".workspace-column").boundingBox();
+  expect(column?.x).toBe(0);
+  expect(column?.width).toBe(390);
+
+  const fold = page.getByRole("button", { name: "Fold sidebar" });
+  const aside = await sidebar.boundingBox();
+  const tab = await fold.boundingBox();
+  // The bookmark covers the sidebar's border so the two read as one piece.
+  expect(Math.abs(tab!.x - (aside!.x + aside!.width))).toBeLessThanOrEqual(1);
+  expect(Math.abs(tab!.y + tab!.height / 2 - (aside!.y + aside!.height / 2))).toBeLessThanOrEqual(1);
+
+  await fold.click();
+  await expect(sidebar).toBeHidden();
+  const unfold = page.getByRole("button", { name: "Unfold sidebar" });
+  const edge = await unfold.boundingBox();
+  expect(edge!.x).toBe(0);
+  await unfold.click();
+  await expect(sidebar).toBeVisible();
+
+  // A wide window keeps the sidebar beside the workspace, with no bookmark.
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await expect(page.getByRole("button", { name: "Fold sidebar" })).toBeHidden();
+  expect((await page.locator(".workspace-column").boundingBox())!.x).toBeGreaterThan(0);
+});
