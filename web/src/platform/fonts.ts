@@ -13,7 +13,6 @@ export interface TerminalFontPreference {
   readonly size: number;
 }
 
-const KEY = "slopworld.terminal.font";
 export const DEFAULT_TERMINAL_FONT: TerminalFontPreference = { family: "", size: 14 };
 
 function normalize(value: Partial<TerminalFontPreference>): TerminalFontPreference {
@@ -23,24 +22,11 @@ function normalize(value: Partial<TerminalFontPreference>): TerminalFontPreferen
   };
 }
 
-function load(): TerminalFontPreference {
-  try {
-    return normalize(JSON.parse(localStorage.getItem(KEY) ?? "{}"));
-  } catch {
-    return DEFAULT_TERMINAL_FONT;
-  }
-}
-
-export const terminalFontPreference = new Value<TerminalFontPreference>(load());
+/** The live font. `bindPreferences` seeds it from the device layer and saves changes there. */
+export const terminalFontPreference = new Value<TerminalFontPreference>(DEFAULT_TERMINAL_FONT);
 
 export function setTerminalFont(preference: Partial<TerminalFontPreference>): void {
-  const value = normalize({ ...terminalFontPreference.get(), ...preference });
-  terminalFontPreference.set(value);
-  try {
-    localStorage.setItem(KEY, JSON.stringify(value));
-  } catch {
-    // The current pane can still use the preference when storage is unavailable.
-  }
+  terminalFontPreference.set(normalize({ ...terminalFontPreference.get(), ...preference }));
 }
 
 const fallback = [
