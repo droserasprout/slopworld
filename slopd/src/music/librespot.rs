@@ -68,7 +68,7 @@ impl Layout {
 
     fn command(&self, name: &str) -> String {
         let path = |path: &Path| quote(&path.display().to_string());
-        [
+        let librespot = [
             "librespot".to_owned(),
             format!("--name {}", quote(name)),
             "--device-type computer".into(),
@@ -85,7 +85,12 @@ impl Layout {
             "--oauth-port 0".into(),
             format!("--onevent {}", path(&self.event)),
         ]
-        .join(" ")
+        .join(" ");
+        // The terminal closes with librespot; on failure keep it open so the error, such
+        // as a rejected sign-in code, stays readable.
+        format!(
+            "{librespot}; status=$?; [ \"$status\" -eq 0 ] || {{ printf '\\nlibrespot exited with status %s. Press Enter to close.\\n' \"$status\"; read -r _; }}"
+        )
     }
 }
 
