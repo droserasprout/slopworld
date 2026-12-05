@@ -341,3 +341,11 @@ input, textarea, select { font: inherit; color: inherit; }
 .notice-text { flex: 1; min-width: 0; }
 .notice-close { flex: none; border: 0; background: none; color: var(--fg-muted); padding: 2px; cursor: pointer; }
 .notice-close:hover { color: var(--fg); }
+
+/* The OS "reduce motion" setting: no transitions or animations; a spinner holds still. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important; scroll-behavior: auto !important;
+  }
+}
