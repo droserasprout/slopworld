@@ -10,6 +10,10 @@ use crate::shared::application_paths::Mode;
 
 type Layer = Map<String, Value>;
 
+/// Configured project IDs by name. The mod keyed project choices by name; the
+/// client keys its project filter by ID, so the import resolves names here.
+pub(crate) type ProjectIds = std::collections::BTreeMap<String, String>;
+
 #[derive(Debug)]
 pub(crate) enum ImportError {
     Missing,
@@ -17,9 +21,12 @@ pub(crate) enum ImportError {
     Save(SaveError),
 }
 
-pub(super) fn read(text: Option<&str>) -> Result<(Layer, Layer), ImportError> {
+pub(super) fn read(
+    text: Option<&str>,
+    projects: &ProjectIds,
+) -> Result<(Layer, Layer), ImportError> {
     if let Some(text) = text {
-        return convert(text);
+        return convert(text, projects);
     }
     let directory = Mode::Native
         .profile_path_for(None)
@@ -36,7 +43,7 @@ pub(super) fn read(text: Option<&str>) -> Result<(Layer, Layer), ImportError> {
                 file.take(DOCUMENT_LIMIT as u64 + 1)
                     .read_to_string(&mut text)
                     .map_err(|_unreadable| ImportError::Invalid)?;
-                return convert(&text);
+                return convert(&text, projects);
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(_) => return Err(ImportError::Invalid),
@@ -45,7 +52,7 @@ pub(super) fn read(text: Option<&str>) -> Result<(Layer, Layer), ImportError> {
     Err(ImportError::Missing)
 }
 
-fn convert(text: &str) -> Result<(Layer, Layer), ImportError> {
+fn convert(text: &str, projects: &ProjectIds) -> Result<(Layer, Layer), ImportError> {
     if text.len() > DOCUMENT_LIMIT {
         return Err(ImportError::Invalid);
     }
@@ -62,7 +69,7 @@ fn convert(text: &str) -> Result<(Layer, Layer), ImportError> {
     };
 
     let shared = shared_layer(&raw);
-    let device = device_layer(&raw);
+    let device = device_layer(&raw, projects);
     if shared.is_empty() && device.is_empty() {
         return Err(ImportError::Invalid);
     }
@@ -70,7 +77,7 @@ fn convert(text: &str) -> Result<(Layer, Layer), ImportError> {
 }
 
 /// Per-device values: fonts, sizes, sidebar and statusbar choices.
-fn device_layer(raw: &Layer) -> Layer {
+fn device_layer(raw: &Layer, projects: &ProjectIds) -> Layer {
     let mut device = Layer::new();
     for (old, new) in [
         ("sidebarShowHidden", "sidebarHiddenFiles"),
@@ -122,7 +129,33 @@ fn device_layer(raw: &Layer) -> Layer {
     }
     device_lists(raw, &mut device);
     device_layout(raw, &mut device);
+    project_filter(raw, projects, &mut device);
     device
+}
+
+/// The mod's `sidebarFilter` (`SidebarProjectState`): empty shows every project,
+/// `[none]` is the loose-session bucket and `[no projects]` an explicit empty
+/// selection. The client's `sidebarProjects` holds IDs, `""` for loose sessions,
+/// and leaves the key out for every project. A name with no configured project
+/// matched no rows in the mod, so dropping it keeps what was shown.
+fn project_filter(raw: &Layer, projects: &ProjectIds, device: &mut Layer) {
+    let Some(filter) = string(raw, "sidebarFilter") else {
+        return;
+    };
+    let mut lines = profile_lines(filter).peekable();
+    if lines.peek().is_none() {
+        return;
+    }
+    let mut ids: Vec<&str> = lines
+        .filter_map(|name| match name {
+            "[none]" => Some(""),
+            "[no projects]" => None,
+            name => projects.get(name).map(String::as_str),
+        })
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    device.insert("sidebarProjects".into(), json!(ids));
 }
 
 /// Per-device lists: hidden radio sources and usage icons.

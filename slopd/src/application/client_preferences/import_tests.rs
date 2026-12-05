@@ -1,6 +1,37 @@
 use super::*;
 use crate::application::EventPublisher;
 
+/// Most cases carry no project choices; this keeps them free of the ID table.
+fn convert(text: &str) -> Result<(Layer, Layer), ImportError> {
+    super::convert(text, &ProjectIds::new())
+}
+
+#[test]
+fn resolves_the_mod_project_filter_names_to_project_ids() {
+    let projects: ProjectIds = [("alpha", "id-a"), ("beta", "id-b")]
+        .into_iter()
+        .map(|(name, id)| (name.to_owned(), id.to_owned()))
+        .collect();
+    let filter = |value: &str| {
+        let text = format!("theme = 'nord'\nsidebarFilter = {value:?}\n");
+        super::convert(&text, &projects)
+            .unwrap()
+            .1
+            .get("sidebarProjects")
+            .cloned()
+    };
+    // Every project stays the absent key, so projects added later still show.
+    assert_eq!(filter(""), None);
+    assert_eq!(
+        filter("beta\n[none]\nalpha"),
+        Some(json!(["", "id-a", "id-b"]))
+    );
+    // The explicit empty selection and names without a project hide everything.
+    assert_eq!(filter("[no projects]"), Some(json!([])));
+    assert_eq!(filter("gone"), Some(json!([])));
+    assert_eq!(filter("gone\nbeta"), Some(json!(["id-b"])));
+}
+
 #[test]
 fn maps_xml_ids_and_only_imports_into_an_empty_preferences_store() {
     let temp = tempfile::tempdir().unwrap();
@@ -20,7 +51,7 @@ fn maps_xml_ids_and_only_imports_into_an_empty_preferences_store() {
         .unwrap();
     assert!(store.get("desktop").unwrap().can_import_profile);
     let text = include_str!("profile_fixture.xml");
-    assert!(store.import(Some(text)).unwrap().ok);
+    assert!(store.import(Some(text), &ProjectIds::new()).unwrap().ok);
     let settings = store.get("desktop").unwrap();
     let shared: Value = serde_json::from_str(&settings.shared_json).unwrap();
     let device: Value = serde_json::from_str(&settings.device_json).unwrap();
@@ -35,7 +66,7 @@ fn maps_xml_ids_and_only_imports_into_an_empty_preferences_store() {
     assert!(!settings.can_import_profile);
     assert_eq!(device["statusbarClock"], "12h");
     assert!(matches!(
-        store.import(Some(text)),
+        store.import(Some(text), &ProjectIds::new()),
         Err(ImportError::Save(SaveError::Conflict))
     ));
 }
@@ -114,7 +145,9 @@ fn resetting_an_imported_option_removes_it_for_that_device_only() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("preferences.json");
     let store = super::super::Store::new(path.clone(), EventPublisher::new(4));
-    store.import(Some("fontName = 'Example Mono'")).unwrap();
+    store
+        .import(Some("fontName = 'Example Mono'"), &ProjectIds::new())
+        .unwrap();
     let revision = store.get("desktop").unwrap().revision;
     let reset = store
         .save(

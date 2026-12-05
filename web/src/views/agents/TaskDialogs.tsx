@@ -189,7 +189,8 @@ export function openAssignmentDialog(recipient = "", options: TaskDialogOptions 
     (close) => <AssignmentDialog {...{ recipient, close, options }} />, { resizable: true, minSize: "initial" });
 }
 
-function eligibleRecipient(session: SessionView): boolean {
+/** Who can receive a task (mod `DelegateTaskDialog.Eligible`); also gates Add › Task. */
+export function eligibleRecipient(session: Pick<SessionView, "host" | "ephemeral" | "name">): boolean {
   return !session.host && !session.ephemeral && !!session.name;
 }
 

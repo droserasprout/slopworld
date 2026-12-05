@@ -1,5 +1,7 @@
 # Sidebar integration
 
+> **Retired 2026-12-05.** The mod code this note describes was deleted after the TS client in `web/` reached verified parity. Its rules now live in `web/src/` (see the module headers there); keep this note only as history until the mod is gone.
+
 Git caches confirmed non-repository results without periodic polling. Refreshing or
 reopening the tab checks them again; changing a scope's directory discards the old
 result. Transport failures remain eligible for automatic retry.
