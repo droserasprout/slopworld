@@ -326,82 +326,60 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (show)
 _arguments "${_arguments_options[@]}" : \
+'--assignee=[Only cards assigned to this name; "me" is the calling session]:ASSIGNEE:_default' \
+'--label=[Only cards with this label]:LABEL:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'::board -- Omit to show the first visible board:_default' \
+'::board -- Board name, key prefix or ID:_default' \
 && ret=0
 ;;
-(set-prefix)
+(card)
 _arguments "${_arguments_options[@]}" : \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--activity[Include the activity log]' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
-':prefix:_default' \
-&& ret=0
-;;
-(edit-comment)
-_arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
-'--json[Print JSON instead of human-readable output]' \
-'--sidecar[Select the sidecar endpoint and log sources]' \
-'-h[Print help]' \
-'--help[Print help]' \
-':board:_default' \
 ':card:_default' \
-':entry:_default' \
-':text:_default' \
 && ret=0
 ;;
-(remove-comment)
+(add-card)
 _arguments "${_arguments_options[@]}" : \
+'--before=[Card to insert before]:BEFORE:_default' \
+'--board=[]:BOARD:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
-':card:_default' \
-':entry:_default' \
-&& ret=0
-;;
-(remove-activity)
-_arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
-'--json[Print JSON instead of human-readable output]' \
-'--sidecar[Select the sidecar endpoint and log sources]' \
-'-h[Print help]' \
-'--help[Print help]' \
-':board:_default' \
-':card:_default' \
-':entry:_default' \
+':column:_default' \
+'*::title -- Options may follow the title, which therefore cannot start with a dash:_default' \
 && ret=0
 ;;
 (add-column)
 _arguments "${_arguments_options[@]}" : \
 '--before=[]:BEFORE:_default' \
+'--board=[]:BOARD:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':name:_default' \
 && ret=0
 ;;
 (rename-column)
 _arguments "${_arguments_options[@]}" : \
+'--board=[]:BOARD:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':column:_default' \
 ':name:_default' \
 && ret=0
@@ -409,50 +387,47 @@ _arguments "${_arguments_options[@]}" : \
 (move-column)
 _arguments "${_arguments_options[@]}" : \
 '--before=[]:BEFORE:_default' \
+'--board=[]:BOARD:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':column:_default' \
 && ret=0
 ;;
 (remove-column)
 _arguments "${_arguments_options[@]}" : \
+'--board=[]:BOARD:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':column:_default' \
 && ret=0
 ;;
-(add-card)
+(set-prefix)
 _arguments "${_arguments_options[@]}" : \
-'--before=[]:BEFORE:_default' \
+'--board=[]:BOARD:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
-':column:_default' \
-':title:_default' \
+':prefix:_default' \
 && ret=0
 ;;
 (move-card)
 _arguments "${_arguments_options[@]}" : \
-'--before=[]:BEFORE:_default' \
+'--before=[Card to insert before]:BEFORE:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
-':column:_default' \
 ':card:_default' \
+':column:_default' \
 && ret=0
 ;;
 (remove-card)
@@ -462,7 +437,6 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
 && ret=0
 ;;
@@ -473,9 +447,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
-':text:_default' \
+'*::text:_default' \
 && ret=0
 ;;
 (describe)
@@ -485,9 +458,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
-':text:_default' \
+'*::text:_default' \
 && ret=0
 ;;
 (assign)
@@ -497,7 +469,6 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
 '::name:_default' \
 && ret=0
@@ -509,20 +480,7 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
-&& ret=0
-;;
-(comment)
-_arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
-'--json[Print JSON instead of human-readable output]' \
-'--sidecar[Select the sidecar endpoint and log sources]' \
-'-h[Print help]' \
-'--help[Print help]' \
-':board:_default' \
-':card:_default' \
-':text:_default' \
 && ret=0
 ;;
 (link)
@@ -532,7 +490,6 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
 ':kind:_default' \
 ':target:_default' \
@@ -545,10 +502,54 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
 ':kind:_default' \
 ':target:_default' \
+&& ret=0
+;;
+(comment)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':card:_default' \
+'*::text:_default' \
+&& ret=0
+;;
+(edit-comment)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':card:_default' \
+':entry:_default' \
+'*::text:_default' \
+&& ret=0
+;;
+(remove-comment)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':card:_default' \
+':entry:_default' \
+&& ret=0
+;;
+(remove-activity)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':card:_default' \
+':entry:_default' \
 && ret=0
 ;;
 (priority)
@@ -558,7 +559,6 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
 '::level:(low medium high urgent)' \
 && ret=0
@@ -570,9 +570,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
-':name:_default' \
+'*::names:_default' \
 && ret=0
 ;;
 (unlabel)
@@ -582,9 +581,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
-':name:_default' \
+'*::names:_default' \
 && ret=0
 ;;
 (check-add)
@@ -594,9 +592,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
-':text:_default' \
+'*::text:_default' \
 && ret=0
 ;;
 (check)
@@ -606,7 +603,6 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
 ':item:_default' \
 && ret=0
@@ -618,7 +614,6 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
 ':item:_default' \
 && ret=0
@@ -630,10 +625,9 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
 ':item:_default' \
-':text:_default' \
+'*::text:_default' \
 && ret=0
 ;;
 (check-remove)
@@ -643,7 +637,6 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
 ':item:_default' \
 && ret=0
@@ -655,7 +648,6 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
 ':file:_files' \
 && ret=0
@@ -667,7 +659,6 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
 ':attachment:_default' \
 && ret=0
@@ -714,19 +705,11 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(set-prefix)
+(card)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(edit-comment)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(remove-comment)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(remove-activity)
+(add-card)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -746,7 +729,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(add-card)
+(set-prefix)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -774,15 +757,27 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(comment)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
 (link)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (unlink)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(comment)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(edit-comment)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(remove-comment)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(remove-activity)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1674,19 +1669,11 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(set-prefix)
+(card)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(edit-comment)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(remove-comment)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(remove-activity)
+(add-card)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1706,7 +1693,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(add-card)
+(set-prefix)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1734,15 +1721,27 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(comment)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
 (link)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (unlink)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(comment)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(edit-comment)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(remove-comment)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(remove-activity)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -2160,37 +2159,38 @@ _slopctl__subcmd__agent__subcmd__stop_commands() {
 (( $+functions[_slopctl__subcmd__board_commands] )) ||
 _slopctl__subcmd__board_commands() {
     local commands; commands=(
-'list:List active and archived boards with their stable IDs' \
-'show:Show ordered columns, cards, assignments, comments and resource links' \
-'set-prefix:' \
-'edit-comment:' \
-'remove-comment:' \
-'remove-activity:' \
+'list:List active and archived boards' \
+'show:Show a board'\''s columns and cards; omit the board when only one is active' \
+'card:Show one card\: description, checklist, links, pictures and comments' \
+'add-card:Add a card at the end of a column, or before another card' \
 'add-column:Append a column, or insert it before another column' \
-'rename-column:' \
+'rename-column:Rename a column' \
 'move-column:Reorder a column; omit --before to append' \
 'remove-column:Remove an empty column' \
-'add-card:' \
-'move-card:Move an existing card between columns of the same board' \
-'remove-card:' \
-'title:' \
-'describe:' \
-'assign:Set the sole assignee; omit name to assign yourself' \
-'unassign:' \
-'comment:' \
-'link:' \
-'unlink:' \
+'set-prefix:Change the key prefix of every card on the board, keeping their numbers' \
+'move-card:Move a card to a column of its board; omit --before to append' \
+'remove-card:Delete a card and its discussion' \
+'title:Rename a card' \
+'describe:Replace a card'\''s description; give no text to clear it' \
+'assign:Set the sole assignee; omit the name to assign yourself' \
+'unassign:Clear the assignee' \
+'link:Attach a resource\: task, worktree, card or another kind' \
+'unlink:Detach a resource' \
+'comment:Post a comment' \
+'edit-comment:Replace a comment'\''s text, keeping its author and place' \
+'remove-comment:Delete a comment' \
+'remove-activity:Delete an activity entry' \
 'priority:Set the priority\: low, medium, high or urgent; omit it to clear' \
-'label:' \
-'unlabel:' \
+'label:Add labels' \
+'unlabel:Remove labels' \
 'check-add:Append a checklist item' \
-'check:Mark a checklist item done; IDs are in the card'\''s checklist' \
-'uncheck:' \
-'check-edit:' \
-'check-remove:' \
+'check:Mark a checklist item done' \
+'uncheck:Mark a checklist item not done' \
+'check-edit:Replace a checklist item'\''s text' \
+'check-remove:Delete a checklist item' \
 'attach:Attach a PNG, JPEG, GIF or WebP picture to a card' \
-'detach:' \
-'attachment:Save an attachment'\''s picture; IDs are in the card'\''s attachments' \
+'detach:Remove a picture from a card; IDs are in \`board card\`' \
+'attachment:Save an attachment'\''s picture to a file' \
 'delete-archive:Permanently delete an archived board and its remaining cards' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -2220,6 +2220,11 @@ _slopctl__subcmd__board__subcmd__attach_commands() {
 _slopctl__subcmd__board__subcmd__attachment_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board attachment commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__card_commands] )) ||
+_slopctl__subcmd__board__subcmd__card_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board card commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__check_commands] )) ||
 _slopctl__subcmd__board__subcmd__check_commands() {
@@ -2269,37 +2274,38 @@ _slopctl__subcmd__board__subcmd__edit-comment_commands() {
 (( $+functions[_slopctl__subcmd__board__subcmd__help_commands] )) ||
 _slopctl__subcmd__board__subcmd__help_commands() {
     local commands; commands=(
-'list:List active and archived boards with their stable IDs' \
-'show:Show ordered columns, cards, assignments, comments and resource links' \
-'set-prefix:' \
-'edit-comment:' \
-'remove-comment:' \
-'remove-activity:' \
+'list:List active and archived boards' \
+'show:Show a board'\''s columns and cards; omit the board when only one is active' \
+'card:Show one card\: description, checklist, links, pictures and comments' \
+'add-card:Add a card at the end of a column, or before another card' \
 'add-column:Append a column, or insert it before another column' \
-'rename-column:' \
+'rename-column:Rename a column' \
 'move-column:Reorder a column; omit --before to append' \
 'remove-column:Remove an empty column' \
-'add-card:' \
-'move-card:Move an existing card between columns of the same board' \
-'remove-card:' \
-'title:' \
-'describe:' \
-'assign:Set the sole assignee; omit name to assign yourself' \
-'unassign:' \
-'comment:' \
-'link:' \
-'unlink:' \
+'set-prefix:Change the key prefix of every card on the board, keeping their numbers' \
+'move-card:Move a card to a column of its board; omit --before to append' \
+'remove-card:Delete a card and its discussion' \
+'title:Rename a card' \
+'describe:Replace a card'\''s description; give no text to clear it' \
+'assign:Set the sole assignee; omit the name to assign yourself' \
+'unassign:Clear the assignee' \
+'link:Attach a resource\: task, worktree, card or another kind' \
+'unlink:Detach a resource' \
+'comment:Post a comment' \
+'edit-comment:Replace a comment'\''s text, keeping its author and place' \
+'remove-comment:Delete a comment' \
+'remove-activity:Delete an activity entry' \
 'priority:Set the priority\: low, medium, high or urgent; omit it to clear' \
-'label:' \
-'unlabel:' \
+'label:Add labels' \
+'unlabel:Remove labels' \
 'check-add:Append a checklist item' \
-'check:Mark a checklist item done; IDs are in the card'\''s checklist' \
-'uncheck:' \
-'check-edit:' \
-'check-remove:' \
+'check:Mark a checklist item done' \
+'uncheck:Mark a checklist item not done' \
+'check-edit:Replace a checklist item'\''s text' \
+'check-remove:Delete a checklist item' \
 'attach:Attach a PNG, JPEG, GIF or WebP picture to a card' \
-'detach:' \
-'attachment:Save an attachment'\''s picture; IDs are in the card'\''s attachments' \
+'detach:Remove a picture from a card; IDs are in \`board card\`' \
+'attachment:Save an attachment'\''s picture to a file' \
 'delete-archive:Permanently delete an archived board and its remaining cards' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -2329,6 +2335,11 @@ _slopctl__subcmd__board__subcmd__help__subcmd__attach_commands() {
 _slopctl__subcmd__board__subcmd__help__subcmd__attachment_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board help attachment commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__card_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__card_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help card commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__check_commands] )) ||
 _slopctl__subcmd__board__subcmd__help__subcmd__check_commands() {
@@ -2719,37 +2730,38 @@ _slopctl__subcmd__help__subcmd__agent__subcmd__stop_commands() {
 (( $+functions[_slopctl__subcmd__help__subcmd__board_commands] )) ||
 _slopctl__subcmd__help__subcmd__board_commands() {
     local commands; commands=(
-'list:List active and archived boards with their stable IDs' \
-'show:Show ordered columns, cards, assignments, comments and resource links' \
-'set-prefix:' \
-'edit-comment:' \
-'remove-comment:' \
-'remove-activity:' \
+'list:List active and archived boards' \
+'show:Show a board'\''s columns and cards; omit the board when only one is active' \
+'card:Show one card\: description, checklist, links, pictures and comments' \
+'add-card:Add a card at the end of a column, or before another card' \
 'add-column:Append a column, or insert it before another column' \
-'rename-column:' \
+'rename-column:Rename a column' \
 'move-column:Reorder a column; omit --before to append' \
 'remove-column:Remove an empty column' \
-'add-card:' \
-'move-card:Move an existing card between columns of the same board' \
-'remove-card:' \
-'title:' \
-'describe:' \
-'assign:Set the sole assignee; omit name to assign yourself' \
-'unassign:' \
-'comment:' \
-'link:' \
-'unlink:' \
+'set-prefix:Change the key prefix of every card on the board, keeping their numbers' \
+'move-card:Move a card to a column of its board; omit --before to append' \
+'remove-card:Delete a card and its discussion' \
+'title:Rename a card' \
+'describe:Replace a card'\''s description; give no text to clear it' \
+'assign:Set the sole assignee; omit the name to assign yourself' \
+'unassign:Clear the assignee' \
+'link:Attach a resource\: task, worktree, card or another kind' \
+'unlink:Detach a resource' \
+'comment:Post a comment' \
+'edit-comment:Replace a comment'\''s text, keeping its author and place' \
+'remove-comment:Delete a comment' \
+'remove-activity:Delete an activity entry' \
 'priority:Set the priority\: low, medium, high or urgent; omit it to clear' \
-'label:' \
-'unlabel:' \
+'label:Add labels' \
+'unlabel:Remove labels' \
 'check-add:Append a checklist item' \
-'check:Mark a checklist item done; IDs are in the card'\''s checklist' \
-'uncheck:' \
-'check-edit:' \
-'check-remove:' \
+'check:Mark a checklist item done' \
+'uncheck:Mark a checklist item not done' \
+'check-edit:Replace a checklist item'\''s text' \
+'check-remove:Delete a checklist item' \
 'attach:Attach a PNG, JPEG, GIF or WebP picture to a card' \
-'detach:' \
-'attachment:Save an attachment'\''s picture; IDs are in the card'\''s attachments' \
+'detach:Remove a picture from a card; IDs are in \`board card\`' \
+'attachment:Save an attachment'\''s picture to a file' \
 'delete-archive:Permanently delete an archived board and its remaining cards' \
     )
     _describe -t commands 'slopctl help board commands' commands "$@"
@@ -2778,6 +2790,11 @@ _slopctl__subcmd__help__subcmd__board__subcmd__attach_commands() {
 _slopctl__subcmd__help__subcmd__board__subcmd__attachment_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help board attachment commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__card_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__card_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board card commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__check_commands] )) ||
 _slopctl__subcmd__help__subcmd__board__subcmd__check_commands() {
