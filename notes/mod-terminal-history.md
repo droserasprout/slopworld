@@ -13,6 +13,13 @@ retention limit, and a capture can be newer than the live sequence it carries. T
 client (`web/src/terminal/historyRows.ts`) does this; the mod still uses extents and
 overlap guessing. Old live rows and a delayed live tail do not establish historical
 content; gaps require fresh capture.
+
+A shown history view is pinned while output streams: live frames only move its offset
+by the rows that scrolled in, and captures only fill a view that is missing. Rebuilding
+it per frame redraws the live tail under unchanged history rows and tears the view.
+The daemon answers a capture with the live frame only when the rows are retired (alt
+screen, or `scrolled` moved past the whole scrollback); never compare extents, which
+lag the emulator while output streams.
 Confirmed older history survives ordinary live growth.
 
 Warmup runs during eligible visible-panel draws, is bounded, and never moves the

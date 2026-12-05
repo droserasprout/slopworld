@@ -199,6 +199,12 @@ const SCROLL_HEADROOM: usize = 1_000;
 #[derive(Default)]
 struct Scrolled(u64);
 
+/// Whether rows captured at count `captured` are gone by count `now`: history was
+/// discarded, or more than the whole scrollback scrolled past them.
+pub fn history_retired(captured: u64, now: u64) -> bool {
+    now.saturating_sub(captured) > SCROLLBACK as u64
+}
+
 impl Scrolled {
     const UNMEASURED: u64 = (SCROLLBACK + SCROLL_HEADROOM + u16::MAX as usize) as u64;
 
