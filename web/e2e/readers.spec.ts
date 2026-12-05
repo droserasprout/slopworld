@@ -189,3 +189,52 @@ test("stepping sessions with Alt+X from a pager pane stops no session it passes"
   await page.waitForTimeout(2_000);
   expect(await alive(passed)).toBe(true);
 });
+
+test("an editor outlives its pane and stops only from its row menu", async ({ page }) => {
+  if (await page.getByRole("region", { name: "Files" }).count() === 0) await page.keyboard.press("F2");
+  const files = page.getByRole("region", { name: "Files" });
+  const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
+  if (await root.getAttribute("aria-expanded") !== "true") await root.click();
+  await files.locator(".browse-row").filter({ hasText: "editable.txt" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+  const session = () => page.evaluate(() => {
+    type Pane = { id: string; view: string; props: Record<string, string> };
+    type Node = { panes?: Pane[]; children?: Node[] };
+    const app = (window as unknown as { slopApp: { workspace: { layout: { get(): Node | null } } } }).slopApp;
+    const all: Pane[] = [];
+    const walk = (node: Node | null) => { if (!node) return; all.push(...node.panes ?? []); node.children?.forEach(walk); };
+    walk(app.workspace.layout.get());
+    return all.find((entry) => entry.view === "terminal" && entry.props.intent === "edit")?.props.session ?? "";
+  });
+  await expect.poll(session, { timeout: 15_000 }).not.toBe("");
+  const name = await session();
+  const alive = () => page.evaluate((target) => {
+    const app = (window as unknown as { slopApp: { hub: { sessions: { get(): { name: string; runtime?: { alive: boolean } }[] } } } }).slopApp;
+    return app.hub.sessions.get().find((entry) => entry.name === target)?.runtime?.alive ?? false;
+  }, name);
+  await expect.poll(alive).toBe(true);
+
+  // Closing the pane keeps the editor running and listed; middle-click leaves it alone.
+  // Earlier specs leave a pager row for the same file; the title tells the editor apart.
+  const row = page.getByRole("tree", { name: "Agents" }).locator('.role-view[title*="Editor. Stop it from the menu."]').filter({ hasText: "editable.txt" });
+  await expect(row).toHaveCount(1);
+  await page.keyboard.press("Shift+Escape");
+  await expect.poll(session).toBe("");
+  await row.click({ button: "middle" });
+  await expect(row).toBeVisible();
+  expect(await alive()).toBe(true);
+  // Clicking the paneless editor row gives its session a pane again.
+  await row.click();
+  await expect.poll(session).toBe(name);
+
+  await row.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Close", exact: true })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Stop editor" }).click();
+  const confirm = page.getByRole("dialog", { name: "Confirm" });
+  await expect(confirm).toContainText("Unsaved work will be lost.");
+  await confirm.getByRole("button", { name: "Confirm" }).click();
+  await expect.poll(alive).toBe(false);
+  // The daemon removes the stopped (ephemeral) editor session; its pane and row go with it.
+  await expect.poll(session).toBe("");
+  await expect(row).toHaveCount(0);
+});

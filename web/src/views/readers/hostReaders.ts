@@ -236,7 +236,8 @@ function daemonReader(app: AppContext, name: string): boolean {
 /** Stop a pager or diff session once no pane shows it (mod `Pager.StopIf`). */
 export function watchReaderPanes(app: AppContext): () => void {
   let previous = ownedSessions(app.workspace.layout.get());
-  return app.workspace.layout.subscribe((layout) => {
+  const closeGone = closeEndedReaders(app);
+  const stopOrphans = app.workspace.layout.subscribe((layout) => {
     const next = ownedSessions(layout);
     // A restored or cleared layout is not the user closing a reader.
     if (layout) {
@@ -248,5 +249,32 @@ export function watchReaderPanes(app: AppContext): () => void {
       }
     }
     previous = next;
+  });
+  return () => { stopOrphans(); closeGone(); };
+}
+
+/**
+ * Close a reader pane once the daemon drops its session: the mod lists pager and
+ * editor rows from their sessions, so a stopped (ephemeral, removed) reader leaves
+ * with its tab. Only a session seen listed and then gone counts; a reader launch
+ * waits for the catalog to list its session before the pane opens.
+ */
+function closeEndedReaders(app: AppContext): () => void {
+  let listed = new Set(app.hub.sessions.get().map(({ name }) => name));
+  return app.hub.sessions.subscribe((sessions) => {
+    const next = new Set(sessions.map(({ name }) => name));
+    const gone = [...listed].filter((name) => !next.has(name));
+    // A disconnect empties the catalog; that is not the daemon removing sessions.
+    if (app.hub.connected) listed = next;
+    if (!gone.length || !app.hub.connected) return;
+    const layout = app.workspace.layout.get();
+    if (!layout) return;
+    for (const { panes } of groups(layout)) {
+      for (const pane of panes) {
+        if (pane.view === "terminal" && pane.props.reader && gone.includes(pane.props.session ?? "")) {
+          app.workspace.close(pane.id);
+        }
+      }
+    }
   });
 }
