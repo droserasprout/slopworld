@@ -155,15 +155,20 @@ function StationMutation(props: {
         sending = true;
         const request = ++revision;
         const generation = props.jukebox.hub.generation;
-        const current = () => request === revision && generation === props.jukebox.hub.generation;
         const fields = new FormData(event.currentTarget);
         setError("");
         setBusy(true);
         try {
           await props.run(fields);
-          if (current()) props.close();
+          // The daemon applied it, even across a reconnect: a kept form would only add it twice.
+          if (request === revision) props.close();
         } catch (error) {
-          if (current()) setError(describeError(error));
+          if (request !== revision) return;
+          setError(
+            generation === props.jukebox.hub.generation
+              ? describeError(error)
+              : "The connection changed while saving. Check the station list before trying again.",
+          );
         } finally {
           sending = false;
           if (request === revision) setBusy(false);
