@@ -159,6 +159,52 @@ pub(crate) const HIGHLIGHT_TIMEOUT: Duration = Duration::from_secs(3);
 /// Own the temporary input even when the request future is cancelled during a write or process run.
 struct HighlightTempFile(PathBuf);
 
+/// Previewed text can be secret. Keep highlighter input in a daemon-private
+/// directory that no project, sandbox, or other local user can reach. Agents share the
+/// daemon's uid, so only refusing the directory's ancestors as bind sources keeps them
+/// out. It lives in the data root, whose ancestors are already refused for agent
+/// records, rather than the cache root, so `~/.cache` stays bindable.
+pub(crate) fn scratch_dir() -> PathBuf {
+    crate::paths::data_root().join("highlight")
+}
+
+/// Create the input file exclusively, owner-only, inside a verified private directory.
+fn write_scratch(path: &std::path::Path, text: &str) -> Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+
+    let dir = path
+        .parent()
+        .context("highlighter input has no directory")?;
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error.into()),
+    }
+    // A pre-existing occupant must be the daemon's own private directory, not a link.
+    let meta = std::fs::symlink_metadata(dir)?;
+    if !meta.is_dir()
+        || meta.uid() != nix::unistd::getuid().as_raw()
+        || meta.permissions().mode() & 0o077 != 0
+    {
+        bail!(
+            "highlighter scratch directory {} is not a private directory",
+            dir.display()
+        );
+    }
+    // create_new (O_EXCL) also refuses a planted symlink at the file name.
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
+    file.write_all(text.as_bytes())?;
+    Ok(())
+}
+
 impl Drop for HighlightTempFile {
     fn drop(&mut self) {
         drop(std::fs::remove_file(&self.0));
@@ -191,8 +237,6 @@ async fn highlight_text(
         bail!("The syntax highlighter is disabled.");
     }
 
-    let dir = std::path::PathBuf::from(crate::paths::temp_dir("highlight"));
-    tokio::fs::create_dir_all(&dir).await?;
     let extension: String = language
         .trim()
         .trim_start_matches('.')
@@ -205,9 +249,10 @@ async fn highlight_text(
     } else {
         &extension
     };
-    let path = dir.join(format!("{}.{}", uuid::Uuid::new_v4(), extension));
+    let path = scratch_dir().join(format!("{}.{}", uuid::Uuid::new_v4(), extension));
     let cleanup = HighlightTempFile(path);
-    tokio::fs::write(&cleanup.0, text).await?;
+    let (input, text) = (cleanup.0.clone(), text.to_owned());
+    tokio::task::spawn_blocking(move || write_scratch(&input, &text)).await??;
 
     let command = command.with_file(&cleanup.0)?;
     let result = run_highlighter_argv(&command.argv).await;

@@ -99,7 +99,7 @@ fn refused_path(path: &str, optional_bind: bool) -> Option<String> {
         ("session private state", state_root()),
         (
             "syntax highlighter input",
-            crate::paths::cache_root().join("highlight"),
+            crate::files::highlighting::scratch_dir(),
         ),
     ];
     for (what, kept) in keep {
