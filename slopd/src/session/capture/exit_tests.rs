@@ -469,6 +469,74 @@ async fn confirmed_worker_exit_preserves_private_evidence_and_task_exit_status()
     );
 }
 
+/// A pane that dies before its launcher ran leaves launch secrets; exit cleanup removes them.
+#[tokio::test]
+async fn an_exited_agent_drops_unread_launch_secrets() {
+    let Some(root) = crate::test_support::isolated() else {
+        return;
+    };
+    let socket = root.join("socket");
+    let manager = crate::session::test_manager_with_socket(
+        Config::default(),
+        socket.to_string_lossy().into_owned(),
+    );
+    manager
+        .tmux
+        .spawn(
+            "agent",
+            "/tmp",
+            80,
+            24,
+            &["sleep".into(), "2147483647".into()],
+            false,
+        )
+        .await
+        .unwrap();
+    manager.tmux.retain_exit("agent").await.unwrap();
+    let session = SessionCfg {
+        name: "agent".into(),
+        state_id: "exit-view".into(),
+        ..Default::default()
+    };
+    let token = Arc::new(());
+    let mut live = Live::new(session, TitleCapture::default());
+    live.set_state(State::Working);
+    live.capture.reader_token = Some(token.clone());
+    manager.live.write().await.insert("agent".into(), live);
+    manager
+        .tmux
+        .start_command(
+            "agent",
+            "/tmp",
+            &["sh".into(), "-c".into(), "echo boom; exit 3".into()],
+        )
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while manager.tmux.pane_exit("agent").await.unwrap().is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    // The pane died before a launcher consumed its secrets; exit cleanup removes them.
+    let launch_args = crate::sandbox::state_dir(&manager.live.read().await["agent"].cfg)
+        .unwrap()
+        .join("launch-args");
+    std::fs::create_dir_all(launch_args.parent().unwrap()).unwrap();
+    std::fs::write(&launch_args, "--setenv\0SLOPD_TOKEN\0stale\0").unwrap();
+    manager.reader_ended("agent".into(), token.clone()).await;
+    assert!(!launch_args.exists());
+
+    assert_eq!(manager.live.read().await["agent"].state, State::Down);
+    drop(
+        tokio::process::Command::new("tmux")
+            .args(["-S", socket.to_str().unwrap(), "kill-server"])
+            .status()
+            .await,
+    );
+}
+
 #[tokio::test]
 async fn adoption_finalizes_a_pane_that_exited_without_a_reader() {
     let Some(_root) = crate::test_support::isolated() else {

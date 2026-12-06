@@ -236,7 +236,8 @@ fn push_mount(a: &mut Vec<String>, m: &ResolvedMount) {
     }
 }
 
-pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) {
+/// Push the fixed environment into `a` and return the descriptor's bwrap options.
+pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) -> Vec<String> {
     let EnvArgs {
         cfg,
         home,
@@ -262,12 +263,19 @@ pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) {
     push_args(a, &["--setenv", "COLORTERM", "truecolor"]);
     push_args(a, &["--setenv", "LESSUTFCHARDEF", &pane_less_utfchardef()]);
 
+    // Every value from here on can be secret: host and preset passthroughs (GH_TOKEN,
+    // ANTHROPIC_API_KEY, PGPASSWORD...), preset literals and the agent token. bwrap reads
+    // them from the launch secrets descriptor at this position, so the order below is
+    // still the precedence order; argv carries only the fixed values above.
+    push_args(a, &["--args", crate::sandbox::SECRET_ARGS_FD]);
+    let mut d = Vec::new();
+
     // Keep the standard host variables needed by existing configurations after --clearenv.
     // Agents need PATH to find executables.
     let mut passed: Vec<String> = vec!["LESSUTFCHARDEF".into()];
     for (k, v) in environment.text_vars() {
         if BASE_ENV.contains(&k) || k.starts_with("LC_") {
-            push_args(a, &["--setenv", k, v]);
+            push_args(&mut d, &["--setenv", k, v]);
             passed.push(k.to_owned());
         }
     }
@@ -283,14 +291,14 @@ pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) {
         }
         passed.push(k.to_string());
         if let Some(v) = environment.get(k) {
-            push_args(a, &["--setenv", k, v]);
+            push_args(&mut d, &["--setenv", k, v]);
         }
     }
 
     // Apply preset values after inherited values so presets take precedence.
     for pr in presets {
         for (k, v) in &pr.setenv {
-            push_args(a, &["--setenv", k.as_str(), v.as_str()]);
+            push_args(&mut d, &["--setenv", k.as_str(), v.as_str()]);
         }
     }
 
@@ -298,7 +306,7 @@ pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) {
     // Apply it after host and preset values so it takes precedence.
     // Use an absolute path because Codex rejects a bare name and falls back to the account shell.
     // Shell errands still use `[defaults] shell`.
-    push_args(a, &["--setenv", "SHELL", agent_shell]);
+    push_args(&mut d, &["--setenv", "SHELL", agent_shell]);
 
     // slopd captures Pi and Codex prompts before they enter tmux.
     // Disable the project's Pi title extension in managed sessions.
@@ -308,23 +316,17 @@ pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) {
             .file_name()
             .is_some_and(|name| name == "pi")
     }) {
-        push_args(a, &["--setenv", "SLOPWORLD_PI_TITLES", "never"]);
+        push_args(&mut d, &["--setenv", "SLOPWORLD_PI_TITLES", "never"]);
     }
 
-    if s.daemon_token.is_some() {
+    if let Some(token) = s.daemon_token.as_deref() {
         // Set the agent token after preset values so a preset cannot replace it with the root token.
         // This also removes the need to mount endpoints/local.toml, which contains the root token.
-        // The token itself comes from the launch secrets descriptor, never from argv.
         let url = crate::endpoint::url_for(&cfg.daemon.bind);
-        push_args(a, &["--setenv", "SLOPD_URL", &url]);
-        push_args(a, &["--args", crate::sandbox::SECRET_ARGS_FD]);
+        push_args(&mut d, &["--setenv", "SLOPD_URL", &url]);
+        push_args(&mut d, &["--setenv", "SLOPD_TOKEN", token]);
     }
-}
-
-/// The bwrap options `push_env` reads from the launch secrets descriptor.
-pub(super) fn secret_env(s: &crate::config::SessionCfg) -> Option<Vec<String>> {
-    let token = s.daemon_token.as_deref()?;
-    Some(vec!["--setenv".into(), "SLOPD_TOKEN".into(), token.into()])
+    d
 }
 
 /// The host's `/etc/resolv.conf` often points to a file in `/run`, which the sandbox does not mount.

@@ -86,12 +86,15 @@ only slopd's socket file into a fresh 0700 `/tmp/tmux-<uid>`; the user's other t
 servers in that host directory stay hidden.
 
 Secrets never enter launch argv: tmux shows it as `pane_start_command` and
-`/proc/PID/cmdline` is world-readable. The agent token goes into a 0600
-`launch-args` file in the private state dir, written just before tmux launches.
-A `/bin/sh` launcher between pasta (which closes inherited descriptors) and bwrap
-opens it on fd 3 and deletes it; bwrap's `--args 3` sits where the token's
-`--setenv` belongs, after preset values. bwrap's PID namespace and fresh `/proc`
-hide host processes' cmdlines from the guest.
+`/proc/PID/cmdline` is world-readable. Argv sets only fixed variables (HOME, the
+SlopWorld identity, TERM). Every host or preset passthrough (`GH_TOKEN`,
+`PGPASSWORD`...), preset literal, the agent shell and the agent token go, in
+precedence order, into a 0600 `launch-args` file in the private state dir, written
+just before tmux launches. A `/bin/sh` launcher between pasta (which closes
+inherited descriptors) and bwrap opens it on fd 3 and deletes it; bwrap reads it at
+`--args 3`. Exit and stop cleanup remove a file no launcher consumed. The saved plan
+lists the descriptor as names with redacted values. bwrap's PID namespace and fresh
+`/proc` hide host processes' cmdlines from the guest.
 
 Inspection compares the saved executable with an observable pane process tree; it
 does not verify every launch-plan field. Without usable evidence, comparison is

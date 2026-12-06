@@ -31,7 +31,7 @@ fn launch_plan_fixture() -> LaunchPlan {
 }
 
 fn argv() -> Vec<String> {
-    launch_plan_fixture().lower()
+    launch_plan_fixture().lower_resolved()
 }
 
 fn at(a: &[String], needle: &str) -> usize {
@@ -184,12 +184,12 @@ fn network_mode_selects_the_expected_namespace() {
     };
     s.network = NetworkMode::None;
     let none = build_argv(&cfg, &s, &p).expect("no-network argv");
-    assert_eq!(none[0], "bwrap");
+    assert_eq!((none[0].as_str(), none[5].as_str()), ("/bin/sh", "bwrap"));
     assert!(!none.contains(&"--share-net".into()));
 
     s.network = NetworkMode::Host;
     let host = build_argv(&cfg, &s, &p).expect("host-network argv");
-    assert_eq!(host[0], "bwrap");
+    assert_eq!((host[0].as_str(), host[5].as_str()), ("/bin/sh", "bwrap"));
     assert!(host.contains(&"--share-net".into()));
 
     s.network = NetworkMode::Private;
@@ -324,7 +324,7 @@ fn an_agent_can_widen_the_project_network_default() {
     };
 
     let argv = build_argv(&cfg, &s, &p).expect("widened host-network argv");
-    assert_eq!(argv[0], "bwrap");
+    assert_eq!((argv[0].as_str(), argv[5].as_str()), ("/bin/sh", "bwrap"));
     assert!(argv.contains(&"--share-net".into()));
 }
 
@@ -369,7 +369,10 @@ fn resource_limits_wrap_the_agent_in_a_systemd_scope() {
     assert!(!a.iter().any(|x| x.starts_with("LimitNOFILE")));
     // bwrap follows the scope's own `--` separator.
     let sep = a.iter().position(|x| x == "--").expect("scope separator");
-    assert_eq!(a[sep + 1], "bwrap");
+    assert_eq!(
+        (a[sep + 1].as_str(), a[sep + 6].as_str()),
+        ("/bin/sh", "bwrap")
+    );
 }
 
 #[test]
@@ -436,7 +439,7 @@ fn binds_come_after_the_skeleton() {
         ]
     );
     let args = plan.lower();
-    let mounts_start = plan.limits.len() + plan.pasta.len() + plan.bwrap.len();
+    let mounts_start = at(&args, "bwrap") + plan.bwrap.len();
     assert_eq!(
         &args[mounts_start..mounts_start + plan.mounts.len()],
         plan.mounts.as_slice()
@@ -499,9 +502,12 @@ fn worker_identity_is_exported_to_the_sandbox() {
         a.windows(3)
             .any(|w| { w[0] == "--setenv" && w[1] == "SLOPWORLD_TASK_ID" && w[2] == "task-7" })
     );
-    // The token reaches bwrap through the launch secrets descriptor (see
-    // launch_argv_never_carries_the_agent_token).
-    assert!(a.windows(2).any(|w| w[0] == "--args" && w[1] == "3"));
+    // build_argv resolves the launch secrets descriptor (see
+    // launch_argv_never_carries_the_agent_token for the real argv).
+    assert!(
+        a.windows(3)
+            .any(|w| { w[0] == "--setenv" && w[1] == "SLOPD_TOKEN" && w[2] == "worker-secret" })
+    );
     assert!(
         a.windows(3).any(|w| {
             w[0] == "--setenv" && w[1] == "SLOPD_URL" && w[2] == "http://127.0.0.1:7717"
@@ -524,8 +530,8 @@ fn launch_argv_never_carries_the_agent_token() {
         name: "agent".into(),
         project: "p".into(),
         command: "bash".into(),
-        sandbox: Vec::new(),
         state_id: "token-test".into(),
+        sandbox: vec!["gh".into(), "psql".into()],
         daemon_token: Some("agent-secret-token".into()),
         ..Default::default()
     };
@@ -534,39 +540,84 @@ fn launch_argv_never_carries_the_agent_token() {
         dir: "/tmp".into(),
         ..Default::default()
     };
+    // Host values the gh and psql presets pass through, plus an inherited base one.
+    let host = Environment::inherited_with(&[
+        ("GH_TOKEN", "ghp_host_secret"),
+        ("PGPASSWORD", "pg-host-secret"),
+        ("LANG", "C.UTF-8-host-lang"),
+    ]);
     let plan = crate::sandbox::build_plan(
         &cfg,
         &s,
         &p,
         &presets_for(&cfg, &s, &p, &s.preset_table()).unwrap(),
-        &Environment::inherited(),
+        &host,
     )
     .unwrap();
     let argv = plan.lower();
-    assert!(
-        argv.iter().all(|arg| !arg.contains("agent-secret-token")),
-        "token in launch argv: {argv:?}"
+    for secret in [
+        "agent-secret-token",
+        "ghp_host_secret",
+        "pg-host-secret",
+        "C.UTF-8-host-lang",
+    ] {
+        assert!(
+            argv.iter().all(|arg| !arg.contains(secret)),
+            "{secret} in launch argv: {argv:?}"
+        );
+        assert!(!plan.render_human().contains(secret));
+    }
+    // No host or preset value reaches argv: only the fixed variables precede the descriptor.
+    let setenv: Vec<&str> = argv
+        .windows(2)
+        .filter(|w| w[0] == "--setenv")
+        .map(|w| w[1].as_str())
+        .collect();
+    assert_eq!(
+        setenv,
+        [
+            "HOME",
+            "SLOPWORLD_SESSION",
+            "SLOPWORLD_PROJECT",
+            "TERM",
+            "COLORTERM",
+            "LESSUTFCHARDEF"
+        ]
     );
 
     // The launcher opens the secrets file on fd 3 directly before bwrap,
-    // and bwrap reads it where the token's --setenv used to be.
+    // and bwrap reads it after the fixed variables.
     let secrets = plan.secrets.as_ref().expect("launch secrets");
     let path = secrets.path.to_string_lossy().into_owned();
     let bwrap = at(&argv, "bwrap");
     assert_eq!(argv[bwrap - 1], path);
     assert_eq!(argv[bwrap - 5], "/bin/sh");
-    let url = at(&argv, "SLOPD_URL");
-    assert_eq!(&argv[url + 2..url + 4], ["--args", "3"]);
+    let fixed = at(&argv, "LESSUTFCHARDEF");
+    assert_eq!(&argv[fixed + 2..fixed + 4], ["--args", "3"]);
+
+    // Precedence is unchanged inside the descriptor: passthroughs, then the token last.
+    let pairs: Vec<(&str, &str)> = secrets
+        .args
+        .chunks(3)
+        .map(|c| (c[1].as_str(), c[2].as_str()))
+        .collect();
+    assert!(pairs.contains(&("GH_TOKEN", "ghp_host_secret")));
+    assert!(pairs.contains(&("PGPASSWORD", "pg-host-secret")));
+    assert!(pairs.contains(&("LANG", "C.UTF-8-host-lang")));
+    assert_eq!(pairs.last(), Some(&("SLOPD_TOKEN", "agent-secret-token")));
 
     std::fs::create_dir_all(secrets.path.parent().unwrap()).unwrap();
     secrets.write().unwrap();
     use std::os::unix::fs::PermissionsExt;
     let meta = std::fs::metadata(&secrets.path).unwrap();
     assert_eq!(meta.permissions().mode() & 0o777, 0o600);
-    assert_eq!(
-        std::fs::read(&secrets.path).unwrap(),
-        b"--setenv\0SLOPD_TOKEN\0agent-secret-token\0"
+    let written = std::fs::read(&secrets.path).unwrap();
+    assert!(
+        written
+            .windows(b"GH_TOKEN\0ghp_host_secret\0".len())
+            .any(|w| w == b"GH_TOKEN\0ghp_host_secret\0")
     );
+    assert!(written.ends_with(b"--setenv\0SLOPD_TOKEN\0agent-secret-token\0"));
     assert!(!format!("{secrets:?}").contains("agent-secret-token"));
     secrets.discard();
     secrets.discard();
@@ -1224,7 +1275,7 @@ fn workspace_and_persistent_tmp_do_not_hide_debug_sockets() {
         Some(socket_dir.to_str().unwrap())
     );
     let args = plan.lower();
-    let skeleton_end = plan.limits.len() + plan.pasta.len() + plan.bwrap.len();
+    let skeleton_end = at(&args, "bwrap") + plan.bwrap.len();
     assert_eq!(
         &args[skeleton_end..skeleton_end + plan.mounts.len()],
         plan.mounts.as_slice()

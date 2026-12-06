@@ -88,6 +88,7 @@ fn restart_redaction_does_not_need_the_original_secret() {
         command: vec!["agent".into(), "--token=old-secret".into()],
         argv: Vec::new(),
         launcher: Vec::new(),
+        descriptor: Vec::new(),
     };
     let safe = sanitize_view(&view);
     let text = serde_json::to_string(&safe).unwrap();
@@ -255,6 +256,7 @@ fn modified_saved_plan_cannot_reintroduce_unknown_credentials() {
         command: vec!["unknown-secret".into(), "--help".into()],
         argv: vec!["unknown-secret".into()],
         launcher: vec!["unknown-secret".into()],
+        descriptor: vec!["unknown-secret".into()],
     };
     std::fs::write(
         dir.join("launch-plan.json"),

@@ -173,6 +173,9 @@ impl SessionRuntime {
     ) -> Result<()> {
         // Abort owned readers before any cancellation point.
         finish_reader(plan.reader);
+        // A process that died before its launcher ran (pasta or systemd-run failed)
+        // left its launch secrets on disk; the run is over either way.
+        crate::sandbox::discard_launch_args(&plan.session);
         if plan.revoke_grants {
             // The session boundary prevents name reuse until cleanup finishes.
             self.invalidate_session(&plan.name).await;

@@ -371,7 +371,7 @@ pub(crate) fn build_argv(cfg: &Config, s: &SessionCfg, p: &ProjectCfg) -> Result
         &crate::sandbox::presets_for(cfg, s, p, &s.preset_table())?,
         &Environment::inherited(),
     )
-    .map(|plan| plan.lower())
+    .map(|plan| plan.lower_resolved())
 }
 
 #[tokio::test]

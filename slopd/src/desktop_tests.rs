@@ -63,7 +63,17 @@ fn inputs() -> (Config, SessionCfg, ProjectCfg) {
 }
 
 fn exported(plan: &crate::sandbox::LaunchPlan, name: &str) -> Option<String> {
+    // Passthroughs travel in the launch secrets descriptor, after the fixed values.
+    let descriptor = plan
+        .secrets
+        .as_ref()
+        .map(|s| s.args.clone())
+        .unwrap_or_default();
     plan.environment
+        .iter()
+        .chain(&descriptor)
+        .cloned()
+        .collect::<Vec<_>>()
         .windows(3)
         .rfind(|args| args[0] == "--setenv" && args[1] == name)
         .map(|args| args[2].clone())

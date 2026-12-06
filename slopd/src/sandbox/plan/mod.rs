@@ -55,6 +55,9 @@ pub(crate) struct PlanView {
     /// Descriptor launcher between pasta and bwrap; empty without launch secrets.
     #[serde(default)]
     pub(crate) launcher: Vec<String>,
+    /// The descriptor's bwrap options with values redacted: names and precedence only.
+    #[serde(default)]
+    pub(crate) descriptor: Vec<String>,
 }
 
 /// The descriptor bwrap's `--args` reads launch secrets from.
@@ -113,11 +116,29 @@ impl LaunchSecrets {
 
     /// Remove a file the launcher never consumed, such as after a rejected launch.
     pub(crate) fn discard(&self) {
-        match std::fs::remove_file(&self.path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => tracing::warn!("removing {}: {error}", self.path.display()),
-        }
+        discard_file(&self.path);
+    }
+}
+
+/// The session's descriptor file, in its host-only private state directory.
+pub(crate) fn launch_args_path(session: &SessionCfg) -> Result<std::path::PathBuf> {
+    Ok(super::state_dir(session)?.join("launch-args"))
+}
+
+/// Remove a descriptor file the launcher never consumed: pasta, systemd-run or the
+/// pane can die before the launcher opens it. Exit and stop cleanup call this, so a
+/// live credential does not stay at rest until the next start overwrites it.
+pub(crate) fn discard_launch_args(session: &SessionCfg) {
+    if let Ok(path) = launch_args_path(session) {
+        discard_file(&path);
+    }
+}
+
+fn discard_file(path: &Path) {
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => tracing::warn!("removing {}: {error}", path.display()),
     }
 }
 
@@ -142,12 +163,31 @@ impl LaunchPlan {
         )
     }
 
+    /// The argv bwrap effectively parses: `--args FD` replaced by the descriptor's options.
+    #[cfg(test)]
+    pub(crate) fn lower_resolved(&self) -> Vec<String> {
+        let mut argv = self.lower();
+        if let Some(secrets) = &self.secrets
+            && let Some(at) = argv
+                .windows(2)
+                .position(|w| w[0] == "--args" && w[1] == SECRET_ARGS_FD)
+        {
+            argv.splice(at..at + 2, secrets.args.iter().cloned());
+        }
+        argv
+    }
+
     pub(crate) fn view(&self) -> PlanView {
         let limits = sanitize_section(&self.limits, &self.known_secrets);
         let pasta = sanitize_section(&self.pasta, &self.known_secrets);
         let launcher = sanitize_section(&self.launcher(), &self.known_secrets);
         let bwrap = sanitize_section(&self.bwrap, &self.known_secrets);
         let environment = sanitize_environment(&self.environment, &self.known_secrets);
+        let descriptor = self
+            .secrets
+            .as_ref()
+            .map(|secrets| sanitize_environment(&secrets.args, &self.known_secrets))
+            .unwrap_or_default();
         let mounts = sanitize_section(&self.mounts, &self.known_secrets);
         let command = sanitize_command(&self.command, &self.known_secrets);
         let argv = lower_view(
@@ -170,6 +210,7 @@ impl LaunchPlan {
             command,
             argv,
             launcher,
+            descriptor,
         }
     }
 
@@ -230,6 +271,7 @@ pub(crate) fn render_view_human(view: &PlanView) -> String {
         ("launcher", &view.launcher),
         ("bwrap", &view.bwrap),
         ("environment", &view.environment),
+        ("descriptor", &view.descriptor),
         ("mounts", &view.mounts),
         ("command", &view.command),
     ] {
@@ -330,6 +372,7 @@ fn sanitize_view(view: &PlanView) -> PlanView {
         command,
         argv,
         launcher,
+        descriptor: sanitize_process_argv(&view.descriptor),
     }
 }
 

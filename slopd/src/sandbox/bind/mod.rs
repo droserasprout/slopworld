@@ -112,7 +112,7 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
     // PID namespace ownership is a launcher invariant, even for old template
     // snapshots that bind the host's /proc. Restore it after every overlay.
     mounts_args.extend(["--proc".into(), "/proc".into()]);
-    mounts::push_env(
+    let descriptor = mounts::push_env(
         &mut environment,
         EnvArgs {
             cfg,
@@ -127,13 +127,11 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
         },
     );
 
-    let secrets = match mounts::secret_env(s) {
-        Some(args) => Some(LaunchSecrets {
-            path: super::state_dir(s)?.join("launch-args"),
-            args,
-        }),
-        None => None,
-    };
+    // The environment always passes `--args`, so every sandbox launch has a descriptor.
+    let secrets = Some(LaunchSecrets {
+        path: super::plan::launch_args_path(s)?,
+        args: descriptor,
+    });
 
     let limits = cfg.limits_of(s, p);
     let pasta = mounts::pasta_prefix(dns, &cfg.daemon.bind, network);
