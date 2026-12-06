@@ -60,7 +60,8 @@ To compile without installing, choose a target:
 
 Builds use Debug mode by default. Use `just BUILD=release build` for Release.
 A Release `slopd` embeds the web client: the bundle in `SLOPWORLD_DIST` if set (the build
-fails when it lacks `index.html`), else `web/dist` if built. Debug builds serve `web/dist`
+fails when it lacks `index.html`), else `web/dist` if built, with a build warning because
+that directory may be stale. Debug builds serve `web/dist`
 from disk.
 Run `just clean` to remove build and coverage output.
 
