@@ -155,6 +155,8 @@ export class BoardsService {
         if (released) return;
         released = true;
         held.users--;
+        // A picture the cache dropped while held (an endpoint switch) has no other owner.
+        if (!held.users && this.#pictures.get(id) !== held) void held.url.then(URL.revokeObjectURL, () => {});
         this.#evictPictures();
       },
     };

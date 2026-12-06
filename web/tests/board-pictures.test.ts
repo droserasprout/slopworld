@@ -87,6 +87,21 @@ describe("picture cache", () => {
     expect(fetched).toEqual(["a", "a"]);
   });
 
+  it("revokes a picture held across an endpoint change once its holder releases it", async () => {
+    const call = vi.fn(async () => ({ mime: "image/png", data: new Uint8Array([1]) }));
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:held");
+    const revoked = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const endpointIdentity = new Value<number | undefined>(1);
+    const boards = new BoardsService({ call, endpointIdentity } as unknown as Hub);
+    const hold = boards.picture("a");
+    await hold.url;
+    endpointIdentity.set(2);
+    expect(revoked).not.toHaveBeenCalled();
+    hold.release();
+    await Promise.resolve();
+    expect(revoked.mock.calls).toEqual([["blob:held"]]);
+  });
+
   it("fetches each picture once and reuses its URL", async () => {
     const { boards, fetched } = service();
     const [first, again] = await Promise.all([view(boards, "a"), view(boards, "a")]);
