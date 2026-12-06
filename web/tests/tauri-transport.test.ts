@@ -41,6 +41,17 @@ describe("TauriTransport HTTP", () => {
     await expect(reply).rejects.toThrow();
   });
 
+  it("a reloaded page does not reuse the previous page's request IDs, which the bridge may still hold", async () => {
+    const ids: string[] = [];
+    for (let page = 0; page < 2; page++) {
+      const transport = await connected();
+      void transport.http("GET", "/api/health", undefined, false, undefined, new AbortController().signal);
+      ids.push(calls.filter((call) => call.command === "daemon_http").at(-1)!.options!.headers!["x-request"]!);
+    }
+    expect(ids[0]).not.toBe(ids[1]);
+    for (const id of ids) expect(Number.isSafeInteger(Number(id))).toBe(true);
+  });
+
   it("sends uncancellable requests without an ID and never cancels after they settle", async () => {
     const transport = await connected();
     const plain = transport.http("GET", "/api/sessions");

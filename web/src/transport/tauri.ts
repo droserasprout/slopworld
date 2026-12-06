@@ -20,11 +20,21 @@ function bytesOf(value: unknown): Uint8Array {
   throw new Error("unexpected IPC payload");
 }
 
+function randomRequestBase(): number {
+  const [high, low] = crypto.getRandomValues(new Uint32Array(2));
+  return (high! & 0xfffff) * 2 ** 32 + low!;
+}
+
 export class TauriTransport implements Transport {
   readonly kind = "tauri";
   #active: number | undefined;
   #attempt = 0;
-  #nextRequest = 0;
+  /**
+   * Cancellable request IDs. The bridge outlives a page load and may still hold a
+   * cancel mark for an ID this page's predecessor used, so each page starts counting
+   * at a random point (52 bits; the count stays a safe integer).
+   */
+  #nextRequest = randomRequestBase();
 
   async http(
     method: HttpMethod,

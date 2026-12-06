@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use futures_util::{SinkExt, StreamExt};
@@ -125,15 +125,21 @@ pub struct Bridge {
 }
 
 /// Cancellable HTTP requests by webview request ID. A cancel can reach the bridge
-/// before its request registers, so it leaves a mark the request finds. The webview
-/// cancels only requests it has not seen settle, and never reuses an ID.
+/// before its request registers, so it leaves a mark the request finds. A cancel
+/// can also arrive after its request finished, and nothing consumes that mark, so a
+/// mark expires once its request would have timed out anyway. The bridge outlives
+/// page loads; each page starts its IDs at a random point (`transport/tauri.ts`) so
+/// a reload does not reuse a marked ID.
 #[derive(Default)]
 struct Requests(Mutex<HashMap<u64, Cancel>>);
 
 enum Cancel {
     Running(oneshot::Sender<()>),
-    Cancelled,
+    Cancelled(Instant),
 }
+
+/// How long an unconsumed cancel mark waits for its request.
+const CANCEL_MARK_TTL: Duration = HTTP_TIMEOUT;
 
 /// Unregisters a cancellable request however it ends.
 struct Registered<'a> {
@@ -150,8 +156,17 @@ impl Drop for Registered<'_> {
 impl Requests {
     /// `None` when the request was cancelled before it started.
     fn register(&self, id: u64) -> Option<(Registered<'_>, oneshot::Receiver<()>)> {
+        self.register_at(id, Instant::now())
+    }
+
+    fn register_at(
+        &self,
+        id: u64,
+        now: Instant,
+    ) -> Option<(Registered<'_>, oneshot::Receiver<()>)> {
         let mut requests = locked(&self.0);
-        if matches!(requests.remove(&id), Some(Cancel::Cancelled)) {
+        expire_marks(&mut requests, now);
+        if matches!(requests.remove(&id), Some(Cancel::Cancelled(_))) {
             return None;
         }
         let (cancel, cancelled) = oneshot::channel();
@@ -160,15 +175,28 @@ impl Requests {
     }
 
     fn cancel(&self, id: u64) {
+        self.cancel_at(id, Instant::now());
+    }
+
+    fn cancel_at(&self, id: u64, now: Instant) {
         let mut requests = locked(&self.0);
+        expire_marks(&mut requests, now);
         match requests.remove(&id) {
             Some(Cancel::Running(cancel)) => drop(cancel.send(())),
-            // Only a request that has not started yet leaves its mark.
+            // A request that has not started yet finds the mark; a finished one never
+            // comes back for it, so the mark expires.
             _ => {
-                requests.insert(id, Cancel::Cancelled);
+                requests.insert(id, Cancel::Cancelled(now));
             }
         }
     }
+}
+
+fn expire_marks(requests: &mut HashMap<u64, Cancel>, now: Instant) {
+    requests.retain(|_, entry| match entry {
+        Cancel::Running(_) => true,
+        Cancel::Cancelled(at) => now.saturating_duration_since(*at) < CANCEL_MARK_TTL,
+    });
 }
 
 struct SocketRoute {
@@ -585,5 +613,29 @@ mod tests {
         let (registered, _cancelled) = requests.register(2).unwrap();
         drop(registered);
         assert!(locked(&requests.0).is_empty());
+    }
+
+    #[test]
+    fn a_cancel_that_arrives_after_its_request_finished_expires() {
+        let requests = Requests::default();
+        let start = Instant::now();
+        let (registered, _cancelled) = requests.register_at(1, start).unwrap();
+        drop(registered);
+        // The webview aborted before it saw the reply: the cancel finds nothing running.
+        requests.cancel_at(1, start);
+        assert!(
+            requests.register_at(1, start).is_none(),
+            "an early cancel still applies"
+        );
+        requests.cancel_at(1, start);
+        let later = start + CANCEL_MARK_TTL;
+        let (registered, _cancelled) = requests
+            .register_at(1, later)
+            .expect("the late mark expired");
+        drop(registered);
+        // Unconsumed marks do not pile up: any later call sweeps the expired ones.
+        requests.cancel_at(2, start);
+        requests.cancel_at(3, later);
+        assert_eq!(locked(&requests.0).keys().copied().collect::<Vec<_>>(), [3]);
     }
 }
