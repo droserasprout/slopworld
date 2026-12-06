@@ -21,12 +21,11 @@ function choices(items: readonly MenuItem[]): CommandChoice[] {
 }
 
 export function jukeboxCommands(app: AppContext): Command[] {
-  const { jukebox, preferences } = app.services;
+  const { jukebox } = app.services;
   const spotify = () => jukebox.output.get() === "host" && !!jukebox.shared.value.get()?.selection?.ncspot;
   const spotifyAvailable = () =>
     !serverUnavailable(app) && !!app.hub.capabilities.get()?.ncspot && !jukebox.hidden.get().includes("spotify");
   const tune = () => choices(tuneOptions(app));
-  const device = () => preferences.layers.get().device;
   const recognizable = () => {
     const playback = jukebox.playback.get();
     return (
@@ -79,11 +78,5 @@ export function jukeboxCommands(app: AppContext): Command[] {
       run: () => jukebox.cancelRecognition(),
     },
     { id: "jukebox.edit-likes", title: "Edit Likes", category: "Jukebox", run: () => void openLikesEditor(app) },
-    {
-      id: "jukebox.stop-on-exit",
-      title: "Toggle Stop on Exit",
-      category: "Jukebox",
-      run: () => preferences.set("device", "radioStopOnExit", device().radioStopOnExit === false),
-    },
   ];
 }

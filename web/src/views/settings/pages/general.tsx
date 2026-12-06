@@ -68,10 +68,6 @@ export function GeneralSettings() {
           })}
         </output>
       </Group>
-      <Group title="On exit" scope="device">
-        {c.check("device", "stopSessionsOnExit", "Stop active sessions")}
-        {c.check("device", "radioStopOnExit", "Stop radio", true)}
-      </Group>
       <Group title="Configuration" scope="daemon">
         <Button onClick={openConfigWindow}>Edit config.toml</Button>
       </Group>

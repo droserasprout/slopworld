@@ -1,4 +1,4 @@
-//! Apply desktop window preferences and coordinate cleanup when the client exits.
+//! Apply desktop window preferences; release browser radio when the page goes away.
 
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -19,29 +19,11 @@ export function bindWindow(app: AppContext): void {
     hub,
     services: { preferences, jukebox },
   } = app;
-  const stop = () => {
-    const device = preferences.layers.get().device;
-    const generation = hub.generation;
-    const radio = device.radioStopOnExit !== false ? jukebox.stopForExit() : Promise.resolve();
-    if (device.stopSessionsOnExit !== true || !hub.connected) return radio;
-    const sessions = hub.sessions.get().filter(({ host, runtime }) => !host && runtime?.alive);
-    return Promise.allSettled([
-      radio,
-      ...sessions.map(({ name }) =>
-        hub.generation === generation
-          ? hub.call("sessionStop", "POST", { params: { name }, keepalive: true })
-          : undefined,
-      ),
-    ]);
-  };
-
-  // Closing never asks first.
   if (hub.transport.kind === "browser") {
     bindBrowserFullscreen();
-    window.addEventListener("pagehide", (event) => {
+    window.addEventListener("pagehide", () => {
       // Browser radio belongs to this page, whichever status widgets are mounted.
       jukebox.closeLocal();
-      if (!event.persisted) void stop();
     });
     return;
   }
@@ -71,24 +53,6 @@ export function bindWindow(app: AppContext): void {
   preferences.layers.subscribe(apply);
   apply();
   followDocumentTitle((title) => desktop.setTitle(title));
-  let closing = false;
-  const close = async () => {
-    if (closing) return;
-    closing = true;
-    try {
-      await stop();
-      await desktop.destroy();
-    } catch (error) {
-      windowError.set(describeError(error));
-      closing = false;
-    }
-  };
-  void desktop
-    .onCloseRequested((event) => {
-      event.preventDefault();
-      void close();
-    })
-    .catch((error) => windowError.set(describeError(error)));
 }
 
 /** The webview does not name its window: copy `document.title` to it on every change. */

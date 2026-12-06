@@ -14,8 +14,8 @@ describe("browser page exit", () => {
     const app = {
       hub: { transport: { kind: "browser" }, generation: 1, connected: false, sessions: new Value([]) },
       services: {
-        preferences: { layers: new Value({ shared: {}, device: { radioStopOnExit: false } }) },
-        jukebox: { closeLocal, stopForExit: () => Promise.resolve() },
+        preferences: { layers: new Value({ shared: {}, device: {} }) },
+        jukebox: { closeLocal },
       },
     } as unknown as AppContext;
     bindWindow(app);

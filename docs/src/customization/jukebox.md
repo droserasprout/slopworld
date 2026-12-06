@@ -22,9 +22,7 @@ Local playback starts paused, and the browser downloads no music until you press
 Play. The browser remembers your output and whether you left local playback
 playing. Switching outputs stops local sound and leaves
 the server player alone. On returning to **This device**, press Play to hear your
-local selection again. With **Server (shared)** selected, **Stop shared player on exit** stops shared
-playback when you close the workspace normally, even if another device last changed
-the music.
+local selection again. The server player keeps playing when you close the workspace.
 
 Playback controls act on tracks for OST and on stations for radio. Switching radio
 stations preserves the closest available bitrate. Pausing stops playback; playing
@@ -62,7 +60,7 @@ support Spotify playback. The menu explains when Spotify is unavailable.
 4. Choose music in its terminal.
 
 Choosing Spotify selects **Server (shared)** and opens its player. Switching output back to **This device** leaves Spotify playing on the server. Pausing the server or choosing OST/radio on the server closes `ncspot`. Playing starts it again. Use its
-terminal to resume or choose music. **Stop on exit** also applies. Playback and
+terminal to resume or choose music. Playback and
 Spotify library controls remain in `ncspot`. "Like" button writes only SlopWorld's local likes.
 
 ## Spotify on this device via librespot

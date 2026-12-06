@@ -50,8 +50,8 @@ test("the Audio page gates sources and radio output on what the daemon can play"
     await expect(show).toBeDisabled();
   }
 
-  // The shared player outlives this client; its Stop on exit is offered for it only.
-  await expect(settings.getByRole("checkbox", { name: "Stop on exit" })).toBeVisible();
+  // The shared player outlives this client; closing it does not stop the player.
+  await expect(settings.getByRole("checkbox", { name: "Stop on exit" })).toHaveCount(0);
 
   if (playback) {
     await expect(settings.getByRole("button", { name: "Audio system", exact: true })).toHaveText(/^Auto/);

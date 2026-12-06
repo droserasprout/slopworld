@@ -229,8 +229,6 @@ export function AudioSettings() {
             Recognizing…
           </Status>
         </Show>
-        {/* Local playback stops with the page; only the shared player outlives this client. */}
-        <Show when={host()}>{c.check("device", "radioStopOnExit", "Stop on exit", true)}</Show>
       </Group>
       <Group title="Sources" scope="daemon">
         <small class="field-hint">Choose which sources appear in the jukebox.</small>

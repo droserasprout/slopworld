@@ -255,30 +255,6 @@ export class JukeboxService {
     this.radio.stop();
   }
 
-  stopForExit(): Promise<void> {
-    this.closeLocal();
-    if (this.output.get() !== "host" || !this.hub.connected || !this.shared.value.get()?.active)
-      return Promise.resolve();
-    const generation = this.hub.generation;
-    const stopToken = Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4))).join("-");
-    return new Promise((resolve) => {
-      const finish = () => {
-        clearTimeout(timeout);
-        offAudio();
-        offStatus();
-        resolve();
-      };
-      const offAudio = this.hub.on("audio", ({ stopAck }) => {
-        if (this.hub.generation === generation && stopAck === stopToken) finish();
-      });
-      const offStatus = this.hub.status.subscribe((status) => {
-        if (status.kind !== "connected") finish();
-      });
-      const timeout = setTimeout(finish, 1500);
-      if (!this.hub.send({ case: "audio", value: { stopToken, change: { case: "stop", value: {} } } })) finish();
-    });
-  }
-
   applyDevicePreferences(device: Readonly<Record<string, unknown>>): void {
     const hidden = Array.isArray(device.radioHiddenSources)
       ? device.radioHiddenSources.filter((source): source is string => typeof source === "string")

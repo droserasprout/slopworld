@@ -21,9 +21,8 @@ reload while the daemon runs.
 
 ## On exit
 
-Closing the client can leave agents running on the daemon host. Use
-**General > On exit** to choose whether quitting also stops sessions and
-radio playback. Stopping sessions does not delete their configuration.
+Closing the client leaves sessions and the shared radio running on the daemon
+host. Stop them before quitting if you want them stopped.
 
 ## Display
 

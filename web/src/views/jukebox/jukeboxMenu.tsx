@@ -91,14 +91,6 @@ function jukeboxMenu(app: AppContext): MenuItem[] {
   }
   items.push({ label: "Like", disabled: playback.phase !== "playing", run: () => void jukebox.like() });
   items.push({ label: "History", run: openJukeboxHistory });
-  if (!browser || server) {
-    const device = () => app.services.preferences.layers.get().device;
-    items.push({
-      label: browser ? "Stop shared player on exit" : "Stop on exit",
-      checked: () => device().radioStopOnExit !== false,
-      run: () => app.services.preferences.set("device", "radioStopOnExit", device().radioStopOnExit === false),
-    });
-  }
   items.push({ label: "Settings", run: () => openSettings(app, "audio") });
   return items;
 }
