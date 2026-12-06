@@ -4,6 +4,7 @@
 
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
+import { requireConnection } from "../../app/services/connection";
 import { writeClipboard } from "../../platform/clipboard";
 import { formatLocal } from "../../platform/locale";
 import type { JukeboxLike } from "../../protocol/gen/slopworld_pb";
@@ -195,7 +196,10 @@ export async function openLikesEditor(app: ReturnType<typeof useApp>): Promise<v
   try {
     // `JukeboxService.likes` owns the document; a fresh read also updates an open History.
     const { likes } = app.services.jukebox;
+    // Offline, a refresh resolves without reading: the editor would open on nothing.
+    const generation = requireConnection(app.hub);
     await likes.refresh();
+    requireConnection(app.hub, generation);
     const failure = likes.error.get();
     if (failure) throw new Error(failure);
     editLikes(app, likes.value.get()?.text ?? "");
