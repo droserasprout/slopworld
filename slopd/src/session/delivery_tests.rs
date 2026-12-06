@@ -970,6 +970,45 @@ async fn initial_library_prompt_waits_until_prior_queue_input_is_consumed() {
 }
 
 #[tokio::test]
+async fn initial_library_prompt_gets_a_floor_after_resume_spends_the_startup_deadline() {
+    let (manager, mut rx) = delivery_fixture_config(Config {
+        sessions: vec![SessionCfg {
+            name: "worker".into(),
+            project: "repo".into(),
+            cmd: Some("test-agent".into()),
+            initial_prompt: "Startup".into(),
+            ..Default::default()
+        }],
+        projects: vec![crate::config::ProjectCfg {
+            name: "repo".into(),
+            dir: "/repo".into(),
+            ..Default::default()
+        }],
+        library: vec![crate::config::LibraryItemCfg {
+            name: "Startup".into(),
+            text: "Read the task".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    })
+    .await;
+    let target = manager.delivery_target("worker").await.unwrap();
+    let spent = tokio::time::Instant::now();
+    let pending = {
+        let manager = manager.clone();
+        tokio::spawn(async move { manager.deliver_initial(&target, spent).await })
+    };
+    let Input::Fence(done) = rx.recv().await.unwrap().command else {
+        panic!("initial delivery must first wait for the queue");
+    };
+    // Drain the queue after the spent deadline but inside the floor.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    done.send(()).expect("the fence must still be waiting");
+    assert_prompt_submission(&mut rx, "Read the task").await;
+    pending.await.unwrap();
+}
+
+#[tokio::test]
 async fn stalled_resume_dismisses_picker_and_releases_input_before_deadline() {
     let (manager, mut rx) = delivery_fixture().await;
     manager
