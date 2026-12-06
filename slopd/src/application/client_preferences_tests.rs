@@ -57,3 +57,74 @@ fn a_failed_write_preserves_the_accepted_revision_and_emits_nothing() {
     assert_eq!(store.get("phone").unwrap().revision, 0);
     assert!(subscriber.try_recv().is_err());
 }
+
+#[test]
+fn a_new_device_past_the_limit_evicts_the_least_recently_written_overlay() {
+    let temp = crate::test_support::fixture("client-preferences-eviction");
+    let path = temp.join("preferences.json");
+    let store = Store::new(path.clone(), EventPublisher::new(256));
+    let mut revision = 0;
+    let mut write = |device: &str, zoom: usize| {
+        let reply = store
+            .save(
+                device,
+                &wire::ClientPreferencesUpdate {
+                    expected_revision: Some(revision),
+                    device_json: Some(format!(r#"{{"zoom":{zoom}}}"#)),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        revision = reply.revision;
+    };
+    for index in 0..DEVICE_LIMIT {
+        write(&format!("device-{index}"), index);
+    }
+    // device-0 is the oldest write; touching it again leaves device-1 stalest.
+    write("device-0", 100);
+    write("newcomer", 1);
+    write("another", 2);
+
+    let reopened = Store::new(path.clone(), EventPublisher::new(4));
+    assert_eq!(
+        reopened.get("newcomer").unwrap().device_json,
+        r#"{"zoom":1}"#
+    );
+    assert_eq!(
+        reopened.get("another").unwrap().device_json,
+        r#"{"zoom":2}"#
+    );
+    assert_eq!(
+        reopened.get("device-0").unwrap().device_json,
+        r#"{"zoom":100}"#
+    );
+    assert_eq!(reopened.get("device-1").unwrap().device_json, "{}");
+    assert_eq!(reopened.get("device-2").unwrap().device_json, "{}");
+    assert_eq!(
+        reopened.get("device-3").unwrap().device_json,
+        r#"{"zoom":3}"#
+    );
+    let saved: Preferences = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(saved.devices.len(), DEVICE_LIMIT);
+    assert_eq!(saved.device_written.len(), DEVICE_LIMIT);
+}
+
+#[test]
+fn overlays_from_files_without_write_stamps_are_evicted_first() {
+    let mut preferences = Preferences::default();
+    for index in 0..DEVICE_LIMIT {
+        preferences
+            .devices
+            .insert(format!("legacy-{index}"), serde_json::Map::new());
+    }
+    preferences
+        .devices
+        .insert("current".into(), serde_json::Map::new());
+    preferences.device_written.insert("legacy-0".into(), 5);
+    preferences.device_written.insert("current".into(), 6);
+    preferences.evict_stale_devices("current");
+    assert_eq!(preferences.devices.len(), DEVICE_LIMIT);
+    assert!(preferences.devices.contains_key("legacy-0"));
+    assert!(preferences.devices.contains_key("current"));
+    assert!(!preferences.devices.contains_key("legacy-1"));
+}

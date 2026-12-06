@@ -92,6 +92,40 @@ describe("daemon preferences", () => {
     expect(daemon.savePreferences.mock.calls[1]?.[0].deviceJson).toBe('{"sidebarWidth":340}');
     expect(preferences.layers.get().device).toEqual({ sidebarWidth: 340 });
   });
+
+  it("drops a layer the daemon refuses and still saves the other and later edits", async () => {
+    const daemon = new Daemon();
+    daemon.readPreferences = async () => preference(1n, { uiTheme: "nord" });
+    const { preferences } = setup(daemon);
+    await wait();
+    let revision = 1n;
+    daemon.savePreferences.mockImplementation(async (update) => {
+      if (update.deviceJson !== undefined) throw new DaemonHttpError(400, new Uint8Array(), "Invalid");
+      revision++;
+      return preference(revision, JSON.parse(update.sharedJson!));
+    });
+    preferences.set("device", "sidebarWidth", 320);
+    preferences.set("shared", "colorMode", "light");
+    await wait(450);
+    const sent = daemon.savePreferences.mock.calls.map(([update]) => update);
+    const shared = sent.find((update) => update.sharedJson !== undefined);
+    expect(shared).toMatchObject({ expectedRevision: 1n, sharedJson: '{"uiTheme":"nord","colorMode":"light"}' });
+    expect(shared?.deviceJson).toBeUndefined();
+    // The refused device edit goes back and is named, not resent forever.
+    expect(preferences.layers.get().device).toEqual({});
+    expect(preferences.error.get()).toContain("this device's preferences");
+    const calls = daemon.savePreferences.mock.calls.length;
+    await wait(1000);
+    expect(daemon.savePreferences.mock.calls.length).toBe(calls);
+
+    preferences.set("shared", "uiTheme", "dracula");
+    await wait(450);
+    expect(daemon.savePreferences.mock.calls.at(-1)?.[0]).toMatchObject({
+      expectedRevision: 2n,
+      sharedJson: '{"uiTheme":"dracula","colorMode":"light"}',
+    });
+    expect(preferences.error.get()).toBeNull();
+  });
 });
 
 it("preserves edits and identifies conflicts when daemon drafts are reloaded", () => {

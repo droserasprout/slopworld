@@ -124,6 +124,16 @@ export class PreferencesService {
     this.revision.set(reply.revision);
   }
 
+  /** Forget pending edits that `sent` carried, keeping any made since it went out. */
+  #settle(scope: Scope, sent: PreferenceLayer): void {
+    this.#pending = {
+      ...this.#pending,
+      [scope]: Object.fromEntries(
+        Object.entries(this.#pending[scope]).filter(([key, value]) => !Object.hasOwn(sent, key) || sent[key] !== value),
+      ),
+    };
+  }
+
   async #sync(): Promise<void> {
     if (this.#busy || !this.hub.connected) return;
     const generation = this.hub.generation;
@@ -142,34 +152,37 @@ export class PreferencesService {
         }
         this.#accept(reply);
       }
-      const expectedRevision = this.revision.get();
-      if (expectedRevision === null || expectedRevision < this.#latest) return;
-      const sent = this.#pending;
-      const layers = this.layers.get();
-      const sharedJson = Object.keys(sent.shared).length ? JSON.stringify(layers.shared) : undefined;
-      const deviceJson = Object.keys(sent.device).length ? JSON.stringify(layers.device) : undefined;
-      if (sharedJson !== undefined || deviceJson !== undefined) {
-        const reply = await this.hub.call("clientPreferences", "PUT", {
-          params,
-          body: { expectedRevision, sharedJson, deviceJson },
-        });
-        if (!current()) return;
-        for (const scope of ["shared", "device"] as const) {
-          this.#pending = {
-            ...this.#pending,
-            [scope]: Object.fromEntries(
-              Object.entries(this.#pending[scope]).filter(
-                ([key, value]) => !Object.hasOwn(sent[scope], key) || sent[scope][key] !== value,
-              ),
-            ),
-          };
-        }
-        if (reply.revision >= this.#latest) {
-          this.#refresh = false;
-          this.#accept(reply);
+      if (this.revision.get() === null || this.revision.get()! < this.#latest) return;
+      // Each layer goes alone, so a layer the daemon refuses cannot hold back the other.
+      let refused: string | null = null;
+      for (const scope of ["shared", "device"] as const) {
+        const sent = this.#pending[scope];
+        if (!Object.keys(sent).length) continue;
+        const json = JSON.stringify(this.layers.get()[scope]);
+        try {
+          const reply = await this.hub.call("clientPreferences", "PUT", {
+            params,
+            body: {
+              expectedRevision: this.revision.get()!,
+              ...(scope === "shared" ? { sharedJson: json } : { deviceJson: json }),
+            },
+          });
+          if (!current()) return;
+          this.#settle(scope, sent);
+          if (reply.revision >= this.#latest) {
+            this.#refresh = false;
+            this.#accept(reply);
+          }
+        } catch (error) {
+          if (!current() || !(error instanceof DaemonHttpError && error.status === 400)) throw error;
+          // The daemon refuses this layer as it stands (a document over its size limit):
+          // resending it cannot succeed, so its edits go back and the user hears why.
+          this.#settle(scope, sent);
+          this.#publish();
+          refused = `Could not save ${scope === "shared" ? "shared" : "this device's"} preferences. ${describeError(error)}`;
         }
       }
-      this.error.set(null);
+      this.error.set(refused);
     } catch (error) {
       if (!current()) return;
       if (error instanceof DaemonHttpError && error.status === 409) this.#refresh = true;
