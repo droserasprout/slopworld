@@ -724,6 +724,44 @@ async fn capture_does_not_commit_after_run_replacement() {
 }
 
 #[tokio::test]
+async fn an_input_trace_rides_only_the_published_frame_not_the_retained_screen() {
+    let manager = crate::session::test_manager(Config::default());
+    let mut live = Live::new(
+        SessionCfg {
+            name: "agent".into(),
+            ..Default::default()
+        },
+        TitleCapture::default(),
+    );
+    let trace = Arc::new(crate::latency::InputTrace::new(
+        "0123456789abcdef0123456789abcdef",
+        crate::latency::now(),
+    ));
+    trace.dispatch();
+    live.input.traces.add(live.run_id, trace);
+    manager.live.write().await.insert("agent".into(), live);
+
+    let mut traced = Vec::new();
+    for (text, hash) in [("typed", 1), ("echoed", 2)] {
+        let frame = test_frame(text, hash);
+        let previous = manager.frame_snapshot("agent").await.unwrap();
+        let delta = manager.frame_delta(&previous, &frame);
+        let at = Some(crate::latency::now());
+        let frame::FrameCommit::Applied(effects) = manager
+            .commit_frame("agent", &previous, frame, delta, at)
+            .await
+        else {
+            panic!("frame was not applied")
+        };
+        traced.push(effects.screen().unwrap().input_timings.len());
+        // A later subscribe or scroll reads the retained screen.
+        let retained = manager.screen("agent").await.unwrap();
+        assert!(retained.input_timings.is_empty());
+    }
+    assert_eq!(traced, [1, 0]);
+}
+
+#[tokio::test]
 async fn capture_does_not_revive_a_stopped_session() {
     let manager = crate::session::test_manager(Config::default());
     manager.live.write().await.insert(

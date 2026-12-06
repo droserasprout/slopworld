@@ -1372,6 +1372,64 @@ async fn a_stalled_socket_drops_unwatched_frames_and_keeps_only_the_latest_watch
 }
 
 #[tokio::test]
+async fn coalesced_frames_hand_their_input_traces_to_the_frame_that_replaces_them() {
+    use crate::shared::wire::event::Payload as P;
+    let manager = crate::application::test_application(crate::config::Config::default());
+    let mut socket = socket_pair_for(&manager).await;
+    let subs = WsSubs::default();
+    subs.lock()
+        .await
+        .insert("watched".into(), manager.sessions.watching("watched"));
+    let (events, rx) = broadcast::channel(16);
+    let writer = socket.tx.lock().await;
+    let pump = spawn_frame_pump(rx, socket.tx.clone(), subs.clone(), Cap::Root);
+    // Each trace rides on one frame only; every one but the last is replaced while the writer waits.
+    for (seq, trace) in [(1, None), (2, Some("a")), (3, Some("b")), (4, None)] {
+        let mut frame = screen("watched", seq);
+        if let Some(id) = trace {
+            frame.input_timings.push(crate::shared::wire::InputTiming {
+                id: id.repeat(32),
+                ..Default::default()
+            });
+        }
+        events
+            .send(message(Event::Screen { screen: frame }))
+            .ok()
+            .unwrap();
+        tokio::task::yield_now().await;
+    }
+    events
+        .send(message(Event::Sessions { sessions: vec![] }))
+        .ok()
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !events.is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    drop(writer);
+    let (mut frames, mut traces) = (Vec::new(), Vec::new());
+    loop {
+        match receive(&mut socket.client).await {
+            P::Screen(s) => {
+                frames.push(s.seq);
+                traces.extend(s.input_timings.into_iter().map(|timing| timing.id));
+            }
+            P::Sessions(_) => break,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    assert_eq!(frames.last(), Some(&4));
+    assert!(frames.len() < 4, "frames were not coalesced: {frames:?}");
+    assert_eq!(traces, ["a".repeat(32), "b".repeat(32)]);
+    pump.abort();
+    subs.lock().await.clear();
+    std::fs::remove_dir_all(manager.sessions.cfg_path().parent().unwrap()).unwrap();
+}
+
+#[tokio::test]
 async fn terminal_commands_require_write_scope_and_current_run() {
     use crate::session::Input;
     let manager = crate::application::test_application(crate::config::Config::default());
