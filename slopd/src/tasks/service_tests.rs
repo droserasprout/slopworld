@@ -180,6 +180,9 @@ fn canceled_retry_cannot_bypass_authority_or_status_prevalidation() {
         .update("agent", "agent", &b.id, Status::Working, None)
         .unwrap();
     f.tasks
+        .update("agent", "agent", &b.id, Status::Done, None)
+        .unwrap();
+    f.tasks
         .cancel_many("host", "host", &[a.id.clone(), b.id.clone()], true)
         .unwrap_err();
     assert_eq!(f.tasks.get("agent", &a.id).unwrap().status, Status::Queued);
@@ -189,6 +192,25 @@ fn canceled_retry_cannot_bypass_authority_or_status_prevalidation() {
     f.tasks
         .cancel_many("stranger", "stranger", &[a.id], false)
         .unwrap_err();
+}
+
+#[test]
+fn forced_cancel_covers_working_tasks_that_are_not_workers() {
+    let mut f = Fixture::new();
+    let task = f.create("working");
+    f.tasks
+        .update("agent", "agent", &task.id, Status::Working, None)
+        .unwrap();
+    f.tasks
+        .cancel_many("agent", "agent", std::slice::from_ref(&task.id), false)
+        .unwrap_err();
+    f.tasks
+        .cancel_many("host", "host", std::slice::from_ref(&task.id), true)
+        .unwrap();
+    assert_eq!(
+        f.tasks.get("agent", &task.id).unwrap().status,
+        Status::Canceled
+    );
 }
 
 #[test]

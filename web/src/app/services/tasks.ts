@@ -33,10 +33,9 @@ export const taskIsWorker = (task: Task): boolean => !!task.worker?.session;
 /** The other party from the host's side: the sender of incoming work, else the recipient. */
 export const taskCounterpart = (task: Task): string => (taskIncoming(task) ? task.from : task.to);
 
-/** The host may cancel queued or accepted work, and any open worker task. */
+/** The host may cancel any unfinished task. */
 export function taskCanCancel(task: Task): boolean {
-  const status = taskStatus(task.status);
-  return status === "queued" || status === "accepted" || (taskIsWorker(task) && !taskIsClosed(task));
+  return !taskIsClosed(task);
 }
 
 export function taskDirection(task: Task): string {

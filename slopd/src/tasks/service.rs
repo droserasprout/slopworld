@@ -606,7 +606,7 @@ impl CancellationPlan {
             "Only the recipient can cancel task {id}."
         );
         ensure!(
-            ((supervising || (force && task.worker.is_some())) && !task.status.is_terminal())
+            ((supervising || force) && !task.status.is_terminal())
                 || matches!(
                     task.status,
                     Status::Queued | Status::Accepted | Status::Canceled

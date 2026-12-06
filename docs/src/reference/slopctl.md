@@ -90,8 +90,8 @@ and appends a notice asking the worker to `accept`, then `finish` or `fail` it;
 before taking up the reopened task, the earlier result stays. Follow-ups from other
 sessions never reopen a task. Delivery requires a running agent.
 Use `slopctl task cancel ID` to cancel a task. Parents with task cancellation permission can cancel their unfinished
-worker tasks, including working tasks; ordinary recipients can cancel queued or
-accepted tasks. Cancellation does not stop the worker process.
+worker tasks, including working tasks; root can cancel any unfinished task; ordinary
+recipients can cancel queued or accepted tasks. Cancellation does not stop the worker process.
 Use `slopctl task remove ID` to remove a terminal task.
 Use `slopctl task prune` to remove multiple terminal tasks. If a disk operation fails,
 completed removals remain committed. The result reports committed, failed, and

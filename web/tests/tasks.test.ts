@@ -34,11 +34,12 @@ describe("task semantics", () => {
     expect(taskDirection(task({ from: "bob", to: "carol" }))).toBe("bob -> carol");
   });
 
-  it("cancels queued and accepted work, and any open worker task", () => {
+  it("cancels any unfinished task, worker or not", () => {
     expect(taskCanCancel(task({ status: "queued" }))).toBe(true);
-    expect(taskCanCancel(task({ status: "working" }))).toBe(false);
+    expect(taskCanCancel(task({ status: "working" }))).toBe(true);
     expect(taskCanCancel(task({ status: "working", worker: { session: "w1" } }))).toBe(true);
     expect(taskCanCancel(task({ status: "done", worker: { session: "w1" } }))).toBe(false);
+    expect(taskCanCancel(task({ status: "canceled" }))).toBe(false);
   });
 
   it("prefers the daemon summary and cuts long bodies without splitting a surrogate pair", () => {
