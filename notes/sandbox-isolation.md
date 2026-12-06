@@ -29,9 +29,13 @@ Restore the PID namespace's `/proc` after overlays. Preserve mount precedence:
 preset read-only, read-write, devices, then read-only paths under a writable one (the
 narrower definition wins); then project mounts, persistent `/tmp`,
 capabilities, private/shared files, and the private-network resolver. Image imports
-mount last and read-only; see [clipboard](daemon-clipboard.md). Managed cache sources
-must resolve to their own path under the cache root: a nested destination's source lies
-inside an agent-writable outer cache, and bwrap would follow a planted link.
+mount last and read-only; see [clipboard](daemon-clipboard.md). bwrap follows links
+when it mounts, so a source inside an agent-writable tree can be redirected: a
+read-only path under a writable one is reapplied only while nothing below the writable
+ancestor is a link (a planted `plugins -> ../.ssh` leaves it covered by the writable
+bind), and managed cache destinations cannot nest, since a nested source would lie
+inside the outer cache. The read-only check is plan-time, so it narrows rather than
+closes a swap race by an agent running concurrently with write access to that parent.
 Persistent `/tmp` reapplies preset descendant binds before capabilities and private
 overlays so host display and agent sockets remain reachable.
 At each launch, `desktop.rs` refreshes desktop variables from the systemd user

@@ -333,6 +333,67 @@ fn absolute_cache_destinations_keep_direct_mounts() {
 }
 
 #[test]
+fn nested_managed_cache_destinations_are_refused_before_any_link_can_redirect_them() {
+    let Some(temp) = crate::test_support::isolated() else {
+        return;
+    };
+    let checkout = temp.join("repo");
+    std::fs::create_dir_all(&checkout).unwrap();
+    let secrets = temp.join("host-secrets");
+    std::fs::create_dir_all(&secrets).unwrap();
+    let outer = temp.join("cache-target");
+    let inner = outer.join("sub");
+    let deeper = outer.join("link/deeper");
+    let cache = |to: &Path| Mount {
+        from: String::new(),
+        to: to.to_string_lossy().into_owned(),
+        mode: MountMode::Cache,
+    };
+    let mut p = ProjectCfg {
+        id: crate::storage_id::draft_identity(),
+        name: "repo".into(),
+        dir: checkout.to_string_lossy().into_owned(),
+        mounts: vec![cache(&outer), cache(&inner), cache(&deeper)],
+        ..Default::default()
+    };
+    // A running agent with the outer cache can swap a nested source for a link
+    // between any check and bwrap's mount, so nesting itself is refused.
+    let outer_source = source(&p, &p.mounts[0]).unwrap();
+    std::fs::create_dir_all(&outer_source).unwrap();
+    std::os::unix::fs::symlink(&secrets, outer_source.join("link")).unwrap();
+    let s = SessionCfg {
+        name: "agent".into(),
+        project: p.name.clone(),
+        network: NetworkMode::Host,
+        state_id: crate::storage_id::draft_identity(),
+        cmd: Some("/usr/bin/true".into()),
+        ..Default::default()
+    };
+    for order in [[0, 1], [1, 0], [0, 2]] {
+        let mut nested = p.clone();
+        nested.mounts = order.iter().map(|&index| p.mounts[index].clone()).collect();
+        let error = crate::config::validate_mount_paths(&nested).unwrap_err();
+        assert!(error.to_string().contains("cannot be nested"), "{error}");
+        let cfg = Config {
+            projects: vec![nested.clone()],
+            ..Default::default()
+        };
+        let error = super::super::build_argv(&cfg, &s, &nested).unwrap_err();
+        assert!(error.to_string().contains("cannot be nested"), "{error}");
+    }
+    // Refused before preparation: nothing was created through the link.
+    assert!(!secrets.join("deeper").exists());
+    // Sibling managed caches stay allowed.
+    p.mounts = vec![cache(&outer), cache(&temp.join("other-cache"))];
+    crate::config::validate_mount_paths(&p).unwrap();
+    let cfg = Config {
+        projects: vec![p.clone()],
+        ..Default::default()
+    };
+    super::super::build_argv(&cfg, &s, &p).unwrap();
+}
+
+#[test]
 fn restoration_reports_conflicting_files_and_links() {
     let root = std::env::temp_dir().join(format!("slopd-cache-restore-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&root).unwrap();

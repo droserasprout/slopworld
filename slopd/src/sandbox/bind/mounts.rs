@@ -89,15 +89,54 @@ pub(super) fn push_ro_binds(a: &mut Vec<String>, bind: &BindContext<'_>) {
 /// Binds are emitted by kind, so a writable ancestor from one preset would hide a
 /// read-only descendant from another (`ro = ["~/.nuget/plugins"]` under `rw = ["~/.nuget"]`).
 /// Reapply those read-only paths so the narrower definition wins.
+///
+/// The source of a reapplied path lies inside a tree that agents can write, and bwrap
+/// follows links when it mounts. An agent could plant `plugins -> ../.ssh` there, and
+/// the next launch would mount the host target over the guest path the link resolves
+/// to. So a path is reapplied only while no component below its outermost writable
+/// ancestor is a link; otherwise it stays covered by the writable bind, as before.
 fn push_shadowed_ro(a: &mut Vec<String>, bind: &BindContext<'_>, keep: impl Fn(&str) -> bool) {
     for path in bind.ro.iter().filter(|path| keep(path)) {
-        let shadowed = bind.rw.iter().chain(bind.dev).any(|writable| {
-            Path::new(path) != Path::new(writable) && Path::new(path).starts_with(writable)
-        });
-        if shadowed {
-            push_args(a, &["--ro-bind", path, path]);
+        let outermost = bind
+            .rw
+            .iter()
+            .chain(bind.dev)
+            .map(Path::new)
+            .filter(|writable| {
+                Path::new(path) != *writable && Path::new(path).starts_with(writable)
+            })
+            .min_by_key(|writable| writable.components().count());
+        let Some(writable) = outermost else {
+            continue;
+        };
+        if !plain_below(writable, Path::new(path)) {
+            tracing::warn!(
+                "not reapplying read-only {path}: a link or missing directory lies below writable {}",
+                writable.display()
+            );
+            continue;
+        }
+        push_args(a, &["--ro-bind", path, path]);
+    }
+}
+
+/// Whether every component of `path` below `ancestor` exists and is not a link.
+fn plain_below(ancestor: &Path, path: &Path) -> bool {
+    let Ok(rest) = path.strip_prefix(ancestor) else {
+        return false;
+    };
+    let mut probe = ancestor.to_path_buf();
+    for component in rest.components() {
+        let std::path::Component::Normal(name) = component else {
+            return false;
+        };
+        probe.push(name);
+        match std::fs::symlink_metadata(&probe) {
+            Ok(meta) if !meta.file_type().is_symlink() => {}
+            _ => return false,
         }
     }
+    true
 }
 
 /// Explicit host capabilities follow workspace and persistent /tmp mounts.

@@ -225,6 +225,43 @@ fn link_present(target: &Path, source: &Path) -> Result<bool> {
     }
 }
 
+/// Managed sources live in daemon storage. An absolute destination nested in another
+/// (`/cache` and `/cache/sub`) would derive a source inside the outer cache, which agents
+/// write, and bwrap follows links at launch. `validate_mount_paths` refuses that nesting,
+/// which closes the race; this check stays as defence in depth against links anywhere
+/// in the cache tree. Require the source to resolve to its own spelling beneath the root.
+/// Before creation this checks the deepest existing ancestor, so `create_dir_all`
+/// cannot follow a planted link and create directories elsewhere on the host.
+pub(crate) fn pin_managed(mount: &Mount, source: &Path) -> Result<()> {
+    if !mount.from.trim().is_empty() {
+        return Ok(());
+    }
+    let root = root();
+    anyhow::ensure!(
+        source.starts_with(&root),
+        "managed cache source is outside the cache root"
+    );
+    let Some(existing) = source
+        .ancestors()
+        .take_while(|path| path.starts_with(&root))
+        .find(|path| path.exists())
+    else {
+        return Ok(()); // Nothing exists yet, so nothing can redirect it.
+    };
+    let expected = root.canonicalize()?.join(existing.strip_prefix(&root)?);
+    let resolved = existing
+        .canonicalize()
+        .with_context(|| format!("resolving cache source {}", existing.display()))?;
+    if resolved != expected {
+        bail!(
+            "managed cache source {} resolves to {}; remove the link before launching",
+            existing.display(),
+            resolved.display()
+        );
+    }
+    Ok(())
+}
+
 pub(crate) fn validate(project: &ProjectCfg, mount: &Mount) -> Result<PathBuf> {
     let path = source(project, mount)?;
     let value = path.to_string_lossy();

@@ -17,7 +17,7 @@ mod state;
 
 use std::path::Path;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 
 use crate::config::{Config, MountMode, ProjectCfg, SessionCfg, expand, mount_target};
 use crate::presets::{SandboxPreset, Table};
@@ -64,14 +64,28 @@ pub(crate) async fn prepare_launch(
     p: &ProjectCfg,
 ) -> Result<LaunchPlan> {
     let environment = crate::desktop::Environment::current().await;
+    // Seeding private roots copies whole host trees, and caches, links and mount
+    // sources are checked on disk. Keep that blocking work off the async workers.
+    let (cfg, s, p) = (cfg.clone(), s.clone(), p.clone());
+    tokio::task::spawn_blocking(move || prepare_launch_blocking(&cfg, &s, &p, &environment))
+        .await
+        .context("launch preparation task failed")?
+}
+
+fn prepare_launch_blocking(
+    cfg: &Config,
+    s: &SessionCfg,
+    p: &ProjectCfg,
+    environment: &crate::desktop::Environment,
+) -> Result<LaunchPlan> {
     let table = s.preset_table();
-    let presets = presets_with_environment(cfg, s, p, &table, &environment)?;
+    let presets = presets_with_environment(cfg, s, p, &table, environment)?;
     network::prepare(cfg, s, p, &presets)?;
     // Before planning: read-write binds skip sources that do not exist yet.
     if let Some(home) = dirs::home_dir() {
         claude::prepare_state_file(&presets, &home)?;
     }
-    let plan = build_plan(cfg, s, p, &presets, &environment)?;
+    let plan = build_plan(cfg, s, p, &presets, environment)?;
     prepare_preset_caches(&plan.cache_dirs)?;
     Ok(plan)
 }
@@ -199,8 +213,10 @@ fn resolve_mounts(
                 let owner = cfg.project(&p.name).unwrap_or(p);
                 cache::require_links(owner, Path::new(&dir))?;
             } else {
+                cache::pin_managed(m, Path::new(&source))?;
                 std::fs::create_dir_all(&source)?;
             }
+            cache::pin_managed(m, Path::new(&source))?;
             if !Path::new(&source).is_dir() {
                 bail!("cache source must be a directory");
             }

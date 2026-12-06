@@ -1467,3 +1467,62 @@ fn read_only_preset_paths_win_over_broader_writable_presets() {
         Some(("--bind", parent.as_str(), parent.as_str()))
     );
 }
+
+#[test]
+fn reapplied_read_only_paths_never_follow_links_planted_in_the_writable_parent() {
+    // An agent with rw on the parent replaced the read-only child with a relative link
+    // to a secret directory next to it.
+    let fixture = crate::test_support::fixture("ro-under-rw-link");
+    let parent = fixture.join("nuget");
+    let secret = fixture.join("secret");
+    let nested = parent.join("real");
+    std::fs::create_dir_all(secret.join("inner")).unwrap();
+    std::fs::create_dir_all(nested.join("deeper")).unwrap();
+    std::os::unix::fs::symlink("../secret", parent.join("plugins")).unwrap();
+    std::os::unix::fs::symlink("../../secret", nested.join("link")).unwrap();
+    std::fs::create_dir(fixture.join("project")).unwrap();
+    let text = |path: std::path::PathBuf| path.to_string_lossy().into_owned();
+    let (plugins, through, deeper) = (
+        text(parent.join("plugins")),
+        text(nested.join("link/inner")),
+        text(nested.join("deeper")),
+    );
+    let parent = text(parent);
+    let session = SessionCfg {
+        name: "agent".into(),
+        project: "repo".into(),
+        cmd: Some("true".into()),
+        sandbox: vec!["narrow".into(), "broad".into()],
+        sandbox_snapshots: vec![
+            SandboxPreset {
+                name: "narrow".into(),
+                ro: vec![plugins.clone(), through.clone(), deeper.clone()],
+                ..Default::default()
+            },
+            SandboxPreset {
+                name: "broad".into(),
+                rw: vec![parent.clone()],
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let project = ProjectCfg {
+        name: "repo".into(),
+        dir: fixture.join("project").to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let argv = build_argv(&Config::default(), &session, &project).unwrap();
+    for linked in [&plugins, &through] {
+        assert_eq!(
+            effective_mount(&argv, linked),
+            Some(("--bind", parent.as_str(), parent.as_str())),
+            "{linked} must stay under the writable parent"
+        );
+    }
+    // A real directory below the writable parent is still reapplied read-only.
+    assert_eq!(
+        effective_mount(&argv, &deeper),
+        Some(("--ro-bind", deeper.as_str(), deeper.as_str()))
+    );
+}

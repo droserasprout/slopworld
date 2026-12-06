@@ -216,6 +216,38 @@ pub(crate) fn validate_mount_paths(project: &ProjectCfg) -> Result<()> {
             );
         }
     }
+    refuse_nested_managed_caches(project)
+}
+
+/// A managed source mirrors its absolute destination below the project's cache
+/// directory, so `/cache/sub` would live inside `/cache`, which every running agent of
+/// the project writes. Any check before bwrap mounts by path would race a link swap
+/// there, so nesting is refused outright.
+fn refuse_nested_managed_caches(project: &ProjectCfg) -> Result<()> {
+    let managed: Vec<_> = project
+        .mounts
+        .iter()
+        .filter(|mount| {
+            mount.mode == super::MountMode::Cache
+                && mount.from.trim().is_empty()
+                && !crate::sandbox::cache::relative(mount)
+        })
+        .map(|mount| std::path::PathBuf::from(mount_target(project, &mount.to)))
+        .collect();
+    for (index, target) in managed.iter().enumerate() {
+        if let Some(outer) = managed
+            .iter()
+            .take(index)
+            .find(|prior| target.starts_with(prior) || prior.starts_with(target))
+        {
+            bail!(
+                "Managed cache destinations {} and {} in project {:?} cannot be nested.",
+                outer.display(),
+                target.display(),
+                project.name
+            );
+        }
+    }
     Ok(())
 }
 
