@@ -232,7 +232,9 @@ impl SessionRuntime {
 
     async fn stop_inner(self: &Arc<Self>, name: &str) -> Result<()> {
         let _terminal = self.terminal_boundary(name).write_owned().await;
-        if self.tmux.exists(name).await {
+        // A failed listing is no evidence of exit: detaching would revoke the
+        // credentials of a process that keeps running.
+        if self.tmux.running_checked(name).await? {
             self.tmux.kill(name).await?;
         }
 

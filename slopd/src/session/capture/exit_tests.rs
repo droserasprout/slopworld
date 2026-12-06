@@ -716,6 +716,52 @@ async fn disappeared_host_panes_do_not_allocate_private_storage() {
 }
 
 #[tokio::test]
+async fn a_vanished_pane_never_recovers_into_a_prefix_sibling() {
+    let Some(_root) = crate::test_support::isolated() else {
+        return;
+    };
+    let socket = crate::test_support::TmuxSocket::new();
+    let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
+    // tmux resolves a bare `host-tab` to `host-tab-2` once `host-tab` is gone.
+    manager
+        .tmux
+        .spawn(
+            "host-tab-2",
+            "/tmp",
+            80,
+            24,
+            &["sleep".into(), "2147483647".into()],
+            false,
+        )
+        .await
+        .unwrap();
+    let sibling = manager.tmux.pane_pid("host-tab-2").await.unwrap();
+    let token = Arc::new(());
+    let mut live = Live::new(
+        SessionCfg {
+            name: "host-tab".into(),
+            ..Default::default()
+        },
+        TitleCapture::default(),
+    );
+    live.role = SessionRole::HostShell;
+    live.process_running = true;
+    live.set_state(State::Working);
+    live.capture.reader_token = Some(token.clone());
+    manager.live.write().await.insert("host-tab".into(), live);
+
+    manager.reader_ended("host-tab".into(), token).await;
+
+    {
+        let live = manager.live.read().await;
+        assert_eq!(live["host-tab"].state, State::Down);
+        assert!(!live["host-tab"].process_running);
+        assert!(live["host-tab"].capture.reader.is_none());
+    }
+    assert_eq!(manager.tmux.pane_pid("host-tab-2").await, Some(sibling));
+}
+
+#[tokio::test]
 async fn failed_exit_evidence_write_retains_pane_and_still_fails_task() {
     let Some(root) = crate::test_support::isolated() else {
         return;

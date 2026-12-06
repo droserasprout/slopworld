@@ -28,8 +28,10 @@ recovery. Successfully read but incomplete worker identity is rejected by worker
 recovery. Ordinary malformed non-worker metadata remains available for inspection.
 Temporary non-workers publish identity/project/worktree metadata before launch. Invalid metadata leaves panes untouched; [workers](daemon-workers.md)
 owns worker rejection. Reconciliation must not reinterpret a host or different durable
-identity as a same-name configured agent. Retire incompatible processes first; failure
-keeps identities separate. Host refresh preserves live identity and input queues.
+identity as a same-name configured agent. Durable agent panes record their state ID
+(`@slopworld_state_id`) so adoption can tell; panes from before the marker adopt by
+name. Retire incompatible processes first; failure keeps identities separate. Host
+refresh preserves live identity and input queues.
 
 Identity/grants, terminal input, and persistence have separate boundaries so unrelated
 lifecycle work need not block root input. Scoped work retains authorization; delayed

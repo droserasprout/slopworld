@@ -908,6 +908,25 @@ async fn start_refuses_when_tmux_cannot_list_sessions_and_keeps_the_live_credent
 }
 
 #[tokio::test]
+async fn failed_reader_attachment_releases_the_startup_input_hold() {
+    let Some(_root) = crate::test_support::isolated() else {
+        return;
+    };
+    let socket = crate::test_support::TmuxSocket::new();
+    let mut cfg = manager_for_start_on(socket.path.clone()).config().await;
+    // An initial prompt holds user input until its delivery.
+    cfg.sessions[0].initial_prompt = "hello".into();
+    let manager = crate::session::test_manager_with_socket(cfg.clone(), socket.path.clone());
+    manager.upsert_sessions(&cfg).await;
+    manager.tmux.fail_next_attach_for_test();
+
+    manager.start("agent").await.unwrap_err();
+
+    assert!(!manager.live.read().await["agent"].input.auto_resume_pending);
+    assert!(!manager.tmux.exists("agent").await);
+}
+
+#[tokio::test]
 async fn failed_start_cleanup_kills_only_the_pane_it_created() {
     let socket = crate::test_support::TmuxSocket::new();
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());

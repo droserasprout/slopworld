@@ -538,3 +538,39 @@ async fn cancelled_live_publication_leaves_no_temporary_project_and_can_retry() 
         assert!(manager.temp.read().await.contains_key(&project));
     }).await;
 }
+
+#[tokio::test]
+async fn new_errand_slots_skip_names_held_by_surviving_tmux_panes() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let cfg = Config::default();
+    let manager = crate::session::test_manager_with_socket(cfg.clone(), socket.path.clone());
+    // A pane without a live row, for example after a failed adoption.
+    manager
+        .tmux
+        .spawn("run", "/tmp", 80, 24, &["cat".into()], false)
+        .await
+        .unwrap();
+    let request = LaunchRequest {
+        content: LaunchContent {
+            name: "run".into(),
+            kind: crate::config::LibraryItemKind::Shell,
+            command: None,
+            text: String::new(),
+        },
+        execution: ExecutionSource::Host(HostLifetime::Disposable),
+        destination: LaunchDestination::Temporary,
+        options: LaunchOptions::default(),
+    };
+    manager
+        .session_operation(async {
+            let ErrandAllocation::New(slot) = manager
+                .allocate_errand(&cfg, &request, "", true, "")
+                .await
+                .unwrap()
+            else {
+                panic!("new slot");
+            };
+            assert_eq!(slot.name, "run-2");
+        })
+        .await;
+}

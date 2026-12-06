@@ -47,10 +47,7 @@ impl SessionRuntime {
                 live.get(&name)
                     .is_some_and(|row| identity_conflict(cfg, &name, row))
             };
-            if incompatible
-                && self.tmux.exists(&name).await
-                && let Err(error) = self.tmux.kill(&name).await
-            {
+            if incompatible && let Err(error) = self.retire_incompatible(&name).await {
                 tracing::error!("cannot retire incompatible session {name}: {error:#}");
                 continue;
             }
@@ -77,6 +74,15 @@ impl SessionRuntime {
             // Worker persistence errors remain queued for maintenance.
             drop(self.execute_cleanup(plan).await);
         }
+    }
+
+    /// End an incompatible identity's process. A failed listing keeps the row: it is
+    /// no evidence that the process exited.
+    async fn retire_incompatible(&self, name: &str) -> Result<()> {
+        if self.tmux.running_checked(name).await? {
+            self.tmux.kill(name).await?;
+        }
+        Ok(())
     }
 
     /// Refresh configured agent rows and seed new rows with cached titles.

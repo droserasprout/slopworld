@@ -281,6 +281,57 @@ async fn temporary_worker_task_session(manager: &SessionRuntime) -> SessionCfg {
 }
 
 #[tokio::test]
+async fn stop_refuses_when_tmux_cannot_list_sessions_and_keeps_the_live_credential() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let mut cfg = Config::default();
+    cfg.daemon.token = "root-secret".into();
+    let manager = crate::session::test_manager_with_socket(cfg, socket.path.clone());
+    manager
+        .tmux
+        .spawn("agent", "/tmp", 80, 24, &["cat".into()], false)
+        .await
+        .unwrap();
+    let mut row = Live::new(
+        SessionCfg {
+            name: "agent".into(),
+            ..Default::default()
+        },
+        TitleCapture::default(),
+    );
+    row.set_state(State::Working);
+    manager.live.write().await.insert("agent".into(), row);
+    let token = manager
+        .config_authority
+        .mint_launch_credential("agent", "running-launch")
+        .await
+        .unwrap();
+
+    // A broken tmux binary must not read as "agent has stopped".
+    manager.tmux.fail_next_list_for_test();
+    manager.stop("agent").await.unwrap_err();
+
+    assert!(
+        manager
+            .config_authority
+            .resolve_cap(Some(&token))
+            .await
+            .is_some()
+    );
+    assert_eq!(manager.live.read().await["agent"].state, State::Working);
+    assert!(manager.tmux.exists_checked("agent").await.unwrap());
+
+    manager.stop("agent").await.unwrap();
+    assert!(!manager.tmux.exists_checked("agent").await.unwrap());
+    assert!(
+        manager
+            .config_authority
+            .resolve_cap(Some(&token))
+            .await
+            .is_none()
+    );
+}
+
+#[tokio::test]
 async fn cancelled_stop_keeps_cleanup_and_identity_boundary_until_completion() {
     let socket = crate::test_support::TmuxSocket::new();
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());

@@ -101,18 +101,9 @@ impl Tmux {
             command.arg("--setenv=TMUX_TMPDIR");
         }
         command
-            .args([
-                "--",
-                "tmux",
-                self.socket_args()[0],
-                self.socket_args()[1],
-                "start-server",
-                ";",
-                "set-option",
-                "-s",
-                "exit-empty",
-                "off",
-            ])
+            .args(["--", "tmux"])
+            .args(self.socket_args())
+            .args(["start-server", ";", "set-option", "-s", "exit-empty", "off"])
             .status()
             .await
     }

@@ -26,6 +26,8 @@ struct AdoptionProbe {
     tmux_host: Option<(String, String)>,
     activity: Option<crate::activity::Activity>,
     current_path: Option<String>,
+    /// Durable agent identity recorded at launch; absent on older panes.
+    agent_state: Option<String>,
     reader: Option<crate::tmux::ReaderMetadata>,
 }
 
@@ -49,7 +51,9 @@ enum AdoptionIdentity {
     InvalidWorker,
     TemporaryAgent(Box<SessionCfg>),
     Host(SessionRole),
-    Agent,
+    Agent {
+        state_id: Option<String>,
+    },
 }
 
 impl AdoptionIdentity {
@@ -77,7 +81,9 @@ impl AdoptionIdentity {
                 SessionRole::HostAction
             });
         }
-        Self::Agent
+        Self::Agent {
+            state_id: probe.agent_state.clone(),
+        }
     }
 
     fn role(&self) -> SessionRole {
@@ -96,7 +102,11 @@ impl AdoptionIdentity {
         match self {
             Self::Worker { session, .. } => !saved.worker || session.state_id != saved.state_id,
             Self::InvalidWorker | Self::TemporaryAgent(_) | Self::Host(_) => true,
-            Self::Agent => saved.worker,
+            // A pane launched for another durable identity is not this agent, even
+            // under the same name (settings edited or restored while slopd was down).
+            Self::Agent { state_id } => {
+                saved.worker || state_id.as_ref().is_some_and(|id| *id != saved.state_id)
+            }
         }
     }
 
@@ -141,6 +151,11 @@ impl SessionRuntime {
         let host = worker.is_none()
             && temporary_session.is_none()
             && (self.tmux.is_host(&name).await || saved_host.is_some());
+        let agent_state = if worker.is_none() && temporary_session.is_none() && !host {
+            self.tmux.agent_state_id(&name).await?
+        } else {
+            None
+        };
         let (tmux_host, current_path) = if host {
             tokio::join!(
                 self.tmux.host_metadata(&name),
@@ -160,6 +175,7 @@ impl SessionRuntime {
             activity: activity
                 .map(|(state, state_since)| crate::activity::Activity { state, state_since }),
             current_path,
+            agent_state,
             reader,
         })
     }

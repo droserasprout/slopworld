@@ -165,15 +165,24 @@ async fn worker_names_are_explicitly_coined_without_name_inference() {
         }],
         ..Default::default()
     });
-    assert_eq!(manager.fresh_worker_name("caller").await, "caller-worker");
+    assert_eq!(
+        manager.fresh_worker_name("caller", &[]).await,
+        "caller-worker"
+    );
     manager.live.write().await.insert(
         "caller-worker".into(),
         Live::new(SessionCfg::default(), TitleCapture::default()),
     );
-    assert_eq!(manager.fresh_worker_name("caller").await, "caller-worker-2");
+    assert_eq!(
+        manager.fresh_worker_name("caller", &[]).await,
+        "caller-worker-2"
+    );
 
     // Names are derived from the task caller, never from the selected template.
-    assert_eq!(manager.fresh_worker_name("other").await, "other-worker");
+    assert_eq!(
+        manager.fresh_worker_name("other", &[]).await,
+        "other-worker"
+    );
 }
 
 #[tokio::test]
@@ -327,7 +336,10 @@ async fn worker_name_allocation_skips_saved_agents_and_host_tabs() {
         }],
         ..Default::default()
     });
-    assert_eq!(manager.fresh_worker_name("caller").await, "caller-worker-3");
+    assert_eq!(
+        manager.fresh_worker_name("caller", &[]).await,
+        "caller-worker-3"
+    );
 }
 
 #[tokio::test]
@@ -748,7 +760,14 @@ async fn worker_registration_failure_fails_task_and_rolls_back_new_checkout() {
 
 #[tokio::test]
 async fn automatic_worker_names_use_project_for_host_and_caller_for_agents() {
-    let manager = crate::session::test_manager(Config::default());
+    let socket = crate::test_support::TmuxSocket::new();
+    let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
+    // A surviving pane without a live row keeps its name.
+    manager
+        .tmux
+        .spawn("reviewer-worker", "/tmp", 80, 24, &["cat".into()], false)
+        .await
+        .unwrap();
     manager
         .session_operation(async {
             let _spawn = manager.worker_registration_guard().await;
@@ -774,24 +793,33 @@ async fn automatic_worker_names_use_project_for_host_and_caller_for_agents() {
                 .allocate_worker_identity(&mut session, "reviewer", "")
                 .await
                 .unwrap();
-            assert_eq!(session.name, "reviewer-worker");
+            assert_eq!(session.name, "reviewer-worker-2");
         })
         .await;
 }
 
 #[tokio::test]
 async fn custom_worker_names_are_exact_and_reject_every_occupied_namespace() {
-    let manager = crate::session::test_manager(Config {
-        sessions: vec![SessionCfg {
-            name: "saved".into(),
+    let socket = crate::test_support::TmuxSocket::new();
+    let manager = crate::session::test_manager_with_socket(
+        Config {
+            sessions: vec![SessionCfg {
+                name: "saved".into(),
+                ..Default::default()
+            }],
+            host_terminals: vec![crate::config::HostTerminalCfg {
+                name: "shell".into(),
+                ..Default::default()
+            }],
             ..Default::default()
-        }],
-        host_terminals: vec![crate::config::HostTerminalCfg {
-            name: "shell".into(),
-            ..Default::default()
-        }],
-        ..Default::default()
-    });
+        },
+        socket.path.clone(),
+    );
+    manager
+        .tmux
+        .spawn("orphan", "/tmp", 80, 24, &["cat".into()], false)
+        .await
+        .unwrap();
     manager.live.write().await.insert(
         "running".into(),
         Live::new(SessionCfg::default(), TitleCapture::default()),
@@ -803,14 +831,23 @@ async fn custom_worker_names_are_exact_and_reject_every_occupied_namespace() {
                 project: "repo".into(),
                 ..Default::default()
             };
-            for name in ["saved", "shell", "running", crate::tasks::HOST] {
+            for name in ["saved", "shell", "running", "orphan", crate::tasks::HOST] {
                 let error = manager
                     .allocate_worker_identity(&mut session, crate::tasks::HOST, name)
                     .await
                     .unwrap_err();
                 assert!(error.to_string().contains("already in use"), "{error}");
             }
-            for name in ["two words", "with:colon", "with.period"] {
+            // tmux would read these as another session's id, an exact name or a pattern.
+            for name in [
+                "two words",
+                "with:colon",
+                "with.period",
+                "$0",
+                "=shell",
+                "%1",
+                "o*",
+            ] {
                 assert!(
                     manager
                         .allocate_worker_identity(&mut session, crate::tasks::HOST, name)
