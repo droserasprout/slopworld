@@ -49,7 +49,7 @@ pub(crate) struct Services {
     pub(crate) boards: boards::Store,
     pub(crate) timers: timers::Timers,
     pub(crate) title_cache: Arc<crate::title::SummaryCache>,
-    pub(crate) catalogs: catalogs::CatalogState,
+    pub(crate) catalogs: Arc<catalogs::CatalogState>,
     pub(crate) templates: AgentTemplates,
     pub(crate) client_preferences: client_preferences::Store,
     pub(crate) browser_sessions: browser_sessions::BrowserSessions,
@@ -80,7 +80,7 @@ impl Services {
             config.join("client-preferences.json"),
             services.events.clone(),
         );
-        services.catalogs = catalogs::CatalogState::load();
+        services.catalogs = Arc::new(catalogs::CatalogState::load());
         Ok(Arc::new(services))
     }
 
@@ -98,7 +98,7 @@ impl Services {
             title_cache,
             boards: boards::Store::new(data.join("boards.sqlite3")),
             timers: timers::Timers::new(data.join("timer-state.json")),
-            catalogs: catalogs::CatalogState::new(None, None),
+            catalogs: Arc::new(catalogs::CatalogState::new(None, None)),
             templates,
             browser_sessions: browser_sessions::BrowserSessions::new(
                 data.join("browser-sessions.json"),

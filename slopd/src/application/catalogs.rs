@@ -95,6 +95,8 @@ impl CatalogState {
         .min()
         .unwrap_or(0)
     }
+    /// Blocking: scans and parses on disk while holding the stamp mutex. Async
+    /// callers run it on a blocking thread (see `Services::reload_presets_if_changed`).
     pub(crate) fn reload_presets_if_changed(&self) -> bool {
         {
             let mut seen = self
@@ -110,6 +112,7 @@ impl CatalogState {
             }
         }
     }
+    /// Blocking, like `reload_presets_if_changed`.
     pub(crate) fn reload_jukebox_if_changed(&self) -> anyhow::Result<bool> {
         let reloaded = {
             let mut seen = self

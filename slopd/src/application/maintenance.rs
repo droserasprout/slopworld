@@ -45,7 +45,15 @@ impl Services {
     }
 
     pub(crate) async fn reload_presets_if_changed(&self, sessions: &Arc<SessionRuntime>) -> bool {
-        let reloaded = self.catalogs.reload_presets_if_changed();
+        // The stamp mutex is held across a directory scan and parse; keep that
+        // blocking work, and any second caller waiting on it, off runtime workers.
+        let catalogs = self.catalogs.clone();
+        let reloaded = tokio::task::spawn_blocking(move || catalogs.reload_presets_if_changed())
+            .await
+            .unwrap_or_else(|error| {
+                tracing::warn!("preset reload worker failed: {error}");
+                false
+            });
         if !reloaded {
             return false;
         }
@@ -59,7 +67,10 @@ impl Services {
         &self,
         sessions: &Arc<SessionRuntime>,
     ) -> anyhow::Result<bool> {
-        let reloaded = self.catalogs.reload_jukebox_if_changed()?;
+        let catalogs = self.catalogs.clone();
+        let reloaded = tokio::task::spawn_blocking(move || catalogs.reload_jukebox_if_changed())
+            .await
+            .map_err(|error| anyhow::anyhow!("jukebox reload worker failed: {error}"))??;
         if !reloaded {
             return Ok(false);
         }
