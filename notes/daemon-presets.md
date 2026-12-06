@@ -66,7 +66,8 @@ as forwarded. See [SSH agents](../docs/src/sandbox/sandbox-presets.md#ssh-agents
 
 Warning metadata describes access rather than gating permission. Explanatory text
 does not change the declared severity. Generated tmux and daemon-config capabilities
-force host-control severity. `PresetWarnings` resolves
+force host-control severity. The preset catalog reports the declared level, so an
+editor saving an entry back never turns that floor into a declaration. `PresetWarnings` resolves
 maximum severity through dependencies and template snapshots, including the implicit
 global preset. Locked rows retain warnings; editing metadata cannot downgrade root
 capabilities. Missing references remain a separate invalid state.

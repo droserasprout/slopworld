@@ -316,6 +316,7 @@ message SandboxPreset {
   optional bool daemon_config = 15;
   optional string source = 16;
   repeated string cache = 17;
+  // The declared level; tmux and daemon_config raise the effective level to host_control.
   optional string warning_level = 18;
 }
 
