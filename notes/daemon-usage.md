@@ -3,7 +3,10 @@
 `usage/` owns provider reads, parsing, row policy, and scheduling with caller-supplied
 monotonic time. `application/usage.rs` owns the background loop, retained snapshot,
 and change-only publication. It reads accepted settings without retaining the session
-manager. Wire fields and units belong to the shared protocol.
+manager. The loop polls only while a root WebSocket (the only usage reader) is connected;
+idling keeps due times, so the first connect polls only providers that came due. `GET
+/api/usage` alone returns the retained snapshot and does not wake polling.
+Wire fields and units belong to the shared protocol.
 
 Providers fail and back off independently, retaining last-good values and timestamps.
 Changing cadence must not erase backoff. Missing credentials hide retained readouts;

@@ -67,6 +67,7 @@ async fn usage_loop_runs_without_sessions_and_releases_settings_on_shutdown() {
     let mut events = services.subscribe();
     let config = Arc::new(tokio::sync::RwLock::new(crate::config::Config::default()));
     let weak = Arc::downgrade(&config);
+    let _viewer = services.usage_viewer();
     let poll = services.spawn_usage_poll(DaemonSettings::new(config));
     let event = tokio::time::timeout(std::time::Duration::from_secs(3), events.recv())
         .await
@@ -82,4 +83,62 @@ async fn usage_loop_runs_without_sessions_and_releases_settings_on_shutdown() {
     poll.abort();
     assert!(poll.await.unwrap_err().is_cancelled());
     assert!(weak.upgrade().is_none());
+}
+
+fn previous_readout() -> crate::usage::Snapshot {
+    crate::usage::Snapshot {
+        ok: true,
+        sources: vec!["previous".into()],
+        ..Default::default()
+    }
+}
+
+async fn assert_no_lap(
+    events: &mut tokio::sync::broadcast::Receiver<Arc<crate::application::EventMessage>>,
+) {
+    // A lap republishes the default readout over `previous_readout`, so it would emit.
+    let lap = tokio::time::timeout(std::time::Duration::from_millis(300), events.recv()).await;
+    assert!(lap.is_err(), "usage polled with no root client connected");
+}
+
+async fn expect_lap(
+    events: &mut tokio::sync::broadcast::Receiver<Arc<crate::application::EventMessage>>,
+) {
+    let event = tokio::time::timeout(std::time::Duration::from_secs(3), events.recv())
+        .await
+        .expect("a connect polls promptly")
+        .unwrap();
+    assert!(matches!(event.event(), Event::Usage { .. }));
+}
+
+#[tokio::test]
+async fn usage_polls_only_while_a_root_client_is_connected() {
+    let fixture = Fixture::new();
+    let services = &fixture.services;
+    services.set_usage(previous_readout()).await;
+    let mut events = services.subscribe();
+    let config = Arc::new(tokio::sync::RwLock::new(crate::config::Config::default()));
+    let poll = services.spawn_usage_poll(DaemonSettings::new(config));
+    assert_no_lap(&mut events).await;
+
+    // The first connect does not wait out the 30 s idle look-ahead.
+    let first = services.usage_viewer();
+    let second = services.usage_viewer();
+    expect_lap(&mut events).await;
+
+    // One remaining client keeps the loop on its normal schedule (next lap after 30 s).
+    drop(first);
+    services.set_usage(previous_readout()).await;
+    assert!(matches!(
+        events.recv().await.unwrap().event(),
+        Event::Usage { .. }
+    ));
+    assert_no_lap(&mut events).await;
+
+    // The last disconnect idles the loop; a reconnect polls again promptly.
+    drop(second);
+    assert_no_lap(&mut events).await;
+    let _again = services.usage_viewer();
+    expect_lap(&mut events).await;
+    poll.abort();
 }

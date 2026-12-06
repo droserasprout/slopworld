@@ -2007,6 +2007,39 @@ async fn send_wire_command(
 }
 
 #[tokio::test]
+async fn only_root_sockets_keep_usage_polling_and_release_it_on_close() {
+    let (manager, client, _server, driving) = live_intake_socket().await;
+    assert_eq!(manager.services.usage_viewer_count(), 1);
+    drop(client);
+    tokio::time::timeout(Duration::from_secs(2), driving)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(manager.services.usage_viewer_count(), 0);
+
+    let (socket, mut client, _server) = raw_socket_pair().await;
+    let running = manager.clone();
+    let scoped_run = tokio::spawn(async move {
+        let generation = running.config_authority.auth_generation();
+        let root = running.config_authority.root_generation();
+        ws_run(
+            socket,
+            running,
+            scoped(&["pager"], Level::Ro),
+            generation,
+            root,
+        )
+        .await;
+    });
+    assert!(matches!(
+        receive(&mut client).await,
+        crate::shared::wire::event::Payload::Sessions(_)
+    ));
+    assert_eq!(manager.services.usage_viewer_count(), 0);
+    scoped_run.abort();
+}
+
+#[tokio::test]
 async fn malformed_frames_do_not_prevent_a_later_valid_socket_command() {
     use crate::shared::wire::{self, client_message::Payload as C, event::Payload as E};
     use futures::SinkExt;

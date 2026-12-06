@@ -344,6 +344,7 @@ async fn ws_run(socket: WebSocket, m: App, cap: Cap, generation: u64, root_gener
 
     // Subscribe before snapshot preparation so concurrent session starts cannot be lost.
     let events = m.services.subscribe();
+    let _usage_viewer = cap.may_create().then(|| m.services.usage_viewer());
     if !initialize_snapshot(&tx, &m, &cap, &mut auth_changes).await {
         return;
     }
