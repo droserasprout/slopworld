@@ -50,6 +50,9 @@ Maintenance checks timers without a connected client. Configuration
 commit/reload reconciles activation while retaining the session operation guard, so
 rapid disable/enable edits cannot disappear between checks. The lock order is session
 operation, then timer runtime gate; status projection takes only the timer gate.
+Each maintenance tick first checks, under the timer gate alone, whether any occurrence
+could be due (ignoring claim records, which only narrows due-ness). Idle ticks stop
+there, so the once-a-second poll never queues on the daemon-wide exclusive boundary.
 
 Timers dispatch Prompt, Worker, and Shell actions through `timers/actions.rs`.
 Prompt actions reference stable durable-agent identities; Worker actions use the

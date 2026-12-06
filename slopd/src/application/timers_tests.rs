@@ -635,3 +635,48 @@ async fn records_of_removed_timers_are_pruned() {
     timers.tick_at(&app.sessions, &app, 1000, 0).await.unwrap();
     assert!(timers.records.load().await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn idle_ticks_do_not_wait_for_the_exclusive_session_boundary() {
+    let fixture = super::super::test_support::Fixture::new();
+    let timers = Timers::new(fixture.root.join("timers.json"));
+    let app = crate::application::test_application(timer_config("interval", "1min"));
+    timers.tick_at(&app.sessions, &app, 1000, 0).await.unwrap();
+    // A shared request in flight blocks every exclusive operation.
+    let (release, released) = tokio::sync::oneshot::channel::<()>();
+    let (held, holding) = tokio::sync::oneshot::channel();
+    let sessions = app.sessions.clone();
+    let reader = tokio::spawn(async move {
+        sessions
+            .session_read_operation(async {
+                held.send(()).unwrap();
+                released.await.unwrap();
+            })
+            .await;
+    });
+    holding.await.unwrap();
+    // Nothing is due before the interval elapses, so the tick must not queue.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        timers.tick_at(&app.sessions, &app, 1010, 10),
+    )
+    .await
+    .expect("an idle tick waited for the exclusive session boundary")
+    .unwrap();
+    // A due occurrence still serializes claim and execution under the boundary,
+    // and the admitted pass samples the clock again after waiting.
+    let clock = std::sync::atomic::AtomicU64::new(60);
+    let due = timers.tick_with(&app.sessions, &app, || {
+        let elapsed = clock.load(std::sync::atomic::Ordering::SeqCst);
+        (1000 + elapsed, elapsed)
+    });
+    tokio::pin!(due);
+    tokio::time::timeout(std::time::Duration::from_millis(50), due.as_mut())
+        .await
+        .expect_err("a due tick ran beside a shared operation");
+    clock.store(75, std::sync::atomic::Ordering::SeqCst);
+    release.send(()).unwrap();
+    assert!(due.await.unwrap());
+    reader.await.unwrap();
+    assert_eq!(timers.records.load().await.unwrap()["Timer"].at, 1075);
+}

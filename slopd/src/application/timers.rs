@@ -83,17 +83,53 @@ impl Timers {
         &self,
         sessions: &Arc<SessionRuntime>,
         app: &Application,
-        clock: impl FnOnce() -> (u64, u64),
+        clock: impl Fn() -> (u64, u64),
     ) -> Result<bool> {
+        // Maintenance ticks every second. Decide without the daemon-wide exclusive
+        // boundary whether any occurrence can be due; only then serialize claim ->
+        // execution -> outcome under it. Ignoring records over-approximates due-ness:
+        // a record only raises the calendar watermark or suppresses a repeat claim.
+        // The admitted pass reconciles and samples the clock again.
+        let reconciled = {
+            let (now, elapsed) = clock();
+            let cfg = Configuration::new(app).config().await;
+            let mut runtime = self.runtime.lock().await;
+            let changed = runtime.reconcile(&cfg, now, elapsed);
+            let previous = runtime.checked;
+            if previous == Some((now, elapsed)) && !changed {
+                return Ok(false);
+            }
+            let maybe_due = runtime.activations.values().any(|active| {
+                planning::scheduled(
+                    active,
+                    None,
+                    previous.map(|(checked, _)| checked),
+                    now,
+                    elapsed,
+                )
+                .is_some()
+            });
+            // Activation changes still take the admitted path, which prunes the
+            // records of removed timers before a same-named timer can be planned.
+            if !maybe_due && !changed {
+                runtime.checked = Some((now, elapsed));
+                return Ok(false);
+            }
+            changed
+        };
         sessions
             .session_operation(sessions.admitted_request(async {
                 // Sample the clocks once admitted: a pass that waited behind a long
                 // session operation must not evaluate the minute it started in.
                 let (now, elapsed) = clock();
                 let cfg = Configuration::new(app).config().await;
+                // Reconcile again: configuration may have changed while unlocked.
                 let (changed, previous) = {
                     let mut runtime = self.runtime.lock().await;
-                    (runtime.reconcile(&cfg, now, elapsed), runtime.checked)
+                    (
+                        runtime.reconcile(&cfg, now, elapsed) || reconciled,
+                        runtime.checked,
+                    )
                 };
                 if previous == Some((now, elapsed)) && !changed {
                     return Ok(false);
