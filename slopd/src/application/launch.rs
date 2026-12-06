@@ -32,7 +32,12 @@ impl Launches {
     }
 
     pub(crate) async fn run_launch(&self, request: LaunchRequest) -> Result<String> {
-        self.sessions.session_operation(self.run(request)).await
+        let launches = self.clone();
+        // Owned: once allocation publishes the live row, a requester disconnect must not
+        // skip the failed-start cleanup or the delivery of the errand's text.
+        self.sessions
+            .owned_session_operation(Box::pin(async move { launches.run(request).await }))
+            .await
     }
 
     async fn run(&self, request: LaunchRequest) -> Result<String> {
