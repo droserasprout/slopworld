@@ -1,0 +1,88 @@
+//! Sidebar node model: the typed tree every sidebar surface renders.
+//!
+//! Nodes carry identity and the data a row needs; they say nothing about where a
+//! node is drawn. `policy.ts` decides grouping and order, and
+//! `folds.ts` owns fold state keyed by node id. Renderers walk `flatten()` output.
+//! A later stored layout can replace the policy without touching either side.
+
+import type { SessionView } from "../../protocol/gen/slopworld_pb";
+
+export type SessionRole = "agent" | "shell" | "worker" | "errand";
+
+export interface SessionNode {
+  readonly kind: "session";
+  readonly id: string;
+  readonly name: string;
+  readonly role: SessionRole;
+  readonly session: SessionView;
+  readonly children: readonly SessionNode[];
+}
+
+export interface ProjectNode {
+  readonly kind: "project";
+  readonly id: string;
+  /** Project name; "" is the trailing header for orphan workers without one. */
+  readonly project: string;
+  /** Working agents in the project. */
+  readonly active: number;
+  /** Configured agents in the project (not hosts, errands or workers). */
+  readonly total: number;
+  readonly children: readonly TreeNode[];
+}
+
+/** A workspace pane other than a terminal: files, diffs, settings, board and so on. */
+export interface ViewNode {
+  readonly kind: "view";
+  readonly id: string;
+  readonly paneId: string;
+  readonly view: string;
+  readonly props: Readonly<Record<string, string>>;
+  /** Preview collection for file views (one unpinned preview each), else null. */
+  readonly collection: string | null;
+  readonly pinned: boolean;
+  /** The pane is its group's visible pane. */
+  readonly shown: boolean;
+  readonly children: readonly TreeNode[];
+}
+
+/** A fixed grouping row, such as the Open section that holds view nodes. */
+export interface SectionNode {
+  readonly kind: "section";
+  readonly id: string;
+  readonly label: string;
+  readonly children: readonly TreeNode[];
+}
+
+export type TreeNode = ProjectNode | SessionNode | ViewNode | SectionNode;
+
+export const OPEN_SECTION = "section:open";
+
+export const sessionNodeId = (name: string) => `session:${name}`;
+export const projectNodeId = (project: string) => `project:${project}`;
+export const viewNodeId = (paneId: string) => `pane:${paneId}`;
+
+export interface FlatRow {
+  readonly node: TreeNode;
+  /** Nesting below the row's top-level ancestor; project headers are depth 0. */
+  readonly depth: number;
+  readonly folded: boolean;
+}
+
+/** Visible rows in display order. Children of folded nodes are skipped. */
+export function flatten(roots: readonly TreeNode[], folded: ReadonlySet<string>): FlatRow[] {
+  const rows: FlatRow[] = [];
+  const walk = (nodes: readonly TreeNode[], depth: number) => {
+    for (const node of nodes) {
+      const isFolded = folded.has(node.id);
+      rows.push({ node, depth, folded: isFolded });
+      if (!isFolded) walk(node.children, node.kind === "project" || node.kind === "section" ? depth : depth + 1);
+    }
+  };
+  walk(roots, 0);
+  return rows;
+}
+
+/** Session names in display order, for position and cycling shortcuts. */
+export function sessionOrder(rows: readonly FlatRow[]): string[] {
+  return rows.flatMap(({ node }) => (node.kind === "session" ? [node.name] : []));
+}

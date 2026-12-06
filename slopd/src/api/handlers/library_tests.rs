@@ -9,7 +9,8 @@ fn proto<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> Proto<T> {
 #[tokio::test]
 async fn library_crud_preserves_content_and_rejects_invalid_updates() {
     let m = crate::application::test_application(Config::default());
-    let item = json!({"name":"test-note", "kind":"prompt", "link":"project", "text":"remember this", "builtin":true});
+    let item =
+        json!({"name":"test-note", "kind":"prompt", "link":"project", "text":"remember this"});
     assert!(
         create_library_item(State(m.clone()), proto(item.clone()))
             .await
@@ -42,7 +43,6 @@ async fn library_crud_preserves_content_and_rejects_invalid_updates() {
         .find(|item| item.name.as_deref() == Some("test-note"))
         .unwrap();
     assert_eq!(item.text.as_deref(), Some("remember this"));
-    assert!(!item.builtin.unwrap_or(false));
     assert!(
         update_library_item(
             State(m.clone()),
@@ -193,7 +193,13 @@ async fn preview_formats_a_path_without_creating_a_temporary_project() {
 #[tokio::test]
 async fn timer_preview_validates_named_zones_and_run_now_reports_status() {
     let m = crate::application::test_application(Config::default());
-    let timer = json!({"action":"prompt", "trigger":"calendar", "schedule":"Mon..Fri 09:00", "timezone":"America/Montevideo", "prompt":"Useful tips", "target":"0123456789abcdef"});
+    create_library_item(
+        State(m.clone()),
+        proto(json!({"name":"Standup", "kind":"prompt", "link":"project", "text":"status?"})),
+    )
+    .await
+    .unwrap();
+    let timer = json!({"action":"prompt", "trigger":"calendar", "schedule":"Mon..Fri 09:00", "timezone":"America/Montevideo", "prompt":"Standup", "target":"0123456789abcdef"});
     let preview = preview_timer(State(m.clone()), proto(timer.clone()))
         .await
         .unwrap()
@@ -234,7 +240,7 @@ async fn timer_preview_validates_named_zones_and_run_now_reports_status() {
     assert_eq!(status.outcome, "Skipped: target missing");
     assert!(status.last_at > 0);
     assert_eq!(
-        run_timer(State(m), Path("Useful tips".into()))
+        run_timer(State(m), Path("Standup".into()))
             .await
             .unwrap_err()
             .0,

@@ -9,6 +9,10 @@ live reconciliation.
 [Presets](daemon-presets.md) select access; [grants](agent-grants.md) separately select
 API authority. Every non-host launch receives self-scoped daemon credentials after
 preset environment values, so presets cannot override that injected authority.
+Minting a launch credential revokes the name's earlier one, so a start must first see the
+session absent from a running tmux server: a failed listing (tmux missing or broken)
+refuses the start. Failed-start cleanup kills only the tmux session it created, by its
+`$id`, never a session that merely shares the name.
 Network policy still controls reachability; disconnected ordinary agents may launch.
 User guidance belongs to the [security model](../docs/src/sandbox/security.md).
 
@@ -45,6 +49,11 @@ Rename/restore preserve identity. Stop retains state; reset/delete move it to tr
 temporary errands clean it up. Persistent `/tmp` shares that lifetime.
 
 Private roots must not nest, even across presets. Use one root with seed entries.
+A missing private source still gets an empty copy at first launch (`network.rs`).
+Skipping it let writes land in a shared cached parent (`~/.claude`), and the copy
+made once the host path appeared hid them: Claude lost its resume history.
+Read-write binds skip missing sources; `sandbox/claude.rs` creates `~/.claude.json`
+at launch (not preview), or Claude Code asks for its setup again every launch.
 Validation and exclusions share resolved paths. Seeding and trash measurement must
 not follow symlinks. Shared-file mounts allow in-place writes but block unlinking;
 recursive removal can damage private siblings before failing on a shared credential.

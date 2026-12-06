@@ -2,7 +2,7 @@
 
 mdBook owns Markdown parsing and anchor generation. This check reads its HTML so
 explicit anchors, generated heading suffixes, and theme links use the same rules.
-External URLs are left to their owners; no network or game access is needed.
+External URLs are left to their owners; no network access is needed.
 Repository Markdown uses CommonMark parsing for links, but only target existence
 is checked there: GitHub's heading anchors are separate from mdBook's IDs.
 """

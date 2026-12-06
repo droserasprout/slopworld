@@ -1,6 +1,6 @@
 # Daemon replacement boundary
 
-Tmux panes and the game survive daemon-only replacement. `slopd.service` owns the
+Tmux panes and clients survive daemon-only replacement. `slopd.service` owns the
 simple daemon process; `tmux/server.rs` owns startup of the separate forking tmux
 service. Their lifetimes must remain independent.
 

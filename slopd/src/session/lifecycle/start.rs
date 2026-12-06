@@ -56,13 +56,30 @@ impl SessionRuntime {
         Ok((session, project))
     }
 
+    /// Starting revokes the name's earlier launch credential, so only a running tmux
+    /// server may report the session absent. With the server up, a failed listing (tmux
+    /// missing or broken) refuses the start instead of reading as "not running".
+    async fn ensure_not_running(&self, name: &str) -> Result<()> {
+        self.tmux
+            .ensure_server()
+            .await
+            .with_context(|| format!("checking whether {name} is running"))?;
+        if self
+            .tmux
+            .exists_checked(name)
+            .await
+            .with_context(|| format!("checking whether {name} is running"))?
+        {
+            bail!("Session {name} is already running.");
+        }
+        Ok(())
+    }
+
     /// Resolve launch inputs, preparing directories and agent credentials for this attempt.
     async fn prepare_start(&self, name: &str, resume: bool) -> Result<StartPlan> {
         let cfg = self.config().await;
         let (mut session, project) = self.resolve_target(&cfg, name).await?;
-        if self.tmux.exists(name).await {
-            bail!("Session {name} is already running.");
-        }
+        self.ensure_not_running(name).await?;
         if cfg.command_of(&session).trim().is_empty() {
             bail!("Session {name} has no command. Check its command settings.");
         }
@@ -189,11 +206,21 @@ impl SessionRuntime {
         Ok(())
     }
 
-    /// Create the placeholder pane and persist metadata needed for adoption.
-    async fn launch_tmux(self: &Arc<Self>, name: &str, plan: &StartPlan) -> Result<()> {
+    /// Create the placeholder pane and persist metadata needed for adoption. Returns the
+    /// tmux identity of the session created; a failure removes it again.
+    async fn launch_tmux(self: &Arc<Self>, name: &str, plan: &StartPlan) -> Result<String> {
+        let pane = self.create_pane(name, plan).await?;
+        if let Err(error) = self.persist_pane_metadata(name, plan).await {
+            self.remove_created_pane(name, &pane).await;
+            return Err(error);
+        }
+        Ok(pane)
+    }
+
+    /// Create the silent placeholder pane; returns the tmux identity of the session created.
+    async fn create_pane(&self, name: &str, plan: &StartPlan) -> Result<String> {
         // Keep the pane silent until reader attachment to avoid losing early output.
-        if let Err(error) = self
-            .tmux
+        self.tmux
             .spawn(
                 name,
                 &plan.dir,
@@ -203,15 +230,19 @@ impl SessionRuntime {
                 plan.role.is_host(),
             )
             .await
-        {
-            if plan.is_worker() {
-                // tmux errors include arguments; keep worker credentials out of errors and logs.
-                tracing::warn!("could not create worker session {name}: tmux spawn failed");
-                return Err(anyhow!("could not create worker session {name}"));
-            }
-            return Err(error);
-        }
+            .map_err(|error| {
+                if plan.is_worker() {
+                    // tmux errors include arguments; keep worker credentials out of errors and logs.
+                    tracing::warn!("could not create worker session {name}: tmux spawn failed");
+                    anyhow!("could not create worker session {name}")
+                } else {
+                    error
+                }
+            })
+    }
 
+    /// Persist the pane metadata needed for adoption.
+    async fn persist_pane_metadata(self: &Arc<Self>, name: &str, plan: &StartPlan) -> Result<()> {
         if plan.is_worker() {
             self.tmux.set_worker_config(name, &plan.session).await?;
             self.tmux
@@ -290,17 +321,22 @@ impl SessionRuntime {
         if let Some(launch) = &plan.launch {
             // Save before tmux receives the command so a rejected launch remains inspectable.
             if let Err(error) = launch.save(&plan.session) {
-                self.cleanup_failed_start(name, plan.is_worker()).await;
+                self.cleanup_failed_start(name, plan.is_worker(), None)
+                    .await;
                 return Err(error.context("saving sandbox launch plan"));
             }
             tracing::info!("starting {name}:\n{}", launch.render_human());
         } else {
             tracing::info!("starting {name} (host terminal)");
         }
-        if let Err(error) = self.launch_tmux(name, &plan).await {
-            self.cleanup_failed_start(name, plan.is_worker()).await;
-            return Err(error);
-        }
+        let pane = match self.launch_tmux(name, &plan).await {
+            Ok(pane) => pane,
+            Err(error) => {
+                self.cleanup_failed_start(name, plan.is_worker(), None)
+                    .await;
+                return Err(error);
+            }
+        };
 
         // Give the new reader a fresh run identity and activity history.
         self.clear_activity(name).await;
@@ -317,18 +353,21 @@ impl SessionRuntime {
         match self.start_reader(name, &terminal).await {
             Ok(true) => {}
             Ok(false) => {
-                self.cleanup_failed_start(name, plan.is_worker()).await;
+                self.cleanup_failed_start(name, plan.is_worker(), Some(&pane))
+                    .await;
                 return Err(anyhow!(
                     "Control reader for {name} did not attach during startup."
                 ));
             }
             Err(error) => {
-                self.cleanup_failed_start(name, plan.is_worker()).await;
+                self.cleanup_failed_start(name, plan.is_worker(), Some(&pane))
+                    .await;
                 return Err(error.context(format!("starting session {name} reader")));
             }
         }
         if let Err(error) = self.tmux.start_command(name, &plan.dir, &plan.argv).await {
-            self.cleanup_failed_start(name, plan.is_worker()).await;
+            self.cleanup_failed_start(name, plan.is_worker(), Some(&pane))
+                .await;
             if !plan.role.is_host() {
                 return Err(anyhow!(
                     "could not start {} session {name}",
@@ -392,8 +431,17 @@ impl SessionRuntime {
         }
     }
 
-    /// Remove the failed pane, launch authority, and temporary sandbox state.
-    async fn cleanup_failed_start(&self, name: &str, worker: bool) {
+    /// Kill a pane this start created, by its tmux identity: never a session that only
+    /// shares the name.
+    async fn remove_created_pane(&self, name: &str, pane: &str) {
+        if let Err(cleanup) = self.tmux.kill_created(pane).await {
+            tracing::warn!("could not clean up failed start {name}: {cleanup:#}");
+        }
+    }
+
+    /// Remove the pane this attempt created (`pane`), launch authority, and temporary
+    /// sandbox state.
+    async fn cleanup_failed_start(&self, name: &str, worker: bool, pane: Option<&str>) {
         let ephemeral = self
             .live
             .read()
@@ -401,10 +449,8 @@ impl SessionRuntime {
             .get(name)
             .filter(|live| live.role.is_temporary_agent())
             .map(|live| live.cfg.clone());
-        if self.tmux.exists(name).await
-            && let Err(cleanup) = self.tmux.kill(name).await
-        {
-            tracing::warn!("could not clean up failed start {name}: {cleanup:#}");
+        if let Some(pane) = pane {
+            self.remove_created_pane(name, pane).await;
         }
         self.revoke_failed_start_grants(name, worker).await;
         if let Some(session) = ephemeral

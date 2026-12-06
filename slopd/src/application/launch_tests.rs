@@ -10,7 +10,6 @@ fn library_launches_resolve_overrides_without_carrying_catalog_fields() {
         link: LibraryItemLink::Temp,
         text: "review changes".into(),
         agent_template: " reviewer ".into(),
-        builtin: true,
         ..Default::default()
     };
     let temporary =

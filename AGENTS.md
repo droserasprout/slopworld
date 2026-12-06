@@ -1,15 +1,14 @@
 # SlopWorld
 
-SlopWorld uses RimWorld 1.7 as the interface for live coding agents. The Rust daemon,
-`slopd`, controls sessions, tmux, sandboxes, and terminal emulation. The C# mod uses
-Harmony to show this state in the colony and user interface. The mod and daemon
-communicate through HTTP and WebSocket. `slopcar/` packages the Linux daemon for sidecar use.
+SlopWorld is a workspace for live coding agents. The Rust daemon, `slopd`, controls
+sessions, tmux, sandboxes, and terminal emulation. The TypeScript client in `web/` runs in
+browsers and a Tauri desktop shell, and talks to the daemon through HTTP and WebSocket.
+`docker/` packages the Linux daemon as a container (sidecar mode).
 
 ## Working rules
 
 - Use just recipes. Run `just` for common commands or `just --list` for all recipes. Follow the [house rules](notes/core-house-rules.md).
-- Do not run the game, drive a browser (including headless browser automation), take
-  screenshots, or inspect images unless the user asks.
+- Browser automation (headless or not), e2e runs, screenshots and inspecting images are allowed.
 - Keep notes to high-level guides, ownership boundaries, and non-obvious traps. Update the
   focused note when an ownership rule or behavior changes. See the [note policy](notes/README.md).
 
@@ -21,9 +20,8 @@ Do not read every note. User workflows live in the [book index](docs/src/SUMMARY
 | Area | Starting points |
 | --- | --- |
 | Daemon lifecycle and services | [Source map](notes/daemon-files.md), [session state](notes/daemon-session-state.md) |
-| Mod simulation and integration | [Source map](notes/mod-source-layout.md), [simulation](notes/mod-sim.md) |
-| UI and terminal ownership | [Workspace](notes/ui-dynamic-layout-architecture.md), [sidebar](notes/mod-sidebar.md), [terminal](notes/mod-terminal.md) |
-| Client/daemon boundary | [Client](notes/mod-client.md), [wire contract](notes/protocol-wire.md), [config ownership](notes/daemon-config-stores.md) |
+| Web client | [Client map](web/README.md), [terminal history](notes/ui-terminal-history.md), [settings](notes/ui-settings.md) |
+| Client/daemon boundary | [Wire contract](notes/protocol-wire.md), [config ownership](notes/daemon-config-stores.md) |
 | Agent access and collaboration | [Sandbox](notes/sandbox-isolation.md), [tasks](notes/agent-tasks.md), [workers](notes/daemon-workers.md) |
 | Build and runtime operations | [Build](notes/build-commands.md), [paths](notes/ops-paths.md), [diagnostics](notes/ops-diagnostics.md), [sidecar architecture](notes/ops-sidecar.md) |
 

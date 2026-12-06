@@ -9,7 +9,9 @@ pub(crate) use configuration::Configuration;
 pub(crate) use state::Application;
 #[cfg(test)]
 pub(crate) use state::{test_application, test_application_with_socket};
+pub(crate) mod browser_sessions;
 pub(crate) mod catalogs;
+pub(crate) mod client_preferences;
 pub(crate) mod file_actions;
 pub(crate) mod worker_tasks;
 pub(crate) mod workers;
@@ -50,6 +52,8 @@ pub(crate) struct Services {
     pub(crate) catalogs: catalogs::CatalogState,
     pub(crate) library: LibraryCatalog,
     pub(crate) templates: AgentTemplates,
+    pub(crate) client_preferences: client_preferences::Store,
+    pub(crate) browser_sessions: browser_sessions::BrowserSessions,
     pub(crate) radio_listeners: Arc<crate::audio::relay::Listeners>,
     pub(crate) music: crate::music::Music,
     usage: RwLock<crate::usage::Snapshot>,
@@ -73,6 +77,10 @@ impl Services {
             &config.join("config.toml"),
         )));
         let mut services = Self::new(data, tasks, cache, tmux, 256, templates);
+        services.client_preferences = client_preferences::Store::new(
+            config.join("client-preferences.json"),
+            services.events.clone(),
+        );
         services.catalogs = catalogs::CatalogState::load();
         Ok(Arc::new(services))
     }
@@ -94,6 +102,13 @@ impl Services {
             catalogs: catalogs::CatalogState::new(None, None),
             library: LibraryCatalog::default(),
             templates,
+            browser_sessions: browser_sessions::BrowserSessions::new(
+                data.join("browser-sessions.json"),
+            ),
+            client_preferences: client_preferences::Store::new(
+                data.join("client-preferences.json"),
+                events.clone(),
+            ),
             events,
             radio_listeners: Arc::default(),
             music: crate::music::Music::new(tmux),

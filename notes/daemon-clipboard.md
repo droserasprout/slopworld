@@ -1,15 +1,8 @@
 # Clipboard boundary
 
-The game client owns clipboard access even when the daemon runs remotely. Once
-the Wayland window is ready, terminal paste reads from its seat and mouse
-selection publishes PRIMARY on that seat. This keeps clipboard helpers from
-interrupting an active gesture. Other Linux desktop transfers use wl-clipboard.
-Helper operations are serialized and callbacks run on the UI thread. Pane/run and
-field lifetime owners reject stale reads.
-
-Codex and Claude panes accept PNG offers and standalone local image file URIs. The client
-resolves those paths on the game desktop and uploads the bytes. Other text stays
-literal. PRIMARY reads and host shell panes accept text only.
+The client owns clipboard access even when the daemon runs remotely. Codex and Claude
+panes accept PNG offers; the client uploads the bytes. Other text stays literal.
+PRIMARY reads and host shell panes accept text only.
 
 ## Application copies
 
@@ -51,4 +44,4 @@ Claude Code 2.1.332 likewise reads one bracketed paste holding only absolute ima
 paths and attaches each image. An empty bracketed paste makes it read its own clipboard,
 which the sandbox does not provide. `accepts_image_paths` in `session/capture/images.rs`
 and the terminal panel's `AgentImagePaste` must list the same presets.
-[Terminal input](mod-terminal.md) owns client ordering and delayed run checks.
+Terminal input (`web/src/views/terminal/`) owns client ordering and delayed run checks.

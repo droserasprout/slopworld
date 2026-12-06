@@ -1,6 +1,6 @@
 """Own Fedora payload staging and atomic RPM publication.
 
-staging selects mod assets; RPM discovers ELF dependencies.
+staging selects payload files; RPM discovers ELF dependencies.
 """
 
 import os
@@ -11,7 +11,6 @@ from pathlib import Path
 from tools import ROOT
 from tools.release import staging as shared
 from tools.release.staging import copy_file
-from tools.release.staging import stage_mod
 from tools.utils import run
 
 
@@ -29,9 +28,9 @@ def package(
     architecture: str,
     binary_dir: Path | None = None,
     *,
-    product: str = 'slopworld',
+    product: str,
 ) -> Path:
-    if product not in shared.PRODUCTS:
+    if product not in shared.NATIVE_PRODUCTS:
         raise ValueError(f'Unsupported product: {product}')
     version_field = rpm_version(version)
     if architecture not in ('x86_64', 'aarch64'):
@@ -46,14 +45,7 @@ def package(
         tempfile.TemporaryDirectory(prefix='slopworld-rpm-', dir='/tmp') as temporary,
     ):
         workspace = Path(temporary)
-        if product == 'slopcar':
-            shared.stage_sidecar(
-                workspace / 'SOURCES/payload', binary_dir or ROOT / 'target/release', revision, version
-            )
-        elif product == 'slopweb':
-            shared.stage_slopweb(workspace / 'SOURCES/payload', revision, version, binary_dir)
-        else:
-            stage_payload(workspace / 'SOURCES/payload', revision, version, binary_dir, product)
+        stage_payload(workspace / 'SOURCES/payload', revision, version, binary_dir, product)
         archive = build_archive(
             workspace, version_field, architecture, destination.name, source_date_epoch(revision), product=product
         )
@@ -63,12 +55,8 @@ def package(
     return destination
 
 
-def stage_payload(
-    payload: Path, revision: str, version: str, binary_dir: Path | None, product: str = 'slopworld'
-) -> None:
+def stage_payload(payload: Path, revision: str, version: str, binary_dir: Path | None, product: str) -> None:
     shared.stage_system(payload, binary_dir or ROOT / 'target/release', product)
-    if product == 'slopworld':
-        stage_mod(payload / 'usr/share/slopworld/SlopWorld', revision, version)
     copy_file(ROOT / 'packaging/fedora/README.Fedora', payload / f'usr/share/doc/{product}/README.Fedora')
     shared.metadata(payload / f'usr/share/doc/{product}', revision, version)
     shared.stage_notices(payload, f'usr/share/licenses/{product}/LICENSE')
@@ -91,7 +79,7 @@ def source_date_epoch(revision: str) -> str:
 
 
 def build_archive(
-    workspace: Path, version: str, architecture: str, expected_name: str, epoch: str, *, product: str = 'slopworld'
+    workspace: Path, version: str, architecture: str, expected_name: str, epoch: str, *, product: str
 ) -> Path:
     spec = workspace / f'SPECS/{product}.spec'
     copy_file(ROOT / f'packaging/fedora/{product}.spec', spec)

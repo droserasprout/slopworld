@@ -17,7 +17,8 @@ where
         {
             match next {
                 b'[' => skip_until(&mut bytes, |next| (0x40..=0x7e).contains(&next)),
-                b']' => skip_osc(&mut bytes),
+                b']' => skip_control_string(&mut bytes, true),
+                b'P' | b'X' | b'^' | b'_' => skip_control_string(&mut bytes, false),
                 _ => {}
             }
             continue;
@@ -50,15 +51,23 @@ where
     }
 }
 
-// OSC ends at BEL or the complete ST pair, never at ESC alone.
-fn skip_osc(bytes: &mut impl Iterator<Item = u8>) {
+// Control strings end at ST. OSC also accepts BEL.
+fn skip_control_string(bytes: &mut impl Iterator<Item = u8>, osc: bool) {
     let mut escape = false;
     for byte in bytes {
-        if byte == 0x07 || (escape && byte == b'\\') {
+        if (osc && byte == 0x07) || (escape && byte == b'\\') {
             break;
         }
         escape = byte == 0x1b;
     }
+}
+
+pub(crate) fn clean_title(title: &str, max_chars: usize) -> String {
+    strip_sgr(title)
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(max_chars)
+        .collect()
 }
 
 fn skip_until<I>(bytes: &mut I, mut stop: impl FnMut(u8) -> bool)

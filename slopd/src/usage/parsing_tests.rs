@@ -25,6 +25,13 @@ fn reads_the_shape_the_endpoint_speaks() {
     assert_eq!(s.windows[1].key, "claude_week");
     assert_eq!(s.windows[1].pct.to_bits(), 55.0_f32.to_bits());
     assert!(s.windows[0].resets_in.unwrap() > 0);
+    // The field name states each window's length; the readout places "now" with it.
+    assert_eq!(s.windows[0].period_secs, Some(5 * 60 * 60));
+    assert_eq!(s.windows[1].period_secs, Some(7 * 24 * 60 * 60));
+    assert_eq!(
+        s.windows[2].period_secs, None,
+        "extra usage has no stated window"
+    );
 }
 
 /// Keep monetary utilization separate from rate-limit percentages.
@@ -127,7 +134,7 @@ fn per_model_weeks_come_through_named() {
             .find(|w| w.key == "claude_week_opus")
             .unwrap()
             .label,
-        "week (opus)"
+        "Claude Opus weekly"
     );
 }
 
@@ -265,12 +272,14 @@ fn openai_primary_and_secondary_windows_stay_separate_from_anthropic() {
     assert!(s.ok);
     assert_eq!(s.plan, "pro");
     assert_eq!(s.windows[0].key, "openai_session");
-    assert_eq!(s.windows[0].label, "session");
+    assert_eq!(s.windows[0].label, "OpenAI session");
     assert_eq!(s.windows[0].pct.to_bits(), 12.5_f32.to_bits());
     assert_eq!(s.windows[1].key, "openai_week");
-    assert_eq!(s.windows[1].label, "weekly");
+    assert_eq!(s.windows[1].label, "OpenAI weekly");
     assert_eq!(s.windows[1].pct.to_bits(), 42.0_f32.to_bits());
     assert!(s.windows.iter().all(|w| w.resets_in.is_some()));
+    assert_eq!(s.windows[0].period_secs, Some(18000));
+    assert_eq!(s.windows[1].period_secs, Some(604800));
 }
 
 #[test]
@@ -284,7 +293,7 @@ fn openai_primary_weekly_window_is_not_called_session() {
     assert!(s.ok);
     assert_eq!(s.windows.len(), 1);
     assert_eq!(s.windows[0].key, "openai_week");
-    assert_eq!(s.windows[0].label, "weekly");
+    assert_eq!(s.windows[0].label, "OpenAI weekly");
 }
 
 #[test]

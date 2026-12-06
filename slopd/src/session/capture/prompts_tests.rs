@@ -8,11 +8,16 @@ async fn fixture() -> (Arc<SessionRuntime>, mpsc::UnboundedReceiver<QueuedInput>
         ..Default::default()
     };
     let manager = crate::session::test_manager(Config {
-        projects: vec![ProjectCfg { name: "repo".into(), dir: "/tmp/project".into(), ..Default::default() }],
+        projects: vec![ProjectCfg {
+            name: "repo".into(),
+            dir: "/tmp/project".into(),
+            ..Default::default()
+        }],
         sessions: vec![session.clone()],
         library: vec![LibraryItemCfg {
-            name: "context".into(), kind: LibraryItemKind::Prompt,
-            text: "{{ agent }} in {{ project }} at {{ directory }} using {{ command }}\n{{ random_tip }} / {{ random_tip }}".into(),
+            name: "context".into(),
+            kind: LibraryItemKind::Prompt,
+            text: "{{ agent }} in {{ project }} at {{ directory }} using {{ command }}".into(),
             ..Default::default()
         }],
         ..Default::default()
@@ -26,15 +31,12 @@ async fn fixture() -> (Arc<SessionRuntime>, mpsc::UnboundedReceiver<QueuedInput>
 }
 
 #[tokio::test]
-async fn explicit_prompt_renders_context_and_tips_without_submitting() {
+async fn explicit_prompt_renders_context_without_submitting() {
     let (manager, mut rx) = fixture().await;
-    manager
-        .paste_prompt("agent", "context", vec!["first".into(), "second".into()])
-        .await
-        .unwrap();
+    manager.paste_prompt("agent", "context").await.unwrap();
     assert!(
         matches!(rx.try_recv().unwrap().command, Input::Paste { bytes }
-        if bytes == b"agent in repo at /tmp/project using codex --yolo\nfirst / second")
+        if bytes == b"agent in repo at /tmp/project using codex --yolo")
     );
     assert!(
         rx.try_recv().is_err(),
@@ -45,32 +47,12 @@ async fn explicit_prompt_renders_context_and_tips_without_submitting() {
 #[tokio::test]
 async fn invalid_or_stopped_prompt_target_queues_nothing() {
     let (manager, mut rx) = fixture().await;
-    assert!(
-        manager
-            .paste_prompt("missing", "context", vec![])
-            .await
-            .is_err()
-    );
-    assert!(
-        manager
-            .paste_prompt("agent", "missing", vec![])
-            .await
-            .is_err()
-    );
+    assert!(manager.paste_prompt("missing", "context").await.is_err());
+    assert!(manager.paste_prompt("agent", "missing").await.is_err());
     manager.config_authority.write().await.library[0].kind = LibraryItemKind::Shell;
-    assert!(
-        manager
-            .paste_prompt("agent", "context", vec![])
-            .await
-            .is_err()
-    );
+    assert!(manager.paste_prompt("agent", "context").await.is_err());
     manager.config_authority.write().await.library[0].kind = LibraryItemKind::Prompt;
     manager.live.write().await.get_mut("agent").unwrap().state = State::Down;
-    assert!(
-        manager
-            .paste_prompt("agent", "context", vec![])
-            .await
-            .is_err()
-    );
+    assert!(manager.paste_prompt("agent", "context").await.is_err());
     assert!(rx.try_recv().is_err());
 }

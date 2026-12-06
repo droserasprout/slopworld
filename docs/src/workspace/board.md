@@ -1,6 +1,6 @@
 # Board
 
-Click the chess table beside Settings or in the colony, or press **F10**. The top-bar chess table also opens Board in SlopWeb before a colony is loaded. In **Project Edit → Boards**, check **Enable board**, enter its name and prefix, and click **Save**. Clearing the checkbox hides the board and preserves its cards for later. The picker lists enabled boards and archives. Type in **Search cards** to match keys, titles and descriptions as you type, or choose an assignee beside the board picker. The two filters work together and reset when you switch boards.
+Press **F10** to open Board. In **Project Edit → Boards**, check **Enable board**, enter its name and prefix, and click **Save**. Clearing the checkbox hides the board and preserves its cards for later. The picker lists enabled boards and archives. Type in **Search cards** to match keys, titles and descriptions as you type, or choose an assignee beside the board picker. The two filters work together and reset when you switch boards.
 
 ## Organize work
 
@@ -16,18 +16,17 @@ Edit the title or description and use **Save** beside the changed field. **Assig
 
 ## Work with an agent
 
-A human can add a Review column and create a card. The agent can then run the following commands, substituting the IDs from the first two replies.
+A human can add a Review column and create a card. The agent can then run the following commands. Cards are named by key, and columns by name.
 
 ```sh
-slopctl board list
-slopctl board show BOARD
-slopctl board assign BOARD CARD
-slopctl board link BOARD CARD worktree /path/to/checkout
-slopctl board set-prefix BOARD SW
-slopctl board link BOARD CARD task TASK_ID
+slopctl board show --assignee me
+slopctl board card SW-42
+slopctl board assign SW-42
+slopctl board link SW-42 worktree /path/to/checkout
 slopctl task delegate --card SW-42 AGENT review the change
 slopctl worker spawn --card SW-42 --project PROJECT --template TEMPLATE review the change
-slopctl board comment BOARD CARD "Ready for review"
+slopctl board comment SW-42 Ready for review
+slopctl board move-card SW-42 Review
 ```
 
 Leaving the prefix blank on a new board generates one from the board name. Spaces and unsupported characters become separators, and a reserved name gets a numeric suffix. Click the current prefix beside **+ Column** to edit it in place. Enter applies it to every card on the board, keeping each card’s number. Escape cancels. The previous key still opens the card until the next prefix change. The internal card ID always works. The agent’s **Permissions** template defaults to **Write** on **Agent’s project**. Open **Visible boards** and select individual boards to grant access to those boards too. The **Agent’s project** option follows the agent. Named selections follow their boards across renames and archival. An agent without a project sees only explicitly selected boards.

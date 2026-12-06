@@ -25,6 +25,8 @@ pub(super) struct Mirror<'a> {
     pub term: &'a mut Term<SideSink>,
     pub cache: &'a mut RenderCache,
     pub history_dirty: &'a mut bool,
+    /// History was discarded rather than scrolled (ED 3, RIS, DECCOLM); see `Scrolled`.
+    pub history_reset: &'a mut bool,
     pub redraw_clear: &'a mut bool,
     pub pager_prompt: &'a mut bool,
     pub overflow_tail: &'a mut Option<OverflowTail>,
@@ -68,7 +70,11 @@ impl Handler for Mirror<'_> {
                 }
                 self.term.clear_screen(mode);
             }
-            _ => self.term.clear_screen(mode),
+            ClearMode::Saved => {
+                *self.history_reset = true;
+                self.term.clear_screen(mode);
+            }
+            ClearMode::Below => self.term.clear_screen(mode),
         }
     }
 
@@ -146,16 +152,19 @@ impl Handler for Mirror<'_> {
     fn reset_state(&mut self) {
         *self.pager_prompt = false;
         *self.history_dirty = true;
+        *self.history_reset = true;
         self.term.reset_state();
     }
     fn set_private_mode(&mut self, mode: PrivateMode) {
         *self.pager_prompt = false;
         *self.history_dirty |= matches!(mode.raw(), 3 | 47 | 1047 | 1049);
+        *self.history_reset |= mode.raw() == 3;
         self.term.set_private_mode(mode);
     }
     fn unset_private_mode(&mut self, mode: PrivateMode) {
         *self.pager_prompt = false;
         *self.history_dirty |= matches!(mode.raw(), 3 | 47 | 1047 | 1049);
+        *self.history_reset |= mode.raw() == 3;
         self.term.unset_private_mode(mode);
     }
 

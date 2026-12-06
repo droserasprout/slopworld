@@ -441,7 +441,6 @@ fn library_round_trip_through_toml() {
         text: "make test".into(),
         command: None,
         mode: FileActionMode::Ask,
-        builtin: false,
         host: true,
         agent_template: String::new(),
         timer: None,
@@ -484,58 +483,6 @@ fn persistent_tmp_is_an_opt_in_session_setting() {
     assert!(toml::from_str::<SessionCfg>(&text).unwrap().persistent_tmp);
 }
 
-/// Supplied prompts remain available without becoming user configuration.
-#[test]
-fn shipped_prompts_are_offered_but_never_written_down() {
-    let cfg = Config::default();
-    assert!(cfg.library.is_empty());
-
-    let tips = cfg.library_item("Useful tips").unwrap();
-    assert_eq!(tips.text.matches("{{ random_tip }}").count(), 5);
-    let ball = cfg.library_item("Magic 8 Ball").unwrap();
-    assert_eq!(ball.text, "{{ magic_8_ball }}");
-
-    let text = toml::to_string_pretty(&cfg.settings).unwrap();
-    let back = super::settings::document::replace(&cfg, &text)
-        .unwrap()
-        .candidate;
-    for name in ["Useful tips", "Magic 8 Ball"] {
-        let item = cfg.library_item(name).expect("shipped with the daemon");
-        assert_eq!(item.kind, LibraryItemKind::Prompt);
-        assert!(item.builtin);
-        assert!(cfg.is_builtin_library_item(name));
-        assert!(!text.contains(name));
-        assert_eq!(
-            back.library_items_all()
-                .iter()
-                .filter(|s| s.name == name && s.builtin)
-                .count(),
-            1
-        );
-    }
-}
-
-/// User replacements permit editing and deletion; deleting reveals supplied content.
-#[test]
-fn a_written_entry_shadows_the_builtin_it_is_named_after() {
-    for name in ["Useful tips", "Magic 8 Ball"] {
-        let mut cfg = Config::default();
-        cfg.library.push(LibraryItemCfg {
-            name: name.into(),
-            kind: LibraryItemKind::Prompt,
-            text: "mine".into(),
-            ..Default::default()
-        });
-
-        assert_eq!(cfg.library_item(name).unwrap().text, "mine");
-        assert!(!cfg.is_builtin_library_item(name));
-        assert_eq!(cfg.library_items_all().len(), 2);
-        cfg.library.clear();
-        assert!(cfg.is_builtin_library_item(name));
-        assert_ne!(cfg.library_item(name).unwrap().text, "mine");
-    }
-}
-
 #[test]
 fn assembled_config_view_round_trips_through_toml() {
     let mut cfg = Config::default();
@@ -561,7 +508,7 @@ fn assembled_config_view_round_trips_through_toml() {
         Some("manual title")
     );
     assert_eq!(back.commands.pager, "auto");
-    assert_eq!(back.commands.editor, "micro");
+    assert_eq!(back.commands.editor, "auto");
 }
 
 #[test]

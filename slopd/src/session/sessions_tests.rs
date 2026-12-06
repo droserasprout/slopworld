@@ -291,6 +291,14 @@ async fn running_and_down_renames_preserve_private_state() {
         assert_eq!(saved.sessions[0].state_id, state_id);
         assert!(manager.live.read().await.contains_key("renamed"));
         assert!(!manager.live.read().await.contains_key("old"));
+        // Clients key per-agent identity (generated faces) on the view's ID.
+        let views = manager.views().await;
+        assert!(!state_id.is_empty());
+        assert_eq!(views.len(), 1);
+        assert_eq!(
+            (views[0].name.as_str(), views[0].id.as_str()),
+            ("renamed", state_id.as_str())
+        );
         cleanup_rename_fixture(&manager, root, &socket, &["old", "renamed"]).await;
     }
 }
@@ -471,6 +479,7 @@ async fn retick_moves_a_quiet_working_session_to_idle() {
         cy: 0,
         off: 0,
         history: 0,
+        scrolled: 0,
         cursor_shape: 0,
         cursor_blink: false,
         app_mouse: false,

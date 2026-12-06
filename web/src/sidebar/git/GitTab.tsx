@@ -1,0 +1,456 @@
+//! Git sidebar: every shown checkout as a heading with its change
+//! counts, then Staged and Unstaged trees. Status polls every five seconds while a
+//! checkout is unfolded; agents change working trees without telling the client.
+
+import type { JSX } from "@solidjs/web";
+import { For, onSettled, Show } from "solid-js";
+import { type AppContext, currentApp, useApp } from "../../app/context";
+import type { FileTarget } from "../../app/services/files";
+import {
+  describeStatus,
+  type GitNode,
+  type GitRepo,
+  type GitStatus,
+  hasStaged,
+  nodeKey,
+  repoFile,
+} from "../../app/services/git";
+import type { BrowseScope } from "../../app/services/projects";
+import { writeClipboard } from "../../platform/clipboard";
+import { fail } from "../../ui/kit/failure";
+import { type MenuItem, openMenu } from "../../ui/kit/overlay";
+import { confirmDialog } from "../../ui/kit/prompts";
+import { useValue } from "../../ui/reactive";
+import {
+  editInEditor,
+  fileActionItems,
+  focusInFiles,
+  openInItems,
+  readerActions,
+  viewFile,
+} from "../../views/files/FileMenu";
+import { canView } from "../../views/files/fileTypes";
+import { commitStaged, mutateRepo, stageAll, unstageAll } from "../../views/git/gitActions";
+import { diffAll, openNodeDiff } from "../../views/git/gitDiffs";
+import { CheckoutStatus } from "../../views/projects/CheckoutStatus";
+import {
+  Figure,
+  GroupActions,
+  HeadingRow,
+  NoteRow,
+  type RowAct,
+  RowActions,
+  useEmptyReason,
+} from "../browse/BrowseRows";
+import { type CheckoutHeading, checkoutHeadings } from "../browse/checkouts";
+import { fileIcon } from "../files/icons";
+import type { SidebarTab } from "../registry";
+import { FoldAction, TabAction } from "../TabAction";
+import "../files/files.css";
+import { Icon } from "../../ui/kit/Icon";
+
+/** Checkout heading keys of the shown checkouts: what Fold all folds. */
+function headingKeys(app: AppContext): string[] {
+  return checkoutHeadings(app.services.projects.selected.get(), (scope) => scope.branch, true).map(({ key }) => key);
+}
+
+const gitFolds = {
+  allFolded: () => {
+    const keys = headingKeys(currentApp());
+    return keys.length > 0 && keys.every((key) => currentApp().services.git.headings.isCollapsed(key));
+  },
+  setAll: (folded: boolean) => currentApp().services.git.headings.setAll(headingKeys(currentApp()), folded),
+};
+
+const refreshAll = ({ services: { git, projects } }: AppContext) => {
+  for (const scope of projects.selected.get()) void git.fetch(scope);
+};
+
+export const gitTab: SidebarTab = {
+  id: "git",
+  title: "Git",
+  icon: "git",
+  key: "F3",
+  order: 3,
+  component: GitTab,
+  actions: GitActions,
+  refresh: refreshAll,
+  folds: gitFolds,
+};
+
+/** Fold all and Refresh. */
+function GitActions() {
+  const app = useApp();
+  const collapsed = useValue(app.services.git.headings.collapsed);
+  const scopes = useValue(app.services.projects.selected);
+  const folded = () => (collapsed(), scopes(), gitFolds.allFolded());
+  return (
+    <>
+      <FoldAction folded={folded()} setAll={gitFolds.setAll} />
+      <TabAction icon="refresh" tip="Refresh Git status for every working tree." run={() => refreshAll(app)} />
+    </>
+  );
+}
+
+const INDENT = 11;
+
+function GitTab() {
+  const app = useApp();
+  const { git, projects } = app.services;
+  const scopes = useValue(projects.selected);
+  const repos = useValue(git.repos);
+  const headingFolds = useValue(git.headings.collapsed);
+  const emptyReason = useEmptyReason();
+  const headings = () => (repos(), checkoutHeadings(scopes(), (scope) => git.get(scope).branch || scope.branch, true));
+  const unfolded = () =>
+    headings()
+      .filter(
+        (heading) =>
+          heading.scope &&
+          !headingFolds().has(heading.key) &&
+          (!heading.parentKey || !headingFolds().has(heading.parentKey)),
+      )
+      .map((heading) => heading.scope!);
+
+  onSettled(() => {
+    // Opening the view reads every unfolded checkout again.
+    for (const scope of unfolded()) void git.fetch(scope);
+    const timer = setInterval(() => {
+      if (app.hub.connected) git.refreshIfDue(unfolded());
+    }, 1000);
+    return () => clearInterval(timer);
+  });
+
+  return (
+    <div class="git-sidebar">
+      <CheckoutStatus />
+      <Show when={!scopes().length}>
+        <NoteRow>{emptyReason()}</NoteRow>
+      </Show>
+      <div class="browse-tree" role="tree">
+        <For each={headings()} keyed={(heading) => heading.key}>
+          {(heading) => (
+            <Show when={!heading().parentKey || !headingFolds().has(heading().parentKey!)}>
+              <Heading heading={heading()} collapsed={headingFolds().has(heading().key)} />
+              <Show when={heading().scope && !headingFolds().has(heading().key)}>
+                <Checkout scope={heading().scope!} depth={heading().depth + 1} />
+              </Show>
+            </Show>
+          )}
+        </For>
+      </div>
+    </div>
+  );
+}
+
+function Heading(props: { heading: CheckoutHeading; collapsed: boolean }) {
+  const app = useApp();
+  const git = app.services.git;
+  const repos = useValue(git.repos);
+  const repo = () => (repos(), props.heading.scope ? git.get(props.heading.scope) : undefined);
+  const ready = () => !!repo()?.isRepo && !repo()?.error;
+  return (
+    <HeadingRow
+      label={props.heading.label}
+      depth={props.heading.depth}
+      collapsed={props.collapsed}
+      mainCheckout={props.heading.mainCheckout}
+      tooltip={ready() ? checkoutTooltip(repo()!) : props.heading.path || props.heading.label}
+      onToggle={() => {
+        git.headings.toggle(props.heading.key);
+        if (props.heading.scope && !git.headings.isCollapsed(props.heading.key)) void git.fetch(props.heading.scope);
+      }}
+      onMenu={props.heading.scope ? (x, y) => openMenu(x, y, headMenu(app, props.heading.scope!)) : undefined}
+      tail={repo() && ready() ? checkoutTail(repo()!) : undefined}
+      actions={
+        props.heading.scope ? (
+          <GroupActions
+            acts={ready() && repo()!.changed > 0 ? ["refresh", "diff"] : ["refresh"]}
+            run={(act) => (act === "diff" ? diffAll(app, props.heading.scope!) : void git.fetch(props.heading.scope!))}
+          />
+        ) : undefined
+      }
+    />
+  );
+}
+
+function checkoutTooltip(repo: GitRepo): string {
+  if (repo.changed === 0) return `${repo.root}\n\nNothing changed.`;
+  if (repo.truncated)
+    return `${repo.root}\n\nAt least ${repo.changed} changes.\n\nThe tree shows the first 2,000 changes.`;
+  if (!repo.countsComplete) return `${repo.root}\n\n${repo.changed} changed. Line counts unavailable.`;
+  return `${repo.root}\n\n${repo.changed} changed, ${repo.added} insertions(+), ${repo.deleted} deletions(-)`;
+}
+
+/** The cached shortstat in a checkout heading. */
+function checkoutTail(repo: GitRepo): JSX.Element {
+  if (repo.changed === 0) return <Figure tone="faint">clean</Figure>;
+  return (
+    <>
+      <Figure tone="dim">{`${repo.changed}${repo.truncated ? "+" : ""}`}</Figure>
+      <Show when={repo.added > 0}>
+        <Figure tone="yes">{`+${repo.added}`}</Figure>
+      </Show>
+      <Show when={repo.deleted > 0}>
+        <Figure tone="bad">{`-${repo.deleted}`}</Figure>
+      </Show>
+    </>
+  );
+}
+
+function bodyNote(repo: GitRepo): string | undefined {
+  if (repo.loading && !repo.asked) return "Loading Git status";
+  if (repo.error) return repo.error;
+  if (!repo.asked) return "not read yet";
+  return repo.isRepo ? undefined : "not a git repository";
+}
+
+function Checkout(props: { scope: BrowseScope; depth: number }) {
+  const {
+    services: { git },
+  } = useApp();
+  const repos = useValue(git.repos);
+  const repo = () => (repos(), git.get(props.scope));
+  return (
+    <>
+      <Show when={bodyNote(repo())}>
+        <NoteRow depth={props.depth} tone={repo().error ? "danger" : "faint"}>
+          {bodyNote(repo())}
+        </NoteRow>
+      </Show>
+      <Show when={repo().isRepo && !repo().error}>
+        <For each={repo().sections}>{(node) => <NodeRows repo={repo()} node={node} depth={props.depth} />}</For>
+      </Show>
+    </>
+  );
+}
+
+function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number }) {
+  const app = useApp();
+  const git = app.services.git;
+  const folds = useValue(git.nodes.collapsed);
+  const key = () => `${props.repo.scope.key}\n${nodeKey(props.node)}`;
+  const open = () => !folds().has(key());
+  const expandable = () => props.node.section || props.node.directory;
+  const act = (action: RowAct) => runAct(app, props.repo, props.node, action);
+  const tail = () => rowTail(props.repo, props.node);
+  return (
+    <>
+      <div
+        role="treeitem"
+        aria-expanded={expandable() ? (open() ? "true" : "false") : undefined}
+        class={["browse-row", { directory: props.node.directory, section: props.node.section }]}
+        style={{ "padding-inline-start": `calc(var(--space-2) + ${props.depth * INDENT}px)` }}
+        title={
+          props.node.section
+            ? "Click to fold or expand."
+            : props.node.directory
+              ? undefined
+              : `${props.node.rel}\n\n${describeStatus(props.node.status)}`
+        }
+        onClick={() => (expandable() ? git.nodes.toggle(key()) : openNodeDiff(app, props.repo, props.node))}
+        onDblClick={() => {
+          if (!expandable()) openNodeDiff(app, props.repo, props.node, true);
+        }}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          openMenu(event.clientX, event.clientY, rowMenu(app, props.repo, props.node));
+        }}
+      >
+        <span class="browse-chevron" aria-hidden="true">
+          {expandable() ? <Icon slot={open() ? "chevron_down" : "chevron_right"} /> : ""}
+        </span>
+        <Show when={!props.node.section}>
+          <img class="browse-file-icon" src={fileIcon(props.node.name, props.node.directory)} alt="" />
+        </Show>
+        <span
+          class={["browse-label", props.node.section ? (props.node.staged ? "git-staged" : "git-unstaged") : undefined]}
+        >
+          {props.node.name}
+        </span>
+        <Show when={tail()}>
+          <span class="browse-tail replaceable">{tail()}</span>
+        </Show>
+        <span class="browse-hover">
+          <RowActions acts={rowActs(props.node)} run={act} />
+        </span>
+      </div>
+      <Show when={expandable() && open()}>
+        <For each={props.node.kids}>
+          {(kid) => (
+            <NodeRows repo={props.repo} node={kid} depth={props.node.section ? props.depth : props.depth + 1} />
+          )}
+        </For>
+      </Show>
+    </>
+  );
+}
+
+const markTone = (status: GitStatus): "faint" | "bad" | "yes" | "warn" =>
+  status.unknown || status.untracked ? "faint" : status.unmerged ? "bad" : status.isStaged ? "yes" : "warn";
+
+/** Status mark and line counts. */
+function rowTail(repo: GitRepo, node: GitNode): JSX.Element | undefined {
+  if (node.directory || node.section) return;
+  const status = node.status;
+  // A file staged and changed again shows only its side's letter.
+  if (status.needsStage && status.isStaged) {
+    return <Figure tone={node.staged ? "yes" : "warn"}>{node.staged ? status.staged : status.worktree}</Figure>;
+  }
+  return (
+    <>
+      <Figure tone={markTone(status)}>{status.mark}</Figure>
+      <Show when={node.added < 0 && repo.countsComplete && !repo.truncated}>
+        <Figure tone="faint">bin</Figure>
+      </Show>
+      <Show when={node.added > 0}>
+        <Figure tone="yes">{`+${node.added}`}</Figure>
+      </Show>
+      <Show when={node.deleted > 0}>
+        <Figure tone="bad">{`-${node.deleted}`}</Figure>
+      </Show>
+    </>
+  );
+}
+
+const canDiscard = (node: GitNode) =>
+  !node.staged &&
+  !node.directory &&
+  !node.section &&
+  !node.status.unknown &&
+  !node.status.unmerged &&
+  (node.status.untracked || "MDT".includes(node.status.worktree));
+
+/** Every change offers Diff; present files Edit, viewable ones View. */
+function rowActs(node: GitNode): RowAct[] {
+  const acts: RowAct[] = [node.staged ? "unstage" : "stage"];
+  if (node.directory || node.section) return acts;
+  acts.push("diff");
+  if (canDiscard(node)) acts.push("discard");
+  if (!node.status.present) return acts;
+  acts.push("edit");
+  if (canView(node.name)) acts.push("view");
+  return acts;
+}
+
+/** The row's file as a checkout target, when the repository path is inside the checkout. */
+function fileTarget(repo: GitRepo, rel: string): FileTarget | undefined {
+  const abs = `${repo.root.replace(/\/+$/, "")}/${rel}`;
+  const prefix = repo.scope.root.replace(/\/+$/, "") + "/";
+  return abs.startsWith(prefix) ? { scope: repo.scope, path: abs.slice(prefix.length) } : undefined;
+}
+
+const selection = (node: GitNode) => ({ path: node.rel, status: node.directory ? undefined : node.status.pair });
+
+function stage(app: AppContext, repo: GitRepo, node: GitNode, staged: boolean): void {
+  if (node.section) {
+    if (staged) mutateRepo(app, repo, { case: "unstageAll", value: {} }, "unstaged all changes");
+    else mutateRepo(app, repo, { case: "stageAll", value: {} }, "staged all changes");
+    return;
+  }
+  mutateRepo(
+    app,
+    repo,
+    { case: staged ? "unstage" : "stage", value: selection(node) },
+    `${staged ? "unstaged" : "staged"} ${node.rel}`,
+  );
+}
+
+function discard(app: AppContext, repo: GitRepo, node: GitNode): void {
+  const effect = node.status.untracked ? "Delete the untracked file" : "Restore the indexed version of";
+  confirmDialog(
+    `${effect} ${node.rel} in ${repo.root}? Working file changes will be lost.`,
+    () => {
+      const current = app.services.git.known(repo.scope.key);
+      if (current?.root !== repo.root || repoFile(current, node.rel, node.staged)?.status !== node.status.pair) {
+        fail("Git", "Git status changed. Review the file again.");
+        return;
+      }
+      mutateRepo(app, current, { case: "discard", value: selection(node) }, `discarded ${node.rel}`);
+    },
+    true,
+  );
+}
+
+function runAct(app: AppContext, repo: GitRepo, node: GitNode, action: RowAct): void {
+  const target = fileTarget(repo, node.rel);
+  switch (action) {
+    case "stage":
+      stage(app, repo, node, false);
+      break;
+    case "unstage":
+      stage(app, repo, node, true);
+      break;
+    case "discard":
+      discard(app, repo, node);
+      break;
+    case "view":
+      if (target) viewFile(app, target);
+      break;
+    case "edit":
+      if (target) editInEditor(app, target);
+      break;
+    case "diff":
+      openNodeDiff(app, repo, node);
+      break;
+  }
+}
+
+/** The checkout heading menu. */
+function headMenu(app: AppContext, scope: BrowseScope): MenuItem[] {
+  const git = app.services.git;
+  const items: MenuItem[] = [{ label: "Refresh", run: () => void git.fetch(scope) }];
+  const repo = git.known(scope.key);
+  if (repo) {
+    items.push({
+      label: "Copy repository path",
+      run: () => void writeClipboard(app.hub.transport.kind, "clipboard", repo.root),
+    });
+    if (repo.changed > 0) items.push({ label: "Stage all", run: () => stageAll(app, scope) });
+    if (hasStaged(repo)) {
+      items.push(
+        { label: "Unstage all", run: () => unstageAll(app, scope) },
+        { label: "Commit staged changes", run: () => commitStaged(app, scope) },
+      );
+    }
+    if (repo.changed > 0) items.push({ label: "Diff all", run: () => diffAll(app, scope) });
+  }
+  items.push(...fileActionItems(app, { scope, path: "" }));
+  items.push({
+    label: "Terminal (host)",
+    run: () =>
+      void app.services.sessions.shell(scope.project, scope.worktree).then(
+        (session) => app.workspace.open("terminal", { session: session.name }, { reuseBy: ["session"] }),
+        (error: unknown) => fail("Could not open a terminal", error),
+      ),
+  });
+  return items;
+}
+
+/** A change row's menu. */
+function rowMenu(app: AppContext, repo: GitRepo, node: GitNode): MenuItem[] {
+  if (node.section) {
+    return [
+      node.staged
+        ? { label: "Unstage all", run: () => stage(app, repo, node, true) }
+        : { label: "Stage all", run: () => stage(app, repo, node, false) },
+    ];
+  }
+  const abs = `${repo.root.replace(/\/+$/, "")}/${node.rel}`;
+  const target = fileTarget(repo, node.rel);
+  const copy = (text: string) => () => void writeClipboard(app.hub.transport.kind, "clipboard", text);
+  const items: MenuItem[] = [];
+  if (!node.directory && target) items.push({ label: "Focus in Files", run: () => focusInFiles(app, target) });
+  items.push({ label: "Copy path", run: copy(abs) }, { label: "Copy relative path", run: copy(node.rel) });
+  if (target) items.push(...fileActionItems(app, target), ...openInItems(app, target));
+  items.push(
+    node.staged
+      ? { label: "Unstage", run: () => stage(app, repo, node, true) }
+      : { label: "Stage", run: () => stage(app, repo, node, false) },
+  );
+  if (canDiscard(node)) items.push({ label: "Discard", run: () => discard(app, repo, node) });
+  if (!node.directory && node.status.present && target)
+    items.push(...readerActions(app, target, { allowNonTextEdit: true }));
+  items.push({ label: "Diff", run: () => openNodeDiff(app, repo, node) });
+  return items;
+}

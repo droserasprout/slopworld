@@ -3,6 +3,29 @@ use super::{Store, Worktree, WorktreePhase, git};
 use crate::config::{Config, ProjectCfg, expand};
 use anyhow::{Result, anyhow, bail};
 use std::path::Path;
+/// Turn a caller's checkout selector into a worktree ID: an ID wins, then the one
+/// worktree of this project with that name. Unknown selectors pass through so `resolve`
+/// reports them; sessions store only IDs.
+pub(crate) fn selected_id(store: &Store, p: &ProjectCfg, selector: &str) -> Result<String> {
+    let rows = || {
+        store
+            .worktrees
+            .iter()
+            .filter(|w| w.project_id == p.id && !p.id.is_empty())
+    };
+    if selector.is_empty() || selector == "main" || rows().any(|w| w.id == selector) {
+        return Ok(selector.to_string());
+    }
+    let mut named = rows().filter(|w| w.name == selector);
+    match (named.next(), named.next()) {
+        (Some(w), None) => Ok(w.id.clone()),
+        (Some(_), Some(_)) => bail!(
+            "several worktrees in project {} are named {selector}; use an ID",
+            p.name
+        ),
+        (None, _) => Ok(selector.to_string()),
+    }
+}
 pub(crate) async fn resolve(store: &Store, p: &ProjectCfg, id: &str) -> Result<ProjectCfg> {
     if id.is_empty() || id == "main" {
         super::validated_metadata_paths(Path::new(&expand(&p.dir)), None)?;

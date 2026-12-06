@@ -155,22 +155,18 @@ async fn codex_startup_banner_with_paste_enabled_waits_for_the_composer() {
 }
 
 #[tokio::test]
-async fn errand_renders_tips_before_paste_and_submission() {
+async fn errand_delivers_text_verbatim_before_submission() {
     let (manager, mut rx) = delivery_fixture().await;
     Launches::new(&crate::application::Application::from_runtime(&manager))
         .queue_errand_delivery(
             "worker",
             &LaunchContent {
-                text: "{{ random_tip }}\n{{ random_tip }}".into(),
-                ..Default::default()
-            },
-            &LaunchOptions {
-                random_tips: vec!["First context".into(), "Second context".into()],
+                text: "First context\n{{ agent }}".into(),
                 ..Default::default()
             },
         )
         .await;
-    assert_prompt_submission(&mut rx, "First context\nSecond context").await;
+    assert_prompt_submission(&mut rx, "First context\n{{ agent }}").await;
 }
 
 #[tokio::test]

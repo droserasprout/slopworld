@@ -79,8 +79,6 @@ pub struct RunWhere {
     pub project: Option<String>,
     #[serde(default)]
     pub temp: bool,
-    #[serde(default)]
-    pub random_tips: Vec<String>,
 }
 
 #[cfg(test)]
@@ -143,7 +141,6 @@ pub(crate) struct LaunchOptions {
     pub context: LaunchContext,
     pub cols: Option<u16>,
     pub rows: Option<u16>,
-    pub random_tips: Vec<String>,
 }
 
 impl From<RunWhere> for LaunchOptions {
@@ -153,7 +150,6 @@ impl From<RunWhere> for LaunchOptions {
             context: value.context,
             cols: value.cols,
             rows: value.rows,
-            random_tips: value.random_tips,
         }
     }
 }

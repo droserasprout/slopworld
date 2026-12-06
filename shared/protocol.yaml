@@ -4,6 +4,8 @@ http:
   headers:
     token: x-slop-token
     session: x-slop-session
+  # `caller: true`: the route acts as a task identity. A scoped token is its own; a
+  # root client names one (`host` or an agent) in the session header.
   routes:
     boards:
       protobuf:
@@ -11,6 +13,12 @@ http:
         POST: [BoardEdit, BoardCatalog]
       path: "/api/boards"
       methods: [GET, POST]
+      scope: scoped
+    board_attachment:
+      protobuf:
+        GET: [Empty, BoardAttachmentData]
+      path: "/api/boards/attachments/:id"
+      methods: [GET]
       scope: scoped
     health:
       protobuf:
@@ -111,6 +119,7 @@ http:
       path: "/api/templates/spawnable"
       methods: [GET]
       scope: scoped
+      caller: true
     template:
       protobuf:
         PUT: [AgentTemplate, TemplateResult]
@@ -132,6 +141,7 @@ http:
       path: "/api/tasks"
       methods: [GET, POST, DELETE]
       scope: scoped
+      caller: true
     agent_permissions:
       protobuf:
         PUT: [AgentPermissionsReq, Ack]
@@ -144,18 +154,21 @@ http:
       path: "/api/tasks/:id/followup"
       methods: [POST]
       scope: scoped
+      caller: true
     tasks_cancel:
       protobuf:
         POST: [RemoveTasksReq, TaskBatchResult]
       path: "/api/tasks/cancel"
       methods: [POST]
       scope: scoped
+      caller: true
     tasks_remove:
       protobuf:
         POST: [RemoveTasksReq, TaskBatchResult]
       path: "/api/tasks/remove"
       methods: [POST]
       scope: scoped
+      caller: true
     task:
       protobuf:
         GET: [Empty, TaskResult]
@@ -164,6 +177,7 @@ http:
       path: "/api/tasks/:id"
       methods: [GET, POST, DELETE]
       scope: scoped
+      caller: true
     capabilities:
       protobuf:
         GET: [Empty, Capabilities]
@@ -248,6 +262,7 @@ http:
       path: "/api/worktrees/preview"
       methods: [POST]
       scope: scoped
+      caller: true
     worktree:
       protobuf:
         DELETE: [Empty, Ack]
@@ -261,6 +276,7 @@ http:
       path: "/api/workers"
       methods: [POST]
       scope: scoped
+      caller: true
     file_action:
       protobuf:
         POST: [FileActionReq, OutputResult]
@@ -347,6 +363,12 @@ http:
       path: "/api/ncspot"
       methods: [POST]
       scope: root
+    librespot:
+      protobuf:
+        POST: [RedrawReq, LibrespotResult]
+      path: "/api/librespot"
+      methods: [POST]
+      scope: root
     jukebox:
       protobuf:
         GET: [Empty, JukeboxCatalog]
@@ -372,6 +394,20 @@ http:
         DELETE: [Empty, Ack]
       path: "/api/jukebox/presets/:id"
       methods: [PUT, DELETE]
+      scope: root
+    jukebox_likes:
+      protobuf:
+        GET: [Empty, JukeboxLikes]
+        POST: [JukeboxLike, Ack]
+        PUT: [JukeboxLikesEdit, Ack]
+      path: "/api/jukebox/likes"
+      methods: [GET, POST, PUT]
+      scope: root
+    jukebox_recognize:
+      protobuf:
+        POST: [RecognizeReq, RecognizeResult]
+      path: "/api/jukebox/recognize"
+      methods: [POST]
       scope: root
     browse:
       protobuf:
@@ -430,13 +466,50 @@ http:
       path: "/api/git"
       methods: [GET, POST]
       scope: root
-  # Root-authenticated GET endpoints with listener-scoped, non-Protobuf responses.
+    client_preferences:
+      protobuf:
+        GET: [Empty, ClientPreferences]
+        PUT: [ClientPreferencesUpdate, ClientPreferences]
+      path: "/api/client/preferences/:device"
+      methods: [GET, PUT]
+      scope: root
+    web_pair:
+      protobuf:
+        POST: [Empty, BrowserPairing]
+      path: "/api/web/pair"
+      methods: [POST]
+      scope: root
+    web_sessions:
+      protobuf:
+        GET: [Empty, BrowserSessions]
+      path: "/api/web/sessions"
+      methods: [GET]
+      scope: root
+    web_session:
+      protobuf:
+        DELETE: [Empty, Ack]
+      path: "/api/web/sessions/:id"
+      methods: [DELETE]
+      scope: root
+  # Root-authenticated GET endpoints with non-Protobuf responses.
   media:
+    font_catalog:
+      path: "/api/fonts"
+      response: JSON installed font families, ordered fallbacks and Unicode coverage
+    font_object:
+      path: "/api/fonts/:hash"
+      response: Content-addressed OpenType font bytes
     radio_relay:
       path: "/media/radio"
       response: Encoded station audio
     radio_relay_title:
       path: "/media/radio/title"
+      response: JSON listener title
+    spotify_relay:
+      path: "/media/spotify"
+      response: Spotify's Ogg Vorbis for one track, relayed from librespot unchanged
+    spotify_relay_title:
+      path: "/media/spotify/title"
       response: JSON listener title
   websocket:
     path: "/ws"
@@ -454,6 +527,7 @@ websocket:
     - audio
     - jukebox
     - clipboard
+    - client_preferences_changed
   messages:
     - redraw
     - sub

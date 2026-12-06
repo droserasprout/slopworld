@@ -463,13 +463,9 @@ impl AudioWorker {
         match playback::commit(opened, output.as_ref(), self.control.volume()) {
             Ok(Some(committed)) => {
                 let cancel = committed.title.cancelled.clone();
-                let published = self.control.publish_playing(
-                    &self.state,
-                    source,
-                    generation,
-                    cancel.clone(),
-                    committed.remaining_track,
-                );
+                let published =
+                    self.control
+                        .publish_playing(&self.state, source, generation, cancel.clone());
                 if !published {
                     committed.title.cancel();
                     return;

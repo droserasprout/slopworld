@@ -1,5 +1,5 @@
 name: Set up pinned build tools
-description: Cache and install pinned Linux tools for game-free CI checks
+description: Cache and install pinned Linux tools for CI checks
 inputs:
   coverage:
     description: Include cargo-llvm-cov
@@ -26,7 +26,7 @@ runs:
       if: inputs.protoc == 'true'
       with:
         path: ${{ runner.temp }}/slopworld-protoc
-        key: linux-x64-protoc-${{ hashFiles('.github/actions/setup-build-tools/install-protoc.sh') }}
+        key: linux-${{ runner.arch }}-protoc-${{ hashFiles('.github/actions/setup-build-tools/install-protoc.sh') }}
     - name: Install protoc
       if: inputs.protoc == 'true'
       shell: bash

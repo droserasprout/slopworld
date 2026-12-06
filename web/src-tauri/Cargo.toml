@@ -1,0 +1,104 @@
+[package]
+name = "slopworld"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone until the prototype graduates; keeps Tauri out of the root workspace lock.
+[workspace]
+
+[lib]
+name = "slopworld_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.7.5", features = [] }
+
+[dependencies]
+anyhow = "1"
+flate2 = "1"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+gtk = "=0.18.2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "=2.12.6", features = ["devtools"] }
+tokio = { version = "1", features = ["sync", "time", "fs", "macros"] }
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-native-roots"] }
+toml = "0.8"
+url = "2"
+
+# Copied from the root workspace, which this standalone workspace cannot inherit.
+[profile.release]
+lto = "thin"
+strip = true
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+let_underscore_drop = "warn"
+
+[lints.clippy]
+assigning_clones = "warn"
+cloned_instead_of_copied = "warn"
+redundant_clone = "warn"
+string_slice = "warn"
+indexing_slicing = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+unreachable = "warn"
+get_unwrap = "warn"
+unwrap_in_result = "warn"
+unchecked_time_subtraction = "warn"
+panic_in_result_fn = "warn"
+
+let_underscore_future = "warn"
+let_underscore_must_use = "warn"
+unused_result_ok = "warn"
+map_err_ignore = "warn"
+assertions_on_result_states = "warn"
+
+await_holding_lock = "warn"
+await_holding_refcell_ref = "warn"
+significant_drop_in_scrutinee = "warn"
+large_futures = "warn"
+large_stack_arrays = "warn"
+
+mem_forget = "warn"
+undocumented_unsafe_blocks = "warn"
+multiple_unsafe_ops_per_block = "warn"
+cast_ptr_alignment = "warn"
+unnecessary_safety_doc = "warn"
+unnecessary_safety_comment = "warn"
+
+float_cmp = "warn"
+float_cmp_const = "warn"
+lossy_float_literal = "warn"
+cast_sign_loss = "warn"
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_precision_loss = "warn"
+invalid_upcast_comparisons = "warn"
+
+rc_mutex = "warn"
+debug_assert_with_mut_call = "warn"
+mixed_read_write_in_expression = "warn"
+iter_not_returning_iterator = "warn"
+expl_impl_clone_on_copy = "warn"
+infallible_try_from = "warn"
+dbg_macro = "warn"
+
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+
+# Keep editor and just checks aligned.
+too_many_lines = "warn"
+excessive_nesting = "warn"
+manual_let_else = "warn"
+match_same_arms = "warn"
+match_wildcard_for_single_variants = "warn"
+implicit_clone = "warn"
+ignored_unit_patterns = "warn"
+uninlined_format_args = "warn"
+needless_pass_by_value = "warn"

@@ -1,0 +1,55 @@
+use super::*;
+
+fn like(title: &str) -> Like {
+    Like {
+        at: "2026-12-04T10:00:00Z".into(),
+        source: "Radio \"X\"".into(),
+        artist: "Artist".into(),
+        title: title.into(),
+        original_artist: String::new(),
+        original_title: format!("Artist - {title}"),
+    }
+}
+
+#[test]
+fn appended_likes_read_back_newest_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nested/jukebox.toml");
+    append_in(&path, &like("One")).unwrap();
+    append_in(&path, &like("Two")).unwrap();
+    let likes = parse(&read_in(&path).unwrap());
+    assert_eq!(likes, vec![like("Two"), like("One")]);
+}
+
+#[test]
+fn a_malformed_table_is_skipped_and_the_rest_still_reads() {
+    let text = format!(
+        "# liked songs\n{}[[like]]\ntitle = \"unterminated\n\n{}",
+        format(&like("One")),
+        format(&like("Three"))
+    );
+    let titles: Vec<_> = parse(&text).into_iter().map(|like| like.title).collect();
+    assert_eq!(titles, ["Three", "One"]);
+}
+
+#[test]
+fn headers_accept_trailing_comments_only() {
+    assert!(is_header("  [[like]] # kept"));
+    assert!(!is_header("[[likes]]"));
+    assert!(!is_header("[like]"));
+}
+
+#[test]
+fn replace_refuses_a_document_that_changed_since_it_was_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("jukebox.toml");
+    replace_in(&path, "first\n", "").unwrap();
+    append_in(&path, &like("Late")).unwrap();
+    assert!(matches!(
+        replace_in(&path, "edited\n", "first\n"),
+        Err(LikesError::Conflict)
+    ));
+    let current = read_in(&path).unwrap();
+    replace_in(&path, "edited\n", &current).unwrap();
+    assert_eq!(read_in(&path).unwrap(), "edited\n");
+}

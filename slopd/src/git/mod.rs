@@ -1,4 +1,4 @@
-//! Host-side git snapshot for the game, which cannot enter agent mount namespaces.
+//! Host-side git snapshot for clients, which cannot enter agent mount namespaces.
 //! Collects repository root, porcelain status, and path-limited numstat for the tree.
 
 use std::collections::{HashMap, HashSet};
@@ -92,6 +92,8 @@ pub(crate) fn inspection_std_command(root: &Path) -> std::process::Command {
         .env("GIT_PAGER", "cat")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C");
+    #[cfg(test)]
+    crate::test_support::isolate_git(&mut command);
     exec::restrict(&mut command);
     command
 }
@@ -209,7 +211,9 @@ async fn status_rows(root: &Path) -> std::io::Result<(Vec<StatusRow>, bool)> {
         let paths: Vec<String> = directories.iter().cloned().collect();
         let (expanded, expanded_truncated) = status_rows_command(root, &paths, "all").await?;
         rows.retain(|row| !(row.status == "??" && directories.contains(&row.path)));
-        rows.extend(expanded);
+        // The pathspec also matches tracked changes under these directories, which the summary
+        // already listed. Take only untracked rows so no path appears twice.
+        rows.extend(expanded.into_iter().filter(|row| row.status == "??"));
         if rows.len() > LIMIT {
             rows.truncate(LIMIT);
             return Ok((rows, true));

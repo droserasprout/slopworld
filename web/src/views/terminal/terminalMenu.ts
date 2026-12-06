@@ -1,0 +1,122 @@
+//! The terminal pane's context menu (`TerminalPanel.Clipboard.OpenMenu`).
+//!
+//! Order: a link's actions first when the pointer is on
+//! one, then the selection commands, Label, Prompts, Select all, Open beside, Close
+//! pane, and "Back to the live view" while reading history. The Ctrl+click file menu
+//! is separate (`pathMenu.ts`).
+
+import type { AppContext } from "../../app/context";
+import { sessionOrder } from "../../sidebar/tree/nodes";
+import type { MenuItem } from "../../ui/kit/overlay";
+import { openLabelDialog } from "../agents/SessionDialogs";
+import { showActionError } from "../agents/sessionUi";
+import { editLibraryItem } from "../library/LibraryEditor";
+
+export interface TerminalMenuContext {
+  readonly app: AppContext;
+  readonly paneId: string;
+  readonly session: string;
+  /** The URL under the pointer, if any. */
+  readonly url?: string;
+  /** The selected text, or null without a selection. */
+  readonly selection: string | null;
+  readonly scrolled: boolean;
+  /** Runs an action only if the pane still shows the stream the menu opened on. */
+  readonly current: (run: () => void) => () => void;
+  openUrl(href: string): void;
+  copyText(text: string): void;
+  copySelection(): void;
+  paste(): void;
+  selectAll(): void;
+  backToLive(): void;
+}
+
+const LINK_LABEL_CHARS = 60;
+
+function shorten(text: string): string {
+  return text.length > LINK_LABEL_CHARS ? text.slice(0, LINK_LABEL_CHARS - 1) + "…" : text;
+}
+
+export function terminalMenuItems(context: TerminalMenuContext): MenuItem[] {
+  const { app, current, session } = context;
+  const info = app.hub.sessions.get().find((item) => item.name === session);
+  const items: MenuItem[] = [];
+
+  // First when there is one: the pointer is already on it, and the right button is
+  // the road for anyone who never learned Ctrl+click.
+  if (context.url) {
+    const url = context.url;
+    items.push(
+      { label: "Open " + shorten(url), tip: url, run: current(() => context.openUrl(url)) },
+      { label: "Copy link", run: current(() => context.copyText(url)) },
+    );
+  }
+
+  items.push({ label: "Copy", disabled: context.selection === null, run: current(context.copySelection) });
+  // The text is taken now: live output may move the selection while the menu is open.
+  const text = context.selection;
+  if (text) {
+    items.push({
+      label: "Save as",
+      children: () => [
+        { label: "Prompt", run: () => editLibraryItem(undefined, false, undefined, "prompt", { text }) },
+        { label: "Shell script", run: () => editLibraryItem(undefined, false, undefined, "shell", { text }) },
+        { label: "File action", run: () => editLibraryItem(undefined, false, undefined, "fa", { command: text }) },
+      ],
+    });
+  }
+  if (info) {
+    items.push({
+      label: "Label",
+      run: () => {
+        const latest = app.hub.sessions.get().find((item) => item.name === session);
+        if (latest) openLabelDialog(latest);
+      },
+    });
+  }
+  items.push({ label: "Paste", run: current(context.paste) });
+
+  const prompts = (app.services.library.items.value.get() ?? [])
+    .filter((item) => item.kind === "prompt" && item.name)
+    .map((item) => item.name!);
+  items.push({
+    label: "Prompts",
+    disabled: !info?.runtime?.alive || prompts.length === 0,
+    children: () =>
+      prompts.map((prompt) => ({
+        label: prompt,
+        run: current(() => {
+          try {
+            app.services.library.pastePrompt(prompt, session);
+          } catch (error) {
+            showActionError("Could not insert the prompt", error);
+          }
+        }),
+      })),
+  });
+  items.push({ label: "Select all", run: current(context.selectAll) });
+
+  items.push({
+    label: "Open beside",
+    children: () =>
+      openBesideOrder(app)
+        .filter((name) => name !== session)
+        .map((name) => ({
+          label: name,
+          // A session already on screen is focused rather than opened twice.
+          run: () => app.workspace.open("terminal", { session: name }, { reuseBy: ["session"], side: "right" }),
+        })),
+  });
+  items.push({ label: "Close pane", run: () => app.workspace.close(context.paneId) });
+
+  if (context.scrolled) items.push({ label: "Back to the live view", run: current(context.backToLive) });
+  return items;
+}
+
+/** Running sessions in sidebar order (`TerminalInputController.OpenBesideOrder`). */
+export function openBesideOrder(app: AppContext): string[] {
+  const sessions = app.hub.sessions.get();
+  return sessionOrder(app.sidebar.agentRows()).filter(
+    (name) => sessions.find((item) => item.name === name)?.runtime?.alive,
+  );
+}

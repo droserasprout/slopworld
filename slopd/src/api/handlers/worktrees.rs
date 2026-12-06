@@ -137,7 +137,7 @@ fn worktree_principal(
     headers: &HeaderMap,
 ) -> Result<String, crate::api::protobuf::ApiError> {
     match cap {
-        Cap::Root => Ok(crate::tasks::HOST.into()),
+        Cap::Root | Cap::Browser(_) => Ok(crate::tasks::HOST.into()),
         Cap::Scoped(_) => super::task_principal(cap, headers),
     }
 }

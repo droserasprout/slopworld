@@ -12,7 +12,7 @@ CREATE INDEX IF NOT EXISTS columns_location ON columns(board, position);
 CREATE TABLE IF NOT EXISTS cards (
     id TEXT PRIMARY KEY NOT NULL, public_key TEXT NOT NULL UNIQUE, col TEXT NOT NULL REFERENCES columns ON DELETE CASCADE,
     position INTEGER NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
-    assignee TEXT NOT NULL DEFAULT ''
+    assignee TEXT NOT NULL DEFAULT '', priority TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS cards_location ON cards(col, position);
 CREATE TABLE IF NOT EXISTS card_key_aliases (
@@ -40,3 +40,19 @@ CREATE TABLE IF NOT EXISTS card_activity (
     author TEXT NOT NULL, text TEXT NOT NULL, timestamp_ms INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS activity_card ON card_activity(card, sequence);
+CREATE TABLE IF NOT EXISTS card_labels (
+    card TEXT NOT NULL REFERENCES cards ON DELETE CASCADE, label TEXT NOT NULL COLLATE NOCASE,
+    PRIMARY KEY(card,label)
+);
+CREATE TABLE IF NOT EXISTS checklist_items (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT, card TEXT NOT NULL REFERENCES cards ON DELETE CASCADE,
+    text TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS checklist_card ON checklist_items(card, sequence);
+-- Pictures pasted into cards. `data` is last so snapshot reads that skip it stay on the row's first pages.
+CREATE TABLE IF NOT EXISTS attachments (
+    id TEXT PRIMARY KEY NOT NULL, card TEXT NOT NULL REFERENCES cards ON DELETE CASCADE,
+    name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, author TEXT NOT NULL,
+    timestamp_ms INTEGER NOT NULL, data BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS attachments_card ON attachments(card, timestamp_ms);

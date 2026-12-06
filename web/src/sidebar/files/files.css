@@ -1,0 +1,9 @@
+.browse-tab-controls {
+  padding: 0 var(--space-3) var(--space-3);
+}
+.workspace-files,
+.git-sidebar {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: auto;
+}

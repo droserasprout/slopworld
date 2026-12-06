@@ -16,10 +16,13 @@ axum = { version = "0.7", features = ["ws"] }
 base64 = "0.22"
 dirs = "5"
 flate2 = "1"
+fs2 = "0.4"
 futures = "0.3"
 globset = "0.4"
 httpdate = "1"
 jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
+tempfile = "3"
+ttf-parser = "0.25"
 time = { version = "0.3", default-features = false, features = ["parsing"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 url = "2"
@@ -32,6 +35,7 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 rodio = { version = "0.22", default-features = false, features = ["playback", "symphonia-mp3", "symphonia-ogg", "symphonia-vorbis"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
+sha2 = "0.10"
 shlex = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "sync", "time", "signal", "fs", "io-util"] }
 toml = "0.8"
@@ -42,6 +46,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 unicode-width = "0.2"
 ureq = { version = "3.5.0", default-features = false, features = ["rustls", "json"] }
 uuid = { version = "1", features = ["v4"] }
+xml-rs = "=0.8.29"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Unify with rodio's CPAL dependency so only its audio callback requests real-time scheduling.
@@ -51,7 +56,6 @@ cpal = { version = "0.17", features = ["audio_thread_priority"] }
 prost-build = "0.14.4"
 
 [dev-dependencies]
-slopweb = { path = "../slopweb/host" }
 reqwest = { version = "0.12", default-features = false, features = ["stream", "json"] }
 tokio-tungstenite = "0.24"
 tower = { version = "0.5", features = ["util"] }

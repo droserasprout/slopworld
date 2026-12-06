@@ -12,7 +12,7 @@ references only when readers need them to use a contract, such as API fields or
 configuration syntax.
 Keep short related topics together. Include the root changelog rather than copying it.
 
-`docs/theme/` owns presentation and follows `mod/Themes/` palettes. Screenshots use
+`docs/theme/` owns presentation and follows the built-in palettes in `web/src/ui/themes/builtins.json`. Screenshots use
 right-aligned images before their text; `.screenshot-stack` groups them. Preserve PNG
 originals, generate JPEGs with `just docs-images`, and reference those copies. Logos
 and inline artwork use their own layout. Keep cursor/scrollbar implementation details

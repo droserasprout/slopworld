@@ -127,8 +127,9 @@ for state locations and [Backup and recovery](../maintenance/backup-and-recovery
 The `claude` and `codex` presets mount `~/.claude`, `~/.claude.json`, and `~/.codex`
 read-write from the host. Logins, settings, skills, plugins, prompts, and MCP servers
 are shared by the host and every agent: renew a login once, on the host or in any
-agent, and edits made in one agent apply to the others. The directories are created
-on first launch.
+agent, and edits made in one agent apply to the others. The directories, and an
+empty `~/.claude.json`, are created on first launch, so setup completed inside an
+agent is kept.
 
 Conversations stay private per agent, so resume picks the agent's own conversation:
 `~/.claude/projects` for Claude, and `~/.codex/sessions`, `~/.codex/archived_sessions`
@@ -187,16 +188,14 @@ mounts; an existing process retains its original Android directory.
 
 ## SlopWorld development
 
-Use `slopworld-dev` for editing, builds, and game-free tests. It provides read-only
-RimWorld files from `SLOPWORLD_GAME`, `RIMWORLD`, `MANAGED`, or the standard
-installation locations, plus user fonts, the source-installed browser launcher
-payload, Git configuration, Node, Python, .NET and Rust tooling, and shared compiler
-caches. Rust access comes through `rust-sccache`, including writable installed
+Use `slopworld-dev` for editing, builds, and tests. It provides read-only user
+fonts, Git configuration, Node, Python and Rust tooling, the Playwright browser cache,
+and shared compiler caches. Rust access comes through `rust-sccache`, including writable installed
 toolchains from `rust-cache`. The project directory supplies write access for
 source and build outputs.
 
 `slopworld-debug` depends on `slopworld-dev` and adds installation and live debugging:
-writable game files, profiles, browser caches and host installation directories, desktop services,
+writable host installation directories, desktop services,
 Docker, host terminals, and the daemon root credential. Select it only when those
 host-control capabilities are needed. The base preset does not grant them;
 other selected presets and the implicit global preset still contribute access.

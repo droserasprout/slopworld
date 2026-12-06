@@ -41,6 +41,8 @@ struct WsTx {
     authority: Arc<crate::application::ConfigAuthority>,
     sessions: Arc<crate::session::SessionRuntime>,
     root_generation: Option<u64>,
+    /// Names this socket to the terminal size policy.
+    connection: crate::session::ConnectionId,
 }
 
 impl WsTx {
@@ -57,6 +59,7 @@ impl WsTx {
             authority: m.config_authority.clone(),
             sessions: m.sessions.clone(),
             root_generation: cap.may_create().then_some(root_generation),
+            connection: crate::session::ConnectionId::next(),
         }
     }
 
@@ -252,6 +255,8 @@ impl Drop for ScrollReplies {
 
 pub(super) async fn ws_upgrade(
     State(m): State<App>,
+    auth: Option<axum::Extension<Cap>>,
+    root: Option<axum::Extension<super::RootGeneration>>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> impl IntoResponse {
@@ -259,19 +264,28 @@ pub(super) async fn ws_upgrade(
     // then carry the capability and generation into the connection lifetime.
     let generation_before = m.config_authority.auth_generation();
     let root_generation = m.config_authority.root_generation();
-    let Some(cap) = m
-        .config_authority
-        .resolve_cap(presented_token(&headers).as_deref())
-        .await
-    else {
+    let cap = match auth {
+        Some(axum::Extension(cap)) => Some(cap),
+        None => {
+            m.config_authority
+                .resolve_cap(presented_token(&headers).as_deref())
+                .await
+        }
+    };
+    let Some(cap) = cap.filter(Cap::is_valid) else {
         return err(
             StatusCode::UNAUTHORIZED,
             "The authentication token is missing or invalid.",
         )
         .into_response();
     };
+    if !super::browser_auth::ws_origin_allowed(&headers, matches!(cap, Cap::Browser(_))) {
+        return err(StatusCode::FORBIDDEN, "WebSocket origin refused").into_response();
+    }
     let generation = m.config_authority.auth_generation();
-    if generation != generation_before {
+    if generation != generation_before
+        || root.is_some_and(|axum::Extension(accepted)| accepted.0 != root_generation)
+    {
         return err(
             StatusCode::UNAUTHORIZED,
             "The caller's permissions changed during this request.",
@@ -291,7 +305,7 @@ pub(super) async fn ws_upgrade(
     };
     // Offering only the selected protocol makes the client's preference order irrelevant.
     ws.protocols([protocol])
-        // A client image is at most 20 MiB, plus its Protobuf envelope. The mod
+        // A client image is at most 20 MiB, plus its Protobuf envelope. A client
         // sends one binary frame, so the frame limit must match the message limit.
         .max_frame_size(32 * 1024 * 1024)
         .max_message_size(32 * 1024 * 1024)
@@ -321,9 +335,14 @@ async fn ws_run(socket: WebSocket, m: App, cap: Cap, generation: u64, root_gener
         return;
     }
 
-    let pump = run_frame_pump(events, tx.clone(), subs.clone(), cap.clone());
+    let pump = async {
+        tokio::select! {
+            () = browser_invalidated(&cap) => {}
+            () = run_frame_pump(events, tx.clone(), subs.clone(), cap.clone()) => {}
+        }
+    };
     let mut intake = CommandIntake {
-        tx,
+        tx: tx.clone(),
         rx,
         subs: subs.clone(),
         auth_changes,
@@ -331,9 +350,11 @@ async fn ws_run(socket: WebSocket, m: App, cap: Cap, generation: u64, root_gener
     };
     let (closed, mut closing) = tokio::sync::watch::channel(false);
     drive_connection(pump, intake.run(&m, &cap, &mut closing), closed).await;
-    // Intake has settled its admitted command. Release captures and subscriptions.
+    // Intake has settled its admitted command. Release captures, subscriptions and
+    // terminal sizes, so a remaining viewer can size them.
     drop(intake);
     subs.lock().await.clear();
+    m.sessions.release_terminal_sizes(tx.connection);
 }
 
 /// Writer failure stops new intake, but admitted mutations retain their guards
@@ -357,6 +378,13 @@ async fn connection_closed(closing: &mut tokio::sync::watch::Receiver<bool>) {
     drop(closing.wait_for(|closed| *closed).await);
 }
 
+async fn browser_invalidated(cap: &Cap) {
+    match cap {
+        Cap::Browser(lease) => lease.invalidated().await,
+        _ => std::future::pending().await,
+    }
+}
+
 /// Initialization has no committed effects, so revocation can cancel stalled reads/writes.
 async fn initialize_snapshot(
     tx: &WsTx,
@@ -366,6 +394,7 @@ async fn initialize_snapshot(
 ) -> bool {
     tokio::select! {
         biased;
+        () = browser_invalidated(cap) => false,
         _ = auth_invalidated(changes, cap) => false,
         sent = send_initial_snapshot(tx, m, cap) => sent,
     }

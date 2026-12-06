@@ -260,3 +260,52 @@ fn station_ids_follow_the_same_rules_on_load_and_save() {
     ));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn the_ost_station_is_built_in_first_and_a_user_definition_replaces_it_in_place() {
+    let station = |id: &str, url: &str| Station {
+        id: id.into(),
+        default_rate: 128,
+        metadata: Metadata::default(),
+        streams: vec![Stream {
+            rate: 128,
+            key: "main".into(),
+            url: url.into(),
+        }],
+    };
+    let builtin = Catalog::with_builtins(Catalog {
+        stations: vec![station("radio", "https://example.org/live")],
+    });
+    let ids: Vec<_> = builtin.stations.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, [OST_STATION, "radio"]);
+    assert_eq!(builtin.stations[0].metadata.name, "OST");
+    assert!(builtin.stations[0].streams[0].is_playlist());
+    assert!(!builtin.stations[1].streams[0].is_playlist());
+
+    let own = Catalog::with_builtins(Catalog {
+        stations: vec![
+            station("radio", "https://example.org/live"),
+            station(OST_STATION, "https://mirror.example/ost.m3u"),
+        ],
+    });
+    let ids: Vec<_> = own.stations.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, [OST_STATION, "radio"]);
+    assert_eq!(
+        own.resolve(OST_STATION, "main").unwrap(),
+        "https://mirror.example/ost.m3u"
+    );
+}
+
+#[test]
+fn clients_learn_whether_a_stream_is_a_playlist_but_never_its_url() {
+    let json = serde_json::to_value(Stream {
+        rate: 192,
+        key: "main".into(),
+        url: "https://slopworld.space/ost/ost.m3u".into(),
+    })
+    .unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({ "rate": 192, "key": "main", "playlist": true })
+    );
+}

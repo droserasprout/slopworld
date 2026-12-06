@@ -1,0 +1,188 @@
+/* Native Markdown reader. Styles come from the theme; the document's own classes and
+   styles are dropped before display, so only these rules apply. */
+.markdown-reader {
+  max-width: 88ch;
+  margin-inline: auto;
+  padding: var(--space-5);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.markdown-reader > :first-child {
+  margin-top: 0;
+}
+.markdown-reader > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown-reader h1,
+.markdown-reader h2,
+.markdown-reader h3,
+.markdown-reader h4,
+.markdown-reader h5,
+.markdown-reader h6 {
+  margin: 1.4em 0 0.6em;
+  line-height: 1.25;
+  font-weight: 600;
+  scroll-margin-top: var(--space-4);
+}
+.markdown-reader h1 {
+  font-size: 1.9em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--line);
+}
+.markdown-reader h2 {
+  font-size: 1.45em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--line);
+}
+.markdown-reader h3 {
+  font-size: 1.2em;
+}
+.markdown-reader h4 {
+  font-size: 1em;
+}
+.markdown-reader h5 {
+  font-size: 0.9em;
+}
+.markdown-reader h6 {
+  font-size: 0.85em;
+  color: var(--fg-muted);
+}
+.markdown-reader p,
+.markdown-reader ul,
+.markdown-reader ol,
+.markdown-reader blockquote,
+.markdown-reader pre,
+.markdown-reader table,
+.markdown-reader details {
+  margin: 0 0 1em;
+}
+
+.markdown-reader a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.markdown-reader a:hover {
+  text-decoration-thickness: 2px;
+}
+
+.markdown-reader code,
+.markdown-reader kbd,
+.markdown-reader samp {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  padding: 0.1em 0.35em;
+}
+.markdown-reader kbd {
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+}
+.markdown-reader pre {
+  overflow: auto;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3) var(--space-4);
+  line-height: 1.5;
+  tab-size: 4;
+}
+.markdown-reader pre code {
+  background: none;
+  padding: 0;
+  font-size: 0.9em;
+  white-space: pre;
+}
+
+.markdown-reader blockquote {
+  margin-inline: 0;
+  padding: 0 var(--space-4);
+  border-inline-start: 3px solid var(--line);
+  color: var(--fg-muted);
+}
+.markdown-reader ul,
+.markdown-reader ol {
+  padding-inline-start: 2em;
+}
+.markdown-reader li + li {
+  margin-top: 0.25em;
+}
+.markdown-reader li > p {
+  margin: 0.4em 0;
+}
+.markdown-reader li > ul,
+.markdown-reader li > ol {
+  margin: 0.25em 0 0;
+}
+.markdown-reader li[data-task-item] {
+  list-style: none;
+}
+.markdown-reader li[data-task-item] > .markdown-task:first-child,
+.markdown-reader li[data-task-item] > p:first-child > .markdown-task:first-child {
+  margin: 0 0.5em 0 -1.4em;
+  vertical-align: middle;
+}
+
+.markdown-reader table {
+  border-collapse: collapse;
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow: auto;
+}
+.markdown-reader td,
+.markdown-reader th {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+}
+.markdown-reader th {
+  font-weight: 600;
+  background: var(--surface-2);
+}
+.markdown-reader tr:nth-child(2n) td {
+  background: color-mix(in srgb, var(--surface-2) 45%, transparent);
+}
+
+.markdown-reader hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 1.5em 0;
+}
+.markdown-reader img {
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+}
+.markdown-reader img.markdown-image-pending {
+  min-width: 2em;
+  min-height: 2em;
+  background: var(--surface-2);
+}
+.markdown-image-missing {
+  display: inline-block;
+  padding: 0 0.4em;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--fg-muted);
+  font-size: 0.9em;
+}
+.markdown-reader details {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+}
+.markdown-reader summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.markdown-reader mark {
+  background: color-mix(in srgb, var(--warning) 35%, transparent);
+  color: inherit;
+}
+.markdown-reader sup,
+.markdown-reader sub {
+  line-height: 0;
+}

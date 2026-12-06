@@ -12,7 +12,7 @@ async fn music_adapter_launches_disposable_host_terminal_and_stops_it() {
     );
     let app = crate::application::Application::from_runtime(&manager);
     let music = super::MusicOperations::new(&app);
-    let name = HostSessions::launch(&music, "sleep 60".into(), Some(90), Some(30))
+    let name = HostSessions::launch(&music, "Test", "sleep 60".into(), Some(90), Some(30))
         .await
         .unwrap();
     assert_eq!(music.host_sessions().await, std::slice::from_ref(&name));
@@ -40,7 +40,7 @@ async fn failed_music_launch_does_not_retain_a_host_or_saved_record() {
         "/dev/null/slopworld-music-test",
     );
     let music = super::MusicOperations::new(&app);
-    HostSessions::launch(&music, "sleep 60".into(), None, None)
+    HostSessions::launch(&music, "Test", "sleep 60".into(), None, None)
         .await
         .unwrap_err();
     assert!(music.host_sessions().await.is_empty());

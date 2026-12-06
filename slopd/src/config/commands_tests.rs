@@ -1,17 +1,39 @@
 use super::*;
 
 #[test]
-fn automatic_pager_prefers_moor_and_preserves_explicit_commands() {
+fn automatic_pager_prefers_bat_then_moor_and_preserves_explicit_commands() {
     for command in ["moor", "moor --shift=4", "/opt/moor --no-linenumbers"] {
         assert_eq!(resolve_pager_with(command, |_| true), command);
         assert_eq!(resolve_pager_with(command, |_| false), command);
     }
     assert_eq!(resolve_pager_with("auto", |name| name == "moor"), "moor");
-    assert_eq!(resolve_pager_with("auto", |_| true), "moor");
+    assert_eq!(
+        resolve_pager_with("auto", |_| true),
+        "bat --paging=always --pager 'less -RS --shift=1 --wheel-lines=1'"
+    );
+    // Without a child pager for bat, moor pages instead.
+    assert_eq!(
+        resolve_pager_with("auto", |name| ["bat", "moor"].contains(&name)),
+        "moor"
+    );
     assert_eq!(
         resolve_highlighter_with("auto", |_| true),
         "bat --color=always --style=plain --paging=never"
     );
+}
+
+#[test]
+fn automatic_editor_takes_the_first_installed_and_keeps_explicit_commands() {
+    assert_eq!(resolve_editor_with("auto", |_| true), "micro");
+    assert_eq!(resolve_editor_with(" auto ", |name| name == "nano"), "nano");
+    assert_eq!(
+        resolve_editor_with("auto", |name| ["vim", "vi"].contains(&name)),
+        "vim"
+    );
+    assert_eq!(resolve_editor_with("auto", |_| false), "vi");
+    for command in ["micro", "emacsclient -c", "/opt/nvim"] {
+        assert_eq!(resolve_editor_with(command, |_| false), command);
+    }
 }
 
 #[test]

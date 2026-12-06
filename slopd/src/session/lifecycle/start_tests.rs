@@ -96,7 +96,7 @@ async fn failed_prepared_worker_launch_cleans_created_resources_and_can_retry() 
                 .is_some()
         );
         manager.stop("worker").await.unwrap();
-        manager.cleanup_failed_start("worker", true).await;
+        manager.cleanup_failed_start("worker", true, None).await;
         assert!(!manager.tmux.exists("worker").await);
     }
 }
@@ -115,6 +115,10 @@ fn prepared_worker_plan(session: &SessionCfg, root: &std::path::Path) -> StartPl
 }
 
 fn manager_for_start() -> Arc<SessionRuntime> {
+    manager_for_start_on(format!("slopd-start-{}", uuid::Uuid::new_v4()))
+}
+
+fn manager_for_start_on(socket: String) -> Arc<SessionRuntime> {
     let mut cfg = Config::default();
     cfg.daemon.token = "test-root-token".into();
     cfg.projects.push(ProjectCfg {
@@ -128,7 +132,7 @@ fn manager_for_start() -> Arc<SessionRuntime> {
         cmd: Some("printf ready".into()),
         ..Default::default()
     });
-    crate::session::test_manager_with_socket(cfg, format!("slopd-start-{}", uuid::Uuid::new_v4()))
+    crate::session::test_manager_with_socket(cfg, socket)
 }
 
 #[tokio::test]
@@ -438,7 +442,7 @@ async fn failed_worker_start_removes_owned_state_and_revokes_credentials() {
         .await
         .unwrap();
 
-    manager.cleanup_failed_start("agent", true).await;
+    manager.cleanup_failed_start("agent", true, None).await;
 
     assert!(!cap.is_valid());
     assert!(
@@ -452,7 +456,7 @@ async fn failed_worker_start_removes_owned_state_and_revokes_credentials() {
     assert!(unrelated.exists());
     assert!(!manager.tmux.exists("agent").await);
     // Cleanup can repeat after a partially completed failure path.
-    manager.cleanup_failed_start("agent", true).await;
+    manager.cleanup_failed_start("agent", true, None).await;
     std::fs::remove_dir_all(manager.cfg_path().parent().unwrap()).unwrap();
 }
 
@@ -677,8 +681,8 @@ async fn ordinary_launch_failure_revokes_only_automatic_authority_and_retry_rota
         .unwrap();
     assert!(!cap.is_valid());
     assert_ne!(old, new);
-    manager.cleanup_failed_start("agent", false).await;
-    manager.cleanup_failed_start("agent", false).await;
+    manager.cleanup_failed_start("agent", false, None).await;
+    manager.cleanup_failed_start("agent", false, None).await;
     assert!(
         manager
             .config_authority
@@ -738,7 +742,7 @@ async fn ordinary_preparation_injects_self_credentials_and_redacts_diagnostics()
     );
     assert!(!format!("{:?}", plan.session).contains(token));
     assert!(!plan.launch.as_ref().unwrap().render_human().contains(token));
-    manager.cleanup_failed_start("agent", false).await;
+    manager.cleanup_failed_start("agent", false, None).await;
     assert!(!cap.is_valid());
 }
 
@@ -843,10 +847,10 @@ async fn manual_resume_requires_history_and_overrides_only_the_launch_plan() {
     let plan = manager.prepare_start("agent", true).await.unwrap();
     assert!(plan.session.auto_resume);
     assert!(!manager.config().await.sessions[0].auto_resume);
-    manager.cleanup_failed_start("agent", false).await;
+    manager.cleanup_failed_start("agent", false, None).await;
     let normal = manager.prepare_start("agent", false).await.unwrap();
     assert!(!normal.session.auto_resume);
-    manager.cleanup_failed_start("agent", false).await;
+    manager.cleanup_failed_start("agent", false, None).await;
 
     std::fs::remove_dir_all(history).unwrap();
     assert!(manager.prepare_start("agent", true).await.is_err());
@@ -873,4 +877,71 @@ async fn manual_resume_rejects_host_and_worker_sessions() {
     let error = manager.resume("agent").await.unwrap_err();
     assert!(error.to_string().contains("saved, non-worker"));
     assert_eq!(manager.config_authority.grant_count().await, 0);
+}
+
+#[tokio::test]
+async fn start_refuses_when_tmux_cannot_list_sessions_and_keeps_the_live_credential() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let manager = manager_for_start_on(socket.path.clone());
+    let live = manager
+        .config_authority
+        .mint_launch_credential("agent", "running-launch")
+        .await
+        .unwrap();
+    // A missing tmux binary must not read as "agent is not running".
+    manager.tmux.fail_next_list_for_test();
+
+    let error = manager.start("agent").await.unwrap_err();
+
+    assert!(
+        format!("{error:#}").contains("checking whether agent is running"),
+        "{error:#}"
+    );
+    assert!(
+        manager
+            .config_authority
+            .resolve_cap(Some(&live))
+            .await
+            .is_some(),
+        "a refused start must not revoke the running launch's credential"
+    );
+}
+
+#[tokio::test]
+async fn failed_start_cleanup_kills_only_the_pane_it_created() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
+    let result: Result<()> = async {
+        let created = manager
+            .tmux
+            .spawn("agent", "/tmp", 80, 24, &["cat".into()], false)
+            .await?;
+        // Without an identity, cleanup leaves a running session with the name alone.
+        manager.cleanup_failed_start("agent", false, None).await;
+        assert!(manager.tmux.exists("agent").await);
+
+        // The name is reused by another session before a stale cleanup runs.
+        manager.tmux.kill(&created).await?;
+        let reused = manager
+            .tmux
+            .spawn("agent", "/tmp", 80, 24, &["cat".into()], false)
+            .await?;
+        assert_ne!(created, reused);
+        manager
+            .cleanup_failed_start("agent", false, Some(&created))
+            .await;
+        assert!(manager.tmux.exists("agent").await);
+
+        manager
+            .cleanup_failed_start("agent", false, Some(&reused))
+            .await;
+        assert!(!manager.tmux.exists("agent").await);
+        // Repeating cleanup after the pane is gone is quiet and harmless.
+        manager
+            .cleanup_failed_start("agent", false, Some(&reused))
+            .await;
+        Ok(())
+    }
+    .await;
+    result.unwrap();
 }

@@ -1,5 +1,5 @@
-//! Application roots and mode-specific host paths shared by daemon, CLI and launchers.
-//! Container mount targets stay fixed; slopcar maps these host paths into them.
+//! Application roots and mode-specific host paths shared by the daemon and CLIs.
+//! Container mount targets stay fixed; docker/compose.yaml maps these host paths into them.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -101,62 +101,6 @@ impl Mode {
         }
     }
 
-    pub(crate) fn profile_path_for(self, name: Option<&str>) -> Result<PathBuf, String> {
-        let endpoint = self.endpoint_path_for(name)?;
-        Ok(self.profile_path_for_endpoint(&endpoint))
-    }
-
-    pub(crate) fn profile_path_for_endpoint(self, endpoint: &std::path::Path) -> PathBuf {
-        self.profile_path_with(|key| {
-            if key == "SLOPD_ENDPOINT" {
-                Some(endpoint.as_os_str().to_owned())
-            } else {
-                std::env::var_os(key)
-            }
-        })
-    }
-
-    pub(crate) fn profile_path_with(
-        self,
-        lookup: impl Fn(&'static str) -> Option<OsString>,
-    ) -> PathBuf {
-        lookup("SLOPWORLD_PROFILE")
-            .filter(|value| !value.to_string_lossy().trim().is_empty())
-            .map(|path| expand_home(PathBuf::from(path), &lookup))
-            .unwrap_or_else(|| {
-                // Connection names own profile identity; address/token changes keep saves.
-                let endpoint = self.endpoint_path_with(&lookup);
-                let name = endpoint
-                    .file_stem()
-                    .unwrap_or_else(|| std::ffi::OsStr::new("local"));
-                let root = Root::Data.resolve_with(lookup);
-                let root = match self {
-                    Self::Native => root,
-                    Self::Sidecar => root.join("sidecar"),
-                };
-                root.join("profiles").join(name)
-            })
-    }
-
-    pub(crate) fn game_log_path(self) -> PathBuf {
-        self.game_log_path_with(std::env::var_os)
-    }
-
-    pub(crate) fn game_log_path_with(
-        self,
-        lookup: impl Fn(&'static str) -> Option<OsString>,
-    ) -> PathBuf {
-        lookup("SLOPWORLD_GAME_LOG")
-            .filter(|value| !value.to_string_lossy().trim().is_empty())
-            .map(|path| expand_home(PathBuf::from(path), &lookup))
-            .unwrap_or_else(|| {
-                Root::Cache.resolve_with(lookup).join(match self {
-                    Self::Native => "Player.log",
-                    Self::Sidecar => "sidecar/Player.log",
-                })
-            })
-    }
-
     /// Read-only path queries let recipes consume this policy without reproducing it.
     pub(crate) fn query(self, name: &str, endpoint: Option<&str>) -> Result<PathBuf, String> {
         let path = match name {
@@ -167,11 +111,9 @@ impl Mode {
                 Self::Sidecar => Root::Cache.resolve().join("sidecar"),
             },
             "endpoint" => self.endpoint_path_for(endpoint)?,
-            "profile" => self.profile_path_for(endpoint)?,
-            "game-log" => self.game_log_path(),
             _ => {
                 return Err(format!(
-                    "unknown path {name:?}; use config, data, cache, endpoint, profile, or game-log"
+                    "unknown path {name:?}; use config, data, cache, or endpoint"
                 ));
             }
         };

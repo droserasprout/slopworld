@@ -72,9 +72,8 @@ class GeneratedFileTests(unittest.TestCase):
         shutil.copy(root / 'rust-toolchain.toml', self.directory / 'rust-toolchain.toml')
         command = [sys.executable, '-m', 'tools.protocol.api_contract']
         subprocess.run(command, cwd=self.directory, check=True, capture_output=True)
-        outputs = list((self.directory / 'mod').rglob('*.cs'))
-        outputs += list((self.directory / 'slopd').rglob('*.rs'))
-        self.assertEqual(len(outputs), 4)
+        outputs = list((self.directory / 'slopd').rglob('*.rs'))
+        self.assertEqual(len(outputs), 2)
         for path in outputs:
             os.utime(path, ns=(FIXED_MTIME_NS, FIXED_MTIME_NS))
         before = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in outputs}
@@ -152,6 +151,27 @@ class WireContractTests(unittest.TestCase):
         expected[('GET', '/ws')] = 'scoped'
         expected.update({('GET', entry['path']): 'root-only' for entry in self.data['http']['media'].values()})
         self.assertEqual(routes, expected)
+
+    def test_caller_routes_match_handlers_that_resolve_a_task_identity(self) -> None:
+        from tools.docs.api_docs import api_routes
+
+        source = '\n'.join(
+            p.read_text()
+            for p in sorted((ROOT / 'slopd/src/api/handlers').rglob('*.rs'))
+            if not (p.stem.endswith('_tests') or p.stem == 'tests')
+        )
+        # A handler's text runs to its closing brace at the start of a line.
+        bodies = {
+            m[1]: m[2] for m in re.finditer(r'^pub\(crate\) async fn (\w+)\((.*?)^\}', source, re.MULTILINE | re.DOTALL)
+        }
+        reads_caller = re.compile(r'\b(?:task_principal|task_identity|task_participant|SESSION_HEADER)\b')
+        resolving = {
+            route.path
+            for route in api_routes()
+            if route.handler in bodies and reads_caller.search(bodies[route.handler])
+        }
+        declared = {route['path'] for route in self.data['http']['routes'].values() if route.get('caller')}
+        self.assertEqual(declared, resolving)
 
     def test_public_inventory_separates_websocket_directions(self) -> None:
         from tools.docs.api_docs import render

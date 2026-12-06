@@ -1,0 +1,153 @@
+.jukebox-view {
+  width: 100%;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-5);
+}
+
+.jukebox-player,
+.jukebox-station {
+  background: var(--surface-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+}
+
+.jukebox-player,
+.jukebox-section,
+.jukebox-editor,
+.jukebox-inputs,
+.jukebox-stream {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.jukebox-section h2,
+.jukebox-station h3 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+.jukebox-station h3 {
+  margin-bottom: var(--space-3);
+}
+.jukebox-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.jukebox-now {
+  display: grid;
+  flex: 1 1 12rem;
+  min-width: 0;
+  gap: var(--space-2);
+}
+.jukebox-title {
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+.jukebox-volume {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.jukebox-volume input {
+  width: 7rem;
+  accent-color: var(--accent);
+}
+.jukebox-station-actions {
+  margin-inline-start: auto;
+}
+
+.jukebox-inputs {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+.jukebox-editor-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--space-3);
+}
+.jukebox-stream {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  min-inline-size: 0;
+}
+.jukebox-stream .jukebox-toolbar {
+  align-items: end;
+}
+.jukebox-stream .jukebox-toolbar .field {
+  flex: 1 1 8rem;
+}
+
+.jukebox-history {
+  display: grid;
+  gap: var(--space-3);
+  min-width: min(100%, 48rem);
+}
+.jukebox-history-location {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+}
+.jukebox-history-table {
+  grid-template-columns: minmax(0, 9rem) minmax(0, 8rem) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+  max-height: 50vh;
+  overflow: auto;
+}
+.jukebox-history-row {
+  cursor: pointer;
+}
+.jukebox-history-row:hover .kit-table-cell {
+  background: var(--surface-2);
+}
+.jukebox-history-row.selected .kit-table-cell {
+  background: var(--surface-3);
+}
+.jukebox-history-details {
+  display: grid;
+  gap: var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+}
+.jukebox-history-hint {
+  flex: 1;
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+}
+.jukebox-history-field {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: baseline;
+}
+.jukebox-history-label {
+  color: var(--fg-muted);
+}
+.jukebox-history-value {
+  all: unset;
+  cursor: copy;
+  overflow-wrap: anywhere;
+  border-radius: var(--radius-sm);
+  padding: 1px 4px;
+}
+.jukebox-history-value:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.jukebox-history-value:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.jukebox-likes-editor {
+  display: grid;
+  gap: var(--space-2);
+  min-width: min(100%, 40rem);
+}

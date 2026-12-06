@@ -20,7 +20,7 @@ from tools.version.resolve import from_git
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('distribution', choices=('arch', 'debian', 'fedora'))
-    parser.add_argument('--product', choices=('native', *staging.PRODUCTS), default='native')
+    parser.add_argument('--product', choices=('native', *staging.NATIVE_PRODUCTS), default='native')
     parser.add_argument('--stage-only', action='store_true')
     parser.add_argument('--binary-dir', type=Path)
     parser.add_argument('--output', type=Path)
@@ -54,17 +54,15 @@ def main() -> None:
         version = os.environ.get('VERSION') or from_git(package_version(ROOT))
         validate_version(version)
         revision = run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+        bundle = staging.build_web_bundle(ROOT, version)
         run(
             [
                 os.environ['JUST_CMD'],
                 'BUILD=release',
                 f'VERSION={version}',
-                'sidecar-build'
-                if args.product == 'slopcar'
-                else 'web-build'
-                if args.product == 'slopweb'
-                else ('build' if 'slopworld' in products else 'daemon-build'),
-            ]
+                'daemon-build',
+            ],
+            env={**os.environ, 'SLOPWORLD_DIST': str(bundle)},
         )
         output = Path(os.environ.get(output_setting, f'dist/{args.distribution}'))
         if not output.is_absolute():

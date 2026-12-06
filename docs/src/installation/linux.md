@@ -1,14 +1,12 @@
 # Linux
 
-For a local installation, use the game client or the [browser workspace](#launch-the-browser-workspace) with a daemon on the same machine.
+For a local installation, run the daemon on the same machine as the client.
 For a [remote connection](#remote-connection), install each component on the machine that runs it.
 To run the daemon in Docker, see [Sidecar mode](sidecar.md).
 
 ## Requirements
 
-- **Game client:** x86_64 Linux, a Wayland desktop session, and the native **RimWorld 1.7.5013** build. Locate the directory containing the `RimWorld` binary before attaching the mod.
-- **Browser workspace** requires x86_64 Linux, a desktop browser, and a local installation of native **RimWorld 1.7**. The `slopweb` package requires the .NET 10 SDK and Fontconfig. Only optional ahead-of-time compilation needs the `wasm-tools` workload.
-- **Native daemon:** x86_64 Linux with systemd user services and scopes. The package manager installs Bubblewrap, passt, and tmux 3.7 or newer. A dedicated daemon host can run headless.
+- **Native daemon:** x86_64 or ARM64 Linux (Arch: x86_64 only) with systemd user services and scopes. The package manager installs Bubblewrap, passt, ripgrep, Git, and tmux 3.7 or newer, and by default the recommended bat, less, and micro for paging, highlighting, and editing. Without them, Auto falls back to `more` and the first editor found (`nano`, `vim`, or `vi`). A dedicated daemon host can run headless.
 
 ## Interactive installer
 
@@ -37,8 +35,9 @@ Press Enter to apply changes, or Q/Esc to cancel. If terminal controls are
 unavailable, the installer falls back to numbered toggles.
 Installed components are preselected and their versions are shown alongside the
 target release. **Unchecking an installed component uninstalls it.** Selecting
-`slopd` also selects its required `slopctl` package. On ARM64, only `slopcar` is
-available, on Debian/Ubuntu and Fedora.
+`slopd` also selects its required `slopctl` package. Debian and Fedora packages
+are built for x86_64 and ARM64; Arch packages for x86_64 only. On ARM64 Arch, use the
+[container](sidecar.md).
 
 The installer downloads the selected packages and checksums from one GitHub release
 into a private directory under `/tmp`, verifies every package, and invokes the
@@ -50,23 +49,20 @@ See [release verification](../development/releases.md#verify-a-download) for att
 
 Run it again to update selected components. Add `--version VERSION` to an
 explicit `--install` command to select a specific stable release. After installation,
-follow [Attach the mod and launch](#attach-the-mod-and-launch) for the game client
-or [Launch the browser workspace](#launch-the-browser-workspace) for `slopweb`.
+[start the daemon](#start-the-daemon).
 
 ### Without the menu
 
 Explicit actions skip the menu and leave unmentioned components unchanged:
 
 ```sh
-python3 install.py --install slopworld slopd
+python3 install.py --install slopd
 python3 install.py --remove slopd slopctl
-python3 install.py --install slopcar --remove slopd
 ```
 
 `--install` installs or updates; selecting `slopd` also installs/updates `slopctl`.
 To remove `slopctl` while `slopd` is installed, remove both. Removal preserves user
-configuration and does not request dependency cleanup or purge. Removing packages
-does not detach an already attached game mod.
+configuration and does not request dependency cleanup or purge.
 
 Running without arguments opens the menu. Any arguments select noninteractive
 mode and require `--install` or `--remove` (except `--help`). Package-manager
@@ -84,28 +80,22 @@ Install a Linux binary package from the
 
 | Package | Contents | Install on |
 | --- | --- | --- |
-| `slopworld` | Game launcher, mod, assets and OST | Game desktop |
-| `slopweb` | Browser workspace launcher and mod assets | Host with a local RimWorld installation |
 | `slopd` | Daemon and user service; requires `slopctl` | Native agent server |
 | `slopctl` | CLI for local or remote daemons | Server, administration machine, or CI |
-| `slopcar` | Container launcher | Sidecar host |
 
-For a local game client, install `slopworld`, `slopd`, and `slopctl` together.
-For a remote game client, install only `slopworld`. For a sidecar game host,
-install `slopworld` and `slopcar`; `slopctl` is optional on that host.
-The commands below install the local game client and daemon. For the browser
-workspace, substitute `slopweb` for `slopworld` in both the download and install
-commands. These examples require `wget` and use version {{#constant release_version}}.
+For a local daemon, install `slopd` and `slopctl` together. To run the daemon in
+Docker instead, see [sidecar mode](sidecar.md); `slopctl` is optional on that host.
+These examples require `wget` and use version {{#constant release_version}}.
 
 ### Arch Linux
 
 Download and install the Arch packages:
 
 ```sh
-for package in slopworld slopd slopctl; do
+for package in slopd slopctl; do
   wget "https://github.com/droserasprout/slopworld/releases/download/{{#constant release_tag}}/${package}-{{#constant release_version}}-x86_64.pkg.tar.zst"
 done
-sudo pacman -U ./slopworld-{{#constant release_version}}-x86_64.pkg.tar.zst ./slopd-{{#constant release_version}}-x86_64.pkg.tar.zst ./slopctl-{{#constant release_version}}-x86_64.pkg.tar.zst
+sudo pacman -U ./slopd-{{#constant release_version}}-x86_64.pkg.tar.zst ./slopctl-{{#constant release_version}}-x86_64.pkg.tar.zst
 ```
 
 ### Ubuntu 26.10+
@@ -113,10 +103,11 @@ sudo pacman -U ./slopworld-{{#constant release_version}}-x86_64.pkg.tar.zst ./sl
 Download and install the deb packages:
 
 ```sh
-for package in slopworld slopd slopctl; do
-  wget "https://github.com/droserasprout/slopworld/releases/download/{{#constant release_tag}}/${package}-{{#constant release_version}}-amd64.deb"
+arch=$(dpkg --print-architecture)
+for package in slopd slopctl; do
+  wget "https://github.com/droserasprout/slopworld/releases/download/{{#constant release_tag}}/${package}-{{#constant release_version}}-${arch}.deb"
 done
-sudo apt install ./slopworld-{{#constant release_version}}-amd64.deb ./slopd-{{#constant release_version}}-amd64.deb ./slopctl-{{#constant release_version}}-amd64.deb
+sudo apt install "./slopd-{{#constant release_version}}-${arch}.deb" "./slopctl-{{#constant release_version}}-${arch}.deb"
 ```
 
 Older releases don't have tmux 3.7 in repositories or backports.
@@ -132,10 +123,11 @@ echo 'deb https://deb.debian.org/debian trixie-backports main' | sudo tee /etc/a
 sudo apt update
 sudo apt install tmux/trixie-backports
 
-for package in slopworld slopd slopctl; do
-  wget "https://github.com/droserasprout/slopworld/releases/download/{{#constant release_tag}}/${package}-{{#constant release_version}}-amd64.deb"
+arch=$(dpkg --print-architecture)
+for package in slopd slopctl; do
+  wget "https://github.com/droserasprout/slopworld/releases/download/{{#constant release_tag}}/${package}-{{#constant release_version}}-${arch}.deb"
 done
-sudo apt install ./slopworld-{{#constant release_version}}-amd64.deb ./slopd-{{#constant release_version}}-amd64.deb ./slopctl-{{#constant release_version}}-amd64.deb
+sudo apt install "./slopd-{{#constant release_version}}-${arch}.deb" "./slopctl-{{#constant release_version}}-${arch}.deb"
 ```
 
 ### Fedora
@@ -143,10 +135,11 @@ sudo apt install ./slopworld-{{#constant release_version}}-amd64.deb ./slopd-{{#
 Download and install the Fedora packages:
 
 ```sh
-for package in slopworld slopd slopctl; do
-  wget "https://github.com/droserasprout/slopworld/releases/download/{{#constant release_tag}}/${package}-{{#constant release_version}}-x86_64.rpm"
+arch=$(uname -m)
+for package in slopd slopctl; do
+  wget "https://github.com/droserasprout/slopworld/releases/download/{{#constant release_tag}}/${package}-{{#constant release_version}}-${arch}.rpm"
 done
-sudo dnf install ./slopworld-{{#constant release_version}}-x86_64.rpm ./slopd-{{#constant release_version}}-x86_64.rpm ./slopctl-{{#constant release_version}}-x86_64.rpm
+sudo dnf install "./slopd-{{#constant release_version}}-${arch}.rpm" "./slopctl-{{#constant release_version}}-${arch}.rpm"
 ```
 
 The RPM requires Fedora 43 library versions. To build for another Fedora release, see [Fedora packages](../development/releases.md#fedora-packages).
@@ -158,79 +151,24 @@ on Debian and Fedora). Install the tools for the features you use:
 
 | Feature | Arch | Debian/Ubuntu | Fedora |
 | --- | --- | --- | --- |
-| Preferred pager | `moor` | `moor` | not packaged |
+| Alternative pager | `moor` | `moor` | not packaged |
 | Alternative highlighters | `highlight`, `python-pygments` | `highlight`, `python3-pygments` | `highlight`, `python3-pygments` |
-| Desktop application associations | `glib2` | `libglib2.0-bin` | `glib2` |
-| Native Open With chooser | `python-gobject`, `gtk3` | `python3-gi`, `gir1.2-gtk-3.0` | `python3-gobject`, `gtk3` |
-| Portal chooser fallback | `xdg-desktop-portal` | same | same |
 | Process inspection fallback | `procps-ng` | `procps` | `procps-ng` |
 | Spotify playback | `ncspot` | not packaged | not packaged |
-| Song recognition | `songrec` | not packaged | not packaged |
 
-## Launch the browser workspace
+## Start the daemon
 
-For a local daemon, select `slopweb` and `slopd` in the installer menu. The
-installer includes `slopctl` with the daemon. With a downloaded copy of the
-[installer](#interactive-installer), run the equivalent command.
-
-```sh
-sudo -v
-python3 install.py --install slopweb slopd
-```
-
-Start the daemon and launch the workspace as your normal user.
+Run these commands as your normal user:
 
 ```sh
 systemctl --user daemon-reload
 systemctl --user enable --now slopd.service
-slopweb
 ```
-
-The launcher reads the local daemon's endpoint file. It looks for RimWorld in
-the saved game directory and common install locations. For a custom location,
-run `slopweb --game /path/to/RimWorld/game`, using the directory containing
-the `RimWorld` binary.
-
-On first launch, `slopweb` prepares game files from your installation in
-`$XDG_CACHE_HOME/slopweb` (default `~/.cache/slopweb`). Later launches reuse
-that private cache. Open the URL printed in the terminal, normally
-`http://127.0.0.1:8787/`. Keep the launcher running while using the workspace. Ctrl+C in its terminal stops the web server. Agent sessions
-continue on the daemon.
-
-If you already have a saved daemon connection, install just the browser package
-with `python3 install.py --install slopweb` and launch with
-`slopweb --endpoint NAME`.
-
-## Attach the mod and launch
-
-Run these commands as your normal user. Replace the game path
-with your RimWorld installation directory:
-
-```sh
-# Install the mod
-RIMWORLD=/path/to/RimWorld/game
-slopworld mod install --game "$RIMWORLD"
-
-# Start the daemon
-systemctl --user daemon-reload
-systemctl --user enable --now slopd.service
-
-# Launch SlopWorld
-slopworld
-```
-
-The installer replaces the existing SlopWorld mod and saves the game directory
-as the launcher default. The source defaults to `/usr/share/slopworld/SlopWorld`;
-use `--source DIR` for another mod tree.
-
-Always launch with `slopworld`. The mod uses a separate
-[game profile](../maintenance/game-profiles.md); keep it disabled in your vanilla profile.
 
 ## Remote connection
 
-Install `slopd` and `slopctl` on the server, and `slopworld` on the client.
-Attach the mod to the client's RimWorld installation as above. The remote server runs `slopd` and your agents; the client
-runs the game. This example uses SSH host `tank` and server IP `192.168.1.10`.
+Install `slopd` and `slopctl` on the server, and `slopctl` on the client. The
+remote server runs `slopd` and your agents. This example uses SSH host `tank` and server IP `192.168.1.10`.
 Replace them with your server's hostname and reachable IP address.
 
 On the remote server, start the daemon and set its listener address:
@@ -251,25 +189,36 @@ See [Paths and files](../reference/paths.md) if you use custom configuration roo
 On the client, register the daemon:
 
 ```sh
-slopworld connect tank http://192.168.1.10:7717
-slopworld --endpoint tank
+slopctl endpoint add tank http://192.168.1.10:7717
+slopctl --endpoint tank status
 ```
 
-The first command saves the connection as `endpoints/tank.toml`. Launching with
-`--endpoint tank` creates its separate `profiles/tank` game profile.
-Use `slopworld endpoints` to list saved peers.
+The first command saves the connection as `endpoints/tank.toml`. Use
+`slopctl endpoint list` to list saved peers.
 
 For a daemon mounted under a reverse proxy, include its path when registering
-the peer, for example `slopworld connect demo https://example.org/slopd-demo`.
+the peer, for example `slopctl endpoint add demo https://example.org/slopd-demo`.
 The clients send HTTP requests to `/slopd-demo/api/…` and open the WebSocket at
 `/slopd-demo/ws`. Configure the proxy to strip `/slopd-demo` when forwarding both
 routes to the daemon.
+
+### Browser access
+
+The daemon also serves the web client. A browser pairs once: run `slopctl web pair`
+on the server, then open the printed link, or open the client and enter the
+six-digit code within five minutes. The browser keeps a session cookie;
+`slopctl web list` shows paired browsers and `slopctl web revoke ID` signs one out.
+
+Behind an HTTPS reverse proxy, set `SLOPD_WEB_URL` in the daemon's environment to the
+public address, for example `https://example.org/slopworld/`. The client may live under
+a path: it resolves `api/`, `ws`, `pair` and `media/` relative to its page, so strip
+the path prefix when forwarding to the daemon.
 
 ### Standalone CLI
 
 Install only `slopctl` on an administration machine or CI runner. Set `SLOPD_URL`
 and `SLOPD_TOKEN` for the remote daemon, then use commands such as `slopctl status`
-and `slopctl task wait ID`. No local daemon or game is required. Local log commands
+and `slopctl task wait ID`. No local daemon is required. Local log commands
 still read that machine's logs.
 
 ## Next steps

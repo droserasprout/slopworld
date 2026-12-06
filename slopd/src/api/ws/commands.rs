@@ -72,7 +72,7 @@ pub(super) async fn dispatch_client_msg(
     match cm {
         ClientMsg::Unsub { name } => {
             tx.set_row_delta(&name, false);
-            handle_unsub(name, subs).await;
+            handle_unsub(name, m, tx, subs).await;
             return true;
         }
         ClientMsg::Redraw { cols, rows } => {
@@ -125,15 +125,15 @@ pub(super) async fn dispatch_client_msg(
         admitted.store(true, Ordering::Relaxed);
         match cm {
             ClientMsg::Redraw { cols, rows } => handle_redraw(m, cap, cols.zip(rows)),
-            ClientMsg::Unsub { name } => handle_unsub(name, subs).await,
-            ClientMsg::Keys(req) => handle_keys(req, m, cap).await,
-            ClientMsg::Resize(req) => handle_resize(req, m, cap).await,
+            ClientMsg::Unsub { name } => handle_unsub(name, m, tx, subs).await,
+            ClientMsg::Keys(req) => handle_keys(req, m, cap, tx).await,
+            ClientMsg::Resize(req) => handle_resize(req, m, cap, tx).await,
             // Scroll requests are intercepted by ws_run so capture work can run in its bounded
             // lane without stopping command intake.
             ClientMsg::Sub { .. } | ClientMsg::Scroll(_) => {}
             ClientMsg::Mouse(req) => handle_mouse(req, m, cap).await,
-            ClientMsg::Paste(req) => handle_paste(req, m, cap).await,
-            ClientMsg::PastePrompt(req) => handle_prompt(req, m, cap).await,
+            ClientMsg::Paste(req) => handle_paste(req, m, cap, tx).await,
+            ClientMsg::PastePrompt(req) => handle_prompt(req, m, cap, tx).await,
             ClientMsg::Audio(req) => {
                 audio_reply = handle_audio(req, m, cap).await;
             }
@@ -214,11 +214,13 @@ async fn handle_sub(
     true
 }
 
-async fn handle_unsub(name: String, subs: &WsSubs) {
+async fn handle_unsub(name: String, m: &App, tx: &WsTx, subs: &WsSubs) {
+    // A connection that stops watching no longer keeps other viewers from sizing it.
+    m.sessions.release_terminal_size(&name, tx.connection);
     subs.lock().await.remove(&name);
 }
 
-async fn handle_keys(req: KeysReq, m: &App, cap: &Cap) {
+async fn handle_keys(req: KeysReq, m: &App, cap: &Cap, tx: &WsTx) {
     if !m.sessions.terminal_cap_ok(cap, &req.name, Level::Rw).await {
         return;
     }
@@ -227,11 +229,16 @@ async fn handle_keys(req: KeysReq, m: &App, cap: &Cap) {
     {
         return;
     }
+    m.sessions.claim_terminal_size(&req.name, tx.connection);
     m.sessions.send_keys(&req.name, req.keys, req.literal).await;
 }
 
-async fn handle_resize(req: ResizeReq, m: &App, cap: &Cap) {
+async fn handle_resize(req: ResizeReq, m: &App, cap: &Cap, tx: &WsTx) {
     if !m.sessions.terminal_cap_ok(cap, &req.name, Level::Rw).await {
+        return;
+    }
+    // Viewing alone never resizes a terminal another connection is typing in.
+    if !m.sessions.may_resize_terminal(&req.name, tx.connection) {
         return;
     }
     if let Err(e) = m.sessions.resize(&req.name, req.cols, req.rows).await {
@@ -256,7 +263,7 @@ async fn handle_mouse(req: MouseReq, m: &App, cap: &Cap) {
     m.sessions.send_mouse(&req.name, ev, req.count).await;
 }
 
-async fn handle_paste(req: PasteReq, m: &App, cap: &Cap) {
+async fn handle_paste(req: PasteReq, m: &App, cap: &Cap, tx: &WsTx) {
     if !m.sessions.terminal_cap_ok(cap, &req.name, Level::Rw).await {
         return;
     }
@@ -265,6 +272,7 @@ async fn handle_paste(req: PasteReq, m: &App, cap: &Cap) {
     {
         return;
     }
+    m.sessions.claim_terminal_size(&req.name, tx.connection);
     // Authorization is already complete. Report delivery errors so failed pastes are visible in the log.
     let result = if let Some(bytes) = req.image_data {
         if !cap.may_create() {
@@ -281,15 +289,12 @@ async fn handle_paste(req: PasteReq, m: &App, cap: &Cap) {
     }
 }
 
-async fn handle_prompt(req: PastePromptReq, m: &App, cap: &Cap) {
+async fn handle_prompt(req: PastePromptReq, m: &App, cap: &Cap, tx: &WsTx) {
     if !m.sessions.terminal_cap_ok(cap, &req.name, Level::Rw).await {
         return;
     }
-    if let Err(e) = m
-        .sessions
-        .paste_prompt(&req.name, &req.prompt, req.random_tips)
-        .await
-    {
+    m.sessions.claim_terminal_size(&req.name, tx.connection);
+    if let Err(e) = m.sessions.paste_prompt(&req.name, &req.prompt).await {
         tracing::warn!("prompt to {}: {e:#}", req.name);
     }
 }

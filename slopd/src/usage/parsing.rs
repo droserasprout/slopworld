@@ -16,13 +16,13 @@ pub(super) fn parse_openai(v: &Value) -> Snapshot {
     };
     let mut windows = Vec::new();
     for (field, fallback_key, fallback_label) in [
-        ("primary_window", OPENAI_SESSION, "session"),
-        ("secondary_window", OPENAI_WEEK, "weekly"),
+        ("primary_window", OPENAI_SESSION, "OpenAI session"),
+        ("secondary_window", OPENAI_WEEK, "OpenAI weekly"),
     ] {
         let w = &limits[field];
         let Some(pct) = percent(w) else { continue };
         let (key, label) = if w["limit_window_seconds"].as_u64() == Some(7 * 24 * 60 * 60) {
-            (OPENAI_WEEK, "weekly")
+            (OPENAI_WEEK, "OpenAI weekly")
         } else {
             (fallback_key, fallback_label)
         };
@@ -34,6 +34,7 @@ pub(super) fn parse_openai(v: &Value) -> Snapshot {
             amount: None,
             limit: None,
             resets_in: resets_in(w),
+            period_secs: w["limit_window_seconds"].as_u64().filter(|secs| *secs > 0),
         });
     }
 
@@ -87,7 +88,7 @@ pub(super) fn parse_credits(v: &Value) -> Snapshot {
         fetched_ms: unix_ms(),
         windows: vec![Window {
             key: OPENROUTER_BALANCE.into(),
-            label: "balance".into(),
+            label: "OpenRouter balance".into(),
             // With no purchased credits, the remaining balance is zero.
             // Show 100% spent so an empty account does not appear full.
             pct: if credits > 0.0 {
@@ -100,6 +101,7 @@ pub(super) fn parse_credits(v: &Value) -> Snapshot {
             limit: Some(wire_number(credits)),
             // Credits are bought rather than granted, so there is no reset to count to.
             resets_in: None,
+            period_secs: None,
         }],
         ..Default::default()
     }
@@ -114,7 +116,7 @@ pub(super) fn parse(v: &Value, plan: String) -> Snapshot {
     // these want reading in.
     if let Some(obj) = v.as_object() {
         for (name, w) in obj {
-            let Some((key, label)) = family(name) else {
+            let Some((key, label, period)) = family(name) else {
                 continue;
             };
             // A window the plan does not have is null, which is not an error.
@@ -130,6 +132,7 @@ pub(super) fn parse(v: &Value, plan: String) -> Snapshot {
                 amount: None,
                 limit: None,
                 resets_in: resets_in(w),
+                period_secs: Some(period),
             });
         }
     }
@@ -190,7 +193,7 @@ fn spend(v: &Value) -> Option<Window> {
 
     Some(Window {
         key: CLAUDE_SPEND.into(),
-        label: "extra usage".into(),
+        label: "Claude extra usage".into(),
         pct,
         unit: if limit.is_some() {
             Unit::Usd
@@ -201,6 +204,7 @@ fn spend(v: &Value) -> Option<Window> {
         limit,
         // Monthly, and the payload does not say when.
         resets_in: None,
+        period_secs: None,
     })
 }
 
@@ -217,21 +221,40 @@ fn budget(e: &Value) -> Option<f32> {
 }
 
 /// None for everything else in the payload, which is most of it.
-fn family(name: &str) -> Option<(String, String)> {
+/// A Claude window's key, label and length in seconds; the field name states the length.
+fn family(name: &str) -> Option<(String, String, u64)> {
+    const FIVE_HOURS: u64 = 5 * 60 * 60;
+    const WEEK: u64 = 7 * 24 * 60 * 60;
     if name == "five_hour" {
-        return Some((CLAUDE_SESSION.into(), "session".into()));
+        return Some((CLAUDE_SESSION.into(), "Claude session".into(), FIVE_HOURS));
     }
 
     if name == "seven_day" {
-        return Some((CLAUDE_WEEK.into(), "week".into()));
+        return Some((CLAUDE_WEEK.into(), "Claude weekly".into(), WEEK));
     }
     let model = name
         .strip_prefix("seven_day_")
         .filter(|model| !model.is_empty())?;
     Some((
         format!("claude_week_{model}"),
-        format!("week ({})", model.replace('_', " ")),
+        format!("Claude {} weekly", title_words(model)),
+        WEEK,
     ))
+}
+
+/// `oauth_apps` becomes `Oauth Apps`, so a model window reads like the built-in names.
+fn title_words(name: &str) -> String {
+    name.split('_')
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let mut chars = word.chars();
+            chars
+                .next()
+                .map(|first| first.to_uppercase().chain(chars).collect::<String>())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Read a percentage: 52.0 means 52%. Response headers use fractions instead.
@@ -250,7 +273,7 @@ fn percent(w: &Value) -> Option<f32> {
     ))
 }
 
-/// Absolute instants are converted here, so the mod never parses a date.
+/// Absolute instants are converted here, so clients never parse a date.
 fn resets_in(w: &Value) -> Option<u64> {
     for k in ["resets_in_seconds", "resetsInSeconds"] {
         if let Some(s) = w[k].as_u64() {

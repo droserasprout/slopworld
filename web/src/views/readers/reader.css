@@ -1,0 +1,86 @@
+.file-reader {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.reader-toolbar {
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+.reader-path {
+  flex: 1 1 10em;
+  overflow-wrap: anywhere;
+  color: var(--fg-muted);
+  font: var(--text-sm) var(--font-mono);
+}
+.reader-theme {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.reader-line-input {
+  width: 7em;
+}
+.reader-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  container-type: size;
+}
+.reader-source {
+  min-width: max-content;
+  margin: 0;
+  padding: var(--space-3) 0;
+  font: var(--text-md) / 1.6 var(--font-mono);
+  tab-size: 4;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.reader-line {
+  display: flex;
+}
+.reader-current-line {
+  background: var(--selection);
+}
+.reader-number {
+  flex: 0 0 5ch;
+  text-align: right;
+  padding-inline-end: var(--space-4);
+  color: var(--fg-muted);
+  user-select: none;
+}
+.reader-dimensions {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+/* Fit: the image shrinks into the pane, never past 100%. Actual: natural size, scrolled. */
+.reader-image-frame {
+  min-height: 100%;
+  box-sizing: border-box;
+  padding: var(--space-4);
+  display: grid;
+  place-items: center;
+}
+.reader-image-frame.actual {
+  width: max-content;
+  min-width: 100%;
+}
+.reader-image {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100cqh - 2 * var(--space-4));
+  cursor: zoom-in;
+  background: repeating-conic-gradient(var(--surface-3) 0 25%, var(--surface-2) 0 50%) 0 0 / 16px 16px;
+}
+.reader-image-frame.actual .reader-image {
+  max-width: none;
+  max-height: none;
+  cursor: zoom-out;
+}
+.reader-notice {
+  padding: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}

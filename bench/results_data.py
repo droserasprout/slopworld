@@ -97,63 +97,20 @@ def combined_run(directory, fallback):
     return records, sources
 
 
-def workload(directory):
-    fields = {}
-    for row in read(directory / "run.csv"):
-        if row["suite"] == "terminal" and row["key"] in (
-                "backend", "rate", "multiplier", "observed_contexts", "scroll_sources"):
-            fields[(row["phase"], row["key"])] = row["value"]
-    return fields
-
-
-def terminal_workloads_match(current, old, phase):
-    if any(current.get((phase, field)) != old.get((phase, field))
-           for field in ("backend", "rate", "multiplier")):
-        return False
-    if (terminal_context_without_session_count(current.get((phase, "observed_contexts"), "")) !=
-            terminal_context_without_session_count(old.get((phase, "observed_contexts"), ""))):
-        return False
-    if phase == "history":
-        sources = current.get((phase, "scroll_sources"))
-        return bool(sources) and sources == old.get((phase, "scroll_sources"))
-    return True
-
-
-def terminal_context_without_session_count(value):
-    """Session inventory is recorded, but is not part of the active-pane workload."""
-    return re.sub(r"(?<!\S)sessions=\d+\b", "sessions=*", value)
-
-
-def terminal_context_display(value):
-    return re.sub(r"(?<!\S)sessions=\d+\s*", "", value).strip()
-
-
-def comparison_key(key):
-    suite, phase, case, metric, stat, unit = key
-    if suite == "terminal":
-        case = terminal_context_without_session_count(case)
-    return suite, phase, case, metric, stat, unit
-
-
-def gamefree_environment(directory):
+def run_environment(directory):
     return {row["key"]: row["value"] for row in read(directory / "run.csv")
-            if row["suite"] == "gamefree" and row["phase"] == ""}
+            if row["suite"] == "all" and row["phase"] == ""}
 
 
 def metric_display(item, suite, metric, stat, unit):
-    value, deviation, _, status = item
-    if suite == "terminal" and metric.startswith("latency/") and stat != "n" and status != "complete":
-        return "withheld"
-    converted = (lambda number: number / 1000) if suite == "terminal" and metric.startswith("latency/") and unit == "us" else (lambda number: number)
-    shown_unit = "ms" if suite == "terminal" and metric.startswith("latency/") and unit == "us" else unit
-    precision = 0 if unit == "count" or metric == "wire_size" else (
-        6 if metric in ("paint/text-layout-time", "paint/text-draw-time") else 3)
-    shown = f"{converted(value):.{precision}f}"
+    value, deviation, _, _ = item
+    precision = 0 if unit == "count" or metric == "wire_size" else 3
+    shown = f"{value:.{precision}f}"
     if deviation is not None:
         # Count deviations retain a decimal even when their median is integral.
         deviation_precision = max(1, precision)
-        shown += f" ± {converted(deviation):.{deviation_precision}f}"
-    return f"{shown} {shown_unit}"
+        shown += f" ± {deviation:.{deviation_precision}f}"
+    return f"{shown} {unit}"
 
 
 def metadata_display(key, raw):
@@ -187,14 +144,8 @@ def render(directory, baseline=None, mode="absolute", latest=False, fallback=Non
         raise ValueError("relative report needs a baseline run")
     if baseline and not old:
         raise ValueError(f"no metrics.csv measurements in baseline {baseline}")
-    current_workload = workload(directory)
-    old_workload = workload(baseline) if baseline else {}
-    old_by_comparison = {}
-    for key in old:
-        old_by_comparison.setdefault(comparison_key(key), []).append(key)
-    current_comparison_keys = {comparison_key(key) for key in data}
-    current_environment = gamefree_environment(directory)
-    old_environment = gamefree_environment(baseline) if baseline else {}
+    current_environment = run_environment(directory)
+    old_environment = run_environment(baseline) if baseline else {}
     lines = ["# Latest benchmark report" if latest else "# Benchmark report"]
     if not latest:
         lines += ["", f"Run: `{directory.name}`."]
@@ -202,14 +153,9 @@ def render(directory, baseline=None, mode="absolute", latest=False, fallback=Non
         lines.append(f"Baseline: `{baseline.name}`. Change is (run / baseline − 1) × 100%; negative means a smaller value.")
     elif baseline:
         lines.append("Change is (run / baseline − 1) × 100%; negative means a smaller value.")
-    lines += ["", "Median is across repetitions of each reported statistic; ± is sample standard deviation when n > 1.",
-              "Terminal latency percentiles with partial or censored observations are withheld.", ""]
-    if any(key[0] == "terminal" for key in data):
-        lines.insert(-1, "Terminal latency ends at Unity frame end before presentation; it correlates the next changed frame, not verified echo. History samples are consumed movements, not injected wheel ticks.")
-        if baseline:
-            lines.insert(-1, "Terminal comparisons use the active viewport context and input settings. Background session load can still affect results.")
-    if any(key[0] in ("daemon", "mod", "ipc") for key in data):
-        lines.insert(-1, "Game-free p50/p95 values describe warmed benchmark batches. They do not measure game FPS or input-to-display latency.")
+    lines += ["", "Median is across repetitions of each reported statistic; ± is sample standard deviation when n > 1.", ""]
+    if any(key[0] in ("daemon", "ipc") for key in data):
+        lines.insert(-1, "p50/p95 values describe warmed benchmark batches. They do not measure input-to-display latency.")
     if fallback:
         lines += ["This snapshot combines separately captured phases. Each metric uses one source; current phases replace the same phases in the saved fallback run.",
                   "", "| Suite / phase | Source |", "| --- | --- |"]
@@ -226,13 +172,12 @@ def render(directory, baseline=None, mode="absolute", latest=False, fallback=Non
         header = "| Suite / phase / case / metric | Statistic | Change | n | Status |"
         separator = "| --- | --- | ---: | ---: | --- |"
     lines += [header, separator]
-    keys = set(data) | {key for key in old if comparison_key(key) not in current_comparison_keys}
+    keys = set(data) | set(old)
     for key in sorted(keys):
         suite, phase, case, metric, stat, unit = key
         item = data.get(key)
         if item is None:
-            shown_case = terminal_context_display(case) if suite == "terminal" else case
-            label = " / ".join(part for part in (suite, phase, shown_case, metric) if part).replace("|", "\\|")
+            label = " / ".join(part for part in (suite, phase, case, metric) if part).replace("|", "\\|")
             prior = old[key]
             if mode == "relative":
                 lines.append(f"| {label} | {stat} | missing | 0 | missing |")
@@ -240,22 +185,17 @@ def render(directory, baseline=None, mode="absolute", latest=False, fallback=Non
                 lines.append(f"| {label} | {stat} | {metric_display(prior, suite, metric, stat, unit)} | — | — | 0 | missing |")
             continue
         value, _, count, status = item
-        shown_case = terminal_context_display(case) if suite == "terminal" else case
-        label = " / ".join(part for part in (suite, phase, shown_case, metric) if part).replace("|", "\\|")
+        label = " / ".join(part for part in (suite, phase, case, metric) if part).replace("|", "\\|")
         shown = metric_display(item, suite, metric, stat, unit)
         if baseline:
-            if suite == "terminal":
-                compatible = terminal_workloads_match(current_workload, old_workload, phase)
-            else:
-                compatible = all(
-                    current_environment.get(field) and
-                    current_environment[field] == old_environment.get(field)
-                    for field in ("build", "system", "machine", "cpu_count", "host"))
-            matches = old_by_comparison.get(comparison_key(key), [])
-            prior = old[matches[0]] if compatible and len(matches) == 1 else None
+            compatible = all(
+                current_environment.get(field) and
+                current_environment[field] == old_environment.get(field)
+                for field in ("build", "system", "machine", "cpu_count", "host"))
+            prior = old.get(key) if compatible else None
             prior_shown = "—" if prior is None else metric_display(prior, suite, metric, stat, unit)
             change = "incompatible workload" if not compatible else (
-                "—" if prior is None or prior[0] == 0 or shown == "withheld" or
+                "—" if prior is None or prior[0] == 0 or
                 prior[3] != "complete" or status != "complete"
                 else f"{(value / prior[0] - 1) * 100:+.2f}%")
             if mode == "relative":
@@ -267,8 +207,7 @@ def render(directory, baseline=None, mode="absolute", latest=False, fallback=Non
     if outcomes:
         lines += ["", "## Outcomes", "", "| Suite / phase / case | Repeat | Outcome | Count |", "| --- | ---: | --- | ---: |"]
         for row in sorted(outcomes, key=lambda r: (r["suite"], r["phase"], r["case"], r["outcome"])):
-            case = terminal_context_display(row["case"]) if row["suite"] == "terminal" else row["case"]
-            label = " / ".join(part for part in (row["suite"], row["phase"], case) if part)
+            label = " / ".join(part for part in (row["suite"], row["phase"], row["case"]) if part)
             lines.append(f"| {label} | {row['repeat']} | {row['outcome']} | {row['count']} |")
     if metadata:
         lines += ["", "## Run details", "", "| Suite / phase | Field | Value |", "| --- | --- | --- |"]
@@ -276,8 +215,7 @@ def render(directory, baseline=None, mode="absolute", latest=False, fallback=Non
             if latest and row["key"] == "started":
                 continue
             label = " / ".join(part for part in (row["suite"], row["phase"]) if part)
-            raw = terminal_context_display(row["value"]) if row["suite"] == "terminal" and row["key"] == "observed_contexts" else row["value"]
-            value = metadata_display(row["key"], raw)
+            value = metadata_display(row["key"], row["value"])
             lines.append(f"| {label} | {row['key']} | {value} |")
     lines.append("")
     return "\n".join(lines)

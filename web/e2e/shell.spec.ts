@@ -1,0 +1,125 @@
+import { expect, type Page, test } from "@playwright/test";
+
+// The workspace shell: view history, Ctrl+sidebar key, the rebindable sidebar session
+// keys, the top bar's item menu and the per-page Settings commands.
+
+test.beforeEach(async ({ page }) => {
+  page.on("pageerror", (error) => console.error(error));
+  await page.goto(process.env.SLOPWORLD_E2E_URL!);
+  await expect(page.locator(".status")).toHaveText("connected");
+});
+
+const tree = (page: Page) => page.getByRole("tree", { name: "Agents" });
+const tabButton = (page: Page, name: string) =>
+  page.getByRole("navigation", { name: "Sidebar tabs" }).getByRole("button", { name, exact: true });
+const sidebarPane = (page: Page) => page.locator(".sidebar-pane");
+
+async function palette(page: Page, title: string) {
+  await page.keyboard.press("Control+`");
+  const dialog = page.getByRole("dialog", { name: "Command palette" });
+  await dialog.getByRole("textbox").fill(title);
+  await dialog.getByText(title, { exact: true }).click();
+}
+
+test("View: Back and Forward and Ctrl+sidebar key return to earlier views", async ({ page }) => {
+  if ((await tabButton(page, "Files").getAttribute("aria-expanded")) !== "true") await tabButton(page, "Files").click();
+  const root = page.locator("aside .browse-heading").filter({ hasText: "E2E-Checkout" });
+  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
+  await page.locator("aside .browse-row").filter({ hasText: "notes.md" }).click();
+  await expect(page.locator(".topbar-context")).toContainText("notes.md");
+
+  await tabButton(page, "Git").click();
+  await expect(sidebarPane(page)).toHaveAttribute("aria-label", "Git");
+  await palette(page, "View: Back");
+  await expect(sidebarPane(page)).toHaveAttribute("aria-label", "Files");
+  await expect(page.locator(".topbar-context")).toContainText("notes.md");
+  await palette(page, "View: Forward");
+  await expect(sidebarPane(page)).toHaveAttribute("aria-label", "Git");
+
+  // Ctrl+F2 shows the Files view's last target from anywhere.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("Shift+Slash");
+  await expect(page.locator(".topbar-context")).toContainText("Keyboard shortcuts");
+  await page.keyboard.press("Control+F2");
+  await expect(sidebarPane(page)).toHaveAttribute("aria-label", "Files");
+  await expect(page.locator(".topbar-context")).toContainText("notes.md");
+});
+
+test("tree session keys run only with the tree focused, and the top bar opens the item menu", async ({ page }) => {
+  const shell = tree(page)
+    .locator("[data-session]")
+    .filter({ has: page.getByText("E2E-Shell", { exact: true }) });
+  await shell.click();
+  await expect(page.locator(".topbar-context")).toContainText("E2E-Shell");
+
+  // L typed into a field is not a shortcut; L in the tree labels the row. (Typing
+  // into the shared shell's terminal would leave input behind for other specs.)
+  await page.keyboard.press("Control+`");
+  const search = page.getByRole("dialog", { name: "Command palette" }).getByRole("textbox");
+  await search.press("l");
+  await expect(search).toHaveValue("l");
+  await expect(page.getByRole("dialog", { name: "Change session label" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("F1");
+  await page.keyboard.press("l");
+  const label = page.getByRole("dialog", { name: "Change session label" });
+  await expect(label).toBeVisible();
+  await label.getByRole("button", { name: "Cancel" }).click();
+
+  await page.locator(".topbar-context").click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Edit label" })).toBeVisible();
+  await page.keyboard.press("Escape");
+});
+
+test("the palette has a command per Settings page and the View names", async ({ page }) => {
+  await palette(page, "Settings: Appearance - Terminal");
+  await expect(page.locator(".settings-page h2")).toHaveText("Appearance › Terminal");
+  await page.keyboard.press("Control+`");
+  const dialog = page.getByRole("dialog", { name: "Command palette" });
+  await dialog.getByRole("textbox").fill("View: Toggle");
+  for (const title of [
+    "View: Toggle Board",
+    "View: Toggle Sidebar",
+    "View: Toggle Terminal",
+    "View: Toggle Open files",
+  ]) {
+    await expect(dialog.getByText(title, { exact: true })).toBeVisible();
+  }
+});
+
+test("the palette lists recent commands first and keeps a level's filter when going back", async ({ page }) => {
+  await palette(page, "View: Zoom In");
+  await palette(page, "View: Zoom Out");
+  await page.keyboard.press("Control+`");
+  const dialog = page.getByRole("dialog", { name: "Command palette" });
+  await expect(dialog.locator(".palette-group").first()).toHaveText("Recently");
+  await expect(dialog.locator(".palette-item").first()).toContainText("View: Zoom Out");
+  await expect(dialog.locator(".palette-item").nth(1)).toContainText("View: Zoom In");
+
+  // A picker opens as a level with its prompt; Escape returns with the query kept.
+  const query = dialog.getByRole("textbox");
+  await query.fill("project edit");
+  await expect(dialog.locator(".palette-item").first()).toContainText("Project: Edit");
+  await query.press("Enter");
+  await expect(dialog.locator(".palette-prompt")).toHaveText("Project: Edit:");
+  await expect(dialog.locator(".palette-item").filter({ hasText: "E2E" }).first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog.locator(".palette-prompt")).toHaveCount(0);
+  await expect(dialog.getByRole("textbox")).toHaveValue("project edit");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
+
+test("the SlopWorld mark's menu and Help: Hint show the persona core's bubble", async ({ page }) => {
+  const bubble = page.locator(".bubble");
+  await page.getByRole("button", { name: "Daemon status" }).click();
+  await page.getByRole("menuitem", { name: "Hint", exact: true }).click();
+  await expect(bubble).toBeVisible();
+  await expect(bubble).not.toHaveText("");
+  await expect(bubble).toBeHidden({ timeout: 15000 });
+  await palette(page, "Help: Hint");
+  await expect(bubble).toBeVisible();
+  const box = (await bubble.boundingBox())!;
+  const mark = (await page.locator(".statusbar-mark").boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(mark.y);
+});

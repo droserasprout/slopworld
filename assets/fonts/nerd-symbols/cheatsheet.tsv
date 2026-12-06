@@ -1,6 +1,5 @@
 # Codicons cheatsheet for the bundled Nerd Fonts 3.5.1 font.
 # Source: https://raw.githubusercontent.com/ryanoasis/nerd-fonts/b894ea7803af6aade63d60a4381e006098ec9c4d/glyphnames.json
-# Licenses: ../../../licenses/nerd-fonts/
 # Glyph previews require a Nerd Font; names and codepoints remain searchable in any font.
 glyph	codepoint	character
 cod-account	U+EB99	

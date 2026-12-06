@@ -1,9 +1,9 @@
 # Configuration ownership
 
 The daemon owns machine settings, workspace records, and the local endpoint
-descriptor. Saved remote endpoint credentials belong to the launcher. Clients
-default to `local`; `--endpoint` selects a named endpoint for one invocation. The mod owns offline profile
-preferences and reads `endpoints/local.toml` for credentials; daemon edits go through APIs.
+descriptor. `slopctl endpoint add` saves remote endpoint credentials. Clients
+default to `local`; `--endpoint` selects a named endpoint for one invocation. Daemon
+edits go through APIs.
 [Paths](ops-paths.md) owns locations.
 
 `config/` owns validation and client views; `storage/` owns records and recovery.
@@ -38,6 +38,11 @@ changes afterward. Root and library operations cannot accept each other's revisi
 Exclusive admission reloads before authorization under the session write guard;
 shared admission checks freshness before the read guard. Owned asynchronous work
 retains the configuration scope that authorized it.
+
+`application/client_preferences.rs` owns the independent client preference
+document under the configuration root. Its shared layer and device overlays use
+one persisted revision, with atomic replacement before accepted state and the
+invalidation event publish. The client owns preference JSON and overlay rules.
 
 Use production stores and transaction owners in fixtures. See [projects](daemon-projects.md),
 [worktrees](daemon-worktrees.md), [lifecycle](daemon-session-lifecycle.md), and

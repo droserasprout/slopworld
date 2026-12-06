@@ -55,9 +55,8 @@ pub(super) async fn load_library(
         let text = tokio::fs::read_to_string(&path)
             .await
             .with_context(|| format!("reading library item {}", path.display()))?;
-        let mut item: LibraryItemCfg = toml::from_str(&text)
+        let item: LibraryItemCfg = toml::from_str(&text)
             .with_context(|| format!("parsing library item {}", path.display()))?;
-        item.builtin = false;
         if item.kind != kind {
             bail!(
                 "library item file {} has kind {:?}, but belongs in {:?}",

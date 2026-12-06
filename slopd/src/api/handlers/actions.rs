@@ -25,7 +25,7 @@ pub(crate) async fn run(
     reply(json!({ "ok": true, "session": session }))
 }
 
-/// Run a non-interactive Files or Git action. Return a short result for a game message.
+/// Run a non-interactive Files or Git action. Return a short result for a client notice.
 /// Validate project paths against their project. All file actions execute on the host.
 /// Interactive actions use `/api/run` because their terminals need tmux sessions and persistent screens.
 pub(crate) async fn file_action(

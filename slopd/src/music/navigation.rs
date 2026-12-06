@@ -1,7 +1,7 @@
-//! Resolve shared transport using the accepted selection, SongDef order and station catalog.
+//! Resolve shared transport using the accepted selection and the station catalog.
 
 use super::request::{Direction, Source};
-use crate::{jukebox::Catalog, ost};
+use crate::jukebox::Catalog;
 use anyhow::{Context, Result, bail};
 use rand::Rng;
 
@@ -21,12 +21,6 @@ impl Direction {
         Ok(index)
     }
 
-    pub(super) fn track(self, track: Option<&str>) -> Result<String> {
-        let current = ost::tracks().position(|id| Some(id) == track);
-        let next = self.index(ost::tracks().len(), current)?;
-        Ok(ost::tracks().nth(next).context("No bundled OST")?.into())
-    }
-
     pub(super) fn navigate(
         self,
         current: Option<&Source>,
@@ -34,23 +28,22 @@ impl Direction {
         hidden: &std::collections::HashSet<String>,
     ) -> Result<Source> {
         let (station, stream) = match current {
-            Some(Source::Track(track)) => return self.track(Some(track)).map(Source::Track),
-            None => return self.track(None).map(Source::Track),
             Some(Source::Spotify) => bail!("Use ncspot to navigate Spotify tracks."),
-            Some(Source::Station { station, stream }) => (station, stream),
+            Some(Source::Station { station, stream }) => (Some(station), Some(stream)),
+            None => (None, None),
         };
         let rate = catalog
             .stations
             .iter()
-            .find(|s| s.id == *station)
-            .and_then(|s| s.streams.iter().find(|s| s.key == *stream))
+            .find(|s| Some(&s.id) == station)
+            .and_then(|s| s.streams.iter().find(|s| Some(&s.key) == stream))
             .map(|s| s.rate);
         let stations: Vec<_> = catalog
             .stations
             .iter()
             .filter(|s| !hidden.contains(&s.id))
             .collect();
-        let current = stations.iter().position(|s| s.id == *station);
+        let current = stations.iter().position(|s| Some(&s.id) == station);
         let index = self.index(stations.len(), current)?;
         let next = stations.get(index).context("No stations available.")?;
         let rate = rate.unwrap_or(next.default_rate);

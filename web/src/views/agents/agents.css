@@ -1,0 +1,119 @@
+.agent-sidebar,
+.agent-form,
+.agent-fields,
+.agent-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.agent-sidebar {
+  padding: var(--space-3);
+}
+.agent-workspace {
+  height: 100%;
+  overflow: auto;
+  padding: var(--space-5);
+}
+.agent-fields {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.agent-fields legend {
+  padding: 0;
+  margin-bottom: var(--space-2);
+  font-weight: 600;
+}
+.agent-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+  gap: var(--space-3);
+}
+.agent-toolbar,
+.agent-checks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+.agent-toolbar .field {
+  flex-direction: row;
+  align-items: center;
+}
+.agent-checks {
+  max-height: 12rem;
+  overflow-y: auto;
+}
+.agent-form textarea {
+  resize: vertical;
+}
+.agent-mounts,
+.agent-preview {
+  padding: var(--space-3);
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+.agent-mounts ul {
+  padding-inline-start: var(--space-5);
+}
+.agent-preview ul {
+  padding-inline-start: var(--space-5);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.agent-grow {
+  flex: 1;
+  min-width: 0;
+}
+.agent-group {
+  margin: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
+.agent-empty {
+  padding: var(--space-3);
+  color: var(--fg-muted);
+}
+.agent-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.agent-list > li + li {
+  margin-top: var(--space-2);
+}
+.agent-meta {
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+}
+small.agent-meta {
+  display: block;
+}
+.agent-session-row {
+  display: flex;
+  align-items: center;
+}
+.agent-session-row .session {
+  flex: 1;
+  min-width: 0;
+}
+.agent-more {
+  flex: none;
+  color: var(--fg-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+}
+.agent-more:hover,
+.agent-more:focus-visible {
+  color: var(--fg);
+  background: var(--surface-2);
+}
+.agent-attention {
+  color: var(--warning);
+  margin-left: auto;
+}

@@ -45,7 +45,7 @@ async fn maintenance_reloads_library_and_accepts_shutdown() {
         app.config_authority
             .snapshot()
             .await
-            .library_items_all()
+            .library
             .iter()
             .any(|item| item.name == "new")
     );

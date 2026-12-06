@@ -40,7 +40,7 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
 """
         )
         stub.chmod(0o755)
-        for tool in ('cargo', 'dotnet', 'uv', 'runner', 'slopctl', 'container', 'sidecar'):
+        for tool in ('cargo', 'uv', 'npm', 'container'):
             (self.directory / tool).symlink_to(stub)
         self.env = os.environ.copy()
         # Make results independent of the caller's selected build/profile/tool settings.
@@ -80,11 +80,6 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
                 str(output / 'rust.filtered.cobertura.xml'),
             },
         )
-        self.run_recipe(f'COVERAGE_DIR={output}', 'mod-coverage')
-        coverlet = next(call['args'] for call in self.calls('dotnet') if 'coverlet' in call['args'])
-        self.assertIn('**/mod/Tests/**/*.cs', coverlet)
-        self.assertIn('**/Client/Generated/Slopworld.cs', coverlet)
-        self.assertEqual(coverlet[-1], str(output / 'csharp.cobertura.xml'))
 
     def test_failed_coverage_cleanup_prevents_collection_and_reports(self) -> None:
         self.env['RECIPE_TEST_FAIL'] = 'cargo'
@@ -95,7 +90,7 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
     def test_parallel_ci_jobs_check_out_the_same_resolved_commit(self) -> None:
         workflow = yaml.safe_load((ROOT / '.github/workflows/test.yml').read_text())
         jobs = workflow['jobs']
-        for name in ('rust', 'tools', 'mod'):
+        for name in ('rust', 'tools', 'client'):
             with self.subTest(job=name):
                 self.assertEqual(jobs[name]['needs'], 'revision')
                 checkout = next(
@@ -103,12 +98,12 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
                 )
                 self.assertEqual(checkout['with']['ref'], '${{ needs.revision.outputs.commit }}')
 
-    def test_sidecar_tests_preserve_rust_test_arguments(self) -> None:
-        self.run_recipe('sidecar-test', '--', '--skip', 'filter with spaces')
+    def test_daemon_tests_preserve_rust_test_arguments(self) -> None:
+        self.run_recipe('daemon-test', '--', '--skip', 'filter with spaces')
         (cargo,) = self.calls('cargo')
         self.assertEqual(cargo['args'][-3:], ['--', '--skip', 'filter with spaces'])
 
-    def test_ci_tools_runs_every_tool_suite_without_compiling_rust_or_csharp(self) -> None:
+    def test_ci_tools_runs_every_tool_suite_without_compiling_rust(self) -> None:
         self.run_recipe('ci-tools')
         args = [call['args'] for call in self.calls('uv')]
         for suite in (
@@ -118,11 +113,6 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
             self.assertTrue(any(suite in call for call in args), suite)
         self.assertEqual(self.calls('cargo'), [])
         self.assertIn(['run', '--locked', 'python', '-m', 'pytest', '--quiet'], args)
-        self.assertEqual(self.calls('dotnet'), [])
-
-    def test_csharp_lint_does_not_compile_the_mod(self) -> None:
-        self.run_recipe('mod-lint')
-        self.assertFalse(any('build' in call['args'] for call in self.calls('dotnet')))
 
     def test_pytest_selection_preserves_spaces_in_arguments(self) -> None:
         self.run_recipe('tools-test', 'tools/recipes', '-k', 'release or failure')
@@ -143,12 +133,15 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         (call,) = self.calls('uv')
         self.assertEqual(call['args'][-6:], ['--suite', 'daemon', '--build', 'release', '--run', 'trial with spaces'])
 
-    def test_sidecar_image_builds_its_launcher_and_preserves_source_path(self) -> None:
-        self.run_recipe(f'SLOPCAR={self.directory / "sidecar"}', 'sidecar-image')
-        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
-        self.assertEqual([call['tool'] for call in calls], ['cargo', 'sidecar'])
-        self.assertEqual(calls[0]['cwd'], str(ROOT / 'slopcar'))
-        self.assertEqual(calls[1]['args'], ['build', '--source', str(ROOT)])
+    def test_docker_image_builds_from_the_checkout_root(self) -> None:
+        self.env['CONTAINER'] = 'container'
+        self.run_recipe('docker-image', 'slopd:test')
+        (call,) = self.calls('container')
+        self.assertEqual(call['cwd'], str(ROOT))
+        self.assertEqual(call['args'][0], 'build')
+        self.assertEqual(call['args'][-1], '.')
+        self.assertIn('docker/Dockerfile', call['args'])
+        self.assertIn('slopd:test', call['args'])
 
     def test_distribution_recipes_pass_the_distribution_to_their_tools(self) -> None:
         for distribution in ('arch', 'debian', 'fedora'):
@@ -169,10 +162,6 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         for what in ('arch', 'debian', 'fedora'):
             self.assertIn(what, help_text)
         self.assertFalse(self.log.exists())
-        self.env['RECIPE_TEST_FAIL'] = 'cargo'
-        self.run_recipe(f'SLOPCAR={self.directory / "sidecar"}', 'sidecar-image', success=False)
-        self.assertEqual(len(self.calls('cargo')), 1)
-        self.assertEqual(self.calls('sidecar'), [])
 
     def test_release_build_uses_environment_and_command_override(self) -> None:
         self.env['BUILD'] = 'debug'
@@ -182,35 +171,10 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         self.assertEqual(call['env']['BUILD'], 'release')
         self.assertEqual(call['cwd'], str(ROOT / 'slopd'))
 
-    def test_mod_build_uses_game_root_and_preserves_reference_override(self) -> None:
-        self.env.pop('MANAGED', None)
-        game = self.directory / 'Steam game'
-        self.run_recipe(f'RIMWORLD={game}', 'VERSION=1.2.3', 'mod-build')
-        self.assertIn(f'-p:RimWorldManaged={game}', self.calls('dotnet')[-1]['args'])
-        self.log.unlink()
-        managed = self.directory / 'custom references'
-        self.run_recipe(f'RIMWORLD={game}', f'MANAGED={managed}', 'VERSION=1.2.3', 'mod-build')
-        self.assertIn(f'-p:RimWorldManaged={managed}', self.calls('dotnet')[-1]['args'])
-
-    def test_ci_mod_compiles_with_references_without_using_the_installed_game(self) -> None:
-        self.env['MANAGED'] = '/missing game'
-        self.run_recipe('ci-mod')
-        (mod,) = [call for call in self.calls('dotnet') if 'mod/Source/SlopWorld/SlopWorld.csproj' in call['args']]
-        self.assertIn('-p:UseRimRef=true', mod['args'])
-        self.assertIn('Release', mod['args'])
-        self.assertFalse(any(arg.startswith('-p:RimWorldManaged=') for arg in mod['args']))
-        self.assertFalse(any('--game-bindings' in call['args'] for call in self.calls('dotnet')))
-
-    def test_build_overrides_preserve_frozen_flags_and_custom_paths(self) -> None:
+    def test_build_overrides_preserve_frozen_flags(self) -> None:
         self.run_recipe('BUILD=release', 'CARGOFLAGS=--release --frozen', 'daemon-build')
         (call,) = self.calls('cargo')
         self.assertEqual(call['args'], ['build', '--quiet', '--locked', '--release', '--frozen'])
-        self.log.unlink()
-        # install-mod also copies its runner, desktop entry and icon using the real installer.
-        self.env['XDG_DATA_HOME'] = str(self.directory / 'data')
-        self.run_recipe(f'BIN={self.directory / "installed-bin"}', f'RUNNER={self.directory / "runner"}', 'install-mod')
-        installer = next(call for call in self.calls('uv') if 'tools.host.install_mod' in call['args'])
-        self.assertIn(str(self.directory / 'runner'), installer['args'])
 
     def test_rust_cache_wrapper_discovery_and_explicit_overrides(self) -> None:
         (self.directory / 'sccache').symlink_to(self.directory / 'stub')
@@ -226,172 +190,49 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
                 self.assertEqual(call['env']['RUSTC_WRAPPER'], wrapper)
                 self.assertEqual(call['env']['SCCACHE_DIR'], '/custom/cache')
 
-    def test_logs_delegate_path_and_mode_selection_to_slopctl(self) -> None:
-        self.run_recipe(f'SLOPCTL={self.directory / "slopctl"}', 'logs', '--sidecar')
-        (call,) = self.calls('slopctl')
-        self.assertEqual(call['args'], ['--sidecar', 'logs', 'game', '--follow'])
-        self.assertEqual(self.run_recipe('--evaluate', 'LOG').stdout.strip(), '')
-
-    def test_sidecar_launch_passes_explicit_mode_and_shared_profile_override(self) -> None:
-        self.run_recipe(f'RUNNER={self.directory / "runner"}', 'PROFILE=/chosen profile', 'sidecar-run')
-        (call,) = self.calls('runner')
-        self.assertEqual(call['args'][-2:], ['--profile', '/chosen profile'])
-        self.assertEqual(call['args'][:2], ['--sidecar', '--game'])
-        self.log.unlink()
-        self.run_recipe(f'RUNNER={self.directory / "runner"}', 'sidecar-run')
-        (call,) = self.calls('runner')
-        self.assertEqual(call['args'][:2], ['--sidecar', '--game'])
-        self.assertNotIn('--profile', call['args'])
-
-    def test_trace_recipe_queries_the_launcher_profile(self) -> None:
-        self.run_recipe(
-            f'RUNNER={self.directory / "runner"}', 'trace-capture', 'true', '', '--output', 'trace with spaces.log'
-        )
-        (call,) = self.calls('runner')
-        self.assertEqual(call['args'], ['--sidecar', 'paths', 'profile'])
-        (capture,) = self.calls('uv')
-        self.assertEqual(capture['args'][-2:], ['--output', 'trace with spaces.log'])
-
-    def test_terminal_benchmark_builds_the_selected_launcher_before_running(self) -> None:
-        self.run_recipe('BUILD=release', 'bench-terminal')
-        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
-        self.assertEqual([call['tool'] for call in calls], ['cargo', 'uv'])
-        self.assertEqual(calls[0]['args'], ['build', '--quiet', '--locked', '--release'])
-        self.assertIn('bench/terminal-input/terminal-input-bench.py', calls[1]['args'])
-
     def test_invalid_build_fails_before_running_commands(self) -> None:
         result = self.run_recipe('BUILD=fast', 'daemon-build', success=False)
         self.assertIn('BUILD must be exactly debug or release', result.stderr)
         self.assertFalse(self.log.exists())
 
-    def test_refresh_is_explicit_and_stages_licenses_last(self) -> None:
+    def test_refresh_is_explicit_and_regenerates_licenses_last(self) -> None:
         self.env['CARGO_TARGET_DIR'] = str(self.directory / 'other targets')
         self.run_recipe('generate-all')
         modules = [call['args'][call['args'].index('-m') + 1] for call in self.calls('uv')]
-        self.assertEqual(modules[-1], 'tools.licenses.stage_licenses')
+        self.assertEqual(modules[0], 'tools.cli_completions')
+        self.assertEqual(modules[-1], 'tools.licenses.client_attributions')
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
-        self.assertEqual([call['tool'] for call in calls[:5]], ['uv', 'cargo', 'cargo', 'cargo', 'uv'])
-        self.assertEqual(modules[:2], ['tools.assets.clown_nose', 'tools.cli_completions'])
+        self.assertEqual([call['tool'] for call in calls[:2]], ['cargo', 'uv'])
         self.assertEqual(
             [(Path(call['cwd']).name, call['args']) for call in self.calls('cargo')],
-            [
-                ('slopd', ['build', '--quiet', '--locked']),
-                ('slopcar', ['build', '--quiet', '--locked']),
-                (
-                    ROOT.name,
-                    [
-                        'build',
-                        '--manifest-path',
-                        'slopweb/host/Cargo.toml',
-                        '--target-dir',
-                        'target',
-                        '--locked',
-                        '--release',
-                        '--quiet',
-                    ],
-                ),
-            ],
+            [('slopd', ['build', '--quiet', '--locked'])],
         )
-        self.assertEqual(self.calls('dotnet'), [])
-        self.assertIn('tools.licenses.sidecar_licenses', modules)
-        for module in ('emoji', 'emoji_atlas', 'fileicons', 'ost_manifest'):
-            self.assertIn(f'tools.assets.{module}', modules)
+        for module in ('tools.assets.appicon', 'tools.licenses.client_attributions'):
+            self.assertIn(module, modules)
         self.assertFalse(any('lock' in call['args'] for call in self.calls('uv')))
 
-    def test_lock_refresh_updates_every_graph_before_staging_notices(self) -> None:
+    def test_lock_refresh_updates_every_graph_before_regenerating_notices(self) -> None:
         self.run_recipe('deps-update')
-        (cargo,) = self.calls('cargo')
-        self.assertEqual(cargo['cwd'], str(ROOT))
-        self.assertEqual(cargo['args'], ['update'])
-        dotnet = self.calls('dotnet')
-        web_projects = subprocess.run(
-            ['rg', '--files', 'slopweb', '-g', '*.csproj'], cwd=ROOT, check=True, capture_output=True, text=True
-        ).stdout.splitlines()
         self.assertEqual(
-            [call['args'][1] for call in dotnet],
+            [(call['cwd'], call['args']) for call in self.calls('cargo')],
+            [(str(ROOT), ['update']), (str(ROOT / 'web/src-tauri'), ['update'])],
+        )
+        self.assertEqual(
+            [(call['cwd'], call['args'][:4]) for call in self.calls('npm')],
             [
-                'mod/Dependencies/Runtime.csproj',
-                'mod/Source/SlopWorld/SlopWorld.csproj',
-                'mod/Tests/SlopWorld.Tests.csproj',
-                'bench/ipc/csharp/IpcBench.csproj',
-                *sorted(web_projects),
+                (str(ROOT / 'web'), ['exec', '--no', '--', 'ncu']),
+                (str(ROOT / 'web'), ['install', '--no-audit', '--no-fund']),
             ],
         )
-        self.assertTrue(all('--force-evaluate' in call['args'] for call in dotnet))
-        self.assertTrue(all('-p:RestoreLockedMode=false' in call['args'] for call in dotnet))
         uv = self.calls('uv')
         self.assertEqual(uv[0]['args'], ['lock', '--upgrade'])
-        self.assertEqual(
-            [call['args'][-1] for call in uv[-2:]],
-            ['tools.licenses.web_licenses', 'tools.licenses.stage_licenses'],
-        )
+        self.assertEqual(uv[-1]['args'][-1], 'tools.licenses.client_attributions')
 
     def test_failed_relock_does_not_publish_new_notices(self) -> None:
         self.env['RECIPE_TEST_FAIL'] = 'cargo'
         self.run_recipe('deps-update', success=False)
         self.assertEqual(len(self.calls('cargo')), 1)
-        self.assertEqual(self.calls('dotnet'), [])
         self.assertEqual([call['args'] for call in self.calls('uv')], [['lock', '--upgrade']])
-
-    def test_build_check_forces_release_and_warnings(self) -> None:
-        self.run_recipe('BUILD=debug', 'VERSION=1.2.3', 'MANAGED=/game assemblies', 'mod-check-build')
-        self.assertEqual(self.calls('cargo'), [])
-        (mod,) = [call for call in self.calls('dotnet') if 'mod/Source/SlopWorld/SlopWorld.csproj' in call['args']]
-        self.assertIn('Release', mod['args'])
-        self.assertIn('-p:TreatWarningsAsErrors=true', mod['args'])
-        (bindings,) = [call for call in self.calls('dotnet') if '--game-bindings' in call['args']]
-        self.assertIn('Release', bindings['args'])
-        self.assertEqual(bindings['args'][-3:], ['--game-bindings', '/game assemblies', 'mod/Assemblies/SlopWorld.dll'])
-
-    def test_csharp_formatting_scopes_discovery_to_source_folders(self) -> None:
-        folders = [
-            'mod/Source/SlopWorld',
-            'mod/Tests',
-            'bench/ipc/csharp',
-        ]
-        for operation in ('format', 'lint'):
-            with self.subTest(operation=operation):
-                self.log.unlink(missing_ok=True)
-                self.run_recipe(f'mod-{operation}')
-                calls = self.calls('dotnet')
-                self.assertEqual(calls[0]['args'], ['tool', 'restore', '--verbosity', 'quiet'])
-                calls = calls[1:]
-                self.assertEqual([call['cwd'] for call in calls], [str(ROOT / folder) for folder in folders])
-                for call in calls:
-                    action = 'check' if operation == 'lint' else 'format'
-                    self.assertEqual(call['args'], ['csharpier', action, '--log-level', 'Warning', '.'])
-
-    def test_csharp_formatting_stops_after_a_folder_fails(self) -> None:
-        self.env['RECIPE_TEST_FAIL'] = 'dotnet'
-        for operation in ('format', 'lint'):
-            with self.subTest(operation=operation):
-                self.log.unlink(missing_ok=True)
-                self.run_recipe(f'mod-{operation}', success=False)
-                self.assertEqual(len(self.calls('dotnet')), 1)
-
-    def test_dependency_failure_stops_mod_build(self) -> None:
-        self.env['RECIPE_TEST_FAIL'] = 'dotnet'
-        self.run_recipe('VERSION=1.2.3', 'mod-build', success=False)
-        self.assertEqual(self.calls('cargo'), [])
-        (dependency,) = self.calls('dotnet')
-        self.assertIn('mod/Dependencies/Runtime.csproj', dependency['args'])
-
-    def test_mod_resolves_default_version_without_building_rust(self) -> None:
-        self.run_recipe('mod-build')
-        self.assertEqual(self.calls('cargo'), [])
-        self.assertIn(
-            ['run', '--locked', 'python', '-m', 'tools.version.mod_version'],
-            [call['args'] for call in self.calls('uv')],
-        )
-
-    def test_version_override_skips_default_resolution(self) -> None:
-        self.run_recipe('VERSION=1.2.3', 'mod-build')
-        self.assertNotIn(
-            ['run', '--locked', 'python', '-m', 'tools.version.mod_version'],
-            [call['args'] for call in self.calls('uv')],
-        )
-        (mod,) = [call for call in self.calls('dotnet') if 'mod/Source/SlopWorld/SlopWorld.csproj' in call['args']]
-        self.assertIn('-p:InformationalVersion=1.2.3', mod['args'])
 
     def test_daemon_build_does_not_invoke_python(self) -> None:
         (self.directory / 'python3').symlink_to(self.directory / 'stub')
@@ -404,15 +245,9 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
     def test_checks_and_builds_have_no_generation_dependencies(self) -> None:
         generators = (
             'tools.docs.api_docs',
-            'tools.assets.loading_font_atlas',
-            'tools.assets.icons',
-            'tools.assets.emoji',
-            'tools.assets.emoji_atlas',
-            'tools.assets.fileicons',
             'tools.assets.appicon',
             'tools.assets.favicon',
-            'tools.licenses.rust_licenses',
-            'tools.licenses.stage_licenses',
+            'tools.licenses.client_attributions',
         )
         for command in (
             ('build',),
@@ -422,7 +257,6 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
             ('docs-build',),
             ('docs-serve',),
             ('install',),
-            ('install-mod',),
         ):
             with self.subTest(command=command):
                 result = self.run_recipe('--dry-run', *command)
@@ -431,12 +265,6 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
                 for line in result.stderr.splitlines():
                     if 'tools.protocol.api_contract' in line:
                         self.assertTrue(line.endswith('--check'), line)
-
-    def test_install_mod_still_builds_its_launcher(self) -> None:
-        # Fail during dependency staging so this test never invokes an installer.
-        self.env['RECIPE_TEST_FAIL'] = 'dotnet'
-        self.run_recipe('VERSION=1.2.3', 'install-mod', success=False)
-        self.assertEqual(len(self.calls('cargo')), 1)
 
 
 if __name__ == '__main__':

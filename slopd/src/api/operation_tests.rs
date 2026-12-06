@@ -62,7 +62,7 @@ async fn worktree_http_round_trip_preserves_identity_and_removes_records() {
         ],
     ] {
         assert!(
-            std::process::Command::new("git")
+            crate::test_support::git()
                 .arg("-C")
                 .arg(&*root)
                 .args(args)
@@ -102,7 +102,7 @@ async fn worktree_http_round_trip_preserves_identity_and_removes_records() {
     assert!(!std::path::Path::new(created["path"].as_str().unwrap()).exists());
     // A checkout removed outside the daemon still needs its durable record removed.
     assert!(
-        std::process::Command::new("git")
+        crate::test_support::git()
             .arg("-C")
             .arg(&*root)
             .args(["worktree", "remove", renamed["path"].as_str().unwrap()])

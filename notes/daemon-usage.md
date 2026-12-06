@@ -19,5 +19,5 @@ omitted from a valid partial response are inapplicable. Keep upstream availabili
 separate from display filtering, and retain absolute reset deadlines when rebasing
 countdowns to a new poll timestamp.
 
-[Mod usage](mod-usage.md) owns client ages and row editing. Setup belongs to
+The web client owns client ages and row editing. Setup belongs to
 [Usage polling](../docs/src/agents/usage-and-summaries.md#usage-polling).

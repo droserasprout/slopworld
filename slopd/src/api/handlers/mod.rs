@@ -14,6 +14,7 @@ mod config;
 #[cfg(test)]
 pub(crate) use config::config_patch;
 mod boards;
+mod client_preferences;
 mod files;
 mod highlighting;
 mod jukebox;
@@ -24,8 +25,10 @@ mod sessions;
 mod system;
 mod tasks;
 mod templates;
+mod web_sessions;
 
 pub(crate) use actions::*;
+pub(crate) use client_preferences::*;
 pub(crate) use config::*;
 pub(crate) use files::*;
 pub(crate) use highlighting::*;
@@ -36,6 +39,7 @@ pub(crate) use sessions::*;
 pub(crate) use system::*;
 pub(crate) use tasks::*;
 pub(crate) use templates::*;
+pub(crate) use web_sessions::*;
 fn ack_result(r: anyhow::Result<()>) -> ApiResult {
     r.map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     Ok(Proto(wire::Ack { ok: true }))

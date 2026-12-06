@@ -35,7 +35,7 @@ impl Fixture {
             ],
         ] {
             assert!(
-                std::process::Command::new("git")
+                crate::test_support::git()
                     .arg("-C")
                     .arg(&repo)
                     .args(args)
@@ -105,7 +105,7 @@ async fn register_external_checkout_uses_its_head_with_unborn_main() {
         vec!["checkout", "--orphan", "unborn"],
     ] {
         assert!(
-            std::process::Command::new("git")
+            crate::test_support::git()
                 .arg("-C")
                 .arg(&repo)
                 .args(args)

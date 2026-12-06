@@ -153,7 +153,7 @@ impl Drop for PasteFixture {
     }
 }
 
-// Exercise the real transport against an isolated server, without starting the game.
+// Exercise the real transport against an isolated server, without a client.
 #[tokio::test]
 async fn paste_follows_the_current_application_mode() {
     use super::Tmux;
@@ -277,8 +277,20 @@ async fn wait_for_pane_title(tmux: &super::Tmux, expected: &str) {
 fn a_title_cannot_carry_an_escape() {
     // Remove the newline that display-message adds after the title.
     assert_eq!(clean_title("Add status labels\n"), "Add status labels");
-    assert_eq!(clean_title("\x1b]0;other\x07here"), "]0;otherhere");
+    assert_eq!(clean_title("\x1b]0;other\x07here"), "here");
+    assert_eq!(
+        clean_title("opus\x1b_Gi=31;image\x1b\\ ready"),
+        "opus ready"
+    );
     assert_eq!(clean_title(""), "");
+}
+
+#[test]
+fn a_kitty_graphics_command_is_no_title() {
+    assert_eq!(clean_title("Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\n"), "");
+    assert_eq!(clean_title("Ga=d"), "");
+    assert_eq!(clean_title("Gi=1 is a title"), "Gi=1 is a title");
+    assert_eq!(clean_title("Git=fine"), "Git=fine");
 }
 
 #[test]
@@ -1068,4 +1080,22 @@ async fn identified_worker_with_missing_relationship_cannot_fall_back_to_another
         }
         assert!(tmux.exists("worker").await);
     }
+}
+
+#[tokio::test]
+async fn checked_existence_answers_only_from_a_running_server() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let tmux = super::Tmux::new(socket.path.clone());
+    // No server yet: tmux cannot confirm that the session is absent.
+    tmux.exists_checked("agent").await.unwrap_err();
+    tmux.ensure_server().await.unwrap();
+    assert!(!tmux.exists_checked("agent").await.unwrap());
+    tmux.spawn("agent", "/tmp", 80, 24, &["cat".into()], false)
+        .await
+        .unwrap();
+    assert!(tmux.exists_checked("agent").await.unwrap());
+    // A listing that fails is not evidence of absence.
+    tmux.fail_next_list_for_test();
+    tmux.exists_checked("agent").await.unwrap_err();
+    assert!(tmux.exists_checked("agent").await.unwrap());
 }

@@ -1,0 +1,17 @@
+.agent-face {
+  display: block;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+}
+.agent-face-fill {
+  fill: oklch(var(--face-fill) var(--face-hue));
+}
+.agent-face-shade {
+  fill: oklch(var(--face-shade) var(--face-hue));
+}
+.agent-face-ink {
+  fill: oklch(var(--face-ink) var(--face-hue));
+}

@@ -1,9 +1,9 @@
 use super::queue::{CHUNK, channel as sync_channel};
 use super::test_support::{FakeOutputFactory, FakeOutputState, ring};
 use super::{
-    AudioState, CONNECT, Feed, Icy, OutputFactory, Playlist, RING, Reconnect, Ring, StreamBody,
-    StreamConnector, TitleSink, enqueue_chunk, local_title, stream_title, supported_file,
-    wait_for_retry,
+    AudioState, CONNECT, Entry, Feed, Icy, OutputFactory, Playlist, RING, Reconnect, Ring,
+    StreamBody, StreamConnector, TitleSink, enqueue_chunk, local_title, stream_title,
+    supported_file, wait_for_retry,
 };
 use rodio::{ChannelCount, Sample, SampleRate, Source};
 use std::collections::VecDeque;
@@ -40,7 +40,7 @@ fn a_fake_output_factory_can_commit_a_probed_source() {
         appends: AtomicUsize::new(0),
         volumes: Mutex::new(Vec::new()),
     });
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../mod/Sounds/SlopWorld/silent.ogg");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/silent.ogg");
     let source = source.to_string_lossy().into_owned();
 
     let title = TitleSink::pending(Some(Arc::new(Mutex::new(AudioState::default()))), 0);
@@ -597,7 +597,7 @@ fn an_idle_http_body_reconnects_without_rebuilding_the_reader() {
 /// This checks transport recovery through the real decoder without network access.
 #[test]
 fn decoder_survives_synthetic_body_breaks() {
-    let encoded = include_bytes!("../../../mod/Sounds/SlopWorld/silent.ogg");
+    let encoded = include_bytes!("../../testdata/silent.ogg");
     let uninterrupted = rodio::Decoder::builder()
         .with_data(io::Cursor::new(encoded.as_slice()))
         .with_mime_type("audio/ogg")
@@ -657,11 +657,7 @@ fn playlist_uses_each_file_once_before_reshuffling() {
     let files = (0..4)
         .map(|n| PathBuf::from(format!("track-{n}.ogg")))
         .collect();
-    let mut playlist = Playlist {
-        files,
-        next: 0,
-        last: None,
-    };
+    let mut playlist = Playlist::of_files(files);
 
     let first: Vec<_> = (0..4).map(|_| playlist.next().unwrap()).collect();
     let second: Vec<_> = (0..4).map(|_| playlist.next().unwrap()).collect();
@@ -807,9 +803,12 @@ fn playlist_directories_filter_supported_files_and_reject_empty_ones() {
     }
     let playlist = Playlist::from_dir(&dir).unwrap();
     let mut names = playlist
-        .files
+        .entries
         .iter()
-        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .map(|entry| match entry {
+            Entry::File(path) => path.file_name().unwrap().to_string_lossy().into_owned(),
+            Entry::Remote(_) => panic!("a directory lists only files"),
+        })
         .collect::<Vec<_>>();
     names.sort();
     assert_eq!(names, ["one.mp3", "two.OGG"]);

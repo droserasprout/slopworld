@@ -10,10 +10,8 @@ REPOSITORY = 'https://github.com/droserasprout/slopworld/blob/main/'
 def adapt_links(text: str) -> str:
     # Book links and HTML images are relative to docs/src rather than the repo root.
     text = text.replace('](docs/src/', '](').replace('src="docs/src/', 'src="')
-    # Repository license files and product guides are not published as book pages.
-    for path in ('LICENSE', 'licenses/README.md', 'slopweb/README.md'):
-        text = text.replace(f']({path})', f']({REPOSITORY}{path})')
-    return text
+    # The repository license is not published as a book page.
+    return text.replace('](LICENSE)', f']({REPOSITORY}LICENSE)')
 
 
 def render(book: dict[str, Any]) -> None:

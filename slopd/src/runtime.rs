@@ -7,10 +7,10 @@ use serde::Serialize;
 
 use crate::config::{Config, Limits};
 
-pub const SLOPCAR: &str = "slopcar";
+pub const SIDECAR: &str = "sidecar";
 
 /// Runtime differences that affect native client controls. The default is the Linux host daemon.
-/// Only the sidecar entrypoint sets `SLOPD_RUNTIME=slopcar`.
+/// Only the sidecar image sets `SLOPD_RUNTIME=sidecar`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Capabilities {
     pub runtime: &'static str,
@@ -19,6 +19,8 @@ pub struct Capabilities {
     pub shared_audio_transport: bool,
     pub audio_playback: bool,
     pub ncspot: bool,
+    pub songrec: bool,
+    pub librespot: bool,
     pub landlock_available: bool,
     pub desktop_open: bool,
     pub per_session_limits: bool,
@@ -39,19 +41,21 @@ pub struct TerminalCapabilities {
     pub max_rows: u16,
 }
 
-pub fn is_slopcar() -> bool {
-    std::env::var("SLOPD_RUNTIME").is_ok_and(|value| value == SLOPCAR)
+pub fn is_sidecar() -> bool {
+    std::env::var("SLOPD_RUNTIME").is_ok_and(|value| value == SIDECAR)
 }
 
 pub fn capabilities(output_open: bool) -> Capabilities {
-    let sidecar = is_slopcar();
+    let sidecar = is_sidecar();
     Capabilities {
-        runtime: if sidecar { SLOPCAR } else { "native" },
+        runtime: if sidecar { SIDECAR } else { "native" },
         hostname: hostname(),
         radio_relay: true,
         shared_audio_transport: true,
         audio_playback: !sidecar && (output_open || crate::audio::host_output_available()),
         ncspot: ncspot_available(),
+        songrec: !sidecar && find_executable("songrec").is_some(),
+        librespot: !sidecar && cfg!(target_os = "linux") && find_executable("librespot").is_some(),
         landlock_available: crate::worktrees::write_guard::available(),
         desktop_open: !sidecar,
         per_session_limits: !sidecar,
@@ -74,7 +78,7 @@ pub(crate) fn terminal_capabilities() -> TerminalCapabilities {
 /// Check whether the daemon can start the optional Spotify player.
 /// Settings and the jukebox use this capability to show availability before the user selects the player.
 pub fn ncspot_available() -> bool {
-    if !cfg!(target_os = "linux") || is_slopcar() {
+    if !cfg!(target_os = "linux") || is_sidecar() {
         return false;
     }
 
@@ -123,6 +127,8 @@ pub fn whereis() -> Vec<BinaryLocation> {
         "gio",
         "gdbus",
         "ncspot",
+        "songrec",
+        "librespot",
     ];
 
     NAMES
@@ -174,8 +180,8 @@ pub fn hostname() -> String {
 
 pub fn validate_runtime_name() -> Result<()> {
     match std::env::var("SLOPD_RUNTIME") {
-        Ok(value) if value != SLOPCAR => {
-            bail!("Unknown SLOPD_RUNTIME value {value:?}. Expected {SLOPCAR:?}.")
+        Ok(value) if value != SIDECAR => {
+            bail!("Unknown SLOPD_RUNTIME value {value:?}. Expected {SIDECAR:?}.")
         }
         Err(std::env::VarError::NotUnicode(_)) => bail!("SLOPD_RUNTIME must be valid UTF-8"),
         Ok(_) | Err(std::env::VarError::NotPresent) => Ok(()),
@@ -183,46 +189,46 @@ pub fn validate_runtime_name() -> Result<()> {
 }
 
 pub fn validate_config(cfg: &Config) -> Result<()> {
-    if !is_slopcar() {
+    if !is_sidecar() {
         return Ok(());
     }
-    validate_slopcar_config(cfg)
+    validate_sidecar_config(cfg)
 }
 
-fn validate_slopcar_config(cfg: &Config) -> Result<()> {
+fn validate_sidecar_config(cfg: &Config) -> Result<()> {
     let bind = cfg
         .daemon
         .bind
         .parse::<SocketAddr>()
         .with_context(|| format!("bad sidecar bind address {:?}", cfg.daemon.bind))?;
-    // Bind the IPv4 wildcard so Docker can publish the port on the Mac loopback interface.
-    // `slopcar --port` selects the port, with 7718 as the default. Store that port in endpoints/local.toml.
+    // Bind the IPv4 wildcard so Docker can publish the port on the host's loopback interface.
+    // The entrypoint seeds `SLOPD_PORT` (7718 by default); endpoints/local.toml records it.
     if bind.ip() != IpAddr::V4(Ipv4Addr::UNSPECIFIED) {
         bail!(
-            "slopcar requires `[daemon] bind = \"0.0.0.0:<port>\"`. Docker publishes this port on Mac loopback only."
+            "Sidecar mode requires `[daemon] bind = \"0.0.0.0:<port>\"`. Docker publishes this port on host loopback only."
         );
     }
     if cfg.daemon.token.trim().is_empty() {
-        bail!("slopcar requires a non-empty [daemon] token");
+        bail!("Sidecar mode requires a non-empty [daemon] token");
     }
     for session in &cfg.sessions {
-        validate_slopcar_limits(&session.limits)
+        validate_sidecar_limits(&session.limits)
             .with_context(|| format!("session {:?}", session.name))?;
     }
     Ok(())
 }
 
 pub fn validate_limits(limits: &Limits) -> Result<()> {
-    if is_slopcar() {
-        validate_slopcar_limits(limits)?;
+    if is_sidecar() {
+        validate_sidecar_limits(limits)?;
     }
     Ok(())
 }
 
-fn validate_slopcar_limits(limits: &Limits) -> Result<()> {
+fn validate_sidecar_limits(limits: &Limits) -> Result<()> {
     if !limits.is_empty() {
         bail!(
-            "Per-agent resource limits are unavailable in slopcar. Set the outer container budget instead."
+            "Per-agent resource limits are unavailable in sidecar mode. Set the outer container budget instead."
         );
     }
     Ok(())

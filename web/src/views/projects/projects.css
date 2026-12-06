@@ -1,0 +1,75 @@
+.browse-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.browse-scope {
+  padding: var(--space-3);
+}
+.browse-scope:empty {
+  display: none;
+}
+.browse-secondary {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.project-view {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  padding: var(--space-5);
+}
+.project-view h1,
+.project-view h2,
+.project-view h3 {
+  margin: 0;
+}
+.project-view h1,
+.project-view h2 {
+  flex: 1;
+}
+.project-card {
+  display: grid;
+  gap: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  padding: var(--space-4);
+  margin-top: var(--space-4);
+}
+.project-card h3 {
+  font-size: var(--text-md);
+  margin-top: var(--space-3);
+}
+.worktree-info {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.worktree-info > span {
+  margin-inline-start: var(--space-3);
+}
+.project-form {
+  display: grid;
+  gap: var(--space-3);
+}
+.project-fields {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-3);
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.mount-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: end;
+}
+.mount-row .field {
+  flex: 1 1 100px;
+  min-width: 0;
+}

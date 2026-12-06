@@ -1,0 +1,408 @@
+//! One-time pairing codes and revocable browser leases. Codes live in memory only;
+//! sessions persist across restarts in a private file that holds token hashes, never
+//! tokens. Each session remembers the root token it was paired under, so rotating the
+//! root token revokes every browser, also when the rotation happens while the daemon
+//! is down. Cookie transport and origin policy belong to `api/browser_auth.rs`.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use rand::Rng;
+use sha2::{Digest, Sha256};
+use tokio::sync::watch;
+use tokio::time::Instant;
+
+use crate::shared::wire;
+
+const CODE_TTL: Duration = Duration::from_secs(300);
+pub(crate) const SESSION_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+const MAX_CODES: usize = 64;
+const MAX_SESSIONS: usize = 128;
+/// Pairing codes are this many decimal digits: short enough to type on a phone.
+const CODE_DIGITS: u32 = 6;
+/// Wrong codes in a row before every outstanding code is withdrawn. With a
+/// million codes this bounds a guesser to a few tries per code the owner mints.
+const MAX_FAILURES: u32 = 5;
+const FILE_VERSION: u32 = 1;
+
+#[derive(Clone, Debug)]
+pub(crate) struct BrowserLease {
+    expires: Instant,
+    active: watch::Receiver<bool>,
+}
+
+impl BrowserLease {
+    pub(crate) fn is_valid(&self) -> bool {
+        *self.active.borrow() && self.active.has_changed().is_ok() && Instant::now() < self.expires
+    }
+
+    pub(crate) async fn invalidated(&self) {
+        let mut active = self.active.clone();
+        tokio::select! {
+            _ = active.wait_for(|active| !*active) => {}
+            () = tokio::time::sleep_until(self.expires) => {}
+        }
+    }
+}
+
+struct Session {
+    metadata: wire::BrowserSession,
+    /// Hash of the root token this browser was paired under.
+    root: String,
+    expires: Instant,
+    expires_ms: u64,
+    active: watch::Sender<bool>,
+}
+
+#[derive(Default)]
+struct State {
+    generation: u64,
+    codes: HashMap<String, Instant>,
+    failures: u32,
+    /// Sessions keyed by the hash of their cookie token.
+    sessions: HashMap<String, Session>,
+    /// Bumped by every change to `sessions` that the file must follow.
+    revision: u64,
+}
+
+/// The on-disk form of the sessions; written whole after each change.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct StoredSessions {
+    version: u32,
+    sessions: Vec<StoredSession>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct StoredSession {
+    token_sha256: String,
+    root_sha256: String,
+    id: String,
+    label: String,
+    created_ms: u64,
+    expires_ms: u64,
+}
+
+/// A snapshot of the sessions taken under the state lock and written after it.
+struct Persist {
+    revision: u64,
+    text: String,
+}
+
+#[derive(Default)]
+pub(crate) struct BrowserSessions {
+    state: Mutex<State>,
+    /// The sessions file, or none for a store that lives in memory (tests).
+    path: Option<PathBuf>,
+    /// Serializes writers and holds the last revision written, so a slow writer
+    /// never replaces a newer snapshot with an older one.
+    written: Mutex<u64>,
+}
+
+fn sha256_hex(text: &str) -> String {
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+impl State {
+    fn refresh(&mut self, generation: u64) -> Option<()> {
+        // A delayed request must never invalidate credentials issued by a newer epoch.
+        if generation < self.generation {
+            return None;
+        }
+        if generation > self.generation {
+            let sessions = std::mem::take(&mut self.sessions);
+            for session in sessions.values() {
+                session.active.send_replace(false);
+            }
+            *self = Self {
+                generation,
+                revision: self.revision + u64::from(!sessions.is_empty()),
+                ..Self::default()
+            };
+        }
+        let now = Instant::now();
+        self.codes.retain(|_, expiry| *expiry > now);
+        self.sessions.retain(|_, session| session.expires > now);
+        Some(())
+    }
+
+    fn snapshot(&self) -> StoredSessions {
+        let mut sessions: Vec<_> = self
+            .sessions
+            .iter()
+            .map(|(token_sha256, session)| StoredSession {
+                token_sha256: token_sha256.clone(),
+                root_sha256: session.root.clone(),
+                id: session.metadata.id.clone(),
+                label: session.metadata.label.clone(),
+                created_ms: session.metadata.created_ms,
+                expires_ms: session.expires_ms,
+            })
+            .collect();
+        sessions.sort_by(|a, b| (a.created_ms, &a.id).cmp(&(b.created_ms, &b.id)));
+        StoredSessions {
+            version: FILE_VERSION,
+            sessions,
+        }
+    }
+
+    fn new_code(&self) -> String {
+        let mut rng = rand::thread_rng();
+        loop {
+            let code = format!(
+                "{:0width$}",
+                rng.gen_range(0..10u32.pow(CODE_DIGITS)),
+                width = CODE_DIGITS as usize
+            );
+            if !self.codes.contains_key(&code) {
+                return code;
+            }
+        }
+    }
+}
+
+impl BrowserSessions {
+    pub(crate) fn new(path: PathBuf) -> Self {
+        Self {
+            path: Some(path),
+            ..Self::default()
+        }
+    }
+
+    /// Load the saved sessions at startup. Sessions paired under another root token
+    /// and expired ones are dropped, and the file is rewritten without them.
+    pub(crate) fn restore(&self, root_token: &str) {
+        let Some(path) = &self.path else { return };
+        let stored = match std::fs::read_to_string(path) {
+            Ok(text) => match serde_json::from_str::<StoredSessions>(&text) {
+                Ok(stored) if stored.version == FILE_VERSION => stored,
+                Ok(_) | Err(_) => {
+                    tracing::warn!(path = %path.display(), "ignoring unreadable browser sessions");
+                    return;
+                }
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            Err(error) => {
+                tracing::warn!(path = %path.display(), %error, "cannot read browser sessions");
+                return;
+            }
+        };
+        let root = sha256_hex(root_token);
+        let now_ms = crate::clock::unix_ms();
+        let total = stored.sessions.len();
+        let persist = {
+            let Ok(mut state) = self.state.lock() else {
+                return;
+            };
+            for record in stored.sessions {
+                if record.root_sha256 != root || record.expires_ms <= now_ms {
+                    continue;
+                }
+                let (active, _) = watch::channel(true);
+                state.sessions.insert(
+                    record.token_sha256,
+                    Session {
+                        metadata: wire::BrowserSession {
+                            id: record.id,
+                            label: record.label,
+                            created_ms: record.created_ms,
+                        },
+                        root: record.root_sha256,
+                        expires: Instant::now() + Duration::from_millis(record.expires_ms - now_ms),
+                        expires_ms: record.expires_ms,
+                        active,
+                    },
+                );
+            }
+            if state.sessions.len() == total {
+                None
+            } else {
+                state.revision += 1;
+                self.plan(&state)
+            }
+        };
+        self.persist(persist);
+    }
+
+    pub(crate) fn mint(&self, generation: u64) -> Option<String> {
+        let (code, persist) = {
+            let mut state = self.state.lock().ok()?;
+            let before = state.revision;
+            state.refresh(generation)?;
+            let persist = self.plan_if_changed(&state, before);
+            let code = (state.codes.len() < MAX_CODES).then(|| {
+                let code = state.new_code();
+                state.codes.insert(code.clone(), Instant::now() + CODE_TTL);
+                state.failures = 0;
+                code
+            });
+            (code, persist)
+        };
+        self.persist(persist);
+        code
+    }
+
+    /// Trade a pairing code for a cookie token paired under `root_token`.
+    pub(crate) fn exchange(
+        &self,
+        generation: u64,
+        root_token: &str,
+        code: &str,
+        label: &str,
+    ) -> Option<String> {
+        let (token, persist) = {
+            let mut state = self.state.lock().ok()?;
+            let before = state.revision;
+            state.refresh(generation)?;
+            let token = Self::redeem(&mut state, root_token, code.trim(), label);
+            (token, self.plan_if_changed(&state, before))
+        };
+        self.persist(persist);
+        token
+    }
+
+    fn redeem(state: &mut State, root_token: &str, code: &str, label: &str) -> Option<String> {
+        if state.sessions.len() >= MAX_SESSIONS {
+            return None;
+        }
+        if state.codes.remove(code).is_none() {
+            state.failures += 1;
+            if state.failures >= MAX_FAILURES {
+                tracing::warn!("withdrawing browser pairing codes after repeated wrong codes");
+                state.codes.clear();
+                state.failures = 0;
+            }
+            return None;
+        }
+        state.failures = 0;
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        let (active, _) = watch::channel(true);
+        state.sessions.insert(
+            sha256_hex(&token),
+            Session {
+                expires: Instant::now() + SESSION_TTL,
+                expires_ms: crate::clock::unix_ms()
+                    + u64::try_from(SESSION_TTL.as_millis()).unwrap_or(u64::MAX),
+                root: sha256_hex(root_token),
+                active,
+                metadata: wire::BrowserSession {
+                    id: uuid::Uuid::new_v4().simple().to_string(),
+                    label: label
+                        .chars()
+                        .filter(|ch| !ch.is_control())
+                        .take(128)
+                        .collect(),
+                    created_ms: crate::clock::unix_ms(),
+                },
+            },
+        );
+        state.revision += 1;
+        Some(token)
+    }
+
+    pub(crate) fn resolve(&self, generation: u64, token: &str) -> Option<BrowserLease> {
+        let (lease, persist) = {
+            let mut state = self.state.lock().ok()?;
+            let before = state.revision;
+            state.refresh(generation)?;
+            let lease = state
+                .sessions
+                .get(&sha256_hex(token))
+                .map(|session| BrowserLease {
+                    expires: session.expires,
+                    active: session.active.subscribe(),
+                });
+            (lease, self.plan_if_changed(&state, before))
+        };
+        self.persist(persist);
+        lease
+    }
+
+    pub(crate) fn list(&self, generation: u64) -> Option<Vec<wire::BrowserSession>> {
+        let (sessions, persist) = {
+            let mut state = self.state.lock().ok()?;
+            let before = state.revision;
+            state.refresh(generation)?;
+            let mut sessions: Vec<_> = state
+                .sessions
+                .values()
+                .map(|s| s.metadata.clone())
+                .collect();
+            sessions.sort_by(|a, b| (a.created_ms, &a.id).cmp(&(b.created_ms, &b.id)));
+            (sessions, self.plan_if_changed(&state, before))
+        };
+        self.persist(persist);
+        Some(sessions)
+    }
+
+    pub(crate) fn revoke(&self, generation: u64, id: &str) -> bool {
+        let (revoked, persist) = {
+            let Ok(mut state) = self.state.lock() else {
+                return false;
+            };
+            let before = state.revision;
+            if state.refresh(generation).is_none() {
+                return false;
+            }
+            let key = state
+                .sessions
+                .iter()
+                .find(|(_, session)| session.metadata.id == id)
+                .map(|(key, _)| key.clone());
+            let revoked = key
+                .and_then(|key| state.sessions.remove(&key))
+                .is_some_and(|session| {
+                    session.active.send_replace(false);
+                    true
+                });
+            if revoked {
+                state.revision += 1;
+            }
+            (revoked, self.plan_if_changed(&state, before))
+        };
+        self.persist(persist);
+        revoked
+    }
+
+    fn plan_if_changed(&self, state: &State, before: u64) -> Option<Persist> {
+        (state.revision != before)
+            .then(|| self.plan(state))
+            .flatten()
+    }
+
+    fn plan(&self, state: &State) -> Option<Persist> {
+        self.path.as_ref()?;
+        let text = serde_json::to_string_pretty(&state.snapshot()).ok()?;
+        Some(Persist {
+            revision: state.revision,
+            text,
+        })
+    }
+
+    /// Write a snapshot taken under the state lock, unless a newer one is already out.
+    fn persist(&self, plan: Option<Persist>) {
+        let (Some(plan), Some(path)) = (plan, &self.path) else {
+            return;
+        };
+        let Ok(mut written) = self.written.lock() else {
+            return;
+        };
+        if plan.revision <= *written {
+            return;
+        }
+        match crate::paths::write_atomic(path, &plan.text, Some(0o600)) {
+            Ok(()) => *written = plan.revision,
+            Err(error) => {
+                tracing::warn!(path = %path.display(), %error, "cannot save browser sessions");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "browser_sessions_tests.rs"]
+mod tests;

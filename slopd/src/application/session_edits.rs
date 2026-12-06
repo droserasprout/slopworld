@@ -76,6 +76,9 @@ impl SessionEdits {
             .await?;
 
         self.sessions.sync_from_config().await;
+        // Reconciliation announces only title and adoption changes; a new row must
+        // reach clients that did not make this request.
+        self.sessions.announce_sessions().await;
         // sync_from_config already attempts autostart for the saved session.
         // Retry only if no tmux session exists. Otherwise, a successful addition would report an already-running error.
         if autostart && !self.sessions.tmux.exists(&name).await {
@@ -176,7 +179,7 @@ impl SessionEdits {
                 check_belongs(cfg, &s)?;
                 s.limits.validate()?;
                 crate::runtime::validate_limits(&s.limits)?;
-                // Keep daemon-owned worker identity across an ordinary settings edit. The mod's
+                // Keep daemon-owned worker identity across an ordinary settings edit. The client's
                 // write model intentionally does not expose these fields.
                 s.worker = previous.worker;
                 s.parent = previous.parent;
@@ -215,6 +218,8 @@ impl SessionEdits {
         }
         drop(_terminal);
         self.sessions.sync_from_config().await;
+        // As in add: other clients learn about the edited row only from this push.
+        self.sessions.announce_sessions().await;
         Ok(())
     }
 

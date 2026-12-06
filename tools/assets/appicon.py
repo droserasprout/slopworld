@@ -4,13 +4,13 @@ The tool gets the rose from Noto Color Emoji.
 It puts the rose behind the faceplate and above the skull.
 
 Process:
-  1. Render the rose in memory (also published as SlopWorld_rose.png).
+  1. Render the rose in memory.
   2. Put the faceplate over the rose.
   3. Move the stem tip slightly into the top of the skull.
 
 Usage: just generate-appicon
 
-Output: mod/Textures/SlopWorld/SlopWorld_icon.png (128x128 RGBA).
+Output: assets/appicon/slopworld.png (128x128 RGBA).
 
 The tool requires NumPy, Pillow, pycairo, Pango, and Fontconfig; Noto Color Emoji is bundled.
 """
@@ -142,18 +142,14 @@ def make_icon(rose_image: Image.Image) -> NDArray[np.float32]:
 
 
 def main() -> int:
-    tex_dir = ROOT / 'mod/Textures/SlopWorld'
-    tex_dir.mkdir(parents=True, exist_ok=True)
-
-    # Render the shared layer in memory; the PNG is an output only.
-    rose_path = tex_dir / 'SlopWorld_rose.png'
+    out_path = ROOT / 'assets/appicon/slopworld.png'
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     rose = render_rose()
 
     # Step 2: composite
     icon = make_icon(rose)
     img = np.clip(icon * 255, 0, 255).astype(np.uint8)
-    out_path = tex_dir / 'SlopWorld_icon.png'
-    # The face geometry uses pawn proportions with generous surrounding space.
+    # The face geometry leaves generous surrounding space.
     # Desktop launchers display the entire PNG, so fit the composite's ink bounds
     # halfway toward filling the canvas, retaining its aspect ratio. Limiting
     # enlargement keeps the small facial details from becoming overly soft.
@@ -164,7 +160,6 @@ def main() -> int:
     canvas = fit(ink, geometry.N, breathe=geometry.N / target_edge)
     # Publish outputs only after the composition has succeeded.
     save_png(canvas, out_path)
-    save_png(rose, rose_path)
     print('wrote', os.path.normpath(out_path))
 
     return 0

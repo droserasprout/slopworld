@@ -1,5 +1,5 @@
 //! Each running session has one `SessionEmu` with an `alacritty_terminal` VT engine.
-//! It processes raw bytes from tmux control mode and produces lines with SGR colors for the mod.
+//! It processes raw bytes from tmux control mode and produces lines with SGR colors for the client.
 
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
@@ -14,7 +14,7 @@ use alacritty_terminal::term::{
 use alacritty_terminal::vte::ansi::{Color, CursorShape, CursorStyle, Processor};
 
 mod text;
-pub(crate) use text::strip_sgr;
+pub(crate) use text::{clean_title, strip_sgr};
 mod handler;
 mod serialize;
 
@@ -39,7 +39,7 @@ impl Dimensions for Dims {
 }
 
 /// `cy == rows` hides the cursor. Rows carry `\x1b[<n>G` (CHA) immediately after wide
-/// glyphs, including at the trimmed tail, to preserve their occupied end for the mod.
+/// glyphs, including at the trimmed tail, to preserve their occupied end for the client.
 #[derive(Clone)]
 pub struct Frame {
     pub lines: Vec<Arc<str>>,
@@ -50,6 +50,8 @@ pub struct Frame {
     pub activity_hash: u64,
     /// Number of rows currently available above the primary live viewport.
     pub history: u32,
+    /// Rows scrolled into primary history so far; see `Scrolled`.
+    pub scrolled: u64,
     pub cx: u16,
     pub cy: u16,
     /// 0 = block, 1 = underline, 2 = beam.
@@ -131,6 +133,10 @@ enum TmuxTitleState {
     Escape,
     Body(Vec<u8>),
     BodyEscape(Vec<u8>),
+    ControlString {
+        title: Option<Vec<u8>>,
+        escape: bool,
+    },
 }
 
 impl EventListener for SideSink {
@@ -138,12 +144,23 @@ impl EventListener for SideSink {
         let Ok(mut s) = self.side.lock() else { return };
         match event {
             Event::ClipboardStore(ClipboardType::Clipboard, text) => s.clip = Some(text),
-            Event::Title(t) => s.title = Some(t),
+            Event::Title(t) => s.title = Some(clean_title(&t, TMUX_TITLE_MAX)),
             Event::ResetTitle => s.title = None,
             Event::Bell => s.bell = true,
             _ => {}
         }
     }
+}
+
+/// Scrollback rows captured at one emulator state.
+pub struct ScrollSnapshot {
+    pub grid: Vec<Vec<Slot>>,
+    /// The offset reached, limited to the available history.
+    pub off: u32,
+    pub history: u32,
+    /// `Frame::scrolled` at the capture; it locates the rows without the live sequence.
+    pub scrolled: u64,
+    pub title: String,
 }
 
 pub struct SessionEmu {
@@ -155,12 +172,61 @@ pub struct SessionEmu {
     side: Arc<Mutex<Side>>,
     render_cache: RenderCache,
     history_extent_cache: Option<u32>,
+    scrolled: Scrolled,
     redraw_clear: bool,
     pager_prompt: bool,
     overflow_tail: Option<handler::OverflowTail>,
 }
 
 const TMUX_TITLE_MAX: usize = 512;
+
+/// Scrollback offered to clients, matching tmux's pane history.
+const SCROLLBACK: usize = crate::tmux::SCROLLBACK_LINES as usize;
+/// Rows the grid may hold above `SCROLLBACK` while one feed is parsed. Each feed
+/// is measured, then trimmed back to `SCROLLBACK`. Alacritty keeps up to 1000 spare
+/// rows allocated, so trimming within that never reallocates.
+const SCROLL_HEADROOM: usize = 1_000;
+
+/// An exact, monotonic count of rows that scrolled into primary history.
+///
+/// Clients place history rows by how far the screen moved between two snapshots.
+/// The history extent stops growing at the scrollback limit, and a scrollback reply
+/// can capture a later screen than the live sequence it carries. The difference of
+/// two counts, read from the same emulator state as each snapshot's rows, is the
+/// distance without either problem. A burst the grid could not measure, or history
+/// that was discarded rather than scrolled, or reflowed by a resize, advances it by
+/// `UNMEASURED`, which is more than any client keeps: clients restart their history rows.
+#[derive(Default)]
+struct Scrolled(u64);
+
+/// Whether rows captured at count `captured` are gone by count `now`: history was
+/// discarded, or more than the whole scrollback scrolled past them.
+pub fn history_retired(captured: u64, now: u64) -> bool {
+    now.saturating_sub(captured) > SCROLLBACK as u64
+}
+
+impl Scrolled {
+    const UNMEASURED: u64 = (SCROLLBACK + SCROLL_HEADROOM + u16::MAX as usize) as u64;
+
+    /// Account for one parsed feed from the primary grid's history before and after.
+    /// `None` is the alternate screen, which has no history of its own.
+    fn feed(&mut self, before: Option<usize>, after: Option<usize>, reset: bool) {
+        let grown = match (before, after) {
+            _ if reset => Self::UNMEASURED,
+            // The grid stopped growing: rows beyond the headroom were dropped uncounted.
+            (Some(_), Some(after)) if after >= SCROLLBACK + SCROLL_HEADROOM => Self::UNMEASURED,
+            (Some(before), Some(after)) => after.saturating_sub(before) as u64,
+            // Entering or leaving the alternate screen restarts client history anyway.
+            _ => 0,
+        };
+        self.0 = self.0.saturating_add(grown);
+    }
+
+    /// History rows were rewritten in place: no earlier count locates them.
+    fn discard(&mut self) {
+        self.0 = self.0.saturating_add(Self::UNMEASURED);
+    }
+}
 
 impl SessionEmu {
     pub fn new(cols: u16, rows: u16) -> Self {
@@ -174,6 +240,7 @@ impl SessionEmu {
                 shape: CursorShape::Block,
                 blinking: true,
             },
+            scrolling_history: SCROLLBACK + SCROLL_HEADROOM,
             ..Config::default()
         };
         let side = Arc::new(Mutex::new(Side::default()));
@@ -187,6 +254,7 @@ impl SessionEmu {
             side,
             render_cache: RenderCache::new(),
             history_extent_cache: None,
+            scrolled: Scrolled::default(),
             redraw_clear: false,
             pager_prompt: false,
             overflow_tail: None,
@@ -218,6 +286,12 @@ impl SessionEmu {
                     plain.clear();
                     TmuxTitleState::Body(Vec::new())
                 }
+                TmuxTitleState::Escape if matches!(byte, b'_' | b'^' | b'X') => {
+                    TmuxTitleState::ControlString {
+                        title: None,
+                        escape: false,
+                    }
+                }
                 TmuxTitleState::Escape if byte == 0x1b => {
                     plain.push(0x1b);
                     TmuxTitleState::Escape
@@ -241,6 +315,12 @@ impl SessionEmu {
                     self.finish_tmux_title(&title);
                     TmuxTitleState::Ground
                 }
+                TmuxTitleState::BodyEscape(title) if matches!(byte, b'_' | b'^' | b'X' | b'P') => {
+                    TmuxTitleState::ControlString {
+                        title: Some(title),
+                        escape: false,
+                    }
+                }
                 TmuxTitleState::BodyEscape(_) if matches!(byte, 0x18 | 0x1a) => {
                     TmuxTitleState::Ground
                 }
@@ -262,6 +342,15 @@ impl SessionEmu {
                         TmuxTitleState::Ground
                     }
                 }
+                TmuxTitleState::ControlString { title, escape }
+                    if (escape && byte == b'\\') || matches!(byte, 0x18 | 0x1a) =>
+                {
+                    title.map_or(TmuxTitleState::Ground, TmuxTitleState::Body)
+                }
+                TmuxTitleState::ControlString { title, .. } => TmuxTitleState::ControlString {
+                    title,
+                    escape: byte == 0x1b,
+                },
             };
         }
         self.feed_plain(&plain);
@@ -283,29 +372,46 @@ impl SessionEmu {
         if !bytes.is_empty() {
             self.pager_prompt = false;
             let mut history_dirty = false;
+            let mut history_reset = false;
+            let before = self.primary_history();
             self.parser.advance(
                 &mut handler::Mirror {
                     term: &mut self.term,
                     cache: &mut self.render_cache,
                     history_dirty: &mut history_dirty,
+                    history_reset: &mut history_reset,
                     redraw_clear: &mut self.redraw_clear,
                     pager_prompt: &mut self.pager_prompt,
                     overflow_tail: &mut self.overflow_tail,
                 },
                 bytes,
             );
+            self.scrolled
+                .feed(before, self.primary_history(), history_reset);
+            self.trim_history();
             if history_dirty {
                 self.history_extent_cache = None;
             }
         }
     }
 
+    /// Primary-screen history rows; `None` while the alternate grid is active.
+    fn primary_history(&self) -> Option<usize> {
+        (!self.term.mode().contains(TermMode::ALT_SCREEN)).then(|| self.history_lines())
+    }
+
+    /// Drop the oldest rows beyond `SCROLLBACK`, restoring the headroom for the next feed.
+    fn trim_history(&mut self) {
+        if self.primary_history().is_some_and(|rows| rows > SCROLLBACK) {
+            let grid = self.term.grid_mut();
+            grid.update_history(SCROLLBACK);
+            grid.update_history(SCROLLBACK + SCROLL_HEADROOM);
+            self.history_extent_cache = None;
+        }
+    }
+
     fn finish_tmux_title(&mut self, bytes: &[u8]) {
-        let title: String = String::from_utf8_lossy(bytes)
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(TMUX_TITLE_MAX)
-            .collect();
+        let title = clean_title(&String::from_utf8_lossy(bytes), TMUX_TITLE_MAX);
         if let Ok(mut side) = self.side.lock() {
             side.title = if title.is_empty() { None } else { Some(title) };
         }
@@ -392,6 +498,11 @@ impl SessionEmu {
         {
             self.term.grid_mut().clear_history();
         }
+        // Reflow rewrites history rows. A client that saw the size change restarts on
+        // it, but one whose frames skipped a size and back (another client resized the
+        // session meanwhile) would keep rows that no longer line up.
+        self.scrolled.discard();
+        self.trim_history();
     }
 
     pub fn render(&mut self) -> Frame {
@@ -458,8 +569,8 @@ impl SessionEmu {
     }
 
     /// Capture history with a hidden cursor, then restore the live view.
-    /// Return the actual offset, limited to the available history.
-    pub fn scroll_snapshot(&mut self, off: u32) -> (Vec<Vec<Slot>>, u32, u32, String) {
+    /// The offset is limited to the available history.
+    pub fn scroll_snapshot(&mut self, off: u32) -> ScrollSnapshot {
         // The protocol offset is u32, but the alacritty grid uses signed offsets.
         // Limit the offset to i32::MAX lines before conversion.
         let history = self.history_extent();
@@ -471,7 +582,13 @@ impl SessionEmu {
         let title = self.title();
         self.term.scroll_display(Scroll::Bottom);
         self.render_cache.invalidate();
-        (grid, achieved, history, title)
+        ScrollSnapshot {
+            grid,
+            off: achieved,
+            history,
+            scrolled: self.scrolled.0,
+            title,
+        }
     }
 
     fn capture_visible_grid(&self) -> Vec<Vec<Slot>> {
@@ -569,6 +686,7 @@ impl SessionEmu {
             activity_hash: self.render_cache.activity_hash,
             lines: self.render_cache.lines.clone(),
             history: self.history_extent(),
+            scrolled: self.scrolled.0,
             cx,
             cy,
             cursor_shape,

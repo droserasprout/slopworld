@@ -8,27 +8,11 @@ For a source checkout, see [Build from source](../development/build.md).
 
 See the [Changelog](../resources/changelog.md) for changes in each release.
 
-To update just the browser workspace, stop its launcher with Ctrl+C and run the
-downloaded [release installer](../installation/linux.md#interactive-installer).
+Download the new packages for your installed components and follow the
+[package installation](../installation/linux.md#get-binaries) steps. Then reload and
+restart the daemon as your normal user:
 
 ```sh
-sudo -v
-python3 install.py --install slopweb
-```
-
-Run `slopweb` again and open the URL it prints. The launcher reuses matching
-files in its private cache. The daemon can keep running during a web-only update.
-
-For the game client and daemon, download the new packages for your installed components and follow the
-[package installation](../installation/linux.md#get-binaries) steps. Refresh the installed
-mod, then reload and restart the daemon as your
-normal user:
-
-```sh
-# Update the mod
-slopworld mod install
-
-# Restart the daemon
 systemctl --user daemon-reload
 systemctl --user try-restart slopd.service
 ```
@@ -37,36 +21,23 @@ Your existing agent/shell sessions in tmux keep running.
 
 ## Removing
 
-To remove just the browser workspace, stop its launcher with Ctrl+C and use
-the downloaded installer.
+To remove the daemon, close all tmux sessions and stop the daemon.
+On CLI-only machines, run only the package step:
 
 ```sh
-sudo -v
-python3 install.py --remove slopweb
-```
-
-Package removal preserves the private game-derived cache. To reclaim its disk
-space, run `slopweb paths web-cache` before uninstalling and delete that
-directory after removal. Other SlopWorld packages and daemon sessions stay in place.
-
-To remove the local game client and daemon, close all tmux sessions, stop the daemon, and uninstall the mod.
-On client-only or server-only machines, run only the steps for installed components:
-
-```sh
-# Disable daemon, unlink mod
+# Disable daemon
 systemctl --user disable --now slopd.service
-slopworld mod uninstall
 
 # Uninstall package
 
 ## Debian / Ubuntu
-sudo apt remove slopworld slopd slopctl
+sudo apt remove slopd slopctl
 
 ## Arch
-sudo pacman -R slopworld slopd slopctl
+sudo pacman -R slopd slopctl
 
 ## Fedora
-sudo dnf remove slopworld slopd slopctl
+sudo dnf remove slopd slopctl
 ```
 
-Per-user configuration, sessions, and saves are preserved; see [Paths and files](../reference/paths.md).
+Per-user configuration and sessions are preserved; see [Paths and files](../reference/paths.md).

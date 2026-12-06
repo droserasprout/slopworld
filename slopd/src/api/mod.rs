@@ -1,3 +1,4 @@
+pub(crate) mod browser_auth;
 mod client_message;
 mod events;
 mod handlers;
@@ -5,6 +6,7 @@ pub(crate) mod protobuf;
 mod radio;
 mod router;
 mod types;
+pub(crate) mod web_bundle;
 mod ws;
 
 pub(crate) use crate::shared::protocol::TOKEN_HEADER;

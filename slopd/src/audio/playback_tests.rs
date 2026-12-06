@@ -3,7 +3,7 @@ use crate::audio::test_support::{FakeOutput, FakeOutputState};
 use std::time::Duration;
 
 fn candidate() -> OpenedSource {
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../mod/Sounds/SlopWorld/silent.ogg");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/silent.ogg");
     open(&source.to_string_lossy(), TitleSink::pending(None, 0)).unwrap()
 }
 
@@ -155,7 +155,7 @@ fn committed_ring_and_feeder_retire_only_with_their_own_player() {
         fn play(&self) {}
     }
     let control = Arc::new(Control::new());
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../mod/Sounds/SlopWorld/silent.ogg");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/silent.ogg");
     let generation = control.play(source.to_str().unwrap());
     let title = TitleSink::pending_for(None, generation, control.clone());
     let opened = open(source.to_str().unwrap(), title).unwrap();
@@ -260,8 +260,8 @@ fn cancellation_or_replacement_during_reopen_prevents_new_samples() {
 
 #[test]
 fn feeder_advances_playlist_then_finishes_when_no_playable_tracks_remain() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../mod/Sounds/SlopWorld/silent.ogg");
-    let decoded = open_file(&path).unwrap();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/silent.ogg");
+    let decoded = super::super::station::open_file(&path).unwrap();
     let format = AudioFormat {
         channels: decoded.channels(),
         rate: decoded.sample_rate(),
@@ -276,11 +276,10 @@ fn feeder_advances_playlist_then_finishes_when_no_playable_tracks_remain() {
         title,
     );
     // A different format is skipped; the exhausted playlist must end, not reopen as a station.
-    args.playlist = Some(Playlist {
-        files: vec![path.with_extension("missing"), path],
-        next: 0,
-        last: None,
-    });
+    args.playlist = Some(Playlist::of_files(vec![
+        path.with_extension("missing"),
+        path,
+    ]));
     args.format.rate = rodio::SampleRate::new(format.rate.get() + 1).unwrap();
     feed_with_reopen(args, |_, _| {
         panic!("playlist must not use station recovery")
@@ -290,8 +289,8 @@ fn feeder_advances_playlist_then_finishes_when_no_playable_tracks_remain() {
 
 #[test]
 fn feeder_delivers_next_playlist_track_after_a_short_first_track() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../mod/Sounds/SlopWorld/silent.ogg");
-    let decoded = open_file(&path).unwrap();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/silent.ogg");
+    let decoded = super::super::station::open_file(&path).unwrap();
     let format = AudioFormat {
         channels: decoded.channels(),
         rate: decoded.sample_rate(),
@@ -305,11 +304,7 @@ fn feeder_delivers_next_playlist_track_after_a_short_first_track() {
         )),
         title.clone(),
     );
-    args.playlist = Some(Playlist {
-        files: vec![path],
-        next: 0,
-        last: None,
-    });
+    args.playlist = Some(Playlist::of_files(vec![path]));
     let feeder = std::thread::spawn(move || {
         feed_with_reopen(args, |_, _| panic!("playlist must not reopen as a station"))
     });
@@ -386,12 +381,8 @@ fn retirement_during_output_io_discards_ring_and_releases_gated_feeder() {
 fn compares_sound_server_bridges() {
     let host = cpal::default_host();
     let devices: Vec<_> = host.output_devices().unwrap().collect();
-    let source = std::env::var("SLOPD_AUDIO_TEST_SOURCE").unwrap_or_else(|_| {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../mod/Sounds/SlopWorld/OST")
-            .to_string_lossy()
-            .into_owned()
-    });
+    let source = std::env::var("SLOPD_AUDIO_TEST_SOURCE")
+        .expect("set SLOPD_AUDIO_TEST_SOURCE to an audio file, directory or stream URL");
     let mut runs = Vec::new();
     for id in ["pipewire", "pulse"] {
         let device = devices.iter().find(|d| pcm_id(d) == id).unwrap().clone();

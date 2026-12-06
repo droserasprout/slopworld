@@ -26,7 +26,8 @@ Open **Settings > Integrations > Usage** to choose which quota windows and balan
 to poll. Each row has a poll toggle and an optional interval; leave the interval
 blank to use the global value, which defaults to 120 seconds. Provider minimum
 intervals still apply. Polling starts disabled for every row. You can also change
-the row's name and icon.
+the row's name and icon. Claude and OpenAI rows wear their provider's mark until you
+pick another icon.
 
 The global **Show Usage in statusbar** setting starts enabled. A row appears only
 while polling is enabled and its provider has credentials. Turning off global
@@ -35,7 +36,7 @@ during a poll become available in Usage settings but start with polling disabled
 
 | Provider | Available usage | Default |
 | --- | --- | --- |
-| Anthropic | Session and weekly windows, Claude balance | Disabled |
+| Anthropic | Session and weekly windows, Claude extra usage | Disabled |
 | OpenAI / Codex | Account windows; free plans may expose only weekly usage | Disabled |
 | OpenRouter | Balance | Disabled; enable `openrouter_balance` |
 

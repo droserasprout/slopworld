@@ -1,5 +1,5 @@
 //! Daemon-to-client compression for `slopworld.protobuf.v2.deflate`, shared by slopd
-//! and the slopweb host.
+//! and the web client shell.
 //!
 //! Each daemon message is one sync-flushed segment of a per-socket raw-deflate stream,
 //! with the trailing `00 00 FF FF` stripped as in RFC 7692. Segments reference earlier

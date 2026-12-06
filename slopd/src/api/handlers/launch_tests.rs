@@ -77,7 +77,7 @@ async fn reader_plan_preserves_source_identity_geometry_and_template() {
         "kind": "shell", "project": " repo ", "command": " less file ",
         "label": " reader ", "intent": "view", "worktree": "checkout",
         "reader": {"path": "file", "key": "key", "scope": "scope", "line": 17, "pinned": true},
-        "cols": 90, "rows": 30, "agent_template": "review", "random_tips": ["tip"]
+        "cols": 90, "rows": 30, "agent_template": "review"
     }));
     let plan =
         crate::application::launch::plan_explicit_launch(&FileActions::new(&manager), request)
@@ -100,7 +100,6 @@ async fn reader_plan_preserves_source_identity_geometry_and_template() {
     assert_eq!(destination.context.reader.line, 17);
     assert!(destination.context.reader.pinned);
     assert_eq!((destination.cols, destination.rows), (Some(90), Some(30)));
-    assert_eq!(destination.random_tips, ["tip"]);
 }
 
 #[tokio::test]

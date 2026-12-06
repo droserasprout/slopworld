@@ -1,10 +1,9 @@
-//! Exercise both production HTTP routers and real station sockets without starting a game.
+//! Exercise the daemon's radio relay against real station sockets.
 
 use super::{app, manager};
 use axum::Router;
 use reqwest::{Client, Response, StatusCode};
-use slopweb::server::{ConnectionSource, ServerConfig};
-use std::{path::Path, time::Duration};
+use std::time::Duration;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::TcpListener,
@@ -53,38 +52,16 @@ async fn station(title: &'static str) -> (String, JoinHandle<()>) {
     (format!("http://{address}"), closed)
 }
 
-async fn host(root: &Path, daemon: &str) -> String {
-    let listener = bind().await;
-    let port = listener.local_addr().unwrap().port();
-    let config = ServerConfig {
-        root: root.to_owned(),
-        port,
-        public_origin: None,
-        connection: ConnectionSource::Direct {
-            url: daemon.to_owned(),
-            token: Some("root-secret".into()),
-            token_file: None,
-        },
-    };
-    let router = slopweb::server::router(config, port, None).await.unwrap();
-    serve(listener, router).await
-}
-
 struct LocalPlayback {
     url: String,
     title_url: String,
     body: Response,
 }
 
-async fn playback(client: &Client, host: &str, stream: &str) -> LocalPlayback {
+async fn playback(client: &Client, daemon: &str, stream: &str) -> LocalPlayback {
     let id = uuid::Uuid::new_v4();
-    let url = format!("{host}/host/media/radio?station=test&stream={stream}&listener={id}");
-    let mut body = client
-        .get(&url)
-        .header("sec-fetch-site", "same-origin")
-        .send()
-        .await
-        .unwrap();
+    let url = format!("{daemon}/media/radio?station=test&stream={stream}&listener={id}");
+    let mut body = media_get(client, &url).await;
     assert_eq!(body.status(), StatusCode::OK);
     assert_eq!(body.headers()["content-type"], "audio/aac");
     assert_eq!(body.headers()["cache-control"], "no-store");
@@ -95,7 +72,7 @@ async fn playback(client: &Client, host: &str, stream: &str) -> LocalPlayback {
     assert_eq!(&received, b"\xffABCDEF\0");
     LocalPlayback {
         url,
-        title_url: format!("{host}/host/media/radio/title?listener={id}"),
+        title_url: format!("{daemon}/media/radio/title?listener={id}"),
         body,
     }
 }
@@ -103,18 +80,18 @@ async fn playback(client: &Client, host: &str, stream: &str) -> LocalPlayback {
 async fn media_get(client: &Client, url: &str) -> Response {
     client
         .get(url)
-        .header("sec-fetch-site", "same-origin")
+        .header(crate::shared::protocol::TOKEN_HEADER, "root-secret")
         .send()
         .await
         .unwrap()
 }
 
 #[tokio::test]
-async fn radio_relay_streams_independently_and_cancels_silent_station_through_host() {
+async fn radio_relay_streams_independently_and_cancels_silent_station() {
     let Some(root) = crate::test_support::isolated_with_env(|command, root| {
         command
             .env("SLOPD_CONFIG_ROOT", root)
-            .env("SLOPD_RUNTIME", "slopcar");
+            .env("SLOPD_RUNTIME", "sidecar");
     }) else {
         return;
     };
@@ -129,11 +106,10 @@ async fn radio_relay_streams_independently_and_cancels_silent_station_through_ho
     let player = &manager.application.music;
     let shared = player.state().await;
     let daemon = serve(bind().await, app(&manager)).await;
-    let host = host(&root, &daemon).await;
     let client = Client::builder().no_proxy().build().unwrap();
     timeout(WAIT, async {
-        let one = playback(&client, &host, "low").await;
-        let two = playback(&client, &host, "high").await;
+        let one = playback(&client, &daemon, "low").await;
+        let two = playback(&client, &daemon, "high").await;
         assert_eq!(media_get(&client, &one.url).await.status(), 409);
         let title = media_get(&client, &one.title_url)
             .await
@@ -167,4 +143,101 @@ async fn radio_relay_streams_independently_and_cancels_silent_station_through_ho
     .expect(
         "idle station socket should close promptly when the listener leaves or daemon shuts down",
     );
+}
+
+#[tokio::test]
+async fn radio_relay_accepts_browser_range_probes_and_closes_on_cookie_revocation() {
+    let Some(root) = crate::test_support::isolated_with_env(|command, root| {
+        command
+            .env("SLOPD_CONFIG_ROOT", root)
+            .env("SLOPD_RUNTIME", "sidecar");
+    }) else {
+        return;
+    };
+    let (upstream, closed) = station("Paired").await;
+    let directory = root.join("jukebox");
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(
+        directory.join("test.toml"),
+        format!("[[stream]]\nrate=128\nkey='main'\nurl='{upstream}'\n"),
+    )
+    .unwrap();
+    let manager = manager();
+    let owner = crate::application::Application::from_runtime(&manager);
+    let generation = owner.config_authority.root_generation();
+    let browsers = &owner.services.browser_sessions;
+    let code = browsers.mint(generation).unwrap();
+    let daemon = serve(bind().await, app(&manager)).await;
+    let client = Client::builder().no_proxy().build().unwrap();
+    timeout(WAIT, async {
+        let paired = client
+            .post(format!("{daemon}/pair/exchange"))
+            .header("origin", &daemon)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(format!("code={code}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(paired.status(), StatusCode::NO_CONTENT);
+        let cookie = paired.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap();
+        let id = uuid::Uuid::new_v4();
+        let url = format!("{daemon}/media/radio?station=test&stream=main&listener={id}");
+        let title = format!("{daemon}/media/radio/title?listener={id}");
+        for endpoint in [&url, &title] {
+            let reply = client.get(endpoint).send().await.unwrap();
+            assert_eq!(reply.status(), StatusCode::UNAUTHORIZED);
+        }
+        let mut response = client
+            .get(url)
+            .header("cookie", cookie)
+            .header("range", "bytes=0-")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["content-type"], "audio/aac");
+        assert_eq!(response.headers()["accept-ranges"], "none");
+        assert!(!response.headers().contains_key("content-range"));
+        assert!(!response.headers().contains_key("content-length"));
+        let mut received = Vec::new();
+        while received.len() < 8 {
+            received.extend_from_slice(&response.chunk().await.unwrap().unwrap());
+        }
+        assert_eq!(&received, b"\xffABCDEF\0");
+        let metadata = client
+            .get(&title)
+            .header("cookie", cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(metadata.status(), StatusCode::OK);
+        assert_eq!(metadata.headers()["cache-control"], "no-store");
+        assert_eq!(
+            metadata.json::<serde_json::Value>().await.unwrap(),
+            serde_json::json!({"title": "Paired"})
+        );
+
+        let sessions = browsers.list(generation).unwrap();
+        assert!(browsers.revoke(generation, &sessions[0].id));
+        // Keep the HTTP body open while waiting for the upstream disconnect.
+        closed.await.unwrap();
+        assert!(response.chunk().await.unwrap().is_none());
+        assert_eq!(
+            client
+                .get(title)
+                .header("cookie", cookie)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED,
+        );
+    })
+    .await
+    .expect("cookie revocation should close the active station socket promptly");
 }

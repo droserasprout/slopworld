@@ -62,7 +62,8 @@ impl Event {
             | Self::Clipboard { .. }
             | Self::Usage { .. }
             | Self::Audio { .. }
-            | Self::Jukebox { .. } => "websocket-event-bytes-other",
+            | Self::Jukebox { .. }
+            | Self::ClientPreferencesChanged { .. } => "websocket-event-bytes-other",
         }
     }
 
@@ -93,6 +94,11 @@ impl Event {
                 Self::Usage { usage } => Payload::Usage(project(usage)?),
                 Self::Audio { audio } => Payload::Audio(project(audio)?),
                 Self::Jukebox { jukebox } => Payload::Jukebox(project(jukebox)?),
+                Self::ClientPreferencesChanged { revision } => {
+                    Payload::ClientPreferencesChanged(wire::ClientPreferencesChanged {
+                        revision: *revision,
+                    })
+                }
             }),
         })
     }
@@ -114,6 +120,7 @@ impl From<&ScreenView> for wire::ScreenView {
             cy: s.cy.into(),
             off: s.off,
             history: Some(s.history),
+            scrolled: s.scrolled,
             cursor_shape: s.cursor_shape.into(),
             cursor_blink: Some(s.cursor_blink),
             app_mouse: s.app_mouse,

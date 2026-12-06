@@ -3,7 +3,6 @@
 use super::{Config, is_false};
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
-use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LibraryItemKind {
@@ -109,9 +108,6 @@ pub struct LibraryItemCfg {
     /// `ask` prompts for an action on each invocation.
     #[serde(default, skip_serializing_if = "is_file_action_mode_default")]
     pub mode: FileActionMode,
-    /// Supplied default; editing creates a personal override.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub builtin: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timer: Option<TimerCfg>,
     #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
@@ -126,7 +122,7 @@ pub struct TimerStatus {
     pub state: String,
 }
 
-/// Trigger policy is evaluated by the daemon, independently of game time.
+/// Trigger policy is evaluated by the daemon on wall-clock time.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TimerCfg {
     #[serde(default)]
@@ -149,62 +145,13 @@ pub struct TimerCfg {
     pub shell: String,
 }
 
-/// Supplied entries are merged after user entries, which may override them by name.
-pub fn builtin_library_items() -> &'static [LibraryItemCfg] {
-    static BUILTIN: OnceLock<Vec<LibraryItemCfg>> = OnceLock::new();
-    BUILTIN.get_or_init(|| {
-        vec![
-            LibraryItemCfg {
-                name: "Useful tips".into(),
-                kind: LibraryItemKind::Prompt,
-                text: "{{ random_tip }} {{ random_tip }} {{ random_tip }} \
-                       {{ random_tip }} {{ random_tip }}"
-                    .into(),
-                builtin: true,
-                ..Default::default()
-            },
-            LibraryItemCfg {
-                name: "Magic 8 Ball".into(),
-                kind: LibraryItemKind::Prompt,
-                text: "{{ magic_8_ball }}".into(),
-                builtin: true,
-                ..Default::default()
-            },
-        ]
-    })
-}
-
 fn is_file_action_mode_default(mode: &FileActionMode) -> bool {
     *mode == FileActionMode::Ask
 }
 
 impl Config {
-    /// File entries take precedence over built-in entries with the same name.
     pub fn library_item(&self, name: &str) -> Option<LibraryItemCfg> {
-        self.library
-            .iter()
-            .chain(builtin_library_items())
-            .find(|s| s.name == name)
-            .cloned()
-    }
-
-    /// Return file entries, then built-in entries whose names do not occur in the file.
-    pub fn library_items_all(&self) -> Vec<LibraryItemCfg> {
-        let mut all = self.library.clone();
-        all.extend(
-            builtin_library_items()
-                .iter()
-                .filter(|b| !self.library.iter().any(|s| s.name == b.name))
-                .cloned(),
-        );
-        all
-    }
-
-    /// Check whether this name identifies a built-in entry without a file override.
-    /// Editing creates an override; deleting an override reveals the default.
-    pub fn is_builtin_library_item(&self, name: &str) -> bool {
-        !self.library.iter().any(|s| s.name == name)
-            && builtin_library_items().iter().any(|b| b.name == name)
+        self.library.iter().find(|s| s.name == name).cloned()
     }
 }
 

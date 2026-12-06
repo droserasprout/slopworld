@@ -88,8 +88,7 @@ pub(crate) enum LibraryMutation {
 impl LibraryMutation {
     pub(crate) fn apply(self, cfg: &mut Config) -> Result<()> {
         match self {
-            Self::Add(mut sc) => {
-                sc.builtin = false;
+            Self::Add(sc) => {
                 check_library_item(cfg, &sc)?;
                 if cfg.library.iter().any(|existing| existing.name == sc.name) {
                     bail!("library item {} already exists", sc.name);
@@ -97,14 +96,7 @@ impl LibraryMutation {
                 cfg.library.push(sc);
                 Ok(())
             }
-            Self::Replace { name, item: mut sc } => {
-                sc.builtin = false;
-                if cfg.is_builtin_library_item(&name) {
-                    anyhow::ensure!(sc.name == name, "Duplicate a built-in item to rename it.");
-                    check_library_item(cfg, &sc)?;
-                    cfg.library.push(sc);
-                    return Ok(());
-                }
+            Self::Replace { name, item: sc } => {
                 check_library_item(cfg, &sc)?;
                 let idx = cfg
                     .library
@@ -122,9 +114,6 @@ impl LibraryMutation {
                 Ok(())
             }
             Self::Remove(name) => {
-                if cfg.is_builtin_library_item(&name) {
-                    bail!("The daemon cannot delete built-in library item {name}.");
-                }
                 if cfg.library_item(&name).is_none() {
                     bail!("no such library item: {name}");
                 }
@@ -148,7 +137,7 @@ impl LibraryCatalog {
         *self.snapshot.lock().unwrap_or_else(|e| e.into_inner()) = items;
     }
     async fn list(&self, cfg: Config) -> Vec<LibraryItemCfg> {
-        self.accept(tokio::task::spawn_blocking(move || cfg.library_items_all()).await)
+        self.accept(tokio::task::spawn_blocking(move || cfg.library).await)
     }
     fn accept(
         &self,

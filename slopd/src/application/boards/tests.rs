@@ -375,3 +375,171 @@ fn rekeying_recycles_the_previous_key_and_preserves_relations() {
     edit.card = "my-2nd-board-1".into();
     edits::apply(&tx, &edit, "human").unwrap();
 }
+
+#[test]
+fn priority_labels_and_checklist_round_trip_with_activity() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    let tx = db.transaction().unwrap();
+    ensure_board(&tx, "root", "Root", "root").unwrap();
+    let mut edit = BoardEdit {
+        board: "root".into(),
+        action: "add-card".into(),
+        column: snapshot::read(&tx).unwrap().boards[0].columns[0].id.clone(),
+        text: "Plan".into(),
+        ..Default::default()
+    };
+    edits::apply(&tx, &edit, "host").unwrap();
+    edit.card = snapshot::read(&tx).unwrap().boards[0].columns[0].cards[0]
+        .id
+        .clone();
+    let apply = |edit: &BoardEdit| edits::apply(&tx, edit, "host");
+    let card =
+        |tx: &Transaction<'_>| snapshot::read(tx).unwrap().boards[0].columns[0].cards[0].clone();
+
+    edit.action = "priority".into();
+    edit.text = "urgent".into();
+    apply(&edit).unwrap();
+    apply(&edit).unwrap();
+    edit.text = "someday".into();
+    apply(&edit).unwrap_err();
+
+    edit.action = "label".into();
+    for text in ["ui", "Bug", "UI", " bug "] {
+        edit.text = text.into();
+        apply(&edit).unwrap();
+    }
+    edit.text = "x".repeat(41);
+    apply(&edit).unwrap_err();
+    edit.action = "unlabel".into();
+    edit.text = "Ui".into();
+    apply(&edit).unwrap();
+
+    edit.action = "add-check".into();
+    for text in ["Schema", "Wire"] {
+        edit.text = text.into();
+        apply(&edit).unwrap();
+    }
+    let items = card(&tx).checklist;
+    edit.entry_id = items[0].id;
+    edit.action = "check".into();
+    apply(&edit).unwrap();
+    apply(&edit).unwrap();
+    edit.action = "edit-check".into();
+    edit.text = "Schema step".into();
+    apply(&edit).unwrap();
+    edit.entry_id = items[1].id;
+    edit.action = "remove-check".into();
+    apply(&edit).unwrap();
+    apply(&edit).unwrap_err();
+    edit.action = "check".into();
+    apply(&edit).unwrap_err();
+
+    let card = card(&tx);
+    assert_eq!(card.priority, "urgent");
+    assert_eq!(card.labels, ["Bug"]);
+    assert_eq!(card.checklist.len(), 1);
+    assert_eq!(
+        (card.checklist[0].text.as_str(), card.checklist[0].done),
+        ("Schema step", true)
+    );
+    // Repeated edits that change nothing record no activity.
+    let activity: Vec<_> = card
+        .activity
+        .iter()
+        .map(|entry| entry.text.as_str())
+        .collect();
+    assert_eq!(
+        activity[1..],
+        [
+            "Changed the priority",
+            "Added a label",
+            "Added a label",
+            "Removed a label",
+            "Completed a checklist item"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn priority_column_is_added_to_existing_stores() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("boards.sqlite");
+    {
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(
+            "CREATE TABLE cards (id TEXT PRIMARY KEY NOT NULL, public_key TEXT NOT NULL UNIQUE, col TEXT NOT NULL,
+                 position INTEGER NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+                 assignee TEXT NOT NULL DEFAULT '');
+             PRAGMA user_version=2;",
+        )
+        .unwrap();
+    }
+    Store::new(path.clone())
+        .run(Vec::new(), None)
+        .await
+        .unwrap();
+    let db = Connection::open(&path).unwrap();
+    let version: i64 = db
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 3);
+    // Preparing fails if the column is missing.
+    db.prepare("SELECT priority FROM cards").unwrap();
+}
+
+#[test]
+fn pictures_need_a_supported_type_and_leave_with_their_card() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    let tx = db.transaction().unwrap();
+    ensure_board(&tx, "root", "Root", "root").unwrap();
+    let mut edit = BoardEdit {
+        board: "root".into(),
+        action: "add-card".into(),
+        column: snapshot::read(&tx).unwrap().boards[0].columns[0].id.clone(),
+        text: "Shot".into(),
+        ..Default::default()
+    };
+    edits::apply(&tx, &edit, "host").unwrap();
+    edit.card = snapshot::read(&tx).unwrap().boards[0].columns[0].cards[0]
+        .id
+        .clone();
+    let apply = |edit: &BoardEdit| edits::apply(&tx, edit, "host");
+    let stored = |tx: &Transaction<'_>| -> i64 {
+        tx.query_row("SELECT COUNT(*) FROM attachments", [], |r| r.get(0))
+            .unwrap()
+    };
+
+    edit.action = "attach".into();
+    edit.text = "  ".into();
+    edit.kind = "image/svg+xml".into();
+    edit.data = b"<svg/>".to_vec();
+    apply(&edit).unwrap_err();
+    edit.kind = "image/png".into();
+    edit.data.clear();
+    apply(&edit).unwrap_err();
+    edit.data = vec![1, 2, 3];
+    apply(&edit).unwrap();
+
+    let card = snapshot::read(&tx).unwrap().boards[0].columns[0].cards[0].clone();
+    let picture = &card.attachments[0];
+    assert_eq!(
+        (picture.name.as_str(), picture.mime.as_str(), picture.size),
+        ("Pasted image", "image/png", 3)
+    );
+    assert_eq!(card.activity.last().unwrap().text, "Attached a picture");
+
+    edit.action = "detach".into();
+    edit.text = picture.id.clone();
+    apply(&edit).unwrap();
+    apply(&edit).unwrap_err();
+    assert_eq!(stored(&tx), 0);
+
+    edit.action = "attach".into();
+    edit.text = "again.png".into();
+    apply(&edit).unwrap();
+    edit.action = "remove-card".into();
+    apply(&edit).unwrap();
+    assert_eq!(stored(&tx), 0);
+}

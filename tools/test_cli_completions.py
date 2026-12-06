@@ -17,7 +17,7 @@ from tools import cli_completions
 def test_install_and_uninstall_preserve_other_clients(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     data = tmp_path / 'data'
     monkeypatch.setenv('XDG_DATA_HOME', str(data))
-    monkeypatch.setattr('sys.argv', ['completions', 'install', 'slopctl', 'slopworld'])
+    monkeypatch.setattr('sys.argv', ['completions', 'install', 'slopctl'])
     cli_completions.main()
     unrelated = data / 'zsh/site-functions/_unrelated'
     unrelated.write_text('keep')
@@ -29,17 +29,16 @@ def test_install_and_uninstall_preserve_other_clients(tmp_path: Path, monkeypatc
     cli_completions.main()
     for shell in cli_completions.SHELLS:
         assert not (data / cli_completions.relative_path(shell, 'slopctl')).exists()
-        assert (data / cli_completions.relative_path(shell, 'slopworld')).exists()
     assert unrelated.read_text() == 'keep'
 
 
 @pytest.mark.skipif(shutil.which('zsh') is None, reason='zsh is required for completion behavior')
-def test_zsh_completes_launcher_commands_and_values(tmp_path: Path) -> None:
+def test_zsh_completes_slopctl_commands_and_values(tmp_path: Path) -> None:
     master, slave = pty.openpty()
     reader, writer = os.pipe()
     completions = ROOT / 'packaging/completions/zsh/site-functions'
     # A separate pipe acknowledges shell readiness and each completed buffer;
-    # the test never executes the launcher or depends on terminal repaint timing.
+    # the test never executes slopctl or depends on terminal repaint timing.
     (tmp_path / '.zshrc').write_text(
         f'fpath=({shlex.quote(str(completions))} $fpath)\n'
         'autoload -Uz compinit\n'
@@ -70,16 +69,12 @@ def test_zsh_completes_launcher_commands_and_values(tmp_path: Path) -> None:
             try:
                 assert response() == 'ready'
                 for before, after in [
-                    ('slopweb pat', 'slopweb paths '),
-                    ('slopweb paths pro', 'slopweb paths profile '),
-                    ('slopweb --endpoint remote paths pro', 'slopweb --endpoint remote paths profile '),
-                    ('slopworld pat', 'slopworld paths '),
-                    ('slopworld mod ins', 'slopworld mod install '),
-                    ('slopworld profile ini', 'slopworld profile init '),
-                    ('slopworld profile res', 'slopworld profile reset '),
-                    ('slopworld paths pro', 'slopworld paths profile '),
-                    ('slopworld --sidecar mod ins', 'slopworld --sidecar mod install '),
-                    ('slopworld --endpoint remote pat', 'slopworld --endpoint remote paths '),
+                    ('slopctl pat', 'slopctl paths '),
+                    ('slopctl endpoint ad', 'slopctl endpoint add '),
+                    ('slopctl endpoint li', 'slopctl endpoint list '),
+                    ('slopctl paths endp', 'slopctl paths endpoint '),
+                    ('slopctl --sidecar endpoint li', 'slopctl --sidecar endpoint list '),
+                    ('slopctl --endpoint remote pat', 'slopctl --endpoint remote paths '),
                 ]:
                     os.write(master, f'\x15{before}\t'.encode())
                     assert response() == after

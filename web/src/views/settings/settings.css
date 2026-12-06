@@ -1,0 +1,287 @@
+.settings-view {
+  width: 100%;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+  padding-inline: clamp(8px, 2.5%, 32px);
+  container-type: inline-size;
+}
+.settings-band {
+  display: grid;
+  grid-template-columns: minmax(140px, 205px) minmax(0, 1fr);
+  max-width: 1220px;
+  height: 100%;
+  margin-inline: auto;
+}
+.settings-nav {
+  padding: var(--space-4);
+  border-inline-end: 1px solid var(--line);
+  overflow: auto;
+  background: var(--surface-1);
+}
+.settings-nav button {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-muted);
+  padding: var(--space-3) var(--space-4);
+  text-align: start;
+  cursor: pointer;
+}
+.settings-nav button:hover,
+.settings-nav button[aria-current] {
+  background: var(--surface-3);
+  color: var(--fg);
+}
+.settings-page {
+  padding: var(--space-5);
+  overflow: auto;
+}
+.settings-page h2 {
+  margin: 0 0 var(--space-5);
+}
+.settings-group {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+  padding: var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+.settings-group h3 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+.settings-scope {
+  margin: 0 0 var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.settings-actions span {
+  flex: 1;
+  color: var(--fg-muted);
+}
+.settings-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--space-3);
+  margin: 0;
+}
+.settings-results dt,
+.settings-results dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.settings-results dd {
+  color: var(--fg-muted);
+  white-space: pre-wrap;
+}
+.app .activity-button.settings-button {
+  margin-block-start: auto;
+}
+
+@container (max-width: 620px) {
+  .settings-band {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .settings-nav {
+    display: flex;
+    gap: var(--space-2);
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--line);
+    padding: var(--space-2);
+  }
+  .settings-nav button {
+    width: max-content;
+    white-space: nowrap;
+  }
+}
+.settings-nav button.settings-subpage {
+  padding-inline-start: calc(var(--space-4) * 2.5);
+}
+
+.settings-fields {
+  display: grid;
+  gap: var(--space-3);
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.settings-path {
+  overflow-wrap: anywhere;
+  color: var(--fg-muted);
+}
+.settings-preview {
+  display: grid;
+  gap: var(--space-3);
+}
+.settings-preview pre {
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  border-radius: var(--radius-sm);
+}
+.settings-preview pre code {
+  font: inherit;
+}
+.browse-files {
+  max-height: 15rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.settings-variant {
+  border: 1px solid var(--line);
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+}
+.settings-variant legend {
+  padding-inline: var(--space-2);
+}
+
+.settings-form-row .form-row-label {
+  white-space: normal;
+}
+.settings-form-row .form-row-control {
+  flex: 0 1 58%;
+  max-width: none;
+}
+.settings-form-row .form-row-control > .settings-row-input {
+  position: relative;
+}
+.settings-row-input > :first-child {
+  min-width: 0;
+}
+.settings-control {
+  display: grid;
+  gap: var(--space-2);
+}
+.settings-control > .checkbox {
+  justify-self: start;
+}
+.settings-control input[type="range"] {
+  width: 100%;
+}
+/* Reset sits inside the row's first field, at its end (before a selector's arrow).
+   Other controls (checkboxes, sliders) leave room for it at the row's end. */
+.settings-reset {
+  position: absolute;
+  inset-block-start: 1px;
+  inset-inline-end: 1px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: calc(1lh + 10px);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-muted);
+  padding: 0;
+  cursor: pointer;
+}
+.settings-reset:hover {
+  background: var(--surface-3);
+  color: var(--fg);
+}
+.settings-reset:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.settings-row-input:has(> .settings-reset) .settings-control > .input:first-child {
+  padding-inline-end: 30px;
+}
+.settings-row-input:has(> .settings-reset) .settings-control > .selector:first-child {
+  padding-inline-end: 8px;
+}
+.settings-row-input:has(> .settings-control > .selector:first-child) > .settings-reset {
+  inset-inline-end: 24px;
+}
+.settings-row-input:has(> .settings-reset):has(> .settings-control > .selector:first-child) .selector-value {
+  padding-inline-end: 26px;
+}
+.settings-row-input:has(> .settings-reset):not(:has(> .settings-control > .input:first-child)) {
+  padding-inline-end: 30px;
+}
+@container (max-width: 420px) {
+  .settings-form-row {
+    display: grid;
+  }
+  .settings-form-row .form-row-control {
+    width: 100%;
+  }
+}
+
+.settings-warning,
+.settings-variant-command {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.settings-result {
+  display: contents;
+}
+
+.settings-inline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.settings-licenses summary {
+  cursor: pointer;
+  padding: var(--space-2) 0;
+}
+.settings-licenses .kit-table {
+  overflow-wrap: anywhere;
+}
+
+.settings-form-row:has(textarea, .choice-list, .settings-variant) {
+  align-items: start;
+}
+.settings-form-row:has(textarea, .choice-list, .settings-variant) .form-row-label {
+  padding-block-start: var(--space-2);
+}
+.settings-connection dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px var(--space-4);
+  margin: 0;
+}
+.settings-connection dt {
+  color: var(--fg-muted);
+}
+.settings-connection dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.connection-state.connected {
+  color: var(--ok, var(--accent));
+}
+.connection-state.offline,
+.connection-state.stopped {
+  color: var(--danger);
+}
+.usage-interval {
+  display: block;
+  width: 100%;
+}
+.settings-mono {
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.kit-table-row:has(.storage-selected) > .kit-table-cell {
+  background: var(--selection);
+}

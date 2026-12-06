@@ -1,29 +1,30 @@
 # Wire coordination
 
 `shared/slopworld.proto` owns messages; `shared/protocol.yaml` owns routes, mappings,
-enums, and limits. `just generate-protocol` generates C# bindings and the Rust HTTP
+enums, and limits. `just generate-protocol` generates Rust protocol constants, TypeScript routes and the Rust HTTP
 dispatcher; `slopd/build.rs` generates Rust messages. `just generate-api-docs` builds
 the [API route reference](../docs/src/reference/api-routes.md) from router/type mappings. Its access
 inventory reads named middleware families; handler checks still determine effective
-access. Generators reject unresolved routes and inconsistent inventories.
+access. Generators reject unresolved routes and inconsistent inventories. A route marked
+`caller: true` resolves a task identity: the client may name one in the session header,
+and a contract test keeps the marks in step with the handlers that read it.
 
 Never reuse field numbers. Preserve optional presence when omission selects a daemon
 default. Peers use the current v2 schema: HTTP has no version negotiation, while
-WebSockets negotiate `slopworld.protobuf.v2` and carry binary frames. The mod and the
-slopweb host's daemon leg also offer `slopworld.protobuf.v2.deflate`, which compresses
-daemon messages as one stream per socket (`shared/socket_deflate.rs`); the loopback
-browser leg stays plain. The daemon compresses under the writer lock so encode order is
+WebSockets negotiate `slopworld.protobuf.v2` and carry binary frames. Clients may also offer
+`slopworld.protobuf.v2.deflate`, which compresses daemon messages as one stream per
+socket (`shared/socket_deflate.rs`). The daemon compresses under the writer lock so encode order is
 wire order. A lost segment or decode error desynchronizes the stream and closes the
 socket. tungstenite 0.24 rejects offer lists that contain spaces.
 
 A subscription with `row_delta` opts that pane into live row deltas on this socket.
 `api/ws/deltas.rs` keeps the last delivered live frame per pane and stages each
 projection under the writer lock, committing it only after the sink accepts the
-message. A delta carries `base_seq`, an upward `shift`, and the changed rows; history
-replies, geometry changes, and the first frame after (re)subscribing stay complete.
-The web host relays deltas unchanged, so a browser receives them too. Clients must apply
-deltas in arrival order before dropping superseded frames: the mod expands them in
-`LiveScreenDeltas` ahead of queue coalescing, and a base mismatch closes the socket. Unknown Protobuf
+message. A delta carries `base_seq`, an upward `shift`, and the changed rows. The `shift` is only
+the cheapest encoding; how far the screen scrolled is `scrolled`. History
+replies, geometry changes, and the first frame after (re)subscribing stay complete. Clients must apply
+deltas in arrival order before dropping superseded frames, and a base mismatch closes
+the socket. Unknown Protobuf
 fields remain readable; unexpected internal Serde keys fail conversion. Storage-only
 recovery fields must not leak into responses.
 
@@ -35,7 +36,7 @@ pumping. Writer completion stops new intake and cancels commands waiting for adm
 admitted commands retain their guards through effects and cleanup before the socket and
 terminal subscriptions are released. Send
 timeout/failure and broadcast lag close the socket so reconnect restores catalogs
-as well as terminal state. [Client ownership](mod-client.md) covers handoffs.
+as well as terminal state.
 Deleting or renaming a session retires its watch generation and wakes socket intake to release
 the subscription. A reused name requires a fresh subscription; stopping a retained
 session preserves its subscriptions.
@@ -44,7 +45,7 @@ Terminal rows carry SGR/OSC styling and CHA columns. Scalars normally advance on
 cell; private `CSI <scalar-count>;<cell-width> z` introduces a complete multi-scalar cell; counts
 are bounded by remaining payload, not a fixed cluster size. CHA after a wide glyph
 retains its occupied end even at a trimmed tail. Parsing, sprite joins, selection,
-and copy preserve daemon columns and original text. See [rendering](mod-terminal-rendering.md).
+and copy preserve daemon columns and original text.
 
 Application OSC 52 copies use root-only `clipboard` control events, filtered by current
 terminal subscriptions and carrying a run ID. The client writes its desktop selection.
@@ -58,7 +59,7 @@ imports daemon-host files. [Clipboard](daemon-clipboard.md) owns import policy;
 
 Jukebox stop requests may carry a unique `stop_token`. The daemon echoes it as
 `stop_ack` only after both audio and ncspot have stopped under the transition guard.
-The native mod requires its current token before starting local OST playback. Broadcast
+A client requires its current token before starting local OST playback. Broadcast
 playback snapshots do not retain acknowledgments. A failed direct reply closes the socket
 so the client can repeat its handoff after reconnecting.
 
@@ -82,3 +83,10 @@ Root-token rotation retires opening and active relay listeners.
 The host forwards the station media type and supplies its daemon credential.
 A response owns its upstream read and listener-scoped ICY title through disconnect.
 [HTTP contract](../docs/src/reference/api.md#radio-relay) covers the query fields.
+
+Browser pairing exchanges a one-time code on the same origin for an HttpOnly
+cookie. Cookie sessions belong to the daemon process and its current root token
+generation. The WebSocket checks Origin on browser upgrades and closes live
+sockets when their session expires or is revoked. Native clients continue to
+present the daemon token header. Browser session administration requires that
+root token header.

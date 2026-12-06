@@ -18,16 +18,16 @@ fn sidecar_config() -> Config {
 #[test]
 fn sidecar_requires_the_published_bind_and_a_token() {
     let mut cfg = sidecar_config();
-    validate_slopcar_config(&cfg).unwrap();
+    validate_sidecar_config(&cfg).unwrap();
 
-    // A non-default port is fine as long as the bind stays the IPv4 wildcard. `slopcar --port`
-    // publishes whatever port it seeds, so a sidecar can coexist beside a native daemon.
+    // A non-default port is fine as long as the bind stays the IPv4 wildcard. The compose file
+    // publishes whatever port the entrypoint seeds, so a sidecar can coexist beside a native daemon.
     cfg.daemon.bind = "0.0.0.0:7718".into();
-    validate_slopcar_config(&cfg).unwrap();
+    validate_sidecar_config(&cfg).unwrap();
 
     cfg.daemon.bind = "127.0.0.1:7717".into();
     assert!(
-        validate_slopcar_config(&cfg)
+        validate_sidecar_config(&cfg)
             .unwrap_err()
             .to_string()
             .contains("0.0.0.0")
@@ -36,7 +36,7 @@ fn sidecar_requires_the_published_bind_and_a_token() {
     cfg.daemon.bind = "0.0.0.0:7717".into();
     cfg.daemon.token = "  ".into();
     assert!(
-        validate_slopcar_config(&cfg)
+        validate_sidecar_config(&cfg)
             .unwrap_err()
             .to_string()
             .contains("non-empty")
@@ -54,7 +54,7 @@ fn sidecar_rejects_inner_resource_limits() {
         },
         ..Default::default()
     });
-    let error = validate_slopcar_config(&cfg).unwrap_err();
+    let error = validate_sidecar_config(&cfg).unwrap_err();
     assert!(format!("{error:#}").contains("outer container budget"));
     assert!(error.to_string().contains("limited-session"));
 }
@@ -95,12 +95,12 @@ fn non_unicode_runtime_is_rejected() {
 #[test]
 fn sidecar_advertises_relay_and_identity_without_host_playback() {
     let Some(_) = crate::test_support::isolated_with_env(|command, _| {
-        command.env("SLOPD_RUNTIME", SLOPCAR);
+        command.env("SLOPD_RUNTIME", SIDECAR);
     }) else {
         return;
     };
     let caps = capabilities(false);
-    assert_eq!(caps.runtime, SLOPCAR);
+    assert_eq!(caps.runtime, SIDECAR);
     assert!(caps.radio_relay && !caps.hostname.is_empty());
     assert!(!caps.audio_playback && !caps.ncspot);
 }

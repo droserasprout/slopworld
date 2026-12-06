@@ -33,7 +33,7 @@ pub(crate) fn test_manager_with_socket(
         crate::config::catalog::revision(&cfg_path).ok(),
     );
     let tmux = Tmux::new(socket);
-    let library_snapshot = config.library_items_all();
+    let library_snapshot = config.library.clone();
     let workspace = Arc::new(crate::application::Workspace::from_transactions(
         configuration,
         cfg_path.with_extension("endpoint.toml"),
@@ -90,6 +90,7 @@ pub(crate) fn test_manager_with_socket(
         session_boundary: Arc::new(tokio::sync::RwLock::new(())),
         terminal_boundaries: Mutex::new(HashMap::new()),
         terminal_resizes: Mutex::new(HashMap::new()),
+        size_owners: Default::default(),
         worker_spawn: tokio::sync::Mutex::new(()),
     });
     manager.application.library.seed(library_snapshot);

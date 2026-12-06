@@ -266,3 +266,23 @@ async fn live_fallback_during_capture_preserves_current_metadata() {
         assert_eq!(reply.alt_screen, live.alt_screen);
     }
 }
+
+#[tokio::test]
+async fn capture_ahead_of_the_committed_screen_still_returns_history() {
+    let manager = fixture(b"one\r\ntwo\r\nthree\r\nfour\r\nfive").await;
+    let emu = manager.live.read().await["agent"]
+        .capture
+        .emu
+        .clone()
+        .unwrap();
+    // Streaming output: the emulator parsed rows the live screen has not committed.
+    emu.lock().unwrap().feed(b"\r\nsix\r\nseven");
+    let committed = manager.screen("agent").await.unwrap();
+    let reply = manager.scroll_capture("agent", 2, 7).await.unwrap();
+    assert_eq!(
+        reply.off, 2,
+        "a streaming pane must not bounce the reader to live"
+    );
+    assert!(reply.history > committed.history);
+    assert_eq!(reply.scrolled - committed.scrolled, 2);
+}

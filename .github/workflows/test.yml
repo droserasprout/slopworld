@@ -45,9 +45,20 @@ jobs:
         run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   rust:
-    name: Rust
+    name: Rust (${{ matrix.arch }})
     needs: revision
-    runs-on: ubuntu-24.04
+    # Native arm64 runs the same tests that gate arm64 release packages.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            coverage: 'true'
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            coverage: 'false'
+    runs-on: ${{ matrix.runner }}
     container:
       image: debian:forky-slim
       # Sandbox tests need nested user namespaces and mounts.
@@ -75,7 +86,7 @@ jobs:
 
       - uses: ./.github/actions/setup-build-tools
         with:
-          coverage: 'true'
+          coverage: ${{ matrix.coverage }}
           protoc: 'true'
 
       - uses: actions-rust-lang/setup-rust-toolchain@v2
@@ -83,7 +94,7 @@ jobs:
           build-warnings: ""
           # rust-cache keys compiler identity and job-level Rust/Cargo flags.
           # Keep coverage-tool/policy changes in the restore prefix too.
-          cache-key: coverage-v1-${{ hashFiles('.github/actions/setup-build-tools/*', 'just/daemon.just', 'rust-toolchain.toml') }}
+          cache-key: ${{ matrix.coverage == 'true' && 'coverage' || 'test' }}-v1-${{ hashFiles('.github/actions/setup-build-tools/*', 'just/daemon.just', 'rust-toolchain.toml') }}
           cache-workspaces: . -> target
 
       - name: Check bubblewrap namespaces in the CI container
@@ -91,14 +102,19 @@ jobs:
           bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev -- /usr/bin/true
 
       - name: Check Rust and collect coverage
+        if: matrix.coverage == 'true'
         run: just ci-rust
 
+      - name: Check and test Rust
+        if: matrix.coverage != 'true'
+        run: just daemon-lint daemon-test
+
       - name: Report coverage
-        if: ${{ !cancelled() && hashFiles('coverage/rust.filtered.cobertura.xml') != '' }}
+        if: ${{ !cancelled() && matrix.coverage == 'true' && hashFiles('coverage/rust.filtered.cobertura.xml') != '' }}
         run: just coverage-summary-rust >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload coverage reports
-        if: ${{ !cancelled() && hashFiles('coverage/rust*.cobertura.xml') != '' }}
+        if: ${{ !cancelled() && matrix.coverage == 'true' && hashFiles('coverage/rust*.cobertura.xml') != '' }}
         uses: actions/upload-artifact@v6
         with:
           name: coverage-rust
@@ -144,90 +160,87 @@ jobs:
       - name: Check Python and tooling
         run: just ci-tools
 
-  browser:
-    name: Browser tooling (game-free)
+  client:
+    name: TypeScript client
     needs: revision
     runs-on: ubuntu-24.04
-    env:
-      RIMWORLD: /nonexistent/rimworld
-      MANAGED: /nonexistent/rimworld-managed
     steps:
-      - name: Install recipe dependencies
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ripgrep libfontconfig1
-
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.revision.outputs.commit }}
+
+      - name: Install daemon build and runtime dependencies
+        # The specs drive a real daemon: sandboxed agents (Bubblewrap, pasta), search
+        # (ripgrep) and the code and diff readers (bat, delta, less).
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libdbus-1-dev \
+            tmux bubblewrap passt ripgrep bat git-delta less
+
+      - name: Allow unprivileged user namespaces for Bubblewrap
+        # Ubuntu's AppArmor policy denies them by default.
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev -- /usr/bin/true
+
+      - uses: ./.github/actions/setup-build-tools
+        with:
+          protoc: 'true'
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          cache-workspaces: . -> target
+
+      - name: Install, typecheck and unit test the client
+        run: just client-install client-lint client-test
+
+      - name: Run browser smoke tests against a private daemon
+        run: just client-e2e-browser --with-deps && just client-e2e
+
+      - name: Upload browser test failures
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: e2e-results
+          path: web/e2e-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  desktop:
+    name: Desktop shell
+    needs: revision
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.revision.outputs.commit }}
+
+      - name: Install WebKitGTK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev
 
       - uses: ./.github/actions/setup-build-tools
 
       - uses: actions/setup-node@v6
         with:
-          node-version: '22'
-
-      - uses: actions/setup-dotnet@v5
-        with:
-          global-json-file: global.json
-          cache: true
-          cache-dependency-path: |
-            slopweb/**/packages.lock.json
-            .config/dotnet-tools.json
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
 
       - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
-          components: rustfmt, clippy
-          cache-workspaces: . -> target
+          cache-workspaces: web/src-tauri -> target
 
-      - name: Check slopweb tooling and game-free contracts
-        run: |
-          just web-local-fonts-sdk
-          just ci-web
+      # The shell embeds web/dist at compile time.
+      - name: Build the client bundle
+        run: just client-install client-build
 
-      - name: Install WebAssembly build workload
-        run: dotnet workload install wasm-tools --version "$(dotnet --version)"
-
-      - name: Build redistributable browser bundle without installed game files
-        run: just web-build
-
-  mod:
-    name: C#
-    needs: revision
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Install Fontconfig for native fallback tests
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fontconfig fonts-dejavu-core
-
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ needs.revision.outputs.commit }}
-
-      - uses: ./.github/actions/setup-build-tools
-
-      - uses: actions/setup-dotnet@v5
-        with:
-          global-json-file: global.json
-          cache: true
-          cache-dependency-path: |
-            mod/Source/SlopWorld/packages.lock.json
-            mod/Dependencies/packages.lock.json
-            mod/Tests/packages.lock.json
-            .config/dotnet-tools.json
-
-      - name: Install D-Bus test dependency
-        run: sudo apt-get update && sudo apt-get install -y dbus-daemon
-
-      - name: Check C# and collect coverage
-        run: just ci-mod
-
-      - name: Report coverage
-        run: |
-          just coverage-summary-mod >> "$GITHUB_STEP_SUMMARY"
-          echo 'C# coverage measures linked production files in the game-free harness, not the entire mod. At least 92.38% total line coverage is required.' >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload coverage reports
-        if: ${{ !cancelled() && hashFiles('coverage/csharp.cobertura.xml') != '' }}
-        uses: actions/upload-artifact@v6
-        with:
-          name: coverage-mod
-          path: coverage/csharp.cobertura.xml
-          if-no-files-found: error
+      - name: Check and test the desktop shell
+        run: just desktop-lint desktop-test

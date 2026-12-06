@@ -320,6 +320,41 @@ async fn surviving_host_cannot_be_adopted_as_a_configured_agent_at_startup() {
     assert!(live["reused"].capture.emu.is_none());
 }
 
+#[tokio::test]
+async fn adopted_host_views_only_group_under_configured_projects() {
+    use super::*;
+    let socket = crate::test_support::TmuxSocket::new();
+    let cfg = Config {
+        projects: vec![ProjectCfg {
+            name: "repo".into(),
+            dir: "/tmp".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let manager = crate::session::test_manager_with_socket(cfg, socket.path.clone());
+    // The surviving loose shell carries the name of its old in-memory project.
+    for (name, project) in [("loose", "loose"), ("scoped", "repo")] {
+        manager
+            .tmux
+            .spawn(name, "/tmp", 80, 24, &["cat".into()], true)
+            .await
+            .unwrap();
+        manager
+            .tmux
+            .set_host_metadata(name, project, "/tmp")
+            .await
+            .unwrap();
+    }
+    manager.sync_from_config().await;
+
+    assert_eq!(manager.live.read().await["loose"].cfg.project, "loose");
+    let views = manager.views().await;
+    assert_eq!(views[0].project, "");
+    assert_eq!(views[0].dir, "/tmp");
+    assert_eq!(views[1].project, "repo");
+}
+
 #[test]
 fn adoption_restores_reader_context_without_putting_it_in_agent_configuration() {
     use super::*;

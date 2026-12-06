@@ -1,0 +1,92 @@
+/* Design tokens. Components use only these variables; themes redefine them.
+   Dark is the default; light applies with data-theme="light" or the OS preference
+   when data-theme is "system". User themes (preferences) override the same names. */
+
+:root {
+  --font-ui: "Inter", "Noto Sans", "DejaVu Sans", system-ui, sans-serif;
+  --font-mono: "JetBrainsMono Nerd Font Mono", "JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono", monospace;
+  --text-xs: calc(11px * var(--ui-scale, 1) * var(--ui-font-scale, 1));
+  --text-sm: calc(12px * var(--ui-scale, 1) * var(--ui-font-scale, 1));
+  --text-md: calc(13px * var(--ui-scale, 1) * var(--ui-font-scale, 1));
+  --text-lg: calc(15px * var(--ui-scale, 1) * var(--ui-font-scale, 1));
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --space-1: calc(2px * var(--ui-scale, 1));
+  --space-2: calc(4px * var(--ui-scale, 1));
+  --space-3: calc(8px * var(--ui-scale, 1));
+  --space-4: calc(12px * var(--ui-scale, 1) * var(--ui-font-scale, 1));
+  --space-5: calc(16px * var(--ui-scale, 1));
+  --topbar-h: calc(34px * var(--ui-scale, 1));
+  --tab-h: calc(28px * var(--ui-scale, 1));
+  --sidebar-w: 270px;
+  --activity-w: calc(42px * var(--ui-scale, 1));
+
+  /* Dark: deep plum ground, mint and bubblegum accents. */
+  --bg: #17141d;
+  --surface-1: #1e1a26;
+  --surface-2: #26212f;
+  --surface-3: #302a3b;
+  --line: #3a3346;
+  --fg: #e6e0ee;
+  --fg-muted: #9a90a8;
+  --fg-faint: #6c6379;
+  --accent: #7fe0b5;
+  --accent-fg: #10231b;
+  --accent-2: #ff8fb8;
+  --focus-ring: #7fe0b5;
+  --selection: rgba(127, 224, 181, 0.22);
+  --working: #7fe0b5;
+  --idle: #8fb3ff;
+  --down: #5a5266;
+  --danger: #ff7a7a;
+  --warning: #ffcc66;
+  --host-control: #ff9380;
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  /* Agent faces: OKLCH lightness and chroma; the hue comes from the agent. */
+  --face-fill: 0.76 0.12;
+  --face-shade: 0.64 0.12;
+  --face-ink: 0.24 0.05;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #f7f4fa;
+  --surface-1: #efeaf4;
+  --surface-2: #e6dfee;
+  --surface-3: #dcd3e6;
+  --line: #cfc5db;
+  --fg: #231d2b;
+  --fg-muted: #625873;
+  --fg-faint: #8d829c;
+  --accent: #1f9e6e;
+  --accent-fg: #ffffff;
+  --accent-2: #d63f7a;
+  --focus-ring: #1f9e6e;
+  --selection: rgba(31, 158, 110, 0.2);
+  --working: #1f9e6e;
+  --idle: #3b6fd8;
+  --down: #a79db5;
+  --danger: #c93a3a;
+  --warning: #b07800;
+  --host-control: #a8372c;
+  --shadow: 0 8px 28px rgba(40, 20, 60, 0.18);
+  --face-fill: 0.72 0.13;
+  --face-shade: 0.6 0.13;
+  --face-ink: 0.22 0.05;
+  color-scheme: light;
+}
+
+/* Scale shell typography and spacing without changing canvas coordinates. */
+:root[data-density="compact"] {
+  --topbar-h: calc(29px * var(--ui-scale, 1));
+  --tab-h: calc(24px * var(--ui-scale, 1));
+  --space-3: calc(6px * var(--ui-scale, 1));
+  --space-4: calc(9px * var(--ui-scale, 1));
+}
+:root[data-sidebar-side="right"] .app .activity {
+  order: 2;
+}
+:root[data-sidebar-side="right"] .app .sidebar {
+  order: 1;
+}

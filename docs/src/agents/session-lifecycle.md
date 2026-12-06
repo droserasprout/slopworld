@@ -1,6 +1,6 @@
 # Session lifecycle
 
-The game displays sessions managed by the daemon. Each running agent has its own
+The client displays sessions managed by the daemon. Each running agent has its own
 process and terminal; its saved configuration and private files have separate
 lifetimes.
 
@@ -8,7 +8,7 @@ lifetimes.
 
 | Action | Running process | Saved configuration and files |
 | --- | --- | --- |
-| Close and reopen the game | Agents continue while their daemon host remains running, unless [Stop active sessions](../customization/settings.md#on-exit) is enabled. | Reopening reconnects to the workspace. |
+| Close and reopen the client | Agents continue while their daemon host remains running, unless [Stop active sessions](../customization/settings.md#on-exit) is enabled. | Reopening reconnects to the workspace. |
 | Restart the daemon | Existing tmux sessions survive and are adopted. | Private state and configuration remain. |
 | Stop an agent | Ends its process. | The configured agent remains Down with its private state. |
 | Resume an agent | Starts a stopped Codex, Claude, or Pi agent and restores its last conversation. | Requires saved conversation history; leaves the auto-resume preference unchanged. |

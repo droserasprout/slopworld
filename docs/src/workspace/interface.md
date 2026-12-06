@@ -1,11 +1,11 @@
 # Interface
 
-SlopWorld adds a coding workspace to RimWorld. Its main parts are the sidebar,
+SlopWorld is a coding workspace. Its main parts are the sidebar,
 active terminal or content view, and top bar.
 
 ## Sidebar
 
-On the map, select an agent and press T or choose **Terminal** from its context
+Select an agent and press T or choose **Terminal** from its context
 menu. With the terminal window open, clicking a session switches to it.
 Drag the grip to resize the sidebar.
 Use the sidebar to switch sessions and browse project work. Session context menus
@@ -17,6 +17,11 @@ The chess table button opens [Board](board.md) for shared project work.
 The shared Project filter scopes project-oriented sidebar views. Library has an independent filter. See [Browse checkouts](../workspace/project-worktrees.md#browse-several-checkouts)
 for Main and worktree selection. Use **+** to add workspace items and
 **View: Toggle Sidebar** in the palette to hide the panel.
+
+On a phone or another narrow screen, the sidebar floats over the workspace. Tap the
+small arrow tab on its edge to fold it away, and tap the tab again to bring it back.
+When the on-screen keyboard opens, the workspace shrinks to the space above it, and a
+terminal fits its rows to that space so the prompt stays in view.
 
 The palette's **Add…** command opens the same choices as **+**. Type to filter each
 level, use Up/Down to select, and press Enter to open a submenu or launch an action.
@@ -38,11 +43,9 @@ split panes, and shell choices.
 
 ## Top bar
 
-The top bar shows provider usage, the clock, and contextual session/title/state
-or agent-count/daemon status. The gear opens Settings. Jukebox and computer-core
-buttons appear when enabled and their map objects exist.
+The top bar shows provider usage and contextual session/title/state
+or agent-count/daemon status. The gear opens Settings.
 
 ## Settings
 
-See [Settings](../customization/settings.md) for display behavior and when changes apply. [Eco mode](gameplay.md#eco-mode) pauses the
-game simulation while agents continue running.
+See [Settings](../customization/settings.md) for display behavior and when changes apply.

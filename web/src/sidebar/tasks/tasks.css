@@ -1,0 +1,95 @@
+/* Tasks board: a count header, then two-line rows. */
+.tasks-board {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.tasks-header {
+  margin: 0 var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--fg-faint);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tasks-note {
+  margin: var(--space-3);
+  color: var(--fg-faint);
+  font-size: var(--text-xs);
+}
+.tasks-note.danger {
+  color: var(--danger);
+}
+.tasks-list {
+  list-style: none;
+  margin: var(--space-1) 0 var(--space-3);
+  padding: 0;
+}
+.task-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  cursor: default;
+  user-select: none;
+  font-size: var(--text-xs);
+  --task-state: var(--working);
+}
+.task-row:hover {
+  background: var(--surface-2);
+}
+.task-row.selected {
+  background: var(--surface-3);
+}
+.task-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.task-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--task-state);
+}
+.task-direction {
+  flex: 1;
+  min-width: 0;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.task-status {
+  flex: none;
+  color: var(--task-state);
+}
+.task-age {
+  flex: none;
+  color: var(--fg-muted);
+  margin-inline-start: var(--space-2);
+}
+.task-summary {
+  padding-inline-start: calc(8px + var(--space-2));
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Status colors follow `TasksView.StatusColor`. */
+.task-row.accepted {
+  --task-state: var(--idle);
+}
+.task-row.done {
+  --task-state: var(--accent);
+}
+.task-row.failed {
+  --task-state: var(--danger);
+}
+.task-row.canceled {
+  --task-state: var(--fg-muted);
+}

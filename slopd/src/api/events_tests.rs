@@ -18,9 +18,8 @@ fn event_message_reuses_its_encoded_protobuf() {
     ));
 }
 
-#[test]
-fn every_event_encodes_its_protobuf_payload() {
-    let screen = ScreenView {
+fn empty_screen() -> ScreenView {
+    ScreenView {
         input_timings: Vec::new(),
         name: String::new(),
         seq: 0,
@@ -30,6 +29,7 @@ fn every_event_encodes_its_protobuf_payload() {
         cy: 0,
         off: 0,
         history: 0,
+        scrolled: 0,
         cursor_shape: 0,
         cursor_blink: false,
         app_mouse: false,
@@ -38,7 +38,12 @@ fn every_event_encodes_its_protobuf_payload() {
         title: String::new(),
         request_id: 0,
         lines: Default::default(),
-    };
+    }
+}
+
+#[test]
+fn every_event_encodes_its_protobuf_payload() {
+    let screen = empty_screen();
     // Exercise the production encoder, including its Serde-to-Protobuf projections.
     let events = [
         (
@@ -92,6 +97,10 @@ fn every_event_encodes_its_protobuf_payload() {
             },
             "jukebox",
         ),
+        (
+            Event::ClientPreferencesChanged { revision: 1 },
+            "client_preferences_changed",
+        ),
     ];
 
     for (event, expected) in events {
@@ -111,6 +120,7 @@ fn every_event_encodes_its_protobuf_payload() {
             Payload::Usage(_) => "usage",
             Payload::Audio(_) => "audio",
             Payload::Jukebox(_) => "jukebox",
+            Payload::ClientPreferencesChanged(_) => "client_preferences_changed",
         };
         assert_eq!(actual, expected);
     }

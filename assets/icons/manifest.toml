@@ -1,12 +1,11 @@
-# The mod's action icons, and which glyph each slot wears.
+# The client's action icons, and which glyph each slot wears.
 #
-# The key is the slot that UI/Theme/Icons.cs requests.
-# The tool also uses the key as the generated PNG name.
+# The key is the slot name in web/src/ui/icons/glyphs.ts.
 #
-# Font glyphs are Codicons from a Nerd Font. Emoji entries use the shared emoji renderer.
+# Font glyphs are Codicons from a Nerd Font. Emoji entries stay emoji text.
 # `glyph` is the Nerd Fonts name.
 # `code` is its code point in the private-use area.
-# tools/assets/icons.py reads the code point and uses the name as documentation.
+# tools/assets/web_icons.py reads the code point and uses the name as documentation.
 # The Nerd Fonts cheat sheet supplies both values: https://www.nerdfonts.com/cheat-sheet
 #
 # Use only Codicons so the glyphs have consistent weight and size.
@@ -57,7 +56,7 @@ note = "small on purpose - this is Codicons' inline status dot, and the sidebar'
 [agents]
 glyph = "cod-robot"
 code = "ec20"
-note = "An actual robot. RobotFace_south is a colored pawn faceplate. A flat tint makes it a blob at this size."
+note = "An actual robot."
 
 [files]
 glyph = "cod-folder"
@@ -85,7 +84,7 @@ note = "open book for the Library's saved items and presets"
 [usage]
 glyph = "cod-credit_card"
 code = "eac9"
-note = "the Usage options row, which used to draw a lump of ThingDefOf.Silver: money, but the game's money, on a page about what an API bills"
+note = "the Usage options row"
 
 [link]
 glyph = "cod-link"
@@ -148,11 +147,6 @@ glyph = "cod-heart"
 code = "eb05"
 note = "outline heart for the About row"
 
-[rimworld]
-glyph = "cod-game"
-code = "ec17"
-note = "the vanilla RimWorld settings group"
-
 [add]
 glyph = "cod-add"
 code = "ea60"
@@ -175,3 +169,158 @@ note = "sidebar project, status, and file visibility filters use the outline fun
 [root]
 emoji = "🫚"
 note = "ginger checkout silhouette; individually fitted within the action-icon margin"
+
+[collapse_all]
+glyph = "cod-collapse_all"
+code = "eac5"
+note = "the web sidebar's Fold all header action"
+
+[expand_all]
+glyph = "cod-expand_all"
+code = "eb95"
+note = "the web sidebar's Unfold all header action"
+
+[chevron_right]
+glyph = "cod-chevron_right"
+code = "eab6"
+
+[chevron_down]
+glyph = "cod-chevron_down"
+code = "eab4"
+
+[ellipsis]
+glyph = "cod-ellipsis"
+code = "ea7c"
+
+[command]
+glyph = "cod-terminal_cmd"
+code = "ebc4"
+note = "the top bar's command palette button"
+
+[music]
+glyph = "cod-music"
+code = "ec1b"
+
+[pause]
+glyph = "cod-debug_pause"
+code = "ead1"
+
+[previous]
+glyph = "cod-debug_reverse_continue"
+code = "eb8e"
+
+[next]
+glyph = "cod-debug_continue"
+code = "eacf"
+
+[shuffle]
+glyph = "cod-arrow_swap"
+code = "ebcb"
+
+[arrow_left]
+glyph = "cod-arrow_left"
+code = "ea9b"
+
+[arrow_right]
+glyph = "cod-arrow_right"
+code = "ea9c"
+
+[home]
+glyph = "cod-home"
+code = "eb06"
+
+[person]
+glyph = "cod-person"
+code = "ea67"
+
+[question]
+glyph = "cod-question"
+code = "eb32"
+
+[projects]
+glyph = "cod-repo"
+code = "ea62"
+
+[trash]
+glyph = "cod-trash"
+code = "ea81"
+note = "the workspace tree's agent trash"
+
+[comment]
+glyph = "cod-comment"
+code = "ea6b"
+note = "a board card's comment count"
+
+[description]
+glyph = "cod-note"
+code = "eb26"
+note = "the card window's description heading"
+
+[archive]
+glyph = "cod-archive"
+code = "ea98"
+
+[board]
+glyph = "cod-project"
+code = "eb30"
+note = "the Board view: columns of cards"
+
+# Usage window icons.
+
+[usage_claude]
+glyph = "cod-claude"
+code = "ec82"
+note = "every Claude window wears the provider's mark; the name and tooltip tell them apart"
+
+[usage_openai]
+glyph = "cod-openai"
+code = "ec81"
+note = "every OpenAI window wears the provider's mark"
+
+[usage_flame]
+glyph = "cod-flame"
+code = "eaf2"
+
+[usage_calendar]
+glyph = "cod-calendar"
+code = "eab0"
+
+[usage_star]
+glyph = "cod-star_full"
+code = "eb59"
+
+[usage_chip]
+glyph = "cod-chip"
+code = "ec19"
+
+[usage_ruby]
+glyph = "cod-ruby"
+code = "eb48"
+
+[usage_briefcase]
+glyph = "cod-briefcase"
+code = "eaac"
+
+[usage_watch]
+glyph = "cod-watch"
+code = "eb7c"
+
+[usage_coffee]
+glyph = "cod-coffee"
+code = "ec15"
+
+[usage_lightbulb]
+glyph = "cod-lightbulb"
+code = "ea61"
+
+[usage_pulse]
+glyph = "cod-pulse"
+code = "eb31"
+
+[usage_sparkle]
+glyph = "cod-sparkle"
+code = "ec10"
+
+[usage_rocket]
+glyph = "cod-rocket"
+code = "eb44"

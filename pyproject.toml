@@ -12,6 +12,7 @@ assets = [
     "pycairo",
     "PyGObject",
     "CairoSVG",
+    "fonttools",
 ]
 
 [dependency-groups]
@@ -32,7 +33,7 @@ strict = true
 
 # Optional rendering backends expose runtime bindings without usable type stubs.
 [[tool.mypy.overrides]]
-module = ["cairo", "gi", "gi.repository.*", "cairosvg"]
+module = ["cairo", "gi", "gi.repository.*", "cairosvg", "fontTools.*"]
 ignore_missing_imports = true
 
 [tool.ruff]
@@ -48,9 +49,9 @@ isort = { force-single-line = true, known-first-party = ["tools"] }
 quote-style = "single"
 
 [tool.pytest.ini_options]
-testpaths = ["tools", "slopcar", "slopweb/tests", "bench"]
-# Tests import checkout modules; terminal benchmark scripts also import siblings.
-pythonpath = [".", "bench/terminal-input"]
+testpaths = ["tools", "docker", "bench"]
+# Tests import checkout modules.
+pythonpath = ["."]
 addopts = ["-ra", "--import-mode=importlib"]
 
 [tool.coverage.run]

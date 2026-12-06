@@ -33,7 +33,7 @@ def test_bump_preserves_dependencies_and_changelog_and_is_repeatable(repository:
     product.check('0.0.2', repository)
     assert (repository / 'CHANGELOG.md').read_bytes() == before[repository / 'CHANGELOG.md']
     for package in lock['package']:
-        if package['name'] in ('slopd', 'slopcar', 'slopweb'):
+        if package['name'] == 'slopd':
             package['version'] = '0.0.2'
     assert tomllib.loads((repository / 'Cargo.lock').read_text()) == lock
     after = snapshot(repository)

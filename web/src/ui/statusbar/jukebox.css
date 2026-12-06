@@ -1,0 +1,55 @@
+.jukebox-status {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  /* Takes the free space up to the daemon item; the title shortens only when full. */
+  flex: 0 1 auto;
+}
+
+.jukebox-open,
+.jukebox-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.jukebox-open {
+  min-width: 0;
+}
+.jukebox-toggle {
+  flex: none;
+}
+.jukebox-open:hover,
+.jukebox-toggle:enabled:hover {
+  background: var(--surface-3);
+}
+.jukebox-toggle:disabled {
+  color: var(--fg-faint);
+  cursor: default;
+}
+.jukebox-status-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jukebox-notice:not(:empty) {
+  position: fixed;
+  inset-inline-end: var(--space-4);
+  inset-block-end: 2.75rem;
+  max-width: min(32ch, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}

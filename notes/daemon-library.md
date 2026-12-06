@@ -14,7 +14,6 @@ guard. `application/errands.rs` owns copied settings and executable/label policy
 Validation precedes allocation. File-action scope belongs to
 `application/file_actions.rs`; planning must not allocate sessions.
 
-Editing supplied entries creates user overrides; deleting one reveals the supplied entry.
 Prompts supply reusable text; errands also require a host or template.
 Text-only Prompts need no project. File actions execute on the daemon host through
 `files/actions/`.
@@ -22,10 +21,8 @@ Text-only Prompts need no project. File actions execute on the daemon host throu
 storage target admission, including Timers.
 `prompt/` owns Library lookup and contextual composition for manual, startup, and
 scheduled input: inserted values are literal and never scanned again. Session adapters
-resolve the target project/worktree before composition. Without client-supplied tips,
-`random_tip` draws without replacement from the unmarked entries in the shared
-`loading-tips.txt` catalog, including timer delivery and worker task composition.
-Manual insertion does not submit; launch callers compose errand/worker prompts before delivery.
+resolve the target project/worktree before composition. Errand launch text is
+delivered verbatim. Manual insertion does not submit; launch callers compose errand/worker prompts before delivery.
 
 `session/delivery.rs` owns readiness and ordered prompt input. Creation may return
 before delivery; timeout withholds input. Temporary errands disappear on stop/exit
@@ -49,7 +46,7 @@ and duration parsing.
 computes occurrence eligibility, claim identity and watermark, deadline advancement,
 and action snapshots without side effects. `runtime` owns activation anchors, `records` owns
 durable claims, and `status` owns read-only views.
-Maintenance checks timers without a game client. Configuration
+Maintenance checks timers without a connected client. Configuration
 commit/reload reconciles activation while retaining the session operation guard, so
 rapid disable/enable edits cannot disappear between checks. The lock order is session
 operation, then timer runtime gate; status projection takes only the timer gate.
@@ -69,7 +66,7 @@ execution because worker/launch commits can reconcile timer activation; the sess
 operation remains held. Runtime status stays out of Library configuration. Invalid
 disk schedules are skipped without blocking other Timers.
 
-The mod resolves its existing time-zone preference to an explicit zone when creating a
+The client resolves its time-zone preference to an explicit zone when creating a
 calendar timer; daemon scheduling never depends on client display preferences. Named
 zones use Jiff and the daemon's zone database, with a bundled fallback for minimal
 sidecar images. Calendar DST gaps skip; folds use the

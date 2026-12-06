@@ -8,41 +8,13 @@
 /dist/
 /target/
 /slopd/target/
-/slopcar/target/
-/slopweb/host/target/
-/slopweb/**/bin/
-/slopweb/**/obj/
-/slopweb/**/out/
-/slopweb/runtime/wwwroot/local-fonts.mjs
-/slopweb/runtime/wwwroot/local-fonts.wasm
-/slopweb/runtime/wwwroot/local-fonts.LICENSE.txt
-/mod/Source/SlopWorld/bin/
-/mod/Source/SlopWorld/obj/
-/mod/Dependencies/bin/
-/mod/Dependencies/obj/
 /packaging/arch/src/
 /packaging/arch/pkg/
 /packaging/arch/*.pkg.tar.*
-*.pdb
-*.mdb
-
-# Runtime libraries restored by `just mod-restore`.
-/mod/Assemblies/SlopWorld.dll
-/mod/Assemblies/AngleSharp.dll
-/mod/Assemblies/System.Text.Encoding.CodePages.dll
-/mod/Assemblies/Markdig.dll
-/mod/Assemblies/Newtonsoft.Json.dll
-/mod/Assemblies/Tomlyn.dll
-/mod/Assemblies/Tmds.DBus.Protocol.dll
 
 # Benchmark raw artifacts and generated CSV reports remain local.
 /notes/perf-suite*.raw/
-/bench/terminal-input/runs/
 /bench/results/
-
-# License copies staged by just generate-licenses.
-/mod/About/LICENSE
-/mod/About/ThirdPartyNotices/
 
 # Local Python venv managed my `uv`.
 /.venv/
@@ -53,8 +25,5 @@ __pycache__/
 /.ruff_cache/
 /.mypy_cache/
 /.coverage
-/slopweb/runtime/wwwroot/local-fonts.mjs
-/slopweb/runtime/wwwroot/local-fonts.wasm
-/slopweb/runtime/wwwroot/local-fonts.LICENSE.txt
 
-/slopweb/host/target/
+/docker/.env

@@ -1,1 +1,1 @@
-"""Game-free terminal integration checks."""
+"""Terminal integration checks."""

@@ -15,7 +15,7 @@ _slopctl() {
 
     local context curcontext="$curcontext" state line
     _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help (see more with '\''--help'\'')]' \
@@ -33,7 +33,7 @@ _slopctl() {
         case $line[1] in
             (completions)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -43,7 +43,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (worker)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -64,8 +64,8 @@ _arguments "${_arguments_options[@]}" : \
 '--name=[Exact worker name; omitted names are generated from the project or caller]:NAME:_default' \
 '--project=[Project that owns the agent]:PROJECT:_default' \
 '--template=[Agent template name]:TEMPLATE:_default' \
-'--worktree=[Attach an existing worktree]:WORKTREE:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--worktree=[Attach an existing worktree by ID or name]:WORKTREE:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--one-shot[Remove the worker session on exit]' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
@@ -104,7 +104,7 @@ esac
 ;;
 (agent)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -121,7 +121,7 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (start)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -131,7 +131,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (resume)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -141,7 +141,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (restart)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -151,7 +151,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (stop)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -161,7 +161,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (remove)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -173,7 +173,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--project=[Project that owns the agent]:PROJECT:_default' \
 '--template=[Agent template name]:TEMPLATE:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--start[]' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
@@ -232,7 +232,7 @@ esac
 ;;
 (project)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -249,7 +249,7 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (list)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -258,7 +258,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (show)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -300,7 +300,7 @@ esac
 ;;
 (board)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -317,7 +317,7 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (list)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -326,82 +326,60 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (show)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--assignee=[Only cards assigned to this name; "me" is the calling session]:ASSIGNEE:_default' \
+'--label=[Only cards with this label]:LABEL:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'::board -- Omit to show the first visible board:_default' \
+'::board -- Board name, key prefix or ID:_default' \
 && ret=0
 ;;
-(set-prefix)
+(card)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--activity[Include the activity log]' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
-':prefix:_default' \
-&& ret=0
-;;
-(edit-comment)
-_arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
-'--json[Print JSON instead of human-readable output]' \
-'--sidecar[Select the sidecar endpoint and log sources]' \
-'-h[Print help]' \
-'--help[Print help]' \
-':board:_default' \
 ':card:_default' \
-':entry:_default' \
-':text:_default' \
 && ret=0
 ;;
-(remove-comment)
+(add-card)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--before=[Card to insert before]:BEFORE:_default' \
+'--board=[]:BOARD:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
-':card:_default' \
-':entry:_default' \
-&& ret=0
-;;
-(remove-activity)
-_arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
-'--json[Print JSON instead of human-readable output]' \
-'--sidecar[Select the sidecar endpoint and log sources]' \
-'-h[Print help]' \
-'--help[Print help]' \
-':board:_default' \
-':card:_default' \
-':entry:_default' \
+':column:_default' \
+'*::title -- Options may follow the title, which therefore cannot start with a dash:_default' \
 && ret=0
 ;;
 (add-column)
 _arguments "${_arguments_options[@]}" : \
 '--before=[]:BEFORE:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--board=[]:BOARD:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':name:_default' \
 && ret=0
 ;;
 (rename-column)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--board=[]:BOARD:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':column:_default' \
 ':name:_default' \
 && ret=0
@@ -409,130 +387,109 @@ _arguments "${_arguments_options[@]}" : \
 (move-column)
 _arguments "${_arguments_options[@]}" : \
 '--before=[]:BEFORE:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--board=[]:BOARD:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':column:_default' \
 && ret=0
 ;;
 (remove-column)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--board=[]:BOARD:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':column:_default' \
 && ret=0
 ;;
-(add-card)
+(set-prefix)
 _arguments "${_arguments_options[@]}" : \
-'--before=[]:BEFORE:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--board=[]:BOARD:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
-':column:_default' \
-':title:_default' \
+':prefix:_default' \
 && ret=0
 ;;
 (move-card)
 _arguments "${_arguments_options[@]}" : \
-'--before=[]:BEFORE:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--before=[Card to insert before]:BEFORE:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
-':column:_default' \
 ':card:_default' \
+':column:_default' \
 && ret=0
 ;;
 (remove-card)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
 && ret=0
 ;;
 (title)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
-':text:_default' \
+'*::text:_default' \
 && ret=0
 ;;
 (describe)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
-':text:_default' \
+'*::text:_default' \
 && ret=0
 ;;
 (assign)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
 '::name:_default' \
 && ret=0
 ;;
 (unassign)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
-&& ret=0
-;;
-(comment)
-_arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
-'--json[Print JSON instead of human-readable output]' \
-'--sidecar[Select the sidecar endpoint and log sources]' \
-'-h[Print help]' \
-'--help[Print help]' \
-':board:_default' \
-':card:_default' \
-':text:_default' \
 && ret=0
 ;;
 (link)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
 ':kind:_default' \
 ':target:_default' \
@@ -540,20 +497,186 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (unlink)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
 ':card:_default' \
 ':kind:_default' \
 ':target:_default' \
 && ret=0
 ;;
+(comment)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':card:_default' \
+'*::text:_default' \
+&& ret=0
+;;
+(edit-comment)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':card:_default' \
+':entry:_default' \
+'*::text:_default' \
+&& ret=0
+;;
+(remove-comment)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':card:_default' \
+':entry:_default' \
+&& ret=0
+;;
+(remove-activity)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':card:_default' \
+':entry:_default' \
+&& ret=0
+;;
+(priority)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':card:_default' \
+'::level:(low medium high urgent)' \
+&& ret=0
+;;
+(label)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':card:_default' \
+'*::names:_default' \
+&& ret=0
+;;
+(unlabel)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':card:_default' \
+'*::names:_default' \
+&& ret=0
+;;
+(check-add)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':card:_default' \
+'*::text:_default' \
+&& ret=0
+;;
+(check)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':card:_default' \
+':item:_default' \
+&& ret=0
+;;
+(uncheck)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':card:_default' \
+':item:_default' \
+&& ret=0
+;;
+(check-edit)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':card:_default' \
+':item:_default' \
+'*::text:_default' \
+&& ret=0
+;;
+(check-remove)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':card:_default' \
+':item:_default' \
+&& ret=0
+;;
+(attach)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':card:_default' \
+':file:_files' \
+&& ret=0
+;;
+(detach)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':card:_default' \
+':attachment:_default' \
+&& ret=0
+;;
+(attachment)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':id:_default' \
+':output:_files' \
+&& ret=0
+;;
 (delete-archive)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--confirm[]' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
@@ -582,19 +705,11 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(set-prefix)
+(card)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(edit-comment)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(remove-comment)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(remove-activity)
+(add-card)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -614,7 +729,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(add-card)
+(set-prefix)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -642,15 +757,71 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(comment)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
 (link)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (unlink)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(comment)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(edit-comment)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(remove-comment)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(remove-activity)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(priority)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(label)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(unlabel)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check-add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(uncheck)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check-edit)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check-remove)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(attach)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(detach)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(attachment)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -672,7 +843,7 @@ esac
 ;;
 (template)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -690,7 +861,7 @@ _arguments "${_arguments_options[@]}" : \
             (list)
 _arguments "${_arguments_options[@]}" : \
 '--project=[]:PROJECT:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -700,7 +871,7 @@ _arguments "${_arguments_options[@]}" : \
 (show)
 _arguments "${_arguments_options[@]}" : \
 '--project=[]:PROJECT:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -742,7 +913,7 @@ esac
 ;;
 (worktree)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -760,7 +931,7 @@ _arguments "${_arguments_options[@]}" : \
             (list)
 _arguments "${_arguments_options[@]}" : \
 '--project=[]:PROJECT:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -773,7 +944,7 @@ _arguments "${_arguments_options[@]}" : \
 '--name=[]:NAME:_default' \
 '--base=[]:BASE:_default' \
 '--path=[]:PATH:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -784,7 +955,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--project=[]:PROJECT:_default' \
 '--name=[]:NAME:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -795,7 +966,7 @@ _arguments "${_arguments_options[@]}" : \
 (remove)
 _arguments "${_arguments_options[@]}" : \
 '--project=[]:PROJECT:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -845,7 +1016,7 @@ esac
 ;;
 (task)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -863,7 +1034,7 @@ _arguments "${_arguments_options[@]}" : \
             (delegate)
 _arguments "${_arguments_options[@]}" : \
 '--card=[]:CARD:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -875,7 +1046,7 @@ _arguments "${_arguments_options[@]}" : \
 (list)
 _arguments "${_arguments_options[@]}" : \
 '--status=[]:STATUS:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--all[]' \
 '--sent[]' \
 '--received[]' \
@@ -887,7 +1058,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (show)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -897,7 +1068,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (wait)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -908,7 +1079,7 @@ _arguments "${_arguments_options[@]}" : \
 (accept)
 _arguments "${_arguments_options[@]}" : \
 '--id=[Task ID (default\: SLOPWORLD_TASK_ID)]:ID:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -919,7 +1090,7 @@ _arguments "${_arguments_options[@]}" : \
 (progress)
 _arguments "${_arguments_options[@]}" : \
 '--id=[Task ID (default\: SLOPWORLD_TASK_ID)]:ID:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -930,7 +1101,7 @@ _arguments "${_arguments_options[@]}" : \
 (finish)
 _arguments "${_arguments_options[@]}" : \
 '--id=[Task ID (default\: SLOPWORLD_TASK_ID)]:ID:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -941,7 +1112,7 @@ _arguments "${_arguments_options[@]}" : \
 (fail)
 _arguments "${_arguments_options[@]}" : \
 '--id=[Task ID (default\: SLOPWORLD_TASK_ID)]:ID:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -952,7 +1123,7 @@ _arguments "${_arguments_options[@]}" : \
 (followup)
 _arguments "${_arguments_options[@]}" : \
 '--id=[Task ID (default\: SLOPWORLD_TASK_ID)]:ID:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -962,7 +1133,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (cancel)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -972,7 +1143,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (remove)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -982,7 +1153,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (prune)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--include-active[Also remove active tasks (requires the root token)]' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
@@ -1064,7 +1235,7 @@ esac
 ;;
 (peers)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -1073,7 +1244,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (status)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -1082,7 +1253,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (sandbox)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -1099,7 +1270,7 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (inspect)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -1137,7 +1308,7 @@ esac
 ;;
 (config)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -1154,7 +1325,7 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (get)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -1164,7 +1335,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (set)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -1205,28 +1376,177 @@ esac
     ;;
 esac
 ;;
+(web)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_slopctl__subcmd__web_commands" \
+"*::: :->web" \
+&& ret=0
+
+    case $state in
+    (web)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:slopctl-web-command-$line[1]:"
+        case $line[1] in
+            (pair)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(revoke)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':id:_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_slopctl__subcmd__web__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:slopctl-web-help-command-$line[1]:"
+        case $line[1] in
+            (pair)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(revoke)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
 (logs)
 _arguments "${_arguments_options[@]}" : \
-'-n+[Maximum recent lines per source]:LINES:_default' \
-'--lines=[Maximum recent lines per source]:LINES:_default' \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'-n+[Maximum recent lines]:LINES:_default' \
+'--lines=[Maximum recent lines]:LINES:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '-f[Keep reading appended lines]' \
 '--follow[Keep reading appended lines]' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'::source -- Log source (defaults to all):(game daemon all)' \
 && ret=0
 ;;
-(paths)
+(endpoint)
 _arguments "${_arguments_options[@]}" : \
-'--endpoint=[Select endpoints/NAME.toml and its automatic game profile]:ENDPOINT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':name:(config data cache endpoint profile game-log)' \
+":: :_slopctl__subcmd__endpoint_commands" \
+"*::: :->endpoint" \
+&& ret=0
+
+    case $state in
+    (endpoint)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:slopctl-endpoint-command-$line[1]:"
+        case $line[1] in
+            (add)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':name:_default' \
+'::url:_default' \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_slopctl__subcmd__endpoint__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:slopctl-endpoint-help-command-$line[1]:"
+        case $line[1] in
+            (add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
+(paths)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':name:(config data cache endpoint)' \
 && ret=0
 ;;
 (help)
@@ -1349,19 +1669,11 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(set-prefix)
+(card)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(edit-comment)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(remove-comment)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(remove-activity)
+(add-card)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1381,7 +1693,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(add-card)
+(set-prefix)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1409,15 +1721,71 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(comment)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
 (link)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (unlink)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(comment)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(edit-comment)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(remove-comment)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(remove-activity)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(priority)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(label)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(unlabel)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check-add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(uncheck)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check-edit)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check-remove)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(attach)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(detach)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(attachment)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1601,9 +1969,61 @@ _arguments "${_arguments_options[@]}" : \
     ;;
 esac
 ;;
+(web)
+_arguments "${_arguments_options[@]}" : \
+":: :_slopctl__subcmd__help__subcmd__web_commands" \
+"*::: :->web" \
+&& ret=0
+
+    case $state in
+    (web)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:slopctl-help-web-command-$line[1]:"
+        case $line[1] in
+            (pair)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(revoke)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (logs)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
+;;
+(endpoint)
+_arguments "${_arguments_options[@]}" : \
+":: :_slopctl__subcmd__help__subcmd__endpoint_commands" \
+"*::: :->endpoint" \
+&& ret=0
+
+    case $state in
+    (endpoint)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:slopctl-help-endpoint-command-$line[1]:"
+        case $line[1] in
+            (add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
 ;;
 (paths)
 _arguments "${_arguments_options[@]}" : \
@@ -1637,7 +2057,9 @@ _slopctl_commands() {
 'status:Show caller, endpoint, daemon reachability, and pending task counts' \
 'sandbox:Inspect sanitized sandbox launch plans and live process trees' \
 'config:Read or persist daemon settings (requires the root token)' \
-'logs:Read local game and daemon logs, even while the daemon is down' \
+'web:Pair browsers and manage browser sessions (requires the root token)' \
+'logs:Read local daemon logs, even while the daemon is down' \
+'endpoint:Save and list remote daemon endpoints without contacting the default daemon' \
 'paths:Print an absolute application path without contacting the daemon' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -1737,26 +2159,38 @@ _slopctl__subcmd__agent__subcmd__stop_commands() {
 (( $+functions[_slopctl__subcmd__board_commands] )) ||
 _slopctl__subcmd__board_commands() {
     local commands; commands=(
-'list:List active and archived boards with their stable IDs' \
-'show:Show ordered columns, cards, assignments, comments and resource links' \
-'set-prefix:' \
-'edit-comment:' \
-'remove-comment:' \
-'remove-activity:' \
+'list:List active and archived boards' \
+'show:Show a board'\''s columns and cards; omit the board when only one is active' \
+'card:Show one card\: description, checklist, links, pictures and comments' \
+'add-card:Add a card at the end of a column, or before another card' \
 'add-column:Append a column, or insert it before another column' \
-'rename-column:' \
+'rename-column:Rename a column' \
 'move-column:Reorder a column; omit --before to append' \
 'remove-column:Remove an empty column' \
-'add-card:' \
-'move-card:Move an existing card between columns of the same board' \
-'remove-card:' \
-'title:' \
-'describe:' \
-'assign:Set the sole assignee; omit name to assign yourself' \
-'unassign:' \
-'comment:' \
-'link:' \
-'unlink:' \
+'set-prefix:Change the key prefix of every card on the board, keeping their numbers' \
+'move-card:Move a card to a column of its board; omit --before to append' \
+'remove-card:Delete a card and its discussion' \
+'title:Rename a card' \
+'describe:Replace a card'\''s description; give no text to clear it' \
+'assign:Set the sole assignee; omit the name to assign yourself' \
+'unassign:Clear the assignee' \
+'link:Attach a resource\: task, worktree, card or another kind' \
+'unlink:Detach a resource' \
+'comment:Post a comment' \
+'edit-comment:Replace a comment'\''s text, keeping its author and place' \
+'remove-comment:Delete a comment' \
+'remove-activity:Delete an activity entry' \
+'priority:Set the priority\: low, medium, high or urgent; omit it to clear' \
+'label:Add labels' \
+'unlabel:Remove labels' \
+'check-add:Append a checklist item' \
+'check:Mark a checklist item done' \
+'uncheck:Mark a checklist item not done' \
+'check-edit:Replace a checklist item'\''s text' \
+'check-remove:Delete a checklist item' \
+'attach:Attach a PNG, JPEG, GIF or WebP picture to a card' \
+'detach:Remove a picture from a card; IDs are in \`board card\`' \
+'attachment:Save an attachment'\''s picture to a file' \
 'delete-archive:Permanently delete an archived board and its remaining cards' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -1777,6 +2211,41 @@ _slopctl__subcmd__board__subcmd__assign_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board assign commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__board__subcmd__attach_commands] )) ||
+_slopctl__subcmd__board__subcmd__attach_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board attach commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__attachment_commands] )) ||
+_slopctl__subcmd__board__subcmd__attachment_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board attachment commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__card_commands] )) ||
+_slopctl__subcmd__board__subcmd__card_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board card commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__check_commands] )) ||
+_slopctl__subcmd__board__subcmd__check_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board check commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__check-add_commands] )) ||
+_slopctl__subcmd__board__subcmd__check-add_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board check-add commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__check-edit_commands] )) ||
+_slopctl__subcmd__board__subcmd__check-edit_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board check-edit commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__check-remove_commands] )) ||
+_slopctl__subcmd__board__subcmd__check-remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board check-remove commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__board__subcmd__comment_commands] )) ||
 _slopctl__subcmd__board__subcmd__comment_commands() {
     local commands; commands=()
@@ -1792,6 +2261,11 @@ _slopctl__subcmd__board__subcmd__describe_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board describe commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__board__subcmd__detach_commands] )) ||
+_slopctl__subcmd__board__subcmd__detach_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board detach commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__board__subcmd__edit-comment_commands] )) ||
 _slopctl__subcmd__board__subcmd__edit-comment_commands() {
     local commands; commands=()
@@ -1800,26 +2274,38 @@ _slopctl__subcmd__board__subcmd__edit-comment_commands() {
 (( $+functions[_slopctl__subcmd__board__subcmd__help_commands] )) ||
 _slopctl__subcmd__board__subcmd__help_commands() {
     local commands; commands=(
-'list:List active and archived boards with their stable IDs' \
-'show:Show ordered columns, cards, assignments, comments and resource links' \
-'set-prefix:' \
-'edit-comment:' \
-'remove-comment:' \
-'remove-activity:' \
+'list:List active and archived boards' \
+'show:Show a board'\''s columns and cards; omit the board when only one is active' \
+'card:Show one card\: description, checklist, links, pictures and comments' \
+'add-card:Add a card at the end of a column, or before another card' \
 'add-column:Append a column, or insert it before another column' \
-'rename-column:' \
+'rename-column:Rename a column' \
 'move-column:Reorder a column; omit --before to append' \
 'remove-column:Remove an empty column' \
-'add-card:' \
-'move-card:Move an existing card between columns of the same board' \
-'remove-card:' \
-'title:' \
-'describe:' \
-'assign:Set the sole assignee; omit name to assign yourself' \
-'unassign:' \
-'comment:' \
-'link:' \
-'unlink:' \
+'set-prefix:Change the key prefix of every card on the board, keeping their numbers' \
+'move-card:Move a card to a column of its board; omit --before to append' \
+'remove-card:Delete a card and its discussion' \
+'title:Rename a card' \
+'describe:Replace a card'\''s description; give no text to clear it' \
+'assign:Set the sole assignee; omit the name to assign yourself' \
+'unassign:Clear the assignee' \
+'link:Attach a resource\: task, worktree, card or another kind' \
+'unlink:Detach a resource' \
+'comment:Post a comment' \
+'edit-comment:Replace a comment'\''s text, keeping its author and place' \
+'remove-comment:Delete a comment' \
+'remove-activity:Delete an activity entry' \
+'priority:Set the priority\: low, medium, high or urgent; omit it to clear' \
+'label:Add labels' \
+'unlabel:Remove labels' \
+'check-add:Append a checklist item' \
+'check:Mark a checklist item done' \
+'uncheck:Mark a checklist item not done' \
+'check-edit:Replace a checklist item'\''s text' \
+'check-remove:Delete a checklist item' \
+'attach:Attach a PNG, JPEG, GIF or WebP picture to a card' \
+'detach:Remove a picture from a card; IDs are in \`board card\`' \
+'attachment:Save an attachment'\''s picture to a file' \
 'delete-archive:Permanently delete an archived board and its remaining cards' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -1840,6 +2326,41 @@ _slopctl__subcmd__board__subcmd__help__subcmd__assign_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board help assign commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__attach_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__attach_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help attach commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__attachment_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__attachment_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help attachment commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__card_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__card_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help card commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__check_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__check_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help check commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__check-add_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__check-add_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help check-add commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__check-edit_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__check-edit_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help check-edit commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__check-remove_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__check-remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help check-remove commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__comment_commands] )) ||
 _slopctl__subcmd__board__subcmd__help__subcmd__comment_commands() {
     local commands; commands=()
@@ -1855,6 +2376,11 @@ _slopctl__subcmd__board__subcmd__help__subcmd__describe_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board help describe commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__detach_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__detach_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help detach commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__edit-comment_commands] )) ||
 _slopctl__subcmd__board__subcmd__help__subcmd__edit-comment_commands() {
     local commands; commands=()
@@ -1864,6 +2390,11 @@ _slopctl__subcmd__board__subcmd__help__subcmd__edit-comment_commands() {
 _slopctl__subcmd__board__subcmd__help__subcmd__help_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board help help commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__label_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__label_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help label commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__link_commands] )) ||
 _slopctl__subcmd__board__subcmd__help__subcmd__link_commands() {
@@ -1884,6 +2415,11 @@ _slopctl__subcmd__board__subcmd__help__subcmd__move-card_commands() {
 _slopctl__subcmd__board__subcmd__help__subcmd__move-column_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board help move-column commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__priority_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__priority_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help priority commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__remove-activity_commands] )) ||
 _slopctl__subcmd__board__subcmd__help__subcmd__remove-activity_commands() {
@@ -1930,10 +2466,25 @@ _slopctl__subcmd__board__subcmd__help__subcmd__unassign_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board help unassign commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__uncheck_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__uncheck_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help uncheck commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__unlabel_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__unlabel_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help unlabel commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__unlink_commands] )) ||
 _slopctl__subcmd__board__subcmd__help__subcmd__unlink_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board help unlink commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__label_commands] )) ||
+_slopctl__subcmd__board__subcmd__label_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board label commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__link_commands] )) ||
 _slopctl__subcmd__board__subcmd__link_commands() {
@@ -1954,6 +2505,11 @@ _slopctl__subcmd__board__subcmd__move-card_commands() {
 _slopctl__subcmd__board__subcmd__move-column_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board move-column commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__priority_commands] )) ||
+_slopctl__subcmd__board__subcmd__priority_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board priority commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__remove-activity_commands] )) ||
 _slopctl__subcmd__board__subcmd__remove-activity_commands() {
@@ -1999,6 +2555,16 @@ _slopctl__subcmd__board__subcmd__title_commands() {
 _slopctl__subcmd__board__subcmd__unassign_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board unassign commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__uncheck_commands] )) ||
+_slopctl__subcmd__board__subcmd__uncheck_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board uncheck commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__unlabel_commands] )) ||
+_slopctl__subcmd__board__subcmd__unlabel_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board unlabel commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__unlink_commands] )) ||
 _slopctl__subcmd__board__subcmd__unlink_commands() {
@@ -2053,6 +2619,49 @@ _slopctl__subcmd__config__subcmd__set_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl config set commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__endpoint_commands] )) ||
+_slopctl__subcmd__endpoint_commands() {
+    local commands; commands=(
+'add:Verify a remote daemon and save it as endpoints/NAME.toml; prompt for its key if needed' \
+'list:List saved endpoint names and URLs' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'slopctl endpoint commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__endpoint__subcmd__add_commands] )) ||
+_slopctl__subcmd__endpoint__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl endpoint add commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__endpoint__subcmd__help_commands] )) ||
+_slopctl__subcmd__endpoint__subcmd__help_commands() {
+    local commands; commands=(
+'add:Verify a remote daemon and save it as endpoints/NAME.toml; prompt for its key if needed' \
+'list:List saved endpoint names and URLs' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'slopctl endpoint help commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__endpoint__subcmd__help__subcmd__add_commands] )) ||
+_slopctl__subcmd__endpoint__subcmd__help__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl endpoint help add commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__endpoint__subcmd__help__subcmd__help_commands] )) ||
+_slopctl__subcmd__endpoint__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl endpoint help help commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__endpoint__subcmd__help__subcmd__list_commands] )) ||
+_slopctl__subcmd__endpoint__subcmd__help__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl endpoint help list commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__endpoint__subcmd__list_commands] )) ||
+_slopctl__subcmd__endpoint__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl endpoint list commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__help_commands] )) ||
 _slopctl__subcmd__help_commands() {
     local commands; commands=(
@@ -2068,7 +2677,9 @@ _slopctl__subcmd__help_commands() {
 'status:Show caller, endpoint, daemon reachability, and pending task counts' \
 'sandbox:Inspect sanitized sandbox launch plans and live process trees' \
 'config:Read or persist daemon settings (requires the root token)' \
-'logs:Read local game and daemon logs, even while the daemon is down' \
+'web:Pair browsers and manage browser sessions (requires the root token)' \
+'logs:Read local daemon logs, even while the daemon is down' \
+'endpoint:Save and list remote daemon endpoints without contacting the default daemon' \
 'paths:Print an absolute application path without contacting the daemon' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -2119,26 +2730,38 @@ _slopctl__subcmd__help__subcmd__agent__subcmd__stop_commands() {
 (( $+functions[_slopctl__subcmd__help__subcmd__board_commands] )) ||
 _slopctl__subcmd__help__subcmd__board_commands() {
     local commands; commands=(
-'list:List active and archived boards with their stable IDs' \
-'show:Show ordered columns, cards, assignments, comments and resource links' \
-'set-prefix:' \
-'edit-comment:' \
-'remove-comment:' \
-'remove-activity:' \
+'list:List active and archived boards' \
+'show:Show a board'\''s columns and cards; omit the board when only one is active' \
+'card:Show one card\: description, checklist, links, pictures and comments' \
+'add-card:Add a card at the end of a column, or before another card' \
 'add-column:Append a column, or insert it before another column' \
-'rename-column:' \
+'rename-column:Rename a column' \
 'move-column:Reorder a column; omit --before to append' \
 'remove-column:Remove an empty column' \
-'add-card:' \
-'move-card:Move an existing card between columns of the same board' \
-'remove-card:' \
-'title:' \
-'describe:' \
-'assign:Set the sole assignee; omit name to assign yourself' \
-'unassign:' \
-'comment:' \
-'link:' \
-'unlink:' \
+'set-prefix:Change the key prefix of every card on the board, keeping their numbers' \
+'move-card:Move a card to a column of its board; omit --before to append' \
+'remove-card:Delete a card and its discussion' \
+'title:Rename a card' \
+'describe:Replace a card'\''s description; give no text to clear it' \
+'assign:Set the sole assignee; omit the name to assign yourself' \
+'unassign:Clear the assignee' \
+'link:Attach a resource\: task, worktree, card or another kind' \
+'unlink:Detach a resource' \
+'comment:Post a comment' \
+'edit-comment:Replace a comment'\''s text, keeping its author and place' \
+'remove-comment:Delete a comment' \
+'remove-activity:Delete an activity entry' \
+'priority:Set the priority\: low, medium, high or urgent; omit it to clear' \
+'label:Add labels' \
+'unlabel:Remove labels' \
+'check-add:Append a checklist item' \
+'check:Mark a checklist item done' \
+'uncheck:Mark a checklist item not done' \
+'check-edit:Replace a checklist item'\''s text' \
+'check-remove:Delete a checklist item' \
+'attach:Attach a PNG, JPEG, GIF or WebP picture to a card' \
+'detach:Remove a picture from a card; IDs are in \`board card\`' \
+'attachment:Save an attachment'\''s picture to a file' \
 'delete-archive:Permanently delete an archived board and its remaining cards' \
     )
     _describe -t commands 'slopctl help board commands' commands "$@"
@@ -2158,6 +2781,41 @@ _slopctl__subcmd__help__subcmd__board__subcmd__assign_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help board assign commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__attach_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__attach_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board attach commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__attachment_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__attachment_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board attachment commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__card_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__card_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board card commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__check_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__check_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board check commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__check-add_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__check-add_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board check-add commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__check-edit_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__check-edit_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board check-edit commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__check-remove_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__check-remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board check-remove commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__comment_commands] )) ||
 _slopctl__subcmd__help__subcmd__board__subcmd__comment_commands() {
     local commands; commands=()
@@ -2173,10 +2831,20 @@ _slopctl__subcmd__help__subcmd__board__subcmd__describe_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help board describe commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__detach_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__detach_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board detach commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__edit-comment_commands] )) ||
 _slopctl__subcmd__help__subcmd__board__subcmd__edit-comment_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help board edit-comment commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__label_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__label_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board label commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__link_commands] )) ||
 _slopctl__subcmd__help__subcmd__board__subcmd__link_commands() {
@@ -2197,6 +2865,11 @@ _slopctl__subcmd__help__subcmd__board__subcmd__move-card_commands() {
 _slopctl__subcmd__help__subcmd__board__subcmd__move-column_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help board move-column commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__priority_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__priority_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board priority commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__remove-activity_commands] )) ||
 _slopctl__subcmd__help__subcmd__board__subcmd__remove-activity_commands() {
@@ -2243,6 +2916,16 @@ _slopctl__subcmd__help__subcmd__board__subcmd__unassign_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help board unassign commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__uncheck_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__uncheck_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board uncheck commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__unlabel_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__unlabel_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board unlabel commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__unlink_commands] )) ||
 _slopctl__subcmd__help__subcmd__board__subcmd__unlink_commands() {
     local commands; commands=()
@@ -2270,6 +2953,24 @@ _slopctl__subcmd__help__subcmd__config__subcmd__get_commands() {
 _slopctl__subcmd__help__subcmd__config__subcmd__set_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help config set commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__endpoint_commands] )) ||
+_slopctl__subcmd__help__subcmd__endpoint_commands() {
+    local commands; commands=(
+'add:Verify a remote daemon and save it as endpoints/NAME.toml; prompt for its key if needed' \
+'list:List saved endpoint names and URLs' \
+    )
+    _describe -t commands 'slopctl help endpoint commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__endpoint__subcmd__add_commands] )) ||
+_slopctl__subcmd__help__subcmd__endpoint__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help endpoint add commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__endpoint__subcmd__list_commands] )) ||
+_slopctl__subcmd__help__subcmd__endpoint__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help endpoint list commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__help_commands] )) ||
 _slopctl__subcmd__help__subcmd__help_commands() {
@@ -2421,6 +3122,30 @@ _slopctl__subcmd__help__subcmd__template__subcmd__list_commands() {
 _slopctl__subcmd__help__subcmd__template__subcmd__show_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help template show commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__web_commands] )) ||
+_slopctl__subcmd__help__subcmd__web_commands() {
+    local commands; commands=(
+'pair:Generate a five-minute, one-time pairing code and URL' \
+'list:List live browser sessions' \
+'revoke:Revoke a live session and disconnect its sockets' \
+    )
+    _describe -t commands 'slopctl help web commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__web__subcmd__list_commands] )) ||
+_slopctl__subcmd__help__subcmd__web__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help web list commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__web__subcmd__pair_commands] )) ||
+_slopctl__subcmd__help__subcmd__web__subcmd__pair_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help web pair commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__web__subcmd__revoke_commands] )) ||
+_slopctl__subcmd__help__subcmd__web__subcmd__revoke_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help web revoke commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__worker_commands] )) ||
 _slopctl__subcmd__help__subcmd__worker_commands() {
@@ -2763,6 +3488,61 @@ _slopctl__subcmd__template__subcmd__list_commands() {
 _slopctl__subcmd__template__subcmd__show_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl template show commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__web_commands] )) ||
+_slopctl__subcmd__web_commands() {
+    local commands; commands=(
+'pair:Generate a five-minute, one-time pairing code and URL' \
+'list:List live browser sessions' \
+'revoke:Revoke a live session and disconnect its sockets' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'slopctl web commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__web__subcmd__help_commands] )) ||
+_slopctl__subcmd__web__subcmd__help_commands() {
+    local commands; commands=(
+'pair:Generate a five-minute, one-time pairing code and URL' \
+'list:List live browser sessions' \
+'revoke:Revoke a live session and disconnect its sockets' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'slopctl web help commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__web__subcmd__help__subcmd__help_commands] )) ||
+_slopctl__subcmd__web__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl web help help commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__web__subcmd__help__subcmd__list_commands] )) ||
+_slopctl__subcmd__web__subcmd__help__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl web help list commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__web__subcmd__help__subcmd__pair_commands] )) ||
+_slopctl__subcmd__web__subcmd__help__subcmd__pair_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl web help pair commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__web__subcmd__help__subcmd__revoke_commands] )) ||
+_slopctl__subcmd__web__subcmd__help__subcmd__revoke_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl web help revoke commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__web__subcmd__list_commands] )) ||
+_slopctl__subcmd__web__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl web list commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__web__subcmd__pair_commands] )) ||
+_slopctl__subcmd__web__subcmd__pair_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl web pair commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__web__subcmd__revoke_commands] )) ||
+_slopctl__subcmd__web__subcmd__revoke_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl web revoke commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__worker_commands] )) ||
 _slopctl__subcmd__worker_commands() {

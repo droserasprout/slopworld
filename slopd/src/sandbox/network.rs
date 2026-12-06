@@ -58,13 +58,14 @@ pub(super) fn prepare(
                     seed_into(pr, &host, &copy)?;
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    if host.starts_with("/tmp/") {
-                        // The sandbox uses tmpfs for /tmp. This path has no host source.
-                        // Create an empty session-state directory for the bind mount in /tmp.
-                        tracing::info!("session {:?} gets a fresh {host}", s.name);
-                        std::fs::create_dir_all(&copy)
-                            .with_context(|| format!("making {}", copy.display()))?;
-                    }
+                    // Nothing to seed from, but the path is still private: mount an empty
+                    // session-state directory from the first launch. Skipping it would let
+                    // the agent write into a shared parent (a cached `~/.claude`) until the
+                    // host path appears, after which a fresh private copy hides that data.
+                    // Private roots are directories; seed a file by creating it on the host first.
+                    tracing::info!("session {:?} gets a fresh {host}", s.name);
+                    std::fs::create_dir_all(&copy)
+                        .with_context(|| format!("making {}", copy.display()))?;
                 }
                 Err(error) => {
                     return Err(error).with_context(|| format!("reading private source {host}"));

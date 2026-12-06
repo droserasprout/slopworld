@@ -5,12 +5,10 @@ use crate::commands::{
 };
 use crate::http::{Endpoint, request};
 use crate::logs::{
-    DEFAULT_LOG_LINES, LogSelection, LogSource, LogsOptions, clean_log_line, expand_home,
-    parse_logs_args, source_command, write_log_line,
+    DEFAULT_LOG_LINES, LogsOptions, clean_log_line, parse_logs_args, source_command, write_log_line,
 };
 use crate::shared::application_paths;
 use serde_json::{Value, json};
-use std::path::PathBuf;
 use std::time::Duration;
 
 fn words(text: &str) -> Vec<String> {
@@ -527,12 +525,11 @@ fn global_json_flag_is_parsed_with_command_options() {
 }
 
 #[test]
-fn logs_defaults_to_both_and_a_bounded_tail() {
+fn logs_default_to_a_bounded_tail() {
     assert_eq!(
         parse_logs_args(&[]).unwrap(),
         LogsOptions {
             mode: crate::shared::application_paths::Mode::Native,
-            selection: LogSelection::All,
             lines: DEFAULT_LOG_LINES,
             follow: false,
         }
@@ -540,12 +537,11 @@ fn logs_defaults_to_both_and_a_bounded_tail() {
 }
 
 #[test]
-fn logs_accepts_daemon_source_and_follow() {
+fn logs_accept_follow_and_a_line_count() {
     assert_eq!(
-        parse_logs_args(&words("daemon -f --lines=37")).unwrap(),
+        parse_logs_args(&words("-f --lines=37")).unwrap(),
         LogsOptions {
             mode: crate::shared::application_paths::Mode::Native,
-            selection: LogSelection::One(LogSource::Daemon),
             lines: 37,
             follow: true,
         }
@@ -553,21 +549,8 @@ fn logs_accepts_daemon_source_and_follow() {
 }
 
 #[test]
-fn logs_accepts_positional_source() {
-    assert_eq!(
-        parse_logs_args(&words("game -n 9")).unwrap(),
-        LogsOptions {
-            mode: crate::shared::application_paths::Mode::Native,
-            selection: LogSelection::One(LogSource::Game),
-            lines: 9,
-            follow: false,
-        }
-    );
-}
-
-#[test]
-fn logs_rejects_duplicate_source_and_invalid_line_count() {
-    parse_logs_args(&words("game --daemon")).unwrap_err();
+fn logs_reject_a_source_and_invalid_line_counts() {
+    parse_logs_args(&words("game")).unwrap_err();
     parse_logs_args(&words("--lines 0")).unwrap_err();
     parse_logs_args(&words("--lines 100001")).unwrap_err();
 }
@@ -667,38 +650,26 @@ fn log_lines_are_cleaned_and_rendered_in_all_output_modes() {
     assert_eq!(clean_log_line("line".into()), "line");
 
     let mut output = Vec::new();
-    write_log_line(&mut output, LogSource::Game, "plain", false, false).unwrap();
-    write_log_line(&mut output, LogSource::Daemon, "prefixed", true, false).unwrap();
-    write_log_line(&mut output, LogSource::Game, "structured", false, true).unwrap();
+    write_log_line(&mut output, "plain", false).unwrap();
+    write_log_line(&mut output, "structured", true).unwrap();
     let output = String::from_utf8(output).unwrap();
     let lines = output.lines().collect::<Vec<_>>();
 
     assert_eq!(lines[0], "plain");
-    assert_eq!(lines[1], "[daemon] prefixed");
     assert_eq!(
-        serde_json::from_str::<Value>(lines[2]).unwrap(),
-        json!({ "source": "game", "line": "structured" })
+        serde_json::from_str::<Value>(lines[1]).unwrap(),
+        json!({ "source": "daemon", "line": "structured" })
     );
 }
 
 #[test]
-fn log_commands_select_the_expected_local_tools() {
+fn native_logs_read_the_user_journal() {
     let options = LogsOptions {
         mode: crate::shared::application_paths::Mode::Native,
-        selection: LogSelection::All,
         lines: 17,
         follow: true,
     };
-    let game = source_command(LogSource::Game, options).unwrap();
-    let game_args = game
-        .get_args()
-        .map(|arg| arg.to_string_lossy().into_owned())
-        .collect::<Vec<_>>();
-    assert_eq!(game.get_program(), "tail");
-    assert!(game_args.windows(2).any(|args| args == ["--lines", "17"]));
-    assert!(game_args.iter().any(|arg| arg == "--follow=name"));
-
-    let daemon = source_command(LogSource::Daemon, options).unwrap();
+    let daemon = source_command(options);
     let daemon_args = daemon
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
@@ -706,9 +677,6 @@ fn log_commands_select_the_expected_local_tools() {
     assert_eq!(daemon.get_program(), "journalctl");
     assert!(daemon_args.windows(2).any(|args| args == ["--lines", "17"]));
     assert!(daemon_args.iter().any(|arg| arg == "--follow"));
-
-    assert_eq!(expand_home("/tmp/log").unwrap(), PathBuf::from("/tmp/log"));
-    assert_eq!(expand_home("~").unwrap(), dirs::home_dir().unwrap());
 }
 
 #[test]
@@ -1200,20 +1168,13 @@ fn partial_task_prune_reports_failure_after_preserving_response_details() {
 }
 
 #[test]
-fn sidecar_log_commands_select_the_sidecar_cache_and_docker_container() {
+fn sidecar_logs_read_the_docker_container() {
     let options = LogsOptions {
         mode: crate::shared::application_paths::Mode::Sidecar,
-        selection: LogSelection::All,
         lines: 17,
         follow: true,
     };
-    let game = source_command(LogSource::Game, options).unwrap();
-    let expected = crate::shared::application_paths::Mode::Sidecar.game_log_path();
-    assert_eq!(
-        game.get_args().last().unwrap(),
-        expand_home(&expected.to_string_lossy()).unwrap()
-    );
-    let daemon = source_command(LogSource::Daemon, options).unwrap();
+    let daemon = source_command(options);
     assert_eq!(daemon.get_program(), "docker");
     let args = daemon
         .get_args()
@@ -1300,13 +1261,12 @@ fn path_and_log_queries_resolve_without_loading_an_endpoint() {
             name: "endpoint".into()
         }
     );
-    let parsed = crate::cli::parse(words("logs --sidecar daemon -n 1"), None).unwrap();
+    let parsed = crate::cli::parse(words("logs --sidecar -n 1"), None).unwrap();
     assert_eq!(
         parsed.command,
         Command::Logs {
             options: LogsOptions {
                 mode: application_paths::Mode::Sidecar,
-                selection: LogSelection::One(LogSource::Daemon),
                 lines: 1,
                 follow: false,
             }
@@ -1398,44 +1358,6 @@ fn worker_spawn_accepts_custom_name_before_task_text() {
     };
     assert_eq!(args.name, "review-build");
     assert_eq!(args.body, "inspect this");
-}
-
-#[test]
-fn board_removals_send_the_entry_id_and_moves_require_one_board() {
-    for (action, entry) in [("remove-comment", "13"), ("remove-activity", "47")] {
-        let (endpoint, server) = serve("200 OK", r#"{"boards":[]}"#);
-        let Command::Remote(cmd) =
-            parse_command(&words(&format!("board {action} root SW-42 {entry}"))).unwrap()
-        else {
-            panic!("expected board command")
-        };
-        cmd.run(&endpoint, "agent", true).unwrap();
-        let request = server.join().unwrap().unwrap();
-        let body: Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
-        assert_eq!(body["card"], "SW-42");
-        assert_eq!(body["action"], action);
-        assert_eq!(body["text"], entry);
-    }
-    let (endpoint, server) = serve(
-        "200 OK",
-        r#"{"can_write":true,"boards":[{"id":"project","columns":[{"cards":[{"key":"SW-42"}]}]}]}"#,
-    );
-    let Command::Remote(cmd) = parse_command(&words("board move-card root done SW-42")).unwrap()
-    else {
-        panic!("expected board command")
-    };
-    assert!(
-        cmd.run(&endpoint, "agent", true)
-            .unwrap_err()
-            .contains("same board")
-    );
-    assert!(
-        server
-            .join()
-            .unwrap()
-            .unwrap()
-            .starts_with("GET /api/boards")
-    );
 }
 
 #[test]

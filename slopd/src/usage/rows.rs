@@ -19,7 +19,13 @@ pub fn catalog() -> Vec<CatalogEntry> {
             Unit::Usd,
             4,
         ),
-        (CLAUDE_SPEND, "Claude balance", "anthropic", Unit::Pct, 5),
+        (
+            CLAUDE_SPEND,
+            "Claude extra usage",
+            "anthropic",
+            Unit::Pct,
+            5,
+        ),
     ]
     .into_iter()
     .map(|(key, label, provider, unit, rank)| CatalogEntry {

@@ -101,7 +101,7 @@ pub(crate) struct CreateAgentTemplateReq {
     #[serde(default)]
     pub(crate) overrides: Option<serde_json::Value>,
     /// If present, control whether the resulting session starts.
-    /// Otherwise, keep the template or override autostart value for the game editor.
+    /// Otherwise, keep the template or override autostart value for the client's editor.
     #[serde(default)]
     pub(crate) start: Option<bool>,
 }
@@ -141,10 +141,6 @@ pub(crate) struct RunReq {
     pub(crate) reader: ExplicitReader,
     #[serde(default)]
     pub(crate) temp: bool,
-    /// Distinct loading-screen tips supplied by the game for `{{ random_tip }}`.
-    /// Each occurrence consumes one tip, so five occurrences receive five different tips.
-    #[serde(default)]
-    pub(crate) random_tips: Vec<String>,
     /// Explicit unsandboxed errand execution.
     #[serde(default)]
     pub(crate) host: bool,
@@ -182,7 +178,6 @@ impl From<RunReq> for crate::application::launch::ExplicitLaunch {
             label: q.label,
             intent: q.intent,
             temp: q.temp,
-            random_tips: q.random_tips,
             host: q.host,
             agent_template: q.agent_template,
             like: q.like,
@@ -360,8 +355,6 @@ pub(crate) struct PasteReq {
 pub(crate) struct PastePromptReq {
     pub(crate) name: String,
     pub(crate) prompt: String,
-    #[serde(default)]
-    pub(crate) random_tips: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -376,7 +369,7 @@ pub(crate) struct MouseReq {
     pub(crate) button: u8,
     pub(crate) col: u16,
     pub(crate) row: u16,
-    /// How many times to repeat the report. The mod batches wheel events so a single
+    /// How many times to repeat the report. The client batches wheel events so a single
     /// gesture notch does not spawn one tmux process per scrolled line.
     #[serde(default)]
     pub(crate) count: u8,
@@ -387,7 +380,7 @@ pub(crate) struct ScrollReq {
     pub(crate) name: String,
     /// Lines scrolled up into scrollback. 0 returns to the live bottom.
     pub(crate) off: u32,
-    /// Echoed back in the response so the mod can reject a stale reply to an older request.
+    /// Echoed back in the response so the client can reject a stale reply to an older request.
     #[serde(default)]
     pub(crate) request_id: u64,
 }

@@ -1,5 +1,4 @@
-//! Play audio on the host to keep station networking outside Unity.
-//! FMOD lacks TLS and AAC support and requires Content-Length, which Icecast omits.
+//! Play station and file audio on the host for daemon radio output.
 //! A feeder decodes URLs and files into a ring buffer suitable for audio callbacks.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -11,12 +10,16 @@ use serde::Serialize;
 
 mod control;
 mod health;
+pub(crate) mod m3u;
+pub(crate) mod ogg;
 mod output_source;
 mod playback;
 pub(crate) use playback::{host_output_available, output_devices, preferred_ids};
 mod queue;
+pub(crate) mod recognize;
 pub(crate) mod relay;
 mod ring;
+pub(crate) mod spotify;
 mod station;
 mod station_http;
 #[cfg(test)]
@@ -136,9 +139,9 @@ impl Audio {
 
     /// `source` is a URL, file path, or directory. `volume` ranges from 0 to 1.
     pub fn play(&self, source: &str, volume: f32) {
-        if crate::runtime::is_slopcar() {
+        if crate::runtime::is_sidecar() {
             self.reject(
-                "Audio playback is unavailable in slopcar. Playback stays in the native game.",
+                "Audio playback is unavailable in sidecar mode. Play on This device in the client.",
             );
             return;
         }
@@ -176,10 +179,6 @@ impl Audio {
     pub fn stop(&self) {
         let generation = self.inner.control.stop();
         self.send(WorkerMsg::Command(Cmd::Stop { generation }), "stop");
-    }
-
-    pub(crate) fn completed_track(&self) -> Option<String> {
-        self.inner.control.completed_track()
     }
 
     pub(crate) async fn flush(&self) -> anyhow::Result<()> {
@@ -282,7 +281,9 @@ use queue::RING;
 #[cfg(test)]
 use ring::{Ring, enqueue_chunk};
 #[cfg(test)]
-pub(crate) use station::{Feed, Playlist, Reconnect, StreamConnector, local_title, supported_file};
+pub(crate) use station::{
+    Entry, Feed, Playlist, Reconnect, StreamConnector, local_title, supported_file,
+};
 
 #[cfg(test)]
 use station_http::{Icy, StreamBody, stream_title};

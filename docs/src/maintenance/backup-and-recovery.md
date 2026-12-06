@@ -7,8 +7,8 @@ for sandbox limits.
 ## Backup contents
 
 The table lists default locations for an installation without a sidecar. If the
-daemon runs remotely, back up its configuration and data on that machine. On the
-game machine, also back up the game profile, saved connections in
+daemon runs remotely, back up its configuration and data on that machine. On client
+machines, also back up saved connections in
 `<CONFIG>/endpoints/`, and likes in `<DATA>/jukebox.toml`. See
 [Paths and files](../reference/paths.md) for overrides, XDG locations, and sidecar paths.
 
@@ -17,7 +17,6 @@ game machine, also back up the game profile, saved connections in
 | Configuration and catalogs | `~/.config/slopworld/` | `config.toml`, project records, user libraries, presets, and the entire `agent_templates/` directory including its index and generations. |
 | Workspace records and authority | `~/.local/share/slopworld/` | Agent definitions and permissions, host-shell definitions, worktree/task records, `boards.sqlite3`, `timer-state.json`, and any pending workspace recovery journal. |
 | Agent private state | `~/.local/share/slopworld/sessions/` | Tool state, history, configuration copies, and recoverable trash. |
-| Game profile | `~/.local/share/slopworld/profiles/` | Saves and mod settings. |
 | Jukebox | `~/.config/slopworld/jukebox/` and `~/.local/share/slopworld/jukebox.toml` | Stations and liked songs. |
 | External data | Your project, worktree, cache-mount, and credential-source paths | These are not backed up by copying SlopWorld's roots. |
 
@@ -30,23 +29,22 @@ Daemon caches, including activity and prompt summaries, are disposable.
 
 1. Stop agents, host shells, and other tools writing to the data being copied.
    Stopping the systemd service alone leaves tmux and its processes running.
-2. Save and close the game so its profile stops changing.
-3. On the daemon's machine, stop its service with `systemctl --user stop slopd`.
+2. On the daemon's machine, stop its service with `systemctl --user stop slopd`.
    For a sidecar, run
-   `slopcar stop`; this also ends the container's tmux
+   `docker compose stop` in `docker/`; this also ends the container's tmux
    and agent processes.
-4. Copy the locations listed above, including any path overrides, into one backup.
+3. Copy the locations listed above, including any path overrides, into one backup.
    Preserve permissions and symlinks. Keep all writers stopped until copying ends,
    then start the daemon or container again.
 
 Keep any `workspace.save-journal` with the same backup's configuration and data
 files. Do not delete the journal or combine files from different backup revisions.
 
-## Machine and profile recovery
+## Machine recovery
 
-Stop writers, close the game, and stop the daemon or container as in
+Stop writers and stop the daemon or container as in
 [Create a backup](#backup-procedure). Restore configuration, data, private state,
-the game profile, and external data from the same backup to their configured
+and external data from the same backup to their configured
 locations. Finish restoring projects before starting agents that reference them.
 
 If `workspace.save-journal` is present, restore the original `SLOPD_CONFIG_ROOT` and

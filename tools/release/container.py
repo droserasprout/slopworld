@@ -23,15 +23,17 @@ def package(
     revision: str,
     version: str,
     *,
-    product: str = 'slopworld',
+    product: str,
     architecture: str = 'amd64',
 ) -> Path:
     return package_products(distribution, output, revision, version, product=product, architecture=architecture)[0]
 
 
-def package_native(distribution: str, output: Path, revision: str, version: str) -> list[Path]:
-    """Build once per distribution, then publish the three native products together."""
-    return package_products(distribution, output, revision, version, product='native')
+def package_native(
+    distribution: str, output: Path, revision: str, version: str, architecture: str = 'amd64'
+) -> list[Path]:
+    """Build once per distribution, then publish the native products together."""
+    return package_products(distribution, output, revision, version, product='native', architecture=architecture)
 
 
 def archive_names(distribution: str, version: str, product: str, architecture: str) -> tuple[str, str]:
@@ -52,7 +54,7 @@ def archive_names(distribution: str, version: str, product: str, architecture: s
 def package_products(
     distribution: str, output: Path, revision: str, version: str, *, product: str, architecture: str = 'amd64'
 ) -> list[Path]:
-    if product not in ('native', *staging.PRODUCTS) or architecture not in ('amd64', 'arm64'):
+    if product not in ('native', *staging.NATIVE_PRODUCTS) or architecture not in ('amd64', 'arm64'):
         raise ValueError('Unsupported product or architecture')
     products = staging.NATIVE_PRODUCTS if product == 'native' else (product,)
     names = [archive_names(distribution, version, name, architecture) for name in products]
@@ -86,7 +88,7 @@ def compile_package(
     revision: str,
     version: str,
     *,
-    product: str = 'slopworld',
+    product: str,
     architecture: str = 'amd64',
 ) -> None:
     container = command('CONTAINER', 'podman')
@@ -123,14 +125,9 @@ def compile_package(
         common = (root / common).resolve()
     if not common.is_relative_to(root):
         mounts.extend(['--volume', f'{common}:{common}:ro'])
-    # Browser managed/WASM assets are built once. Compile each native host against
-    # the target distribution and architecture while the checkout stays read-only.
-    binary_dir = shlex.quote(str(root / 'slopweb/out')) if product == 'slopweb' else '/build/target/release'
-    compile_command = (
-        'cargo build --manifest-path slopweb/host/Cargo.toml --release --locked; '
-        if product == 'slopweb'
-        else f'cargo build --manifest-path {"slopcar" if product == "slopcar" else "slopd"}/Cargo.toml --release --locked; '
-    )
+    # Compile against the target distribution and architecture while the checkout stays read-only.
+    binary_dir = '/build/target/release'
+    compile_command = 'cargo build --manifest-path slopd/Cargo.toml --release --locked; '
     run(
         [
             *container,
@@ -155,6 +152,8 @@ def compile_package(
             f'SLOPWORLD_BUILD_VERSION={version}',
             '--env',
             'CARGO_TARGET_DIR=/build/target',
+            '--env',
+            f'SLOPWORLD_DIST={root / staging.WEB_BUNDLE}',
             # Container and checkout owners may differ. Trust only this checkout.
             '--env',
             'GIT_CONFIG_COUNT=1',
@@ -167,8 +166,7 @@ def compile_package(
             '-euc',
             (
                 compile_command
-                + f'python3 -m pytest tools/release/test_{distribution}.py tools/release/test_sidecar.py -q -p no:cacheprovider; '
-                + ('SLOPWEB_HOST_BINARY=/build/target/release/slopweb ' if product == 'slopweb' else '')
+                + f'python3 -m pytest tools/release/test_{distribution}.py -q -p no:cacheprovider; '
                 + f'python3 -m tools.release.native {distribution} --product {product} --stage-only --binary-dir {binary_dir} '
                 '--output /output --revision "$1" --version "$2"'
             ),

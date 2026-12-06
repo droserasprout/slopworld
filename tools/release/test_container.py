@@ -1,6 +1,5 @@
 """Protect artifact handoff from container failures and stale output."""
 
-import shlex
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -21,10 +20,10 @@ def test_failed_container_preserves_previous_artifacts(
     monkeypatch.setenv('CONTAINER_RUN_ARGS', '')
     output = tmp_path / 'output'
     output.mkdir()
-    generated = 'slopworld_1.0.0-1_amd64.deb' if distribution == 'debian' else 'slopworld-1.0.0-1.x86_64.rpm'
-    published = 'slopworld-1.0.0-amd64.deb' if distribution == 'debian' else 'slopworld-1.0.0-x86_64.rpm'
+    generated = 'slopctl_1.0.0-1_amd64.deb' if distribution == 'debian' else 'slopctl-1.0.0-1.x86_64.rpm'
+    published = 'slopctl-1.0.0-amd64.deb' if distribution == 'debian' else 'slopctl-1.0.0-x86_64.rpm'
     if distribution == 'arch':
-        generated = published = 'slopworld-1.0.0-x86_64.pkg.tar.zst'
+        generated = published = 'slopctl-1.0.0-x86_64.pkg.tar.zst'
     previous = {generated: b'stale package', published: b'previous release'}
     for name, content in previous.items():
         (output / name).write_bytes(content)
@@ -42,7 +41,7 @@ def test_failed_container_preserves_previous_artifacts(
 
     monkeypatch.setattr(container, 'run', run)
     with pytest.raises((subprocess.CalledProcessError, ValueError)):
-        container.package(distribution, output, 'revision', '1.0.0')
+        container.package(distribution, output, 'revision', '1.0.0', product='slopctl')
     assert {path.name: path.read_bytes() for path in output.iterdir()} == previous
 
 
@@ -55,7 +54,7 @@ def test_invalid_version_is_rejected_before_container_io(
 
     monkeypatch.setattr(container, 'run', unexpected)
     with pytest.raises(ValueError, match='version'):
-        container.package(distribution, tmp_path / 'output', 'revision', '../1')
+        container.package(distribution, tmp_path / 'output', 'revision', '../1', product='slopctl')
     assert not (tmp_path / 'output').exists()
 
 
@@ -75,13 +74,13 @@ def test_container_trusts_only_mounted_checkout_and_mounts_external_git_metadata
     monkeypatch.setenv('CONTAINER_BUILD_ARGS', '')
     monkeypatch.setenv('CONTAINER_RUN_ARGS', '')
     generated = (
-        f'slopworld_{version}-1_amd64.deb'
+        f'slopctl_{version}-1_amd64.deb'
         if distribution == 'debian'
-        else f'slopworld-{version.replace("-", ".")}-1.x86_64.rpm'
+        else f'slopctl-{version.replace("-", ".")}-1.x86_64.rpm'
     )
-    published = f'slopworld-{version}-' + ('amd64.deb' if distribution == 'debian' else 'x86_64.rpm')
+    published = f'slopctl-{version}-' + ('amd64.deb' if distribution == 'debian' else 'x86_64.rpm')
     if distribution == 'arch':
-        generated = published = f'slopworld-{version}-x86_64.pkg.tar.zst'
+        generated = published = f'slopctl-{version}-x86_64.pkg.tar.zst'
     calls: list[list[str]] = []
 
     def run(arguments: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
@@ -97,7 +96,7 @@ def test_container_trusts_only_mounted_checkout_and_mounts_external_git_metadata
         return subprocess.CompletedProcess(arguments, 0, '')
 
     monkeypatch.setattr(container, 'run', run)
-    archive = container.package(distribution, output, 'revision', version)
+    archive = container.package(distribution, output, 'revision', version, product='slopctl')
     invocation = calls[-1]
     assert ('--privileged' in invocation) == (distribution == 'arch')
     assert invocation[:4] == ['docker', 'run', '--platform', 'linux/amd64']
@@ -106,32 +105,8 @@ def test_container_trusts_only_mounted_checkout_and_mounts_external_git_metadata
     assert 'GIT_CONFIG_COUNT=1' in environments
     assert 'GIT_CONFIG_KEY_0=safe.directory' in environments
     assert f'GIT_CONFIG_VALUE_0={root}' in environments
+    assert f'SLOPWORLD_DIST={root}/dist/web' in environments
     assert f'{root}:{root}:ro' in invocation
     assert (f'{common}:{common}:ro' in invocation) == linked_worktree
     assert archive.name == published
     assert archive.read_bytes() == b'fixture archive'
-
-
-@pytest.mark.parametrize('distribution', ['arch', 'debian', 'fedora'])
-def test_browser_container_rebuilds_native_host_and_reuses_wasm_from_read_only_checkout(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, distribution: str
-) -> None:
-    root = tmp_path / 'checkout with spaces'
-    calls: list[list[str]] = []
-
-    def run(arguments: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        calls.append(arguments)
-        return subprocess.CompletedProcess(arguments, 0, '.git\n')
-
-    monkeypatch.setattr(container, 'run', run)
-    monkeypatch.setenv('CONTAINER', 'docker')
-    container.compile_package(root, distribution, tmp_path / 'output', 'revision', '1.0.0', product='slopweb')
-    invocation = calls[-1]
-    assert f'{root}:{root}:ro' in invocation
-    script = invocation[invocation.index('-euc') + 1]
-    assert 'cargo build --manifest-path slopweb/host/Cargo.toml --release --locked' in script
-    assert 'SLOPWEB_HOST_BINARY=/build/target/release/slopweb' in script
-    package = shlex.split(script.split('; ')[-1])
-    assert package[package.index('--binary-dir') + 1] == str(root / 'slopweb/out')
-    assert package[package.index('--product') + 1] == 'slopweb'
-    assert '--stage-only' in package

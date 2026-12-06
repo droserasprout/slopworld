@@ -1,0 +1,163 @@
+.usage-widget {
+  position: relative;
+  flex: none;
+}
+
+.usage-pill {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  border: 0;
+  border-radius: 999px;
+  padding: 2px var(--space-4);
+  background: var(--surface-2);
+  color: var(--fg);
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.usage-pill:hover,
+.usage-pill[aria-expanded="true"] {
+  background: var(--surface-3);
+}
+
+.usage-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+.usage-chip-figure {
+  font-weight: 600;
+}
+.usage-chip-figure.stale {
+  opacity: 0.55;
+}
+.usage-chip-figure.unsaid {
+  opacity: 0.4;
+}
+/* Splits the figures of windows that share an icon. */
+.usage-chip-sep {
+  align-self: center;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: var(--fg-faint);
+}
+
+.usage-card {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  width: 300px;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: var(--space-4) 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
+  box-shadow: var(--shadow);
+}
+/* Narrow screens: the pill sits mid-bar, so the card spans the screen under the top bar. */
+@media (max-width: 760px) {
+  .usage-card {
+    position: fixed;
+    top: calc(var(--topbar-h) + 6px);
+    left: var(--space-3);
+    right: var(--space-3);
+    width: auto;
+  }
+}
+.usage-card hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: var(--space-3) 0;
+}
+
+.usage-card-row {
+  padding: var(--space-3) var(--space-5);
+}
+.usage-card-row + .usage-card-row {
+  border-top: 1px solid var(--line);
+}
+.usage-card-row header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-4);
+}
+.usage-card-figure {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.usage-card-row p {
+  margin: var(--space-2) 0 0;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+.usage-card-row .usage-card-status {
+  color: var(--warning);
+  font-size: var(--text-xs);
+}
+.usage-card-footer {
+  margin: var(--space-2) 0 0;
+  padding: 0 var(--space-5);
+  color: var(--fg-faint);
+  font-size: var(--text-xs);
+}
+/* Outdated figures are dimmed; colour is for running low. */
+.usage-card-row.stale .usage-card-figure,
+.usage-card-row.stale .usage-bar {
+  opacity: 0.55;
+}
+
+.usage-bar {
+  position: relative;
+  height: 6px;
+  margin-top: var(--space-3);
+  border-radius: 3px;
+  background: var(--surface-3);
+}
+.usage-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--working);
+}
+.usage-bar.warn > span {
+  background: var(--warning);
+}
+.usage-bar.danger > span {
+  background: var(--danger);
+}
+/* Left mode: what is left sits at the end, so the empty start is what is spent, set
+   against the tick like Spent mode's fill. */
+.usage-bar.left > span {
+  margin-left: auto;
+}
+/* "You're here": today's date within the window, left to right in both modes. */
+.usage-bar-tick {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--fg);
+  border-radius: 1px;
+  box-shadow: 0 0 0 1px var(--surface-1);
+}
+
+.usage-card-action {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  padding: var(--space-3) var(--space-5);
+  cursor: pointer;
+}
+.usage-card-action:hover {
+  background: var(--surface-2);
+}
