@@ -19,6 +19,10 @@ async fn removal_rejects_running_agent_and_succeeds_after_stop() {
     let error = manager.edits().remove("old").await.unwrap_err();
     assert!(error.to_string().contains("Stop it before deleting"));
     assert!(manager.tmux.exists("old").await);
+    // A failed listing is no evidence that the agent stopped.
+    manager.tmux.fail_next_list_for_test();
+    manager.edits().remove("old").await.unwrap_err();
+    assert!(manager.tmux.exists("old").await);
     assert!(manager.config().await.session("old").is_some());
     assert!(
         Config::load(manager.cfg_path())
@@ -1080,6 +1084,40 @@ async fn reset_rejects_runtime_only_roles_before_stopping_or_mutating_them() {
         assert_eq!(live["runtime"].state, State::Working);
         assert_eq!(live["runtime"].run_id, 42);
     }
+}
+
+#[tokio::test]
+async fn reader_metadata_failure_rolls_back_a_pin_but_keeps_an_announced_label() {
+    // No tmux session holds this reader, so every metadata write fails.
+    let manager = crate::session::test_manager(Config::default());
+    let mut row = Live::new(
+        SessionCfg {
+            name: "reader".into(),
+            ..Default::default()
+        },
+        TitleCapture::default(),
+    );
+    row.launch.intent = "view".into();
+    row.launch.reader.path = "/tmp/file.rs".into();
+    manager.live.write().await.insert("reader".into(), row);
+    let mut events = manager.application.subscribe();
+
+    manager.set_reader_pinned("reader", true).await.unwrap_err();
+    assert!(!manager.live.read().await["reader"].launch.reader.pinned);
+    assert!(events.try_recv().is_err());
+
+    manager
+        .session_operation(manager.apply_label("reader", Some("custom".into())))
+        .await
+        .unwrap();
+    assert_eq!(
+        manager.live.read().await["reader"].cfg.label.as_deref(),
+        Some("custom")
+    );
+    assert!(matches!(
+        events.try_recv().unwrap().event(),
+        Event::Sessions { .. }
+    ));
 }
 
 #[path = "session_namespace_tests.rs"]

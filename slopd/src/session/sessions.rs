@@ -31,7 +31,12 @@ impl SessionRuntime {
             live.cfg.label = saved;
             live.title.label_changed(live.role.is_host());
         }
-        self.persist_reader_metadata(name).await?;
+        // The label is already durable and live; the tmux copy only serves adoption
+        // after a redeploy. Reporting failure here would describe a rollback that
+        // did not happen, and skipping the announcement would hide the new label.
+        if let Err(error) = self.persist_reader_metadata(name).await {
+            tracing::warn!(session = %name, "could not store reader label in tmux: {error:#}");
+        }
         self.announce_sessions().await;
         Ok(())
     }
@@ -152,17 +157,27 @@ impl SessionRuntime {
 
     pub async fn set_reader_pinned(self: &Arc<Self>, name: &str, pinned: bool) -> Result<()> {
         self.session_operation(async {
-            {
-                let mut live = self.live.write().await;
+            // tmux is the pin's only durable copy: commit it there first, so a failed
+            // write leaves the live row unchanged rather than pinned until a redeploy.
+            let metadata = {
+                let live = self.live.read().await;
                 let row = live
-                    .get_mut(name)
+                    .get(name)
                     .ok_or_else(|| anyhow!("no such session: {name}"))?;
                 if row.launch.intent != "view" && row.launch.intent != "diff" {
                     bail!("session {name} is not a pinnable reader");
                 }
+                let mut launch = row.launch.clone();
+                launch.reader.pinned = pinned;
+                launch.metadata(&row.cfg)
+            };
+            if let Some(metadata) = metadata {
+                self.tmux.set_reader_metadata(name, &metadata).await?;
+            }
+            // The exclusive session operation keeps the row's identity since the read.
+            if let Some(row) = self.live.write().await.get_mut(name) {
                 row.launch.reader.pinned = pinned;
             }
-            self.persist_reader_metadata(name).await?;
             self.announce_sessions().await;
             Ok(())
         })
