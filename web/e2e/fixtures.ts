@@ -45,6 +45,14 @@ export async function removeSession(request: APIRequestContext, name: string): P
   await cleaned(await request.delete(`${base}/api/sessions/${name}`, { headers }));
 }
 
+/** Run a command by its palette label, such as "Pane: Close pane". */
+export async function runPaletteCommand(page: Page, label: string): Promise<void> {
+  await page.keyboard.press("Control+Backquote");
+  const dialog = page.getByRole("dialog", { name: "Command palette" });
+  await dialog.getByRole("textbox").fill(label);
+  await dialog.getByText(label, { exact: true }).click();
+}
+
 export interface PageErrors {
   allow(pattern: RegExp): void;
 }

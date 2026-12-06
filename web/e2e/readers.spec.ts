@@ -2,7 +2,7 @@ import { appendFile, readFile, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ConfigPatchSchema, ConfigResultSchema } from "../src/protocol/gen/slopworld_pb";
-import { expect, type Page, test } from "./fixtures";
+import { expect, type Page, runPaletteCommand, test } from "./fixtures";
 
 // The native Markdown and image readers.
 
@@ -285,7 +285,7 @@ test("an editor outlives its pane and stops only after confirming", async ({ pag
     .locator('.role-view[title*="Editor. Middle-click or Delete to stop it."]')
     .filter({ hasText: "editable.txt" });
   await expect(row).toHaveCount(1);
-  await page.keyboard.press("Shift+Escape");
+  await runPaletteCommand(page, "Pane: Close pane");
   await expect.poll(session).toBe("");
   await row.click({ button: "middle" });
   const kept = page.getByRole("dialog", { name: "Confirm" });

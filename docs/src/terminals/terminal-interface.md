@@ -37,10 +37,10 @@ Drag a row from the Agents tree onto a pane to stack it there, or near a pane's 
 to split beside it.
 
 Click a pane or press Alt+Shift+Arrows to focus it. Panes that share a place stack
-as tabs; Ctrl+PageDown and Ctrl+PageUp cycle them. The layout is saved in this
-browser.
+as tabs; **Next tab** and **Previous tab** in the command palette cycle them. The
+layout is saved in this browser.
 
-Choose **Close pane** from its context menu or press Shift+Escape to close the
+Choose **Close pane** from its context menu or the command palette to close the
 focused pane. The session keeps running. Closing the last pane closes the terminal window.
 
 ## Related tasks

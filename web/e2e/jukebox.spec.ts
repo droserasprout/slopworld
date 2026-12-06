@@ -9,7 +9,7 @@ test("station presets update the jukebox catalog in another client", async ({ pa
     await client.goto(url);
     await expect(client.locator(".status")).toHaveText("connected");
     // The top-bar ♫ button is the playback menu; the station view opens from the palette.
-    await client.keyboard.press("Control+Shift+p");
+    await client.keyboard.press("Control+Backquote");
     const palette = client.getByRole("dialog", { name: "Command palette" }).getByRole("textbox");
     // The full label: with ncspot on the host, fuzzy "Open jukebox" ranks "Jukebox: Open Spotify Player" first.
     await palette.fill("Workspace: Open jukebox");
@@ -62,7 +62,7 @@ test("History lists the daemon's likes, copies a field and edits the document", 
   expect(liked.ok(), await liked.text()).toBe(true);
   await page.goto(url);
   await expect(page.locator(".status")).toHaveText("connected");
-  await page.keyboard.press("Control+Shift+p");
+  await page.keyboard.press("Control+Backquote");
   const palette = page.getByRole("dialog", { name: "Command palette" }).getByRole("textbox");
   await palette.fill("Jukebox: History");
   await palette.press("Enter");

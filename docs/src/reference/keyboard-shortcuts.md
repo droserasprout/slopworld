@@ -4,13 +4,16 @@ Tables show defaults. Change rebindable assignments in **Settings > Keyboard**; 
 
 Press **?** to show current shortcuts.
 
+Some commands have no default key, such as **Toggle Sidebar**, **Next tab**,
+**Previous tab**, **Close pane** and the terminal font size commands. Run them from
+the command palette or bind them in **Settings > Keyboard**.
+
 ## Interface
 
 | Default | Action | Rebindable |
 | --- | --- | --- |
-| Ctrl+backquote, Ctrl+Shift+P | Command palette | yes |
+| Ctrl+backquote | Command palette | yes |
 | ? | Open or leave the keyboard shortcuts view | yes |
-| Ctrl+B | Show/hide the sidebar | yes |
 | F9 | Fold/unfold the **Open** section of the Agents tree | yes |
 | F10 | Open/close Board | yes |
 | F11 | Toggle window-manager fullscreen | yes |
@@ -23,8 +26,6 @@ Press **?** to show current shortcuts.
 | Alt+Shift+\ | Split the focused pane right | yes |
 | Alt+Shift+- | Split the focused pane down | yes |
 | Alt+Shift+Arrows | Focus the pane in that direction | yes |
-| Ctrl+PageDown / Ctrl+PageUp | Next/previous tab in the focused pane | yes |
-| Shift+Escape | Close the focused pane; closing the last pane closes the terminal window | yes |
 
 ## Navigation
 
@@ -64,13 +65,6 @@ filtered out, navigation starts at the first item (next) or last item (previous)
 | D | Duplicate agent | yes |
 | L | Label selected session | yes |
 | Delete | Delete agent | yes |
-
-## Terminal
-
-| Default | Action | Rebindable |
-| --- | --- | --- |
-| Ctrl+= / Ctrl+- | Increase/decrease the terminal font size | yes |
-| Ctrl+0 | Reset the terminal font size | yes |
 
 ## Terminal (hardcoded)
 

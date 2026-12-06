@@ -2,8 +2,8 @@
 //!
 //! Defaults (docs/src/reference/keyboard-shortcuts.md): F1 the
 //! workspace tree, F2–F6 sidebar tabs, F9 the Open section, F10 board, F12 terminal, ? help, Ctrl+` palette, Alt+Z/X
-//! sessions, Alt+A/S open files, Alt+1..0 session by tree position, Shift+Escape
-//! close pane. Feature commands live with their features and register through
+//! sessions, Alt+A/S open files, Alt+1..0 session by tree position, Alt+Shift
+//! splits and pane focus. Feature commands live with their features and register through
 //! `CommandRegistry`.
 
 import { sidebarTabs } from "../sidebar/registry";
@@ -81,7 +81,7 @@ export function workspaceCommands(app: AppContext): Command[] {
       category: "Workspace",
       // Not a palette row; still bindable.
       hidden: true,
-      keys: ["Ctrl+`", "Ctrl+Shift+P"],
+      keys: ["Ctrl+`"],
       run: () => app.workspace.paletteOpen.set(!app.workspace.paletteOpen.get()),
     },
     {
@@ -114,7 +114,6 @@ export function workspaceCommands(app: AppContext): Command[] {
       id: "workspace.sidebar.toggle",
       title: "Toggle Sidebar",
       category: "View",
-      keys: ["Ctrl+B"],
       run: () => workspace.toggleSidebar(),
     },
     {
@@ -151,7 +150,6 @@ export function workspaceCommands(app: AppContext): Command[] {
       id: "pane.close",
       title: "Close pane",
       category: "Pane",
-      keys: ["Shift+Escape"],
       enabled: () => workspace.focused.get() !== null,
       run: () => workspace.close(),
     },
@@ -201,14 +199,12 @@ export function workspaceCommands(app: AppContext): Command[] {
       id: "pane.tab.next",
       title: "Next tab",
       category: "Pane",
-      keys: ["Ctrl+PageDown"],
       run: () => workspace.cycleTab(1),
     },
     {
       id: "pane.tab.previous",
       title: "Previous tab",
       category: "Pane",
-      keys: ["Ctrl+PageUp"],
       run: () => workspace.cycleTab(-1),
     },
     {

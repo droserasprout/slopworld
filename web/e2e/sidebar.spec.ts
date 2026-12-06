@@ -218,7 +218,7 @@ test("the sidebar and palette open the corresponding preset creation forms", asy
   await sandbox.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("heading", { name: "e2e-sandbox-draft" })).toBeVisible();
 
-  await page.keyboard.press("Control+Shift+p");
+  await page.keyboard.press("Control+Backquote");
   const palette = page.getByRole("dialog", { name: "Command palette" }).getByRole("textbox");
   await palette.fill("Add…");
   await palette.press("Enter");
@@ -279,7 +279,7 @@ test("Files header folds every checkout and filters dotfiles and Git-ignored fil
 });
 
 async function runCommand(page: Page, title: string) {
-  await page.keyboard.press("Control+Shift+p");
+  await page.keyboard.press("Control+Backquote");
   const dialog = page.getByRole("dialog", { name: "Command palette" });
   await dialog.getByRole("textbox").fill(title);
   await dialog.getByText(title, { exact: true }).click();

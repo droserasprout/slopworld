@@ -79,7 +79,7 @@ function readerSession(page: Page, match: { intent: string; path?: string; scope
 }
 
 async function codeSettings(page: Page) {
-  await page.keyboard.press("Control+Shift+p");
+  await page.keyboard.press("Control+Backquote");
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await palette.getByRole("textbox").fill("Settings: Appearance - Code");
   await palette.getByText("Settings: Appearance - Code", { exact: true }).click();
@@ -276,7 +276,7 @@ test("Storage Explore roots Files at the folder until Show projects", async ({ p
     const { path, project } = (await entry())!;
     await writeFile(join(path, "probe-note.txt"), "stored note\n");
 
-    await page.keyboard.press("Control+Shift+p");
+    await page.keyboard.press("Control+Backquote");
     const palette = page.getByRole("dialog", { name: "Command palette" });
     await palette.getByRole("textbox").fill("Settings: Storage");
     await palette.getByText("Settings: Storage", { exact: true }).click();

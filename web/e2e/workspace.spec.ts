@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { fromBinary } from "@bufbuild/protobuf";
 import { ClientMessageSchema } from "../src/protocol/gen/slopworld_pb";
-import { cleaned, expect, type Page, test } from "./fixtures";
+import { cleaned, expect, type Page, runPaletteCommand, test } from "./fixtures";
 
 declare global {
   interface Window {
@@ -169,8 +169,8 @@ test("the command palette splits a terminal right and closes the new pane", asyn
   const second = await groups.nth(1).boundingBox();
   expect(second!.x).toBeGreaterThan(first!.x);
 
-  // The split's new pane is focused; Shift+Escape closes it.
-  await page.keyboard.press("Shift+Escape");
+  // The split's new pane is focused; Close pane closes it.
+  await runPaletteCommand(page, "Pane: Close pane");
   await expect(page.locator(".group")).toHaveCount(1);
   await expectTerminalLine(page, "fixture-ready");
 });
@@ -246,7 +246,7 @@ test("a terminal closed while reading history reopens at the same place", async 
   const reading = await badge.textContent();
 
   // Close the pane: the hub drops the subscription and keeps the reading position.
-  await page.keyboard.press("Shift+Escape");
+  await runPaletteCommand(page, "Pane: Close pane");
   await expect(terminalInput(page)).toHaveCount(0);
   await sessionButton(page, shellName).click();
   await expect(badge).toHaveText(reading!);

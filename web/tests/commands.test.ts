@@ -50,7 +50,7 @@ describe("global key routing", () => {
     vi.stubGlobal("HTMLElement", class {});
     const commands = new CommandRegistry();
     const ran: string[] = [];
-    commands.register({ id: "pane.close", title: "Close", keys: ["Shift+Escape"], run: () => ran.push("close") });
+    commands.register({ id: "pane.focus.up", title: "Focus up", keys: ["Alt+Shift+Up"], run: () => ran.push("up") });
     commands.register({ id: "workspace.palette", title: "Palette", keys: ["Ctrl+`"], run: () => ran.push("palette") });
     const app = { commands, workspace: { paletteOpen: new Value(false) } } as unknown as AppContext;
     return { app, ran };
@@ -58,8 +58,8 @@ describe("global key routing", () => {
 
   it("routes chords to commands and leaves unbound keys alone", () => {
     const { app, ran } = setup();
-    routeGlobalKey(app, key("Escape", "Escape", { shiftKey: true }))?.run();
-    expect(ran).toEqual(["close"]);
+    routeGlobalKey(app, key("ArrowUp", "ArrowUp", { altKey: true, shiftKey: true }))?.run();
+    expect(ran).toEqual(["up"]);
     expect(routeGlobalKey(app, key("KeyB", "b", { ctrlKey: true }))).toBeNull();
   });
 
@@ -67,7 +67,7 @@ describe("global key routing", () => {
     const { app } = setup();
     const close = openDialog("Remove session x?", () => null as never);
     try {
-      expect(routeGlobalKey(app, key("Escape", "Escape", { shiftKey: true }))).toBeNull();
+      expect(routeGlobalKey(app, key("ArrowUp", "ArrowUp", { altKey: true, shiftKey: true }))).toBeNull();
       expect(routeGlobalKey(app, key("Backquote", "`", { ctrlKey: true }))).toBeNull();
     } finally {
       close();
@@ -78,7 +78,7 @@ describe("global key routing", () => {
   it("keeps only the palette toggle while the palette is open", () => {
     const { app } = setup();
     app.workspace.paletteOpen.set(true);
-    expect(routeGlobalKey(app, key("Escape", "Escape", { shiftKey: true }))).toBeNull();
+    expect(routeGlobalKey(app, key("ArrowUp", "ArrowUp", { altKey: true, shiftKey: true }))).toBeNull();
     expect(routeGlobalKey(app, key("Backquote", "`", { ctrlKey: true }))).not.toBeNull();
   });
 });

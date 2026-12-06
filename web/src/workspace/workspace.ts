@@ -48,7 +48,7 @@ export class Workspace {
   readonly focused = new Value<string | null>(null);
   /** Tab shown in the lower sidebar pane (Files, Git, Search, Tasks, Library). */
   readonly sidebarTab = new Value<string>("files");
-  /** The whole sidebar column (tree and tab pane); Ctrl+B. */
+  /** The whole sidebar column (tree and tab pane); the palette's Toggle Sidebar. */
   readonly sidebarVisible = new Value(true);
   /** The lower tab pane below the always-on tree; F2–F6 toggle it. */
   readonly sidebarTabOpen = new Value(true);

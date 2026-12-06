@@ -28,7 +28,7 @@ async function post(page: Page, path: string, bytes: Uint8Array, caller?: string
 }
 
 async function palette(page: Page, title: string) {
-  await page.keyboard.press("Control+Shift+p");
+  await page.keyboard.press("Control+Backquote");
   const dialog = page.getByRole("dialog", { name: "Command palette" });
   await dialog.getByRole("textbox").fill(title);
   await dialog.getByText(title, { exact: true }).click();

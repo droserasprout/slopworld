@@ -32,7 +32,7 @@ test("the Audio page gates sources and radio output on what the daemon can play"
     };
   });
 
-  await page.keyboard.press("Control+Shift+p");
+  await page.keyboard.press("Control+Backquote");
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await palette.getByRole("textbox").fill("Settings: Audio");
   await palette.getByText("Settings: Audio", { exact: true }).click();
