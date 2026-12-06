@@ -588,9 +588,20 @@ async fn reads_proceed_while_another_connection_holds_the_write_lock() {
     let held = writer
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .unwrap();
-    let started = std::time::Instant::now();
-    let catalog = store.run(projects.clone(), None).await.unwrap();
+    // Every read finishes well inside the 5 s busy timeout that an immediate
+    // transaction would wait out before failing.
+    let reads = async {
+        let catalog = store.run(projects.clone(), None).await.unwrap();
+        store
+            .linked_cards(projects.clone(), "task".into())
+            .await
+            .unwrap();
+        store.sync_projects(projects.clone()).await.unwrap();
+        catalog
+    };
+    let catalog = tokio::time::timeout(Duration::from_secs(3), reads)
+        .await
+        .expect("a read waited for the writer");
     assert_eq!(catalog.boards.len(), 1);
-    assert!(started.elapsed() < Duration::from_secs(2));
     drop(held);
 }

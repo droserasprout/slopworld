@@ -8,15 +8,26 @@ use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::{
     path::{Path, PathBuf},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
+/// The board database and the one connection every board operation shares.
+///
+/// The connection is opened, and the schema and migrations applied, on first use, so
+/// `prepare_cached` statements carry across calls. Clones share it.
 #[derive(Clone)]
-pub(crate) struct Store(PathBuf);
+pub(crate) struct Store {
+    path: PathBuf,
+    db: Arc<Mutex<Option<Connection>>>,
+}
 
 impl Store {
     pub(crate) fn new(path: PathBuf) -> Self {
-        Self(path)
+        Self {
+            path,
+            db: Arc::default(),
+        }
     }
 
     pub(crate) async fn run(
@@ -84,28 +95,19 @@ impl Store {
         access: Access,
         operation: impl FnOnce(&Transaction<'_>) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let path = self.0.clone();
+        let (path, db) = (self.path.clone(), Arc::clone(&self.db));
         tokio::task::spawn_blocking(move || {
-            use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-            let parent = path
-                .parent()
-                .context("board database needs a data directory")?;
-            std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(parent)
-                .with_context(|| format!("creating board directory {}", parent.display()))?;
-            std::fs::OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .mode(0o600)
-                .open(&path)
-                .with_context(|| format!("creating board database {}", path.display()))?;
-            let mut db = Connection::open(&path).context("opening board database")?;
-            db.busy_timeout(Duration::from_secs(5))?;
-            db.pragma_update(None, "foreign_keys", true)?;
-            prepare_schema(&mut db, &path)?;
+            // A panic mid-transaction rolled it back when the transaction dropped; open
+            // a fresh connection anyway rather than trust its state.
+            let mut slot = db.lock().unwrap_or_else(|poisoned| {
+                let mut slot = poisoned.into_inner();
+                *slot = None;
+                slot
+            });
+            let db = match slot.as_mut() {
+                Some(db) => db,
+                None => slot.insert(open(&path)?),
+            };
             // Reads take no lock up front, so they proceed beside a writer until its
             // commit; `reconcile` upgrades only when it has a board to archive.
             let tx = db.transaction_with_behavior(match access {
@@ -121,25 +123,40 @@ impl Store {
     }
 }
 
+/// Create the database if needed, then apply the schema and migrations once.
+fn open(path: &Path) -> Result<Connection> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    let parent = path
+        .parent()
+        .context("board database needs a data directory")?;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(parent)
+        .with_context(|| format!("creating board directory {}", parent.display()))?;
+    std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .open(path)
+        .with_context(|| format!("creating board database {}", path.display()))?;
+    let mut db = Connection::open(path).context("opening board database")?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    db.pragma_update(None, "foreign_keys", true)?;
+    prepare_schema(&mut db)?;
+    Ok(db)
+}
+
 #[derive(Clone, Copy)]
 enum Access {
     Read,
     Write,
 }
 
-const SCHEMA_VERSION: i64 = 3;
-
-/// Paths whose schema this process has applied. `schema.sql` gains tables without a
-/// version bump, so every store gets it once per process; the version check catches a
-/// store replaced on disk since then.
-static PREPARED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
-
-fn prepare_schema(db: &mut Connection, path: &Path) -> Result<()> {
-    let version = db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))?;
-    let prepared = || PREPARED.lock().unwrap_or_else(|e| e.into_inner());
-    if version == SCHEMA_VERSION && prepared().iter().any(|p| p == path) {
-        return Ok(());
-    }
+/// Apply `schema.sql` and the migrations. `schema.sql` gains tables without a version
+/// bump, so it runs whenever a store's connection opens (once per process).
+fn prepare_schema(db: &mut Connection) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute_batch(include_str!("schema.sql"))?;
     if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 0 {
@@ -173,10 +190,6 @@ fn prepare_schema(db: &mut Connection, path: &Path) -> Result<()> {
         tx.execute_batch("PRAGMA user_version=3;")?;
     }
     tx.commit()?;
-    let mut prepared = prepared();
-    if !prepared.iter().any(|p| p == path) {
-        prepared.push(path.to_owned());
-    }
     Ok(())
 }
 
