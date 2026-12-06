@@ -38,5 +38,13 @@ async fn text_and_image_reads_enforce_optional_scope_and_descriptor_limits() {
                 .await
                 .unwrap_err();
         }
+        // Devices are located with O_PATH and refused before any read-open.
+        assert_eq!(
+            read_file_bounded(Path::new("/dev/null"), 100, label, None)
+                .await
+                .unwrap_err()
+                .to_string(),
+            "The path does not identify a file."
+        );
     }
 }

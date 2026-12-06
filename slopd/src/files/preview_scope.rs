@@ -39,15 +39,39 @@ fn walk(mut directory: File, relative: &Path, directory_only: bool) -> Result<Fi
         let Component::Normal(name) = component else {
             bail!("Invalid resolved preview path.");
         };
-        let mut flags = OFlag::O_RDONLY | OFlag::O_CLOEXEC | OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK;
-        if directory_only || components.peek().is_some() {
-            flags |= OFlag::O_DIRECTORY;
-        }
+        let leaf = !directory_only && components.peek().is_none();
+        let flags = if leaf {
+            // Locate the leaf without opening it; device drivers can act on open.
+            OFlag::O_PATH | OFlag::O_CLOEXEC | OFlag::O_NOFOLLOW
+        } else {
+            OFlag::O_RDONLY
+                | OFlag::O_CLOEXEC
+                | OFlag::O_NOFOLLOW
+                | OFlag::O_NONBLOCK
+                | OFlag::O_DIRECTORY
+        };
         let fd = openat(Some(directory.as_raw_fd()), name, flags, Mode::empty())?;
         // SAFETY: openat returned a new owned descriptor; File takes sole responsibility for closing it.
         directory = unsafe { File::from_raw_fd(fd) };
+        if leaf {
+            return reopen_regular(&directory);
+        }
     }
     Ok(directory)
+}
+
+/// Read-open a located (`O_PATH`) file only after its descriptor proves it is a regular
+/// file, so previews never open devices, FIFOs or sockets for reading.
+pub(super) fn reopen_regular(located: &File) -> Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    if !located.metadata()?.is_file() {
+        bail!("The path does not identify a file.");
+    }
+    // Reopening the descriptor's own /proc entry reaches the same inode; no path lookup.
+    Ok(std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NONBLOCK | nix::libc::O_CLOEXEC)
+        .open(format!("/proc/self/fd/{}", located.as_raw_fd()))?)
 }
 
 #[cfg(test)]
