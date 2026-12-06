@@ -3,27 +3,53 @@
 //! bar names the focused one. Drop a tree row on a group to stack it there, or near
 //! an edge to split beside it.
 //!
-//! Nodes are keyed by ID and hidden tabs stay mounted; a group that gets a new parent
-//! (split or collapse) remounts its panes.
+//! Nodes are keyed by ID and hidden tabs stay mounted. Pane hosts are mapped once per
+//! pane ID at the root and moved between groups, so a split or close that rebuilds a
+//! group never remounts the panes that stay open.
 
-import { Dynamic } from "@solidjs/web";
-import { type Accessor, createSignal, For, Show } from "solid-js";
+import { Dynamic, type JSX } from "@solidjs/web";
+import { type Accessor, createContext, createMemo, createSignal, For, mapArray, Show, useContext } from "solid-js";
 import { useApp } from "../app/context";
 import { viewDefinition } from "../views/registry";
 import { isPaneDrag, PANE_MIME, SESSION_MIME } from "../workspace/drag";
-import type { Group, LayoutNode, PaneRef, Side, Split } from "../workspace/layout";
+import { type Group, groups, type LayoutNode, type PaneRef, type Side, type Split } from "../workspace/layout";
 import { useValue } from "./reactive";
+
+/** Each open pane's host element by pane ID; groups place them, never create them. */
+const PaneHosts = createContext<Accessor<ReadonlyMap<string, JSX.Element>>>();
 
 export function WorkspaceView() {
   const app = useApp();
   const layout = useValue(app.workspace.layout);
+  const focused = useValue(app.workspace.focused);
+  // Map the layout's own pane refs: a layout change that leaves a pane alone keeps its
+  // identity, so the view's props do not change.
+  const panes = createMemo(() => {
+    const root = layout();
+    return root ? groups(root).flatMap((g) => g.panes) : [];
+  });
+  const shown = createMemo(() => {
+    const root = layout();
+    return new Set(root ? groups(root).map((g) => g.active) : []);
+  });
+  const mapped = mapArray(
+    panes,
+    (pane) => <PaneHost pane={pane} visible={() => shown().has(pane().id)} focused={() => focused() === pane().id} />,
+    { keyed: (pane) => pane.id },
+  );
+  const hosts = createMemo(() => {
+    const elements = mapped();
+    return new Map(panes().map((pane, i) => [pane.id, elements[i]]));
+  });
   return (
     <div class="workspace-root">
-      <Show when={layout()} fallback={<EmptyWorkspace />}>
-        <For each={[layout()!]} keyed={(n) => n.id}>
-          {(node) => <NodeView node={node} />}
-        </For>
-      </Show>
+      <PaneHosts value={hosts}>
+        <Show when={layout()} fallback={<EmptyWorkspace />}>
+          <For each={[layout()!]} keyed={(n) => n.id}>
+            {(node) => <NodeView node={node} />}
+          </For>
+        </Show>
+      </PaneHosts>
     </div>
   );
 }
@@ -109,6 +135,7 @@ function SplitView(props: { split: Accessor<Split> }) {
 
 function GroupView(props: { group: Accessor<Group> }) {
   const app = useApp();
+  const hosts = useContext(PaneHosts);
   const focused = useValue(app.workspace.focused);
   const groupFocused = () => props.group().panes.some((p) => p.id === focused());
 
@@ -146,15 +173,7 @@ function GroupView(props: { group: Accessor<Group> }) {
           }
         }}
       >
-        <For each={props.group().panes} keyed={(p) => p.id}>
-          {(pane) => (
-            <PaneHost
-              pane={pane}
-              visible={() => props.group().active === pane().id}
-              focused={() => focused() === pane().id}
-            />
-          )}
-        </For>
+        {props.group().panes.map((pane) => hosts().get(pane.id))}
       </div>
     </section>
   );

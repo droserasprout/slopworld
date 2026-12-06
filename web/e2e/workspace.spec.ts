@@ -175,6 +175,30 @@ test("the command palette splits a terminal right and closes the new pane", asyn
   await expectTerminalLine(page, "fixture-ready");
 });
 
+test("splitting and closing panes keep the surviving terminal mounted where it was reading", async ({ page }) => {
+  await openShell(page);
+  const input = terminalInput(page);
+  await input.pressSequentially("seq 300");
+  await input.press("Enter");
+  await expectTerminalLine(page, "300");
+  await input.press("Shift+PageUp");
+  const badge = page.getByRole("button", { name: /history/ });
+  await expect(badge).toBeVisible();
+  const reading = await badge.textContent();
+  const canvas = page.locator(".terminal-canvas");
+  await canvas.evaluate((element) => element.setAttribute("data-probe", "kept"));
+
+  // The split moves the open group under a new split node; the close collapses it again.
+  await paletteCommand(page, "Pane: Split right");
+  await expect(page.locator(".group")).toHaveCount(2);
+  await expect(page.locator(".terminal-canvas[data-probe=kept]")).toHaveCount(1);
+  await runPaletteCommand(page, "Pane: Close pane");
+  await expect(page.locator(".group")).toHaveCount(1);
+  await expect(page.locator(".terminal-canvas[data-probe=kept]")).toHaveCount(1);
+  await expect(badge).toHaveText(reading!);
+  await expect(input).toBeFocused();
+});
+
 test("the gear brings a Settings tab hidden behind a terminal forward instead of closing it", async ({ page }) => {
   const gear = page.getByRole("button", { name: "Settings", exact: true });
   const topName = page.locator(".topbar-context .topbar-name");
