@@ -21,7 +21,7 @@ pub(crate) async fn browse(
     let base = if q.path.is_empty() {
         dirs::home_dir().unwrap_or_else(|| "/".into())
     } else {
-        std::path::PathBuf::from(crate::config::expand(&q.path))
+        std::path::PathBuf::from(crate::config::expand_home(&q.path))
     };
 
     let limit = browse_limit(q.limit);

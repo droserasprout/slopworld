@@ -192,6 +192,10 @@ Archived boards support browsing, moving a card out, and confirmed permanent del
 
 ## Workspace and files
 
+Root file routes (browse, read, image, stat, search, Git status, file mutations, file
+actions, and open-with) expand a leading `~` or `~/` to the daemon user's home. Other
+characters, including `$`, are literal.
+
 ### Browse, read, search, and Git
 
 | Operation | Contract |

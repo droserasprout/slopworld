@@ -2,12 +2,12 @@
 use anyhow::{Context, bail};
 
 pub(crate) fn file_path(path: &str) -> anyhow::Result<std::path::PathBuf> {
-    // Browser paths identify literal entries, not configuration expressions.
+    // Only a leading `~` expands, as in every root file route; `$` stays literal.
     if path.trim().is_empty() {
         bail!("A path is required.");
     }
 
-    let path = std::path::PathBuf::from(path);
+    let path = std::path::PathBuf::from(crate::config::expand_home(path));
     if !path.is_absolute() {
         bail!("Use an absolute path.");
     }

@@ -33,7 +33,7 @@ pub(crate) async fn search(
     if q.path.is_empty() {
         return Err(err(StatusCode::BAD_REQUEST, "A path is required."));
     }
-    let dir = std::path::PathBuf::from(crate::config::expand(&q.path));
+    let dir = std::path::PathBuf::from(crate::config::expand_home(&q.path));
     let out = service::search(&dir, &q.into()).await.map_err(|e| {
         let status = if e.is::<service::MissingOutput>() {
             StatusCode::INTERNAL_SERVER_ERROR

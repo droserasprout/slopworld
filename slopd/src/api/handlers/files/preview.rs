@@ -19,7 +19,7 @@ pub(crate) async fn file_stat(
     if path.trim().is_empty() {
         return Err(err(StatusCode::BAD_REQUEST, "A path is required."));
     }
-    let path = std::path::PathBuf::from(path);
+    let path = std::path::PathBuf::from(crate::config::expand_home(path));
     let stat = reader_stat(&path)
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
@@ -38,8 +38,9 @@ pub(crate) async fn read_file(
         return Err(err(StatusCode::BAD_REQUEST, "A path is required."));
     }
 
-    let path = std::path::PathBuf::from(path);
-    let text = service::read_text(&path, q.root.as_deref())
+    let path = std::path::PathBuf::from(crate::config::expand_home(path));
+    let root = q.root.as_deref().map(crate::config::expand_home);
+    let text = service::read_text(&path, root.as_deref())
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     Ok(Proto(wire::TextResult {
@@ -58,8 +59,9 @@ pub(crate) async fn read_image(
         return Err(err(StatusCode::BAD_REQUEST, "A path is required."));
     }
 
-    let path = std::path::PathBuf::from(path);
-    let bytes = service::read_image(&path, q.root.as_deref())
+    let path = std::path::PathBuf::from(crate::config::expand_home(path));
+    let root = q.root.as_deref().map(crate::config::expand_home);
+    let bytes = service::read_image(&path, root.as_deref())
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     Ok(Proto(wire::ImageResult {

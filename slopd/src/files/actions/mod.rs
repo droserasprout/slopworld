@@ -21,12 +21,12 @@ pub(crate) fn normalize_path(path: &Path) -> PathBuf {
     out
 }
 
-/// Request paths are literal filenames: `$`, `~` and whitespace never expand.
+/// Request paths are literal filenames except a leading `~`, as in every root file route.
 pub(crate) fn absolute_path(raw: &str) -> Result<PathBuf> {
     if raw.trim().is_empty() {
         bail!("Enter a path for the file action.");
     }
-    rooted(Path::new(raw))
+    rooted(Path::new(&crate::config::expand_home(raw)))
 }
 
 /// The project directory is a configuration expression and expands like other config paths.
