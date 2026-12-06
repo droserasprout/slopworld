@@ -272,6 +272,20 @@ pub(crate) fn validate_config(cfg: &Config) -> Result<()> {
         "Set a non-empty [daemon] token. Daemon authentication cannot be disabled."
     );
     crate::config::validate_project_names(&cfg.projects)?;
+    let max_poll = crate::config::MAX_USAGE_POLL_SECS;
+    for (field, seconds) in std::iter::once(("usage_poll_secs", Some(cfg.daemon.usage_poll_secs)))
+        .chain(
+            cfg.daemon
+                .usage_items
+                .iter()
+                .map(|(key, item)| (key.as_str(), item.interval_secs)),
+        )
+    {
+        anyhow::ensure!(
+            seconds.is_none_or(|seconds| seconds <= max_poll),
+            "Set the usage interval for {field} to at most {max_poll} seconds."
+        );
+    }
     cfg.daemon
         .bind
         .parse::<std::net::SocketAddr>()
