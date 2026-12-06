@@ -3,7 +3,8 @@
 `tasks/service.rs` owns policy and participant authority; `tasks/io.rs` owns serialized
 persistence and accepted state. Session/API adapters resolve callers. Sandboxes use
 APIs, never task files. Arrival does not wake an agent, and reads do not consume tasks.
-Explicit follow-ups use [worker delivery](daemon-workers.md) without changing task status.
+Explicit follow-ups use [worker delivery](daemon-workers.md). They leave open tasks
+unchanged and reopen finished ones (see Cancellation below).
 
 Authority follows stable session IDs: rename preserves it, replacement under the same
 name does not. It is separate from [terminal grants](agent-grants.md). Participants
@@ -44,9 +45,14 @@ Supervised cancellation checks the caller's current cancel scope against each ta
 and carries that selection into the task store. It can cancel unfinished tasks,
 including ordinary working project tasks, without requiring sender participation.
 Recipients can cancel only queued or accepted tasks, including through generic task updates.
-Finished (`done`/`failed`) tasks never return to an unfinished status: worker-exit
-handling would otherwise fail a completed result. A recipient may replace a finished
-result with another terminal status after a follow-up.
+A recipient's own update never returns a finished (`done`/`failed`) task to an
+unfinished status: a stray `progress` after `finish` would reopen it, and the later
+worker exit would fail the completed result. A recipient may replace a finished result
+with another terminal status. A follow-up is the sender's explicit reopen: the store
+moves a finished task to `queued` (history records the follow-up sender) inside the
+owned delivery operation, before submission, so the worker can accept, progress and
+finish it again and `task wait` blocks for the new result. Failed delivery restores
+the previous result unless the task changed meanwhile.
 Cancellation preserves the latest result note and prevents subsequent recipient
 updates. It does not stop the process.
 

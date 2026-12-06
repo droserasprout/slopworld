@@ -80,4 +80,5 @@ addressed to existing agents. Follow-ups prepare under session admission, wait f
 then revalidate authority, task state, and run identity. Exclusive admission spans
 submission; lost readiness fails without another wait. Delivery rechecks
 the foreground command before paste and Enter to avoid sending input to a shell
-after agent exit. Follow-ups deliver the supplied text directly and leave task history unchanged.
+after agent exit. Follow-ups deliver the supplied text directly. They leave open tasks unchanged and
+reopen finished ones as `queued` before submission ([tasks](agent-tasks.md)).

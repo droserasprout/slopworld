@@ -95,9 +95,21 @@ fn followup_denied() -> OperationError {
 pub(crate) async fn followup_target(
     m: &Application,
     cap: &Cap,
-    _caller: &str,
+    caller: &str,
     id: &str,
 ) -> Result<String, OperationError> {
+    followup_destination(m, cap, caller, id)
+        .await
+        .map(|(name, _)| name)
+}
+
+/// Resolve the worker session name and the recipient identity the task records.
+async fn followup_destination(
+    m: &Application,
+    cap: &Cap,
+    _caller: &str,
+    id: &str,
+) -> Result<(String, String), OperationError> {
     let task = m
         .sessions
         .task_store()
@@ -140,7 +152,7 @@ pub(crate) async fn followup_target(
     if cfg.state_id != task.to_id {
         return Err(err(Failure::Forbidden, "Worker identity changed."));
     }
-    Ok(target.name)
+    Ok((target.name, task.to_id))
 }
 
 pub(crate) async fn followup(
@@ -177,16 +189,41 @@ pub(crate) async fn followup(
         .wait_followup(&target)
         .await
         .map_err(|e| err(Failure::Invalid, e))?;
-    // Revalidate before handing submission to an owned operation.
+    // Revalidate before handing reopen and submission to an owned operation, so
+    // requester cancellation cannot leave a reopened task without its delivery.
     Configuration::new(m)
         .session_request(async {
             validate_credentials()?;
-            followup_target(m, cap, &principal(cap, requested_caller.as_deref())?, &id).await?;
-            let sessions = m.sessions.clone();
+            let sender = principal(cap, requested_caller.as_deref())?;
+            let (_, recipient) = followup_destination(m, cap, &sender, &id).await?;
+            let (sessions, id, body) = (m.sessions.clone(), id.clone(), body.clone());
+            // A follow-up is an explicit reopen: a finished task returns to `queued`
+            // before the text reaches the worker, so the worker's accept, progress and
+            // finish cycle and the sender's `task wait` see an open task. Failed
+            // delivery undoes the reopen unless the task changed meanwhile.
             m.sessions
-                .owned_session_operation(
-                    async move { sessions.submit_followup(&target, &body).await },
-                )
+                .owned_session_operation(async move {
+                    let task_id = id.clone();
+                    let reopened = sessions
+                        .task_store()
+                        .run(move |tasks| tasks.reopen_for_followup(&task_id, &recipient, &sender))
+                        .await?;
+                    let delivered = sessions.submit_followup(&target, &body).await;
+                    if delivered.is_err()
+                        && let Some(reopened) = reopened
+                        && let Err(error) = sessions
+                            .task_store()
+                            .run(move |tasks| tasks.restore_reopened(reopened))
+                            .await
+                    {
+                        tracing::warn!(
+                            task = %id,
+                            error = %format!("{error:#}"),
+                            "could not restore a task after a failed follow-up"
+                        );
+                    }
+                    delivered
+                })
                 .await
                 .map_err(|e| err(Failure::Invalid, e))
         })

@@ -1128,3 +1128,61 @@ async fn resume_without_a_post_confirmation_frame_times_out_without_repeating_en
     ));
     assert!(rx.try_recv().is_err());
 }
+
+#[tokio::test]
+async fn followup_reopens_a_finished_worker_task_for_another_result() {
+    use crate::tasks::Status;
+    let (manager, _rx, task) = task_worker_delivery_fixture().await;
+    let (worker, worker_id) = ("worker", task.to_id.clone());
+    manager
+        .task_store()
+        .update_task_async(
+            &worker_id,
+            worker,
+            &task.id,
+            Status::Done,
+            Some("first".into()),
+        )
+        .await
+        .unwrap();
+    let app = crate::application::Application::from_runtime(&manager);
+    spawn_followup_receiver(&manager).await;
+    crate::application::worker_tasks::followup(
+        &app,
+        &crate::credentials::Cap::Root,
+        Some(app.config_authority.root_generation()),
+        Some(crate::tasks::HOST.into()),
+        task.id.clone(),
+        "Fix the test".into(),
+    )
+    .await
+    .unwrap();
+    let reopened = manager
+        .task_store()
+        .task_any_async(&task.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(reopened.status, Status::Queued);
+    assert_eq!(reopened.history.last().unwrap().sender, crate::tasks::HOST);
+    // The worker's injected accept → progress → finish cycle succeeds again.
+    for (status, note) in [
+        (Status::Accepted, None),
+        (Status::Working, Some("fixing")),
+        (Status::Done, Some("second")),
+    ] {
+        manager
+            .task_store()
+            .update_task_async(&worker_id, worker, &task.id, status, note.map(Into::into))
+            .await
+            .unwrap();
+    }
+    let revised = manager
+        .task_store()
+        .task_any_async(&task.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(revised.status, Status::Done);
+    assert_eq!(revised.note.as_deref(), Some("second"));
+}

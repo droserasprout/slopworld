@@ -85,7 +85,11 @@ A task is terminal when its status is `done`, `failed`, or `canceled`.
 Use `slopctl task list` to find work.
 Use `slopctl task followup --id ID "message"` to send a follow-up to a
 running interactive worker. The parent must have follow-up permission. The worker receives the message
-verbatim. Task history and status stay unchanged. Delivery requires a running agent.
+verbatim. A follow-up to an unfinished task leaves its status and history unchanged.
+A follow-up to a finished (`done` or `failed`) task reopens it as `queued`, so the
+worker can `accept`, `progress` and `finish` it again and `task wait ID` blocks until
+the revised result. If delivery fails, the finished result is restored. Delivery
+requires a running agent.
 Use `slopctl task cancel ID` to cancel a task. Parents with task cancellation permission can cancel their unfinished
 worker tasks, including working tasks; ordinary recipients can cancel queued or
 accepted tasks. Cancellation does not stop the worker process.
@@ -107,8 +111,10 @@ updates `other-task`. Without either source of task identity, the update fails.
 `SLOPWORLD_TASK_ID` is set. `wait` and `cancel` always need the positional ID, the one
 returned by `task delegate` or `worker spawn`: a worker that waited on its own
 assignment would wait forever.
-A finished task (`done` or `failed`) cannot be reopened. After a follow-up, the
-recipient can report a revised result with `finish` or `fail`.
+The recipient cannot reopen a finished task (`done` or `failed`): `accept` and
+`progress` on it are refused, so a stray update after `finish` cannot undo the result.
+Only a follow-up reopens it. The recipient can still replace a finished result with
+`finish` or `fail`.
 `task cancel` exits unsuccessfully when the daemon has no task with that ID.
 
 Put options before task text or notes. Once text starts, all following words are
