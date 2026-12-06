@@ -1,6 +1,7 @@
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
 import { Value } from "../../hub/value";
+import { documentVisibility, visiblePoll } from "../../platform/pageVisibility";
 import type { BoardCatalog } from "../../protocol/gen/slopworld_pb";
 
 import type { RequestOf } from "../../protocol/rpc";
@@ -22,6 +23,16 @@ interface CachedPicture {
   users: number;
 }
 
+/** How often shown boards read the catalog again. */
+const POLL_MS = 1500;
+
+/** Cards linked to one task, read with the daemon's `?task=` filter. */
+interface TaskCards {
+  readonly resource: Resource<BoardCatalog>;
+  readonly release: () => void;
+  users: number;
+}
+
 /** A shown picture: its blob URL stays valid until `release`. */
 export interface PictureHold {
   readonly url: Promise<string>;
@@ -33,7 +44,8 @@ export class BoardsService {
   readonly busy = new Value(false);
 
   #watchers = 0;
-  #poll: ReturnType<typeof setInterval> | undefined;
+  #stopPoll: (() => void) | undefined;
+  readonly #tasks = new Map<string, TaskCards>();
 
   constructor(readonly hub: Hub) {
     this.catalog = new Resource<BoardCatalog>(hub, {
@@ -47,18 +59,65 @@ export class BoardsService {
   /** Poll the catalog while any board view shows it; every view shares one poll. */
   watch(): () => void {
     const release = this.catalog.retain();
-    if (this.#watchers++ === 0) {
-      this.#poll = setInterval(() => {
-        if (!this.busy.get() && !this.catalog.loading.get()) void this.catalog.refresh();
-      }, 1500);
-    }
+    this.#watchers++;
+    this.#syncPoll();
     let released = false;
     return () => {
       if (released) return;
       released = true;
       release();
-      if (--this.#watchers === 0) clearInterval(this.#poll);
+      this.#watchers--;
+      this.#syncPoll();
     };
+  }
+
+  /**
+   * Poll only the cards linked to `task` (a task reader needs no other board),
+   * sharing the catalog's poll. The value has the catalog's shape and access flags.
+   */
+  watchTask(task: string): { readonly value: Value<BoardCatalog | null>; release(): void } {
+    let entry = this.#tasks.get(task);
+    if (!entry) {
+      const resource = new Resource<BoardCatalog>(this.hub, {
+        refreshOn: ["projects"],
+        load: () => this.hub.call("boards", "GET", { query: { task } }),
+      });
+      entry = { resource, release: resource.retain(), users: 0 };
+      this.#tasks.set(task, entry);
+    }
+    entry.users++;
+    this.#syncPoll();
+    const held = entry;
+    let released = false;
+    return {
+      value: held.resource.value,
+      release: () => {
+        if (released) return;
+        released = true;
+        if (--held.users === 0) {
+          held.release();
+          this.#tasks.delete(task);
+        }
+        this.#syncPoll();
+      },
+    };
+  }
+
+  /** One poll for every shown board and task reader; a hidden page skips it. */
+  #syncPoll(): void {
+    const wanted = this.#watchers > 0 || this.#tasks.size > 0;
+    if (wanted && !this.#stopPoll) {
+      this.#stopPoll = visiblePoll(this.hub.page ?? documentVisibility, POLL_MS, () => this.#pollOnce());
+    } else if (!wanted && this.#stopPoll) {
+      this.#stopPoll();
+      this.#stopPoll = undefined;
+    }
+  }
+
+  #pollOnce(): void {
+    if (this.busy.get()) return;
+    if (this.#watchers && !this.catalog.loading.get()) void this.catalog.refresh();
+    for (const { resource } of this.#tasks.values()) if (!resource.loading.get()) void resource.refresh();
   }
 
   readonly #pictures = new Map<string, CachedPicture>();
@@ -122,6 +181,8 @@ export class BoardsService {
       const result = await this.hub.call("boards", "POST", { body });
       requireConnection(this.hub, generation);
       this.catalog.publish(result);
+      // The reply is the whole catalog; task readers read their own filter again.
+      for (const { resource } of this.#tasks.values()) void resource.refresh();
     } catch (error) {
       if (generation === this.hub.generation) void this.catalog.refresh();
       throw error;

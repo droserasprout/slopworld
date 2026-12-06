@@ -45,3 +45,20 @@ export class ManualVisibility implements PageVisibility {
     for (const listener of [...this.#listeners]) listener(hidden);
   }
 }
+
+/**
+ * Run `tick` every `intervalMs` while the page is shown. A hidden page skips its ticks,
+ * and showing it again runs one at once instead of waiting for the next interval.
+ */
+export function visiblePoll(page: PageVisibility, intervalMs: number, tick: () => void): () => void {
+  const timer = setInterval(() => {
+    if (!page.hidden()) tick();
+  }, intervalMs);
+  const off = page.subscribe((hidden) => {
+    if (!hidden) tick();
+  });
+  return () => {
+    clearInterval(timer);
+    off();
+  };
+}

@@ -8,7 +8,7 @@ import { useApp } from "../../app/context";
 import { taskCanCancel, taskDirection, taskIncoming, taskIsClosed, taskStatus } from "../../app/services/tasks";
 import { writeClipboard } from "../../platform/clipboard";
 import { formatLocal } from "../../platform/locale";
-import type { BoardCard, ProjectBoard, Task } from "../../protocol/gen/slopworld_pb";
+import type { BoardCard, BoardCatalog, ProjectBoard, Task } from "../../protocol/gen/slopworld_pb";
 import { Button, Select } from "../../ui/kit/Fields";
 import { fail } from "../../ui/kit/failure";
 import { openMenuUnder } from "../../ui/kit/overlay";
@@ -43,18 +43,27 @@ function TaskDetail(props: ViewProps) {
   const app = useApp();
   const { tasks, boards, preferences } = app.services;
   const feed = useValue(tasks.feed.value);
-  const catalog = useValue(boards.catalog.value);
+  const [catalog, setCatalog] = createSignal<BoardCatalog | null>(null);
   const layers = useValue(preferences.layers);
   const [cardId, setCardId] = createSignal<string>();
   const [error, setError] = createSignal<string | null>(null);
 
   onSettled(() => tasks.retain());
-  createEffect(
-    () => props.visible(),
-    (visible) => (visible ? boards.watch() : undefined),
-  );
-
   const id = () => props.pane.props.id ?? "";
+  // Only the cards linked to this task, read with the daemon's filter while shown.
+  createEffect(
+    () => ({ visible: props.visible(), task: id() }),
+    ({ visible, task }) => {
+      if (!visible || !task) return;
+      const watched = boards.watchTask(task);
+      setCatalog(() => watched.value.get());
+      const off = watched.value.subscribe((next) => setCatalog(() => next));
+      return () => {
+        off();
+        watched.release();
+      };
+    },
+  );
   const task = () => feed()?.find((each) => each.id === id());
   const linked = createMemo<LinkedCard[]>(() =>
     (catalog()?.boards ?? []).flatMap((board) =>

@@ -1,11 +1,12 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BoardsService } from "../src/app/services/boards";
 import { changeTree, diffPaths, type GitRepo, GitService } from "../src/app/services/git";
 import { LibraryService } from "../src/app/services/library";
 import type { BrowseScope, ProjectsService } from "../src/app/services/projects";
 import { Hub } from "../src/hub/hub";
 import { Value } from "../src/hub/value";
+import { ManualVisibility } from "../src/platform/pageVisibility";
 import {
   BoardCatalogSchema,
   EventSchema,
@@ -208,6 +209,73 @@ describe("Boards", () => {
     expect(service.busy.get()).toBe(false);
     release();
     hub.stop();
+  });
+});
+
+describe("Board polling", () => {
+  const board = toBinary(BoardCatalogSchema, create(BoardCatalogSchema, { boards: [{ id: "b", name: "B" }] }));
+
+  async function polled(page: ManualVisibility) {
+    const reads: string[] = [];
+    const transport: Transport = {
+      kind: "browser",
+      async http(_method, url) {
+        if (url === "/api/health" || url === "/api/sessions") return new Uint8Array();
+        reads.push(url);
+        return board;
+      },
+      async connect(): Promise<DaemonSocket> {
+        return { send() {}, close() {} };
+      },
+    };
+    const hub = new Hub(transport, undefined, page);
+    hub.start();
+    await Promise.resolve();
+    return { hub, reads, service: new BoardsService(hub) };
+  }
+
+  it("polls only while the page is shown and catches up once when it shows again", async () => {
+    vi.useFakeTimers();
+    try {
+      const page = new ManualVisibility(true);
+      const { hub, reads, service } = await polled(page);
+      const release = service.watch();
+      await vi.advanceTimersByTimeAsync(0);
+      const first = reads.length;
+      // A background tab reads nothing however long it stays hidden.
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(reads.length).toBe(first);
+      page.set(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads.length).toBe(first + 1);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(reads.length).toBe(first + 2);
+      release();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(reads.length).toBe(first + 2);
+      hub.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads a task reader's cards with the task filter, not the whole catalog", async () => {
+    vi.useFakeTimers();
+    try {
+      const { hub, reads, service } = await polled(new ManualVisibility());
+      const watched = service.watchTask("t-1");
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(reads.length).toBeGreaterThan(0);
+      expect(reads.every((url) => url === "/api/boards?task=t-1")).toBe(true);
+      expect(watched.value.get()?.boards[0]?.name).toBe("B");
+      watched.release();
+      const count = reads.length;
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(reads.length).toBe(count);
+      hub.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
