@@ -1,7 +1,7 @@
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
 import { Value } from "../../hub/value";
-import type { LibraryItem } from "../../protocol/gen/slopworld_pb";
+import type { LibraryItem, LibraryReply } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { requireConnection } from "./connection";
 
@@ -14,9 +14,11 @@ export class LibraryService {
   #poll: ReturnType<typeof setInterval> | undefined;
 
   constructor(readonly hub: Hub) {
-    // A push (the connect snapshot's too) triggers a read.
+    // A push (the connect snapshot's too) carries the same timer-decorated list as a
+    // read (`Services::library`), so it applies directly.
     this.items = new Resource<LibraryItem[]>(hub, {
       refreshOn: ["library"],
+      applyPush: (_, pushed) => (pushed as LibraryReply).library,
       load: async () => (await hub.call("library", "GET")).library,
       snapshot: true,
     });

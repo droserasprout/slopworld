@@ -46,7 +46,7 @@ async function connect(respond: Respond) {
             toBinary(
               EventSchema,
               create(EventSchema, {
-                payload: { case: "library", value: {} },
+                payload: { case: "library", value: { library: [{ name: "pushed" }] } },
               }),
             ),
           ),
@@ -309,10 +309,11 @@ describe("Library", () => {
     await Promise.resolve();
     pending.resolve(toBinary(TimerPreviewSchema, create(TimerPreviewSchema, { nextAt: [10n] })));
     await expect(result).rejects.toThrow(/connection changed/i);
-    // The new socket's library push triggers the reload.
+    // The new socket's library push carries the list; only the first retain read.
     await new Promise((done) => setTimeout(done, 0));
     await Promise.resolve();
-    expect(service.items.value.get()?.[0]?.name).toBe("2");
+    expect(service.items.value.get()?.[0]?.name).toBe("pushed");
+    expect(reads).toBe(1);
     release();
     hub.stop();
   });
