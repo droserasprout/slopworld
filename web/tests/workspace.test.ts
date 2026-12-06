@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PreferencesService } from "../src/app/services/preferences";
 import { Value } from "../src/hub/value";
-import { findPane, groups } from "../src/workspace/layout";
+import { findPane, groups, type LayoutNode } from "../src/workspace/layout";
 import { Workspace } from "../src/workspace/workspace";
 
 function memoryStorage(): Storage {
@@ -82,5 +82,84 @@ describe("workspace store", () => {
     remote.layers.set({ shared: {}, device: { workspace: { focused: b, active: {} } } });
     expect(live.focused.get()).toBe(b);
     expect(findPane(live.layout.get()!, a)).not.toBeNull();
+  });
+});
+
+/** The device layer of daemon preferences, as the workspace reads and writes it. */
+function devicePreferences(device: Record<string, unknown> = {}) {
+  const layers = new Value({ shared: {}, device });
+  const set = vi.fn((_scope: string, key: string, value: unknown) => {
+    layers.set({ shared: {}, device: { ...layers.get().device, [key]: value } });
+  });
+  return { preferences: { layers, set } as unknown as PreferencesService, set };
+}
+
+const views = (layout: LayoutNode | null) => (layout ? groups(layout).map((g) => g.panes.map((p) => p.view)) : []);
+const activeOf = (layout: LayoutNode | null) => (layout ? groups(layout).map((g) => g.active) : []);
+
+/** A cached layout of two groups: [editor, reader] beside [terminal]. */
+function cachedLayout() {
+  const workspace = new Workspace(() => true);
+  workspace.restore();
+  const editor = workspace.open("editor", { path: "a.ts" });
+  const reader = workspace.open("reader", { path: "b.md" });
+  const terminal = workspace.open("terminal", { session: "agent" }, { side: "right" });
+  return { workspace, editor, reader, terminal };
+}
+
+describe("workspace store persistence", () => {
+  it("restore keeps the cached layout and applies the device overlay's active pane by ID", () => {
+    const { workspace, editor, reader, terminal } = cachedLayout();
+    const saved = workspace.layout.get()!;
+    expect(activeOf(saved)).toEqual([reader, terminal]);
+    const [left] = groups(saved);
+
+    // Another device picked the editor tab and focused it; the cache is this browser's.
+    const { preferences } = devicePreferences({
+      workspace: { active: { [left!.id]: editor }, focused: editor, sidebarTab: "git" },
+    });
+    const restored = new Workspace(() => true, preferences);
+    restored.restore();
+    expect(views(restored.layout.get())).toEqual([["editor", "reader"], ["terminal"]]);
+    expect(activeOf(restored.layout.get())).toEqual([editor, terminal]);
+    expect(restored.focused.get()).toBe(editor);
+    expect(restored.sidebarTab.get()).toBe("git");
+    // Identity survives: the same pane IDs, not positions or labels.
+    expect(findPane(restored.layout.get()!, reader)?.pane.props).toEqual({ path: "b.md" });
+  });
+
+  it("persists the overlay by pane ID to the device layer", () => {
+    const { preferences, set } = devicePreferences();
+    const workspace = new Workspace(() => true, preferences);
+    workspace.restore();
+    const editor = workspace.open("editor", { path: "a.ts" });
+    workspace.open("reader", { path: "b.md" });
+    workspace.focus(editor);
+    const overlay = set.mock.calls.at(-1)![2] as { focused: string; active: Record<string, string> };
+    expect(overlay.focused).toBe(editor);
+    expect(Object.values(overlay.active)).toEqual([editor]);
+  });
+
+  it("open with reuseBy activates the existing pane instead of adding one", () => {
+    const workspace = new Workspace(() => true);
+    workspace.restore();
+    const first = workspace.open("reader", { path: "a.md", line: "1" }, { reuseBy: ["path"] });
+    workspace.open("editor", { path: "b.ts" });
+    const again = workspace.open("reader", { path: "a.md", line: "9" }, { reuseBy: ["path"] });
+    expect(again).toBe(first);
+    expect(views(workspace.layout.get())).toEqual([["reader", "editor"]]);
+    expect(activeOf(workspace.layout.get())).toEqual([first]);
+    expect(workspace.focused.get()).toBe(first);
+    expect(findPane(workspace.layout.get()!, first)?.pane.props.line).toBe("9");
+    // Another path is another pane.
+    expect(workspace.open("reader", { path: "c.md" }, { reuseBy: ["path"] })).not.toBe(first);
+  });
+
+  it("a persisted pane with an unknown view is dropped on restore", () => {
+    const { reader, terminal } = cachedLayout();
+    const restored = new Workspace((view) => view !== "editor");
+    restored.restore();
+    expect(views(restored.layout.get())).toEqual([["reader"], ["terminal"]]);
+    expect(activeOf(restored.layout.get())).toEqual([reader, terminal]);
   });
 });

@@ -543,7 +543,9 @@ it("plays Spotify here one track per response, following on and waiting while no
   }
 });
 
-it("labels audio devices: system routes by name, others by name and id", async () => {
+// The settings page import compiles its whole view tree on a cold cache; under a busy
+// machine that alone can pass the default 5 s timeout.
+it("labels audio devices: system routes by name, others by name and id", { timeout: 30_000 }, async () => {
   const { deviceLabel } = await import("../src/views/settings/pages/audio");
   expect(deviceLabel({ id: "pulse", name: "pulse" })).toBe("PulseAudio");
   expect(deviceLabel({ id: "default" })).toBe("System default");

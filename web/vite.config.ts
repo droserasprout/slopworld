@@ -179,5 +179,5 @@ export default defineConfig({
     // keep older hashed assets so open tabs can still load their lazy chunks.
     emptyOutDir: process.env.SLOPWORLD_KEEP_DIST ? false : undefined,
   },
-  test: { environment: "node", include: ["tests/**/*.test.ts"] },
+  test: { environment: "node", include: ["tests/**/*.test.ts"], setupFiles: ["tests/setup.ts"] },
 });
