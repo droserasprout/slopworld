@@ -151,8 +151,17 @@ it("passes the selected caller to both worker launch and base preview through th
     expect.any(Uint8Array),
     undefined,
     "reviewer",
+    undefined,
   );
-  expect(http).toHaveBeenNthCalledWith(2, "POST", "/api/workers", expect.any(Uint8Array), undefined, "reviewer");
+  expect(http).toHaveBeenNthCalledWith(
+    2,
+    "POST",
+    "/api/workers",
+    expect.any(Uint8Array),
+    undefined,
+    "reviewer",
+    undefined,
+  );
 });
 
 it("uses the resolved commit only when a new worker checkout is selected", () => {

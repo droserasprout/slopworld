@@ -4,6 +4,8 @@ http:
   headers:
     token: x-slop-token
     session: x-slop-session
+  # `caller: true`: the route acts as a task identity. A scoped token is its own; a
+  # root client names one (`host` or an agent) in the session header.
   routes:
     boards:
       protobuf:
@@ -117,6 +119,7 @@ http:
       path: "/api/templates/spawnable"
       methods: [GET]
       scope: scoped
+      caller: true
     template:
       protobuf:
         PUT: [AgentTemplate, TemplateResult]
@@ -138,6 +141,7 @@ http:
       path: "/api/tasks"
       methods: [GET, POST, DELETE]
       scope: scoped
+      caller: true
     agent_permissions:
       protobuf:
         PUT: [AgentPermissionsReq, Ack]
@@ -150,18 +154,21 @@ http:
       path: "/api/tasks/:id/followup"
       methods: [POST]
       scope: scoped
+      caller: true
     tasks_cancel:
       protobuf:
         POST: [RemoveTasksReq, TaskBatchResult]
       path: "/api/tasks/cancel"
       methods: [POST]
       scope: scoped
+      caller: true
     tasks_remove:
       protobuf:
         POST: [RemoveTasksReq, TaskBatchResult]
       path: "/api/tasks/remove"
       methods: [POST]
       scope: scoped
+      caller: true
     task:
       protobuf:
         GET: [Empty, TaskResult]
@@ -170,6 +177,7 @@ http:
       path: "/api/tasks/:id"
       methods: [GET, POST, DELETE]
       scope: scoped
+      caller: true
     capabilities:
       protobuf:
         GET: [Empty, Capabilities]
@@ -254,6 +262,7 @@ http:
       path: "/api/worktrees/preview"
       methods: [POST]
       scope: scoped
+      caller: true
     worktree:
       protobuf:
         DELETE: [Empty, Ack]
@@ -267,6 +276,7 @@ http:
       path: "/api/workers"
       methods: [POST]
       scope: scoped
+      caller: true
     file_action:
       protobuf:
         POST: [FileActionReq, OutputResult]

@@ -103,6 +103,7 @@ export class Hub {
   stop(): void {
     this.#generation++;
     this.#cancelRetry();
+    if (this.#live) this.#discardHeld(this.#live);
     this.#live?.socket.close();
     this.#live = null;
     for (const feed of this.#feeds.values()) feed.connectionReset();
@@ -208,6 +209,7 @@ export class Hub {
   #lost(generation: number, reason: string, delayOverride?: number): void {
     if (generation !== this.#generation) return;
     this.#generation++;
+    if (this.#live) this.#discardHeld(this.#live);
     this.#live = null;
     this.capabilities.set(null);
     for (const feed of this.#feeds.values()) feed.connectionReset();
@@ -323,12 +325,16 @@ export class Hub {
 
   #publishSessions(sessions: readonly SessionView[]): void {
     const runs = new Map(sessions.map((session) => [session.name, session.runtime?.runId]));
+    // Before this socket's first session list, every open feed was subscribed on it
+    // already (on connect or when opened), so that subscription follows the runs this
+    // list reports. Only a later list can name a run the socket has not subscribed to.
+    const subscribedToListedRuns = this.#live !== null && this.#live.held !== null;
     for (const feed of this.#feeds.values()) {
       const run = runs.get(feed.name);
       const changed = feed.runId !== undefined && feed.runId !== run;
       // The daemon retires a pane's watchers when its run ends, so a feed that outlives
       // the run (an open tab on an exited session) subscribes again to the next run.
-      const started = run !== undefined && run !== feed.runId;
+      const started = run !== undefined && run !== feed.runId && !subscribedToListedRuns;
       feed.setRun(run);
       if (started) {
         this.#live?.deltas.forget(feed.name);
@@ -343,7 +349,6 @@ export class Hub {
     this.sessionsKnown.set(true);
   }
 
-  /** Reference-counted terminal feed. Release it when the pane closes. */
   /**
    * The last screen of a terminal no pane holds, kept so reopening it shows that screen
    * until the daemon sends a new one (`TerminalSessionCaches`).
@@ -360,6 +365,7 @@ export class Hub {
     return this.#send({ case: "redraw", value: {} });
   }
 
+  /** Reference-counted terminal feed. Release it when the pane closes. */
   openTerminal(name: string): { feed: TerminalFeed; release: () => void } {
     let feed = this.#feeds.get(name);
     if (!feed) {
@@ -419,6 +425,20 @@ export class Hub {
 
   #runOf(name: string | undefined): bigint | undefined {
     return this.#feeds.get(name ?? "")?.runId;
+  }
+
+  /**
+   * Drop input still held for a socket that closed before its first session list. The
+   * feeds reported it as sent, so their panes count it as lost keystrokes instead.
+   */
+  #discardHeld(live: Live): void {
+    const held = live.held;
+    live.held = null;
+    for (const payload of held ?? []) {
+      if (payload?.case !== "keys") continue;
+      const { name, keys, literal } = payload.value;
+      this.#feeds.get(name ?? "")?.inputLost(keys ?? [], !!literal);
+    }
   }
 
   /** Send the input held for this socket's first session list, naming the runs it reported. */

@@ -339,7 +339,7 @@ export function CardPictures(props: {
   save: (body: BoardChange) => Promise<void>;
   onError: (message: string | null) => void;
 }): JSX.Element {
-  const [shown, setShown] = createSignal<{ url: string; name: string } | null>(null);
+  const [shown, setShown] = createSignal<{ id: string; url: string; name: string } | null>(null);
   let picker!: HTMLInputElement;
 
   const pick = () => {
@@ -362,7 +362,10 @@ export function CardPictures(props: {
             <For each={props.card.attachments} keyed={(picture) => picture.id}>
               {(picture) => (
                 <li class="card-picture">
-                  <Thumbnail picture={picture()} open={(url) => setShown({ url, name: picture().name })} />
+                  <Thumbnail
+                    picture={picture()}
+                    open={(url) => setShown({ id: picture().id, url, name: picture().name })}
+                  />
                   <Show when={props.writable}>
                     <button
                       type="button"
@@ -393,7 +396,9 @@ export function CardPictures(props: {
           <input ref={picker} type="file" accept={PICTURE_TYPES.join(",")} multiple hidden onChange={pick} />
         </Show>
         <Show when={shown()}>
-          {(picture) => <PictureViewer url={picture().url} name={picture().name} close={() => setShown(null)} />}
+          {(picture) => (
+            <PictureViewer id={picture().id} url={picture().url} name={picture().name} close={() => setShown(null)} />
+          )}
         </Show>
       </section>
     </Show>
@@ -406,7 +411,8 @@ function Thumbnail(props: { picture: BoardAttachment; open: (url: string) => voi
   const [failed, setFailed] = createSignal(false);
   onSettled(() => {
     let live = true;
-    app.services.boards.picture(props.picture.id).then(
+    const hold = app.services.boards.picture(props.picture.id);
+    hold.url.then(
       (value) => {
         if (live) setUrl(value);
       },
@@ -416,6 +422,7 @@ function Thumbnail(props: { picture: BoardAttachment; open: (url: string) => voi
     );
     return () => {
       live = false;
+      hold.release();
     };
   });
   const title = () => `${props.picture.name} · ${Math.max(1, Math.round(Number(props.picture.size) / 1024))} KiB`;
@@ -439,7 +446,13 @@ function Thumbnail(props: { picture: BoardAttachment; open: (url: string) => voi
 }
 
 /** The picture at full size over the card; a click or Escape closes it. */
-function PictureViewer(props: { url: string; name: string; close: () => void }): JSX.Element {
+function PictureViewer(props: { id: string; url: string; name: string; close: () => void }): JSX.Element {
+  const app = useApp();
+  // Keep the URL valid even if the thumbnail that opened it goes away meanwhile.
+  onSettled(() => {
+    const hold = app.services.boards.picture(props.id);
+    return () => hold.release();
+  });
   return (
     <div
       class="card-picture-viewer"

@@ -183,6 +183,7 @@ export const routes = {
   spawnableTemplates: {
     path: "/api/templates/spawnable",
     scope: "scoped",
+    caller: true,
     GET: [EmptySchema, TemplatesReplySchema],
   },
   template: {
@@ -199,6 +200,7 @@ export const routes = {
   tasks: {
     path: "/api/tasks",
     scope: "scoped",
+    caller: true,
     GET: [EmptySchema, TasksReplySchema],
     POST: [CreateTaskReqSchema, TaskResultSchema],
     DELETE: [EmptySchema, TaskBatchResultSchema],
@@ -211,21 +213,25 @@ export const routes = {
   taskFollowup: {
     path: "/api/tasks/:id/followup",
     scope: "scoped",
+    caller: true,
     POST: [WorkerFollowupReqSchema, AckSchema],
   },
   tasksCancel: {
     path: "/api/tasks/cancel",
     scope: "scoped",
+    caller: true,
     POST: [RemoveTasksReqSchema, TaskBatchResultSchema],
   },
   tasksRemove: {
     path: "/api/tasks/remove",
     scope: "scoped",
+    caller: true,
     POST: [RemoveTasksReqSchema, TaskBatchResultSchema],
   },
   task: {
     path: "/api/tasks/:id",
     scope: "scoped",
+    caller: true,
     GET: [EmptySchema, TaskResultSchema],
     POST: [UpdateTaskReqSchema, TaskResultSchema],
     DELETE: [EmptySchema, TaskResultSchema],
@@ -299,6 +305,7 @@ export const routes = {
   worktreePreview: {
     path: "/api/worktrees/preview",
     scope: "scoped",
+    caller: true,
     POST: [CreateWorktreeReqSchema, WorktreeBaseSchema],
   },
   worktree: {
@@ -310,6 +317,7 @@ export const routes = {
   workers: {
     path: "/api/workers",
     scope: "scoped",
+    caller: true,
     POST: [SpawnWorkerReqSchema, WorkerResultSchema],
   },
   fileAction: {

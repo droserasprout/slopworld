@@ -44,9 +44,7 @@ export type CallOptions<R extends RouteName, M extends RouteMethod<R>> = {
    * The root client's task identity (`x-slop-session`): `host` for its own mailbox, or
    * the agent a worker is spawned for. The daemon refuses root task requests without it.
    */
-  caller?: R extends "workers" | "worktreePreview" | "tasks" | "task" | "tasksCancel" | "tasksRemove" | "taskFollowup"
-    ? string
-    : never;
+  caller?: Routes[R] extends { readonly caller: true } ? string : never;
   query?: Record<string, QueryValue>;
   /** Aborting closes the request; the daemon drops its work with it (browser transport). */
   signal?: AbortSignal;
@@ -83,12 +81,13 @@ export async function call<R extends RouteName, M extends RouteMethod<R>>(
   const url = routeUrl(entry.path, options?.params as Record<string, string> | undefined, options?.query);
   const hasBody = method !== "GET" && requestSchema.typeName !== "slopworld.Empty";
   const body = hasBody ? toBinary(requestSchema, create(requestSchema, (options?.body ?? {}) as never)) : undefined;
-  const caller = options?.caller;
-  const signal = options?.signal;
-  const reply = signal
-    ? await transport.http(method as HttpMethod, url, body, options?.keepalive, caller, signal)
-    : caller
-      ? await transport.http(method as HttpMethod, url, body, options?.keepalive, caller)
-      : await transport.http(method as HttpMethod, url, body, options?.keepalive);
+  const reply = await transport.http(
+    method as HttpMethod,
+    url,
+    body,
+    options?.keepalive,
+    options?.caller as string | undefined,
+    options?.signal,
+  );
   return fromBinary(replySchema, reply) as ReplyOf<R, M>;
 }

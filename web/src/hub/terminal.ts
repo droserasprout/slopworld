@@ -12,12 +12,18 @@ import type { ClientPayload } from "../protocol/wire";
 import type { Frame } from "../terminal/frames";
 import { HistoryRows, liveShift } from "../terminal/historyRows";
 import { terminalLatency } from "../terminal/latency";
+import { scalarCount } from "../terminal/sgr";
 import type { HubClock } from "./hub";
 import { Value } from "./value";
 
 export interface TerminalSize {
   readonly cols: number;
   readonly rows: number;
+}
+
+/** Keystrokes in one `keys` message: characters for literal text, else key names. */
+export function keystrokeCount(keys: readonly string[], literal: boolean): number {
+  return literal ? keys.reduce((sum, key) => sum + scalarCount(key), 0) : keys.length;
 }
 
 export type MouseAction = "press" | "release" | "drag" | "wheelup" | "wheeldown";
@@ -70,6 +76,11 @@ export class TerminalFeed {
   /** The history view, or null on the live screen. */
   readonly history = new Value<Frame | null>(null);
   readonly reset = new Value(0);
+  /**
+   * Keystrokes `keys()` accepted that never reached the daemon: input held for a new
+   * socket's first session list is lost with that socket. Only ever grows.
+   */
+  readonly lostKeystrokes = new Value(0);
 
   #refs = 0;
   #size: TerminalSize | null = null;
@@ -135,6 +146,11 @@ export class TerminalFeed {
   /** Return to `anchor` with the first live frame; the size waits so it cannot reflow first. */
   restoreAnchor(anchor: HistoryAnchor): void {
     this.#restore = anchor;
+  }
+
+  /** Count held `keys` input the hub discarded with its socket. */
+  inputLost(keys: readonly string[], literal: boolean): void {
+    this.lostKeystrokes.set(this.lostKeystrokes.get() + keystrokeCount(keys, literal));
   }
 
   connectionReset(keepLive = true): void {

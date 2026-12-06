@@ -2,7 +2,7 @@
 
 import { createEffect, createSignal, For, onSettled, Show, untrack } from "solid-js";
 import { useApp } from "../../app/context";
-import type { TerminalFeed } from "../../hub/terminal";
+import { keystrokeCount, type TerminalFeed } from "../../hub/terminal";
 import {
   acceptsImagePaste,
   type ClipboardSelection,
@@ -27,7 +27,6 @@ import { terminalLatency } from "../../terminal/latency";
 import { type LinkSpan, openUrl } from "../../terminal/links";
 import { PendingScroll, TerminalWheel } from "../../terminal/mouse";
 import { TerminalRenderer } from "../../terminal/renderer";
-import { scalarCount } from "../../terminal/sgr";
 import { defaultTheme, tint } from "../../terminal/theme";
 import { useValue } from "../../ui/reactive";
 import { bounded, terminalPalette } from "../../ui/themes/themes";
@@ -170,7 +169,7 @@ function TerminalView(props: ViewProps) {
       if (feed !== target || run !== target.runId) return;
       // The hub drops input while offline; count it for the banner.
       if (generation !== app.hub.generation || !target.keys(keys, literal)) {
-        setDropped((count) => count + (literal ? keys.reduce((sum, key) => sum + scalarCount(key), 0) : keys.length));
+        setDropped((count) => count + keystrokeCount(keys, literal));
       }
     });
   }
@@ -430,6 +429,12 @@ function TerminalView(props: ViewProps) {
       pointer.leave();
       update();
     });
+    // Input the hub held for a new socket and then lost with it.
+    let lost = target.lostKeystrokes.get();
+    const offLost = target.lostKeystrokes.subscribe((count) => {
+      setDropped((dropped) => dropped + count - lost);
+      lost = count;
+    });
     const offReset = target.reset.subscribe(() => {
       pendingScroll.stop();
       pointer.cancel(false);
@@ -453,6 +458,7 @@ function TerminalView(props: ViewProps) {
       pasteQueue.reset();
       offLive();
       offHistory();
+      offLost();
       offReset();
       pendingScroll.stop();
       setHoverLink(null);

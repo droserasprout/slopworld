@@ -11,8 +11,22 @@ export type BoardChange = RequestOf<"boards", "POST">;
 /** Picture types and size the daemon accepts (`ATTACHMENT_TYPES`, `ATTACHMENT_LIMIT`). */
 export const PICTURE_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 export const PICTURE_LIMIT = 10 * 1024 * 1024;
-/** Blob URLs kept for reuse; attachments never change, so only eviction revokes them. */
+/**
+ * Blob URLs no thumbnail shows, kept for reuse. Attachments never change, so only
+ * eviction revokes them, and never while one is shown.
+ */
 const PICTURE_CACHE = 64;
+
+interface CachedPicture {
+  readonly url: Promise<string>;
+  users: number;
+}
+
+/** A shown picture: its blob URL stays valid until `release`. */
+export interface PictureHold {
+  readonly url: Promise<string>;
+  release(): void;
+}
 
 export class BoardsService {
   readonly catalog: Resource<BoardCatalog>;
@@ -36,27 +50,49 @@ export class BoardsService {
     };
   }
 
-  readonly #pictures = new Map<string, Promise<string>>();
+  readonly #pictures = new Map<string, CachedPicture>();
 
-  /** A blob URL for an attachment's picture, fetched once and reused. */
-  picture(id: string): Promise<string> {
-    const cached = this.#pictures.get(id);
-    if (cached) {
+  /** A blob URL for an attachment's picture, fetched once and reused while held or cached. */
+  picture(id: string): PictureHold {
+    let entry = this.#pictures.get(id);
+    if (entry) this.#pictures.delete(id);
+    else {
+      const url = this.hub
+        .call("boardAttachment", "GET", { params: { id } })
+        .then((reply) => URL.createObjectURL(new Blob([new Uint8Array(reply.data)], { type: reply.mime })));
+      const created: CachedPicture = { url, users: 0 };
+      url.catch(() => {
+        if (this.#pictures.get(id) === created) this.#pictures.delete(id);
+      });
+      entry = created;
+    }
+    // Most recently used last.
+    this.#pictures.set(id, entry);
+    entry.users++;
+    const held = entry;
+    let released = false;
+    return {
+      url: held.url,
+      release: () => {
+        if (released) return;
+        released = true;
+        held.users--;
+        this.#evictPictures();
+      },
+    };
+  }
+
+  /** Revoke the least recently used pictures nobody shows, past the cache size. */
+  #evictPictures(): void {
+    let idle = 0;
+    for (const entry of this.#pictures.values()) if (!entry.users) idle++;
+    for (const [id, entry] of this.#pictures) {
+      if (idle <= PICTURE_CACHE) break;
+      if (entry.users) continue;
       this.#pictures.delete(id);
-      this.#pictures.set(id, cached);
-      return cached;
+      idle--;
+      void entry.url.then(URL.revokeObjectURL, () => {});
     }
-    const url = this.hub
-      .call("boardAttachment", "GET", { params: { id } })
-      .then((reply) => URL.createObjectURL(new Blob([new Uint8Array(reply.data)], { type: reply.mime })));
-    url.catch(() => this.#pictures.delete(id));
-    this.#pictures.set(id, url);
-    for (const [oldest, evicted] of this.#pictures) {
-      if (this.#pictures.size <= PICTURE_CACHE) break;
-      this.#pictures.delete(oldest);
-      void evicted.then(URL.revokeObjectURL, () => {});
-    }
-    return url;
   }
 
   async edit(body: BoardChange): Promise<void> {

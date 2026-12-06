@@ -116,8 +116,7 @@ export class Workspace {
     const current = root && focused ? findPane(root, focused)?.pane : undefined;
     if (current && current.view === view && !options.side) {
       // Replace, never merge: the pane now shows something else, and props left from
-      // the old one (a pager's reader/intent) would misdescribe it. A merged pager
-      // pane once claimed every agent stepped through with Alt+X and stopped it.
+      // the old one (a pager's reader/intent) would misdescribe it.
       this.#set(replacePane(root!, current.id, view, props));
       this.requestFocus();
       return current.id;
@@ -135,7 +134,8 @@ export class Workspace {
   guardClose(paneId: string, guard: (close: () => void) => void): () => void {
     this.#closeGuards.set(paneId, guard);
     return () => {
-      this.#closeGuards.delete(paneId);
+      // A newer guard for the same pane replaced this one; leave it in place.
+      if (this.#closeGuards.get(paneId) === guard) this.#closeGuards.delete(paneId);
     };
   }
 

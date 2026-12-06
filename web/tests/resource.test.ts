@@ -76,6 +76,24 @@ describe("Resource", () => {
     expect(resource.value.get()).toBeNull();
   });
 
+  it("clears loading when a read in flight settles after an offline refresh", async () => {
+    const transport = new Socketed();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    const read = deferred<string>();
+    const resource = new Resource(hub, { load: () => read.promise });
+    resource.retain();
+    expect(resource.loading.get()).toBe(true);
+    transport.handlers!.closed("gone");
+    // A poll while offline reads nothing and must not orphan the read in flight.
+    await resource.refresh();
+    read.resolve("stale");
+    await tick();
+    expect(resource.loading.get()).toBe(false);
+    expect(resource.value.get()).toBeNull();
+  });
+
   describe("snapshot values", () => {
     function setup() {
       const timers: (() => void)[] = [];

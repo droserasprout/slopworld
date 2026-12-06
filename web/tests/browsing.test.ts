@@ -331,6 +331,41 @@ describe("shared checkout browsing", () => {
     files.refresh();
     expect(transport.directories).toHaveLength(2);
   });
+
+  it("counts a listing's users once per release", async () => {
+    const { transport, projects, files } = await setup();
+    const scope = projects.selected.get()[0]!;
+    const listing = files.listing({ scope, path: "" });
+    const first = listing.retain();
+    const second = listing.retain();
+    await tick();
+    const reads = transport.directories.length;
+    first();
+    first();
+    // The second user still shows the folder, so a refresh reaches it.
+    files.refresh();
+    expect(transport.directories).toHaveLength(reads + 1);
+    second();
+  });
+
+  it("keeps recently closed listings and evicts the oldest past the limit", async () => {
+    const { projects, files } = await setup();
+    const scope = projects.selected.get()[0]!;
+    const open = (path: string) => {
+      const listing = files.listing({ scope, path });
+      listing.retain()();
+      return listing.resource;
+    };
+    const oldest = open("d0");
+    const shown = files.listing({ scope, path: "kept" });
+    const release = shown.retain();
+    for (let i = 1; i <= 64; i++) open(`d${i}`);
+    // 65 closed listings: the first is gone, the rest and the shown one stay.
+    expect(files.listing({ scope, path: "d0" }).resource).not.toBe(oldest);
+    expect(files.listing({ scope, path: "d64" }).resource).toBe(open("d64"));
+    expect(files.listing({ scope, path: "kept" }).resource).toBe(shown.resource);
+    release();
+  });
 });
 
 describe("file coordinates", () => {

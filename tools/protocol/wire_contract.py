@@ -99,6 +99,7 @@ def validate(data: dict[str, Any]) -> None:
             )
             or not isinstance(route['scope'], str)
             or route['scope'] not in {'root', 'scoped'}
+            or not isinstance(route.get('caller', False), bool)
         ):
             raise ValueError(f'invalid route {name}')
         payloads = route['protobuf']
@@ -324,6 +325,8 @@ def typescript(data: dict[str, Any]) -> str:
         lines.append(f'  {camel(name)}: {{')
         lines.append(f'    path: {json.dumps(route["path"])},')
         lines.append(f'    scope: {json.dumps(route["scope"])},')
+        if route.get('caller'):
+            lines.append('    caller: true,')
         for method, (request, reply) in route['protobuf'].items():
             lines.append(f'    {method}: [{request}Schema, {reply}Schema],')
         lines.append('  },')

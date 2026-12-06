@@ -195,6 +195,58 @@ describe("Hub", () => {
     expect(input().at(-1)?.value.runId).toBe(0n);
   });
 
+  it("subscribes once on a new socket whose first session list renumbers the run", async () => {
+    const transport = new FakeTransport();
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    const runs = (socket: number, runId: bigint) =>
+      transport.sockets[socket]!.handlers.message(
+        toBinary(
+          EventSchema,
+          create(EventSchema, {
+            payload: { case: "sessions", value: { sessions: [{ name: "shell", runtime: { runId } }] } },
+          }),
+        ),
+      );
+    runs(0, 3n);
+    hub.openTerminal("shell");
+    transport.sockets[0]!.handlers.closed("restart");
+    clock.fire();
+    await tick();
+    const subs = () =>
+      transport.sockets[1]!.sent.map((b) => fromBinaryClient(b).payload).filter((p) => p.case === "sub").length;
+    expect(subs()).toBe(1);
+    // The connect-time subscription already follows the restarted daemon's run.
+    runs(1, 0n);
+    expect(subs()).toBe(1);
+    // A run that starts later still needs its own subscription.
+    runs(1, 1n);
+    expect(subs()).toBe(2);
+  });
+
+  it("counts held input lost with a socket that closed before its session list", async () => {
+    const transport = new FakeTransport();
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    const { feed } = hub.openTerminal("shell");
+    expect(feed.keys(["héllo"], true)).toBe(true);
+    expect(feed.keys(["Enter"], false)).toBe(true);
+    feed.paste("ignored");
+    expect(feed.lostKeystrokes.get()).toBe(0);
+    transport.sockets[0]!.handlers.closed("gone");
+    expect(feed.lostKeystrokes.get()).toBe(6);
+    // Nothing held survives into the next socket.
+    clock.fire();
+    await tick();
+    transport.sockets[1]!.handlers.message(pushSessions("shell"));
+    const input = transport.sockets[1]!.sent.map((b) => fromBinaryClient(b).payload.case);
+    expect(input).not.toContain("keys");
+  });
+
   it("reconnects on a desynchronized screen delta", async () => {
     const transport = new FakeTransport();
     const clock = new FakeClock();

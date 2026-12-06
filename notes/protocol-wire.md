@@ -5,7 +5,9 @@ enums, and limits. `just generate-protocol` generates Rust protocol constants, T
 dispatcher; `slopd/build.rs` generates Rust messages. `just generate-api-docs` builds
 the [API route reference](../docs/src/reference/api-routes.md) from router/type mappings. Its access
 inventory reads named middleware families; handler checks still determine effective
-access. Generators reject unresolved routes and inconsistent inventories.
+access. Generators reject unresolved routes and inconsistent inventories. A route marked
+`caller: true` resolves a task identity: the client may name one in the session header,
+and a contract test keeps the marks in step with the handlers that read it.
 
 Never reuse field numbers. Preserve optional presence when omission selects a daemon
 default. Peers use the current v2 schema: HTTP has no version negotiation, while

@@ -132,6 +132,14 @@ export interface Playback {
   playlist: boolean;
 }
 
+/** The output's raw state, before `#describe` formats its title. */
+interface PlaybackSource {
+  base: Pick<Playback, "phase" | "label" | "volume" | "error">;
+  raw: string;
+  spotify: boolean;
+  station?: StationSelection;
+}
+
 export interface Recognition {
   running: boolean;
   error: string;
@@ -687,21 +695,10 @@ export class JukeboxService {
   }
 
   /** `Radio.CurrentParts`: recognized values first, then the station's title regex. */
-  #describe(
-    base: Pick<Playback, "phase" | "label" | "volume" | "error">,
-    raw: string,
-    spotify: boolean,
-    station?: StationSelection,
-  ): Playback {
+  #describe(source: PlaybackSource, recognized: { artist: string; title: string } | undefined): Playback {
+    const { base, raw, spotify, station } = source;
     const entry = this.catalog.value.get()?.find(({ id }) => id === station?.station);
     const playlist = !!entry?.streams.find(({ key }) => key === station?.stream)?.playlist;
-    const track = base.phase === "playing" ? JSON.stringify([spotify, station?.station ?? "", raw]) : "";
-    if (track !== this.#track) {
-      this.#track = track;
-      this.#recognized = undefined;
-      this.recognition.set({ ...this.recognition.get(), error: "" });
-    }
-    const recognized = this.#recognized?.track === track ? this.#recognized : undefined;
     const parts = spotify ? undefined : titleParts(entry?.metadata?.titleRegex, raw);
     const artist = recognized?.artist ?? parts?.artist ?? "";
     const song = recognized?.title ?? parts?.title ?? raw;
@@ -719,52 +716,65 @@ export class JukeboxService {
     };
   }
 
-  #publish(): void {
-    const caps = this.hub.capabilities.get();
-    const host = this.output.get() === "host";
-    // Local output always has the soundtrack; stations additionally need the relay.
-    const available = host ? caps?.audioPlayback : true;
-    this.canPlay.set(this.hub.connected && !!available);
-    let playback: Playback;
-    if (host) {
+  /** What the chosen output plays now, before titles are formatted. */
+  #source(): PlaybackSource {
+    if (this.output.get() === "host") {
       const state = this.shared.value.get();
       const selection = state?.selection;
       const spotify = !!selection?.ncspot;
-      playback = this.#describe(
-        {
+      return {
+        base: {
           phase: state?.playing ? "playing" : state?.active ? "starting" : state?.error ? "error" : "idle",
           label: spotify ? "Spotify" : this.#stationName(selection?.station),
           volume: state?.volume ?? defaults.volume,
           error: state?.error,
         },
-        state?.title?.trim() ?? "",
+        raw: state?.title?.trim() ?? "",
         spotify,
-        selection?.station ? { station: selection.station, stream: selection.stream ?? "" } : undefined,
-      );
-    } else {
-      const state = this.radio.state.get();
-      const spotify = this.#localSpotify();
-      const source = spotify ? undefined : this.#localSource();
-      playback = this.#describe(
-        {
-          phase: state.phase,
-          label: spotify ? "Spotify" : this.#stationName(source?.station),
-          volume: this.#volume,
-          error: state.phase === "error" ? state.message : undefined,
-        },
-        state.phase === "playing" ? state.title : "",
-        spotify,
-        source,
-      );
+        station: selection?.station ? { station: selection.station, stream: selection.stream ?? "" } : undefined,
+      };
     }
+    const state = this.radio.state.get();
+    const spotify = this.#localSpotify();
+    const station = spotify ? undefined : this.#localSource();
+    return {
+      base: {
+        phase: state.phase,
+        label: spotify ? "Spotify" : this.#stationName(station?.station),
+        volume: this.#volume,
+        error: state.phase === "error" ? state.message : undefined,
+      },
+      raw: state.phase === "playing" ? state.title : "",
+      spotify,
+      station,
+    };
+  }
+
+  #publish(): void {
+    const caps = this.hub.capabilities.get();
+    // Local output always has the soundtrack; stations additionally need the relay.
+    const available = this.output.get() === "host" ? caps?.audioPlayback : true;
+    this.canPlay.set(this.hub.connected && !!available);
+    const source = this.#source();
+    // A recognition result belongs to one track; a new track drops it and its error.
+    const track =
+      source.base.phase === "playing"
+        ? JSON.stringify([source.spotify, source.station?.station ?? "", source.raw])
+        : "";
+    if (track !== this.#track) {
+      this.#track = track;
+      this.#recognized = undefined;
+      this.recognition.set({ ...this.recognition.get(), error: "" });
+    }
+    const playback = this.#describe(source, this.#recognized?.track === track ? this.#recognized : undefined);
     this.playback.set(playback);
-    const track = playback.phase === "playing" ? playback.title : "";
-    if (track && track !== this.#lastTitle && this.notices.get()) {
-      this.notice.set(track);
+    const title = playback.phase === "playing" ? playback.title : "";
+    if (title && title !== this.#lastTitle && this.notices.get()) {
+      this.notice.set(title);
       clearTimeout(this.#noticeTimer);
       this.#noticeTimer = setTimeout(() => this.notice.set(""), 5000);
     }
-    this.#lastTitle = track;
+    this.#lastTitle = title;
   }
 
   #save(): void {

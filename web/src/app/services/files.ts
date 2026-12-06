@@ -34,6 +34,9 @@ interface TreeListing {
   users: number;
 }
 
+/** Listings no folder shows any more, kept so reopening one shows it at once. */
+const IDLE_LISTINGS = 64;
+
 export interface FileTarget {
   scope: BrowseScope;
   path: string;
@@ -123,14 +126,34 @@ export class FilesService {
     return {
       resource: entry.resource,
       retain: () => {
+        // An idle listing may have been evicted since `listing()`; a user brings it back.
+        if (!this.#listings.has(key)) this.#listings.set(key, entry);
         entry.users++;
         const release = entry.resource.retain();
+        let released = false;
         return () => {
-          entry.users--;
+          if (released) return;
+          released = true;
           release();
+          if (--entry.users === 0) this.#idle(key, entry);
         };
       },
     };
+  }
+
+  /** Mark a listing most recently used, then evict the oldest idle ones past the limit. */
+  #idle(key: string, entry: TreeListing): void {
+    if (this.#listings.get(key) !== entry) return;
+    this.#listings.delete(key);
+    this.#listings.set(key, entry);
+    let idle = 0;
+    for (const listing of this.#listings.values()) if (!listing.users) idle++;
+    for (const [oldest, listing] of this.#listings) {
+      if (idle <= IDLE_LISTINGS) break;
+      if (listing.users) continue;
+      this.#listings.delete(oldest);
+      idle--;
+    }
   }
 
   refresh(): void {

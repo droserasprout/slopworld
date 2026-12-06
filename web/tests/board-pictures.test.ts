@@ -60,34 +60,58 @@ describe("picture cache", () => {
     return { boards: new BoardsService({ call } as unknown as Hub), fetched, revoked };
   }
 
+  /** Show a picture and stop showing it at once: it stays cached, idle. */
+  const view = async (boards: BoardsService, id: string) => {
+    const hold = boards.picture(id);
+    try {
+      return await hold.url;
+    } finally {
+      hold.release();
+    }
+  };
+
   it("fetches each picture once and reuses its URL", async () => {
     const { boards, fetched } = service();
-    const [first, again] = await Promise.all([boards.picture("a"), boards.picture("a")]);
+    const [first, again] = await Promise.all([view(boards, "a"), view(boards, "a")]);
     expect(first).toBe(again);
-    expect(await boards.picture("a")).toBe(first);
+    expect(await view(boards, "a")).toBe(first);
     expect(fetched).toEqual(["a"]);
   });
 
-  it("revokes the least recently used URL past 64 pictures", async () => {
+  it("revokes the least recently used idle URL past 64 pictures", async () => {
     const { boards, fetched, revoked } = service();
-    const first = await boards.picture("p0");
-    for (let i = 1; i < 64; i++) await boards.picture(`p${i}`);
+    const first = await view(boards, "p0");
+    for (let i = 1; i < 64; i++) await view(boards, `p${i}`);
     // Using p0 again makes p1 the oldest.
-    await boards.picture("p0");
-    await boards.picture("p64");
+    await view(boards, "p0");
+    await view(boards, "p64");
     await Promise.resolve();
     expect(revoked.mock.calls).toEqual([["blob:1"]]);
-    expect(await boards.picture("p0")).toBe(first);
-    await boards.picture("p1");
+    expect(await view(boards, "p0")).toBe(first);
+    await view(boards, "p1");
     expect(fetched.filter((id) => id === "p1")).toHaveLength(2);
+  });
+
+  it("never revokes a picture still shown, and evicts it once released", async () => {
+    const { boards, revoked } = service();
+    const shown = boards.picture("shown");
+    const url = await shown.url;
+    for (let i = 0; i < 70; i++) await view(boards, `p${i}`);
+    await Promise.resolve();
+    expect(revoked.mock.calls.flat()).not.toContain(url);
+    // Released, it is the oldest idle picture past the limit.
+    shown.release();
+    shown.release();
+    await Promise.resolve();
+    expect(revoked.mock.calls.flat()).toContain(url);
   });
 
   it("forgets a failed fetch so the next view retries", async () => {
     const fail = new Set(["a"]);
     const { boards, fetched } = service(fail);
-    await expect(boards.picture("a")).rejects.toThrow("gone");
+    await expect(view(boards, "a")).rejects.toThrow("gone");
     fail.clear();
-    await expect(boards.picture("a")).resolves.toMatch(/^blob:/);
+    await expect(view(boards, "a")).resolves.toMatch(/^blob:/);
     expect(fetched).toEqual(["a", "a"]);
   });
 });

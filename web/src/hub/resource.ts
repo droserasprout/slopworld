@@ -68,9 +68,11 @@ export class Resource<T, C extends EventCase = EventCase> {
   /** Authoritative read. Resolves once the newest outstanding read settles. */
   refresh(): Promise<void> {
     this.#resetEndpoint();
+    // Offline there is nothing to read. Leave the revision alone: a read still in
+    // flight from the lost connection must clear `loading` when it settles.
+    if (!this.hub.connected) return Promise.resolve();
     const revision = ++this.#revision;
     const generation = this.hub.generation;
-    if (!this.hub.connected) return Promise.resolve();
     this.loading.set(true);
     const run = (async () => {
       try {
