@@ -14,9 +14,13 @@ fn anthropic_fetch_reuses_cached_success_and_shared_backoff() {
     let fetch_cached = || fetch(&credentials(&creds_path));
     let first = fetch_cached().unwrap_or_else(|e| panic!("{e}"));
     handle.join().unwrap();
-    assert_eq!(first, body);
+    assert_eq!(first.0, body);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let asked = crate::clock::unix_ms();
     let second = fetch_cached().unwrap_or_else(|e| panic!("cache miss: {e}"));
-    assert_eq!(second, body);
+    assert_eq!(second.0, body);
+    // A cached answer keeps its fetch time instead of looking fresh.
+    assert!(second.1 < asked);
     let (cache, _) = anthropic_cache_paths(&credentials(&creds_path));
     #[cfg(unix)]
     {
@@ -88,7 +92,7 @@ fn cache_keys_separate_accounts_and_endpoints_and_lock_failure_still_fetches() {
     let (cache, lock) = anthropic_cache_paths(&credentials(&one));
     std::fs::create_dir(&lock).unwrap();
     let response = fetch(&credentials(&one)).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(response, json!({"ok":true}));
+    assert_eq!(response.0, json!({"ok":true}));
     handle.join().unwrap();
     assert!(!cache.exists());
 }
@@ -179,7 +183,7 @@ fn changed_credentials_at_the_same_path_cannot_reuse_success_or_backoff() {
         assert_ne!(old_lock, new_lock);
         assert!(!new_cache.to_string_lossy().contains(&changed.token));
         let response = fetch(&changed).unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(response, body);
+        assert_eq!(response.0, body);
         let request = handle.join().unwrap();
         assert_eq!(
             super::super::test_http::header(&request, "authorization").as_deref(),

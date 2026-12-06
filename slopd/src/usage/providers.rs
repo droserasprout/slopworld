@@ -212,8 +212,8 @@ pub(super) type ProviderPipeline = fn(&crate::config::Daemon) -> Result<Snapshot
 pub(super) fn poll_anthropic(d: &crate::config::Daemon) -> Result<Snapshot, ProviderError> {
     let path = PathBuf::from(crate::config::expand(&d.claude_credentials));
     let creds = read_anthropic_creds(&path)?;
-    let body = super::anthropic_cache::fetch(&creds)?;
-    Ok(super::parsing::parse(&body, creds.plan))
+    let (body, fetched_ms) = super::anthropic_cache::fetch(&creds)?;
+    Ok(super::parsing::parse_at(&body, creds.plan, fetched_ms))
 }
 
 pub(super) fn poll_openrouter(d: &crate::config::Daemon) -> Result<Snapshot, ProviderError> {

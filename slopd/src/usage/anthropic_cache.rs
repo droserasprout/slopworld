@@ -57,12 +57,13 @@ impl AnthropicUsageCache {
         (cache.version == USAGE_CACHE_VERSION).then_some(cache)
     }
 
-    fn fresh_body(self) -> Option<Value> {
+    /// The cached body with its original fetch time, so readers do not age it from now.
+    fn fresh_body(self) -> Option<(Value, u64)> {
         if self.body.is_null() {
             return None;
         }
         let age = unix_ms().checked_sub(self.fetched_ms)?;
-        (age < crate::clock::duration_ms(USAGE_CACHE_TTL)).then_some(self.body)
+        (age < crate::clock::duration_ms(USAGE_CACHE_TTL)).then_some((self.body, self.fetched_ms))
     }
 
     fn retry_delay(&self) -> Option<u64> {
@@ -73,7 +74,7 @@ impl AnthropicUsageCache {
 
 #[cfg(test)]
 fn fresh_anthropic_cache(path: &Path) -> Option<Value> {
-    AnthropicUsageCache::read(path)?.fresh_body()
+    Some(AnthropicUsageCache::read(path)?.fresh_body()?.0)
 }
 
 #[cfg(test)]
@@ -159,7 +160,7 @@ fn save_anthropic_rate_limit(path: &Path, delay: u64) {
 }
 
 /// Check both cache answers together, before and after acquiring the request guard.
-fn cached_response(path: &Path) -> Option<Result<Value, PollErr>> {
+fn cached_response(path: &Path) -> Option<Result<(Value, u64), PollErr>> {
     let cache = AnthropicUsageCache::read(path)?;
     if let Some(delay) = cache.retry_delay() {
         return Some(Err(PollErr {
@@ -170,7 +171,8 @@ fn cached_response(path: &Path) -> Option<Result<Value, PollErr>> {
     cache.fresh_body().map(Ok)
 }
 
-pub(super) fn fetch(creds: &AnthropicCreds) -> Result<Value, PollErr> {
+/// The usage body and when it was fetched.
+pub(super) fn fetch(creds: &AnthropicCreds) -> Result<(Value, u64), PollErr> {
     let (cache_path, lock_path) = anthropic_cache_paths(creds);
     if let Some(answer) = cached_response(&cache_path) {
         return answer;
@@ -190,6 +192,7 @@ pub(super) fn fetch(creds: &AnthropicCreds) -> Result<Value, PollErr> {
             return answer;
         }
     }
+    let fetched_ms = unix_ms();
     let body = match providers::fetch_anthropic_usage(creds) {
         Ok(body) => body,
         Err(error) => {
@@ -204,7 +207,7 @@ pub(super) fn fetch(creds: &AnthropicCreds) -> Result<Value, PollErr> {
     if lock.is_some() {
         save_anthropic_cache(&cache_path, &body, None);
     }
-    Ok(body)
+    Ok((body, fetched_ms))
 }
 
 #[cfg(test)]
