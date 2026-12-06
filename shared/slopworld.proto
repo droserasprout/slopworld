@@ -948,6 +948,24 @@ message GitResult {
   bool truncated = 8;
   bool counts_complete = 9;
   repeated GitFile files = 10;
+  // A linked worktree compares its commits with the main worktree's branch, or its commit
+  // when detached. The fields below stay empty in the main worktree and outside a worktree.
+  optional GitParent parent = 11;
+}
+
+message GitParent {
+  // The branch name, or the short commit of a detached main worktree.
+  string name = 1;
+  // The merge base of HEAD and the parent: the diff's left side.
+  string merge_base = 2;
+  uint64 ahead = 3;
+  uint64 behind = 4;
+  // Paths changed from the merge base to HEAD, with a staged-style pair such as `M `.
+  repeated GitFile files = 5;
+  bool truncated = 6;
+  bool counts_complete = 7;
+  optional uint64 added = 8;
+  optional uint64 deleted = 9;
 }
 
 message Config {

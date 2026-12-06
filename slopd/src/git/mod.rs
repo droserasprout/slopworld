@@ -7,6 +7,9 @@ use std::process::Stdio;
 
 mod exec;
 pub(crate) mod mutation;
+mod parent;
+
+pub use parent::Parent;
 
 use futures::stream::{self, StreamExt};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, BufReader};
@@ -41,6 +44,8 @@ pub struct Status {
     pub truncated: bool,
     pub counts_complete: bool,
     pub changes: Vec<Change>,
+    /// A linked worktree's commits against the main worktree's branch.
+    pub parent: Option<Parent>,
 }
 
 /// A status row before it is exposed to the client. Git emits a rename's old path in a
@@ -140,7 +145,11 @@ pub async fn status_with_counts(
     // It can omit ignored trees, including build output and nested checkouts.
     // Expand ordinary untracked directories in one batch below.
     // Keep nested repositories as boundary rows.
-    let (rows_result, branch) = tokio::join!(status_rows(&root), branch(&root));
+    let (rows_result, branch, parent) = tokio::join!(
+        status_rows(&root),
+        branch(&root),
+        parent::parent(&root, include_counts)
+    );
     let (rows, truncated) = rows_result?;
     crate::perf::count("git-status-rows", rows.len() as u64);
     // A truncated status has no complete count to report. More importantly, running a full
@@ -185,6 +194,7 @@ pub async fn status_with_counts(
         truncated,
         counts_complete,
         changes,
+        parent,
     }))
 }
 

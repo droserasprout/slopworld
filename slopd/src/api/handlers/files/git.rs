@@ -33,6 +33,17 @@ pub(crate) async fn git_status(
         }));
     };
     crate::perf::count("http-git-rows", st.changes.len() as u64);
+    let parent = st.parent.map(|parent| wire::GitParent {
+        name: parent.name,
+        merge_base: parent.merge_base,
+        ahead: parent.ahead,
+        behind: parent.behind,
+        files: parent.changes.into_iter().map(wire_file).collect(),
+        truncated: parent.truncated,
+        counts_complete: parent.counts_complete,
+        added: parent.counts_complete.then_some(parent.added.into()),
+        deleted: parent.counts_complete.then_some(parent.deleted.into()),
+    });
 
     Ok(Proto(wire::GitResult {
         repo: true,
@@ -43,19 +54,20 @@ pub(crate) async fn git_status(
         deleted: Some(st.deleted.into()),
         truncated: st.truncated,
         counts_complete: st.counts_complete,
-        files: st
-            .changes
-            .into_iter()
-            .map(|c| wire::GitFile {
-                source: c.source,
-                path: c.path,
-                status: c.status,
-                added: c.added.map(u64::from),
-                deleted: c.deleted.map(u64::from),
-            })
-            .collect(),
+        files: st.changes.into_iter().map(wire_file).collect(),
+        parent,
         ..Default::default()
     }))
+}
+
+fn wire_file(c: crate::git::Change) -> wire::GitFile {
+    wire::GitFile {
+        source: c.source,
+        path: c.path,
+        status: c.status,
+        added: c.added.map(u64::from),
+        deleted: c.deleted.map(u64::from),
+    }
 }
 
 /// Apply a Git mutation to the resolved project checkout.
