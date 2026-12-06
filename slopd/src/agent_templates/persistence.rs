@@ -79,9 +79,16 @@ impl AgentTemplateStore {
         Ok(store)
     }
 
+    /// Callers serialize saves (the application's mutation gate): pruning assumes no
+    /// other generation is being staged.
     pub(crate) async fn save(&self, path: &Path) -> Result<()> {
         self.validate()?;
         tokio::fs::create_dir_all(path).await?;
+        let previous = tokio::fs::read_to_string(path.join(INDEX_FILE))
+            .await
+            .ok()
+            .and_then(|text| toml::from_str::<TemplateIndex>(&text).ok())
+            .map(|index| index.generation);
         let id = crate::storage_id::allocate(|id| {
             match path.join(format!("generation-{id}")).symlink_metadata() {
                 Ok(_) => Ok(true),
@@ -90,6 +97,7 @@ impl AgentTemplateStore {
             }
         })?;
         let generation = format!("generation-{id}");
+        let committed = generation.clone();
         let directory = path.join(&generation);
         tokio::fs::create_dir(&directory).await?;
         let staged = async {
@@ -118,9 +126,35 @@ impl AgentTemplateStore {
         .await;
         if staged.is_err() {
             drop(tokio::fs::remove_dir_all(&directory).await);
+            return staged;
         }
-        // Retain previous generations: readers may still be loading their index.
-        staged
+        // Keep the previous generation: a reader may have read its index just before
+        // this commit. Older ones have no reader left.
+        prune_generations(
+            path,
+            &[committed.as_str(), previous.as_deref().unwrap_or("")],
+        )
+        .await;
+        Ok(())
+    }
+}
+
+async fn prune_generations(path: &Path, keep: &[&str]) {
+    let Ok(mut entries) = tokio::fs::read_dir(path).await else {
+        return;
+    };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let generation = name
+            .strip_prefix("generation-")
+            .is_some_and(crate::storage_id::valid);
+        if generation
+            && !keep.contains(&name)
+            && let Err(error) = tokio::fs::remove_dir_all(entry.path()).await
+        {
+            tracing::warn!(%error, generation = name, "removing an old agent template generation failed");
+        }
     }
 }
 
