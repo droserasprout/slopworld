@@ -2,20 +2,29 @@ import { create, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 import { Hub, type HubClock } from "../src/hub/hub";
 import { listenerErrors } from "../src/hub/value";
+import { HealthSchema } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/types";
 import { EventSchema, fromBinaryClient, SessionsReplySchema } from "./support";
 
+/** Timers by handle: a cancelled timer never fires, so a missed cancellation shows. */
 class FakeClock implements HubClock {
-  timers: (() => void)[] = [];
-  setTimeout(callback: () => void): unknown {
-    this.timers.push(callback);
-    return this.timers.length;
+  #id = 0;
+  readonly timers = new Map<number, { callback: () => void; ms: number }>();
+  setTimeout(callback: () => void, ms: number): unknown {
+    this.timers.set(++this.#id, { callback, ms });
+    return this.#id;
   }
-  clearTimeout(): void {}
+  clearTimeout(handle: unknown): void {
+    this.timers.delete(handle as number);
+  }
+  /** Delays of the live timers, in scheduling order. */
+  get delays(): number[] {
+    return [...this.timers.values()].map((timer) => timer.ms);
+  }
   fire(): void {
-    const timers = this.timers;
-    this.timers = [];
-    for (const t of timers) t();
+    const timers = [...this.timers.values()];
+    this.timers.clear();
+    for (const timer of timers) timer.callback();
   }
 }
 
@@ -124,8 +133,8 @@ describe("Hub", () => {
     transport.sockets[0]!.handlers.closed("gone");
     clock.fire();
     await tick();
-    const kinds = transport.sockets[1]!.sent.map((b) => fromBinaryClient(b).payload.case);
-    expect(kinds).toContain("sub");
+    const subs = transport.sockets[1]!.sent.map((b) => fromBinaryClient(b).payload).filter((p) => p.case === "sub");
+    expect(subs.map((p) => p.value.name)).toEqual(["agent"]);
   });
 
   it("subscribes an open terminal again when its session starts a new run", async () => {
@@ -598,5 +607,167 @@ describe("Hub history budget", () => {
       }),
     );
     expect(scrolls().map((s) => s.name)).toEqual(["a", "b", "c", "d", "e"]);
+  });
+});
+
+describe("Hub connection failures", () => {
+  it("stop while offline cancels the retry and stays stopped after the clock fires", async () => {
+    const transport = new FakeTransport();
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    transport.sockets[0]!.handlers.closed("gone");
+    expect(clock.timers.size).toBe(1);
+    hub.stop();
+    expect(clock.timers.size).toBe(0);
+    clock.fire();
+    await tick();
+    expect(transport.sockets.length).toBe(1);
+    expect(hub.status.get().kind).toBe("stopped");
+  });
+
+  it("a connect that resolves after stop is closed and never published", async () => {
+    const transport = new FakeTransport();
+    const connect = transport.connect.bind(transport);
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    transport.connect = async (handlers) => {
+      await gate;
+      return connect(handlers);
+    };
+    const hub = new Hub(transport, new FakeClock());
+    const connected = vi.fn();
+    hub.onConnected(connected);
+    hub.start();
+    hub.openTerminal("agent");
+    hub.stop();
+    open();
+    await tick();
+    expect(transport.sockets[0]!.closed).toBe(true);
+    expect(transport.sockets[0]!.sent).toEqual([]);
+    expect(hub.connected).toBe(false);
+    expect(hub.status.get().kind).toBe("stopped");
+    expect(connected).not.toHaveBeenCalled();
+  });
+
+  it("a late close from a socket replaced by reconnect() leaves the new connection connected", async () => {
+    const transport = new FakeTransport();
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    hub.reconnect("protocol error");
+    expect(transport.sockets[0]!.closed).toBe(true);
+    expect(clock.delays).toEqual([0]);
+    clock.fire();
+    await tick();
+    expect(hub.status.get().kind).toBe("connected");
+    // A browser socket reports its close after close(); by then it is replaced.
+    transport.sockets[0]!.handlers.closed("closed by client");
+    expect(hub.status.get().kind).toBe("connected");
+    expect(hub.connected).toBe(true);
+    expect(transport.sockets[1]!.closed).toBe(false);
+    // Only the "connection stayed up" timer is pending; no retry was scheduled.
+    clock.fire();
+    expect(transport.sockets).toHaveLength(2);
+    expect(hub.status.get().kind).toBe("connected");
+  });
+
+  it("a rejected connect goes offline with growing backoff capped at 5 s and resets the attempt count after success", async () => {
+    const transport = new FakeTransport();
+    const connect = transport.connect.bind(transport);
+    let failures = 6;
+    transport.connect = async (handlers) => {
+      if (failures-- > 0) throw new Error("refused");
+      return connect(handlers);
+    };
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    const delays: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      await tick();
+      expect(hub.status.get()).toMatchObject({ kind: "offline", reason: "refused" });
+      delays.push(...clock.delays);
+      clock.fire();
+    }
+    expect(delays).toEqual([500, 1000, 2000, 4000, 5000, 5000]);
+    await tick();
+    expect(hub.status.get().kind).toBe("connected");
+    // The attempt count resets once the connection has stayed up.
+    clock.fire();
+    transport.sockets[0]!.handlers.closed("gone");
+    expect(hub.status.get()).toMatchObject({ kind: "offline", retryInMs: 500 });
+  });
+
+  it("a health read from a replaced connection does not publish", async () => {
+    const transport = new FakeTransport();
+    const reads: { resolve: (bytes: Uint8Array) => void; reject: (error: Error) => void }[] = [];
+    transport.http = (_method, path) =>
+      path === "/api/health"
+        ? new Promise((resolve, reject) => reads.push({ resolve, reject }))
+        : Promise.reject(new Error("unavailable"));
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    expect(reads.length).toBe(1);
+    transport.sockets[0]!.handlers.closed("gone");
+    clock.fire();
+    await tick();
+    reads[0]!.resolve(toBinary(HealthSchema, create(HealthSchema, { version: "stale" })));
+    await tick();
+    expect(hub.health.get()).toBeNull();
+    // Neither does its failure.
+    transport.sockets[1]!.handlers.closed("gone");
+    clock.fire();
+    await tick();
+    reads[1]!.reject(new Error("old failure"));
+    await tick();
+    expect(hub.lastError.get()).toBeNull();
+    reads[2]!.resolve(toBinary(HealthSchema, create(HealthSchema, { version: "current" })));
+    await tick();
+    expect(hub.health.get()?.version).toBe("current");
+  });
+
+  it("an anchor saved on an old generation is not restored when the terminal reopens", async () => {
+    const transport = new FakeTransport();
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    const frame = (socket: number) =>
+      transport.sockets[socket]!.handlers.message(
+        toBinary(
+          EventSchema,
+          create(EventSchema, {
+            payload: { case: "screen", value: { name: "agent", seq: 1n, lines: ["a", "b"], history: 10 } },
+          }),
+        ),
+      );
+    const readAndClose = (socket: number) => {
+      const { feed, release } = hub.openTerminal("agent");
+      frame(socket);
+      feed.scrollBy(3);
+      expect(feed.historyOff).toBe(3);
+      release();
+    };
+
+    // Same connection: the reading position comes back.
+    readAndClose(0);
+    const same = hub.openTerminal("agent");
+    frame(0);
+    expect(same.feed.historyOff).toBe(3);
+    // Closing it again saves that position once more, now on a connection about to go.
+    same.release();
+
+    // A new connection: the saved position belongs to the old one.
+    transport.sockets[0]!.handlers.closed("gone");
+    clock.fire();
+    await tick();
+    const reopened = hub.openTerminal("agent");
+    frame(1);
+    expect(reopened.feed.historyOff).toBe(0);
   });
 });
