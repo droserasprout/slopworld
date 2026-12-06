@@ -127,6 +127,15 @@ export function FontPicker(props: { kind: "ui" | "terminal" }) {
       {props.kind === "ui"
         ? c.number("device", "uiFontSize", "Font size", 14, 0, 24, 1, "0 uses the default sizes.")
         : c.number("device", "terminalSize", "Font size", DEFAULT_TERMINAL_FONT.size, 8, 40)}
+      <Show when={props.kind === "terminal"}>
+        {c.check(
+          "device",
+          "terminalLigatures",
+          "Ligatures",
+          true,
+          "WebKit (Safari, the desktop app) cannot turn them off: there, off draws ASCII glyph by glyph, which is slower.",
+        )}
+      </Show>
       <Button disabled={!available() || busy()} onClick={() => void rescan()}>
         Rescan installed fonts
       </Button>

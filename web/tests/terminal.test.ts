@@ -442,6 +442,36 @@ describe("renderer and latency", () => {
     expect(joined.slice(-6)).toEqual(["a", "b", "-", ">", "c", "d"]);
   });
 
+  it("with ligatures on, draws a joining font's run in one call and asks the context for them", () => {
+    const paint = (textRendering: boolean) => {
+      const ctx: Record<string, unknown> = {
+        fillRect: vi.fn(),
+        drawImage: vi.fn(),
+        font: "",
+        fillStyle: "",
+        measureText: vi.fn((text: string) => ({ width: text.length * 8 })),
+        fillText: vi.fn(),
+        // Every probe differs: the font joins glyphs.
+        getImageData: vi.fn(() => ({ data: new Uint8ClampedArray([Math.random() * 255]) })),
+        setTransform: vi.fn(),
+        save: vi.fn(),
+        restore: vi.fn(),
+        beginPath: vi.fn(),
+        rect: vi.fn(),
+        clip: vi.fn(),
+      };
+      if (textRendering) ctx.textRendering = "auto";
+      const canvas = () => ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
+      const font = { family: "monospace", size: 14, ligatures: true };
+      new TerminalRenderer(canvas(), defaultTheme, font, canvas).paint(frame(["ab->cd"]), false);
+      return { drawn: (ctx.fillText as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0]), ctx };
+    };
+    const withSetting = paint(true);
+    expect(withSetting.drawn).toContain("ab->cd");
+    expect(withSetting.ctx.textRendering).toBe("optimizeLegibility");
+    expect(paint(false).drawn).toContain("ab->cd");
+  });
+
   it("draws emoji presentation with the color faces first and keeps a joined sequence whole", () => {
     const ctx = {
       fillRect: vi.fn(),

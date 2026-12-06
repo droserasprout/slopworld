@@ -31,6 +31,8 @@ export interface FontSpec {
   /** CSS pixels. */
   readonly size: number;
   readonly lineHeight?: number;
+  /** Join glyphs the font ligates; off unless set. Joined runs still advance one cell per character. */
+  readonly ligatures?: boolean;
 }
 
 const PARSE_CACHE_LIMIT = 4096;
@@ -153,9 +155,10 @@ export class TerminalRenderer {
     const ctx = this.#ctx;
     ctx.setTransform(this.#dpr, 0, 0, this.#dpr, 0, 0);
     ctx.textBaseline = "alphabetic";
-    // No ligatures or kerning, so a run drawn in one call keeps one glyph per cell.
+    // No kerning, and ligatures only when asked: a run drawn in one call keeps one
+    // glyph per cell, or one ligature per as many cells as characters it joins.
     // Resizing the canvas resets this state, so set it on every paint.
-    if ("textRendering" in ctx) ctx.textRendering = "optimizeSpeed";
+    if ("textRendering" in ctx) ctx.textRendering = this.#font.ligatures ? "optimizeLegibility" : "optimizeSpeed";
     if ("fontKerning" in ctx) ctx.fontKerning = "none";
 
     const previous = this.#paintedFrame;
@@ -323,7 +326,8 @@ export class TerminalRenderer {
 
   /**
    * Whether printable ASCII in the current font advances exactly one cell per
-   * character, with ligatures off: then a run in one `fillText` lands on the grid.
+   * character: then a run in one `fillText` lands on the grid. With ligatures off
+   * the font must also join nothing, or the browser must be able to stop it.
    */
   #asciiFits(font: string, cw: number): boolean {
     const ctx = this.#ctx;
@@ -332,7 +336,7 @@ export class TerminalRenderer {
       const sample = "The quick brown fox -> jumps over 0123456789 !=<>[]{}|~_";
       fits =
         Math.abs(ctx.measureText(sample).width - sample.length * cw) < 0.25 &&
-        ("textRendering" in ctx || this.#drawsGlyphByGlyph(font, cw));
+        (!!this.#font.ligatures || "textRendering" in ctx || this.#drawsGlyphByGlyph(font, cw));
       this.#asciiGrid.set(font, fits);
     }
     return fits;

@@ -332,7 +332,12 @@ function TerminalView(props: ViewProps) {
       if (!renderer) return;
       const preference = terminalFontPreference.get();
       const font = terminalFontSpec(preference, families, platform);
-      renderer.setFont({ ...font, lineHeight: bounded(preferences.layers.get().device.terminalLineHeight, 1, 2, 1.1) });
+      const { device } = preferences.layers.get();
+      renderer.setFont({
+        ...font,
+        lineHeight: bounded(device.terminalLineHeight, 1, 2, 1.1),
+        ligatures: device.terminalLigatures !== false,
+      });
       fit();
       schedule();
     };
@@ -377,9 +382,11 @@ function TerminalView(props: ViewProps) {
     const themeObserver = new MutationObserver(updateTheme);
     themeObserver.observe(document.documentElement, { attributes: true });
     let lineHeight = preferences.layers.get().device.terminalLineHeight;
+    let ligatures = preferences.layers.get().device.terminalLigatures;
     const offPreferences = preferences.layers.subscribe(({ device }) => {
-      if (lineHeight !== device.terminalLineHeight) {
+      if (lineHeight !== device.terminalLineHeight || ligatures !== device.terminalLigatures) {
         lineHeight = device.terminalLineHeight;
+        ligatures = device.terminalLigatures;
         measureFont();
       }
       updateTheme();
