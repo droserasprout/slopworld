@@ -52,7 +52,7 @@ needed. Templates provide initial permissions for new agents.
 | Send follow-ups | Deny, Own workers, Project agents |
 | Cancel tasks | Deny, Own workers, Project agents |
 | Type in terminals | Deny, Own workers, Project agents |
-| Stop or restart agents | Deny, Own workers, Project agents |
+| Start, stop or restart agents | Deny, Own workers, Project agents |
 | Delete agents | Deny, Own workers, Project agents |
 | Manage worktrees | Deny, Project worktrees |
 

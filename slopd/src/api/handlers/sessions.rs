@@ -131,17 +131,8 @@ macro_rules! session_action {
     };
 }
 
-session_action!(stop, restart, resume);
-pub(crate) async fn start(
-    State(m): State<App>,
-    Extension(cap): Extension<Cap>,
-    Path(name): Path<String>,
-) -> ApiResult {
-    if !cap.allows(&name, m.sessions.is_host(&name).await, Level::Rw) {
-        return Err(err(StatusCode::FORBIDDEN, format!("not allowed: {name}")));
-    }
-    super::ack_result(m.sessions.start(&name).await)
-}
+// Lifecycle permission covers start too: resume already relaunches a stopped worker.
+session_action!(start, stop, restart, resume);
 
 pub(crate) async fn reset_state(
     State(m): State<App>,

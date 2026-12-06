@@ -15,7 +15,7 @@ const permissionFields = [
   { key: "followup", label: "Send follow-ups", fallback: "own_workers" },
   { key: "cancel", label: "Cancel tasks", fallback: "own_workers" },
   { key: "terminal", label: "Type in terminals", fallback: "deny" },
-  { key: "lifecycle", label: "Stop or restart agents", fallback: "deny" },
+  { key: "lifecycle", label: "Start, stop or restart agents", fallback: "deny" },
   { key: "delete", label: "Delete agents", fallback: "deny" },
 ] as const;
 

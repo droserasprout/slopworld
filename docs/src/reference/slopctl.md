@@ -187,7 +187,8 @@ selects an existing checkout; omitting it uses the project's main checkout.
 
 The worker receives its exact task ID in `SLOPWORLD_TASK_ID`, and `slopctl` uses it when a lifecycle
 command omits `ID`. Workers are persistent by default.
-Use `slopctl agent stop NAME` to stop an agent or worker with lifecycle permission.
+Lifecycle permission lets an agent start, stop, restart, or resume the workers it covers,
+for example `slopctl agent stop NAME`.
 The daemon removes `--one-shot` worker sessions on exit or explicit stop.
 Persistent workers remain as stopped sessions that you can inspect.
 
