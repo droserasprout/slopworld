@@ -17,6 +17,7 @@ import {
 } from "../../app/services/git";
 import type { BrowseScope } from "../../app/services/projects";
 import { writeClipboard } from "../../platform/clipboard";
+import { visiblePoll } from "../../platform/pageVisibility";
 import { fail } from "../../ui/kit/failure";
 import { type MenuItem, openMenu } from "../../ui/kit/overlay";
 import { confirmDialog } from "../../ui/kit/prompts";
@@ -115,10 +116,10 @@ function GitTab() {
   onSettled(() => {
     // Opening the view reads every unfolded checkout again.
     for (const scope of unfolded()) void git.fetch(scope);
-    const timer = setInterval(() => {
+    // Checkouts are checked again only while the page is shown.
+    return visiblePoll(app.hub.page, 1000, () => {
       if (app.hub.connected) git.refreshIfDue(unfolded());
-    }, 1000);
-    return () => clearInterval(timer);
+    });
   });
 
   return (

@@ -6,6 +6,7 @@ import { createEffect, For, onSettled, Show, untrack } from "solid-js";
 import { type AppContext, currentApp, useApp } from "../../app/context";
 import { baseName, type FileTarget } from "../../app/services/files";
 import type { BrowseScope } from "../../app/services/projects";
+import { visiblePoll } from "../../platform/pageVisibility";
 import { openMenu, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import { editInEditor, fileMenu, openFile, viewFile } from "../../views/files/FileMenu";
@@ -118,12 +119,12 @@ function FilesTab() {
     repos(), checkoutHeadings(scopes(), (scope) => app.services.git.branch(scope) ?? scope.branch)
   );
   onSettled(() => library.items.retain());
-  onSettled(() => {
-    const timer = setInterval(() => {
+  // Expanded folders list again only while the page is shown.
+  onSettled(() =>
+    visiblePoll(hub.page, POLL_MS, () => {
       if (hub.connected) files.refresh();
-    }, POLL_MS);
-    return () => clearInterval(timer);
-  });
+    }),
+  );
 
   return (
     <div class="workspace-files">

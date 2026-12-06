@@ -6,6 +6,7 @@
 import type { AppContext } from "../../app/context";
 import type { FileTarget } from "../../app/services/files";
 import { Value } from "../../hub/value";
+import { visiblePoll } from "../../platform/pageVisibility";
 import { findPane, groups, type PaneRef } from "../../workspace/layout";
 import { restartReader } from "./hostReaders";
 
@@ -107,12 +108,12 @@ export function watchReaderFiles(app: AppContext): () => void {
     }
   }
 
-  const timer = setInterval(() => {
+  // A hidden page checks nothing; showing it again checks at once.
+  return visiblePoll(app.hub.page, INTERVAL_MS, () => {
     if (checking || !app.hub.connected) return;
     checking = true;
     void sweep().finally(() => {
       checking = false;
     });
-  }, INTERVAL_MS);
-  return () => clearInterval(timer);
+  });
 }
