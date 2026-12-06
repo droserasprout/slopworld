@@ -812,8 +812,12 @@ message TaskResult {
   Task task = 1;
 }
 
+// `GET /api/tasks?all=true` sets `revision`; `since=REVISION` answers `unchanged` with no tasks
+// while it is current. Revisions do not survive a daemon restart.
 message TasksReply {
   repeated Task tasks = 1;
+  string revision = 2;
+  bool unchanged = 3;
 }
 
 message Removed {

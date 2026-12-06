@@ -263,21 +263,21 @@ pub(crate) async fn list_tasks(
             "Only the root token can list all tasks.",
         ));
     }
-    let tasks = if q.all {
-        m.sessions
-            .task_store()
-            .all_tasks_async()
-            .await
-            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?
+    let store = m.sessions.task_store();
+    // Only the complete list is revised: a mailbox also depends on the caller's identity.
+    let (revision, tasks) = if q.all {
+        store.all_tasks_since_async(q.since).await
     } else {
-        m.sessions
-            .task_store()
+        store
             .tasks_for_async(&who)
             .await
-            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?
-    };
+            .map(|tasks| (String::new(), Some(tasks)))
+    }
+    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(Proto(wire::TasksReply {
-        tasks: tasks.into_iter().map(task_view).collect(),
+        unchanged: tasks.is_none(),
+        tasks: tasks.into_iter().flatten().map(task_view).collect(),
+        revision,
     }))
 }
 

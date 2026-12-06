@@ -74,6 +74,9 @@ pub(crate) struct Tasks {
     next_order: u64,
     incarnation: u64,
     reserved: HashSet<String>,
+    /// Random per load, so a revision never matches across restarts.
+    epoch: String,
+    changes: u64,
 }
 impl Tasks {
     #[cfg(test)]
@@ -92,6 +95,8 @@ impl Tasks {
             next_order: 0,
             incarnation: 0,
             reserved: HashSet::new(),
+            epoch: uuid::Uuid::new_v4().simple().to_string(),
+            changes: 0,
         };
         for (order, task) in values {
             ensure!(
@@ -121,6 +126,7 @@ impl Tasks {
             }
         };
         self.reserved.insert(task.id.clone());
+        self.changes += 1;
         self.order.insert(order, task.id.clone());
         self.by_id.insert(
             task.id.clone(),
@@ -147,6 +153,7 @@ impl Tasks {
         self.disk.retire(id)?;
         if let Some(old) = self.by_id.remove(id) {
             self.order.remove(&old.order);
+            self.changes += 1;
         }
         Ok(())
     }
@@ -245,6 +252,10 @@ impl Tasks {
             .expect("task order index refers to a missing identity")
     }
 
+    /// Changes whenever a listed task is published or retired.
+    pub(crate) fn revision(&self) -> String {
+        format!("{}-{}", self.epoch, self.changes)
+    }
     pub(crate) fn all(&self) -> Vec<Task> {
         self.order
             .values()

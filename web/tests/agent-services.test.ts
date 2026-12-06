@@ -297,6 +297,53 @@ describe("session handoffs", () => {
 });
 
 describe("task and usage refresh", () => {
+  it("keeps the held task list while its revision is current", async () => {
+    const daemon = { revision: "boot-1", tasks: [{ id: "a", status: "queued" }] };
+    const reads: string[] = [];
+    const transport: Transport = {
+      kind: "browser",
+      async http(_method, url) {
+        if (!url.startsWith("/api/tasks")) return new Uint8Array();
+        reads.push(url);
+        const since = new URL(url, "http://daemon").searchParams.get("since");
+        const { revision, tasks } = daemon;
+        const reply = since === revision ? { revision, unchanged: true } : { revision, tasks };
+        return toBinary(TasksReplySchema, create(TasksReplySchema, reply));
+      },
+      async connect(): Promise<DaemonSocket> {
+        return { send() {}, close() {} };
+      },
+    };
+    const hub = new Hub(transport);
+    hub.start();
+    await nextTurn();
+    const tasks = new Tasks(hub);
+    const release = tasks.retain();
+    await tasks.feed.refresh();
+    const held = tasks.feed.value.get();
+    expect(reads.at(-1)).toBe("/api/tasks?all=true");
+    expect(held?.map(({ id }) => id)).toEqual(["a"]);
+
+    await tasks.feed.refresh();
+    expect(reads.at(-1)).toBe("/api/tasks?all=true&since=boot-1");
+    expect(tasks.feed.value.get()).toBe(held);
+
+    daemon.tasks = [...daemon.tasks, { id: "b", status: "done" }];
+    daemon.revision = "boot-2";
+    await tasks.feed.refresh();
+    expect(tasks.feed.value.get()?.map(({ id }) => id)).toEqual(["a", "b"]);
+
+    // A restarted daemon starts another revision, so the list is read again in full.
+    const beforeRestart = tasks.feed.value.get();
+    daemon.revision = "next-boot-2";
+    await tasks.feed.refresh();
+    expect(reads.at(-1)).toBe("/api/tasks?all=true&since=boot-2");
+    expect(tasks.feed.value.get()).not.toBe(beforeRestart);
+    expect(tasks.feed.value.get()?.map(({ id }) => id)).toEqual(["a", "b"]);
+    release();
+    hub.stop();
+  });
+
   it("shows a recorded worker failure even if the spawn request fails", async () => {
     const { hub } = await setup();
     const tasks = new Tasks(hub);

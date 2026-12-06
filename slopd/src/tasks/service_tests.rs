@@ -942,3 +942,26 @@ fn failed_followup_delivery_restores_the_result_unless_the_worker_moved_on() {
         Status::Accepted
     );
 }
+
+#[test]
+fn revision_moves_with_every_listed_change_and_never_repeats_after_a_reload() {
+    let mut f = Fixture::new();
+    let task = f.create("first");
+    let created = f.tasks.revision();
+    f.tasks.all();
+    f.tasks
+        .update("host", "host", &task.id, Status::Done, None)
+        .unwrap_err();
+    assert_eq!(f.tasks.revision(), created, "reads and rejections");
+    f.tasks
+        .update("agent", "agent", &task.id, Status::Done, None)
+        .unwrap();
+    let finished = f.tasks.revision();
+    assert_ne!(finished, created);
+    f.tasks.remove("host", &task.id, false).unwrap();
+    assert_ne!(f.tasks.revision(), finished);
+    f.create("second");
+    // Counters restart with the process, so a reload must not reuse a revision.
+    let reloaded = Tasks::load_records(&f.root).unwrap();
+    assert_ne!(reloaded.revision(), f.tasks.revision());
+}

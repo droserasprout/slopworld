@@ -149,6 +149,12 @@ host shell command attached to a project without `temp` creates a saved host tab
 Explicit host commands and file actions are temporary. See
 [Library items and errands](../workspace/library.md) for workflows.
 
+### Task lists
+
+`GET /api/tasks` returns the caller's mailbox; root may pass `?all=true` for every task.
+The complete list carries a `revision`. Send it back as `?since=REVISION` to get
+`unchanged` and no tasks while nothing changed. Revisions do not survive a daemon restart.
+
 ### Task batch operations
 
 Cancellation and removal validate the whole selection before changing it.

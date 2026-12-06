@@ -1,6 +1,6 @@
 //! Task mailbox queries and operations, plus the mailbox semantics of one record.
-//! Task records have no socket update event, so the
-//! feed polls every ten seconds while a reader holds it.
+//! Task records have no socket update event, so the feed polls every ten seconds
+//! while a reader holds it, with the list's revision so an unchanged list is not resent.
 
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
@@ -90,14 +90,23 @@ export class Tasks {
 
   #readers = 0;
   #stopPoll: (() => void) | undefined;
+  /** The daemon revision of each list read, so a value only ever pairs with its own. */
+  readonly #revisions = new WeakMap<Task[], string>();
 
   constructor(readonly hub: Hub) {
     this.feed = new Resource(hub, {
-      // The host UI is the operator's task board, so it lists agent-to-agent work too.
-      load: async (hub) =>
-        (await hub.call("tasks", "GET", { query: { all: true }, caller: HOST })).tasks.sort((a, b) =>
+      load: async (hub) => {
+        const held = this.feed.value.get();
+        const since = held ? this.#revisions.get(held) : undefined;
+        // The host UI is the operator's task board, so it lists agent-to-agent work too.
+        const reply = await hub.call("tasks", "GET", { query: { all: true, since }, caller: HOST });
+        if (reply.unchanged && held) return held;
+        const tasks = reply.tasks.sort((a, b) =>
           a.updatedMs > b.updatedMs ? -1 : a.updatedMs < b.updatedMs ? 1 : a.id.localeCompare(b.id),
-        ),
+        );
+        if (reply.revision) this.#revisions.set(tasks, reply.revision);
+        return tasks;
+      },
     });
   }
 
