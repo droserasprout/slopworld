@@ -10,7 +10,7 @@ Docker Compose. `.dockerignore` at the root lists the build inputs.
 
 The image builds the web client in a node stage and embeds it into the release
 `slopd` (`SLOPWORLD_DIST`), so the container serves the client on its port.
-`.github/workflows/image.yml` publishes `ghcr.io/<owner>/slopd` with the release
+`.github/workflows/image.yml` publishes `ghcr.io/<owner>/slopworld` with the release
 version and `latest` tags; `compose.yaml` pulls it unless the user builds.
 
 The entrypoint starts as root only to apply `PUID`/`PGID` to the `slop` account

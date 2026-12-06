@@ -9,7 +9,7 @@ name: slopworld
 
 services:
   slopd:
-    image: ghcr.io/droserasprout/slopd:${SLOPD_VERSION:-latest}
+    image: ghcr.io/droserasprout/slopworld:${SLOPD_VERSION:-latest}
     # `docker compose build` builds the image from this checkout instead.
     build:
       context: ..

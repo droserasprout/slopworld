@@ -1,10 +1,38 @@
-<!--- Agents, do not touch this file! It's by humans for humans ---> 
-
 # Changelog
 
 All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog], and this project adheres to [Semantic Versioning].
+
+## [0.3.0] - 2026-12-06
+
+SlopWorld is now a standalone web application. The RimWorld mod is gone; 0.2.1 is its last release.
+
+### Added
+
+- Web: Added a new browser client, embedded in `slopd` and served by the daemon. It replaces both the mod and the experimental `slopweb`.
+- Web: Added browser pairing with a six-digit code. Pairings survive daemon restarts.
+- Web: Added touch and narrow-screen support: touch scrolling, long-press selection, and a floating sidebar.
+- Web: Added serving the client below a path prefix with `SLOPD_WEB_URL`.
+- Boards: Added card priority, labels, checklists, and pictures.
+- Jukebox: Added Spotify playback on this device through librespot.
+- Packaging: Added Debian and Fedora packages for arm64.
+- Sidecar: Added a container image, `ghcr.io/droserasprout/slopworld`, with a compose file in `docker/`.
+
+### Changed
+
+- Packaging: Releases now ship two packages, `slopd` (daemon and web client) and `slopctl` (CLI).
+- CLI: `slopctl board` names boards, columns, and cards by name or key.
+- Tasks: A follow-up reopens a finished task for its sender.
+- Terminal: Faster live output, history scrolling, and input delivery.
+- Sandbox: Agent tokens and preset secrets no longer appear in process arguments.
+
+### Removed
+
+- Game: Removed the RimWorld mod, the game launcher, and all game-only features.
+- Packaging: Removed the `slopworld`, `slopweb`, and `slopcar` packages. Uninstall them before installing 0.3.0.
+- Agents: Removed built-in prompts and the 8 Ball.
+- UI: Removed the top bar clock.
 
 ## [0.2.1] - 2026-12-02
 
@@ -508,7 +536,8 @@ Initial release 🐈
 [semantic versioning]: https://semver.org/spec/v2.0.0.html
 
 <!-- Versions -->
-[Unreleased]: https://github.com/droserasprout/slopworld/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/droserasprout/slopworld/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/droserasprout/slopworld/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/droserasprout/slopworld/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/droserasprout/slopworld/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/droserasprout/slopworld/compare/v0.1.2...v0.1.3

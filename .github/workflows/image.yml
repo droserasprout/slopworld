@@ -33,7 +33,7 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          image="ghcr.io/${OWNER,,}/slopd"
+          image="ghcr.io/${OWNER,,}/slopworld"
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             [[ "$GITHUB_REF" == refs/heads/main ]] || exit 1
             version="$(python3 -m tools.version.metadata "$RELEASE_TAG")"

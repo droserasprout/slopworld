@@ -56,7 +56,7 @@ To compile without installing, choose a target:
 | `just daemon-build` | Daemon and CLI |
 | `just client-build` | Client bundle in `web/dist` |
 | `just client-bundle DIR` | Client bundle in an emptied `DIR`, for `SLOPWORLD_DIST` |
-| `just docker-image` | Sidecar container image `slopd:local` from `docker/Dockerfile` (uses `CONTAINER`, default `podman`) |
+| `just docker-image` | Sidecar container image `slopworld:local` from `docker/Dockerfile` (uses `CONTAINER`, default `podman`) |
 
 Builds use Debug mode by default. Use `just BUILD=release build` for Release.
 A Release `slopd` embeds the web client: the bundle in `SLOPWORLD_DIST` if set (the build

@@ -169,16 +169,16 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
     def test_docker_image_builds_from_the_checkout_root(self) -> None:
         self.run_python_tools()
         self.env['CONTAINER'] = 'container'
-        self.run_recipe('docker-image', 'slopd:test')
+        self.run_recipe('docker-image', 'slopworld:test')
         (call,) = self.calls('container')
         self.assertEqual(call['cwd'], str(ROOT))
         self.assertEqual(call['args'][0], 'build')
         self.assertEqual(call['args'][-1], '.')
         self.assertIn('docker/Dockerfile', call['args'])
-        self.assertIn('slopd:test', call['args'])
+        self.assertIn('slopworld:test', call['args'])
         self.assertFalse(any(arg.startswith('SLOPWORLD_BUILD_VERSION') for arg in call['args']))
         self.log.unlink()
-        self.run_recipe('VERSION=1.2.3', 'docker-image', 'slopd:test')
+        self.run_recipe('VERSION=1.2.3', 'docker-image', 'slopworld:test')
         (call,) = self.calls('container')
         self.assertIn('SLOPWORLD_BUILD_VERSION=1.2.3', call['args'])
 

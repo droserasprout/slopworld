@@ -63,12 +63,12 @@ docker compose up -d
 ```
 
 The first start creates `config.toml` with a random token in the config directory
-and pulls `ghcr.io/droserasprout/slopd`. `SLOPD_VERSION` in `.env` selects a release
+and pulls `ghcr.io/droserasprout/slopworld`. `SLOPD_VERSION` in `.env` selects a release
 tag; the default is `latest`. To build the image from your checkout instead, run
 `docker compose build` (or `just docker-image`) before `up`.
 
 Before running agents, extend the image with your Linux agent CLIs and their
-dependencies: write a Dockerfile `FROM ghcr.io/droserasprout/slopd`, install the
+dependencies: write a Dockerfile `FROM ghcr.io/droserasprout/slopworld`, install the
 tools, and point `image:` in `compose.yaml` at the result. Tools installed this way
 survive container replacement.
 

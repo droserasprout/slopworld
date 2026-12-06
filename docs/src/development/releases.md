@@ -25,7 +25,7 @@ builds Arch, Debian, and Fedora packages for x86_64, and Debian and Fedora packa
 for ARM64 on a native ARM runner. The test workflow runs the Rust tests on both
 architectures. An assemble job combines the packages with the standalone
 `install.py` installer, release notes, `SHA256SUMS`, and `release.json`. A tagged release also
-publishes the multi-architecture container image `ghcr.io/droserasprout/slopd`
+publishes the multi-architecture container image `ghcr.io/droserasprout/slopworld`
 from `docker/Dockerfile`, tagged with the version and `latest`. Native
 packages compile in their distribution containers. The build consumes committed
 artwork and checks protocol outputs and the documentation book.
@@ -51,7 +51,7 @@ with incomplete assets, inspect and repair it explicitly.
 
 Run **Release** manually from the Actions page to build a preview.
 To prepare a new unreleased base version, run `just release-bump-version 0.2.0 true`.
-This leaves the human-maintained changelog untouched; tagged releases still require
+This leaves the changelog untouched; tagged releases still require
 dated release notes.
 Previews run tests and the same packaging and attestation path, using a version
 such as `0.0.7-preview-0123456789ab`. They upload a `release-<version>` workflow
@@ -78,7 +78,7 @@ integrity check. Checksums alone do not establish who built a file.
 The container image's provenance uses `.github/workflows/image.yml` as its signer:
 
 ```sh
-gh attestation verify oci://ghcr.io/droserasprout/slopd:{{#constant release_version}} \
+gh attestation verify oci://ghcr.io/droserasprout/slopworld:{{#constant release_version}} \
   --repo droserasprout/slopworld \
   --signer-workflow droserasprout/slopworld/.github/workflows/image.yml \
   --source-ref refs/tags/{{#constant release_tag}} \

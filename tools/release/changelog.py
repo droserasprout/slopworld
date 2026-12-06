@@ -1,4 +1,4 @@
-"""Read release descriptions from the human-maintained Keep a Changelog document."""
+"""Read release descriptions from the Keep a Changelog document."""
 
 import re
 from datetime import date

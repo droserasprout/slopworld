@@ -89,7 +89,7 @@ def test_image_tags_and_embedded_version_agree(
     assert result.returncode == 0
     metadata = output.read_text()
     assert f'version={expected}\n' in metadata
-    assert 'image=ghcr.io/testowner/slopd\n' in metadata
+    assert 'image=ghcr.io/testowner/slopworld\n' in metadata
     assert prepare['outputs'] == {
         'image': '${{ steps.image.outputs.image }}',
         'version': '${{ steps.image.outputs.version }}',

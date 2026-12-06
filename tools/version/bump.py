@@ -1,4 +1,4 @@
-"""Prepare product versions for a human-maintained, dated changelog release."""
+"""Prepare product versions for a dated changelog release."""
 
 import argparse
 from pathlib import Path
