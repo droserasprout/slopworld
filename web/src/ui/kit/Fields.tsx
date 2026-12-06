@@ -103,7 +103,7 @@ export function TextArea(props: {
 /** A single-value choice; drawn as the kit's menu selector (`UiSelector`). */
 export function Select<T extends string>(props: {
   value: Accessor<T>;
-  options: readonly { value: T; label: string }[];
+  options: readonly { value: T; label: string; disabled?: boolean; tip?: string }[];
   onChange: (value: T) => void;
   disabled?: boolean;
   placeholder?: string;

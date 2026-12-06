@@ -3,6 +3,7 @@
 import { For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import type { Resource } from "../../hub/resource";
+import type { Worktree } from "../../protocol/gen/slopworld_pb";
 import { Field, Select } from "../../ui/kit/Fields";
 import { useValue } from "../../ui/reactive";
 
@@ -43,6 +44,11 @@ export function ProjectField(props: {
   );
 }
 
+/** New worktrees start from a commit: the main checkout must be a repository with one. */
+export function canCreateWorktree(worktrees: readonly Pick<Worktree, "id" | "head">[]): boolean {
+  return worktrees.some(({ id, head }) => id === "main" && !!head);
+}
+
 export function WorktreeField(props: {
   project: string;
   value: string;
@@ -65,7 +71,18 @@ export function WorktreeField(props: {
               value: tree.id,
               label: tree.branch ? `${tree.name} · ${tree.branch}` : tree.name,
             })),
-          ...(props.allowNew ? [{ value: "@new", label: "Create a worktree" }] : []),
+          ...(props.allowNew
+            ? [
+                canCreateWorktree(entry()?.worktrees ?? [])
+                  ? { value: "@new", label: "Create a worktree" }
+                  : {
+                      value: "@new",
+                      label: "Create a worktree",
+                      disabled: true,
+                      tip: "This project has no Git commit to start a worktree from.",
+                    },
+              ]
+            : []),
           ...(props.value && props.value !== "@new" && !worktrees()?.some((tree) => tree.id === props.value)
             ? [{ value: props.value, label: props.value }]
             : []),

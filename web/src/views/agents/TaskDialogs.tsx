@@ -1,13 +1,14 @@
 import { createEffect, createSignal, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import { requireConnection } from "../../app/services/connection";
+import { HOST } from "../../app/services/tasks";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { Button, Checkbox, Field, Select, Status, TextArea, TextInput } from "../../ui/kit/Fields";
 import { openDialog } from "../../ui/kit/overlay";
 import { FormActions, useSubmission } from "../../ui/kit/submission";
 import { useValue } from "../../ui/reactive";
-import { ProjectField, useResource, WorktreeField } from "./forms";
+import { canCreateWorktree, ProjectField, useResource, WorktreeField } from "./forms";
 import { openTerminal, showActionError } from "./sessionUi";
 import { workerRequest } from "./workerDraft";
 
@@ -85,6 +86,7 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
   createEffect(
     () => [(entries() ?? []).find((entry) => entry.project.name === project() && !entry.error), worktree()] as const,
     ([entry, id]) => {
+      if (entry && id === "@new" && !canCreateWorktree(entry.worktrees)) setWorktree("");
       if (entry && id && id !== "@new" && !entry.worktrees.some((tree) => tree.id === id && tree.phase === "ready")) {
         setWorktree("");
       }
@@ -103,7 +105,7 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
           requireConnection(hub, generation);
           const { commit } = await hub.call("worktreePreview", "POST", {
             body: { project, base },
-            caller: caller || undefined,
+            caller: caller || HOST,
           });
           requireConnection(hub, generation);
           if (!commit) throw new Error("The daemon did not return a base revision.");

@@ -96,10 +96,12 @@ export function CardWindow(props: {
       props.onError(`Could not attach task ${task}. ${describeError(failure)}`),
     );
   };
-  const delegate = () => openAssignmentDialog(props.card.assignee, { body: props.card.title, created: attach });
+  /** A task prefilled from the card: its title, then the description as currently edited. */
+  const brief = () => [props.card.title, description().trim()].filter(Boolean).join("\n\n");
+  const delegate = () => openAssignmentDialog(props.card.assignee, { body: brief(), created: attach });
   const spawn = (anchor: HTMLElement) => {
     const name = projectName();
-    const open = (project: string) => openWorkerDialog(project, undefined, { body: props.card.title, created: attach });
+    const open = (project: string) => openWorkerDialog(project, undefined, { body: brief(), created: attach });
     if (name) open(name);
     else
       openMenuUnder(
