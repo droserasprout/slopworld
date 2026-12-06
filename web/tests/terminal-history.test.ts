@@ -182,6 +182,19 @@ describe("history view (TerminalPanel.Scrolling)", () => {
     expect(scrolls().at(-1)!.off).toBe(18);
   });
 
+  it("asks again when a capture no longer fits the screen", () => {
+    const { feed, scrolls, reply } = setup();
+    reply();
+    feed.scrollBy(10);
+    const sent = scrolls().length;
+    const request = scrolls()[1]!;
+    // A capture taken before a resize settles: its rows do not match the live screen.
+    feed.receive(
+      view(["x", "y", "z"], { rows: 3, off: request.off, requestId: request.requestId, history: 30, scrolled: 30n }),
+    );
+    expect(scrolls().length).toBe(sent + 1);
+  });
+
   it("keeps rows through repaints at a full scrollback and follows real scrolls", () => {
     const { feed, reply, repaint, output, scrolls } = setup(100, 4, 100);
     reply();

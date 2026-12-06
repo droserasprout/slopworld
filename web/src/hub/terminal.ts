@@ -3,10 +3,11 @@
 //!
 //! History scrolling: the reading position is local
 //! and fractional, and the view is assembled from rows already received
-//! (`HistoryRows`), so a touchpad moves without waiting for the daemon. One capture is
-//! in flight at a time: first what the view lacks, then up to eight screens of
-//! lookahead in the direction of travel. A live pane warms the first window once so
-//! the first scroll is already local.
+//! (`HistoryRows`), so a touchpad moves without waiting for the daemon. Up to three
+//! captures per terminal are in flight, within the hub's budget for the whole socket:
+//! first what the view lacks, then up to eight screens of lookahead in the direction
+//! of travel. A live pane warms the first window once so the first scroll is already
+//! local.
 
 import type { ClientPayload } from "../protocol/wire";
 import type { Frame } from "../terminal/frames";
@@ -35,6 +36,15 @@ const HISTORY_TIMEOUT_MS = 1500;
  * four per connection and drops the rest; leave one for other panes.
  */
 const HISTORY_IN_FLIGHT = 3;
+
+/** The socket's capture slots, shared by every feed (owned by the hub). */
+export interface ScrollBudget {
+  acquire(): boolean;
+  /** A capture ended. `freed` is false for one whose request never left. */
+  release(owner: TerminalFeed, freed: boolean): void;
+}
+
+const UNLIMITED: ScrollBudget = { acquire: () => true, release: () => undefined };
 let nextRequestId = 0n;
 
 const MAX_HISTORY = 10_000;
@@ -105,6 +115,7 @@ export class TerminalFeed {
     private readonly send: (payload: ClientPayload) => boolean,
     private readonly clock: HubClock,
     private readonly scrollbackLimit: () => number | undefined,
+    private readonly scrolls: ScrollBudget = UNLIMITED,
   ) {}
 
   retain(): void {
@@ -174,13 +185,17 @@ export class TerminalFeed {
     const pending = this.#pending.get(frame.requestId);
     if (!pending) return;
     this.clock.clearTimeout(pending.timer);
-    this.#pending.delete(frame.requestId);
+    this.#settle(frame.requestId);
     const live = this.live.get();
     if (pending.epoch !== this.#epoch || !live) {
       this.#pump();
       return;
     }
-    if (live.altScreen || frame.cols !== live.cols || frame.rows !== live.rows) return;
+    if (live.altScreen || frame.cols !== live.cols || frame.rows !== live.rows) {
+      // The capture no longer fits; ask again for what the view lacks.
+      this.#pump();
+      return;
+    }
     if (!frame.off) {
       // The daemon has no history here (cleared or too short): back to live.
       this.followLive();
@@ -376,6 +391,11 @@ export class TerminalFeed {
     });
   }
 
+  /** Ask for history again, e.g. after another feed freed a capture slot. */
+  pumpHistory(): void {
+    this.#pump();
+  }
+
   /** What the view lacks first, then lookahead; a live pane warms one window once. */
   #pump(): void {
     const live = this.live.get();
@@ -384,9 +404,9 @@ export class TerminalFeed {
     if (!max) return;
     if (!this.#pos) {
       if (this.#pending.size || this.#warmed || live.appMouse || live.rows < 2) return;
-      this.#warmed = true;
       const offset = this.#rows.prefetchOffset(0, live.rows, true, max);
-      if (offset !== undefined) this.#request(offset);
+      // A warm-up without a free slot waits for one.
+      if (offset === undefined || this.#request(offset)) this.#warmed = true;
       return;
     }
     while (this.#pending.size < HISTORY_IN_FLIGHT) {
@@ -407,19 +427,32 @@ export class TerminalFeed {
   }
 
   #request(off: number): boolean {
+    if (!this.scrolls.acquire()) return false;
     const requestId = ++nextRequestId;
-    if (!this.send({ case: "scroll", value: { name: this.name, off, requestId } })) return false;
+    if (!this.send({ case: "scroll", value: { name: this.name, off, requestId } })) {
+      this.scrolls.release(this, false);
+      return false;
+    }
     const timer = this.clock.setTimeout(() => {
-      if (!this.#pending.delete(requestId)) return;
+      if (!this.#settle(requestId)) return;
       this.#pump();
     }, HISTORY_TIMEOUT_MS);
     this.#pending.set(requestId, { off, epoch: this.#epoch, timer });
     return true;
   }
 
+  /** Forget one outstanding capture and return its slot to the socket budget. */
+  #settle(requestId: bigint): boolean {
+    if (!this.#pending.delete(requestId)) return false;
+    this.scrolls.release(this, true);
+    return true;
+  }
+
   #cancelScroll(): void {
-    for (const pending of this.#pending.values()) this.clock.clearTimeout(pending.timer);
-    this.#pending.clear();
+    for (const [requestId, pending] of [...this.#pending]) {
+      this.clock.clearTimeout(pending.timer);
+      this.#settle(requestId);
+    }
   }
 
   #forgetRows(): void {

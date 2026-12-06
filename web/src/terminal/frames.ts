@@ -64,7 +64,10 @@ export function applyDelta(
   return after;
 }
 
-/** Per-socket live baselines. Create a fresh instance for every connection. */
+/**
+ * Per-socket live baselines. Create a fresh instance for every connection and expand
+ * every live frame it carries, shown or not; a baseline lives as long as its socket.
+ */
 export class LiveDeltas {
   readonly #baselines = new Map<string, { seq: bigint; lines: readonly string[] }>();
 
@@ -83,10 +86,6 @@ export class LiveDeltas {
     }
     this.#baselines.set(view.name, { seq: view.seq, lines });
     return lines;
-  }
-
-  forget(name: string): void {
-    this.#baselines.delete(name);
   }
 }
 

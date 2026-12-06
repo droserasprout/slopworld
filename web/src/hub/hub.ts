@@ -11,7 +11,12 @@
 //!   it and the daemon pushes it whole after each change, so it is applied directly; an
 //!   HTTP read is only for a caller that needs one started after its own request.
 //! - A catalog push supersedes any HTTP read that started before it.
-//! - Row-delta baselines belong to one socket; a desynchronized delta closes it.
+//! - Messages that reach the attempt being connected before its socket commits are
+//!   kept and replayed after the commit; a transport may deliver them that early.
+//! - Row-delta baselines belong to one socket and follow its wire: every live frame
+//!   updates its pane's baseline, open or not, so a delta already in flight across an
+//!   unsub or a new run still applies. A desynchronized delta closes the socket.
+//! - Protocol-error reconnects back off like lost sockets until a connection stays up.
 
 import { fromBinary } from "@bufbuild/protobuf";
 import { writeClipboard } from "../platform/clipboard";
@@ -27,8 +32,8 @@ import { type CallOptions, call, type ReplyOf, type RouteMethod, type RouteName 
 import { type ClientPayload, decodeEvent, describeError, encodeClient } from "../protocol/wire";
 import { DeltaError, type Frame, LiveDeltas, toFrame } from "../terminal/frames";
 import type { DaemonSocket, Transport } from "../transport/types";
-import { type HistoryAnchor, TerminalFeed } from "./terminal";
-import { Value } from "./value";
+import { type HistoryAnchor, type ScrollBudget, TerminalFeed } from "./terminal";
+import { notify, Value } from "./value";
 
 export type ConnectionStatus =
   | { kind: "connecting"; attempt: number }
@@ -51,6 +56,10 @@ const browserClock: HubClock = {
 
 const RETRY_MIN_MS = 500;
 const RETRY_MAX_MS = 5000;
+/** A connection up this long resets the retry backoff. */
+const STABLE_MS = 10_000;
+/** History captures the daemon queues per connection; it drops any beyond them. */
+const SCROLLS_IN_FLIGHT = 4;
 /** Closed terminals whose last screen is kept for reopening. */
 const LAST_FRAMES = 32;
 
@@ -80,7 +89,11 @@ export class Hub {
   #live: Live | null = null;
   #attempt = 0;
   #retry: unknown = null;
+  #stable: unknown = null;
+  /** Messages for the attempt being connected that arrived before its commit. */
+  #early: { generation: number; messages: Uint8Array[] } | null = null;
   #catalogRevision = 0;
+  #scrollsInFlight = 0;
   readonly #feeds = new Map<string, TerminalFeed>();
   readonly #lastFrames = new Map<string, Frame>();
   /** Reading positions of closed terminals, with the connection they belong to. */
@@ -102,6 +115,8 @@ export class Hub {
 
   stop(): void {
     this.#generation++;
+    this.#early = null;
+    this.#cancelStable();
     this.#cancelRetry();
     if (this.#live) this.#discardHeld(this.#live);
     this.#live?.socket.close();
@@ -110,12 +125,24 @@ export class Hub {
     this.status.set({ kind: "stopped" });
   }
 
-  /** Close the current socket and reconnect immediately, e.g. after a protocol error. */
+  /** Close the current socket, or skip a pending retry, and reconnect immediately. */
   reconnect(reason: string): void {
     const live = this.#live;
-    if (!live) return;
+    if (live) {
+      live.socket.close();
+      this.#lost(live.generation, reason, 0);
+    } else if (this.status.get().kind === "offline") {
+      void this.#connect();
+    }
+  }
+
+  /**
+   * Reconnect after a frame this client cannot handle. The daemon may send it again on
+   * every socket, so only the first one after a stable connection is immediate.
+   */
+  #protocolError(live: Live, reason: string): void {
     live.socket.close();
-    this.#lost(live.generation, reason, 0);
+    this.#lost(live.generation, reason, this.#attempt === 0 ? 0 : undefined);
   }
 
   async #connect(): Promise<void> {
@@ -124,6 +151,7 @@ export class Hub {
     this.#attempt++;
     this.status.set({ kind: "connecting", attempt: this.#attempt });
     this.capabilities.set(null);
+    this.#early = { generation, messages: [] };
 
     let socket: DaemonSocket;
     try {
@@ -141,15 +169,24 @@ export class Hub {
     }
 
     // Commit the connection, then restore everything that belongs to a socket.
+    const early = this.#early?.generation === generation ? this.#early.messages : [];
+    this.#early = null;
     this.#live = { generation, socket, deltas: new LiveDeltas(), held: [] };
     if (this.endpointIdentity.get() !== socket.endpointIdentity) {
       this.health.set(null);
-      // Another daemon's sessions must not show until its own catalog arrives.
+      // Another daemon's sessions and screens must not show until its own arrive.
       this.sessionsKnown.set(false);
       this.sessions.set([]);
+      this.#lastFrames.clear();
+      this.terminalTitles.set(new Map());
       this.endpointIdentity.set(socket.endpointIdentity);
     }
-    this.#attempt = 0;
+    // Backoff resets only once the connection proves stable, so a daemon that sends
+    // something this client rejects on every socket is not reconnected in a tight loop.
+    this.#stable = this.clock.setTimeout(() => {
+      this.#stable = null;
+      if (this.#live?.generation === generation) this.#attempt = 0;
+    }, STABLE_MS);
     this.status.set({ kind: "connected" });
     for (const feed of this.#feeds.values()) {
       this.#send({ case: "sub", value: { name: feed.name, rowDelta: true } });
@@ -157,7 +194,9 @@ export class Hub {
     }
     // The catalog needs no read: every socket's first messages carry it.
     void this.#refreshHealth(generation, socket.health);
-    for (const listener of [...this.#connectListeners]) listener(generation);
+    notify(this.#connectListeners, generation);
+    // Deliver what arrived before the commit in order, as if it had arrived after.
+    for (const bytes of early) this.#receive(generation, bytes);
   }
 
   /** Current connection generation; async work compares it before publishing. */
@@ -209,6 +248,8 @@ export class Hub {
   #lost(generation: number, reason: string, delayOverride?: number): void {
     if (generation !== this.#generation) return;
     this.#generation++;
+    this.#early = null;
+    this.#cancelStable();
     if (this.#live) this.#discardHeld(this.#live);
     this.#live = null;
     this.capabilities.set(null);
@@ -226,16 +267,24 @@ export class Hub {
     this.#retry = null;
   }
 
+  #cancelStable(): void {
+    if (this.#stable !== null) this.clock.clearTimeout(this.#stable);
+    this.#stable = null;
+  }
+
   // ---- inbound ---------------------------------------------------------------
 
   #receive(generation: number, bytes: Uint8Array): void {
     const live = this.#live;
-    if (!live || live.generation !== generation) return;
+    if (!live || live.generation !== generation) {
+      if (this.#early?.generation === generation) this.#early.messages.push(bytes);
+      return;
+    }
     let event: Event;
     try {
       event = decodeEvent(bytes);
     } catch (error) {
-      this.reconnect(`undecodable event: ${describeError(error)}`);
+      this.#protocolError(live, `undecodable event: ${describeError(error)}`);
       return;
     }
     const payload = event.payload;
@@ -268,23 +317,25 @@ export class Hub {
     }
     if (payload.case) {
       const listeners = this.#eventListeners.get(payload.case);
-      if (listeners) for (const listener of [...listeners]) (listener as (value: unknown) => void)(payload.value);
+      if (listeners) notify(listeners as Set<(value: unknown) => void>, payload.value);
     }
   }
 
   #screen(live: Live, view: ScreenView): void {
-    const feed = this.#feeds.get(view.name);
-    if (!feed) return;
+    // Expand before the feed lookup: the daemon's baseline is the last frame it sent,
+    // whether or not a pane still shows it.
     let lines: readonly string[];
     try {
       lines = live.deltas.expand(view);
     } catch (error) {
       if (error instanceof DeltaError) {
-        this.reconnect(error.message);
+        this.#protocolError(live, error.message);
         return;
       }
       throw error;
     }
+    const feed = this.#feeds.get(view.name);
+    if (!feed) return;
     const frame = toFrame(view, lines, feed.live.get() ?? undefined);
     feed.receive(frame);
     if (!frame.off && !frame.requestId) this.#terminalTitle(view.name, frame.title);
@@ -337,7 +388,6 @@ export class Hub {
       const started = run !== undefined && run !== feed.runId && !subscribedToListedRuns;
       feed.setRun(run);
       if (started) {
-        this.#live?.deltas.forget(feed.name);
         this.#send({ case: "sub", value: { name: feed.name, rowDelta: true } });
       }
       if (changed) {
@@ -374,6 +424,7 @@ export class Hub {
         (payload) => this.#send(payload),
         this.clock,
         () => this.capabilities.get()?.terminal?.scrollbackLines,
+        this.#scrollBudget,
       );
       feed.setRun(this.sessions.get().find((session) => session.name === name)?.runtime?.runId);
       this.#feeds.set(name, feed);
@@ -406,11 +457,27 @@ export class Hub {
         }
         this.#terminalTitle(name, "");
         owned.connectionReset(false);
-        this.#live?.deltas.forget(name);
         this.#send({ case: "unsub", value: { name } });
       },
     };
   }
+
+  /**
+   * One history budget for every feed on the socket: the daemon queues a few captures
+   * per connection, and warm-ups plus scrolling panes would otherwise exceed it.
+   */
+  readonly #scrollBudget: ScrollBudget = {
+    acquire: () => {
+      if (this.#scrollsInFlight >= SCROLLS_IN_FLIGHT) return false;
+      this.#scrollsInFlight++;
+      return true;
+    },
+    release: (owner, freed) => {
+      this.#scrollsInFlight = Math.max(0, this.#scrollsInFlight - 1);
+      if (!freed) return;
+      for (const feed of [...this.#feeds.values()]) if (feed !== owner) feed.pumpHistory();
+    },
+  };
 
   #send(payload: ClientPayload): boolean {
     const live = this.#live;
@@ -441,13 +508,21 @@ export class Hub {
     }
   }
 
-  /** Send the input held for this socket's first session list, naming the runs it reported. */
+  /**
+   * Send the input held for this socket's first session list, naming the runs it
+   * reported. Typed input follows the session to its current run; an image upload is
+   * bound to the run it was pasted into and is dropped unless that run is current.
+   */
   #releaseInput(live: Live): void {
     const held = live.held;
     live.held = null;
     for (const payload of held ?? []) {
       if (payload?.case === "keys") payload.value.runId = this.#runOf(payload.value.name);
-      else if (payload?.case === "paste") payload.value.runId = this.#runOf(payload.value.name);
+      else if (payload?.case === "paste") {
+        const run = this.#runOf(payload.value.name);
+        if (payload.value.imageData?.length && payload.value.runId !== run) continue;
+        payload.value.runId = run;
+      }
       live.socket.send(encodeClient(payload));
     }
   }
