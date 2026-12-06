@@ -140,9 +140,12 @@ export function promptText(options: TextPromptOptions): () => void {
 function TextForm(props: { options: TextPromptOptions; close: () => void }) {
   const [error, setError] = createSignal<string | null>(null);
   const submit = useSubmission();
-  let current = props.options.initial ?? "";
+  // The field shows this draft: `disabled` shares the input's grouped binding, so a
+  // seed-only `initial` would be written back over the typed text while busy, and a
+  // failed submit would leave an empty field that still submits the hidden draft.
+  const [draft, setDraft] = createSignal(props.options.initial ?? "");
   const accept = () => {
-    const text = current;
+    const text = draft();
     const problem = props.options.validate?.(text) ?? null;
     setError(problem);
     if (problem !== null) return;
@@ -161,13 +164,13 @@ function TextForm(props: { options: TextPromptOptions; close: () => void }) {
         <p class="dialog-note">{props.options.note}</p>
       </Show>
       <TextInput
-        initial={props.options.initial}
+        value={draft()}
         placeholder={props.options.placeholder}
         monospace={props.options.monospace}
         disabled={submit.busy()}
         autofocus
         onInput={(text) => {
-          current = text;
+          setDraft(text);
           if (error()) setError(null);
         }}
       />

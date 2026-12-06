@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
@@ -191,6 +191,55 @@ test("a Git diff runs through delta with its own line numbers", async ({ page })
   } finally {
     await git("rm", "--quiet", "-f", "delta.txt");
     await git("commit", "--quiet", "-m", "Remove delta.txt");
+  }
+});
+
+test("a failed commit keeps the typed message, and the retry checks what the field shows", async ({ page }) => {
+  const file = join(checkout(), "prompt-draft.txt");
+  await writeFile(file, "draft\n");
+  await git("add", "prompt-draft.txt");
+  try {
+    await page.locator(".sidebar-tabs").getByRole("button", { name: "Git" }).click();
+    const panel = page.getByRole("region", { name: "Git" });
+    const heading = panel.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
+    await heading.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Refresh", exact: true }).click();
+    await expect(panel.locator(".browse-row").filter({ hasText: "prompt-draft.txt" })).toBeVisible();
+    await heading.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Commit staged changes" }).click();
+    const dialog = page.getByRole("dialog", { name: /^Commit / });
+    const field = dialog.getByRole("textbox");
+    await field.fill("First careful message");
+
+    // Unstaged behind the dialog's back: the daemon refuses the commit.
+    await git("reset", "--quiet", "prompt-draft.txt");
+    await dialog.getByRole("button", { name: "Commit" }).click();
+    await expect(dialog.locator(".status-line.error")).toBeVisible();
+    await expect(field).toHaveValue("First careful message");
+
+    // The retry checks exactly the text the field shows: an emptied field is refused,
+    // not committed with the earlier hidden message.
+    await git("add", "prompt-draft.txt");
+    await field.fill("");
+    await dialog.getByRole("button", { name: "Commit" }).click();
+    await expect(dialog.locator(".status-line.error")).toHaveText("Enter a commit message.");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+    // The fixture checkout may have no commits at all.
+    const log = await git("log", "--format=%s").catch(() => ({ stdout: "" }));
+    expect(log.stdout).not.toContain("First careful message");
+  } finally {
+    const committed = await git("cat-file", "-e", "HEAD:prompt-draft.txt").then(
+      () => true,
+      () => false,
+    );
+    if (committed) {
+      await git("rm", "--quiet", "-f", "prompt-draft.txt");
+      await git("commit", "--quiet", "-m", "Remove prompt-draft.txt");
+    } else {
+      await git("reset", "--quiet", "--", "prompt-draft.txt");
+      await rm(file, { force: true });
+    }
   }
 });
 
