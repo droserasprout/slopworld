@@ -176,3 +176,8 @@ def test_real_rpm_archive_round_trip(package_inputs: Path, tmp_path: Path) -> No
     assert (extracted / 'usr/share/licenses/slopctl/LICENSE').is_file()
     assert (extracted / 'usr/bin/slopctl').stat().st_mode & 0o777 == 0o755
     assert not (extracted / 'usr/lib/systemd').exists()
+
+
+def test_the_daemon_requires_the_cli_from_the_same_release() -> None:
+    spec = (Path(__file__).parents[2] / 'packaging/fedora/slopd.spec').read_text()
+    assert 'slopctl = %{version}-%{release}' in spec

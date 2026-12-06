@@ -129,3 +129,9 @@ def test_real_debian_archive_round_trip(package_inputs: Path, tmp_path: Path) ->
 
     with tarfile.open(fileobj=io.BytesIO(tar_result.stdout)) as contents:
         assert all(member.uid == 0 and member.gid == 0 for member in contents.getmembers())
+
+
+def test_the_daemon_requires_the_cli_from_the_same_release() -> None:
+    template = (Path(__file__).parents[2] / 'packaging/debian/slopd.control').read_text()
+    control = template.format(version='1.2.3-1', architecture='amd64', shared_libraries='libc6')
+    assert 'slopctl (= 1.2.3-1),' in control
