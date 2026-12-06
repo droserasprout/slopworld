@@ -261,7 +261,8 @@ async fn saved_board_and_attachment_permissions_apply_to_the_same_credential() {
             State(app),
             Extension(cap),
             Query(BoardFilter {
-                task: Some("assignment".into())
+                task: Some("assignment".into()),
+                since: None,
             })
         )
         .await
@@ -290,6 +291,7 @@ async fn reverse_lookup_and_mutations_only_expose_selected_boards() {
             Extension(cap),
             Query(BoardFilter {
                 task: Some("assignment".into()),
+                since: None,
             }),
         )
     };
@@ -469,4 +471,30 @@ async fn pictures_above_the_default_body_limit_round_trip_for_readers_of_their_b
         fetch(reviewer, own_id).await.unwrap_err().0,
         StatusCode::NOT_FOUND
     );
+}
+
+#[tokio::test]
+async fn only_unscoped_reads_are_conditional() {
+    let app = board_app().await;
+    let read = |cap: Cap, since: Option<String>| {
+        get_boards(
+            State(app.clone()),
+            Extension(cap),
+            Query(BoardFilter { task: None, since }),
+        )
+    };
+    let full = read(Cap::Root, None).await.unwrap().0;
+    assert!(!full.revision.is_empty());
+    let same = read(Cap::Root, Some(full.revision.clone()))
+        .await
+        .unwrap()
+        .0;
+    assert!(same.unchanged && same.boards.is_empty() && same.can_admin);
+    // Permissions shape a scoped view outside the store revision.
+    let scoped = read(scoped("reviewer"), Some(full.revision))
+        .await
+        .unwrap()
+        .0;
+    assert!(!scoped.unchanged && scoped.revision.is_empty());
+    assert_eq!(scoped.boards.len(), 1);
 }

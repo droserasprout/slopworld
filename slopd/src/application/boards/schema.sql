@@ -56,3 +56,8 @@ CREATE TABLE IF NOT EXISTS attachments (
     timestamp_ms INTEGER NOT NULL, data BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS attachments_card ON attachments(card, timestamp_ms);
+-- One row: a random store identity and a counter that each transaction changing rows bumps.
+CREATE TABLE IF NOT EXISTS board_revision (
+    id INTEGER PRIMARY KEY CHECK (id = 0), store TEXT NOT NULL, counter INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO board_revision(id,store,counter) VALUES(0, lower(hex(randomblob(8))), 0);

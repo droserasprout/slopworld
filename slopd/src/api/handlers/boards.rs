@@ -14,13 +14,15 @@ type Scope = Option<(AgentPermissions, Option<String>)>;
 #[derive(serde::Deserialize)]
 pub(crate) struct BoardFilter {
     pub(crate) task: Option<String>,
+    /// A revision from an earlier read; an equal current one answers `unchanged`.
+    pub(crate) since: Option<String>,
 }
 pub(crate) async fn get_boards(
     State(app): State<App>,
     Extension(cap): Extension<Cap>,
     Query(filter): Query<BoardFilter>,
 ) -> ApiResult<wire::BoardCatalog> {
-    access(app, cap, None, filter.task).await
+    access(app, cap, Request::Read(filter)).await
 }
 
 pub(crate) async fn edit_board(
@@ -28,26 +30,37 @@ pub(crate) async fn edit_board(
     Extension(cap): Extension<Cap>,
     Proto(edit): Proto<wire::BoardEdit>,
 ) -> ApiResult<wire::BoardCatalog> {
-    access(app, cap, Some(edit), None).await
+    access(app, cap, Request::Edit(edit)).await
 }
 
-async fn access(
-    app: App,
-    cap: Cap,
-    edit: Option<wire::BoardEdit>,
-    task: Option<String>,
-) -> ApiResult<wire::BoardCatalog> {
+enum Request {
+    Read(BoardFilter),
+    Edit(wire::BoardEdit),
+}
+
+async fn access(app: App, cap: Cap, request: Request) -> ApiResult<wire::BoardCatalog> {
     app.sessions
         .clone()
         .owned_session_read_operation(async move {
             let projects =
                 crate::application::boards::identities(&*app.config_authority.read_config().await);
-            let scope = agent_scope(&app, &cap, &projects, edit.as_ref()).await?;
-            let edit = edit.map(|e| (e, cap.principal().unwrap_or("host").to_owned()));
+            let edit = match &request {
+                Request::Edit(edit) => Some(edit),
+                Request::Read(_) => None,
+            };
+            let scope = agent_scope(&app, &cap, &projects, edit).await?;
             let boards = &app.services.boards;
-            let mut catalog = match task {
-                Some(id) => boards.linked_cards(projects, id).await,
-                None => boards.run(projects, edit).await,
+            let mut catalog = match request {
+                // A scoped view also depends on the agent's permissions, which the
+                // store revision does not cover, so it is never conditional.
+                Request::Read(filter) => {
+                    let known = filter.since.filter(|_| scope.is_none());
+                    boards.read(projects, filter.task, known).await
+                }
+                Request::Edit(edit) => {
+                    let author = cap.principal().unwrap_or("host").to_owned();
+                    boards.run(projects, Some((edit, author))).await
+                }
             }
             .map_err(|e| err(StatusCode::CONFLICT, format!("{e:#}")))?;
             let level = scope
@@ -56,6 +69,7 @@ async fn access(
             catalog.can_write = level >= crate::config::BoardAccess::Write;
             catalog.can_admin = level == crate::config::BoardAccess::Admin;
             if let Some((permissions, project)) = scope {
+                catalog.revision.clear();
                 catalog
                     .boards
                     .retain(|b| permissions.sees_board(&b.id, project.as_deref()));

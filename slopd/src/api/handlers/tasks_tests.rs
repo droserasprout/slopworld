@@ -200,6 +200,7 @@ async fn completed_assignment_is_read_through_its_card_link_and_reverse_lookup()
         Extension(Cap::Root),
         Query(BoardFilter {
             task: Some(task.id.clone()),
+            since: None,
         }),
     )
     .await

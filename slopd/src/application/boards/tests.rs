@@ -592,7 +592,7 @@ async fn reads_proceed_while_another_connection_holds_the_write_lock() {
     let reads = async {
         let catalog = store.run(projects.clone(), None).await.unwrap();
         store
-            .linked_cards(projects.clone(), "task".into())
+            .read(projects.clone(), Some("task".into()), None)
             .await
             .unwrap();
         store.sync_projects(projects.clone()).await.unwrap();
@@ -641,4 +641,115 @@ async fn a_read_that_must_archive_waits_for_a_concurrent_writer() {
         })
         .unwrap();
     assert_eq!(archived, 1);
+}
+
+#[test]
+fn a_board_read_costs_the_same_queries_for_any_number_of_cards() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    let tx = db.transaction().unwrap();
+    ensure_board(&tx, "root", "Root", "root").unwrap();
+    ensure_board(&tx, "other", "Other", "other").unwrap();
+    let columns: Vec<_> = snapshot::read(&tx).unwrap().boards[0]
+        .columns
+        .iter()
+        .map(|c| c.id.clone())
+        .collect();
+    for n in 0..50 {
+        let mut edit = BoardEdit {
+            board: "root".into(),
+            action: "add-card".into(),
+            column: columns[n % columns.len()].clone(),
+            text: format!("Card {n}"),
+            ..Default::default()
+        };
+        edits::apply(&tx, &edit, "host").unwrap();
+        edit.card = format!("root-{}", n + 1);
+        for (action, text) in [
+            ("comment", "Looks right"),
+            ("label", "perf"),
+            ("add-check", "Measure"),
+        ] {
+            edit.action = action.into();
+            edit.text = text.into();
+            edits::apply(&tx, &edit, "host").unwrap();
+        }
+    }
+    snapshot::QUERIES.with(|count| count.set(0));
+    let catalog = snapshot::read(&tx).unwrap();
+    let issued = snapshot::QUERIES.with(std::cell::Cell::get);
+    let board = &catalog.boards[0];
+    assert_eq!(board.id, "root");
+    assert!(catalog.boards[1].columns.iter().all(|c| c.cards.is_empty()));
+    let cards: Vec<_> = board.columns.iter().flat_map(|c| &c.cards).collect();
+    assert_eq!(cards.len(), 50);
+    // Each card keeps its own details, and columns keep their order.
+    assert!(cards.iter().all(|card| card.comments.len() == 1
+        && card.labels == ["perf"]
+        && card.checklist.len() == 1
+        && card.activity.len() == 2));
+    assert_eq!(board.columns[1].cards[0].title, "Card 1");
+    assert_eq!(board.columns[1].cards[1].title, "Card 5");
+    assert!(issued <= 10, "{issued} queries");
+}
+
+#[tokio::test]
+async fn conditional_reads_skip_unchanged_boards_across_restarts() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("boards.sqlite");
+    let store = Store::new(path.clone());
+    let projects = vec![("root".to_owned(), "Root".to_owned())];
+    let catalog = enable_project_boards(&store, &projects).await;
+    let read = |store: Store, known: Option<String>| {
+        let projects = projects.clone();
+        async move { store.read(projects, None, known).await.unwrap() }
+    };
+    let first = read(store.clone(), None).await;
+    assert_eq!(first.revision, catalog.revision);
+    assert!(!first.unchanged && first.boards.len() == 1);
+    let same = read(store.clone(), Some(first.revision.clone())).await;
+    assert!(same.unchanged && same.boards.is_empty());
+    assert_eq!(same.revision, first.revision);
+
+    // A rejected edit rolls back with the revision; a committed one moves it.
+    let mut edit = BoardEdit {
+        action: "rename-column".into(),
+        board: "root".into(),
+        column: first.boards[0].columns[0].id.clone(),
+        ..Default::default()
+    };
+    let edited = |edit: BoardEdit| {
+        let (store, projects) = (store.clone(), projects.clone());
+        async move { store.run(projects, Some((edit, "host".into()))).await }
+    };
+    edited(edit.clone()).await.unwrap_err();
+    assert!(
+        read(store.clone(), Some(first.revision.clone()))
+            .await
+            .unchanged
+    );
+    edit.text = "Ideas".into();
+    let renamed = edited(edit).await.unwrap();
+    assert_ne!(renamed.revision, first.revision);
+    let changed = read(store.clone(), Some(first.revision.clone())).await;
+    assert!(!changed.unchanged);
+    assert_eq!(changed.revision, renamed.revision);
+    assert_eq!(changed.boards[0].columns[0].name, "Ideas");
+
+    // Archiving during a read changes the boards, so it moves the revision too.
+    let archived = store
+        .read(Vec::new(), None, Some(renamed.revision.clone()))
+        .await
+        .unwrap();
+    assert!(!archived.unchanged && archived.boards[0].archived);
+
+    // The revision is stored with the boards, so a restart keeps it.
+    drop(store);
+    let restarted = read(Store::new(path.clone()), Some(archived.revision.clone())).await;
+    assert!(restarted.unchanged);
+    // Another store never matches, even at the same counter.
+    let other = Store::new(dir.path().join("other.sqlite"));
+    let fresh = read(other, Some(archived.revision.clone())).await;
+    assert!(!fresh.unchanged);
+    assert_ne!(fresh.revision, archived.revision);
 }

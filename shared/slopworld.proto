@@ -1205,10 +1205,14 @@ message AudioOutputs {
   map<string, string> auto_devices = 3;
 }
 
+// Unscoped reads and edits set `revision`; a GET with `since=REVISION` answers `unchanged`
+// with no boards while it is current. Revisions persist with the board store.
 message BoardCatalog {
   repeated ProjectBoard boards = 1;
   bool can_write = 2;
   bool can_admin = 3;
+  string revision = 4;
+  bool unchanged = 5;
 }
 message ProjectBoard {
   string id = 1;
