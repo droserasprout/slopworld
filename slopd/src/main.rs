@@ -152,13 +152,7 @@ async fn main() -> Result<()> {
     // Warm Git caches before publishing the endpoint so initial status reads are incremental.
     git::warm_projects(git_dirs).await;
 
-    let poller = services.spawn_maintenance(m.sessions.clone(), m.clone());
-
-    // Spawn even when disabled so polling can be enabled without a restart.
-    let usage = services.spawn_usage_poll(config_authority.daemon_settings());
-
-    // Monitor the jukebox. The client selects what to play.
-    let audio = services.spawn_music_poll();
+    let loops = spawn_loops(&services, &m);
 
     // Publish discovery information only after the listener is bound.
     let app = api::router(m.clone())
@@ -182,10 +176,45 @@ async fn main() -> Result<()> {
     // would otherwise advertise a daemon that has exited.
     endpoint::remove();
 
-    poller.abort();
-    usage.abort();
-    audio.abort();
+    for running in loops {
+        running.abort();
+    }
     Ok(served?)
+}
+
+/// Start the background loops; each is watched for an early end.
+/// Usage polling runs even when disabled so it can be enabled without a restart.
+/// The music loop monitors the jukebox; the client selects what to play.
+fn spawn_loops(
+    services: &Arc<application::Services>,
+    m: &application::Application,
+) -> [tokio::task::AbortHandle; 3] {
+    [
+        (
+            "maintenance",
+            services.spawn_maintenance(m.sessions.clone(), m.clone()),
+        ),
+        (
+            "usage polling",
+            services.spawn_usage_poll(m.config_authority.daemon_settings()),
+        ),
+        ("music polling", services.spawn_music_poll()),
+    ]
+    .map(|(name, handle)| watch_loop(name, handle))
+}
+
+/// Report a background loop that ends early. These loops never return, so an exit
+/// before shutdown is a panic that would otherwise stop the service silently.
+fn watch_loop(name: &'static str, handle: tokio::task::JoinHandle<()>) -> tokio::task::AbortHandle {
+    let abort = handle.abort_handle();
+    tokio::spawn(async move {
+        match handle.await {
+            Err(error) if error.is_cancelled() => {}
+            Err(error) => tracing::error!("{name} loop panicked and stopped: {error}"),
+            Ok(()) => tracing::error!("{name} loop stopped"),
+        }
+    });
+    abort
 }
 
 /// Wait for Ctrl+C or SIGTERM to begin graceful HTTP shutdown.
