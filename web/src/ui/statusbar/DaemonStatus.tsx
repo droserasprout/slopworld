@@ -3,11 +3,11 @@
 //! above them, Reconnect and About.
 
 import { useApp } from "../../app/context";
-import { randomAdvice, randomTip } from "../../app/tips";
+import { randomTip } from "../../app/tips";
 import type { ConnectionStatus } from "../../hub/hub";
 import { toggleHelp } from "../../views/help/ShortcutHelpView";
 import { openSettings } from "../../views/settings/SettingsView";
-import { bubble, showHint } from "../kit/bubble";
+import { showHint } from "../kit/bubble";
 import { type MenuItem, openMenuUnder } from "../kit/overlay";
 import { useValue } from "../reactive";
 import logo from "./slopworld.png";
@@ -44,7 +44,6 @@ export function DaemonStatus() {
     const at = { x: event.clientX, y: event.clientY };
     const items: MenuItem[] = [
       { label: "Hint", run: () => showHint(at, randomTip) },
-      { label: "Advice", run: () => bubble.show(randomAdvice(), at) },
       { label: "Keyboard shortcuts", run: () => toggleHelp(app) },
       { label: "", separator: true },
       { label: "Daemon", detail: host() || "unknown", disabled: true },

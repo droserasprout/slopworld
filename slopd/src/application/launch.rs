@@ -50,8 +50,7 @@ impl Launches {
             return Err(error);
         }
         sessions.announce_sessions().await;
-        self.queue_errand_delivery(&session, &request.content, &request.options)
-            .await;
+        self.queue_errand_delivery(&session, &request.content).await;
         Ok(session)
     }
 
@@ -63,15 +62,11 @@ impl Launches {
         self.run_launch(request).await
     }
 
-    pub(crate) async fn queue_errand_delivery(
-        &self,
-        session: &str,
-        content: &LaunchContent,
-        options: &LaunchOptions,
-    ) {
-        let text = prepare_prompt(content, options);
-        if !text.trim().is_empty() {
-            self.sessions.queue_delivery(session, text).await;
+    pub(crate) async fn queue_errand_delivery(&self, session: &str, content: &LaunchContent) {
+        if !content.text.trim().is_empty() {
+            self.sessions
+                .queue_delivery(session, content.text.clone())
+                .await;
         }
     }
 }
@@ -110,9 +105,6 @@ pub(crate) struct ExplicitLaunch {
     pub(crate) intent: String,
     pub(crate) reader: ReaderContext,
     pub(crate) temp: bool,
-    /// Distinct tips a client may supply for `{{ random_tip }}`.
-    /// Each occurrence consumes one tip, so five occurrences receive five different tips.
-    pub(crate) random_tips: Vec<String>,
     /// Explicit unsandboxed errand execution.
     pub(crate) host: bool,
     pub(crate) agent_template: String,
@@ -263,7 +255,6 @@ pub(crate) async fn plan_explicit_launch(
             worktree: q.worktree,
             cols: q.cols,
             rows: q.rows,
-            random_tips: q.random_tips,
             context: LaunchContext {
                 intent: q.intent,
                 reader: q.reader,
@@ -290,10 +281,6 @@ pub(crate) fn routed_action_label(name: &str) -> Option<String> {
         .iter()
         .any(|prefix| name.starts_with(prefix))
         .then(|| name.to_string())
-}
-
-pub(crate) fn prepare_prompt(content: &LaunchContent, options: &LaunchOptions) -> String {
-    crate::prompt::render_prompt(&content.text, &options.random_tips)
 }
 
 #[cfg(test)]

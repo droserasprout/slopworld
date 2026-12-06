@@ -477,7 +477,7 @@ impl Workers {
                 .config
                 .project(&session.project)
                 .context("Worker project disappeared")?;
-            crate::prompt::prepare_prompt(&context.config, &session, project, prompt, &[])?
+            crate::prompt::prepare_prompt(&context.config, &session, project, prompt)?
         } else {
             body
         };

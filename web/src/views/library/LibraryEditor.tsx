@@ -175,13 +175,8 @@ function LibraryEditor(props: {
   return (
     <form class="library-form" aria-busy={saving.busy() ? "true" : "false"} onSubmit={save}>
       <fieldset disabled={saving.busy()}>
-        <Field label="Name" hint={previous && existing?.builtin ? "Saving creates a personal override." : undefined}>
-          <input
-            class="input"
-            value={draft().name ?? ""}
-            readonly={!!(previous && existing?.builtin)}
-            onInput={(e) => update({ name: e.currentTarget.value })}
-          />
+        <Field label="Name">
+          <input class="input" value={draft().name ?? ""} onInput={(e) => update({ name: e.currentTarget.value })} />
         </Field>
         <Show
           when={isTimer()}

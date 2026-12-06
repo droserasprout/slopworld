@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseAdvice, parseTips } from "../src/app/tips";
+import { parseTips } from "../src/app/tips";
 import { BubbleSequence, placeBubble } from "../src/ui/kit/bubble";
 
 class FakeClock {
@@ -41,7 +41,7 @@ describe("persona core bubble", () => {
     const clock = new FakeClock();
     const sequence = new BubbleSequence(clock);
     sequence.show("hint", { x: 0, y: 0 }, 3, () => "more");
-    sequence.show("advice", { x: 0, y: 0 });
+    sequence.show("replacement", { x: 0, y: 0 });
     expect(clock.timers.size).toBe(1);
     clock.fire();
     expect(sequence.shown.get()).toBeUndefined();
@@ -59,6 +59,5 @@ describe("persona core bubble", () => {
       "Gentlemen, behold!",
       "There is no other side.",
     ]);
-    expect(parseAdvice("It is certain.\r\n\r\nAsk again later.\n")).toEqual(["It is certain.", "Ask again later."]);
   });
 });

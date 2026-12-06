@@ -174,7 +174,7 @@ message LibraryItem {
   optional bool host = 7;
   optional string agent_template = 8;
   optional string mode = 9;
-  optional bool builtin = 10;
+  reserved 10;
   TimerConfig timer = 11;
   TimerStatus timer_status = 12;
 }
@@ -601,7 +601,7 @@ message RunReq {
   optional string text = 8;
   optional string label = 9;
   optional bool temp = 10;
-  repeated string random_tips = 11;
+  reserved 11;
   optional bool host = 12;
   optional string agent_template = 13;
   optional string like = 14;
@@ -719,7 +719,7 @@ message PasteReq {
 message PastePromptReq {
   optional string name = 1;
   optional string prompt = 2;
-  repeated string random_tips = 3;
+  reserved 3;
 }
 
 message MouseReq {
@@ -984,7 +984,7 @@ message RunWhere {
   optional uint32 rows = 2;
   optional string project = 3;
   bool temp = 4;
-  repeated string random_tips = 5;
+  reserved 5;
   optional string worktree = 6;
 }
 

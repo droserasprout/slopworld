@@ -109,7 +109,7 @@ function itemMenu(app: AppContext, item: LibraryItem): MenuItem[] {
     items.push({ label: "Choose a project", children: () => whereItems(app, item) });
   items.push({ label: "Edit", run: () => editLibraryItem(item) });
   items.push({ label: "Duplicate", run: () => editLibraryItem(item, true) });
-  if (!item.builtin) items.push({ label: "Delete", run: () => removeItem(app, item) });
+  items.push({ label: "Delete", run: () => removeItem(app, item) });
   return items;
 }
 

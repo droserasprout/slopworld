@@ -59,7 +59,6 @@ async fn socket_prompts_require_target_write_access_and_global_commands_require_
                 C::PastePrompt(wire::PastePromptReq {
                     name: Some("target".into()),
                     prompt: Some("context".into()),
-                    ..Default::default()
                 }),
                 C::Redraw(wire::RedrawReq {
                     cols: Some(93),
@@ -1626,7 +1625,7 @@ async fn root_commands_queued_behind_rotation_have_no_effect() {
     let mut input = manager.sessions.terminal_input_fixture("target", 7).await;
     manager
         .sessions
-        .paste_prompt("target", "context", vec![])
+        .paste_prompt("target", "context")
         .await
         .unwrap();
     assert!(
@@ -1660,7 +1659,6 @@ async fn root_commands_queued_behind_rotation_have_no_effect() {
         ClientMsg::PastePrompt(PastePromptReq {
             name: "target".into(),
             prompt: "context".into(),
-            random_tips: vec![],
         }),
         &manager,
         &Cap::Root,

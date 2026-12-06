@@ -7,12 +7,7 @@ use anyhow::anyhow;
 
 impl SessionRuntime {
     /// Render a prompt and paste it into this agent without submitting.
-    pub async fn paste_prompt(
-        self: &Arc<Self>,
-        name: &str,
-        prompt: &str,
-        random_tips: Vec<String>,
-    ) -> Result<()> {
+    pub async fn paste_prompt(self: &Arc<Self>, name: &str, prompt: &str) -> Result<()> {
         let cfg = self.config().await;
         let s = self
             .session_cfg(name)
@@ -22,7 +17,7 @@ impl SessionRuntime {
             .project_for(&cfg, &s)
             .await
             .ok_or_else(|| anyhow!("session {name} has no configured project"))?;
-        let text = crate::application::library::prepare_prompt(&cfg, &s, &p, prompt, &random_tips)?;
+        let text = crate::application::library::prepare_prompt(&cfg, &s, &p, prompt)?;
         drop(cfg);
         self.ensure_paste_ready(name).await?;
         self.queue_paste(name, text.into_bytes()).await;

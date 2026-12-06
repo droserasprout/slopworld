@@ -33,7 +33,7 @@ pub(crate) fn test_manager_with_socket(
         crate::config::catalog::revision(&cfg_path).ok(),
     );
     let tmux = Tmux::new(socket);
-    let library_snapshot = config.library_items_all();
+    let library_snapshot = config.library.clone();
     let workspace = Arc::new(crate::application::Workspace::from_transactions(
         configuration,
         cfg_path.with_extension("endpoint.toml"),

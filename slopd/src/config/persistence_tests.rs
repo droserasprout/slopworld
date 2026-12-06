@@ -89,7 +89,6 @@ async fn library_load_ignores_missing_directories_and_non_toml_files() {
             .collect::<Vec<_>>(),
         ["a", "z"]
     );
-    assert!(loaded.iter().all(|item| !item.builtin));
 }
 
 #[tokio::test]

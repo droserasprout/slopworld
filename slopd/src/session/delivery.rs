@@ -572,7 +572,7 @@ impl SessionRuntime {
             .project_for(cfg, session)
             .await
             .context("Prompt target has no configured project")?;
-        crate::prompt::prepare_prompt(cfg, session, &project, prompt, &[])
+        crate::prompt::prepare_prompt(cfg, session, &project, prompt)
     }
 
     pub(crate) async fn submit_scheduled_prompt(

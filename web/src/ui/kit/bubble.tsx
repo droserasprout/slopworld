@@ -58,9 +58,9 @@ export class BubbleSequence {
   }
 }
 
-export const bubble = new BubbleSequence();
+const bubble = new BubbleSequence();
 
-/** "Hint" shows two to four tips in a row; "Advice" one 8 Ball answer. */
+/** "Hint" shows two to four tips in a row. */
 export function showHint(anchor: Point, tip: () => string): void {
   bubble.show(tip(), anchor, 1 + Math.floor(Math.random() * 3), tip);
 }

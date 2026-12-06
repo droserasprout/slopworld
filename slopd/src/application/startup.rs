@@ -19,7 +19,7 @@ pub(crate) async fn start_sessions(
         .await;
     services
         .library
-        .seed(authority.read_config().await.library_items_all());
+        .seed(authority.read_config().await.library.clone());
     let workspace = Arc::new(super::Workspace::new(storage, crate::endpoint::path()));
     let host_records = super::HostRecords::new(workspace.clone(), authority.clone());
     let manager = SessionRuntime::new(

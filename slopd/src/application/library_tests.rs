@@ -69,8 +69,9 @@ fn duplicate_and_conflicting_renames_leave_catalog_unchanged() {
 fn prompt_preparation_uses_resolved_context_and_preserves_literal_replacements() {
     let cfg = Config {
         library: vec![LibraryItemCfg {
-            name: "context".into(), kind: LibraryItemKind::Prompt,
-            text: "{{ agent }}|{{ project }}|{{ directory }}|{{ command }}|{{ random_tip }}|{{ random_tip }}".into(),
+            name: "context".into(),
+            kind: LibraryItemKind::Prompt,
+            text: "{{ agent }}|{{ project }}|{{ directory }}|{{ command }}".into(),
             ..Default::default()
         }],
         ..Default::default()
@@ -81,32 +82,16 @@ fn prompt_preparation_uses_resolved_context_and_preserves_literal_replacements()
         ..Default::default()
     };
     let project = crate::config::ProjectCfg {
-        name: "repo".into(),
+        name: "{{ agent }}".into(),
         dir: "/resolved/worktree".into(),
         ..Default::default()
     };
     assert_eq!(
-        prepare_prompt(
-            &cfg,
-            &session,
-            &project,
-            "context",
-            &["{{ agent }}".into(), "second".into()]
-        )
-        .unwrap(),
-        "agent|repo|/resolved/worktree|codex --yolo|{{ agent }}|second"
+        prepare_prompt(&cfg, &session, &project, "context").unwrap(),
+        "agent|{{ agent }}|/resolved/worktree|codex --yolo"
     );
-    prepare_prompt(&cfg, &session, &project, "missing", &[]).unwrap_err();
+    prepare_prompt(&cfg, &session, &project, "missing").unwrap_err();
     let mut wrong_kind = cfg;
     wrong_kind.library[0].kind = LibraryItemKind::Shell;
-    prepare_prompt(&wrong_kind, &session, &project, "context", &[]).unwrap_err();
-}
-
-#[test]
-fn planner_does_not_add_special_library_content() {
-    assert!(
-        !crate::config::builtin_library_items()
-            .iter()
-            .any(|item| item.name.starts_with("Planner"))
-    );
+    prepare_prompt(&wrong_kind, &session, &project, "context").unwrap_err();
 }

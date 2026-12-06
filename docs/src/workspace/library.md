@@ -72,8 +72,7 @@ Leave the mode at **Ask** to decide each time; that choice is not saved.
 
 ## Library management
 
-A user entry replaces the supplied entry with the same name. The Library also
-stores [agent templates](../agents/configuring-agents.md#templates).
+The Library also stores [agent templates](../agents/configuring-agents.md#templates).
 Manage [command presets](command-presets.md) in **Settings > Commands**.
 
 ## Timers
@@ -81,9 +80,6 @@ Manage [command presets](command-presets.md) in **Settings > Commands**.
 Create **+ > Library > Timer** using a saved prompt or shell script. Send a prompt
 to an existing agent when it needs that conversation's context; spawn a worker
 when each occurrence should start a separate task.
-
-Timer prompts resolve `{{ random_tip }}` from the shared loading-tip catalog even
-while no client is connected. These unattended draws use unmarked tips.
 
 Worker actions create a new one-shot, host-owned worker for each occurrence. The
 selected Prompt supplies its task, with placeholders resolved for the new worker.
@@ -126,6 +122,3 @@ Prompt and shell script edits affect the next occurrence without restarting the 
 Timers reference live Library items. Missing prompts, templates, scripts, projects, or
 targets withhold the action. Renaming an agent preserves its Timers; deleting and recreating it with the same name does not. Submission means
 the input was queued, not accepted by the agent. Uncertain actions are not retried.
-
-Edit a supplied Library item to create a personal override. Deleting that override
-restores the supplied default. To pause a supplied Timer, disable it instead.

@@ -8,7 +8,7 @@ fn launch_requests_keep_flat_wire_fields_and_default_missing_context() {
     assert_eq!(empty.context, LaunchContext::default());
     let request: RunWhere = serde_json::from_value(json!({
         "worktree": "checkout", "project": "repo", "temp": true,
-        "cols": 90, "rows": 30, "random_tips": ["tip"],
+        "cols": 90, "rows": 30,
         "intent": "view", "reader_path": "/tmp/file ", "reader_key": "key",
         "reader_scope": "scope", "reader_pinned": true, "reader_line": 42,
         "original_label": "untrusted"
@@ -30,7 +30,6 @@ fn launch_requests_keep_flat_wire_fields_and_default_missing_context() {
     assert_eq!(request.project.as_deref(), Some("repo"));
     assert!(request.temp);
     assert_eq!((request.cols, request.rows), (Some(90), Some(30)));
-    assert_eq!(request.random_tips, ["tip"]);
 }
 
 #[test]

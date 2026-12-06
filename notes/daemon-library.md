@@ -14,7 +14,6 @@ guard. `application/errands.rs` owns copied settings and executable/label policy
 Validation precedes allocation. File-action scope belongs to
 `application/file_actions.rs`; planning must not allocate sessions.
 
-Editing supplied entries creates user overrides; deleting one reveals the supplied entry.
 Prompts supply reusable text; errands also require a host or template.
 Text-only Prompts need no project. File actions execute on the daemon host through
 `files/actions/`.
@@ -22,10 +21,8 @@ Text-only Prompts need no project. File actions execute on the daemon host throu
 storage target admission, including Timers.
 `prompt/` owns Library lookup and contextual composition for manual, startup, and
 scheduled input: inserted values are literal and never scanned again. Session adapters
-resolve the target project/worktree before composition. Without client-supplied tips,
-`random_tip` draws without replacement from the unmarked entries in the shared
-`loading-tips.txt` catalog, including timer delivery and worker task composition.
-Manual insertion does not submit; launch callers compose errand/worker prompts before delivery.
+resolve the target project/worktree before composition. Errand launch text is
+delivered verbatim. Manual insertion does not submit; launch callers compose errand/worker prompts before delivery.
 
 `session/delivery.rs` owns readiness and ordered prompt input. Creation may return
 before delivery; timeout withholds input. Temporary errands disappear on stop/exit

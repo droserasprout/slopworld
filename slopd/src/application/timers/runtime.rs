@@ -20,11 +20,11 @@ impl Runtime {
         let mut retained = HashSet::new();
         let mut changed = false;
         for item in cfg
-            .library_items_all()
-            .into_iter()
+            .library
+            .iter()
             .filter(|i| i.kind == LibraryItemKind::Timer)
         {
-            let Some(timer) = item.timer.filter(|t| t.enabled) else {
+            let Some(timer) = item.timer.clone().filter(|t| t.enabled) else {
                 continue;
             };
             retained.insert(item.name.clone());
@@ -39,7 +39,7 @@ impl Runtime {
                 Ok(trigger) => {
                     let next = trigger.relative_deadline(elapsed);
                     self.activations.insert(
-                        item.name,
+                        item.name.clone(),
                         Activation {
                             id: uuid::Uuid::new_v4().to_string(),
                             config: timer,

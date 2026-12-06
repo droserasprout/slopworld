@@ -141,10 +141,6 @@ pub(crate) struct RunReq {
     pub(crate) reader: ExplicitReader,
     #[serde(default)]
     pub(crate) temp: bool,
-    /// Distinct tips a client may supply for `{{ random_tip }}`.
-    /// Each occurrence consumes one tip, so five occurrences receive five different tips.
-    #[serde(default)]
-    pub(crate) random_tips: Vec<String>,
     /// Explicit unsandboxed errand execution.
     #[serde(default)]
     pub(crate) host: bool,
@@ -182,7 +178,6 @@ impl From<RunReq> for crate::application::launch::ExplicitLaunch {
             label: q.label,
             intent: q.intent,
             temp: q.temp,
-            random_tips: q.random_tips,
             host: q.host,
             agent_template: q.agent_template,
             like: q.like,
@@ -360,8 +355,6 @@ pub(crate) struct PasteReq {
 pub(crate) struct PastePromptReq {
     pub(crate) name: String,
     pub(crate) prompt: String,
-    #[serde(default)]
-    pub(crate) random_tips: Vec<String>,
 }
 
 #[derive(Deserialize)]

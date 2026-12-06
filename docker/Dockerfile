@@ -10,7 +10,7 @@ FROM node:24-trixie-slim AS web
 WORKDIR /build/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY shared/loading-tips.txt shared/magic-8-ball.txt /build/shared/
+COPY shared/loading-tips.txt /build/shared/
 COPY assets/fileicons /build/assets/fileicons
 COPY web/index.html web/tsconfig.json web/vite.config.ts ./
 COPY web/src-tauri/tauri.conf.json ./src-tauri/tauri.conf.json
@@ -36,8 +36,6 @@ RUN mkdir src \
     && cargo build --release --locked --bin slopd \
     && rm -rf src
 COPY shared/slopworld.proto /build/shared/slopworld.proto
-COPY shared/magic-8-ball.txt /build/shared/magic-8-ball.txt
-COPY shared/loading-tips.txt /build/shared/loading-tips.txt
 COPY slopd/build.rs ./build.rs
 COPY slopd/build ./build
 COPY slopd/src ./src

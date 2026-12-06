@@ -294,11 +294,7 @@ async fn handle_prompt(req: PastePromptReq, m: &App, cap: &Cap, tx: &WsTx) {
         return;
     }
     m.sessions.claim_terminal_size(&req.name, tx.connection);
-    if let Err(e) = m
-        .sessions
-        .paste_prompt(&req.name, &req.prompt, req.random_tips)
-        .await
-    {
+    if let Err(e) = m.sessions.paste_prompt(&req.name, &req.prompt).await {
         tracing::warn!("prompt to {}: {e:#}", req.name);
     }
 }

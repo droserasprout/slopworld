@@ -43,7 +43,7 @@ export class LibraryService {
   }
 
   save(item: RequestOf<"library", "POST">, previousName?: string): Promise<void> {
-    const body = { ...item, builtin: undefined, timerStatus: undefined };
+    const body = { ...item, timerStatus: undefined };
     return this.#change(() =>
       previousName === undefined
         ? this.hub.call("library", "POST", { body })
