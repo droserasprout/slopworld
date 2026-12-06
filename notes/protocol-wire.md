@@ -27,7 +27,11 @@ replies, geometry changes, and the first frame after (re)subscribing stay comple
 Deltas may still arrive after an unsubscribe or a new run, because commands and frames
 cross on the wire. Clients therefore keep one baseline per pane for the socket's
 lifetime and expand every live frame, shown or not, before dropping superseded
-frames. A base mismatch closes the socket. Unknown Protobuf
+frames. A base mismatch closes the socket. Clients subscribe a pane only while it is
+shown on a shown page: inactive group tabs and background browser tabs unsubscribe,
+keep their last screen, and subscribe again when shown, which returns a complete
+screen. A subscription keeps its reader at the watched (60 Hz) draw rate, so a hidden
+one would cost full rate for nothing. Unknown Protobuf
 fields remain readable; unexpected internal Serde keys fail conversion. Storage-only
 recovery fields must not leak into responses.
 

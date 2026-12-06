@@ -2,6 +2,7 @@ import { create, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 import { Hub, type HubClock } from "../src/hub/hub";
 import { listenerErrors } from "../src/hub/value";
+import { ManualVisibility } from "../src/platform/pageVisibility";
 import { HealthSchema } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/types";
 import { EventSchema, fromBinaryClient, SessionsReplySchema } from "./support";
@@ -399,6 +400,91 @@ describe("Hub row-delta baselines", () => {
     socket.handlers.message(screenEvent("s", 2n, ["b"], 1n));
     expect(socket.closed).toBe(false);
     expect(feed.live.get()?.lines).toEqual(["b"]);
+  });
+});
+
+describe("Hub terminal visibility", () => {
+  const subscriptions = (sent: Uint8Array[]) =>
+    sent
+      .map((b) => fromBinaryClient(b).payload)
+      .filter((p) => p.case === "sub" || p.case === "unsub")
+      .map((p) => `${p.case}:${(p.value as { name: string }).name}`);
+
+  it("subscribes only the shown tab of a group and follows tab switches", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock(), new ManualVisibility());
+    hub.start();
+    await tick();
+    const socket = transport.sockets[0]!;
+    const a = hub.openTerminal("a", true);
+    const b = hub.openTerminal("b", false);
+    expect(subscriptions(socket.sent)).toEqual(["sub:a"]);
+    // Switch tabs: the hidden pane stops costing frames, the shown one gets a fresh screen.
+    a.show(false);
+    b.show(true);
+    expect(subscriptions(socket.sent)).toEqual(["sub:a", "unsub:a", "sub:b"]);
+    // Repeated reports change nothing.
+    b.show(true);
+    a.show(false);
+    expect(subscriptions(socket.sent)).toEqual(["sub:a", "unsub:a", "sub:b"]);
+    // Closing a hidden pane sends nothing more; closing the shown one unsubscribes.
+    a.release();
+    b.release();
+    expect(subscriptions(socket.sent)).toEqual(["sub:a", "unsub:a", "sub:b", "unsub:b"]);
+  });
+
+  it("keeps a feed subscribed while any of its panes shows it", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock(), new ManualVisibility());
+    hub.start();
+    await tick();
+    const socket = transport.sockets[0]!;
+    const first = hub.openTerminal("s", true);
+    const second = hub.openTerminal("s", true);
+    first.show(false);
+    expect(subscriptions(socket.sent)).toEqual(["sub:s"]);
+    second.release();
+    expect(subscriptions(socket.sent)).toEqual(["sub:s", "unsub:s"]);
+    first.show(true);
+    expect(subscriptions(socket.sent)).toEqual(["sub:s", "unsub:s", "sub:s"]);
+  });
+
+  it("unsubscribes every terminal while the page is hidden and keeps the last screen", async () => {
+    const transport = new FakeTransport();
+    const page = new ManualVisibility();
+    const hub = new Hub(transport, new FakeClock(), page);
+    hub.start();
+    await tick();
+    const socket = transport.sockets[0]!;
+    const { feed } = hub.openTerminal("a");
+    hub.openTerminal("b");
+    socket.handlers.message(screenEvent("a", 1n, ["x"]));
+    page.set(true);
+    expect(subscriptions(socket.sent)).toEqual(["sub:a", "sub:b", "unsub:a", "unsub:b"]);
+    expect(feed.live.get()?.lines).toEqual(["x"]);
+    // A frame already in flight still decodes against the socket baseline.
+    socket.handlers.message(screenEvent("a", 2n, ["y"], 1n));
+    expect(socket.closed).toBe(false);
+    page.set(false);
+    expect(subscriptions(socket.sent)).toEqual(["sub:a", "sub:b", "unsub:a", "unsub:b", "sub:a", "sub:b"]);
+  });
+
+  it("subscribes only shown terminals on a new socket or a new run", async () => {
+    const transport = new FakeTransport();
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock, new ManualVisibility());
+    hub.start();
+    await tick();
+    hub.openTerminal("shown");
+    hub.openTerminal("hidden", false);
+    transport.sockets[0]!.handlers.closed("gone");
+    clock.fire();
+    await tick();
+    const socket = transport.sockets[1]!;
+    expect(subscriptions(socket.sent)).toEqual(["sub:shown"]);
+    socket.handlers.message(runs("hidden", 1n));
+    socket.handlers.message(runs("hidden", 2n));
+    expect(subscriptions(socket.sent)).toEqual(["sub:shown"]);
   });
 });
 

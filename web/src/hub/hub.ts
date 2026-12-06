@@ -17,9 +17,13 @@
 //!   updates its pane's baseline, open or not, so a delta already in flight across an
 //!   unsub or a new run still applies. A desynchronized delta closes the socket.
 //! - Protocol-error reconnects back off like lost sockets until a connection stays up.
+//! - A feed is subscribed only while a pane shows it on a shown page. Hidden group tabs
+//!   and background browser tabs unsubscribe, keeping the feed and its last screen;
+//!   showing them again subscribes, and the daemon answers with a complete screen.
 
 import { fromBinary } from "@bufbuild/protobuf";
 import { writeClipboard } from "../platform/clipboard";
+import { documentVisibility, type PageVisibility } from "../platform/pageVisibility";
 import {
   type Capabilities,
   type Event,
@@ -95,6 +99,10 @@ export class Hub {
   #catalogRevision = 0;
   #scrollsInFlight = 0;
   readonly #feeds = new Map<string, TerminalFeed>();
+  /** Open handles showing each feed. */
+  readonly #shown = new Map<string, number>();
+  /** Feeds that want frames: shown by a pane on a shown page. Only these are subscribed. */
+  readonly #active = new Set<string>();
   readonly #lastFrames = new Map<string, Frame>();
   /** Reading positions of closed terminals, with the connection they belong to. */
   readonly #anchors = new Map<string, { generation: number; anchor: HistoryAnchor }>();
@@ -104,7 +112,14 @@ export class Hub {
   constructor(
     readonly transport: Transport,
     readonly clock: HubClock = browserClock,
-  ) {}
+    /** Shared with services that poll only for a shown page. */
+    readonly page: PageVisibility = documentVisibility,
+  ) {
+    // The hub lives as long as the page, so this listener is never removed.
+    page.subscribe(() => {
+      for (const name of [...this.#feeds.keys()]) this.#syncActivity(name);
+    });
+  }
 
   // ---- lifecycle -------------------------------------------------------------
 
@@ -189,7 +204,7 @@ export class Hub {
     }, STABLE_MS);
     this.status.set({ kind: "connected" });
     for (const feed of this.#feeds.values()) {
-      this.#send({ case: "sub", value: { name: feed.name, rowDelta: true } });
+      if (this.#active.has(feed.name)) this.#send({ case: "sub", value: { name: feed.name, rowDelta: true } });
       feed.flushSize();
     }
     // The catalog needs no read: every socket's first messages carry it.
@@ -387,7 +402,7 @@ export class Hub {
       // the run (an open tab on an exited session) subscribes again to the next run.
       const started = run !== undefined && run !== feed.runId && !subscribedToListedRuns;
       feed.setRun(run);
-      if (started) {
+      if (started && this.#active.has(feed.name)) {
         this.#send({ case: "sub", value: { name: feed.name, rowDelta: true } });
       }
       if (changed) {
@@ -415,8 +430,14 @@ export class Hub {
     return this.#send({ case: "redraw", value: {} });
   }
 
-  /** Reference-counted terminal feed. Release it when the pane closes. */
-  openTerminal(name: string): { feed: TerminalFeed; release: () => void } {
+  /**
+   * Reference-counted terminal feed. Release it when the pane closes, and report with
+   * `show` whether the pane is on screen: only shown feeds receive frames.
+   */
+  openTerminal(
+    name: string,
+    shown = true,
+  ): { feed: TerminalFeed; release: () => void; show: (shown: boolean) => void } {
     let feed = this.#feeds.get(name);
     if (!feed) {
       feed = new TerminalFeed(
@@ -431,18 +452,28 @@ export class Hub {
       const saved = this.#anchors.get(name);
       this.#anchors.delete(name);
       if (saved?.generation === this.#generation) feed.restoreAnchor(saved.anchor);
-      this.#send({ case: "sub", value: { name, rowDelta: true } });
     }
     feed.retain();
     const owned = feed;
     let released = false;
+    let showing = false;
+    const show = (next: boolean) => {
+      if (released || next === showing) return;
+      showing = next;
+      this.#shown.set(name, (this.#shown.get(name) ?? 0) + (next ? 1 : -1));
+      this.#syncActivity(name);
+    };
+    show(shown);
     return {
       feed: owned,
+      show,
       release: () => {
         if (released) return;
+        show(false);
         released = true;
         if (owned.release() > 0) return;
         this.#feeds.delete(name);
+        this.#shown.delete(name);
         const last = owned.live.get();
         if (last) {
           this.#lastFrames.delete(name);
@@ -457,9 +488,26 @@ export class Hub {
         }
         this.#terminalTitle(name, "");
         owned.connectionReset(false);
-        this.#send({ case: "unsub", value: { name } });
       },
     };
+  }
+
+  /**
+   * Subscribe a feed that became shown, unsubscribe one that no pane shows. The feed
+   * keeps its last screen meanwhile; the daemon answers a subscription with a complete
+   * one. A hidden feed's frame title would go stale, so its pane falls back to the list's.
+   */
+  #syncActivity(name: string): void {
+    const wanted = this.#feeds.has(name) && (this.#shown.get(name) ?? 0) > 0 && !this.page.hidden();
+    if (wanted === this.#active.has(name)) return;
+    if (wanted) {
+      this.#active.add(name);
+      this.#send({ case: "sub", value: { name, rowDelta: true } });
+    } else {
+      this.#active.delete(name);
+      this.#terminalTitle(name, "");
+      this.#send({ case: "unsub", value: { name } });
+    }
   }
 
   /**
