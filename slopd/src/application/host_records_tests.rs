@@ -137,3 +137,134 @@ async fn cancelled_registration_finishes_publication_and_releases_guard() {
         })
         .await;
 }
+
+#[tokio::test]
+async fn legacy_host_tab_names_are_renamed_and_keep_their_tmux_session() {
+    let (manager, records) = fixture();
+    // Names the previous build saved for projects such as `~proj` or `+infra`.
+    for name in ["~proj-zsh", "+infra-zsh", "shell"] {
+        records
+            .remember(&manager, name, "repo", "/tmp")
+            .await
+            .unwrap();
+    }
+    // `infra-zsh` is taken by a surviving unrelated session, so the rename skips it.
+    for name in ["~proj-zsh", "infra-zsh"] {
+        manager
+            .tmux
+            .spawn(name, "/tmp", 80, 24, &["sleep".into(), "60".into()], false)
+            .await
+            .unwrap();
+    }
+    records.migrate_legacy_names(&manager).await.unwrap();
+    let mut names: Vec<_> = manager
+        .config()
+        .await
+        .host_terminals
+        .iter()
+        .map(|tab| tab.name.clone())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["infra-zsh-2", "proj-zsh", "shell"]);
+    let listed = manager.tmux.list_checked().await.unwrap();
+    assert!(listed.iter().any(|name| name == "proj-zsh"), "{listed:?}");
+    assert!(!listed.iter().any(|name| name == "~proj-zsh"), "{listed:?}");
+    // Reconciliation now restores a live row for the migrated tab.
+    manager.sync_from_config().await;
+    assert!(
+        manager
+            .session_role("proj-zsh")
+            .await
+            .is_some_and(crate::session::SessionRole::is_host)
+    );
+    // A second pass has nothing left to rename.
+    records.migrate_legacy_names(&manager).await.unwrap();
+    for name in ["proj-zsh", "infra-zsh"] {
+        drop(manager.tmux.kill(name).await);
+    }
+}
+
+#[tokio::test]
+async fn legacy_host_tab_migration_waits_for_a_readable_tmux_listing() {
+    let (manager, records) = fixture();
+    records
+        .remember(&manager, "~proj-zsh", "repo", "/tmp")
+        .await
+        .unwrap();
+    manager
+        .tmux
+        .spawn(
+            "~proj-zsh",
+            "/tmp",
+            80,
+            24,
+            &["sleep".into(), "60".into()],
+            true,
+        )
+        .await
+        .unwrap();
+    manager.tmux.fail_next_list_for_test();
+    assert!(records.migrate_legacy_names(&manager).await.is_err());
+    assert_eq!(manager.config().await.host_terminals[0].name, "~proj-zsh");
+    // The next start reads tmux and moves the shell with its record.
+    records.migrate_legacy_names(&manager).await.unwrap();
+    assert_eq!(manager.config().await.host_terminals[0].name, "proj-zsh");
+    let listed = manager.tmux.list_checked().await.unwrap();
+    assert!(listed.iter().any(|name| name == "proj-zsh"), "{listed:?}");
+    drop(manager.tmux.kill("proj-zsh").await);
+}
+
+#[tokio::test]
+async fn legacy_host_tabs_keep_shells_moved_before_an_interrupted_commit() {
+    let (manager, records) = fixture();
+    // `~my-zsh` and `+my-zsh` share the slug `my-zsh`; `~other-zsh` lost its stamp.
+    for name in ["~my-zsh", "+my-zsh", "~other-zsh"] {
+        records
+            .remember(&manager, name, "repo", "/tmp")
+            .await
+            .unwrap();
+    }
+    // An earlier start stamped and moved the shells, then stopped before the commit.
+    for (name, legacy) in [
+        ("my-zsh", Some("~my-zsh")),
+        ("my-zsh-2", Some("+my-zsh")),
+        ("other-zsh", None),
+    ] {
+        manager
+            .tmux
+            .spawn(name, "/tmp", 80, 24, &["sleep".into(), "60".into()], true)
+            .await
+            .unwrap();
+        if let Some(legacy) = legacy {
+            manager
+                .tmux
+                .set_option(name, "@slopworld_legacy_host_name", legacy)
+                .await
+                .unwrap();
+        }
+    }
+    records.migrate_legacy_names(&manager).await.unwrap();
+    let names = |cfg: crate::config::Config| -> Vec<(String, String)> {
+        let mut names: Vec<_> = cfg
+            .host_terminals
+            .iter()
+            .map(|tab| (tab.name.clone(), tab.path.clone()))
+            .collect();
+        names.sort();
+        names
+    };
+    let first = names(manager.config().await);
+    let mut saved: Vec<_> = first.iter().map(|(name, _)| name.clone()).collect();
+    saved.sort();
+    // Stamped shells keep their names; an unstamped session is never taken over.
+    assert_eq!(saved, ["my-zsh", "my-zsh-2", "other-zsh-2"]);
+    let ordered = manager.config().await.host_terminals;
+    assert_eq!(ordered[0].name, "my-zsh");
+    assert_eq!(ordered[1].name, "my-zsh-2");
+    // The migration converged: a second run changes nothing.
+    records.migrate_legacy_names(&manager).await.unwrap();
+    assert_eq!(names(manager.config().await), first);
+    for name in ["my-zsh", "my-zsh-2", "other-zsh"] {
+        drop(manager.tmux.kill(name).await);
+    }
+}

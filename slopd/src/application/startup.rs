@@ -24,7 +24,7 @@ pub(crate) async fn start_sessions(
         services.session_services(),
         tmux,
         authority.clone(),
-        host_records,
+        host_records.clone(),
     )
     .await?;
     let application = super::Application {
@@ -44,6 +44,9 @@ pub(crate) async fn start_sessions(
     }
     if let Err(error) = manager.tmux.ensure_server().await {
         tracing::error!("could not prepare tmux server: {error:#}");
+    }
+    if let Err(error) = host_records.migrate_legacy_names(&manager).await {
+        tracing::error!("could not rename legacy host terminals: {error:#}");
     }
     manager.sync_from_config_checked().await?;
     manager.recover_missing_worker_tasks().await?;

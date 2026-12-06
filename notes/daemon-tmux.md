@@ -24,10 +24,14 @@ vanished `claude` would resolve to `claude-2`. Option and hook commands are pane
 a bare name is first a window in tmux's current session, whose names panes can set
 (`ESC k`). So session commands use `=name`, window, option and hook commands `=name:`,
 and pane commands `=name:.0`. `=` does not disable `$N` ids; `check_name` rejects
-leading target sigils, patterns and a trailing `;`. Created-session cleanup uses the
+leading target sigils, patterns and a trailing `;`. Saved host tabs named before that
+check (`~proj-zsh`) are renamed at startup, before the first reconcile, to their
+`name_slug` form, and their surviving session moves along (`HostRecords::migrate_legacy_names`).
+Created-session cleanup uses the
 `$N` id itself. Clients pass `-u`: without a UTF-8 locale (the sidecar), tmux would
 replace non-ASCII output with `_` and break length-framed metadata.
 
-Stop, retirement and deletion guards list sessions strictly, but a stopped server
-runs nothing (`list_running`); only an unreadable server blocks them. Surviving panes
+Stop, retirement and deletion guards list sessions strictly, but a stopped server or
+a missing tmux binary runs nothing (`list_running`); only a tmux that runs but cannot
+report blocks them. Surviving panes
 without a live row still reserve their names for workers and errands.
