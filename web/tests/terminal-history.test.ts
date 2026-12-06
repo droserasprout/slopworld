@@ -265,6 +265,27 @@ describe("history view (TerminalPanel.Scrolling)", () => {
     feed.scrollBy(1);
     expect(feed.history.get()).toBeNull();
   });
+
+  it("a history capture requested before the rows were dropped is discarded and re-requested, not placed in the new history", () => {
+    const { feed, scrolls, reply } = setup();
+    reply();
+    feed.scrollBy(10);
+    const stale = scrolls()[1]!;
+    expect(stale.off).toBe(10);
+    // The scrollback is cleared at the same size: the rows asked for no longer exist.
+    feed.receive(view(["n0", "n1", "n2", "n3"], { history: 20, scrolled: 30n, rows: 4, seq: 9n, cy: 3 }));
+    expect(feed.position).toBe(0);
+    // The old capture arrives in the same geometry; only its epoch marks it stale.
+    reply(stale);
+    const sent = scrolls().length;
+    feed.scrollBy(10);
+    expect(feed.history.get()).toBeNull();
+    expect(
+      scrolls()
+        .slice(sent)
+        .map((request) => request.off),
+    ).toContain(10);
+  });
 });
 
 describe("history restore on reopen (TerminalHistoryRestore)", () => {
