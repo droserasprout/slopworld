@@ -6,8 +6,13 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { expect, type Locator, type Page, test } from "@playwright/test";
-import { ConfigResultSchema, ErrorSchema, LibraryReplySchema } from "../src/protocol/gen/slopworld_pb";
+import {
+  BoardCatalogSchema,
+  ConfigResultSchema,
+  ErrorSchema,
+  LibraryReplySchema,
+} from "../src/protocol/gen/slopworld_pb";
+import { cleaned, expect, type Locator, type Page, removeTemplate, test } from "./fixtures";
 
 const run = promisify(execFile);
 const base = () => process.env.SLOPWORLD_E2E_URL!;
@@ -15,15 +20,18 @@ const project = "E2E-Checkout";
 const row = (page: Page, session: string) => page.locator(`.node-tree [data-session="${session}"]`);
 
 test.beforeEach(async ({ page }) => {
-  page.on("pageerror", (error) => console.error(error));
   await page.goto(base());
   await expect(page.locator(".status")).toHaveText("connected");
 });
 
 // Leave the shared fixture as the later specs expect it: E2E-Checkout with only its shells.
 test.afterAll(async ({ request }) => {
-  const call = (method: "post" | "delete", path: string) =>
-    request[method](base() + path, { headers: { "content-type": "application/x-protobuf" } });
+  // Every cleanup runs; the failures are reported together at the end.
+  const failures: string[] = [];
+  const call = async (method: "post" | "delete", path: string, ...tolerated: number[]) => {
+    const response = await request[method](base() + path, { headers: { "content-type": "application/x-protobuf" } });
+    await cleaned(response, ...tolerated).catch((error: Error) => failures.push(error.message.split("\n")[0]!));
+  };
   for (const name of [
     "editor-agent-renamed",
     "editor-agent",
@@ -31,13 +39,17 @@ test.afterAll(async ({ request }) => {
     "editor-one-shot",
     "editor-submit",
   ]) {
-    await call("post", `/api/sessions/${name}/stop`);
+    // A session that is not running has nothing to stop.
+    await call("post", `/api/sessions/${name}/stop`, 409);
     await call("delete", `/api/sessions/${name}`);
   }
-  for (const name of ["editor-template", "editor-worker-template"]) await call("delete", `/api/templates/${name}`);
+  for (const name of ["editor-template", "editor-worker-template"]) {
+    await removeTemplate(request, name).catch((error: Error) => failures.push(error.message.split("\n")[0]!));
+  }
   for (const name of ["editor-prompt", "editor-shell", "editor-count", "editor-timer"])
     await call("delete", `/api/library/${name}`);
   for (const name of ["Editor-Project", "Submit-Project"]) await call("delete", `/api/projects/${name}`);
+  expect(failures).toEqual([]);
 });
 
 /** Choose an option of a kit selector (`Field` label → menu button). */
@@ -403,8 +415,8 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
   expect(existsSync(join(external, "README"))).toBe(true);
   await edit.getByRole("button", { name: "Save", exact: true }).click();
   await expect(edit).toHaveCount(0);
-  const boards = await (await page.request.get(base() + "/api/boards")).body();
-  expect(Buffer.from(boards).toString("latin1")).toContain("EP");
+  const boards = fromBinary(BoardCatalogSchema, await (await page.request.get(base() + "/api/boards")).body()).boards;
+  expect(boards.filter((board) => board.prefix === "EP").map((board) => board.id)).toEqual([(await saved())?.id]);
 
   // A temporary project shows the daemon's scratch path before saving.
   await page.getByRole("button", { name: "Add", exact: true }).click();

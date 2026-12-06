@@ -1,6 +1,5 @@
 // The entire fixture runs on global-setup's private daemon and tmux socket.
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { expect, type Page, test } from "@playwright/test";
 import {
   ClientPreferencesSchema,
   ClientPreferencesUpdateSchema,
@@ -10,6 +9,7 @@ import {
   SpawnWorkerReqSchema,
   StoredStatesSchema,
 } from "../src/protocol/gen/slopworld_pb";
+import { cleaned, expect, type Page, removeSession, removeTemplate, test } from "./fixtures";
 
 const base = () => process.env.SLOPWORLD_E2E_URL!;
 const project = "E2E-Checkout";
@@ -17,6 +17,9 @@ const name = "parity-lead";
 const worker = "parity-worker";
 const template = "parity-shell";
 const row = (page: Page, session: string) => page.locator(`.node-tree [data-session="${session}"]`);
+
+// The Agents view was clean of Solid strict-read warnings; keep it that way.
+test.use({ strictReads: "fail" });
 
 async function post(page: Page, path: string, bytes: Uint8Array, caller?: string) {
   const response = await page.request.post(base() + "/api/" + path, {
@@ -39,47 +42,42 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
   page,
   request,
 }, testInfo) => {
-  await post(
-    page,
-    "sessions",
-    toBinary(
-      SessionConfigSchema,
-      create(SessionConfigSchema, {
-        name,
-        project,
-        cmd: "/bin/sleep 600",
-        network: "host",
-        autostart: false,
-        workers: { enabled: true, templates: [template] },
-      }),
-    ),
-  );
-  await post(
-    page,
-    "templates",
-    toBinary(SaveTemplateRequestSchema, create(SaveTemplateRequestSchema, { name: template, source: name })),
-  );
-  await post(
-    page,
-    "workers",
-    toBinary(
-      SpawnWorkerReqSchema,
-      create(SpawnWorkerReqSchema, {
-        name: worker,
-        project,
-        template,
-        body: "Agents sidebar fixture",
-        durable: false,
-      }),
-    ),
-    name,
-  );
-  const diagnostics: string[] = [];
-  page.on("pageerror", (error) => diagnostics.push(error.message));
-  page.on("console", (message) => {
-    if (message.text().includes("STRICT_READ_UNTRACKED")) diagnostics.push(message.text());
-  });
   try {
+    await post(
+      page,
+      "sessions",
+      toBinary(
+        SessionConfigSchema,
+        create(SessionConfigSchema, {
+          name,
+          project,
+          cmd: "/bin/sleep 600",
+          network: "host",
+          autostart: false,
+          workers: { enabled: true, templates: [template] },
+        }),
+      ),
+    );
+    await post(
+      page,
+      "templates",
+      toBinary(SaveTemplateRequestSchema, create(SaveTemplateRequestSchema, { name: template, source: name })),
+    );
+    await post(
+      page,
+      "workers",
+      toBinary(
+        SpawnWorkerReqSchema,
+        create(SpawnWorkerReqSchema, {
+          name: worker,
+          project,
+          template,
+          body: "Agents sidebar fixture",
+          durable: false,
+        }),
+      ),
+      name,
+    );
     await page.goto(base());
     await expect(page.locator(".status")).toHaveText("connected");
     await page.keyboard.press("F1");
@@ -194,13 +192,13 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
     await reset.getByText(new RegExp(name)).click();
     await page.getByRole("dialog").getByRole("button", { name: "Reset private state" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    expect(diagnostics).toEqual([]);
   } finally {
     // Release this device's saved filter and folds. The settings import test shares
     // the daemon and exercises its first-run eligibility.
-    const device = await page.evaluate(() =>
-      JSON.parse(localStorage.getItem("slopworld.preferences.v1.device") ?? "null"),
-    );
+    // A failed setup never loaded the app, so it saved nothing.
+    const device = await page
+      .evaluate(() => JSON.parse(localStorage.getItem("slopworld.preferences.v1.device") ?? "null"))
+      .catch(() => null);
     await page.close();
     if (device) {
       const path = base() + "/api/client/preferences/" + encodeURIComponent(device);
@@ -225,8 +223,9 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
         .toBe(200);
     }
     for (const session of [worker, name + "-2", name]) {
-      await request.delete(`${base()}/api/sessions/${session}`);
+      await removeSession(request, session);
     }
+    await removeTemplate(request, template);
   }
 });
 
@@ -265,7 +264,9 @@ test("Resume lists supported agents and reports missing conversation history", a
       await expect(row(page, session)).toHaveClass(/down/);
     }
   } finally {
-    for (const provider of providers) await page.request.delete(base() + "/api/sessions/history-" + provider);
+    for (const provider of providers) {
+      await cleaned(await page.request.delete(base() + "/api/sessions/history-" + provider));
+    }
   }
 });
 
@@ -301,9 +302,12 @@ test("an agent that stops under its open terminal shows Agent is stopped with it
     await expect(grid).toBeHidden();
     await expect(page.getByRole("textbox", { name: `Terminal input for ${agent}` })).toBeVisible();
   } finally {
-    await page.request.post(`${base()}/api/sessions/${agent}/stop`, {
-      headers: { "content-type": "application/x-protobuf" },
-    });
-    await page.request.delete(`${base()}/api/sessions/${agent}`);
+    await cleaned(
+      await page.request.post(`${base()}/api/sessions/${agent}/stop`, {
+        headers: { "content-type": "application/x-protobuf" },
+      }),
+      409,
+    );
+    await cleaned(await page.request.delete(`${base()}/api/sessions/${agent}`));
   }
 });

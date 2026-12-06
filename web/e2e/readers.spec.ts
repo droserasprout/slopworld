@@ -1,11 +1,12 @@
-import { appendFile, unlink, writeFile } from "node:fs/promises";
+import { appendFile, readFile, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { ConfigPatchSchema, ConfigResultSchema } from "../src/protocol/gen/slopworld_pb";
+import { expect, type Page, test } from "./fixtures";
 
 // The native Markdown and image readers.
 
 test.beforeEach(async ({ page }) => {
-  page.on("pageerror", (error) => console.error(error));
   await page.goto(process.env.SLOPWORLD_E2E_URL!);
   await expect(page.locator(".status")).toHaveText("connected");
 });
@@ -126,14 +127,20 @@ test("an open reader follows its file: reloads on change and closes when it is g
   await openDoc(page, "live.md");
   const doc = body(page).locator(".markdown-reader");
   await expect(doc.getByRole("heading", { name: "Live" })).toBeVisible();
-  // The first check sets the baseline; let it pass before the change.
-  await page.waitForTimeout(6_000);
-  await writeFile(file, "# Changed\n");
-  await expect(doc.getByRole("heading", { name: "Changed" })).toBeVisible({ timeout: 15_000 });
-  await unlink(file);
-  await expect(page.getByRole("tree", { name: "Agents" }).getByRole("treeitem", { name: /live\.md/ })).toHaveCount(0, {
-    timeout: 15_000,
-  });
+  try {
+    // The first check sets the baseline; let it pass before the change.
+    await page.waitForTimeout(6_000);
+    await writeFile(file, "# Changed\n");
+    await expect(doc.getByRole("heading", { name: "Changed" })).toBeVisible({ timeout: 15_000 });
+    await unlink(file);
+    await expect(page.getByRole("tree", { name: "Agents" }).getByRole("treeitem", { name: /live\.md/ })).toHaveCount(
+      0,
+      { timeout: 15_000 },
+    );
+  } finally {
+    // Repeated and reordered runs open the fixture again.
+    await writeFile(file, "# Live\n");
+  }
 });
 
 test("a pager restarts on its changed file in the same pane", async ({ page }) => {
@@ -161,31 +168,47 @@ test("a pager restarts on its changed file in the same pane", async ({ page }) =
     });
   await expect.poll(pager, { timeout: 15_000 }).not.toBe("");
   const [paneId, session] = (await pager()).split(" ");
-  await page.waitForTimeout(6_000);
-  await appendFile(process.env.SLOPWORLD_E2E_EDIT_FILE!, "appended\n");
-  await expect.poll(pager, { timeout: 15_000 }).not.toBe(`${paneId} ${session}`);
-  expect((await pager()).split(" ")[0]).toBe(paneId);
+  const editFile = process.env.SLOPWORLD_E2E_EDIT_FILE!;
+  const original = await readFile(editFile);
+  // The daemon's pager setting, restored below for later specs.
+  const configUrl = `${process.env.SLOPWORLD_E2E_URL!}/api/config`;
+  const pagerSetting = async () =>
+    fromBinary(ConfigResultSchema, await (await page.request.get(configUrl)).body()).values?.commands?.pager ?? "";
+  const savedPager = await pagerSetting();
+  try {
+    await page.waitForTimeout(6_000);
+    await appendFile(editFile, "appended\n");
+    await expect.poll(pager, { timeout: 15_000 }).not.toBe(`${paneId} ${session}`);
+    expect((await pager()).split(" ")[0]).toBe(paneId);
 
-  // Saving reader settings offers to restart open pagers with them.
-  const refreshed = await pager();
-  await page.keyboard.press("Control+`");
-  const palette = page.getByRole("dialog", { name: "Command palette" });
-  await palette.getByRole("textbox").fill("Settings: Appearance - Code");
-  await palette.getByText("Settings: Appearance - Code", { exact: true }).click();
-  // A daemon setting, restored below for later specs.
-  const choose = async (option: RegExp) => {
+    // Saving reader settings offers to restart open pagers with them.
+    const refreshed = await pager();
+    await page.keyboard.press("Control+`");
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    await palette.getByRole("textbox").fill("Settings: Appearance - Code");
+    await palette.getByText("Settings: Appearance - Code", { exact: true }).click();
     await page.locator(".settings-page").getByRole("button", { name: "Pager", exact: true }).click();
-    await page.getByRole("menuitemcheckbox", { name: option }).click();
+    await page.getByRole("menuitemcheckbox", { name: /^less$/ }).click();
     await page.locator(".settings-page").getByRole("button", { name: "Save" }).click();
-  };
-  await choose(/^less$/);
-  const offer = page.getByRole("dialog", { name: "Apply reader settings" });
-  await expect(offer).toContainText("Restart active pager and diff tabs");
-  await offer.getByRole("button", { name: "Yes" }).click();
-  await expect.poll(pager, { timeout: 15_000 }).not.toBe(refreshed);
-  expect((await pager()).split(" ")[0]).toBe(paneId);
-  await choose(/^Auto/);
-  await page.getByRole("dialog", { name: "Apply reader settings" }).getByRole("button", { name: "No" }).click();
+    const offer = page.getByRole("dialog", { name: "Apply reader settings" });
+    await expect(offer).toContainText("Restart active pager and diff tabs");
+    await offer.getByRole("button", { name: "Yes" }).click();
+    await expect.poll(pager, { timeout: 15_000 }).not.toBe(refreshed);
+    expect((await pager()).split(" ")[0]).toBe(paneId);
+  } finally {
+    await writeFile(editFile, original);
+    const restored = await page.request.put(`${configUrl}/patch`, {
+      headers: { "content-type": "application/x-protobuf" },
+      data: Buffer.from(
+        toBinary(
+          ConfigPatchSchema,
+          create(ConfigPatchSchema, { values: { commands: { pager: savedPager } }, paths: ["commands.pager"] }),
+        ),
+      ),
+    });
+    expect(restored.ok(), await restored.text()).toBe(true);
+  }
+  expect(await pagerSetting()).toBe(savedPager);
 });
 
 test("stepping sessions with Alt+X from a pager pane stops no session it passes", async ({ page }) => {

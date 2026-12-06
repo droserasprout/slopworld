@@ -1,8 +1,8 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { expect, type Page, test } from "@playwright/test";
 import { LibraryItemSchema, SessionsReplySchema } from "../src/protocol/gen/slopworld_pb";
+import { cleaned, expect, type Page, test } from "./fixtures";
 
 // File and Git operations run against the daemon, through their menus and notices.
 
@@ -10,7 +10,6 @@ const checkout = () => dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!);
 const notice = (page: Page, text: string) => page.locator(".notices .notice-text").filter({ hasText: text });
 
 test.beforeEach(async ({ page }) => {
-  page.on("pageerror", (error) => console.error(error));
   await page.goto(process.env.SLOPWORLD_E2E_URL!);
   await expect(page.locator(".status")).toHaveText("connected");
 });
@@ -115,19 +114,42 @@ test("Search opens a match in its own pager at the line and jumps within it", as
         node.children?.forEach(walk);
       };
       walk(app.workspace.layout.get());
-      const pane = all.find((entry) => entry.props.reader === "search" && entry.props.path === "docs/guide.md");
-      return pane ? { id: pane.id, session: pane.props.session, line: pane.props.line } : null;
+      // Every search pager on the file: a second one is the regression this guards.
+      return all
+        .filter((entry) => entry.props.reader === "search" && entry.props.path === "docs/guide.md")
+        .map((pane) => ({ id: pane.id, session: pane.props.session, line: pane.props.line }));
     });
   await search.locator(".search-match").filter({ hasText: "open task" }).click();
-  await expect.poll(reader, { timeout: 15_000 }).toMatchObject({ line: "4" });
-  const first = (await reader())!;
+  await expect
+    .poll(reader, { timeout: 15_000 })
+    .toEqual([{ id: expect.any(String), session: expect.any(String), line: "4" }]);
+  const [first] = await reader();
 
-  // Another match in the same file reuses the search pager rather than opening another.
+  // Record the keys the app sends, to see the reused pager jump.
+  await page.evaluate(() => {
+    type Payload = { case?: string; value?: { name?: string; keys?: string[] } };
+    const hub = (window as unknown as { slopApp: { hub: { send(payload: Payload): boolean } } }).slopApp.hub;
+    const sent: Payload[] = [];
+    (window as unknown as { sentKeys: Payload[] }).sentKeys = sent;
+    const send = hub.send.bind(hub);
+    hub.send = (payload) => {
+      if (payload.case === "keys") sent.push(payload);
+      return send(payload);
+    };
+  });
+  const jumps = () =>
+    page.evaluate(() =>
+      (window as unknown as { sentKeys: { value: { name: string; keys: string[] } }[] }).sentKeys.map(
+        ({ value }) => `${value.name} ${value.keys.join(" ")}`,
+      ),
+    );
+
+  // Another match in the same file reuses the search pager and moves it to that line.
   await query.fill("done task");
   await query.press("Enter");
   await search.locator(".search-match").filter({ hasText: "done task" }).click();
-  await page.waitForTimeout(500);
-  expect(await reader()).toMatchObject({ id: first.id, session: first.session });
+  await expect.poll(jumps, { timeout: 15_000 }).toEqual([`${first!.session} 3g`]);
+  expect(await reader()).toEqual([first]);
 });
 
 const agents = (page: Page) => page.getByRole("tree", { name: "Agents" });
@@ -173,16 +195,20 @@ test("Library Run starts a host session shown as a compact row under its project
     ),
   });
   expect(created.ok(), await created.text()).toBe(true);
-  await page.locator(".sidebar-tabs").getByRole("button", { name: "Library" }).click();
-  const entries = page.getByRole("tree", { name: "Library entries" });
-  await entries.getByRole("treeitem", { name: "e2e-errand", exact: true }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Run", exact: true }).click();
-  // The run sits under its project as a compact host row (host and
-  // temporary sessions look alike), and its terminal opens.
-  const errand = agents(page).getByRole("treeitem", { name: /^e2e-errand/ });
-  await expect(errand).toHaveClass(/role-(shell|errand)/, { timeout: 15_000 });
-  await expect(errand).toHaveAttribute("aria-level", "2");
-  await expect(page.getByRole("textbox", { name: "Terminal input for e2e-errand" })).toBeFocused();
+  try {
+    await page.locator(".sidebar-tabs").getByRole("button", { name: "Library" }).click();
+    const entries = page.getByRole("tree", { name: "Library entries" });
+    await entries.getByRole("treeitem", { name: "e2e-errand", exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Run", exact: true }).click();
+    // The run sits under its project as a compact host row (host and
+    // temporary sessions look alike), and its terminal opens.
+    const errand = agents(page).getByRole("treeitem", { name: /^e2e-errand/ });
+    await expect(errand).toHaveClass(/role-(shell|errand)/, { timeout: 15_000 });
+    await expect(errand).toHaveAttribute("aria-level", "2");
+    await expect(page.getByRole("textbox", { name: "Terminal input for e2e-errand" })).toBeFocused();
+  } finally {
+    await removeLibraryRun(page, "e2e-errand");
+  }
 });
 
 test("Library Run of an Ask item can start the errand in a temporary project", async ({ page }) => {
@@ -203,28 +229,50 @@ test("Library Run of an Ask item can start the errand in a temporary project", a
     ),
   });
   expect(created.ok(), await created.text()).toBe(true);
-  await page.locator(".sidebar-tabs").getByRole("button", { name: "Library" }).click();
-  const entries = page.getByRole("tree", { name: "Library entries" });
-  await entries.getByRole("treeitem", { name: "e2e-scratch", exact: true }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Run", exact: true }).click();
-  // Ask lists every project, then the temporary one (`LibraryActions.WhereOptions`).
-  const where = page.getByRole("menuitem");
-  await expect(where.first()).toHaveText(/^E2E-Checkout {2}- {2}\//);
-  const scratch = where.filter({ hasText: /^A temporary project under \// });
-  const root = (await scratch.textContent())!.replace(/^A temporary project under /, "");
-  await scratch.click();
+  try {
+    await page.locator(".sidebar-tabs").getByRole("button", { name: "Library" }).click();
+    const entries = page.getByRole("tree", { name: "Library entries" });
+    await entries.getByRole("treeitem", { name: "e2e-scratch", exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Run", exact: true }).click();
+    // Ask lists every project, then the temporary one (`LibraryActions.WhereOptions`).
+    const where = page.getByRole("menuitem");
+    await expect(where.first()).toHaveText(/^E2E-Checkout {2}- {2}\//);
+    const scratch = where.filter({ hasText: /^A temporary project under \// });
+    const root = (await scratch.textContent())!.replace(/^A temporary project under /, "");
+    await scratch.click();
 
-  await expect(page.getByRole("textbox", { name: /^Terminal input for e2e-scratch/ })).toBeFocused({ timeout: 15_000 });
-  const sessions = fromBinary(
-    SessionsReplySchema,
-    await (await page.request.get(`${process.env.SLOPWORLD_E2E_URL!}/api/sessions`)).body(),
-  ).sessions;
-  const errand = sessions.find(({ name }) => name.startsWith("e2e-scratch"))!;
-  // A new scratch directory under the daemon's temporary root, not the checkout.
-  expect(errand.ephemeral).toBe(true);
-  expect(errand.dir.startsWith(root.replace(/\/$/, "") + "/")).toBe(true);
-  expect(errand.project).not.toBe("E2E-Checkout");
-  // Temporary projects sit with loose sessions in the tree.
-  await expect(agents(page).locator(`[data-session="${errand.name}"]`)).toHaveAttribute("aria-level", "1");
-  await page.request.post(`${process.env.SLOPWORLD_E2E_URL!}/api/sessions/${errand.name}/stop`);
+    await expect(page.getByRole("textbox", { name: /^Terminal input for e2e-scratch/ })).toBeFocused({
+      timeout: 15_000,
+    });
+    const sessions = fromBinary(
+      SessionsReplySchema,
+      await (await page.request.get(`${process.env.SLOPWORLD_E2E_URL!}/api/sessions`)).body(),
+    ).sessions;
+    const errand = sessions.find(({ name }) => name.startsWith("e2e-scratch"))!;
+    // A new scratch directory under the daemon's temporary root, not the checkout.
+    expect(errand.ephemeral).toBe(true);
+    expect(errand.dir.startsWith(root.replace(/\/$/, "") + "/")).toBe(true);
+    expect(errand.project).not.toBe("E2E-Checkout");
+    // Temporary projects sit with loose sessions in the tree.
+    await expect(agents(page).locator(`[data-session="${errand.name}"]`)).toHaveAttribute("aria-level", "1");
+  } finally {
+    await removeLibraryRun(page, "e2e-scratch");
+  }
 });
+
+/** Remove a library item and every session its runs started. */
+async function removeLibraryRun(page: Page, item: string) {
+  const base = process.env.SLOPWORLD_E2E_URL!;
+  const listed = await page.request.get(`${base}/api/sessions`);
+  await cleaned(listed);
+  const runs = fromBinary(SessionsReplySchema, await listed.body()).sessions.filter(({ name }) =>
+    name.startsWith(item),
+  );
+  for (const { name } of runs) {
+    // A temporary run is gone once stopped (404); a run that already exited answers 409.
+    const headers = { "content-type": "application/x-protobuf" };
+    await cleaned(await page.request.post(`${base}/api/sessions/${name}/stop`, { headers }), 409);
+    await cleaned(await page.request.delete(`${base}/api/sessions/${name}`));
+  }
+  await cleaned(await page.request.delete(`${base}/api/library/${item}`));
+}

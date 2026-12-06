@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 // Settings: Audio: sources, the shared-player
 // options, and the daemon's radio output or why it has none.
@@ -6,14 +6,26 @@ import { expect, test } from "@playwright/test";
 test("the Audio page gates sources and radio output on what the daemon can play", async ({ page }) => {
   await page.goto(process.env.SLOPWORLD_E2E_URL!);
   await expect(page.locator(".status")).toHaveText("connected");
-  const playback = await page.evaluate(
-    () =>
-      (
-        window as unknown as {
-          slopApp: { hub: { capabilities: { get(): { audioPlayback?: boolean } | null } } };
-        }
-      ).slopApp.hub.capabilities.get()?.audioPlayback === true,
-  );
+  // What the daemon reports, independent of how the page labels it.
+  const { playback, spotifyAvailable } = await page.evaluate(() => {
+    const app = (
+      window as unknown as {
+        slopApp: {
+          hub: {
+            capabilities: { get(): { audioPlayback?: boolean; ncspot?: boolean; librespot?: boolean } | null };
+          };
+          services: { jukebox: { output: { get(): string } } };
+        };
+      }
+    ).slopApp;
+    const capabilities = app.hub.capabilities.get();
+    // The daemon host plays Spotify through ncspot, this device through librespot.
+    const host = app.services.jukebox.output.get() === "host";
+    return {
+      playback: capabilities?.audioPlayback === true,
+      spotifyAvailable: host ? capabilities?.ncspot === true : capabilities?.librespot === true,
+    };
+  });
 
   await page.keyboard.press("Control+Shift+p");
   const palette = page.getByRole("dialog", { name: "Command palette" });
@@ -25,8 +37,13 @@ test("the Audio page gates sources and radio output on what the daemon can play"
   // An unavailable source cannot be shown.
   const spotify = settings.getByRole("row").filter({ hasText: "Spotify" });
   const show = spotify.getByRole("checkbox", { name: "Show Spotify" });
-  if (await spotify.getByText("Unavailable").count()) await expect(show).toBeDisabled();
-  else await expect(show).toBeEnabled();
+  if (spotifyAvailable) {
+    await expect(spotify).toContainText("Yes");
+    await expect(show).toBeEnabled();
+  } else {
+    await expect(spotify).toContainText("Unavailable");
+    await expect(show).toBeDisabled();
+  }
 
   // The shared player outlives this client; its Stop on exit is offered for it only.
   await expect(settings.getByRole("checkbox", { name: "Stop on exit" })).toBeVisible();

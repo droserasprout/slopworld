@@ -1,8 +1,8 @@
 import { rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { expect, type Page, test } from "@playwright/test";
 import { ClientMessageSchema, EventSchema } from "../src/protocol/gen/slopworld_pb";
+import { cleaned, expect, type Page, test } from "./fixtures";
 
 // Terminal history while output streams (`TerminalHistory`): live rows rebuilt from row
 // deltas match the daemon's complete frames, a reader scrolled up stays in history, and
@@ -185,6 +185,6 @@ test("an inline UI streaming below a history reader keeps rows in place and the 
     expect(compared).toBeGreaterThan(20);
   } finally {
     await rm(script, { force: true });
-    if (shell) await page.request.delete(`${process.env.SLOPWORLD_E2E_URL}/api/sessions/${shell}`);
+    if (shell) await cleaned(await page.request.delete(`${process.env.SLOPWORLD_E2E_URL}/api/sessions/${shell}`));
   }
 });

@@ -3,8 +3,8 @@ import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { expect, type Page, test } from "@playwright/test";
 import { ErrorSchema, SessionConfigSchema, StoredStatesSchema } from "../src/protocol/gen/slopworld_pb";
+import { cleaned, expect, type Page, test } from "./fixtures";
 
 // Host readers with the shared code appearance and a storage folder rooted in Files.
 
@@ -18,7 +18,6 @@ const git = (...args: string[]) =>
   );
 
 test.beforeEach(async ({ page }) => {
-  page.on("pageerror", (error) => console.error(error));
   await page.goto(base());
   await expect(page.locator(".status")).toHaveText("connected");
 });
@@ -258,6 +257,6 @@ test("Storage Explore roots Files at the folder until Show projects", async ({ p
     expect(await back.getAttribute("title")).toContain(checkout());
   } finally {
     await post(`sessions/${name}/stop`).catch(() => {});
-    await page.request.delete(`${base()}/api/sessions/${name}`);
+    await cleaned(await page.request.delete(`${base()}/api/sessions/${name}`));
   }
 });

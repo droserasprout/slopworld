@@ -1,13 +1,15 @@
-import { expect, test } from "@playwright/test";
+import { expect, keepSharedPreferences, test } from "./fixtures";
 
 test("Settings changes reach a second device while the layout and sidebar stay local", async ({ browser, page }) => {
   const url = process.env.SLOPWORLD_E2E_URL!;
   const second = await browser.newContext();
+  await page.goto(url);
+  await expect(page.locator(".status")).toHaveText("connected");
+  // The theme and color mode are shared with every later spec.
+  const restore = await keepSharedPreferences(page);
   try {
-    await page.goto(url);
     const other = await second.newPage();
     await other.goto(url);
-    await expect(page.locator(".status")).toHaveText("connected");
     await expect(other.locator(".status")).toHaveText("connected");
 
     await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -40,6 +42,7 @@ test("Settings changes reach a second device while the layout and sidebar stay l
     await page.getByRole("button", { name: "Reset Color mode to default", exact: true }).click();
     await expect(other.locator("html")).toHaveAttribute("data-theme", "dark");
   } finally {
+    await restore();
     await second.close();
   }
 });

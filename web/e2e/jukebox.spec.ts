@@ -1,6 +1,6 @@
 import { create, toBinary } from "@bufbuild/protobuf";
-import { expect, test } from "@playwright/test";
 import { JukeboxLikeSchema } from "../src/protocol/gen/slopworld_pb";
+import { cleaned, expect, test } from "./fixtures";
 
 test("station presets update the jukebox catalog in another client", async ({ page, context }) => {
   const url = process.env.SLOPWORLD_E2E_URL!;
@@ -37,7 +37,7 @@ test("station presets update the jukebox catalog in another client", async ({ pa
     await remove.getByRole("button", { name: "Remove station" }).click();
     await expect(second.getByRole("heading", { name })).toBeHidden();
   } finally {
-    await page.request.delete(`${url}/api/jukebox/presets/${id}`);
+    await cleaned(await page.request.delete(`${url}/api/jukebox/presets/${id}`));
     await second.close();
   }
 });

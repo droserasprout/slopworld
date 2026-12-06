@@ -1,35 +1,39 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { expect, type Locator, type Page, test } from "@playwright/test";
 import { BoardEditSchema, ProjectsReplySchema } from "../src/protocol/gen/slopworld_pb";
+import { type APIRequestContext, expect, type Locator, type Page, test } from "./fixtures";
 
 // The Board view: lists and cards, inline adds, drag to move cards
 // and lists, search, and the card window with its title, description, links and feed.
 
 const url = () => process.env.SLOPWORLD_E2E_URL!;
 
-async function enableBoard(page: Page): Promise<void> {
-  const projects = await page.request.get(`${url()}/api/projects`);
+async function setBoard(request: APIRequestContext, action: "enable-board" | "disable-board"): Promise<void> {
+  const projects = await request.get(`${url()}/api/projects`);
   expect(projects.ok(), await projects.text()).toBe(true);
   const project = fromBinary(ProjectsReplySchema, await projects.body()).projects.find(
     (each) => each.name === "E2E-Checkout",
   );
   expect(project?.id).toBeTruthy();
-  const enabled = await page.request.post(`${url()}/api/boards`, {
+  const edited = await request.post(`${url()}/api/boards`, {
     headers: { "content-type": "application/x-protobuf" },
     data: Buffer.from(
       toBinary(
         BoardEditSchema,
         create(BoardEditSchema, {
-          action: "enable-board",
+          action,
           board: project!.id!,
-          text: "E2E Board",
-          prefix: "E2E",
+          ...(action === "enable-board" ? { text: "E2E Board", prefix: "E2E" } : {}),
         }),
       ),
     ),
   });
-  expect(enabled.ok(), await enabled.text()).toBe(true);
+  expect(edited.ok(), await edited.text()).toBe(true);
 }
+
+const enableBoard = (page: Page) => setBoard(page.request, "enable-board");
+
+// Later specs see the shared project without a board; disabling keeps its cards.
+test.afterEach(({ request }) => setBoard(request, "disable-board"));
 
 /** Drag with real pointer moves, in steps, as a person would. */
 async function drag(page: Page, from: Locator, to: Locator, where: "top" | "center" = "center"): Promise<void> {

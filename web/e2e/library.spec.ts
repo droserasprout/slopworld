@@ -1,6 +1,6 @@
 import { create, toBinary } from "@bufbuild/protobuf";
-import { expect, test } from "@playwright/test";
 import { LibraryItemSchema } from "../src/protocol/gen/slopworld_pb";
+import { expect, test } from "./fixtures";
 
 // The Library tab: sections, search, type and project filters,
 // the details pane and the row menu.
