@@ -26,9 +26,12 @@ presets stop launch rather than changing the workspace. Expanded preset paths mu
 be absolute because validation and Bubblewrap use different working directories.
 Private overlays hide earlier host binds; aliases to protected originals reject launch.
 Restore the PID namespace's `/proc` after overlays. Preserve mount precedence:
-preset read-only, read-write, devices; then project mounts, persistent `/tmp`,
+preset read-only, read-write, devices, then read-only paths under a writable one (the
+narrower definition wins); then project mounts, persistent `/tmp`,
 capabilities, private/shared files, and the private-network resolver. Image imports
-mount last and read-only; see [clipboard](daemon-clipboard.md).
+mount last and read-only; see [clipboard](daemon-clipboard.md). Managed cache sources
+must resolve to their own path under the cache root: a nested destination's source lies
+inside an agent-writable outer cache, and bwrap would follow a planted link.
 Persistent `/tmp` reapplies preset descendant binds before capabilities and private
 overlays so host display and agent sockets remain reachable.
 At each launch, `desktop.rs` refreshes desktop variables from the systemd user
@@ -67,7 +70,9 @@ port for an IPv4 loopback/unspecified listener, not arbitrary host loopback serv
 
 The debug preset deliberately exposes host control. Read-only credentials still grant
 full credential authority. Its opt-in `daemon_config` mounts existing config/endpoint
-files, never parent catalogs, and is withheld from workers.
+files, never parent catalogs, and is withheld from workers. Its `tmux` capability binds
+only slopd's socket file into a fresh 0700 `/tmp/tmux-<uid>`; the user's other tmux
+servers in that host directory stay hidden.
 
 Inspection compares the saved executable with an observable pane process tree; it
 does not verify every launch-plan field. Without usable evidence, comparison is

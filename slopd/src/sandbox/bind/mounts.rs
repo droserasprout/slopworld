@@ -83,6 +83,21 @@ pub(super) fn push_ro_binds(a: &mut Vec<String>, bind: &BindContext<'_>) {
     for path in bind.dev {
         push_args(a, &["--dev-bind", path, path]);
     }
+    push_shadowed_ro(a, bind, |_| true);
+}
+
+/// Binds are emitted by kind, so a writable ancestor from one preset would hide a
+/// read-only descendant from another (`ro = ["~/.nuget/plugins"]` under `rw = ["~/.nuget"]`).
+/// Reapply those read-only paths so the narrower definition wins.
+fn push_shadowed_ro(a: &mut Vec<String>, bind: &BindContext<'_>, keep: impl Fn(&str) -> bool) {
+    for path in bind.ro.iter().filter(|path| keep(path)) {
+        let shadowed = bind.rw.iter().chain(bind.dev).any(|writable| {
+            Path::new(path) != Path::new(writable) && Path::new(path).starts_with(writable)
+        });
+        if shadowed {
+            push_args(a, &["--ro-bind", path, path]);
+        }
+    }
 }
 
 /// Explicit host capabilities follow workspace and persistent /tmp mounts.
@@ -91,9 +106,10 @@ pub(super) fn push_capability_binds(a: &mut Vec<String>, bind: &BindContext<'_>)
     // Mount the debug socket after ordinary mounts so another preset's /tmp mount cannot hide it.
     // The guest retains the daemon's UID, which tmux uses in its socket path.
     if bind.tmux
-        && let Some((source, target)) = tmux_socket_bind(crate::tmux::tmux_socket())
+        && let Some(socket) = tmux_socket_bind(crate::tmux::tmux_socket())
     {
-        push_args(a, &["--ro-bind", &source, &target]);
+        push_args(a, &["--perms", "0700", "--dir", &socket.guest_dir]);
+        push_args(a, &["--ro-bind", &socket.source, &socket.target]);
     }
     if bind.daemon_config {
         for path in daemon_config_binds() {
@@ -134,6 +150,7 @@ pub(super) fn push_persistent_tmp(
                 }
             }
         }
+        push_shadowed_ro(a, bind, under_tmp);
     }
     Ok(())
 }

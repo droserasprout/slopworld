@@ -4,7 +4,7 @@
 //! Resolve effective preset paths and select existing host sources here.
 //! This module does not generate bwrap arguments or permit additional paths.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::config::{Config, SessionCfg, expand};
 use crate::presets::SandboxPreset;
@@ -22,13 +22,14 @@ pub(super) fn private_bind_paths(
             if host.is_empty() {
                 continue;
             }
-            let Ok(copy) = private_path(&s.state_id, &host) else {
-                tracing::warn!(
-                    "not preparing private path for session {:?}: invalid state identity",
+            // Skipping an overlay would leave the original visible through ordinary
+            // binds that cover it, so an unmappable private root fails the launch.
+            let copy = private_path(&s.state_id, &host).map_err(|error| {
+                anyhow::anyhow!(
+                    "cannot map private path {host} for session {:?}: {error:#}",
                     s.name
-                );
-                continue;
-            };
+                )
+            })?;
             // The host path or the prepared session-state copy must exist. Paths under /tmp/
             // never exist on the host (the skeleton mounts its own tmpfs there), but
             // Launch preparation creates the copy beforehand.
@@ -72,28 +73,44 @@ pub(super) fn shared_binds(presets: &[&SandboxPreset]) -> Vec<String> {
     out
 }
 
+/// Where the tmux capability places slopd's socket inside the sandbox.
+pub(super) struct TmuxSocketBind {
+    /// Host socket file of slopd's own tmux server.
+    pub(super) source: String,
+    /// Guest socket directory. tmux refuses a directory that others can access, so the
+    /// launcher creates it with mode 0700 before binding the socket inside it.
+    pub(super) guest_dir: String,
+    pub(super) target: String,
+}
+
 /// The host tmux server uses the host UID in its socket directory path.
 /// A bwrap session preserves the daemon's UID in its user namespace.
-/// For debug presets, mount the host directory at the path that tmux expects inside the session.
-/// Use a read-only mount. Clients communicate through the socket.
-pub(super) fn tmux_socket_bind(socket: &str) -> Option<(String, String)> {
-    if socket.trim().is_empty() {
+/// For debug presets, mount only slopd's socket file at the path that tmux expects inside
+/// the session. The directory also holds the user's other tmux servers, which stay hidden.
+/// Use a read-only mount. Clients still connect through the socket.
+pub(super) fn tmux_socket_bind(socket: &str) -> Option<TmuxSocketBind> {
+    if socket.trim().is_empty() || socket.contains('/') {
         return None;
     }
-    let root = std::env::var_os("TMUX_TMPDIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp"));
-    let host_dir = root.join(format!("tmux-{}", nix::unistd::getuid().as_raw()));
-    if !host_dir.is_dir() || !host_dir.join(socket).exists() {
+    let uid = nix::unistd::getuid().as_raw();
+    let host_socket = crate::sandbox::paths::host_tmux_dir().join(socket);
+    // tmux creates the socket itself; refuse anything else at that name.
+    match std::fs::symlink_metadata(&host_socket) {
+        Ok(meta) if !meta.file_type().is_symlink() && !meta.is_dir() => {}
+        _ => return None,
+    }
+    let source = host_socket.to_string_lossy().into_owned();
+    if let Some(what) = refused(&source) {
+        tracing::warn!("not exposing tmux socket {source}: it reaches {what}");
         return None;
     }
-    let host_dir = host_dir.to_string_lossy().into_owned();
-    if let Some(what) = refused(&host_dir) {
-        tracing::warn!("not exposing tmux socket directory {host_dir}: it reaches {what}");
-        return None;
-    }
-    let guest_dir = format!("/tmp/tmux-{}", nix::unistd::getuid().as_raw());
-    Some((host_dir, guest_dir))
+    let guest_dir = format!("/tmp/tmux-{uid}");
+    let target = format!("{guest_dir}/{socket}");
+    Some(TmuxSocketBind {
+        source,
+        guest_dir,
+        target,
+    })
 }
 
 /// The debug capability selects individual files without mounting their parent directory.

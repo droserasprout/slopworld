@@ -1085,6 +1085,8 @@ fn workspace_and_persistent_tmp_do_not_hide_debug_sockets() {
         "socket fixture",
     )
     .unwrap();
+    // The user's own tmux server shares the directory and must stay hidden.
+    std::fs::write(socket_dir.join("default"), "personal socket fixture").unwrap();
     let cfg = Config::default();
     let session = SessionCfg {
         name: "a".into(),
@@ -1122,13 +1124,33 @@ fn workspace_and_persistent_tmp_do_not_hide_debug_sockets() {
         ))
     );
     let guest_dir = format!("/tmp/tmux-{}", nix::unistd::getuid().as_raw());
+    let guest_socket = format!("{guest_dir}/{}", crate::tmux::tmux_socket());
+    let host_socket = socket_dir.join(crate::tmux::tmux_socket());
     assert_eq!(
-        effective_mount(&plan.mounts, &guest_dir),
+        effective_mount(&plan.mounts, &guest_socket),
         Some((
             "--ro-bind",
-            socket_dir.to_str().unwrap(),
-            guest_dir.as_str()
+            host_socket.to_str().unwrap(),
+            guest_socket.as_str()
         ))
+    );
+    // Only the socket file is shared: the directory is the guest's own 0700 directory.
+    assert!(
+        plan.mounts
+            .windows(4)
+            .any(|w| w == ["--perms", "0700", "--dir", guest_dir.as_str()])
+    );
+    assert!(
+        !plan
+            .mounts
+            .iter()
+            .any(|arg| arg == socket_dir.to_str().unwrap()),
+        "the host socket directory is not a mount source"
+    );
+    let personal = format!("{guest_dir}/default");
+    assert_ne!(
+        effective_mount(&plan.mounts, &personal).map(|(_, source, _)| source),
+        Some(socket_dir.to_str().unwrap())
     );
     let args = plan.lower();
     let skeleton_end = plan.limits.len() + plan.pasta.len() + plan.bwrap.len();
@@ -1365,5 +1387,83 @@ fn nuget_alias_is_mounted_after_its_private_cli_home_overlay() {
     assert!(
         alias > overlay,
         "private overlay must not hide selected NuGet sources"
+    );
+}
+
+#[test]
+fn unmappable_private_roots_fail_the_plan_instead_of_dropping_the_overlay() {
+    // A stale snapshot can predate validation that rejects `..` in private roots.
+    let preset = SandboxPreset {
+        private: vec!["/tmp/x/../y".into()],
+        ..Default::default()
+    };
+    let session = SessionCfg {
+        state_id: uuid::Uuid::new_v4().to_string(),
+        ..Default::default()
+    };
+    let Err(error) = assemble_plan(BuildArgs {
+        cfg: &Config::default(),
+        s: &session,
+        p: &ProjectCfg::default(),
+        network: NetworkMode::default(),
+        dns: &DnsConfig::default(),
+        agent_shell: "/bin/sh",
+        agent_argv: vec!["true".into()],
+        presets: &[&preset],
+        home: "/nonexistent-home",
+        mounts: &[],
+        environment: &Environment::inherited(),
+    }) else {
+        panic!("an unmappable private root must fail the plan");
+    };
+    assert!(
+        error.to_string().contains("cannot map private path"),
+        "{error}"
+    );
+}
+
+#[test]
+fn read_only_preset_paths_win_over_broader_writable_presets() {
+    let fixture = crate::test_support::fixture("ro-under-rw");
+    let parent = fixture.join("nuget");
+    let plugins = parent.join("plugins");
+    std::fs::create_dir_all(&plugins).unwrap();
+    std::fs::create_dir(fixture.join("project")).unwrap();
+    let (parent, plugins) = (
+        parent.to_string_lossy().into_owned(),
+        plugins.to_string_lossy().into_owned(),
+    );
+    let session = SessionCfg {
+        name: "agent".into(),
+        project: "repo".into(),
+        cmd: Some("true".into()),
+        sandbox: vec!["narrow".into(), "broad".into()],
+        sandbox_snapshots: vec![
+            SandboxPreset {
+                name: "narrow".into(),
+                ro: vec![plugins.clone()],
+                ..Default::default()
+            },
+            SandboxPreset {
+                name: "broad".into(),
+                rw: vec![parent.clone()],
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let project = ProjectCfg {
+        name: "repo".into(),
+        dir: fixture.join("project").to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let argv = build_argv(&Config::default(), &session, &project).unwrap();
+    assert_eq!(
+        effective_mount(&argv, &plugins),
+        Some(("--ro-bind", plugins.as_str(), plugins.as_str()))
+    );
+    assert_eq!(
+        effective_mount(&argv, &format!("{parent}/other")),
+        Some(("--bind", parent.as_str(), parent.as_str()))
     );
 }

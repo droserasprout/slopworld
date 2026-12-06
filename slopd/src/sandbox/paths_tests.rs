@@ -229,6 +229,21 @@ fn preset_validation_covers_private_seed_skip_and_shared_paths() {
 }
 
 #[test]
+fn private_roots_reject_parent_components() {
+    let p = SandboxPreset {
+        name: "tool".into(),
+        private: vec!["/opt/tool/x/../y".into()],
+        ..Default::default()
+    };
+    let table = Table {
+        sandbox: vec![p.clone()],
+        commands: Vec::new(),
+    };
+    let error = validate_preset(&p, &table).unwrap_err().to_string();
+    assert!(error.contains("must not contain '..'"), "{error}");
+}
+
+#[test]
 fn preset_validation_rejects_protected_private_paths_and_dependency_cycles() {
     let protected = Config::path_in_use().to_string_lossy().into_owned();
     let p = SandboxPreset {

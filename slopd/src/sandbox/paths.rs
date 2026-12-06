@@ -34,6 +34,15 @@ pub(super) fn expand_bind_paths(
     vec![environment.expand(raw)]
 }
 
+/// The host user's tmux socket directory, shared by slopd's server and the user's own.
+pub(super) fn host_tmux_dir() -> PathBuf {
+    std::env::var_os("TMUX_TMPDIR")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
+        .join(format!("tmux-{}", nix::unistd::getuid().as_raw()))
+}
+
 /// Reject paths that expose daemon credentials, configuration, preset definitions, or private session state.
 /// Also reject ancestors and descendants of these protected paths.
 pub fn refused(path: &str) -> Option<String> {
@@ -88,6 +97,10 @@ fn refused_path(path: &str, optional_bind: bool) -> Option<String> {
         ("daemon endpoint file and token", crate::endpoint::path()),
         ("the preset files", Table::dir()),
         ("session private state", state_root()),
+        (
+            "syntax highlighter input",
+            crate::paths::cache_root().join("highlight"),
+        ),
     ];
     for (what, kept) in keep {
         let kept = match safety_path(&kept) {
@@ -248,6 +261,18 @@ fn validate_preset_paths(
                 if !Path::new(&expanded).is_absolute() {
                     anyhow::bail!(
                         "Sandbox preset {:?} {kind} path {raw:?} must be absolute after expansion.",
+                        p.name
+                    );
+                }
+                // A private copy mirrors the literal host spelling, so `..` has no copy and
+                // the launch could not overlay it. Seed, skip and shared paths normalize.
+                if kind == "private"
+                    && Path::new(&expanded)
+                        .components()
+                        .any(|part| part == std::path::Component::ParentDir)
+                {
+                    anyhow::bail!(
+                        "Sandbox preset {:?} {kind} path {raw:?} must not contain '..'.",
                         p.name
                     );
                 }
