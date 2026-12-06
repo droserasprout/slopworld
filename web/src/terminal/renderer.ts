@@ -9,8 +9,12 @@
 //! history scroll only moves that copy; crossing whole rows moves painted rows inside
 //! the layer and paints the new ones. Glyph painting is the expensive part, and a
 //! scroll that repainted every glyph each frame could not keep up with a wheel.
+//! Live output that scrolls moves painted rows the same way, by how far the screen
+//! scrolled between the two frames (`scrolled`), so streaming output paints only the
+//! rows that came in.
 
 import type { Frame } from "./frames";
+import { liveShift } from "./historyRows";
 import type { RowRange } from "./selection";
 import { isNarrowRun, parseLine, type Run, scalarUnits } from "./sgr";
 import { css, type Theme } from "./theme";
@@ -162,8 +166,15 @@ export class TerminalRenderer {
       showCursor && frame.off === 0 && frame.cx < frame.cols && frame.cy < frame.rows
         ? { x: frame.cx, y: frame.cy, shape: frame.cursorShape }
         : null;
-    // A history move by whole rows: keep what is already painted, at its new row.
-    if (previous && !full && previous.off !== frame.off) this.#moveRows(frame.off - previous.off, frame.rows + 1);
+    if (previous && !full) {
+      // A history move by whole rows: keep what is already painted, at its new row.
+      if (previous.off !== frame.off) this.#moveRows(frame.off - previous.off, frame.rows + 1);
+      else {
+        // Live output scrolled: its old rows moved up. Rows that still differ repaint below.
+        const scrolled = liveShift(previous, frame);
+        if (scrolled > 0 && scrolled < frame.rows) this.#moveRows(-scrolled, frame.rows + 1);
+      }
+    }
     const oldCursor = this.#paintedCursor;
     // The layer's last row is the one below a view between lines.
     const lines = Array.from({ length: frame.rows + 1 }, (_, row) =>

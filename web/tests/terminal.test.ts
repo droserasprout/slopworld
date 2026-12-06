@@ -339,6 +339,21 @@ describe("renderer and latency", () => {
     expect(ctx.fillRect).toHaveBeenCalledTimes(1);
   });
 
+  it("moves rows a live frame scrolled instead of painting their glyphs again", () => {
+    const { ctx, renderer } = mockRenderer();
+    const live = (seq: bigint, scrolled: number, lines: string[]) =>
+      frame(lines, { seq, history: scrolled, cx: 0, cy: lines.length - 1 });
+    renderer.paint(live(1n, 10, ["one", "two", "three", "four"]), true);
+    ctx.fillText.mockClear();
+    // One line of output scrolled the screen up by one row.
+    renderer.paint(live(2n, 11, ["two", "three", "four", "five"]), true);
+    // The new row, the row the cursor left (painted again without it), then the cursor.
+    const painted = ctx.fillText.mock.calls.map((call) => call[0]).join("");
+    expect(painted.startsWith("fourfive")).toBe(true);
+    expect(painted).not.toMatch(/two|three/);
+    expect(ctx.drawImage).toHaveBeenCalled();
+  });
+
   it("draws a plain ASCII run in one call only when the font keeps it on the grid", () => {
     const grid = (advance: number) => {
       const ctx = {
