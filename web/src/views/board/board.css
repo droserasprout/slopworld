@@ -342,6 +342,10 @@ button.board-tag:hover:not(:disabled) {
   font-size: 10px;
   font-weight: 700;
 }
+.board-avatar.face {
+  padding: 0;
+  background: none;
+}
 .board-card-placeholder {
   flex: none;
   border-radius: var(--radius-md);

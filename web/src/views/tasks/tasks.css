@@ -105,6 +105,11 @@
   color: var(--idle);
   cursor: pointer;
 }
+.conversation-avatar .agent-face {
+  width: 36px;
+  height: 36px;
+  border-radius: 3px;
+}
 .conversation-avatar.host {
   color: var(--accent);
 }

@@ -126,23 +126,37 @@
   color: var(--fg-faint);
 }
 
+/* The agent's face, with its state as a dot on the bottom-right corner. The face
+   is masked around the dot rather than the dot painting a ring, so the gap shows
+   whatever the row's background is (hover, selection). */
 .tree-badge {
   flex: none;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--surface-3);
   position: relative;
+  --dot: 7px;
+  --dot-gap: 1.5px;
+  --dot-inset: -2px;
+}
+.tree-badge .agent-face {
+  --cut: radial-gradient(
+    circle at calc(100% - var(--dot-inset) - var(--dot) / 2) calc(100% - var(--dot-inset) - var(--dot) / 2),
+    transparent calc(var(--dot) / 2 + var(--dot-gap)),
+    #000 calc(var(--dot) / 2 + var(--dot-gap) + 0.5px)
+  );
+  -webkit-mask-image: var(--cut);
+  mask-image: var(--cut);
+}
+.tree-row.down .tree-badge .agent-face {
+  opacity: 0.55;
+  filter: saturate(0.5);
 }
 .tree-badge::after {
   content: "";
   position: absolute;
-  right: -1px;
-  bottom: -1px;
-  width: 9px;
-  height: 9px;
+  right: var(--dot-inset);
+  bottom: var(--dot-inset);
+  width: var(--dot);
+  height: var(--dot);
   border-radius: 50%;
-  border: 2px solid var(--surface-1);
   background: var(--down);
 }
 .tree-badge.working::after {

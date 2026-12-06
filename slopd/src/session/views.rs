@@ -28,6 +28,7 @@ impl SessionRuntime {
                         .get(&l.cfg.worktree)
                         .map(|w| w.name.clone())
                         .unwrap_or_default(),
+                    id: l.cfg.state_id.clone(),
                     name: l.cfg.name.clone(),
                     label: l.cfg.label.clone().unwrap_or_default(),
                     intent: l.launch.intent.clone(),

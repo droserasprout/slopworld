@@ -180,6 +180,8 @@ message LibraryItem {
 }
 
 message SessionView {
+  // Stable across renames; a replacement under the same name gets a new one.
+  string id = 47;
   string name = 1;
   string label = 2;
   string project = 3;

@@ -12,6 +12,8 @@ pub struct SessionView {
     // Identity and workspace.
     pub worktree: String,
     pub worktree_name: String,
+    /// Stable state ID: survives renames, unlike `name`.
+    pub id: String,
     pub name: String,
     pub label: String,
     pub intent: String,

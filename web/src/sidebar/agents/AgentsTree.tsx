@@ -42,6 +42,7 @@ import { workspaceTree } from "../tree/policy";
 import { allStatuses, parseAgentStatus, processName, rowSummary } from "./agentModel";
 import { statusChoices } from "./statusChoices";
 import "./agents-tree.css";
+import { AgentFace } from "../../ui/faces/AgentFace";
 import { Icon } from "../../ui/kit/Icon";
 
 export function openSession(name: string, newTab: boolean): void {
@@ -435,7 +436,9 @@ function SessionRow(props: {
     >
       <Switch>
         <Match when={props.node.role === "agent"}>
-          <span class={["tree-badge", state()]} title={stateNames[state()]} aria-label={stateNames[state()]} />
+          <span class={["tree-badge", state()]} title={stateNames[state()]} aria-label={stateNames[state()]}>
+            <AgentFace seed={session().id || session().name} />
+          </span>
           <span class="tree-text">
             <span class="tree-line">
               <span class="tree-name">{name()}</span>

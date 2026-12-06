@@ -1,5 +1,5 @@
 //! Message list shared by the task reader and board card feeds: a sender
-//! badge, `prefix · sender · age` with the exact time on
+//! face (the host keeps its icon), `prefix · sender · age` with the exact time on
 //! hover, and selectable text. Agent senders open their terminal on click.
 
 import type { JSX } from "@solidjs/web";
@@ -10,6 +10,8 @@ import { useValue } from "../../ui/reactive";
 import { openTerminal } from "../agents/sessionUi";
 import { type FeedMessage, relativeTime, senderLabel } from "./feed";
 import "./tasks.css";
+import { AgentFace } from "../../ui/faces/AgentFace";
+import { faceSeed } from "../../ui/faces/face";
 import { Icon } from "../../ui/kit/Icon";
 
 export interface ConversationEntry {
@@ -51,7 +53,13 @@ export function ConversationFeed(props: { entries: readonly ConversationEntry[];
                     : `Message from ${senderLabel(message().sender)}`
                 }
               >
-                {message().sender === "host" ? <Icon slot="home" /> : (message().sender[0] ?? "?").toUpperCase()}
+                {message().sender === "host" ? (
+                  <Icon slot="home" />
+                ) : message().sender ? (
+                  <AgentFace seed={faceSeed(sessions(), message().sender)} />
+                ) : (
+                  "?"
+                )}
               </button>
               <div class="conversation-card">
                 <header class="conversation-header">

@@ -208,6 +208,7 @@ fn view(name: &str) -> SessionView {
     SessionView {
         worktree: String::new(),
         worktree_name: String::new(),
+        id: String::new(),
         name: name.to_string(),
         label: String::new(),
         intent: String::new(),

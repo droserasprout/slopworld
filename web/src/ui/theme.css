@@ -43,6 +43,10 @@
   --warning: #ffcc66;
   --host-control: #ff9380;
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  /* Agent faces: OKLCH lightness and chroma; the hue comes from the agent. */
+  --face-fill: 0.76 0.12;
+  --face-shade: 0.64 0.12;
+  --face-ink: 0.24 0.05;
   color-scheme: dark;
 }
 
@@ -67,6 +71,9 @@
   --warning: #b07800;
   --host-control: #a8372c;
   --shadow: 0 8px 28px rgba(40, 20, 60, 0.18);
+  --face-fill: 0.72 0.13;
+  --face-shade: 0.6 0.13;
+  --face-ink: 0.22 0.05;
   color-scheme: light;
 }
 

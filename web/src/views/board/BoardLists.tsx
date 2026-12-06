@@ -6,8 +6,12 @@
 
 import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, Show } from "solid-js";
+import { useApp } from "../../app/context";
 import type { BoardChange } from "../../app/services/boards";
+import { HOST } from "../../app/services/tasks";
 import type { BoardCard, ProjectBoard } from "../../protocol/gen/slopworld_pb";
+import { AgentFace } from "../../ui/faces/AgentFace";
+import { faceSeed } from "../../ui/faces/face";
 import { Icon } from "../../ui/kit/Icon";
 import { openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
@@ -222,6 +226,7 @@ function CardTile(props: { card: BoardCard; draggable: boolean; drag?: BoardDrag
   const comments = () => props.card.comments.length;
   const links = () => props.card.links.length;
   const checklist = () => checklistProgress(props.card);
+  const sessions = useValue(useApp().hub.sessions);
   return (
     <li
       ref={element}
@@ -296,8 +301,13 @@ function CardTile(props: { card: BoardCard; draggable: boolean; drag?: BoardDrag
             </span>
           </Show>
           <Show when={props.card.assignee}>
-            <span class="board-avatar" title={`Assigned to ${assigneeLabel(props.card.assignee)}`}>
-              {initials(props.card.assignee)}
+            <span
+              class={["board-avatar", { face: props.card.assignee !== HOST }]}
+              title={`Assigned to ${assigneeLabel(props.card.assignee)}`}
+            >
+              <Show when={props.card.assignee !== HOST} fallback={initials(props.card.assignee)}>
+                <AgentFace seed={faceSeed(sessions(), props.card.assignee)} />
+              </Show>
             </span>
           </Show>
         </span>
