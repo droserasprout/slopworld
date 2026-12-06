@@ -16,7 +16,8 @@ pub(crate) async fn get_config(State(m): State<App>) -> ApiResult<wire::ConfigRe
     crate::application::Configuration::new(&m)
         .reload_if_changed()
         .await;
-    let text = std::fs::read_to_string(m.workspace.settings_path())
+    let text = tokio::fs::read_to_string(m.workspace.settings_path())
+        .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     // Replace the token with the redaction sentinel in raw text and parsed values.
     // Writing the sentinel preserves the token. Authentication still protects this endpoint.
@@ -34,6 +35,7 @@ pub(crate) async fn get_config(State(m): State<App>) -> ApiResult<wire::ConfigRe
     for session in &mut values.sessions {
         session.parent_id.clear();
     }
+    let values = config_wire_values(&values)?;
     reply(json!({
         "path": m.workspace.settings_path(),
         "text": redacted_text,
@@ -48,6 +50,25 @@ pub(crate) async fn get_config(State(m): State<App>) -> ApiResult<wire::ConfigRe
             "auto_commands": factory.commands.resolved(),
         },
     }))
+}
+
+/// The configuration as the wire read model. Storage omits `autostart = true` as its
+/// default, but a Protobuf `bool` reads an omitted field as false, so host terminals
+/// carry their resolved value explicitly.
+fn config_wire_values(values: &crate::config::Config) -> Result<serde_json::Value, ApiError> {
+    let mut json =
+        serde_json::to_value(values).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    if let Some(hosts) = json
+        .get_mut("host_terminal")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for (host, cfg) in hosts.iter_mut().zip(&values.host_terminals) {
+            if let Some(host) = host.as_object_mut() {
+                host.insert("autostart".into(), cfg.autostart.into());
+            }
+        }
+    }
+    Ok(json)
 }
 
 pub(crate) async fn capabilities(State(m): State<App>) -> ApiResult<wire::Capabilities> {

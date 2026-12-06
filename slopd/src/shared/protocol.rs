@@ -11,6 +11,7 @@ pub(crate) mod routes {
     pub(crate) const BOARD_ATTACHMENT: &str = "/api/boards/attachments/:id";
     pub(crate) const HEALTH: &str = "/api/health";
     pub(crate) const SESSIONS: &str = "/api/sessions";
+    pub(crate) const SESSION_CREATE: &str = "/api/sessions";
     pub(crate) const SESSION: &str = "/api/sessions/:name";
     pub(crate) const SESSION_UPDATE: &str = "/api/sessions/:name";
     pub(crate) const SESSION_CWD: &str = "/api/sessions/:name/cwd";

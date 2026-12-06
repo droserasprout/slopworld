@@ -5,8 +5,8 @@ Find endpoint paths and message types here. See the [API contract](api.md)
 for encoding, errors, and authorization. `Empty` means no body.
 
 Route access groups describe middleware placement. `scoped` does not promise
-access to every scoped credential: handlers also enforce permissions, and
-session creation requires root. See [Authorization](api.md#authorization).
+access to every scoped credential: handlers also enforce permissions.
+See [Authorization](api.md#authorization).
 
 ## Integrations and diagnostics
 
@@ -119,7 +119,7 @@ session creation requires root. See [Authorization](api.md#authorization).
 | Method | Path | Route access group | Request body | Response |
 | --- | --- | --- | --- | --- |
 | `GET` | `/api/sessions` | `scoped` | `Empty` | `SessionsReply` |
-| `POST` | `/api/sessions` | `scoped` | `SessionConfig` | `Ack` |
+| `POST` | `/api/sessions` | `root-only` | `SessionConfig` | `Ack` |
 | `DELETE` | `/api/sessions/:name` | `scoped` | `Empty` | `Ack` |
 | `GET` | `/api/sessions/:name` | `scoped` | `Empty` | `SessionView` |
 | `PUT` | `/api/sessions/:name` | `root-only` | `SessionConfig` | `Ack` |

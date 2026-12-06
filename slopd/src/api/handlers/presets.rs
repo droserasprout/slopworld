@@ -1,5 +1,5 @@
 //! Preset catalog and persistence HTTP boundaries.
-use crate::api::protobuf::{Proto, domain, reply};
+use crate::api::protobuf::{OptionalProto, Proto, domain, reply};
 use crate::shared::wire;
 
 use axum::extract::{Path, State};
@@ -90,10 +90,10 @@ pub(crate) fn parse_kind(kind: &str) -> Result<PresetKind, crate::api::protobuf:
 pub(crate) async fn copy_preset(
     State(m): State<App>,
     Path((kind, old_name)): Path<(String, String)>,
-    body: Option<Proto<wire::CopyPresetReq>>,
+    OptionalProto(body): OptionalProto<wire::CopyPresetReq>,
 ) -> ApiResult<wire::Ack> {
     let kind = parse_kind(&kind)?;
-    let target = body.and_then(|Proto(body)| body.name).unwrap_or_default();
+    let target = body.and_then(|body| body.name).unwrap_or_default();
     let name = if target.trim().is_empty() {
         old_name.clone()
     } else {

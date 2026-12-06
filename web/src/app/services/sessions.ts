@@ -7,7 +7,7 @@ import type { SessionConfig, SessionView } from "../../protocol/gen/slopworld_pb
 import type { RequestOf } from "../../protocol/rpc";
 import { requireConnection } from "./connection";
 
-export type SessionDraft = Exclude<RequestOf<"sessions", "POST">, SessionConfig>;
+export type SessionDraft = Exclude<RequestOf<"sessionCreate", "POST">, SessionConfig>;
 export type SessionAction = "start" | "stop" | "restart" | "resume";
 
 export type AgentState = "down" | "idle" | "working";
@@ -69,7 +69,7 @@ export class Sessions {
         // The daemon names the created session.
         return this.#awaitSession(generation, reply.session || name);
       }
-      await this.hub.call("sessions", "POST", { body });
+      await this.hub.call("sessionCreate", "POST", { body });
       return this.#awaitSession(generation, name);
     });
   }

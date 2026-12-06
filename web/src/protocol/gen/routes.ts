@@ -111,6 +111,10 @@ export const routes = {
     path: "/api/sessions",
     scope: "scoped",
     GET: [EmptySchema, SessionsReplySchema],
+  },
+  sessionCreate: {
+    path: "/api/sessions",
+    scope: "root",
     POST: [SessionConfigSchema, AckSchema],
   },
   session: {

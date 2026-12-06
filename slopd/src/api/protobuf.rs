@@ -46,6 +46,28 @@ impl<S: Send + Sync, T: Message + Default> FromRequest<S> for Proto<T> {
             .map_err(|e| super::err(StatusCode::BAD_REQUEST, e))
     }
 }
+/// A Protobuf body that may be omitted. Only an empty body counts as absent: a
+/// non-empty body still needs the Protobuf content type and must decode, because
+/// `Option<Proto<T>>` would turn those rejections into a silently defaulted request.
+#[derive(Debug)]
+pub(crate) struct OptionalProto<T>(pub Option<T>);
+#[async_trait]
+impl<S: Send + Sync, T: Message + Default> FromRequest<S> for OptionalProto<T> {
+    type Rejection = ApiError;
+    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let (parts, body) = req.into_parts();
+        let bytes = Bytes::from_request(Request::from_parts(parts.clone(), body), state)
+            .await
+            .map_err(|e| super::err(e.status(), e))?;
+        if bytes.is_empty() {
+            return Ok(Self(None));
+        }
+        let req = Request::from_parts(parts, axum::body::Body::from(bytes));
+        Proto::<T>::from_request(req, state)
+            .await
+            .map(|Proto(value)| Self(Some(value)))
+    }
+}
 /// Keep filesystem path failures explicit when constructing typed wire replies.
 pub(crate) fn path_text(path: &std::path::Path) -> Result<String, ApiError> {
     path.to_str().map(str::to_owned).ok_or_else(|| {

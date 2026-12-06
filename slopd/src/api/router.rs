@@ -21,6 +21,7 @@ pub(crate) fn router(m: App) -> Router {
         .merge(board_routes(m.clone()))
         .merge(snapshot_routes(m.clone()))
         .merge(root_routes(m.clone()))
+        .merge(root_io_routes(m.clone()))
         .merge(followup_routes())
         .with_state(m)
 }
@@ -33,7 +34,6 @@ fn followup_routes() -> Router<App> {
 fn scoped_routes(m: App) -> Router<App> {
     // Scoped routes revalidate credentials and hold the session boundary through each request.
     Router::new()
-        .route(routes::SESSIONS, post(create))
         .route(routes::SESSION, delete(destroy))
         .route(
             routes::WORKTREE,
@@ -108,6 +108,7 @@ fn root_routes(m: App) -> Router<App> {
     let fonts = FontStore::system();
     Router::new()
         .route(routes::AGENT_PERMISSIONS, put(set_agent_permissions))
+        .route(routes::SESSION_CREATE, post(create))
         .route(routes::SESSION_UPDATE, put(update))
         .route(routes::SETTINGS_PREVIEW, post(settings_preview))
         .route(routes::TEMPLATES, get(list_templates).post(save_template))
@@ -133,7 +134,6 @@ fn root_routes(m: App) -> Router<App> {
         .route(routes::TIMER_PREVIEW, post(preview_timer))
         .route(routes::TIMER_RUN, post(run_timer))
         .route(routes::RUN, post(run))
-        .route(routes::FILE_ACTION, post(file_action))
         .route(routes::OPEN_APPS, get(open_apps))
         .route(routes::STATE, get(stored_states))
         .route(routes::STATE_TRASH, delete(empty_trash))
@@ -176,11 +176,9 @@ fn root_routes(m: App) -> Router<App> {
                 .post(add_jukebox_like)
                 .put(edit_jukebox_likes),
         )
-        .route(routes::JUKEBOX_RECOGNIZE, post(recognize_song))
         .route(routes::BROWSE, get(browse))
         .route(routes::READ, get(read_file))
         .route(routes::FILE_STAT, get(file_stat))
-        .route(routes::HIGHLIGHT, post(highlight))
         .route(routes::HIGHLIGHT_THEMES, get(highlight_themes))
         .route(routes::IMAGE, get(read_image))
         .route(
@@ -198,6 +196,42 @@ fn root_routes(m: App) -> Router<App> {
             get(font_object).layer(Extension(fonts)),
         )
         .layer(middleware::from_fn_with_state(m, require_root))
+}
+
+fn root_io_routes(m: App) -> Router<App> {
+    // Root mutations that only run host tools (a recording, a user command, a
+    // highlighter) for up to tens of seconds. They read configuration but never change
+    // session identity, so they must not hold the exclusive session boundary that
+    // agents, lifecycle changes and other root edits wait on.
+    Router::new()
+        .route(routes::FILE_ACTION, post(file_action))
+        .route(routes::HIGHLIGHT, post(highlight))
+        .route(routes::JUKEBOX_RECOGNIZE, post(recognize_song))
+        .layer(middleware::from_fn_with_state(m, require_root_io))
+}
+
+/// Root admission without the session boundary, for `root_io_routes`.
+async fn require_root_io(
+    State(m): State<App>,
+    Extension(cap): Extension<Cap>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if !cap.may_create() {
+        return err(
+            StatusCode::FORBIDDEN,
+            "Only the root token can access this route.",
+        )
+        .into_response();
+    }
+    if req
+        .extensions()
+        .get::<super::RootGeneration>()
+        .is_some_and(|generation| generation.0 != m.config_authority.root_generation())
+    {
+        return err(StatusCode::UNAUTHORIZED, "capability revoked").into_response();
+    }
+    next.run(req).await
 }
 
 async fn scoped_request(State(m): State<App>, req: Request, next: Next) -> Response {
