@@ -103,8 +103,8 @@ pub(crate) fn direct_child(root: &Path, key: &str) -> Result<PathBuf> {
 /// Stored entries already detached from inventory and restore, waiting for removal.
 /// Removing them needs no session boundary: nothing else names this directory.
 /// Dropping it unremoved (a cancelled requester, a later rename that failed) still
-/// removes the tree, on a blocking worker when a runtime is available.
-#[must_use = "detached state is removed on a background worker when dropped"]
+/// removes the tree, on its own thread when a runtime is running.
+#[must_use = "detached state is removed on a background thread when dropped"]
 pub(crate) struct Detached {
     dir: Option<PathBuf>,
     entries: usize,
@@ -131,11 +131,45 @@ impl Drop for Detached {
             }
         };
         match tokio::runtime::Handle::try_current() {
-            Ok(runtime) => drop(runtime.spawn_blocking(remove)),
+            Ok(_) => spawn_removal(remove),
             Err(_) => remove(),
         }
     }
 }
+
+/// Remove detached entries on an unjoined OS thread, never the runtime's blocking pool:
+/// runtime shutdown waits for that pool, and a large tree must not hold up a daemon
+/// stop. Process exit abandons the removal; the next start sweeps what is left.
+pub(crate) fn remove_in_background(detached: Vec<Detached>) {
+    if detached.is_empty() {
+        return;
+    }
+    spawn_removal(move || {
+        for detached in detached {
+            if let Err(error) = detached.remove() {
+                tracing::error!("{error:#}");
+            }
+        }
+    });
+}
+
+fn spawn_removal(remove: impl FnOnce() + Send + 'static) {
+    if let Err(error) = std::thread::Builder::new()
+        .name("slopd-state-removal".into())
+        .spawn(move || {
+            #[cfg(test)]
+            drop(REMOVAL_GATE.lock());
+            remove()
+        })
+    {
+        // The unstarted closure drops here; what it held stays for the startup sweep.
+        tracing::error!("could not start private-state removal: {error}");
+    }
+}
+
+/// Held by a test to keep background removals waiting, as a large tree would.
+#[cfg(test)]
+static REMOVAL_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Remove one detached directory. What survives stays in `.deleting`, out of inventory,
 /// so the error names it and says when it is retried.

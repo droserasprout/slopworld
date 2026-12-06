@@ -7,7 +7,8 @@ guard (kept through requester cancellation) only while it renames entries into
 `<data>/sessions/.deleting/`, and rechecks the requester's credential once it holds
 that guard. The recursive removal runs after the guard, still runs if the requester
 goes away, and gives the owner access to read-only directories (Go module caches)
-before it retries. Startup removes whatever a crash left there beside reconciliation.
+before it retries. Startup removes whatever a crash left there beside reconciliation,
+on an unjoined thread (as do dropped detachments) so runtime shutdown never waits for it.
 Inventory, identities and restore never look in `.deleting`, so a tree that cannot be
 removed is visible only in the DELETE error and the daemon log. Reset/restore and runtime expiration cleanup use that same boundary. Session owns
 live reconciliation.

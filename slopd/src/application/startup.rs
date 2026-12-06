@@ -34,18 +34,10 @@ pub(crate) async fn start_sessions(
         config_authority: authority,
     };
     // Deletions a crash interrupted are invisible to reconciliation, inventory and
-    // restore, so removing them (possibly large trees) runs beside startup.
+    // restore, so removing them (possibly large trees) runs beside startup, off the
+    // runtime so a stop never waits for it.
     match crate::sandbox::leftover_detachments() {
-        Ok(leftovers) if !leftovers.is_empty() => {
-            drop(tokio::task::spawn_blocking(move || {
-                for leftover in leftovers {
-                    if let Err(error) = leftover.remove() {
-                        tracing::error!("{error:#}");
-                    }
-                }
-            }));
-        }
-        Ok(_) => {}
+        Ok(leftovers) => crate::sandbox::remove_in_background(leftovers),
         Err(error) => tracing::warn!("could not list detached private state: {error:#}"),
     }
     // The rest of filesystem recovery finishes before configured sessions are reconciled.

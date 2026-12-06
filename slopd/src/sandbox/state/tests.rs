@@ -417,6 +417,47 @@ fn dropped_detachments_are_removed() {
     assert_eq!(fs::read_dir(detached_root()).unwrap().count(), 0);
 }
 
+/// Background removal (the startup sweep, dropped detachments) runs on its own thread,
+/// not the runtime's blocking pool, so the runtime shuts down without waiting for it
+/// and the removal still finishes.
+#[test]
+fn background_removal_outlives_runtime_shutdown() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    for name in ["swept-a", "swept-b"] {
+        fs::create_dir_all(detached_root().join(name).join("tree")).unwrap();
+    }
+    // Hold removals as a huge tree would: one swept at startup, one dropped.
+    let gate = REMOVAL_GATE.lock().unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let leftovers = leftover_detachments().unwrap();
+        assert_eq!(leftovers.len(), 2);
+        let mut leftovers = leftovers.into_iter();
+        drop(leftovers.next());
+        remove_in_background(leftovers.collect());
+    });
+    let started = std::time::Instant::now();
+    runtime.shutdown_timeout(Duration::from_secs(5));
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "shutdown waited for removal"
+    );
+    assert_eq!(fs::read_dir(detached_root()).unwrap().count(), 2);
+    drop(gate);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while fs::read_dir(detached_root()).unwrap().count() > 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "removal never finished"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[test]
 fn missing_and_ephemeral_state_cleanup_is_idempotent() {
     let Some(_) = crate::test_support::isolated() else {
