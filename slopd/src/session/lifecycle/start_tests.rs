@@ -912,18 +912,25 @@ async fn failed_reader_attachment_releases_the_startup_input_hold() {
     let Some(_root) = crate::test_support::isolated() else {
         return;
     };
-    let socket = crate::test_support::TmuxSocket::new();
-    let mut cfg = manager_for_start_on(socket.path.clone()).config().await;
-    // An initial prompt holds user input until its delivery.
-    cfg.sessions[0].initial_prompt = "hello".into();
-    let manager = crate::session::test_manager_with_socket(cfg.clone(), socket.path.clone());
-    manager.upsert_sessions(&cfg).await;
-    manager.tmux.fail_next_attach_for_test();
+    // Both the reader attachment and the command start can fail after the hold.
+    for fail_attach in [true, false] {
+        let socket = crate::test_support::TmuxSocket::new();
+        let mut cfg = manager_for_start_on(socket.path.clone()).config().await;
+        // An initial prompt holds user input until its delivery.
+        cfg.sessions[0].initial_prompt = "hello".into();
+        let manager = crate::session::test_manager_with_socket(cfg.clone(), socket.path.clone());
+        manager.upsert_sessions(&cfg).await;
+        if fail_attach {
+            manager.tmux.fail_next_attach_for_test();
+        } else {
+            manager.tmux.fail_next_start_command_for_test();
+        }
 
-    manager.start("agent").await.unwrap_err();
+        manager.start("agent").await.unwrap_err();
 
-    assert!(!manager.live.read().await["agent"].input.auto_resume_pending);
-    assert!(!manager.tmux.exists("agent").await);
+        assert!(!manager.live.read().await["agent"].input.auto_resume_pending);
+        assert!(!manager.tmux.exists("agent").await);
+    }
 }
 
 #[tokio::test]

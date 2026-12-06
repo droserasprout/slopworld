@@ -955,7 +955,9 @@ async fn initial_library_prompt_waits_until_prior_queue_input_is_consumed() {
     let pending = {
         let manager = manager.clone();
         tokio::spawn(async move {
-            manager.deliver_initial(&target).await;
+            manager
+                .deliver_initial(&target, tokio::time::Instant::now() + READY_TIMEOUT)
+                .await;
         })
     };
     let Input::Fence(done) = rx.recv().await.unwrap().command else {
@@ -1185,4 +1187,92 @@ async fn followup_reopens_a_finished_worker_task_for_another_result() {
         .unwrap();
     assert_eq!(revised.status, Status::Done);
     assert_eq!(revised.note.as_deref(), Some("second"));
+}
+
+/// Auto-resume, the initial prompt's fence and its readiness wait share one startup
+/// deadline, so held keyboard input is released by that deadline, not ~90 s later.
+#[tokio::test]
+async fn startup_hold_ends_at_the_resume_deadline_when_the_initial_prompt_never_gets_ready() {
+    let (manager, mut rx) = delivery_fixture_config(Config {
+        sessions: vec![SessionCfg {
+            name: "worker".into(),
+            cmd: Some("test-agent".into()),
+            initial_prompt: "Startup".into(),
+            project: "repo".into(),
+            ..Default::default()
+        }],
+        projects: vec![crate::config::ProjectCfg {
+            name: "repo".into(),
+            dir: "/repo".into(),
+            ..Default::default()
+        }],
+        library: vec![crate::config::LibraryItemCfg {
+            name: "Startup".into(),
+            text: "Read the task".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    })
+    .await;
+    manager
+        .live
+        .write()
+        .await
+        .get_mut("worker")
+        .unwrap()
+        .input
+        .auto_resume_pending = true;
+    let target = manager.delivery_target("worker").await.unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    let producer = manager.clone();
+    let task = tokio::spawn(async move { producer.resume_until(&target, deadline).await });
+
+    let mut fences = 0;
+    while fences < 3 {
+        let input = tokio::time::timeout_at(deadline, rx.recv())
+            .await
+            .expect("resume and the initial fence fit in the deadline")
+            .unwrap();
+        let Input::Fence(done) = input.command else {
+            continue;
+        };
+        fences += 1;
+        if fences < 3 {
+            // The picker opens, then the conversation comes back to a ready composer.
+            let mut emu = crate::emu::SessionEmu::new(80, 24);
+            emu.feed(if fences == 1 {
+                b"Resume session: saved conversation".as_slice()
+            } else {
+                b"\x1b[?2004hresumed> ".as_slice()
+            });
+            manager.apply_frame("worker", emu.render()).await;
+        } else {
+            // The initial prompt's fence drains, but the composer never accepts paste again.
+            manager.live.read().await["worker"]
+                .capture
+                .emu
+                .as_ref()
+                .unwrap()
+                .lock()
+                .unwrap()
+                .feed(b"\x1b[?2004l");
+        }
+        done.send(()).unwrap();
+    }
+
+    tokio::time::timeout_at(deadline + Duration::from_secs(1), task)
+        .await
+        .expect("the input hold must end at the startup deadline")
+        .unwrap();
+    assert!(
+        !manager.live.read().await["worker"]
+            .input
+            .auto_resume_pending
+    );
+    while let Ok(input) = rx.try_recv() {
+        assert!(
+            !matches!(input.command, Input::Paste { .. }),
+            "the prompt must not be pasted into a composer that is not ready"
+        );
+    }
 }

@@ -45,7 +45,8 @@ the picker first, waits for a newer nonblank frame to settle, then confirms once
 Admission rechecks the settled frame and run identity. Completion requires another
 frame and a ready composer after the confirmation drains; timeout dismisses
 the picker for the same run, releases startup input, and records a warning. A queue fence
-alone is not evidence that a conversation resumed. Manual Resume uses the same startup
+alone is not evidence that a conversation resumed. One 30 s startup deadline covers
+the resume, the initial Library Prompt that follows it, and so the whole input hold. Manual Resume uses the same startup
 sequence under lifecycle admission, requires a saved non-worker agent and supported
 history, and overrides auto-resume only in the launch plan. Missing history rejects
 the request before launch; the saved auto-resume preference remains unchanged.
