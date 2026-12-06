@@ -11,6 +11,8 @@ pub(super) struct FrameEffects {
     screen: Option<ScreenView>,
     activity: Option<ActivityRecord>,
     announce: bool,
+    /// Only the listed terminal title changed; its push is rate limited.
+    title_moved: bool,
 }
 
 pub(super) enum FrameCommit {
@@ -264,7 +266,7 @@ impl SessionRuntime {
             }
         }
         // Listed titles and newly latched bells must also reach inactive tabs.
-        effects.announce |=
+        effects.title_moved =
             shown_before.is_some_and(|before| before != super::super::views::shown_title(l));
         if delta.bell && !l.bell {
             l.bell = true;
@@ -282,7 +284,10 @@ impl SessionRuntime {
         if let Some(activity) = effects.activity {
             self.persist_activity(name, activity).await;
         }
-        if effects.announce {
+        // A spinner title would push the whole list every frame; it waits its turn.
+        if effects.announce
+            || (effects.title_moved && self.title_pushes.admit(tokio::time::Instant::now()))
+        {
             self.announce_sessions().await;
         }
     }

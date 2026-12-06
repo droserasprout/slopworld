@@ -163,6 +163,8 @@ impl SessionRuntime {
             }
         }
 
+        // A title change deferred by the title push limit goes out with this list.
+        dirty_list |= self.title_pushes.take_due(activity_now);
         if dirty_list {
             self.announce_sessions().await;
         }

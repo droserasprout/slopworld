@@ -375,6 +375,8 @@ async fn metadata_only_frame_updates_the_screen_and_emits_no_content_change() {
 
     manager.apply_frame("agent", frame(1, "old", false)).await;
     while events.try_recv().is_ok() {}
+    // The listed title moves too; a title alone pushes the list at most once a second.
+    title_push_interval_passed(&manager);
     manager.apply_frame("agent", frame(4, "new", true)).await;
 
     let live = manager.live.read().await;
@@ -392,8 +394,18 @@ async fn metadata_only_frame_updates_the_screen_and_emits_no_content_change() {
     assert!(events.try_recv().is_err());
 }
 
+/// Pretend the last session list went out a full title-push interval ago.
+fn title_push_interval_passed(manager: &SessionRuntime) {
+    let now = tokio::time::Instant::now();
+    let interval = crate::session::title_pushes::TITLE_PUSH_INTERVAL;
+    manager
+        .title_pushes
+        .published(now.checked_sub(interval).unwrap_or(now));
+}
+
 #[tokio::test]
 async fn title_animation_announces_sessions_only_when_the_listed_title_changes() {
+    use crate::session::title_pushes::TITLE_PUSH_INTERVAL;
     for (label, announced) in [(None, true), (Some("Named"), false)] {
         let manager = crate::session::test_manager(Config::default());
         manager.live.write().await.insert(
@@ -412,20 +424,39 @@ async fn title_animation_announces_sessions_only_when_the_listed_title_changes()
             title: title.into(),
             ..test_frame("same", 7)
         };
+        let lists = |events: &mut tokio::sync::broadcast::Receiver<_>| {
+            std::iter::from_fn(|| events.try_recv().ok())
+                .filter(|event: &std::sync::Arc<crate::application::EventMessage>| {
+                    matches!(event.event(), Event::Sessions { .. })
+                })
+                .count()
+        };
         // Settle the activity transition first, so only the title moves afterwards.
         manager.apply_frame("agent", frame("⠋ Working")).await;
         manager.apply_frame("agent", frame("⠙ Working")).await;
+        title_push_interval_passed(&manager);
         while events.try_recv().is_ok() {}
 
         manager.apply_frame("agent", frame("⠹ Working")).await;
-
         assert!(
             matches!(events.try_recv(), Ok(event) if matches!(event.event(), Event::Screen { .. }))
         );
-        let sessions = std::iter::from_fn(|| events.try_recv().ok())
-            .filter(|event| matches!(event.event(), Event::Sessions { .. }))
-            .count();
-        assert_eq!(sessions > 0, announced, "label {label:?}");
+        assert_eq!(lists(&mut events) > 0, announced, "label {label:?}");
+
+        // Twenty more spinner steps within a second push no list; every frame still
+        // carries its title, and the last step is pushed once the interval passed.
+        for step in 0..20 {
+            let spinner = ["⠸ Working", "⠼ Working"][step % 2];
+            manager.apply_frame("agent", frame(spinner)).await;
+        }
+        assert_eq!(lists(&mut events), 0, "label {label:?}");
+        assert_eq!(
+            manager
+                .title_pushes
+                .take_due(tokio::time::Instant::now() + TITLE_PUSH_INTERVAL),
+            announced,
+            "label {label:?}"
+        );
     }
 }
 
