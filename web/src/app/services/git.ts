@@ -306,14 +306,21 @@ export class GitService {
     return next;
   }
 
-  #current(scope: BrowseScope, generation: number): boolean {
+  /** The read is the scope's newest, on the connection it started on, for the same root. */
+  #current(scope: BrowseScope, generation: number, connection: number): boolean {
     const repo = this.repos.get().get(scope.key);
-    return this.#generation.get(scope.key) === generation && !!repo && repo.scope.root === scope.root;
+    return (
+      connection === this.hub.generation &&
+      this.#generation.get(scope.key) === generation &&
+      !!repo &&
+      repo.scope.root === scope.root
+    );
   }
 
   /** Read status, then line counts when the snapshot is complete. */
   async fetch(scope: BrowseScope): Promise<void> {
     if (!this.hub.connected) return;
+    const connection = this.hub.generation;
     const generation = (this.#generation.get(scope.key) ?? 0) + 1;
     this.#generation.set(scope.key, generation);
     this.#set(scope, { loading: true, error: undefined });
@@ -321,7 +328,7 @@ export class GitService {
     try {
       result = await this.hub.call("git", "GET", { query: { path: scope.root, counts: false } });
     } catch (error) {
-      if (!this.#current(scope, generation)) return;
+      if (!this.#current(scope, generation, connection)) return;
       // Clear stale status too, so Files cannot offer diffs from a failed read.
       this.#set(scope, {
         ...emptyRepo(scope),
@@ -331,7 +338,7 @@ export class GitService {
       });
       return;
     }
-    if (!this.#current(scope, generation)) return;
+    if (!this.#current(scope, generation, connection)) return;
     if (!result.repo) {
       this.#set(scope, { ...emptyRepo(scope), asked: true, nextRefresh: Date.now() + POLL_MS });
       return;
@@ -361,11 +368,11 @@ export class GitService {
             countsComplete: false,
           }),
     });
-    if (!repo.truncated && repo.changed > 0) void this.#counts(scope, generation);
+    if (!repo.truncated && repo.changed > 0) void this.#counts(scope, generation, connection);
   }
 
   /** Keep the usable tree if counting fails or the status moved on. */
-  async #counts(scope: BrowseScope, generation: number): Promise<void> {
+  async #counts(scope: BrowseScope, generation: number, connection: number): Promise<void> {
     let result: GitResult;
     try {
       result = await this.hub.call("git", "GET", { query: { path: scope.root } });
@@ -373,7 +380,7 @@ export class GitService {
       return;
     }
     const repo = this.get(scope);
-    if (!this.#current(scope, generation) || !result.countsComplete || !sameStatus(repo, result)) return;
+    if (!this.#current(scope, generation, connection) || !result.countsComplete || !sameStatus(repo, result)) return;
     const files = new Map(result.files.map((file) => [fileKey(file), file]));
     const apply = (node: GitNode) => {
       node.kids.forEach(apply);

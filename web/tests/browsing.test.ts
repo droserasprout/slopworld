@@ -57,6 +57,7 @@ class BrowseTransport implements Transport {
     );
   root = "/repo";
   worktrees = ["main"];
+  phase = "ready";
   failMutation = false;
   failWorktreeList = false;
   search = (query: URLSearchParams) => Promise.resolve(matches(query.get("path")!, query.get("q")!));
@@ -76,7 +77,7 @@ class BrowseTransport implements Transport {
               projectId: "project-id",
               name: id,
               path: id === "main" ? this.root : this.root + "-" + id,
-              phase: "ready",
+              phase: this.phase,
             })),
           }),
         );
@@ -293,6 +294,15 @@ describe("shared checkout browsing", () => {
     expect(projects.selected.get()).toHaveLength(1);
   });
 
+  it("explains an empty checkout list while the daemon is still creating or moving one", async () => {
+    const { transport, projects } = await setup();
+    for (const phase of ["allocating", "relocating"]) {
+      transport.phase = phase;
+      await projects.catalog.refresh();
+      expect(projects.emptyReason()).toBe("Loading checkouts…");
+    }
+  });
+
   it("lists a focused storage folder until a checkout reveal replaces it", async () => {
     const { transport, projects, files } = await setup();
     const [main] = projects.scopes.get();
@@ -330,6 +340,23 @@ describe("shared checkout browsing", () => {
     release();
     files.refresh();
     expect(transport.directories).toHaveLength(2);
+  });
+
+  it("refreshes a shown listing after reconnect only once the catalog is current", async () => {
+    const { transport, hub, projects, files } = await setup();
+    const scope = projects.selected.get()[0]!;
+    const listing = files.listing({ scope, path: "" });
+    const release = listing.retain();
+    await tick();
+    const errors: (string | null)[] = [];
+    listing.resource.error.subscribe((error) => errors.push(error));
+    const reads = transport.directories.length;
+    hub.reconnect("test");
+    for (let i = 0; i < 5; i++) await tick();
+    expect(errors.filter((error) => error !== null)).toEqual([]);
+    expect(transport.directories.length).toBe(reads + 1);
+    expect(listing.resource.value.get()?.files).toEqual(["main.rs"]);
+    release();
   });
 
   it("counts a listing's users once per release", async () => {

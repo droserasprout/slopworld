@@ -78,7 +78,9 @@ export class ProjectsService {
       this.#selectScopes();
     });
     // The pushed list has no worktrees: a push still reads them, so the connect
-    // snapshot's push is the only read a connect needs.
+    // snapshot's push is the only read a connect needs. The daemon pushes `projects`
+    // after every change to its worktree records (create, remove, rename), so other
+    // clients' checkouts follow without a poll.
     this.catalog = new Resource<ProjectEntry[]>(hub, {
       refreshOn: ["projects"],
       snapshot: true,
@@ -276,7 +278,13 @@ export class ProjectsService {
     const visible = catalog.filter(({ project }) => filter === null || (!!project.id && filter.includes(project.id)));
     if (!visible.length) return "No projects match the sidebar filter.";
     if (visible.some((entry) => entry.error)) return "Unable to load checkouts. Check the project filter for details.";
-    if (visible.some((entry) => entry.worktrees.some((tree) => tree.phase === "loading"))) return "Loading checkouts…";
+    // The daemon's transient phases: a checkout being created or moved becomes ready.
+    if (
+      visible.some((entry) =>
+        entry.worktrees.some((tree) => tree.phase === "allocating" || tree.phase === "relocating"),
+      )
+    )
+      return "Loading checkouts…";
     const ids = new Set(visible.map(({ project }) => project.id));
     if (this.scopes.get().some((scope) => ids.has(scope.projectId)) && !this.selected.get().length) {
       return "No checkouts are selected in the sidebar filter.";

@@ -32,25 +32,44 @@ export class BoardsService {
   readonly catalog: Resource<BoardCatalog>;
   readonly busy = new Value(false);
 
+  #watchers = 0;
+  #poll: ReturnType<typeof setInterval> | undefined;
+
   constructor(readonly hub: Hub) {
     this.catalog = new Resource<BoardCatalog>(hub, {
       refreshOn: ["projects"],
       load: () => hub.call("boards", "GET"),
     });
+    // Attachment IDs belong to one daemon: another endpoint's pictures are not cached.
+    hub.endpointIdentity?.subscribe(() => this.#dropPictures());
   }
 
+  /** Poll the catalog while any board view shows it; every view shares one poll. */
   watch(): () => void {
     const release = this.catalog.retain();
-    const timer = setInterval(() => {
-      if (!this.busy.get() && !this.catalog.loading.get()) void this.catalog.refresh();
-    }, 1500);
+    if (this.#watchers++ === 0) {
+      this.#poll = setInterval(() => {
+        if (!this.busy.get() && !this.catalog.loading.get()) void this.catalog.refresh();
+      }, 1500);
+    }
+    let released = false;
     return () => {
-      clearInterval(timer);
+      if (released) return;
+      released = true;
       release();
+      if (--this.#watchers === 0) clearInterval(this.#poll);
     };
   }
 
   readonly #pictures = new Map<string, CachedPicture>();
+
+  /** Forget every cached picture; holders keep their URLs until they release them. */
+  #dropPictures(): void {
+    for (const entry of this.#pictures.values()) {
+      if (!entry.users) void entry.url.then(URL.revokeObjectURL, () => {});
+    }
+    this.#pictures.clear();
+  }
 
   /** A blob URL for an attachment's picture, fetched once and reused while held or cached. */
   picture(id: string): PictureHold {

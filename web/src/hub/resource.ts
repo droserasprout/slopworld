@@ -31,6 +31,11 @@ export interface ResourceOptions<T, C extends EventCase = EventCase> {
    * read it): skip the HTTP read on connect unless no value arrives meanwhile.
    */
   snapshot?: boolean;
+  /**
+   * Refresh after every reconnect (the default). A value whose reads depend on another
+   * resource opts out and lets that owner refresh it once its own value is current.
+   */
+  connectRefresh?: boolean;
 }
 
 export class Resource<T, C extends EventCase = EventCase> {
@@ -89,7 +94,17 @@ export class Resource<T, C extends EventCase = EventCase> {
       }
     })();
     this.#pending = run;
-    return run.then(() => (this.#pending && this.#pending !== run ? this.#pending : undefined));
+    return this.#settled(run);
+  }
+
+  /** Wait for `run`, then for every newer read that superseded it meanwhile. */
+  async #settled(run: Promise<void>): Promise<void> {
+    let last = run;
+    await last;
+    while (this.#pending && this.#pending !== last) {
+      last = this.#pending;
+      await last;
+    }
   }
 
   /** Publish a locally known newer value (e.g. a mutation reply); stale reads lose. */
@@ -118,15 +133,19 @@ export class Resource<T, C extends EventCase = EventCase> {
     this.#detach.push(
       this.hub.onConnected((generation) => {
         if (this.options.snapshot) this.#awaitSnapshot(generation);
-        else void this.refresh();
+        else if (this.options.connectRefresh !== false) void this.refresh();
       }),
     );
     for (const kind of this.options.refreshOn ?? []) {
       this.#detach.push(
         this.hub.on(kind, (pushed) => {
           const direct = this.options.applyPush?.(kind, pushed);
-          if (direct === undefined) void this.refresh();
-          else this.publish(direct);
+          if (direct !== undefined) this.publish(direct);
+          else {
+            // The push is the snapshot the connect waits for; its read is now running.
+            this.#cancelSnapshotWait();
+            void this.refresh();
+          }
         }),
       );
     }

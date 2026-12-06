@@ -45,6 +45,64 @@ describe("Resource", () => {
     expect(resource.value.get()).toBe("new");
   });
 
+  it("resolves a refresh only after the newest overlapping read publishes", async () => {
+    const transport = new Socketed();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    const reads = [deferred<string>(), deferred<string>(), deferred<string>()];
+    let n = 0;
+    const resource = new Resource(hub, { load: () => reads[n++]!.promise });
+    const a = resource.refresh();
+    let done = false;
+    void a.then(() => (done = true));
+    void resource.refresh();
+    reads[0]!.resolve("a");
+    await tick();
+    // A third read starts while the second, which superseded the first, is still out.
+    void resource.refresh();
+    reads[1]!.resolve("b");
+    await tick();
+    expect(done).toBe(false);
+    reads[2]!.resolve("c");
+    await a;
+    expect(resource.value.get()).toBe("c");
+  });
+
+  it("reads a snapshot once when its push arrives, however slow the read", async () => {
+    const transport = new Socketed();
+    const timers: (() => void)[] = [];
+    const slowClock: HubClock = {
+      setTimeout: (callback) => timers.push(callback),
+      clearTimeout: (handle) => {
+        timers[(handle as number) - 1] = () => undefined;
+      },
+    };
+    const hub = new Hub(transport, slowClock);
+    hub.start();
+    await tick();
+    let loads = 0;
+    const read = deferred<string>();
+    const resource = new Resource(hub, {
+      load: () => (++loads, read.promise),
+      refreshOn: ["projects"],
+      snapshot: true,
+    });
+    resource.retain();
+    hub.reconnect("test");
+    // Fire the retry; the new connection starts the snapshot's grace period.
+    for (const fire of timers.splice(0)) fire();
+    await tick();
+    loads = 0;
+    transport.handlers!.message(
+      toBinary(EventSchema, create(EventSchema, { payload: { case: "projects", value: {} } })),
+    );
+    // The grace period ends while the push's read is still out.
+    for (const fire of timers.splice(0)) fire();
+    expect(loads).toBe(1);
+    read.resolve("catalog");
+  });
+
   it("refreshes on a named push instead of trusting it", async () => {
     const transport = new Socketed();
     const hub = new Hub(transport, clock);

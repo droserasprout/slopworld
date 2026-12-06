@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type BoardChange, BoardsService } from "../src/app/services/boards";
 import type { Hub } from "../src/hub/hub";
+import { Value } from "../src/hub/value";
 import { attachPictures, pictureFiles } from "../src/views/board/CardMetadata";
 
 const file = (name: string, type: string, size = 3) => new File([new Uint8Array(size)], name, { type });
@@ -69,6 +70,22 @@ describe("picture cache", () => {
       hold.release();
     }
   };
+
+  it("fetches a picture again after the endpoint changes", async () => {
+    const fetched: string[] = [];
+    const call = vi.fn(async (_route: string, _method: string, { params }: { params: { id: string } }) => {
+      fetched.push(params.id);
+      return { mime: "image/png", data: new Uint8Array([1]) };
+    });
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:x");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const endpointIdentity = new Value<number | undefined>(1);
+    const boards = new BoardsService({ call, endpointIdentity } as unknown as Hub);
+    await view(boards, "a");
+    endpointIdentity.set(2);
+    await view(boards, "a");
+    expect(fetched).toEqual(["a", "a"]);
+  });
 
   it("fetches each picture once and reuses its URL", async () => {
     const { boards, fetched } = service();

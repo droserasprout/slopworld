@@ -154,6 +154,25 @@ describe("Git changes", () => {
     expect(service.busy.get()).toBe(false);
     hub.stop();
   });
+
+  it("drops a status reply from a replaced connection", async () => {
+    const old = deferred<Uint8Array>();
+    const hub = await connect(() => old.promise);
+    const projects = {
+      current: (current: BrowseScope) => current,
+      scopes: new Value([scope]),
+      selected: new Value([scope]),
+    } as unknown as ProjectsService;
+    const service = new GitService(hub, projects);
+    const read = service.fetch(scope);
+    hub.stop();
+    hub.start();
+    await settle();
+    old.resolve(toBinary(GitResultSchema, create(GitResultSchema, { repo: true, root: "/demo", branch: "stale" })));
+    await read;
+    expect(service.branch(scope)).not.toBe("stale");
+    hub.stop();
+  });
 });
 
 describe("Boards", () => {

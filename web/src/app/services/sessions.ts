@@ -62,13 +62,14 @@ export class Sessions {
     const name = body.name ?? "";
     return this.#edit([name], async () => {
       if (template) {
-        await this.hub.call("templateCreate", "POST", {
+        const reply = await this.hub.call("templateCreate", "POST", {
           params: { name: template },
           body: { name, project: body.project, overrides: body },
         });
-      } else {
-        await this.hub.call("sessions", "POST", { body });
+        // The daemon names the created session.
+        return this.#awaitSession(generation, reply.session || name);
       }
+      await this.hub.call("sessions", "POST", { body });
       return this.#awaitSession(generation, name);
     });
   }
