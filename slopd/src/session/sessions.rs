@@ -70,6 +70,31 @@ impl SessionRuntime {
         self.live.read().await.get(name).map(|l| l.cfg.clone())
     }
 
+    /// Running live rows outside the saved catalog (one-shot workers, temporary
+    /// errands) that name `project`. Project renames and removals rewrite only saved
+    /// records. Temporary rows are forgotten when they stop or exit, so a row that is
+    /// Down without a reader is a launch still inside its session operation.
+    pub(crate) async fn unsaved_project_users(&self, cfg: &Config, project: &str) -> Vec<String> {
+        let live = self.live.read().await;
+        let mut users: Vec<String> = live
+            .values()
+            .filter(|row| row.cfg.project == project)
+            .filter(|row| row.state != State::Down || row.capture.reader_token.is_some())
+            .filter(|row| {
+                cfg.session(&row.cfg.name).is_none()
+                    && !cfg.host_terminals.iter().any(|h| h.name == row.cfg.name)
+            })
+            .map(|row| row.cfg.name.clone())
+            .collect();
+        users.sort();
+        users
+    }
+
+    /// Whether a live temporary errand destination already uses this project name.
+    pub(crate) async fn temporary_project_exists(&self, name: &str) -> bool {
+        self.temp.read().await.contains_key(name)
+    }
+
     pub(super) async fn project_for(&self, cfg: &Config, s: &SessionCfg) -> Option<ProjectCfg> {
         if let Some(p) = cfg.project_of(s) {
             return self.resolve_worktree(p, &s.worktree).await.ok();

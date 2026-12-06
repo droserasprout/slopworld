@@ -1122,3 +1122,75 @@ async fn reader_metadata_failure_rolls_back_a_pin_but_keeps_an_announced_label()
 
 #[path = "session_namespace_tests.rs"]
 mod namespace_tests;
+
+#[tokio::test]
+async fn project_rename_and_removal_wait_for_unsaved_agents_and_temp_names_stay_reserved() {
+    let manager = crate::session::test_manager(Config {
+        projects: vec![ProjectCfg {
+            name: "foo".into(),
+            dir: "/tmp".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let mut live = Live::new(
+        SessionCfg {
+            name: "w".into(),
+            project: "foo".into(),
+            ..Default::default()
+        },
+        TitleCapture::default(),
+    );
+    live.role = SessionRole::Agent(AgentLifetime::Temporary);
+    live.state = State::Working;
+    manager.live.write().await.insert("w".into(), live);
+    let projects = crate::application::projects::Projects::new(
+        &crate::application::Application::from_runtime(&manager),
+    );
+    let renamed = ProjectCfg {
+        name: "bar".into(),
+        dir: "/tmp".into(),
+        ..Default::default()
+    };
+    let error = projects
+        .update_project("foo", renamed.clone())
+        .await
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("running temporary agents: w"),
+        "{error}"
+    );
+    let error = projects.remove_project("foo").await.unwrap_err();
+    assert!(
+        error.to_string().contains("running temporary agents: w"),
+        "{error}"
+    );
+    assert!(manager.config().await.project("foo").is_some());
+    // A Down row without a reader runs nothing and does not block.
+    manager.live.write().await.get_mut("w").unwrap().state = State::Down;
+    assert!(
+        manager
+            .unsaved_project_users(&manager.config().await, "foo")
+            .await
+            .is_empty()
+    );
+
+    manager.live.write().await.clear();
+    manager.temp.write().await.insert(
+        "run-2".into(),
+        ProjectCfg {
+            name: "run-2".into(),
+            temp: true,
+            ..Default::default()
+        },
+    );
+    let taken = ProjectCfg {
+        name: "run-2".into(),
+        dir: "/tmp".into(),
+        ..Default::default()
+    };
+    assert!(projects.add_project(taken.clone()).await.is_err());
+    assert!(projects.update_project("foo", taken).await.is_err());
+    projects.update_project("foo", renamed).await.unwrap();
+    assert!(manager.config().await.project("bar").is_some());
+}
