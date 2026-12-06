@@ -1,8 +1,91 @@
+import { constants, createDeflateRaw } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrowserTransport } from "../src/transport/browser";
+import { DEFLATE_PROTOCOL, PROTOCOL } from "../src/transport/socketDeflate";
+
+/** A browser `WebSocket` stand-in the test drives by hand. */
+class FakeSocket {
+  static readonly OPEN = 1;
+  static sockets: FakeSocket[] = [];
+  readonly url: string;
+  readonly protocols: string[];
+  binaryType = "blob";
+  protocol = "";
+  readyState = 0;
+  sent: Uint8Array[] = [];
+  closes = 0;
+  onopen: (() => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  onclose: ((event: { code: number; reason: string }) => void) | null = null;
+
+  constructor(url: URL | string, protocols: string[]) {
+    this.url = String(url);
+    this.protocols = protocols;
+    FakeSocket.sockets.push(this);
+  }
+  send(bytes: Uint8Array): void {
+    this.sent.push(bytes);
+  }
+  close(): void {
+    this.closes++;
+    this.readyState = 3;
+  }
+  // ---- server side -------------------------------------------------------------
+  open(protocol: string): void {
+    this.protocol = protocol;
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  deliver(bytes: Uint8Array): void {
+    this.onmessage?.({ data: bytes.slice().buffer });
+  }
+  closedByServer(code = 1006, reason = ""): void {
+    this.readyState = 3;
+    this.onclose?.({ code, reason });
+  }
+}
+
+/** Raw-deflate segments as the daemon writes them: one stream, a sync flush per message, tail stripped. */
+async function segments(messages: Uint8Array[]): Promise<Uint8Array[]> {
+  const deflate = createDeflateRaw();
+  const chunks: Buffer[] = [];
+  deflate.on("data", (chunk: Buffer) => chunks.push(chunk));
+  const out: Uint8Array[] = [];
+  for (const message of messages) {
+    deflate.write(message);
+    await new Promise<void>((resolve) => deflate.flush(constants.Z_SYNC_FLUSH, () => resolve()));
+    out.push(new Uint8Array(Buffer.concat(chunks.splice(0)).subarray(0, -4)));
+  }
+  return out;
+}
+
+function stubBrowser(status = 200) {
+  FakeSocket.sockets = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(status === 200 ? Uint8Array.of(7) : null, { status })),
+  );
+  vi.stubGlobal("WebSocket", FakeSocket);
+  const replace = vi.fn();
+  vi.stubGlobal("location", { href: "http://daemon.test/app/", replace });
+  return { replace };
+}
+
+/** Start a connect and wait until its socket exists (after the health check). */
+async function connecting() {
+  const handlers = { message: vi.fn(), closed: vi.fn() };
+  const connected = new BrowserTransport().connect(handlers);
+  await vi.waitFor(() => expect(FakeSocket.sockets.length).toBe(1));
+  return { handlers, connected, socket: FakeSocket.sockets[0]! };
+}
 
 describe("browser transport", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
 
   it("attaches same-origin credentials to Protobuf requests", async () => {
     const request = vi.fn(async () => new Response(Uint8Array.of(42)));
@@ -30,5 +113,118 @@ describe("browser transport", () => {
     const transport = new BrowserTransport();
     await expect(transport.connect({ message: vi.fn(), closed: vi.fn() })).rejects.toThrow("HTTP 401");
     expect(socket).not.toHaveBeenCalled();
+  });
+
+  it("sends a production client to pairing on 401, but not the dev preview", async () => {
+    const { replace } = stubBrowser(401);
+    vi.stubEnv("DEV", false);
+    await expect(new BrowserTransport().connect({ message: vi.fn(), closed: vi.fn() })).rejects.toThrow("HTTP 401");
+    expect(replace).toHaveBeenCalledWith("pair");
+
+    vi.stubEnv("DEV", true);
+    replace.mockClear();
+    await expect(new BrowserTransport().connect({ message: vi.fn(), closed: vi.fn() })).rejects.toThrow("HTTP 401");
+    expect(replace).not.toHaveBeenCalled();
+    expect(FakeSocket.sockets).toEqual([]);
+  });
+
+  it("offers deflate first on the page-relative socket URL and hands back the health reply", async () => {
+    stubBrowser();
+    const { connected, socket } = await connecting();
+    expect(socket.url).toBe("ws://daemon.test/app/ws");
+    expect(socket.protocols).toEqual([DEFLATE_PROTOCOL, PROTOCOL]);
+    expect(socket.binaryType).toBe("arraybuffer");
+    socket.open(DEFLATE_PROTOCOL);
+    const daemon = await connected;
+    expect(daemon.health).toEqual(Uint8Array.of(7));
+    daemon.send(Uint8Array.of(1, 2));
+    expect(socket.sent).toEqual([Uint8Array.of(1, 2)]);
+  });
+
+  it("a socket that does not open in time is closed and the connect rejects", async () => {
+    stubBrowser();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { handlers, connected, socket } = await connecting();
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(5000);
+    expect(socket.closes).toBe(1);
+    socket.closedByServer(1006, "timed out");
+    await expect(connected).rejects.toThrow("timed out");
+    // An open that still lands after the give-up closes the socket and reports nothing.
+    socket.open(PROTOCOL);
+    expect(socket.closes).toBe(2);
+    expect(handlers.closed).not.toHaveBeenCalled();
+  });
+
+  it("clears the connect timeout once the socket opens", async () => {
+    stubBrowser();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { connected, socket } = await connecting();
+    socket.open(PROTOCOL);
+    await connected;
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(10_000);
+    expect(socket.closes).toBe(0);
+  });
+
+  it("a close before open rejects the connect instead of reporting closed", async () => {
+    stubBrowser();
+    const { handlers, connected, socket } = await connecting();
+    socket.closedByServer(1002, "refused");
+    await expect(connected).rejects.toThrow("refused");
+    expect(handlers.closed).not.toHaveBeenCalled();
+  });
+
+  it("a plain-protocol socket delivers frames unchanged", async () => {
+    stubBrowser();
+    const { handlers, connected, socket } = await connecting();
+    socket.open(PROTOCOL);
+    await connected;
+    socket.deliver(Uint8Array.of(1, 2, 3));
+    // Text frames are not daemon events.
+    socket.onmessage?.({ data: "text" });
+    expect(handlers.message.mock.calls).toEqual([[Uint8Array.of(1, 2, 3)]]);
+  });
+
+  it("a deflate socket inflates each message of its stream in order", async () => {
+    stubBrowser();
+    const { handlers, connected, socket } = await connecting();
+    socket.open(DEFLATE_PROTOCOL);
+    await connected;
+    const messages = [Uint8Array.of(9, 9, 9, 9), Uint8Array.of(9, 9, 9, 9, 1)];
+    for (const segment of await segments(messages)) socket.deliver(segment);
+    expect(handlers.message.mock.calls).toEqual(messages.map((message) => [message]));
+  });
+
+  it("a corrupt compressed frame reports closed and stops delivering", async () => {
+    stubBrowser();
+    const { handlers, connected, socket } = await connecting();
+    socket.open(DEFLATE_PROTOCOL);
+    await connected;
+    socket.deliver(Uint8Array.of(0xff, 0xff, 0xff));
+    expect(handlers.closed).toHaveBeenCalledTimes(1);
+    expect(handlers.closed.mock.calls[0]![0]).toMatch(/^compressed stream failed/);
+    expect(socket.closes).toBe(1);
+    // The close event that follows, and anything still buffered, is not reported again.
+    socket.closedByServer(1000, "bye");
+    const [good] = await segments([Uint8Array.of(1)]);
+    socket.deliver(good!);
+    expect(handlers.closed).toHaveBeenCalledTimes(1);
+    expect(handlers.message).not.toHaveBeenCalled();
+  });
+
+  it("events after close are dropped and closed is reported once", async () => {
+    stubBrowser();
+    const { handlers, connected, socket } = await connecting();
+    socket.open(PROTOCOL);
+    const daemon = await connected;
+    socket.closedByServer(1001, "going away");
+    socket.onerror?.();
+    socket.deliver(Uint8Array.of(1));
+    expect(handlers.closed.mock.calls).toEqual([["going away"]]);
+    expect(handlers.message).not.toHaveBeenCalled();
+    // A send on a closed socket is dropped, not thrown.
+    daemon.send(Uint8Array.of(2));
+    expect(socket.sent).toEqual([]);
   });
 });
