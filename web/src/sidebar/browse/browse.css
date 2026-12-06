@@ -137,6 +137,9 @@
 .browse-label.git-unstaged {
   color: color-mix(in srgb, var(--fg-muted) 70%, var(--warning));
 }
+.browse-label.git-committed {
+  color: color-mix(in srgb, var(--fg-muted) 70%, var(--accent));
+}
 .tab-action.active {
   color: var(--accent);
 }

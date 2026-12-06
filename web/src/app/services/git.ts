@@ -1,10 +1,10 @@
 //! Git status per checkout: snapshots,
-//! the Staged/Unstaged trees, a five-second poll, and typed mutations. Folding and
+//! the Staged/Unstaged trees, a linked worktree's Committed tree, a five-second poll, and typed mutations. Folding and
 //! drawing belong to the Git tab; diffs open through `views/git/gitDiffs.ts`.
 
 import type { Hub } from "../../hub/hub";
 import { Value } from "../../hub/value";
-import type { GitFile, GitResult } from "../../protocol/gen/slopworld_pb";
+import type { GitFile, GitParent, GitResult } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { describeError } from "../../protocol/wire";
 import { FoldState } from "../../sidebar/browse/checkouts";
@@ -75,6 +75,8 @@ export interface GitNode {
   /** Relative to the repository root, which is what Git takes back. */
   readonly rel: string;
   readonly staged: boolean;
+  /** Committed since the parent's merge base: no index side, nothing to stage or discard. */
+  readonly committed: boolean;
   readonly section: boolean;
   readonly directory: boolean;
   readonly depth: number;
@@ -88,7 +90,24 @@ export interface GitNode {
 
 /** Section and directory keys stay apart from file keys in fold state. */
 export function nodeKey(node: GitNode): string {
-  return node.section ? (node.staged ? "§staged" : "§unstaged") : `${node.staged ? "s" : "u"}:${node.rel}`;
+  const side = node.committed ? "committed" : node.staged ? "staged" : "unstaged";
+  return node.section ? `§${side}` : `${side[0]}:${node.rel}`;
+}
+
+/** A linked worktree's commits against the main worktree's branch. */
+export interface GitParentState {
+  /** Branch name, or the short commit of a detached main worktree. */
+  readonly name: string;
+  readonly mergeBase: string;
+  readonly ahead: number;
+  readonly behind: number;
+  readonly changes: ReadonlyMap<string, GitFile>;
+  readonly truncated: boolean;
+  readonly added: number;
+  readonly deleted: number;
+  readonly countsComplete: boolean;
+  /** The Committed section; absent when nothing is ahead. */
+  readonly section?: GitNode;
 }
 
 export interface GitRepo {
@@ -108,18 +127,25 @@ export interface GitRepo {
   readonly changes: ReadonlyMap<string, GitFile>;
   /** Staged first, then Unstaged; empty sections are left out. */
   readonly sections: readonly GitNode[];
+  /** Absent in a main worktree and outside a linked worktree. */
+  readonly parent?: GitParentState;
   readonly nextRefresh: number;
 }
 
 const recordKey = (path: string, untracked: boolean) => `${untracked ? "?" : " "}${path}`;
 const fileKey = (file: GitFile) => recordKey(file.path, file.status === "??");
 
+type Side = "staged" | "unstaged" | "committed";
+
 /** Build a section tree from sorted paths. */
-function section(files: readonly GitFile[], staged: boolean): GitNode {
+function section(files: readonly GitFile[], side: Side, name: string): GitNode {
+  const staged = side === "staged";
+  const committed = side === "committed";
   const root: GitNode = {
-    name: staged ? "Staged" : "Unstaged",
+    name,
     rel: "",
     staged,
+    committed,
     section: true,
     directory: false,
     depth: -1,
@@ -131,7 +157,7 @@ function section(files: readonly GitFile[], staged: boolean): GitNode {
   for (const file of files) {
     if (!file.path) continue;
     const status = new GitStatus(file.status);
-    if (!(staged ? status.isStaged : status.needsStage)) continue;
+    if (!committed && !(staged ? status.isStaged : status.needsStage)) continue;
     // An untracked folder Git does not descend into is one `dir/` entry: a childless
     // folder row, never a file with an empty name.
     const folder = file.path.endsWith("/");
@@ -145,6 +171,7 @@ function section(files: readonly GitFile[], staged: boolean): GitNode {
           name: parts[i]!,
           rel: at.rel ? `${at.rel}/${parts[i]}` : parts[i]!,
           staged,
+          committed,
           section: false,
           directory: true,
           depth: at.depth + 1,
@@ -161,6 +188,7 @@ function section(files: readonly GitFile[], staged: boolean): GitNode {
       name: parts[parts.length - 1]!,
       rel: parts.join("/"),
       staged,
+      committed,
       section: false,
       directory: folder,
       depth: at.depth + 1,
@@ -174,9 +202,61 @@ function section(files: readonly GitFile[], staged: boolean): GitNode {
   return root;
 }
 
+const byPath = (files: readonly GitFile[]) =>
+  [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+
 export function changeTree(files: readonly GitFile[]): GitNode[] {
-  const sorted = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  return [section(sorted, true), section(sorted, false)].filter((node) => node.kids.length > 0);
+  const sorted = byPath(files);
+  return [section(sorted, "staged", "Staged"), section(sorted, "unstaged", "Unstaged")].filter(
+    (node) => node.kids.length > 0,
+  );
+}
+
+/** The Committed section for a parent reply, or undefined when nothing changed. */
+export function committedTree(parent: GitParent): GitNode | undefined {
+  const node = section(byPath(parent.files), "committed", `Committed · ${parent.name}`);
+  return node.kids.length > 0 ? node : undefined;
+}
+
+function parentState(parent: GitParent | undefined, previous: GitParentState | undefined): GitParentState | undefined {
+  if (!parent) return;
+  const same = !!previous && sameParent(previous, parent);
+  return {
+    name: parent.name,
+    mergeBase: parent.mergeBase,
+    ahead: Number(parent.ahead),
+    behind: Number(parent.behind),
+    truncated: parent.truncated,
+    ...(same
+      ? {
+          changes: previous!.changes,
+          section: previous!.section,
+          added: previous!.added,
+          deleted: previous!.deleted,
+          countsComplete: previous!.countsComplete,
+        }
+      : {
+          changes: new Map(parent.files.filter((file) => file.path).map((file) => [file.path, file])),
+          section: committedTree(parent),
+          added: 0,
+          deleted: 0,
+          countsComplete: false,
+        }),
+  };
+}
+
+/** The same range and the same rows: counts read earlier still apply. */
+function sameParent(state: GitParentState, parent: GitParent): boolean {
+  if (state.mergeBase !== parent.mergeBase || state.name !== parent.name || state.truncated !== parent.truncated)
+    return false;
+  let paths = 0;
+  for (const file of parent.files) {
+    if (!file.path) continue;
+    paths++;
+    const current = state.changes.get(file.path);
+    if (!current || current.status !== file.status || current.source !== file.source) return false;
+  }
+  return paths === state.changes.size;
 }
 
 /** A rename needs both sides, including sources outside a selected directory. */
@@ -188,6 +268,17 @@ export function diffPaths(repo: GitRepo, relative: string, staged?: boolean): st
     const status = new GitStatus(change.status);
     const renamed = (staged !== false && status.staged === "R") || (staged !== true && status.worktree === "R");
     if (renamed && change.source) paths.add(change.source);
+  }
+  return [...paths];
+}
+
+/** A committed range's paths, with rename sources, under a path or the whole range. */
+export function committedPaths(parent: GitParentState, relative: string): string[] {
+  const paths = new Set([relative]);
+  const prefix = relative.replace(/\/+$/, "") + "/";
+  for (const change of parent.changes.values()) {
+    if (change.path !== relative && !change.path.startsWith(prefix)) continue;
+    if (change.source) paths.add(change.source);
   }
   return [...paths];
 }
@@ -368,6 +459,7 @@ export class GitService {
       branch: result.branch,
       changed: Number(result.changed),
       truncated: result.truncated,
+      parent: parentState(result.parent, previous.root === result.root ? previous.parent : undefined),
       nextRefresh: Date.now() + POLL_MS,
       ...(sameTree
         ? {}
@@ -379,7 +471,10 @@ export class GitService {
             countsComplete: false,
           }),
     });
-    if (!repo.truncated && repo.changed > 0) void this.#counts(scope, generation, connection);
+    // Counts can change under the same rows: an edit to a modified file, a commit to a committed one.
+    const workingCounts = !repo.truncated && repo.changed > 0;
+    const parentCounts = !!repo.parent?.section && !repo.parent.truncated;
+    if (workingCounts || parentCounts) void this.#counts(scope, generation, connection);
   }
 
   /** Keep the usable tree if counting fails or the status moved on. */
@@ -391,24 +486,29 @@ export class GitService {
       return;
     }
     const repo = this.get(scope);
-    if (!this.#current(scope, generation, connection) || !result.countsComplete || !sameStatus(repo, result)) return;
-    const files = new Map(result.files.map((file) => [fileKey(file), file]));
-    const apply = (node: GitNode) => {
-      node.kids.forEach(apply);
-      if (node.directory || node.section) return;
-      const file = files.get(recordKey(node.rel, node.status.untracked));
-      if (!file) return;
-      node.added = file.added === undefined ? -1 : Number(file.added);
-      node.deleted = file.deleted === undefined ? -1 : Number(file.deleted);
-    };
-    const sections = repo.sections.map((node) => structuredCloneNode(node));
-    sections.forEach(apply);
-    this.#set(scope, {
-      sections,
-      added: Number(result.added ?? 0),
-      deleted: Number(result.deleted ?? 0),
-      countsComplete: true,
-    });
+    if (!this.#current(scope, generation, connection)) return;
+    const patch: { -readonly [K in keyof GitRepo]?: GitRepo[K] } = {};
+    if (result.countsComplete && sameStatus(repo, result)) {
+      const files = new Map(result.files.map((file) => [fileKey(file), file]));
+      patch.sections = repo.sections.map((node) =>
+        withCounts(node, (rel, untracked) => files.get(recordKey(rel, untracked))),
+      );
+      patch.added = Number(result.added ?? 0);
+      patch.deleted = Number(result.deleted ?? 0);
+      patch.countsComplete = true;
+    }
+    const parent = result.parent;
+    if (repo.parent?.section && parent?.countsComplete && sameParent(repo.parent, parent)) {
+      const files = new Map(parent.files.map((file) => [file.path, file]));
+      patch.parent = {
+        ...repo.parent,
+        section: withCounts(repo.parent.section, (rel) => files.get(rel)),
+        added: Number(parent.added ?? 0),
+        deleted: Number(parent.deleted ?? 0),
+        countsComplete: true,
+      };
+    }
+    if (Object.keys(patch).length) this.#set(scope, patch);
   }
 
   /** Fetch every shown checkout whose snapshot is due. */
@@ -448,6 +548,14 @@ export class GitService {
   }
 }
 
-function structuredCloneNode(node: GitNode): GitNode {
-  return { ...node, kids: node.kids.map(structuredCloneNode) };
+/** A copy of the tree with each file's line counts from `lookup`. */
+function withCounts(node: GitNode, lookup: (rel: string, untracked: boolean) => GitFile | undefined): GitNode {
+  const copy = { ...node, kids: node.kids.map((kid) => withCounts(kid, lookup)) };
+  if (node.directory || node.section) return copy;
+  const file = lookup(node.rel, node.status.untracked);
+  if (file) {
+    copy.added = file.added === undefined ? -1 : Number(file.added);
+    copy.deleted = file.deleted === undefined ? -1 : Number(file.deleted);
+  }
+  return copy;
 }

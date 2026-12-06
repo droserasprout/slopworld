@@ -1,7 +1,7 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 import { BoardsService } from "../src/app/services/boards";
-import { changeTree, diffPaths, type GitRepo, GitService } from "../src/app/services/git";
+import { changeTree, committedPaths, committedTree, diffPaths, type GitRepo, GitService, nodeKey } from "../src/app/services/git";
 import { LibraryService } from "../src/app/services/library";
 import type { BrowseScope, ProjectsService } from "../src/app/services/projects";
 import { Hub } from "../src/hub/hub";
@@ -12,6 +12,7 @@ import {
   EventSchema,
   GitFileSchema,
   GitMutationReqSchema,
+  GitParentSchema,
   GitResultSchema,
   LibraryReplySchema,
   RunWhereSchema,
@@ -19,7 +20,7 @@ import {
   TimerPreviewSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
-import { gitSectionDiff, gitUntrackedDiff } from "../src/views/readers/pagerCommands";
+import { gitRangeDiff, gitSectionDiff, gitUntrackedDiff } from "../src/views/readers/pagerCommands";
 
 type Respond = (method: HttpMethod, url: string, body?: Uint8Array) => Promise<Uint8Array> | Uint8Array;
 
@@ -118,6 +119,77 @@ describe("Git changes", () => {
     );
     expect(diffPaths(repo, "a[1]*", false)).toEqual(["a[1]*"]);
     expect(gitUntrackedDiff("/demo", "new file")).toContain("--no-index -- /dev/null 'new file'");
+  });
+
+  it("builds a Committed section whose rows only diff and fold apart from the same path unstaged", () => {
+    const parent = create(GitParentSchema, {
+      name: "main",
+      mergeBase: "abc",
+      ahead: 2n,
+      files: [
+        create(GitFileSchema, { path: "src/new.ts", status: "R ", source: "src/old.ts" }),
+        create(GitFileSchema, { path: "a.txt", status: "D " }),
+      ],
+    });
+    const section = committedTree(parent)!;
+    expect(section).toMatchObject({ name: "Committed · main", committed: true, section: true, staged: false });
+    expect(section.kids.map(({ rel }) => rel)).toEqual(["a.txt", "src"]);
+    expect(section.kids[0]!.status.present).toBe(false);
+    const [unstaged] = changeTree([create(GitFileSchema, { path: "a.txt", status: " M" })]);
+    expect(nodeKey(section.kids[0]!)).not.toBe(nodeKey(unstaged!.kids[0]!));
+    expect(nodeKey(section)).toBe("§committed");
+    expect(committedTree(create(GitParentSchema, { name: "main", mergeBase: "abc" }))).toBeUndefined();
+
+    const state = { changes: new Map(parent.files.map((file) => [file.path, file])) };
+    expect(committedPaths(state as never, "src")).toEqual(["src", "src/old.ts"]);
+    expect(gitRangeDiff("/demo", "abc", committedPaths(state as never, "src/new.ts"))).toContain(
+      "diff --color=always 'abc' HEAD -- ':(literal)src/new.ts' ':(literal)src/old.ts'",
+    );
+    expect(gitRangeDiff("/demo", "abc", null)).toMatch(/'abc' HEAD$/);
+  });
+
+  it("reads the parent's line counts in the counts pass for a clean worktree ahead of it", async () => {
+    const reply = (counts: boolean) =>
+      toBinary(
+        GitResultSchema,
+        create(GitResultSchema, {
+          repo: true,
+          root: "/demo",
+          branch: "feature",
+          countsComplete: true,
+          parent: create(GitParentSchema, {
+            name: "main",
+            mergeBase: "abc",
+            ahead: 1n,
+            behind: 3n,
+            countsComplete: counts,
+            added: counts ? 4n : undefined,
+            deleted: counts ? 1n : undefined,
+            files: [
+              create(GitFileSchema, {
+                path: "f.txt",
+                status: "M ",
+                added: counts ? 4n : undefined,
+                deleted: counts ? 1n : undefined,
+              }),
+            ],
+          }),
+        }),
+      );
+    const hub = await connect((_method, url) => reply(!url.includes("counts=false")));
+    const projects = {
+      current: (current: BrowseScope) => current,
+      scopes: new Value([scope]),
+      selected: new Value([scope]),
+    } as unknown as ProjectsService;
+    const service = new GitService(hub, projects);
+    await service.fetch(scope);
+    expect(service.get(scope).parent).toMatchObject({ name: "main", ahead: 1, behind: 3, countsComplete: false });
+    await vi.waitFor(() => expect(service.get(scope).parent?.countsComplete).toBe(true));
+    const parent = service.get(scope).parent!;
+    expect([parent.added, parent.deleted]).toEqual([4, 1]);
+    expect(parent.section!.kids[0]).toMatchObject({ rel: "f.txt", added: 4, deleted: 1 });
+    hub.stop();
   });
 
   it("refreshes status after a rejected mutation and sends the snapshot's repository root", async () => {

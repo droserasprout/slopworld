@@ -1,5 +1,6 @@
 //! Git sidebar: every shown checkout as a heading with its change
-//! counts, then Staged and Unstaged trees. Status polls every five seconds while a
+//! counts, then Staged and Unstaged trees, and for a linked worktree ahead of the main
+//! worktree's branch a Committed tree from their merge base. Status polls every five seconds while a
 //! checkout is unfolded; agents change working trees without telling the client.
 
 import type { JSX } from "@solidjs/web";
@@ -32,7 +33,7 @@ import {
 } from "../../views/files/FileMenu";
 import { canView } from "../../views/files/fileTypes";
 import { commitStaged, mutateRepo, stageAll, unstageAll } from "../../views/git/gitActions";
-import { diffAll, openNodeDiff } from "../../views/git/gitDiffs";
+import { diffAll, diffCommitted, openNodeDiff } from "../../views/git/gitDiffs";
 import { CheckoutStatus } from "../../views/projects/CheckoutStatus";
 import {
   Figure,
@@ -165,8 +166,8 @@ function Heading(props: { heading: CheckoutHeading; collapsed: boolean }) {
       actions={
         props.heading.scope ? (
           <GroupActions
-            acts={ready() && repo()!.changed > 0 ? ["refresh", "diff"] : ["refresh"]}
-            run={(act) => (act === "diff" ? diffAll(app, props.heading.scope!) : void git.fetch(props.heading.scope!))}
+            acts={ready() && (repo()!.changed > 0 || !!repo()!.parent?.section) ? ["refresh", "diff"] : ["refresh"]}
+            run={(act) => (act === "diff" ? diffHeading(app, repo()!) : void git.fetch(props.heading.scope!))}
           />
         ) : undefined
       }
@@ -174,17 +175,55 @@ function Heading(props: { heading: CheckoutHeading; collapsed: boolean }) {
   );
 }
 
-function checkoutTooltip(repo: GitRepo): string {
-  if (repo.changed === 0) return `${repo.root}\n\nNothing changed.`;
-  if (repo.truncated)
-    return `${repo.root}\n\nAt least ${repo.changed} changes.\n\nThe tree shows the first 2,000 changes.`;
-  if (!repo.countsComplete) return `${repo.root}\n\n${repo.changed} changed. Line counts unavailable.`;
-  return `${repo.root}\n\n${repo.changed} changed, ${repo.added} insertions(+), ${repo.deleted} deletions(-)`;
+/** The heading's Diff: the working tree while it has changes, else the commits. */
+function diffHeading(app: AppContext, repo: GitRepo): void {
+  if (repo.changed > 0) diffAll(app, repo.scope);
+  else diffCommitted(app, repo.scope);
 }
 
-/** The cached shortstat in a checkout heading. */
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+function checkoutTooltip(repo: GitRepo): string {
+  return `${repo.root}\n\n${workingSummary(repo)}${parentSummary(repo)}`;
+}
+
+function workingSummary(repo: GitRepo): string {
+  if (repo.changed === 0) return "Nothing changed.";
+  if (repo.truncated) return `At least ${repo.changed} changes.\n\nThe tree shows the first 2,000 changes.`;
+  if (!repo.countsComplete) return `${repo.changed} changed. Line counts unavailable.`;
+  return `${repo.changed} changed, ${repo.added} insertions(+), ${repo.deleted} deletions(-)`;
+}
+
+function parentSummary(repo: GitRepo): string {
+  const parent = repo.parent;
+  if (!parent) return "";
+  if (!parent.ahead && !parent.behind) return `\n\nEven with ${parent.name}.`;
+  let text = parent.ahead
+    ? `\n\n${plural(parent.ahead, "commit")} ahead of ${parent.name}${parent.behind ? `, ${parent.behind} behind` : ""}.`
+    : `\n\n${plural(parent.behind, "commit")} behind ${parent.name}.`;
+  if (parent.section && parent.countsComplete)
+    text += `\nCommitted: ${parent.changes.size} files, ${parent.added} insertions(+), ${parent.deleted} deletions(-)`;
+  return text;
+}
+
+/** The cached shortstat in a checkout heading, after commits ahead of and behind the parent. */
 function checkoutTail(repo: GitRepo): JSX.Element {
-  if (repo.changed === 0) return <Figure tone="faint">clean</Figure>;
+  const parent = repo.parent;
+  return (
+    <>
+      <Show when={parent && parent.ahead > 0}>
+        <Figure tone="dim">{`↑${parent!.ahead}`}</Figure>
+      </Show>
+      <Show when={parent && parent.behind > 0}>
+        <Figure tone="faint">{`↓${parent!.behind}`}</Figure>
+      </Show>
+      {workingTail(repo)}
+    </>
+  );
+}
+
+function workingTail(repo: GitRepo): JSX.Element {
+  if (repo.changed === 0) return repo.parent?.ahead ? undefined : <Figure tone="faint">clean</Figure>;
   return (
     <>
       <Figure tone="dim">{`${repo.changed}${repo.truncated ? "+" : ""}`}</Figure>
@@ -220,6 +259,9 @@ function Checkout(props: { scope: BrowseScope; depth: number }) {
       </Show>
       <Show when={repo().isRepo && !repo().error}>
         <For each={repo().sections}>{(node) => <NodeRows repo={repo()} node={node} depth={props.depth} />}</For>
+        <Show when={repo().parent?.section}>
+          {(node) => <NodeRows repo={repo()} node={node()} depth={props.depth} />}
+        </Show>
       </Show>
     </>
   );
@@ -267,7 +309,7 @@ function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number }) {
           <img class="browse-file-icon" src={fileIcon(props.node.name, props.node.directory)} alt="" />
         </Show>
         <span
-          class={["browse-label", props.node.section ? (props.node.staged ? "git-staged" : "git-unstaged") : undefined]}
+          class={["browse-label", props.node.section ? sectionClass(props.node) : undefined]}
         >
           {props.node.name}
         </span>
@@ -289,12 +331,28 @@ function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number }) {
   );
 }
 
+const sectionClass = (node: GitNode) => (node.committed ? "git-committed" : node.staged ? "git-staged" : "git-unstaged");
+
 const markTone = (status: GitStatus): "faint" | "bad" | "yes" | "warn" =>
   status.unknown || status.untracked ? "faint" : status.unmerged ? "bad" : status.isStaged ? "yes" : "warn";
 
-/** Status mark and line counts. */
+/** Status mark and line counts; a Committed section counts its commits. */
 function rowTail(repo: GitRepo, node: GitNode): JSX.Element | undefined {
-  if (node.section) return;
+  if (node.section) {
+    const parent = repo.parent;
+    if (!node.committed || !parent) return;
+    return (
+      <>
+        <Figure tone="dim">{`${parent.changes.size}${parent.truncated ? "+" : ""}`}</Figure>
+        <Show when={parent.countsComplete && parent.added > 0}>
+          <Figure tone="yes">{`+${parent.added}`}</Figure>
+        </Show>
+        <Show when={parent.countsComplete && parent.deleted > 0}>
+          <Figure tone="bad">{`-${parent.deleted}`}</Figure>
+        </Show>
+      </>
+    );
+  }
   const status = node.status;
   // Folders carry a status only when Git reports the folder itself, with no line counts.
   if (node.directory) return status.unknown ? undefined : <Figure tone={markTone(status)}>{status.mark}</Figure>;
@@ -305,7 +363,7 @@ function rowTail(repo: GitRepo, node: GitNode): JSX.Element | undefined {
   return (
     <>
       <Figure tone={markTone(status)}>{status.mark}</Figure>
-      <Show when={node.added < 0 && repo.countsComplete && !repo.truncated}>
+      <Show when={node.added < 0 && (node.committed ? repo.parent?.countsComplete : repo.countsComplete && !repo.truncated)}>
         <Figure tone="faint">bin</Figure>
       </Show>
       <Show when={node.added > 0}>
@@ -326,8 +384,16 @@ const canDiscard = (node: GitNode) =>
   !node.status.unmerged &&
   (node.status.untracked || "MDT".includes(node.status.worktree));
 
-/** Every change offers Diff; present files Edit, viewable ones View. */
+/** Every change offers Diff; present files Edit, viewable ones View. Commits only diff. */
 function rowActs(node: GitNode): RowAct[] {
+  if (node.committed) {
+    if (node.section) return ["diff"];
+    if (node.directory) return [];
+    const acts: RowAct[] = ["diff"];
+    if (node.status.present) acts.push("edit");
+    if (node.status.present && canView(node.name)) acts.push("view");
+    return acts;
+  }
   const acts: RowAct[] = [node.staged ? "unstage" : "stage"];
   if (node.directory || node.section) return acts;
   acts.push("diff");
@@ -396,7 +462,8 @@ function runAct(app: AppContext, repo: GitRepo, node: GitNode, action: RowAct): 
       if (target) editInEditor(app, target);
       break;
     case "diff":
-      openNodeDiff(app, repo, node);
+      if (node.committed && node.section) diffCommitted(app, repo.scope);
+      else openNodeDiff(app, repo, node);
       break;
   }
 }
@@ -419,6 +486,8 @@ function headMenu(app: AppContext, scope: BrowseScope): MenuItem[] {
       );
     }
     if (repo.changed > 0) items.push({ label: "Diff all", run: () => diffAll(app, scope) });
+    if (repo.parent?.section)
+      items.push({ label: `Diff against ${repo.parent.name}`, run: () => diffCommitted(app, scope) });
   }
   items.push(...fileActionItems(app, { scope, path: "" }));
   items.push({
@@ -434,6 +503,9 @@ function headMenu(app: AppContext, scope: BrowseScope): MenuItem[] {
 
 /** A change row's menu. */
 function rowMenu(app: AppContext, repo: GitRepo, node: GitNode): MenuItem[] {
+  if (node.committed && node.section) {
+    return [{ label: `Diff against ${repo.parent?.name ?? "parent"}`, run: () => diffCommitted(app, repo.scope) }];
+  }
   if (node.section) {
     return [
       node.staged
@@ -448,12 +520,13 @@ function rowMenu(app: AppContext, repo: GitRepo, node: GitNode): MenuItem[] {
   if (!node.directory && target) items.push({ label: "Focus in Files", run: () => focusInFiles(app, target) });
   items.push({ label: "Copy path", run: copy(abs) }, { label: "Copy relative path", run: copy(node.rel) });
   if (target) items.push(...fileActionItems(app, target), ...openInItems(app, target));
-  items.push(
-    node.staged
-      ? { label: "Unstage", run: () => stage(app, repo, node, true) }
-      : { label: "Stage", run: () => stage(app, repo, node, false) },
-  );
-  if (canDiscard(node)) items.push({ label: "Discard", run: () => discard(app, repo, node) });
+  if (!node.committed)
+    items.push(
+      node.staged
+        ? { label: "Unstage", run: () => stage(app, repo, node, true) }
+        : { label: "Stage", run: () => stage(app, repo, node, false) },
+    );
+  if (!node.committed && canDiscard(node)) items.push({ label: "Discard", run: () => discard(app, repo, node) });
   if (!node.directory && node.status.present && target)
     items.push(...readerActions(app, target, { allowNonTextEdit: true }));
   if (!node.directory || node.kids.length > 0) items.push({ label: "Diff", run: () => openNodeDiff(app, repo, node) });

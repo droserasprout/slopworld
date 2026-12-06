@@ -3,11 +3,11 @@
 
 import type { AppContext } from "../../app/context";
 import type { FileTarget } from "../../app/services/files";
-import { diffPaths, type GitNode, type GitRepo, GitStatus, repoFile } from "../../app/services/git";
+import { committedPaths, diffPaths, type GitNode, type GitRepo, GitStatus, repoFile } from "../../app/services/git";
 import type { BrowseScope } from "../../app/services/projects";
 import { fail } from "../../ui/kit/failure";
 import { openPagerDiff } from "../readers/hostReaders";
-import { gitDiff, gitSectionDiff, gitUntrackedDiff } from "../readers/pagerCommands";
+import { gitDiff, gitRangeDiff, gitSectionDiff, gitUntrackedDiff } from "../readers/pagerCommands";
 
 const diffKey = (rel: string) => `diff:${rel}`;
 
@@ -57,6 +57,10 @@ export function openFileDiff(app: AppContext, target: FileTarget): void {
 
 /** A Git row's diff: a section's own side, or everything under a directory. */
 export function openNodeDiff(app: AppContext, repo: GitRepo, node: GitNode, pinned = false): void {
+  if (node.committed) {
+    openCommittedDiff(app, repo, node.rel, node.name, pinned);
+    return;
+  }
   const scope = repo.scope;
   // Sections only stage or unstage everything; they have no diff of their own.
   if (node.section) return;
@@ -83,4 +87,30 @@ export function diffAll(app: AppContext, scope: BrowseScope): void {
     return;
   }
   launch(app, scope, repo, "", gitDiff(repo.root, null), "diff", "");
+}
+
+/** Commits since the parent's merge base, under `rel` or for the whole range when empty. */
+function openCommittedDiff(app: AppContext, repo: GitRepo, rel: string, name: string, pinned = false): void {
+  const parent = repo.parent;
+  const prefix = rel.replace(/\/+$/, "") + "/";
+  const changed =
+    !!parent?.section &&
+    (!rel || [...parent.changes.values()].some((change) => change.path === rel || change.path.startsWith(prefix)));
+  if (!parent || !changed) {
+    fail("Nothing to diff", `nothing committed since ${parent?.name ?? "the parent"}`);
+    return;
+  }
+  const command = gitRangeDiff(repo.root, parent.mergeBase, rel ? committedPaths(parent, rel) : null);
+  const label = rel ? `committed-${name}` : `committed-${parent.name}`;
+  launch(app, repo.scope, repo, rel, command, label, `committed:${rel}`, pinned);
+}
+
+/** The whole branch against its parent, from the merge base. */
+export function diffCommitted(app: AppContext, scope: BrowseScope): void {
+  const repo = app.services.git.known(scope.key);
+  if (!repo) {
+    fail("Nothing to diff", "nothing to diff");
+    return;
+  }
+  openCommittedDiff(app, repo, "", "");
 }

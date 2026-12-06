@@ -458,3 +458,17 @@ export function gitSectionDiff(root: string, paths: readonly string[], staged: b
     pathspecs(paths)
   );
 }
+
+/** Commits from `base` to HEAD: a linked worktree's branch against its parent's merge base. */
+export function gitRangeDiff(root: string, base: string, paths: readonly string[] | null): string {
+  return (
+    "git -C " +
+    quote(root) +
+    " -c " +
+    quote(DELTA_PAGER) +
+    " --paginate diff --color=always " +
+    quote(base) +
+    " HEAD" +
+    (paths ? pathspecs(paths) : "")
+  );
+}
