@@ -58,7 +58,7 @@ describe("workspace store", () => {
     expect(after.kind === "split" && after.sizes).toEqual([0.75, 0.25]);
   });
 
-  it("restores the cached layout with the device overlay's focus and falls back on an unknown pane", () => {
+  it("restores focus from this browser's cache, not from the device overlay", () => {
     vi.stubGlobal("localStorage", memoryStorage());
     const first = new Workspace(() => true);
     const a = first.open("t", { n: "a" });
@@ -67,19 +67,29 @@ describe("workspace store", () => {
 
     const synced = new Workspace(() => true, preferences({ workspace: { focused: b, active: {} } }));
     synced.restore();
-    expect(synced.focused.get()).toBe(b);
+    expect(synced.focused.get()).toBe(a);
     expect(groups(synced.layout.get()!).map((g) => g.panes[0]!.props.n)).toEqual(["a", "b"]);
 
-    const stale = new Workspace(() => true, preferences({ workspace: { focused: "gone", active: {} } }));
-    stale.restore();
-    expect(stale.focused.get()).toBe(a);
-
-    const remote = preferences({ workspace: { focused: a, active: {} } });
+    const remote = preferences({ workspace: { sidebarTab: "files" } });
     const live = new Workspace(() => true, remote);
     live.restore();
-    remote.layers.set({ shared: {}, device: { workspace: { focused: b, active: {} } } });
-    expect(live.focused.get()).toBe(b);
-    expect(findPane(live.layout.get()!, a)).not.toBeNull();
+    remote.layers.set({ shared: {}, device: { workspace: { focused: b, active: {}, sidebarTab: "git" } } });
+    expect(live.focused.get()).toBe(a);
+    expect(live.sidebarTab.get()).toBe("git");
+  });
+
+  it("falls back to the first pane when the cached focus names no pane", () => {
+    vi.stubGlobal("localStorage", memoryStorage());
+    const first = new Workspace(() => true);
+    const a = first.open("t", { n: "a" });
+    first.open("t", { n: "b" }, { side: "right" });
+    const cached = JSON.parse(localStorage.getItem("slopworld.workspace.v1")!);
+    localStorage.setItem("slopworld.workspace.v1", JSON.stringify({ ...cached, overlay: { focused: "gone" } }));
+
+    const stale = new Workspace(() => true, preferences());
+    stale.restore();
+    expect(stale.focused.get()).toBe(a);
+    expect(findPane(stale.layout.get()!, a)).not.toBeNull();
   });
 });
 
@@ -104,15 +114,12 @@ function cachedLayout() {
 }
 
 describe("workspace store persistence", () => {
-  it("restore keeps the cached layout and applies the device overlay's active pane by ID", () => {
+  it("restore keeps the cached layout with its active panes and focus by ID", () => {
     const { workspace, editor, reader, terminal } = cachedLayout();
-    const saved = workspace.layout.get()!;
-    expect(activeOf(saved)).toEqual([reader, terminal]);
-    const [left] = groups(saved);
+    expect(activeOf(workspace.layout.get())).toEqual([reader, terminal]);
+    workspace.focus(editor);
 
-    const { preferences } = devicePreferences({
-      workspace: { active: { [left!.id]: editor }, focused: editor, sidebarTab: "git" },
-    });
+    const { preferences } = devicePreferences({ workspace: { sidebarTab: "git" } });
     const restored = new Workspace(() => true, preferences);
     restored.restore();
     expect(views(restored.layout.get())).toEqual([["editor", "reader"], ["terminal"]]);
@@ -122,16 +129,20 @@ describe("workspace store persistence", () => {
     expect(findPane(restored.layout.get()!, reader)?.pane.props).toEqual({ path: "b.md" });
   });
 
-  it("persists the overlay by pane ID to the device layer", () => {
+  it("keeps focus and active panes out of the synced device layer", () => {
     const { preferences, set } = devicePreferences();
     const workspace = new Workspace(() => true, preferences);
     workspace.restore();
+    set.mockClear();
     const editor = workspace.open("editor", { path: "a.ts" });
-    workspace.open("reader", { path: "b.md" });
+    const reader = workspace.open("reader", { path: "b.md" }, { side: "right" });
     workspace.focus(editor);
-    const overlay = set.mock.calls.at(-1)![2] as { focused: string; active: Record<string, string> };
-    expect(overlay.focused).toBe(editor);
-    expect(Object.values(overlay.active)).toEqual([editor]);
+    workspace.cycleTab(1);
+    workspace.close(reader);
+    expect(set).not.toHaveBeenCalled();
+
+    workspace.showSidebarTab("git");
+    expect(set.mock.calls.at(-1)![2]).toEqual({ sidebarTab: "git", sidebarVisible: true, sidebarTabOpen: true });
   });
 
   it("open with reuseBy activates the existing pane instead of adding one", () => {
