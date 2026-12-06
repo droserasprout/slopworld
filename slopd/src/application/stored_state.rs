@@ -1,6 +1,7 @@
-//! Stored private-state and cache administration. Sandbox owns filesystem policy;
-//! Cleanup retains the same session lifecycle boundary as reset/restore, including
-//! blocking filesystem work after requester cancellation. Inventory is read-only.
+//! Stored private-state and cache administration. Sandbox owns filesystem policy.
+//! Deletion detaches entries under the same session lifecycle boundary as reset/restore
+//! (renames, kept through requester cancellation), then removes them without it, so a
+//! large tree never stalls agents or lifecycle changes. Inventory is read-only.
 use super::{Application, Configuration};
 use crate::config::Config;
 use anyhow::{Result, anyhow};
@@ -49,9 +50,9 @@ async fn measure_entries(
     Ok(measured.into_iter().map(|(_, entry)| entry).collect())
 }
 
-/// Run blocking destruction only from an owned lifecycle operation. The outer owned
+/// Run blocking detachment only from an owned lifecycle operation. The outer owned
 /// task awaits the worker to completion, so cancelling the requester cannot unlock
-/// reset/restore while the filesystem worker is still removing directories.
+/// reset/restore while the filesystem worker is still renaming entries.
 async fn cleanup<T: Send + 'static>(
     action: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
@@ -64,14 +65,25 @@ async fn cleanup<T: Send + 'static>(
     .map_err(|e| anyhow!("cleaning up private state: {e}"))?
 }
 
+/// Remove detached entries outside the session boundary. The blocking worker runs to
+/// completion even if the requester goes away; a failure is left for the startup sweep.
+async fn remove_detached(detached: crate::sandbox::Detached) -> Result<()> {
+    tokio::task::spawn_blocking(move || {
+        #[cfg(test)]
+        tests::pause_removal();
+        detached.remove()
+    })
+    .await
+    .map_err(|e| anyhow!("removing private state: {e}"))??;
+    Ok(())
+}
+
 pub(crate) async fn empty_trash(application: &Application) -> Result<()> {
-    application
+    let detached = application
         .sessions
-        .owned_session_operation(async {
-            cleanup(crate::sandbox::empty_trash).await?;
-            Ok(())
-        })
-        .await
+        .owned_session_operation(cleanup(crate::sandbox::detach_trash))
+        .await?;
+    remove_detached(detached).await
 }
 
 pub(crate) async fn delete_stored_state(
@@ -82,16 +94,17 @@ pub(crate) async fn delete_stored_state(
     let configuration = Configuration::new(application);
     let kind = kind.to_string();
     let key = key.to_string();
-    application
+    let detached = application
         .sessions
         .owned_session_operation(async move {
             configuration.reload_if_changed().await;
             // Snapshot ownership after acquiring the lifecycle boundary: a queued
             // deletion must observe any agent creation that preceded its admission.
             let sessions = configuration.config().await.sessions;
-            cleanup(move || crate::sandbox::delete_stored_state(&kind, &key, &sessions)).await
+            cleanup(move || crate::sandbox::detach_stored_state(&kind, &key, &sessions)).await
         })
-        .await
+        .await?;
+    remove_detached(detached).await
 }
 
 #[cfg(test)]

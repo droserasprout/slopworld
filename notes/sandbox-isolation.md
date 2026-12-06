@@ -2,9 +2,11 @@
 
 Within `slopd/src/`, `sandbox/bind/` builds mounts, `sandbox/paths.rs` guards paths,
 and `sandbox/state/` owns private storage. `application/stored_state.rs` coordinates
-read-only inventory and trash deletion. Destructive administration retains an owned
-session lifecycle guard through blocking deletion, including requester cancellation;
-reset/restore and runtime expiration cleanup use that same boundary. Session owns
+read-only inventory and trash deletion. Deletion holds an owned session lifecycle
+guard (kept through requester cancellation) only while it renames entries into
+`<data>/sessions/.deleting/`; the recursive removal runs after the guard, and startup
+sweeps whatever a crash left there. Inventory, identities and restore never look in
+`.deleting`. Reset/restore and runtime expiration cleanup use that same boundary. Session owns
 live reconciliation.
 [Presets](daemon-presets.md) select access; [grants](agent-grants.md) separately select
 API authority. Every non-host launch receives self-scoped daemon credentials after

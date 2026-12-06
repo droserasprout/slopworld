@@ -34,6 +34,9 @@ pub(crate) async fn start_sessions(
         config_authority: authority,
     };
     // Filesystem recovery must finish before configured sessions are reconciled.
+    if let Err(error) = crate::sandbox::sweep_detached() {
+        tracing::warn!("could not remove detached private state: {error:#}");
+    }
     match crate::sandbox::purge_trash() {
         Ok(n) if n > 0 => tracing::info!("purged {n} expired private-state trash entries"),
         Ok(_) => {}

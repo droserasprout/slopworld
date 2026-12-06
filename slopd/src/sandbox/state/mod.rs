@@ -52,6 +52,15 @@ fn trash_root() -> PathBuf {
     state_root().join(".trash")
 }
 
+/// Daemon-owned staging for deletions: entries are renamed here under the session
+/// boundary and removed after it. Same filesystem as the state they leave, so the
+/// rename is atomic; inventory, identities and restore never look inside.
+const DETACHED: &str = ".deleting";
+
+fn detached_root() -> PathBuf {
+    state_root().join(DETACHED)
+}
+
 const TRASH_SESSION: &str = ".slopworld-session.toml";
 
 mod inventory;
@@ -78,7 +87,7 @@ fn trash_entries() -> Result<Option<std::fs::ReadDir>> {
 }
 
 pub(crate) fn direct_child(root: &Path, key: &str) -> Result<PathBuf> {
-    if key == ".trash" {
+    if key == ".trash" || key == DETACHED {
         anyhow::bail!("private-state trash root is not an entry");
     }
     let mut parts = Path::new(key).components();
@@ -91,7 +100,61 @@ pub(crate) fn direct_child(root: &Path, key: &str) -> Result<PathBuf> {
     Ok(root.join(name))
 }
 
-pub(crate) fn delete_stored_state(kind: &str, key: &str, sessions: &[SessionCfg]) -> Result<()> {
+/// Stored entries already detached from inventory and restore, waiting for removal.
+/// Removing them needs no session boundary: nothing else names this directory.
+#[must_use = "detached state stays on disk until removed or swept at startup"]
+pub(crate) struct Detached {
+    dir: PathBuf,
+    entries: usize,
+}
+
+impl Detached {
+    /// Delete the detached entries. A failure leaves them for the startup sweep.
+    pub(crate) fn remove(self) -> Result<usize> {
+        remove_stored_path(&self.dir)?;
+        Ok(self.entries)
+    }
+}
+
+/// A fresh, empty staging directory for one deletion.
+fn detach_into() -> Result<PathBuf> {
+    let root = detached_root();
+    std::fs::create_dir_all(&root).with_context(|| format!("making {}", root.display()))?;
+    let dir = root.join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir(&dir).with_context(|| format!("making {}", dir.display()))?;
+    Ok(dir)
+}
+
+fn detach(paths: impl IntoIterator<Item = PathBuf>) -> Result<Detached> {
+    let dir = detach_into()?;
+    let mut entries = 0;
+    for path in paths {
+        let name = path.file_name().context("stored entry has no name")?;
+        // `rename` moves a symlink itself, never its target.
+        std::fs::rename(&path, dir.join(name))
+            .with_context(|| format!("detaching {}", path.display()))?;
+        entries += 1;
+    }
+    Ok(Detached { dir, entries })
+}
+
+/// Remove deletions a previous run detached but did not finish. Startup only.
+pub(crate) fn sweep_detached() -> Result<()> {
+    let root = detached_root();
+    match std::fs::symlink_metadata(&root) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error).with_context(|| format!("reading {}", root.display())),
+        Ok(_) => remove_stored_path(&root),
+    }
+}
+
+/// Detach one orphaned state directory or trash entry. The caller holds the session
+/// boundary, so ownership checked here cannot change before the rename.
+pub(crate) fn detach_stored_state(
+    kind: &str,
+    key: &str,
+    sessions: &[SessionCfg],
+) -> Result<Detached> {
     if kind != "orphan" && kind != "trash" {
         anyhow::bail!("This operation deletes only orphaned state or trash.");
     }
@@ -108,7 +171,8 @@ pub(crate) fn delete_stored_state(kind: &str, key: &str, sessions: &[SessionCfg]
     {
         anyhow::bail!("private state is still owned by a configured agent");
     }
-    remove_stored_path(&path)
+    std::fs::symlink_metadata(&path).with_context(|| format!("reading {}", path.display()))?;
+    detach([path])
 }
 
 fn remove_stored_path(path: &Path) -> Result<()> {
@@ -159,20 +223,21 @@ pub(crate) fn retained_state_identities() -> Result<std::collections::HashSet<St
     Ok(ids)
 }
 
-/// Permanently remove every entry in the daemon's trash directory.
+/// Detach every entry in the daemon's trash directory for removal.
 /// Keep the trash directory for subsequent resets.
-pub(crate) fn empty_trash() -> Result<usize> {
+pub(crate) fn detach_trash() -> Result<Detached> {
     let root = trash_root();
-    let Some(entries) = trash_entries()? else {
-        return Ok(0);
+    let paths = match trash_entries()? {
+        Some(entries) => entries
+            .map(|entry| {
+                entry
+                    .map(|entry| entry.path())
+                    .with_context(|| format!("reading {}", root.display()))
+            })
+            .collect::<Result<Vec<_>>>()?,
+        None => Vec::new(),
     };
-    let mut removed = 0;
-    for entry in entries {
-        let entry = entry.with_context(|| format!("reading {}", root.display()))?;
-        remove_stored_path(&entry.path())?;
-        removed += 1;
-    }
-    Ok(removed)
+    detach(paths)
 }
 
 pub(crate) fn restore_stored_state(key: &str, sessions: &[SessionCfg]) -> Result<String> {

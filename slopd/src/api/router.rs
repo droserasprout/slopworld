@@ -136,8 +136,6 @@ fn root_routes(m: App) -> Router<App> {
         .route(routes::RUN, post(run))
         .route(routes::OPEN_APPS, get(open_apps))
         .route(routes::STATE, get(stored_states))
-        .route(routes::STATE_TRASH, delete(empty_trash))
-        .route(routes::STATE_ITEM, delete(delete_stored_state))
         .route(routes::STATE_TRASH_RESTORE, post(restore_stored_state))
         .route(routes::PRESETS, get(presets))
         .route(routes::PRESET, put(update_preset).delete(delete_preset))
@@ -200,10 +198,13 @@ fn root_routes(m: App) -> Router<App> {
 
 fn root_io_routes(m: App) -> Router<App> {
     // Root mutations that only run host tools (a recording, a user command, a
-    // highlighter) for up to tens of seconds. They read configuration but never change
-    // session identity, so they must not hold the exclusive session boundary that
-    // agents, lifecycle changes and other root edits wait on.
+    // highlighter) for up to tens of seconds, or delete stored state. They never change
+    // session identity under the request, so they must not hold the exclusive session
+    // boundary that agents, lifecycle changes and other root edits wait on. State
+    // deletion takes that boundary itself, only to detach entries.
     Router::new()
+        .route(routes::STATE_TRASH, delete(empty_trash))
+        .route(routes::STATE_ITEM, delete(delete_stored_state))
         .route(routes::FILE_ACTION, post(file_action))
         .route(routes::HIGHLIGHT, post(highlight))
         .route(routes::JUKEBOX_RECOGNIZE, post(recognize_song))

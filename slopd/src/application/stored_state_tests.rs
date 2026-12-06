@@ -182,6 +182,79 @@ pub(super) fn pause_cleanup() {
     }
 }
 
+static REMOVAL_PAUSE: std::sync::Mutex<Option<CleanupPause>> = std::sync::Mutex::new(None);
+
+pub(super) fn pause_removal() {
+    let pause = REMOVAL_PAUSE.lock().unwrap().take();
+    if let Some((reached, release)) = pause {
+        reached.notify_one();
+        release
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+    }
+}
+
+/// Removing a large tree must not hold the exclusive session boundary: only the
+/// renames that detach it do. The detached entry is gone from inventory and restore
+/// while removal is still running.
+#[tokio::test]
+async fn deletion_removes_detached_trees_without_holding_the_session_boundary() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    let session = crate::config::SessionCfg {
+        name: "agent".into(),
+        state_id: "0123456789abcdef".into(),
+        ..Default::default()
+    };
+    let cfg = Config {
+        sessions: vec![session.clone()],
+        ..Default::default()
+    };
+    let application = crate::application::test_application(cfg.clone());
+    let private = crate::sandbox::state_dir(&session).unwrap();
+    for empty_all in [false, true] {
+        std::fs::create_dir_all(&private).unwrap();
+        std::fs::write(private.join("memory"), "large tree").unwrap();
+        let archived = crate::sandbox::trash_state(&session, "reset")
+            .unwrap()
+            .unwrap();
+        let key = archived.file_name().unwrap().to_str().unwrap().to_owned();
+        let reached = std::sync::Arc::new(tokio::sync::Notify::new());
+        let (release, receiver) = std::sync::mpsc::channel();
+        *REMOVAL_PAUSE.lock().unwrap() = Some((reached.clone(), receiver));
+        let owner = application.clone();
+        let request = tokio::spawn(async move { delete_archive(&owner, empty_all, &key).await });
+        tokio::time::timeout(std::time::Duration::from_secs(5), reached.notified())
+            .await
+            .unwrap();
+
+        drop(
+            application
+                .sessions
+                .session_boundary_fixture()
+                .try_write()
+                .expect("removal must run outside the session boundary"),
+        );
+        assert!(!archived.exists());
+        assert!(
+            stored_states(cfg.clone(), false)
+                .await
+                .unwrap()
+                .iter()
+                .all(|entry| entry.kind != "trash")
+        );
+        release.send(()).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), request)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let detached = crate::sandbox::state_root().join(".deleting");
+        assert_eq!(std::fs::read_dir(&detached).unwrap().count(), 0);
+    }
+}
+
 #[tokio::test]
 async fn inventory_during_trash_metadata_publication_preserves_old_state() {
     let Some(_) = crate::test_support::isolated() else {

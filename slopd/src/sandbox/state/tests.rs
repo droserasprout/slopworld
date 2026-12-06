@@ -2,6 +2,16 @@ use super::*;
 use std::fs;
 use std::time::{Duration, SystemTime};
 
+// Production detaches under the session boundary and removes later; these tests cover
+// both stages back to back.
+fn delete_stored_state(kind: &str, key: &str, sessions: &[SessionCfg]) -> Result<()> {
+    detach_stored_state(kind, key, sessions)?.remove().map(drop)
+}
+
+fn empty_trash() -> Result<usize> {
+    detach_trash()?.remove()
+}
+
 fn session(name: &str) -> SessionCfg {
     SessionCfg {
         name: name.into(),
@@ -223,7 +233,16 @@ fn deletion_rejects_owned_state_and_traversal_and_removes_only_requested_orphans
     for kind in ["active", "unknown", ""] {
         assert!(delete_stored_state(kind, &owned.state_id, &sessions).is_err());
     }
-    for bad in ["", ".", "..", "../escape", "/", ".trash", "one/two"] {
+    for bad in [
+        "",
+        ".",
+        "..",
+        "../escape",
+        "/",
+        ".trash",
+        ".deleting",
+        "one/two",
+    ] {
         for kind in ["orphan", "trash"] {
             assert!(delete_stored_state(kind, bad, &sessions).is_err());
         }
@@ -404,4 +423,33 @@ fn private_paths_cannot_escape_the_identity_root() {
         private_path("1111111111111111", "/tmp/example").unwrap(),
         private_path("2222222222222222", "/tmp/example").unwrap()
     );
+}
+
+#[test]
+fn detached_entries_leave_inventory_at_once_and_startup_sweeps_leftovers() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    let orphan = session("orphan");
+    let orphan_path = seed(&orphan);
+    let trashed = session("trashed");
+    seed(&trashed);
+    let archive = trash_state(&trashed, "reset").unwrap().unwrap();
+
+    let orphan_detached = detach_stored_state("orphan", &orphan.state_id, &[]).unwrap();
+    let trash_detached = detach_trash().unwrap();
+    // Detaching is the whole visible deletion: no row, no restore, no orphan for `.deleting`.
+    assert!(!orphan_path.exists() && !archive.exists());
+    assert!(stored_states(&[], false).is_empty());
+    restore_stored_state(&archive.file_name().unwrap().to_string_lossy(), &[]).unwrap_err();
+    assert!(retained_state_identities().unwrap().is_empty());
+
+    // A crash between detaching and removal leaves the staging tree for startup.
+    drop(orphan_detached);
+    assert_eq!(trash_detached.remove().unwrap(), 1);
+    assert!(detached_root().is_dir());
+    sweep_detached().unwrap();
+    assert!(!detached_root().exists());
+    sweep_detached().unwrap();
+    assert!(stored_states(&[], false).is_empty());
 }

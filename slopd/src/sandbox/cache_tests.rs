@@ -168,7 +168,7 @@ fn caches_share_sources_across_worktrees_and_inventory_survives_removal() {
             .iter()
             .any(|e| e.kind == "cache-managed" && e.project.is_none() && e.bytes == 6)
     );
-    assert!(super::super::delete_stored_state("cache-managed", &p.id, &[]).is_err());
+    assert!(super::super::detach_stored_state("cache-managed", &p.id, &[]).is_err());
 }
 
 #[test]
