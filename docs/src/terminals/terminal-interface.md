@@ -23,6 +23,11 @@ data to that session, including when the daemon is remote. Images must be at mos
 mount, restart the agent to enable image attachments. Ordinary clipboard text
 takes precedence over image-data fallback. Middle-click pastes PRIMARY text only.
 
+A program in a terminal can copy text to your clipboard (OSC 52). The copy happens at
+once when it follows your own input to that terminal within five seconds, as with a yank
+in an editor. Otherwise a notice names the session and offers **Copy**; nothing is
+copied unless you click it.
+
 SlopWorld uses function keys for workspace navigation. Hold Shift to forward a
 function key to the CLI without Shift. Escape goes to the CLI.
 See [Keyboard and mouse](../reference/keyboard-shortcuts.md) for all controls,

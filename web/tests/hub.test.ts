@@ -287,11 +287,56 @@ describe("Hub", () => {
       const terminal = hub.openTerminal("agent");
       const clip = (runId: bigint, text: string) =>
         push({ payload: { case: "clipboard", value: { name: "agent", runId, text } } });
+      terminal.feed.keys(["y"], false);
       clip(1n, "old");
       clip(2n, "active");
       terminal.release();
       clip(2n, "closed");
       expect(writeText.mock.calls).toEqual([["active"]]);
+      expect(hub.clipboardRequest.get()).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("holds an OSC clipboard write that no recent input explains until the user accepts it", async () => {
+    const transport = new FakeTransport();
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock);
+    const writeText = vi.fn(async (_text: string) => undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    try {
+      hub.start();
+      await tick();
+      const { handlers } = transport.sockets[0]!;
+      const push = (payload: Parameters<typeof create<typeof EventSchema>>[1]) => {
+        handlers.message(toBinary(EventSchema, create(EventSchema, payload)));
+      };
+      push({ payload: { case: "sessions", value: { sessions: [{ name: "agent", runtime: { runId: 2n } }] } } });
+      const { feed } = hub.openTerminal("agent");
+      const clip = (text: string) =>
+        push({ payload: { case: "clipboard", value: { name: "agent", runId: 2n, text } } });
+
+      clip("unasked");
+      expect(writeText).not.toHaveBeenCalled();
+      expect(hub.clipboardRequest.get()).toMatchObject({ name: "agent", text: "unasked" });
+      hub.clipboardRequest.get()!.accept();
+      expect(writeText.mock.calls).toEqual([["unasked"]]);
+
+      // Input opens the grace period; once it runs out, writes wait again.
+      feed.keys(["y"], false);
+      clip("yanked");
+      expect(writeText.mock.calls).toEqual([["unasked"], ["yanked"]]);
+      for (const timer of [...clock.timers.values()]) if (timer.ms === 5000) timer.callback();
+      clip("late");
+      expect(writeText).toHaveBeenCalledTimes(2);
+      expect(hub.clipboardRequest.get()).toMatchObject({ text: "late" });
+
+      // A request outlived by its run does nothing.
+      const stale = hub.clipboardRequest.get()!;
+      push({ payload: { case: "sessions", value: { sessions: [{ name: "agent", runtime: { runId: 3n } }] } } });
+      stale.accept();
+      expect(writeText).toHaveBeenCalledTimes(2);
     } finally {
       vi.unstubAllGlobals();
     }

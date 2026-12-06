@@ -57,6 +57,21 @@ const RETRY_MAX_MS = 5000;
 const STABLE_MS = 10_000;
 /** History captures the daemon queues per connection; it drops any beyond them. */
 const SCROLLS_IN_FLIGHT = 4;
+/**
+ * How long after this client's input to a terminal its program may write the clipboard
+ * unasked. A yank or a copy-mode selection answers a keystroke at once; a later write
+ * waits in `clipboardRequest` for the user.
+ */
+const CLIPBOARD_GRACE_MS = 5000;
+
+/** An OSC 52 write that no recent input explains. */
+export interface ClipboardRequest {
+  readonly name: string;
+  readonly text: string;
+  /** Write it now; call from a user gesture. A request for an ended run does nothing. */
+  accept(): void;
+}
+
 /** Closed terminals whose last screen is kept for reopening. */
 const LAST_FRAMES = 32;
 
@@ -81,6 +96,8 @@ export class Hub {
   readonly endpointIdentity = new Value<number | undefined>(undefined);
   readonly terminalTitles = new Value<ReadonlyMap<string, string>>(new Map());
   readonly lastError = new Value<string | null>(null);
+  /** The latest terminal clipboard write waiting for the user; a newer one replaces it. */
+  readonly clipboardRequest = new Value<ClipboardRequest | null>(null);
 
   #generation = 0;
   #live: Live | null = null;
@@ -91,6 +108,8 @@ export class Hub {
   #catalogRevision = 0;
   #scrollsInFlight = 0;
   readonly #feeds = new Map<string, TerminalFeed>();
+  /** Terminals this client sent input to within `CLIPBOARD_GRACE_MS`, with the expiry timer. */
+  readonly #recentInput = new Map<string, unknown>();
   readonly #shown = new Map<string, number>();
   readonly #active = new Set<string>();
   readonly #lastFrames = new Map<string, Frame>();
@@ -303,9 +322,13 @@ export class Hub {
         const current = () =>
           this.#live === live && this.#feeds.get(name) === subscription && subscription?.runId === runId;
         if (!current()) return;
-        void writeClipboard(this.transport.kind, "clipboard", text, current).catch(() => {
-          if (current()) this.lastError.set("Clipboard write failed");
-        });
+        const write = () => {
+          void writeClipboard(this.transport.kind, "clipboard", text, current).catch(() => {
+            if (current()) this.lastError.set("Clipboard write failed");
+          });
+        };
+        if (this.#recentInput.has(name)) write();
+        else this.clipboardRequest.set({ name, text, accept: () => current() && write() });
         break;
       }
       default:
@@ -505,10 +528,28 @@ export class Hub {
     if (!live) return false;
     if (live.held && (payload?.case === "keys" || payload?.case === "paste")) {
       live.held.push(payload);
+      this.#noteInput(payload);
       return true;
     }
     live.socket.send(encodeClient(payload));
+    this.#noteInput(payload);
     return true;
+  }
+
+  /** Input to a terminal opens its clipboard grace period (`CLIPBOARD_GRACE_MS`). */
+  #noteInput(payload: ClientPayload): void {
+    const typed =
+      payload?.case === "keys" ||
+      payload?.case === "paste" ||
+      payload?.case === "mouse" ||
+      payload?.case === "pastePrompt";
+    const name = typed ? payload.value?.name : undefined;
+    if (!name) return;
+    this.clock.clearTimeout(this.#recentInput.get(name));
+    this.#recentInput.set(
+      name,
+      this.clock.setTimeout(() => this.#recentInput.delete(name), CLIPBOARD_GRACE_MS),
+    );
   }
 
   #runOf(name: string | undefined): bigint | undefined {

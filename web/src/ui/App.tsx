@@ -10,7 +10,7 @@ import { routeGlobalKey } from "./keyRouting";
 import { Bubble } from "./kit/bubble";
 import { Overlays } from "./kit/Dialogs";
 import { Icon } from "./kit/Icon";
-import { Notices } from "./kit/notice";
+import { Notices, showNotice } from "./kit/notice";
 import { useValue } from "./reactive";
 import { Sidebar, SidebarBookmark } from "./Sidebar";
 import { StatusBar } from "./statusbar/StatusBar";
@@ -27,6 +27,18 @@ export function App() {
     return keys.length ? ` (${keys[0]})` : "";
   };
   const sidebarVisible = useValue(app.workspace.sidebarVisible);
+
+  // A terminal program's clipboard write that no recent input explains waits for a click.
+  onSettled(() =>
+    app.hub.clipboardRequest.subscribe((request) => {
+      if (!request) return;
+      const size = request.text.length === 1 ? "1 character" : `${request.text.length} characters`;
+      showNotice(`${request.name} wants to copy ${size} to the clipboard`, "info", {
+        label: "Copy",
+        run: request.accept,
+      });
+    }),
+  );
 
   // Global chords run in the capture phase so they win over focused inputs and
   // terminals. Everything unbound reaches the focused element untouched.

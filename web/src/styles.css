@@ -1323,6 +1323,18 @@ select {
   flex: 1;
   min-width: 0;
 }
+.notice-action {
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius, 4px);
+  background: var(--surface-1);
+  color: var(--fg);
+  padding: 0 var(--space-2);
+  cursor: pointer;
+}
+.notice-action:hover {
+  border-color: var(--accent);
+}
 .notice-close {
   flex: none;
   border: 0;

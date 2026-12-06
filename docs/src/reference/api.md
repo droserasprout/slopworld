@@ -97,7 +97,8 @@ Browser server controls require both `shared_audio_transport` and `audio_playbac
 
 ### Clipboard
 
-The client owns its desktop clipboard and applies subscribed OSC 52 events.
+The client owns its desktop clipboard and applies subscribed OSC 52 events. It applies one
+at once only shortly after its own input to that terminal; otherwise it asks first.
 There are no daemon-host clipboard HTTP routes.
 
 `paste.text` is literal, including file URIs. `image_data` takes precedence over

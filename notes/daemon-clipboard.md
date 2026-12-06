@@ -13,6 +13,11 @@ without issuing another daemon clipboard request. Copy events retain control-eve
 ordering and are not replayed on reconnect. Unwatched mirrors keep only their latest
 pending write until watched. OSC 52 reads remain unsupported.
 
+The client writes at once only within five seconds of its own input to that terminal
+(`CLIPBOARD_GRACE_MS` in `web/src/hub/hub.ts`). Any other write waits in
+`Hub.clipboardRequest` and is shown as a notice with a Copy button, so a program cannot
+replace the clipboard unseen.
+
 The daemon does not read or write its host desktop clipboard.
 
 ## Image transport
