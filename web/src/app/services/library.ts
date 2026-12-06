@@ -1,22 +1,27 @@
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
 import { Value } from "../../hub/value";
-import type { LibraryItem } from "../../protocol/gen/slopworld_pb";
+import type { LibraryItem, LibraryReply } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { requireConnection } from "./connection";
 
 export class LibraryService {
   readonly items: Resource<LibraryItem[]>;
+  readonly temporaryRoot: Resource<string>;
   readonly busy = new Value(false);
   #readers = 0;
   #poll: ReturnType<typeof setInterval> | undefined;
 
   constructor(readonly hub: Hub) {
-    // A push (the connect snapshot's too) triggers a read.
+    // A push carries the same list as a read (`Services::library`), so it applies directly.
     this.items = new Resource<LibraryItem[]>(hub, {
       refreshOn: ["library"],
+      applyPush: (_, pushed) => (pushed as LibraryReply).library,
       load: async () => (await hub.call("library", "GET")).library,
       snapshot: true,
+    });
+    this.temporaryRoot = new Resource<string>(hub, {
+      load: async () => (await hub.call("config", "GET")).metadata?.temporaryRoot ?? "",
     });
   }
 

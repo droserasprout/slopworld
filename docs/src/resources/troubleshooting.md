@@ -16,6 +16,12 @@ startup failures. Service active status alone does not mean the listener is read
 If the endpoint descriptor is missing or stale, restarting the daemon recreates it.
 See [Sidecar mode](../installation/sidecar.md) for container lifecycle.
 
+## The browser cannot pair
+
+Pairing codes last five minutes and work once; run `slopctl web pair` again for a
+new one. Pairing over a LAN address with plain HTTP is refused; use an SSH tunnel or
+HTTPS proxy as in [Browser access](../installation/linux.md#browser-access).
+
 ## An agent cannot reach the network
 
 After a host network change such as a VPN toggle, private-mode connections may

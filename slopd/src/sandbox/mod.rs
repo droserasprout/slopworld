@@ -17,7 +17,7 @@ mod state;
 
 use std::path::Path;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 
 use crate::config::{Config, MountMode, ProjectCfg, SessionCfg, expand, mount_target};
 use crate::presets::{SandboxPreset, Table};
@@ -27,18 +27,19 @@ pub use host::{host_argv, host_session_name, is_shell_command, shell_split};
 use host::{host_command, host_shell, session_name_for};
 pub(crate) use network::{dns_servers, private_resolver_path};
 pub(crate) use observe::inspect_session;
+pub(crate) use paths::host_tmux_dir;
 pub use paths::{refused, validate_preset, validate_preset_name};
-pub(crate) use plan::{LaunchPlan, PlanView};
+pub(crate) use plan::{LaunchPlan, LaunchSecrets, PlanView, SECRET_ARGS_FD, discard_launch_args};
 pub(crate) use plan::{sanitize_diagnostic, sanitize_process_argv};
 pub(crate) use preset_cache::prepare as prepare_preset_caches;
 pub use state::StoredState;
 #[cfg(test)]
 use state::direct_child;
 pub(crate) use state::{
-    delete_stored_state, empty_trash, finish_restored_state, measure_stored_entry,
-    persistent_tmp_path, private_path, purge_trash, remove_ephemeral_state, restore_stored_state,
-    restore_trashed_state, retained_state_identities, rollback_restored_state, state_dir,
-    state_root, stored_states, trash_state, trashed_session,
+    Detached, detach_stored_state, detach_trash, finish_restored_state, leftover_detachments,
+    measure_stored_entry, persistent_tmp_path, private_path, purge_trash, remove_ephemeral_state,
+    remove_in_background, restore_stored_state, restore_trashed_state, retained_state_identities,
+    rollback_restored_state, state_dir, state_root, stored_states, trash_state, trashed_session,
 };
 
 const PANE_TERM: &str = "tmux-256color";
@@ -64,14 +65,27 @@ pub(crate) async fn prepare_launch(
     p: &ProjectCfg,
 ) -> Result<LaunchPlan> {
     let environment = crate::desktop::Environment::current().await;
+    // Seeding copies host trees and paths are checked on disk: keep it off async workers.
+    let (cfg, s, p) = (cfg.clone(), s.clone(), p.clone());
+    tokio::task::spawn_blocking(move || prepare_launch_blocking(&cfg, &s, &p, &environment))
+        .await
+        .context("launch preparation task failed")?
+}
+
+fn prepare_launch_blocking(
+    cfg: &Config,
+    s: &SessionCfg,
+    p: &ProjectCfg,
+    environment: &crate::desktop::Environment,
+) -> Result<LaunchPlan> {
     let table = s.preset_table();
-    let presets = presets_with_environment(cfg, s, p, &table, &environment)?;
-    network::prepare(cfg, s, p, &presets)?;
+    let presets = presets_with_environment(cfg, s, p, &table, environment)?;
+    network::prepare(cfg, s, p, &presets, environment)?;
     // Before planning: read-write binds skip sources that do not exist yet.
     if let Some(home) = dirs::home_dir() {
-        claude::prepare_state_file(&presets, &home)?;
+        claude::prepare_state_file(&presets, &home, environment)?;
     }
-    let plan = build_plan(cfg, s, p, &presets, &environment)?;
+    let plan = build_plan(cfg, s, p, &presets, environment)?;
     prepare_preset_caches(&plan.cache_dirs)?;
     Ok(plan)
 }
@@ -103,7 +117,7 @@ pub(crate) fn build_plan(
     let home = dirs::home_dir()
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|| "/root".into());
-    let mounts = resolve_mounts(cfg, p, &dir, presets)?;
+    let mounts = resolve_mounts(cfg, p, &dir, presets, environment)?;
 
     bind::assemble_plan(bind::BuildArgs {
         cfg,
@@ -125,11 +139,12 @@ fn resolve_mounts(
     p: &ProjectCfg,
     dir: &str,
     presets: &[&SandboxPreset],
+    environment: &crate::desktop::Environment,
 ) -> Result<Vec<ResolvedMount>> {
     // Private overlays protect a containing project at its original path.
     // An alias or a project inside private state could expose the original files at another path.
     for private in presets.iter().flat_map(|preset| &preset.private) {
-        let private = expand(private);
+        let private = environment.expand(private);
         if !private.is_empty()
             && paths::overlaps(dir, &private)
             && !Path::new(&private).starts_with(Path::new(dir))
@@ -155,7 +170,7 @@ fn resolve_mounts(
     )? {
         let metadata = metadata.to_string_lossy().into_owned();
         for private in presets.iter().flat_map(|preset| &preset.private) {
-            let private = expand(private);
+            let private = environment.expand(private);
             if !private.is_empty() && paths::overlaps(&metadata, &private) {
                 bail!("Git metadata exposes private preset state {private}");
             }
@@ -181,7 +196,7 @@ fn resolve_mounts(
         };
         let target = mount_target(p, &m.to);
         for private in presets.iter().flat_map(|preset| &preset.private) {
-            let private = expand(private);
+            let private = environment.expand(private);
             if Path::new(&target) != Path::new(&dir)
                 && !private.is_empty()
                 && paths::overlaps(&source, &private)
@@ -199,8 +214,10 @@ fn resolve_mounts(
                 let owner = cfg.project(&p.name).unwrap_or(p);
                 cache::require_links(owner, Path::new(&dir))?;
             } else {
+                cache::pin_managed(m, Path::new(&source))?;
                 std::fs::create_dir_all(&source)?;
             }
+            cache::pin_managed(m, Path::new(&source))?;
             if !Path::new(&source).is_dir() {
                 bail!("cache source must be a directory");
             }
@@ -334,7 +351,10 @@ pub(crate) fn presets_with_environment<'a>(
         })?;
         resolved.push(preset);
     }
-    paths::validate_private_roots(resolved.iter().flat_map(|preset| &preset.private))?;
+    paths::validate_private_roots(
+        resolved.iter().flat_map(|preset| &preset.private),
+        environment,
+    )?;
     Ok(resolved)
 }
 

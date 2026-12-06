@@ -17,15 +17,14 @@ mod planning;
 mod records;
 mod runtime;
 mod status;
-use records::{Occurrence, Records};
+use records::{History, Occurrence, Records};
 use runtime::Runtime;
 
 pub(crate) struct Timers {
     records: Records,
     started: Instant,
-    // Protects activation and claim/deadline updates. Release before action execution:
-    // worker/launch commits can reconcile timers. The session operation boundary
-    // serializes claim -> execution -> outcome and is acquired before this gate.
+    // Release before file I/O and actions: worker/launch commits reconcile timers.
+    // Acquired after the session operation boundary.
     runtime: Mutex<Runtime>,
 }
 impl Timers {
@@ -59,15 +58,16 @@ impl Timers {
         sessions: &Arc<SessionRuntime>,
         app: &Application,
     ) -> Result<bool> {
-        self.tick_at(
-            sessions,
-            app,
-            crate::clock::unix_ms() / 1000,
-            self.started.elapsed().as_secs(),
-        )
+        self.tick_with(sessions, app, || {
+            (
+                crate::clock::unix_ms() / 1000,
+                self.started.elapsed().as_secs(),
+            )
+        })
         .await
     }
 
+    #[cfg(test)]
     async fn tick_at(
         &self,
         sessions: &Arc<SessionRuntime>,
@@ -75,53 +75,130 @@ impl Timers {
         now: u64,
         elapsed: u64,
     ) -> Result<bool> {
+        self.tick_with(sessions, app, || (now, elapsed)).await
+    }
+
+    async fn tick_with(
+        &self,
+        sessions: &Arc<SessionRuntime>,
+        app: &Application,
+        clock: impl Fn() -> (u64, u64),
+    ) -> Result<bool> {
+        // Ticks every second: take the exclusive boundary only when something may be due.
+        // Ignoring records over-approximates due-ness.
+        let reconciled = {
+            let (now, elapsed) = clock();
+            let cfg = Configuration::new(app).config().await;
+            let mut runtime = self.runtime.lock().await;
+            let changed = runtime.reconcile(&cfg, now, elapsed);
+            let previous = runtime.checked;
+            if previous == Some((now, elapsed)) && !changed {
+                return Ok(false);
+            }
+            let maybe_due = runtime.activations.values().any(|active| {
+                planning::scheduled(
+                    active,
+                    None,
+                    previous.map(|(checked, _)| checked),
+                    now,
+                    elapsed,
+                )
+                .is_some()
+            });
+            // Activation changes take the admitted path, which prunes removed timers' records.
+            if !maybe_due && !changed {
+                runtime.checked = Some((now, elapsed));
+                return Ok(false);
+            }
+            changed
+        };
         sessions
             .session_operation(sessions.admitted_request(async {
-                let mut runtime = self.runtime.lock().await;
+                // Resample: a pass that waited must not evaluate the minute it started in.
+                let (now, elapsed) = clock();
                 let cfg = Configuration::new(app).config().await;
-                let changed = runtime.reconcile(&cfg, now, elapsed);
-                let previous = runtime.checked;
+                let (changed, previous) = {
+                    let mut runtime = self.runtime.lock().await;
+                    (
+                        runtime.reconcile(&cfg, now, elapsed) || reconciled,
+                        runtime.checked,
+                    )
+                };
                 if previous == Some((now, elapsed)) && !changed {
                     return Ok(false);
                 }
-                let mut records = self.records.load().await?;
+                let mut records = self.scheduling_history(&cfg).await?;
                 let mut targeted = HashSet::new();
                 let mut published = changed;
-                let names: Vec<_> = runtime.activations.keys().cloned().collect();
-                drop(runtime);
+                let names: Vec<_> = self
+                    .runtime
+                    .lock()
+                    .await
+                    .activations
+                    .keys()
+                    .cloned()
+                    .collect();
                 for name in &names {
-                    let mut runtime = self.runtime.lock().await;
-                    let Some(active) = runtime.activations.get_mut(name) else {
-                        continue;
+                    let (id, mut plan) = {
+                        let runtime = self.runtime.lock().await;
+                        let Some(active) = runtime.activations.get(name) else {
+                            continue;
+                        };
+                        let Some(plan) = planning::scheduled(
+                            active,
+                            records.get(name),
+                            previous.map(|(checked, _)| checked),
+                            now,
+                            elapsed,
+                        ) else {
+                            continue;
+                        };
+                        (active.id.clone(), plan)
                     };
-                    let Some(plan) = planning::scheduled(
-                        active,
-                        records.get(name),
-                        previous.is_some(),
-                        now,
-                        elapsed,
-                    ) else {
-                        continue;
-                    };
-                    let execute = plan.claim.is_some();
-                    if let Some(claim) = plan.claim {
+                    let claim = plan.claim.take();
+                    let execute = claim.is_some();
+                    if let Some(claim) = claim {
                         self.claim(&mut records, name, claim).await?;
                     }
                     // A failed claim leaves the deadline intact for retry. Once claimed, even
                     // a busy target consumes this occurrence. Intervals retain their anchor.
-                    active.next = plan.next_deadline;
-                    drop(runtime);
+                    if let Some(active) = self
+                        .runtime
+                        .lock()
+                        .await
+                        .activations
+                        .get_mut(name)
+                        .filter(|active| active.id == id)
+                    {
+                        active.next = plan.next_deadline;
+                    }
                     if execute {
                         let outcome = Self::execute(&cfg, app, &mut targeted, &plan.action).await;
                         self.persist_outcome(&mut records, name, outcome).await;
                     }
                     published = true;
                 }
-                let mut runtime = self.runtime.lock().await;
-                runtime.checked = Some((now, elapsed));
+                self.runtime.lock().await.checked = Some((now, elapsed));
                 Ok(published)
             }))
             .await
+    }
+
+    // Prunes claims of removed timers so a same-named timer starts fresh.
+    async fn scheduling_history(&self, cfg: &Config) -> Result<BTreeMap<String, Occurrence>> {
+        let mut records = self.history().await?;
+        let before = records.len();
+        records.retain(|name, _| {
+            cfg.library
+                .iter()
+                .any(|item| item.kind == LibraryItemKind::Timer && item.name == *name)
+        });
+        if records.len() != before
+            && let Err(error) = self.records.save(&records).await
+        {
+            tracing::warn!(%error, "pruning removed timer records failed");
+        }
+        Ok(records)
     }
 
     // Manual activation does not enable a timer, consume its one-shot deadline, or
@@ -143,7 +220,7 @@ impl Timers {
                     .timer
                     .ok_or_else(|| anyhow::anyhow!("Timer settings are missing."))?;
                 Trigger::parse(&timer)?;
-                let mut records = self.records.load().await?;
+                let mut records = self.history().await?;
                 let claim = planning::manual(records.get(name), crate::clock::unix_ms() / 1000);
                 self.claim(&mut records, name, claim).await?;
                 let outcome = Self::execute(&cfg, app, &mut HashSet::new(), &timer).await;
@@ -153,6 +230,16 @@ impl Timers {
             .await
     }
 
+    async fn history(&self) -> Result<BTreeMap<String, Occurrence>> {
+        Ok(match self.records.load_or_quarantine().await? {
+            History::Read(records) => records,
+            History::Quarantined(note) => {
+                self.runtime.lock().await.history_note = Some(note);
+                BTreeMap::new()
+            }
+        })
+    }
+
     async fn claim(
         &self,
         records: &mut BTreeMap<String, Occurrence>,
@@ -160,7 +247,9 @@ impl Timers {
         claim: Occurrence,
     ) -> Result<()> {
         records.insert(name.into(), claim);
-        self.records.save(records).await
+        self.records.save(records).await?;
+        self.runtime.lock().await.history_note = None;
+        Ok(())
     }
 
     async fn execute(

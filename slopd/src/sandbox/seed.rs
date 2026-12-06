@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-use crate::config::expand;
 use crate::presets::SandboxPreset;
 
 fn metadata(path: &Path) -> Result<Option<std::fs::Metadata>> {
@@ -19,7 +18,12 @@ fn metadata(path: &Path) -> Result<Option<std::fs::Metadata>> {
 /// Missing host sources are optional. Existing copies preserve all agent changes.
 /// Source symlinks are omitted, including directory links and dangling links.
 /// A private root must itself be a real file or directory.
-pub(super) fn seed_into(pr: &SandboxPreset, host: &str, copy: &Path) -> Result<()> {
+pub(super) fn seed_into(
+    pr: &SandboxPreset,
+    host: &str,
+    copy: &Path,
+    environment: &crate::desktop::Environment,
+) -> Result<()> {
     if metadata(copy)?.is_some() {
         return Ok(());
     }
@@ -41,7 +45,7 @@ pub(super) fn seed_into(pr: &SandboxPreset, host: &str, copy: &Path) -> Result<(
     std::fs::create_dir_all(parent)?;
     let stage = parent.join(format!(".seed-{}", uuid::Uuid::new_v4()));
     let result = (|| {
-        copy_selected(pr, host, &stage, meta.is_file())?;
+        copy_selected(pr, host, &stage, meta.is_file(), environment)?;
         publish(&stage, copy)
     })();
     // Clean failed staging and a staged copy superseded by another initializer.
@@ -55,7 +59,13 @@ pub(super) fn seed_into(pr: &SandboxPreset, host: &str, copy: &Path) -> Result<(
     result.with_context(|| format!("seeding {} from {}", copy.display(), host.display()))
 }
 
-fn copy_selected(pr: &SandboxPreset, host: &Path, stage: &Path, file: bool) -> Result<()> {
+fn copy_selected(
+    pr: &SandboxPreset,
+    host: &Path,
+    stage: &Path,
+    file: bool,
+    environment: &crate::desktop::Environment,
+) -> Result<()> {
     if file {
         std::fs::copy(host, stage)?;
         return Ok(());
@@ -65,7 +75,7 @@ fn copy_selected(pr: &SandboxPreset, host: &Path, stage: &Path, file: bool) -> R
         .skip
         .iter()
         .chain(&pr.shared)
-        .map(|raw| expand(raw))
+        .map(|raw| environment.expand(raw))
         .filter(|path| !path.is_empty())
         .map(|path| crate::paths::normalize(Path::new(&path)))
         .collect::<Result<_>>()?;
@@ -76,7 +86,7 @@ fn copy_selected(pr: &SandboxPreset, host: &Path, stage: &Path, file: bool) -> R
         }
     }
     for raw in &pr.seed {
-        let from = PathBuf::from(expand(raw));
+        let from = PathBuf::from(environment.expand(raw));
         let Ok(rel) = from.strip_prefix(host) else {
             continue;
         };
@@ -124,7 +134,7 @@ fn seed(from: &Path, to: &Path, skip: &[PathBuf], depth: usize) -> Result<()> {
         if let Some(parent) = to.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::copy(from, to)?;
+        copy_regular(from, to)?;
     } else if meta.is_dir() {
         std::fs::create_dir_all(to)?;
         for entry in std::fs::read_dir(from)? {
@@ -134,6 +144,28 @@ fn seed(from: &Path, to: &Path, skip: &[PathBuf], depth: usize) -> Result<()> {
     } else {
         anyhow::bail!("seed {} is not a regular file or directory", from.display());
     }
+    Ok(())
+}
+
+/// A writable sandbox could swap the leaf for a symlink (or FIFO) after the lstat
+/// above. Open without following, check the opened file, and copy from that descriptor.
+fn copy_regular(from: &Path, to: &Path) -> Result<()> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let mut source = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+        .open(from)?;
+    let meta = source.metadata()?;
+    anyhow::ensure!(
+        meta.is_file(),
+        "seed {} changed while copying",
+        from.display()
+    );
+    let mut target = std::fs::File::create(to)?;
+    std::io::copy(&mut source, &mut target)?;
+    target.set_permissions(std::fs::Permissions::from_mode(
+        meta.permissions().mode() & 0o7777,
+    ))?;
     Ok(())
 }
 

@@ -94,14 +94,15 @@ export function configPatch(changes: Fields, descriptors: readonly ConfigField[]
 }
 
 export class DaemonSettings {
-  readonly config: Resource<Awaited<ReturnType<typeof this.loadConfig>>>;
+  readonly config: Resource<Awaited<ReturnType<typeof this.loadConfig>>, "library">;
   readonly drafts = new Map<string, Draft>();
 
   constructor(readonly hub: Hub) {
     hub.endpointIdentity.subscribe(() => {
       for (const draft of this.drafts.values()) draft.reset();
     });
-    this.config = new Resource(hub, { load: this.loadConfig });
+    // Every accepted settings change ends in a `library` push; refreshing lets drafts see conflicts.
+    this.config = new Resource(hub, { load: this.loadConfig, refreshOn: ["library"] });
   }
 
   private loadConfig(hub: Hub) {
@@ -186,6 +187,17 @@ function fieldError(field: ConfigField, value: string): string | undefined {
   return field.validate?.(text);
 }
 
+/** Rewrite edited whole numbers as the daemon stores them, so its reread is no conflict. */
+export function normalizeNumberEdits(draft: Draft, fields: readonly ConfigField[]): void {
+  for (const [path, value] of Object.entries(draft.changes())) {
+    if (fields.find((field) => field.path === path)?.kind !== "number") continue;
+    const text = value.trim();
+    if (!/^\d+$/.test(text)) continue;
+    const stored = BigInt(text).toString();
+    if (stored !== value) draft.edit(path, stored);
+  }
+}
+
 export function DraftEditor(props: {
   draft: Draft;
   fields: readonly ConfigField[];
@@ -226,15 +238,10 @@ export function DraftEditor(props: {
   const save = async () => {
     const generation = props.hub.generation;
     const draft = props.draft;
+    if (draft.saving.get() || reloading() || !props.connected() || !props.loaded()) return;
+    normalizeNumberEdits(draft, props.fields);
     const changes = draft.changes();
-    if (
-      draft.saving.get() ||
-      reloading() ||
-      !props.connected() ||
-      !props.loaded() ||
-      (!props.create && !Object.keys(changes).length)
-    )
-      return;
+    if (!props.create && !Object.keys(changes).length) return;
     if (props.fields.some(validation)) return;
     const request = ++revision;
     const current = () => request === revision && generation === props.hub.generation;
@@ -322,6 +329,7 @@ export function DraftEditor(props: {
               <SettingRow label={entry().label} reset={reset()} error={validation(entry()) ?? conflict(entry())}>
                 <Show
                   when={entry().control}
+                  keyed
                   fallback={
                     <Show
                       when={entry().kind === "boolean"}
@@ -369,7 +377,7 @@ export function DraftEditor(props: {
                     </Show>
                   }
                 >
-                  {(draw) => draw()(value, edit)}
+                  {(draw) => draw(value, edit)}
                 </Show>
               </SettingRow>
             );

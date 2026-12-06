@@ -131,17 +131,8 @@ macro_rules! session_action {
     };
 }
 
-session_action!(stop, restart, resume);
-pub(crate) async fn start(
-    State(m): State<App>,
-    Extension(cap): Extension<Cap>,
-    Path(name): Path<String>,
-) -> ApiResult {
-    if !cap.allows(&name, m.sessions.is_host(&name).await, Level::Rw) {
-        return Err(err(StatusCode::FORBIDDEN, format!("not allowed: {name}")));
-    }
-    super::ack_result(m.sessions.start(&name).await)
-}
+// Lifecycle permission covers start too: resume already relaunches a stopped worker.
+session_action!(start, stop, restart, resume);
 
 pub(crate) async fn reset_state(
     State(m): State<App>,
@@ -177,15 +168,47 @@ pub(crate) async fn stored_states(
     .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?
 }
 
-pub(crate) async fn empty_trash(State(m): State<App>) -> ApiResult<wire::Ack> {
-    super::ack_result(crate::application::stored_state::empty_trash(&m).await)
+pub(crate) async fn empty_trash(
+    State(m): State<App>,
+    Extension(cap): Extension<Cap>,
+    generation: Option<Extension<crate::api::RootGeneration>>,
+) -> ApiResult<wire::Ack> {
+    let requester = stored_state_requester(cap, generation);
+    stored_state_ack(crate::application::stored_state::empty_trash(&m, requester).await)
 }
 
 pub(crate) async fn delete_stored_state(
     State(m): State<App>,
+    Extension(cap): Extension<Cap>,
+    generation: Option<Extension<crate::api::RootGeneration>>,
     Path((kind, key)): Path<(String, String)>,
 ) -> ApiResult<wire::Ack> {
-    super::ack_result(crate::application::stored_state::delete_stored_state(&m, &kind, &key).await)
+    let requester = stored_state_requester(cap, generation);
+    stored_state_ack(
+        crate::application::stored_state::delete_stored_state(&m, requester, &kind, &key).await,
+    )
+}
+
+fn stored_state_requester(
+    cap: Cap,
+    generation: Option<Extension<crate::api::RootGeneration>>,
+) -> crate::application::stored_state::Requester {
+    crate::application::stored_state::Requester {
+        cap,
+        root_generation: generation.map(|Extension(generation)| generation.0),
+    }
+}
+
+/// A credential revoked while waiting for the session boundary is a 401, as in `bounded_request`.
+fn stored_state_ack(result: anyhow::Result<()>) -> ApiResult<wire::Ack> {
+    if let Err(error) = &result
+        && error
+            .downcast_ref::<crate::application::stored_state::CapabilityRevoked>()
+            .is_some()
+    {
+        return Err(err(StatusCode::UNAUTHORIZED, "capability revoked"));
+    }
+    super::ack_result(result)
 }
 
 pub(crate) async fn restore_stored_state(

@@ -2,7 +2,8 @@
 
 Set up a project, have an agent write a file, then ask a worker to review it.
 
-First, set up the [daemon](../installation/linux.md).
+First, set up the [daemon](../installation/linux.md) and
+[pair a browser](../installation/linux.md#open-the-client).
 To run the daemon in a container, see [Sidecar mode](../installation/sidecar.md).
 
 ## Prepare your tools
@@ -41,11 +42,11 @@ Select **[+] > Host Shell > ~** in the sidebar.
 
 This is a Linux shell attached to tmux. It survives closing the client unless
 [Stop active sessions](../customization/settings.md#on-exit) is enabled.
-The `~` tab disappears when its shell stops or exits; project shell tabs are saved.
+The `~` shell's row disappears when its shell stops or exits; project shells are saved.
 
 This shell runs on the daemon host, outside the agent sandbox. In sidecar mode,
 it runs inside the container. See [Host shells](../terminals/host-shells.md) for stopping,
-restarting, and removing the terminal tab.
+restarting, and removing host shells.
 
 Press **F12** to toggle the terminal. Press **?** on the main screen for keyboard shortcuts.
 
@@ -67,7 +68,7 @@ access, see [Configuring projects](../workspace/configuring-projects.md).
    for this walkthrough.
 4. Visit **Sandbox** to enable sandbox presets suitable for your project.
 5. Open **Preview** to inspect the settings and project mounts, then save.
-6. Select the agent in the **Agents** tab. If it is stopped, press **S** or choose
+6. Select the agent in the sidebar's Agents tree. If it is stopped, press **S** or choose
    **Start** from its context menu. Press **T** or choose **Terminal** to open
    its terminal.
 
@@ -110,7 +111,7 @@ See [Git](../workspace/review-changes.md) for the full review workflow and
 
 ## Save your agent as a template
 
-1. On **Agents** sidebar tab, right-click your working agent and choose **Edit**. If you change any settings, save them and reopen the editor first.
+1. In the Agents tree, right-click your working agent and choose **Edit**. If you change any settings, save them and reopen the editor first.
 2. Select **Save as template**, name it `helloworlder`, and select **Save**.
 3. Open **Library** to find your new template. Click it to inspect or edit it.
 

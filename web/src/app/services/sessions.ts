@@ -7,7 +7,7 @@ import type { SessionConfig, SessionView } from "../../protocol/gen/slopworld_pb
 import type { RequestOf } from "../../protocol/rpc";
 import { requireConnection } from "./connection";
 
-export type SessionDraft = Exclude<RequestOf<"sessions", "POST">, SessionConfig>;
+export type SessionDraft = Exclude<RequestOf<"sessionCreate", "POST">, SessionConfig>;
 export type SessionAction = "start" | "stop" | "restart" | "resume";
 
 export type AgentState = "down" | "idle" | "working";
@@ -62,13 +62,13 @@ export class Sessions {
     const name = body.name ?? "";
     return this.#edit([name], async () => {
       if (template) {
-        await this.hub.call("templateCreate", "POST", {
+        const reply = await this.hub.call("templateCreate", "POST", {
           params: { name: template },
           body: { name, project: body.project, overrides: body },
         });
-      } else {
-        await this.hub.call("sessions", "POST", { body });
+        return this.#awaitSession(generation, reply.session || name);
       }
+      await this.hub.call("sessionCreate", "POST", { body });
       return this.#awaitSession(generation, name);
     });
   }

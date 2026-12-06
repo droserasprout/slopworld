@@ -5,6 +5,53 @@ use serde_json::json;
 use tower::ServiceExt;
 
 #[tokio::test]
+async fn optional_bodies_reject_malformed_or_mistyped_content_instead_of_defaulting() {
+    let manager = crate::application::test_application(crate::config::Config::default());
+    let app = crate::api::router(manager).layer(Extension(crate::credentials::Cap::Root));
+    let post = |path: &str, content_type: &str, body: &'static [u8]| {
+        axum::http::Request::post(path)
+            .header(header::CONTENT_TYPE, content_type)
+            .body(Body::from(body))
+            .unwrap()
+    };
+    for (request, status) in [
+        (
+            post("/api/library/missing/run", "text/plain", b"\x0a\x01p"),
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        ),
+        (
+            post("/api/library/missing/run", CONTENT_TYPE, b"\xff\xff"),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            post("/api/presets/agent/missing/copy", CONTENT_TYPE, b"\xff\xff"),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            post(
+                "/api/presets/agent/missing/copy",
+                "text/plain",
+                b"\x0a\x01x",
+            ),
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        ),
+    ] {
+        let path = request.uri().to_string();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), status, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn an_empty_optional_body_is_absent() {
+    let request = axum::http::Request::post("/").body(Body::empty()).unwrap();
+    let OptionalProto(body) = OptionalProto::<wire::RunWhere>::from_request(request, &())
+        .await
+        .unwrap();
+    assert!(body.is_none());
+}
+
+#[tokio::test]
 async fn shared_health_and_task_routes_continue_during_worktree_guard() {
     let manager = crate::application::test_application(crate::config::Config::default());
     let app = crate::api::router(manager.clone()).layer(Extension(crate::credentials::Cap::Root));
@@ -37,6 +84,44 @@ async fn shared_health_and_task_routes_continue_during_worktree_guard() {
     }
     release.send(()).unwrap();
     checkout.await;
+}
+
+#[tokio::test]
+async fn root_tool_routes_run_outside_the_exclusive_session_boundary() {
+    let manager = crate::application::test_application(crate::config::Config::default());
+    let app = crate::api::router(manager.clone()).layer(Extension(crate::credentials::Cap::Root));
+    let (release, wait) = tokio::sync::oneshot::channel::<()>();
+    let (started, started_wait) = tokio::sync::oneshot::channel();
+    let mutation = manager.sessions.session_operation(async {
+        started.send(()).unwrap();
+        wait.await.unwrap();
+    });
+    tokio::pin!(mutation);
+    tokio::select! {
+        () = mutation.as_mut() => panic!("mutation guard ended early"),
+        _ = started_wait => {},
+    }
+    let body = wire::HighlightReq {
+        text: Some("sample".into()),
+        command: Some(String::new()),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let response = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        app.oneshot(
+            Request::post("/api/highlight")
+                .header(header::CONTENT_TYPE, CONTENT_TYPE)
+                .body(Body::from(body))
+                .unwrap(),
+        ),
+    )
+    .await
+    .expect("root tool route waited for the session boundary")
+    .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    release.send(()).unwrap();
+    mutation.await;
 }
 
 #[tokio::test]
@@ -114,6 +199,11 @@ async fn config_read_preserves_stored_host_identity_without_exposing_it_on_the_w
         autostart: false,
         ..Default::default()
     });
+    cfg.host_terminals.push(crate::config::HostTerminalCfg {
+        id: "fedcba9876543210".into(),
+        name: "autostarted".into(),
+        ..Default::default()
+    });
     let manager = crate::application::test_application(cfg.clone());
     let settings = std::fs::read_to_string(manager.sessions.cfg_path()).unwrap();
     let app = crate::api::router(manager.clone()).layer(Extension(crate::credentials::Cap::Root));
@@ -138,6 +228,8 @@ async fn config_read_preserves_stored_host_identity_without_exposing_it_on_the_w
     assert_eq!(host.label.as_deref(), Some("Terminal"));
     assert_eq!(host.path, "/tmp");
     assert!(!host.autostart);
+    assert_eq!(values.host_terminal[1].name, "autostarted");
+    assert!(values.host_terminal[1].autostart);
     assert_eq!(values.daemon.unwrap().token, crate::config::TOKEN_REDACTED);
     assert_eq!(
         manager.sessions.config().await.host_terminals[0].id,

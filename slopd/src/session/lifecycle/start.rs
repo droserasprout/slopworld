@@ -260,6 +260,12 @@ impl SessionRuntime {
                 .await
                 .context("persisting essential worker metadata")?;
         }
+        if plan.role.is_durable_agent() && !plan.is_worker() {
+            self.tmux
+                .set_agent_state_id(name, &plan.session.state_id)
+                .await
+                .context("persisting agent identity")?;
+        }
         if plan.role.is_temporary_agent() && !plan.is_worker() {
             self.tmux
                 .set_temporary_agent_config(name, &plan.session)
@@ -355,6 +361,7 @@ impl SessionRuntime {
             Ok(false) => {
                 self.cleanup_failed_start(name, plan.is_worker(), Some(&pane))
                     .await;
+                self.release_start_hold(name, run_id).await;
                 return Err(anyhow!(
                     "Control reader for {name} did not attach during startup."
                 ));
@@ -362,12 +369,26 @@ impl SessionRuntime {
             Err(error) => {
                 self.cleanup_failed_start(name, plan.is_worker(), Some(&pane))
                     .await;
+                self.release_start_hold(name, run_id).await;
                 return Err(error.context(format!("starting session {name} reader")));
             }
         }
-        if let Err(error) = self.tmux.start_command(name, &plan.dir, &plan.argv).await {
+        // The launcher deletes the secrets file once it holds the descriptor.
+        let secrets = plan
+            .launch
+            .as_ref()
+            .and_then(|launch| launch.secrets.as_ref());
+        let launched = match secrets.map(crate::sandbox::LaunchSecrets::write) {
+            Some(Err(error)) => Err(error),
+            _ => self.tmux.start_command(name, &plan.dir, &plan.argv).await,
+        };
+        if let Err(error) = launched {
+            if let Some(secrets) = secrets {
+                secrets.discard();
+            }
             self.cleanup_failed_start(name, plan.is_worker(), Some(&pane))
                 .await;
+            self.release_start_hold(name, run_id).await;
             if !plan.role.is_host() {
                 return Err(anyhow!(
                     "could not start {} session {name}",
@@ -421,6 +442,23 @@ impl SessionRuntime {
             self.announce_sessions().await;
         }
         run_id
+    }
+
+    /// A failed start queues no delivery, so nothing else releases its input hold.
+    async fn release_start_hold(&self, name: &str, run_id: u64) {
+        let released = {
+            let mut live = self.live.write().await;
+            match live.get_mut(name) {
+                Some(l) if l.run_id == run_id && l.input.auto_resume_pending => {
+                    l.input.auto_resume_pending = false;
+                    true
+                }
+                _ => false,
+            }
+        };
+        if released {
+            self.announce_sessions().await;
+        }
     }
 
     async fn revoke_failed_start_grants(&self, name: &str, worker: bool) {

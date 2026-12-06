@@ -23,7 +23,12 @@ fn endpoint_credentials_follow_overrides_and_report_descriptor_failures() {
         )
         .unwrap();
     }
-    std::fs::write(root.join("invalid.toml"), "not valid TOML").unwrap();
+    // An unterminated string makes the TOML error quote the token line.
+    std::fs::write(
+        root.join("invalid.toml"),
+        "url = 'http://x'\ntoken = 'leaked-secret\n",
+    )
+    .unwrap();
     let outcomes = [
         "paired", "unpaired", "native", "sidecar", "explicit", "named", "missing", "invalid",
         "selected",
@@ -81,6 +86,7 @@ fn assert_endpoint_case(case: &str) {
             let endpoint = load_endpoint(Mode::Native, None).unwrap();
             assert_eq!(endpoint.url, "http://override");
             assert_eq!(endpoint.token, "override-token");
+            assert!(endpoint.reload().is_none());
         }
         "unpaired" => {
             let error = load_endpoint(Mode::Native, None).err().unwrap();
@@ -95,6 +101,8 @@ fn assert_endpoint_case(case: &str) {
             let endpoint = load_endpoint(mode, None).unwrap();
             assert_eq!(endpoint.url, format!("http://{case}"));
             assert_eq!(endpoint.token, format!("{case}-token"));
+            let reloaded = endpoint.reload().unwrap().unwrap();
+            assert_eq!(reloaded.token, endpoint.token);
         }
         "selected" => {
             let config = std::env::var_os("SLOPD_CONFIG_ROOT").unwrap();
@@ -126,6 +134,7 @@ fn assert_endpoint_case(case: &str) {
             };
             assert!(error.starts_with(verb), "{error}");
             assert!(error.contains(&format!("{case}.toml")), "{error}");
+            assert!(!error.contains("leaked-secret"), "{error}");
         }
         _ => panic!("unknown endpoint fixture"),
     }
@@ -169,6 +178,7 @@ fn unsupported_requests_and_invalid_payloads_fail_before_connecting() {
     let endpoint = Endpoint {
         url: "http://127.0.0.1:0".into(),
         token: "unused".into(),
+        source: None,
     };
     for (method, body) in [
         ("PATCH", None),
@@ -284,10 +294,81 @@ fn status_reports_transport_failure_without_exposing_the_token() {
     let endpoint = Endpoint {
         url: "not-an-http-url".into(),
         token: "private-token".into(),
+        source: None,
     };
     let value = status_value(&endpoint, "host");
     assert_eq!(value["daemon"], "unreachable");
     assert!(value["error"].as_str().unwrap().starts_with("request:"));
     assert!(!value.to_string().contains("private-token"));
     assert!(value.get("waiting").is_none());
+}
+
+#[test]
+fn silent_servers_time_out_as_unavailable_instead_of_hanging() {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let holder = std::thread::spawn(move || {
+        let (socket, _) = listener.accept().unwrap();
+        std::thread::sleep(Duration::from_secs(3));
+        drop(socket);
+    });
+    let endpoint = Endpoint {
+        url,
+        token: "secret".into(),
+        source: None,
+    };
+    let bound = Timeouts {
+        connect: Duration::from_secs(1),
+        read: Duration::from_millis(300),
+        write: Duration::from_millis(300),
+    };
+    let started = std::time::Instant::now();
+    let error = send(&endpoint, "host", "GET", "/api/health", None, bound).unwrap_err();
+    assert!(started.elapsed() < Duration::from_secs(2), "{error:?}");
+    assert_eq!(error.kind, FailureKind::Unavailable, "{error:?}");
+    holder.join().unwrap();
+}
+
+#[test]
+fn failures_are_classified_for_retrying_waits() {
+    for (status, content_type, body, kind) in [
+        (
+            "401 Unauthorized",
+            None,
+            r#"{"error":"bad token"}"#,
+            FailureKind::Unauthorized,
+        ),
+        (
+            "404 Not Found",
+            None,
+            r#"{"error":"missing"}"#,
+            FailureKind::Refused(404),
+        ),
+        (
+            "500 Internal Server Error",
+            None,
+            r#"{"error":"disk"}"#,
+            FailureKind::Unavailable,
+        ),
+        (
+            "502 Bad Gateway",
+            Some("text/html"),
+            "<html>",
+            FailureKind::Unavailable,
+        ),
+        (
+            "404 Not Found",
+            Some("text/plain"),
+            "proxy",
+            FailureKind::Invalid,
+        ),
+    ] {
+        let (endpoint, server) = match content_type {
+            None => serve(status, body),
+            Some(content_type) => serve_raw(status, content_type, body.as_bytes()),
+        };
+        let error = send(&endpoint, "host", "GET", "/api/health", None, TIMEOUTS).unwrap_err();
+        server.join().unwrap().unwrap();
+        assert_eq!(error.kind, kind, "{status}: {error:?}");
+    }
 }

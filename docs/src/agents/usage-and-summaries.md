@@ -29,9 +29,9 @@ intervals still apply. Polling starts disabled for every row. You can also chang
 the row's name and icon. Claude and OpenAI rows wear their provider's mark until you
 pick another icon.
 
-The global **Show Usage in statusbar** setting starts enabled. A row appears only
-while polling is enabled and its provider has credentials. Turning off global
-visibility hides the readout without stopping polling. Optional windows discovered
+**Settings > Appearance > Workspace > Show provider usage in the top bar** starts
+enabled. A row appears only while polling is enabled and its provider has
+credentials. Turning that setting off hides the readout without stopping polling. Optional windows discovered
 during a poll become available in Usage settings but start with polling disabled.
 
 | Provider | Available usage | Default |

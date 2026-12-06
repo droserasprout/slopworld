@@ -96,3 +96,17 @@ async fn unknown_recovery_roots_are_rejected_without_mutation() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), journal.to_string());
     assert!(!f.binding.settings.exists());
 }
+
+#[tokio::test]
+async fn oversized_usage_intervals_are_clamped_at_startup() {
+    let f = Fixture::new();
+    let text =
+        "[daemon]\nbind = '127.0.0.1:7717'\ntoken = 'secret'\nusage_poll_secs = 9999999999\n";
+    crate::paths::write_private_toml(&f.binding.settings, text).unwrap();
+    let loaded = load(&f.binding).await.unwrap();
+    assert_eq!(
+        loaded.config.daemon.usage_poll_secs,
+        crate::config::MAX_USAGE_POLL_SECS
+    );
+    assert_eq!(std::fs::read_to_string(&f.binding.settings).unwrap(), text);
+}

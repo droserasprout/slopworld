@@ -108,6 +108,8 @@ export class FilesService {
       listing = {
         users: 0,
         resource: new Resource(this.hub, {
+          // Listings read through the checkout catalog, which refreshes them once current.
+          connectRefresh: false,
           load: async (hub) => {
             const { path } = this.#path(target);
             const { hidden, ignored } = this.listingOptions.get();

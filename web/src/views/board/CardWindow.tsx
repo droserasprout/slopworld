@@ -77,10 +77,11 @@ export function CardWindow(props: {
   const [titleDraft, setTitleDraft] = createSignal<string | null>(null);
   const title = () => titleDraft() ?? props.card.title;
   const setTitle = (text: string | null) => setTitleDraft(text === props.card.title ? null : text);
-  const saveTitle = () => {
+  // The field's text, not `title()`: Escape blurs before the cleared draft is readable.
+  const saveTitle = (field: string) => {
     // Another change is in flight: keep the draft for the next Enter or blur.
     if (props.busy) return;
-    const text = title().trim();
+    const text = field.trim();
     setTitleDraft(null);
     if (text && text !== props.card.title) quiet({ action: "title", text });
   };
@@ -229,7 +230,7 @@ export function CardWindow(props: {
                   event.currentTarget.blur();
                 }
               }}
-              onBlur={saveTitle}
+              onBlur={(event) => saveTitle(event.currentTarget.value)}
             />
           </Show>
           <div class="card-window-meta">

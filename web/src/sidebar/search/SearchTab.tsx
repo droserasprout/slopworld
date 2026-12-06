@@ -220,26 +220,30 @@ function Results() {
       </Show>
       <For each={projects()} keyed={([key]) => key}>
         {(project) => {
-          const [key, entries] = project();
-          const first = entries[0]!;
+          // The row stays while its checkouts' results arrive: read them where they render.
+          const key = () => project()[0];
+          const entries = () => project()[1];
+          const first = () => entries()[0]!;
           // Every submitted checkout counts, so result arrival can't change the heading policy.
-          const merged = entries.length === 1 && first.scope.worktree === "main";
+          const merged = () => entries().length === 1 && first().scope.worktree === "main";
           return (
             <>
               <HeadingRow
-                label={first.scope.project}
+                label={first().scope.project}
                 depth={0}
-                collapsed={folds().has(key)}
-                mainCheckout={merged}
+                collapsed={folds().has(key())}
+                mainCheckout={merged()}
                 tooltip={
-                  merged ? `${first.scope.project}\n${first.matches.length} matching lines` : first.scope.project
+                  merged()
+                    ? `${first().scope.project}\n${first().matches.length} matching lines`
+                    : first().scope.project
                 }
-                tail={merged ? <span class="browse-figure dim">{first.matches.length}</span> : undefined}
-                onToggle={() => search.folds.toggle(key)}
+                tail={merged() ? <span class="browse-figure dim">{first().matches.length}</span> : undefined}
+                onToggle={() => search.folds.toggle(key())}
               />
-              <Show when={!folds().has(key)}>
-                <For each={entries.filter((group) => loading() || hasResults(group))}>
-                  {(group) => <Checkout group={group} merged={merged} />}
+              <Show when={!folds().has(key())}>
+                <For each={entries().filter((group) => loading() || hasResults(group))}>
+                  {(group) => <Checkout group={group} merged={merged()} />}
                 </For>
               </Show>
             </>

@@ -173,6 +173,7 @@ impl SessionRuntime {
     ) -> Result<()> {
         // Abort owned readers before any cancellation point.
         finish_reader(plan.reader);
+        crate::sandbox::discard_launch_args(&plan.session);
         if plan.revoke_grants {
             // The session boundary prevents name reuse until cleanup finishes.
             self.invalidate_session(&plan.name).await;
@@ -232,7 +233,8 @@ impl SessionRuntime {
 
     async fn stop_inner(self: &Arc<Self>, name: &str) -> Result<()> {
         let _terminal = self.terminal_boundary(name).write_owned().await;
-        if self.tmux.exists(name).await {
+        // A failed listing is no evidence of exit; detaching would revoke live credentials.
+        if self.tmux.running_checked(name).await? {
             self.tmux.kill(name).await?;
         }
 

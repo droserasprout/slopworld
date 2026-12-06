@@ -35,10 +35,6 @@ def main() -> int:
     missing += commands('workspace search', 'rg')
     missing += commands('Git view', 'git')
     missing += commands('default shell', 'bash')
-    missing += commands('Wayland clipboard reads', 'wl-paste')
-    missing += commands('Wayland clipboard writes', 'wl-copy')
-    missing += commands('desktop application associations', 'gio')
-    missing += commands('native application chooser', 'gdbus')
     library = next(
         (
             str(Path(root) / 'libasound.so.2')
@@ -65,6 +61,8 @@ def main() -> int:
     commands('Auto pager and syntax highlighting', 'bat', 'batcat', required=False)
     commands('Auto editor', 'micro', required=False)
     commands('alternative syntax highlighter', 'highlight', 'pygmentize', required=False)
+    commands('desktop application associations', 'gio', required=False)
+    commands('native application chooser', 'gdbus', required=False)
     commands('Rust compiler cache', 'sccache', required=False)
 
     print('Optional: developer tools')

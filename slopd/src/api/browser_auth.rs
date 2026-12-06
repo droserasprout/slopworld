@@ -8,7 +8,7 @@ use axum::routing::{get, post};
 use url::Url;
 
 use super::App;
-use crate::application::browser_sessions::{BrowserLease, SESSION_TTL};
+use crate::application::browser_sessions::{BrowserLease, PairingRefused, SESSION_TTL};
 
 const COOKIE: &str = "slopworld_browser";
 /// The public URL browsers open; it may carry a path when a proxy serves the client
@@ -35,29 +35,19 @@ async fn exchange(
     Form(form): Form<PairingForm>,
 ) -> Result<impl IntoResponse, StatusCode> {
     let origin = browser_origin(&headers).ok_or(StatusCode::FORBIDDEN)?;
-    let generation = app.config_authority.root_generation();
-    let root_token = app
-        .config_authority
-        .read_config()
-        .await
-        .daemon
-        .token
-        .clone();
+    // Read generation and token together, or a racing rotation's session survives restart.
+    let (generation, root_token) = app.config_authority.root_identity().await;
     let label = header_str(&headers, header::USER_AGENT).unwrap_or("Browser");
     let token = app
         .services
         .browser_sessions
         .exchange(generation, &root_token, &form.code, label)
-        .ok_or(StatusCode::UNAUTHORIZED)?;
-    let secure = if origin.scheme() == "https" {
-        "; Secure"
-    } else {
-        ""
-    };
-    let cookie = format!(
-        "{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{secure}",
-        SESSION_TTL.as_secs()
-    );
+        .map_err(|refused| match refused {
+            // Distinct so the page can say to revoke a browser rather than retry the code.
+            PairingRefused::Full => StatusCode::CONFLICT,
+            PairingRefused::Rejected => StatusCode::UNAUTHORIZED,
+        })?;
+    let cookie = session_cookie(&token, &origin, public_url().as_ref());
     let cookie = HeaderValue::from_str(&cookie)
         .map_err(|_invalid_cookie| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok((
@@ -69,14 +59,34 @@ async fn exchange(
     ))
 }
 
+/// Scoped to the public path when pairing came through it; see notes/protocol-wire.md.
+fn session_cookie(token: &str, origin: &Url, public: Option<&Url>) -> String {
+    let path = public
+        .filter(|url| parse_origin(&url.origin().ascii_serialization()).as_ref() == Some(origin))
+        .map_or("/", Url::path);
+    let secure = if origin.scheme() == "https" {
+        "; Secure"
+    } else {
+        ""
+    };
+    format!(
+        "{COOKIE}={token}; Path={path}; HttpOnly; SameSite=Strict; Max-Age={}{secure}",
+        SESSION_TTL.as_secs()
+    )
+}
+
 pub(crate) fn cookie_lease(
     app: &App,
     generation: u64,
     headers: &HeaderMap,
     method: &Method,
+    path: &str,
 ) -> Option<BrowserLease> {
     if !matches!(*method, Method::GET | Method::HEAD) {
         browser_origin(headers)?;
+    }
+    if !fetched_by_client(headers, method, path) {
+        return None;
     }
     let token = headers
         .get_all(header::COOKIE)
@@ -86,6 +96,67 @@ pub(crate) fn cookie_lease(
         .filter_map(|item| item.trim().split_once('='))
         .find_map(|(name, value)| (name == COOKIE).then_some(value))?;
     app.services.browser_sessions.resolve(generation, token)
+}
+
+const FETCH_SITE: &str = "sec-fetch-site";
+const FETCH_DEST: &str = "sec-fetch-dest";
+const FETCH_MODE: &str = "sec-fetch-mode";
+/// Sent by every client fetch; not CORS-safelisted, so forms, pings and elements cannot.
+const CLIENT_CONTENT_TYPE: &str = "application/x-protobuf";
+
+/// Whether a cookie request came from the client itself, not a Markdown image, link, ping
+/// or sibling port. `Sec-Fetch-Site` decides when present, else `legacy_proof`.
+fn fetched_by_client(headers: &HeaderMap, method: &Method, path: &str) -> bool {
+    if path == crate::shared::protocol::WS_PATH {
+        return true;
+    }
+    match header_str(headers, FETCH_SITE) {
+        Some("same-origin") => fetch_metadata_allows(headers, path),
+        Some(_other_site) => false,
+        None => legacy_proof(headers, method, path),
+    }
+}
+
+/// Routes loaded by elements, which cannot set headers: `<audio>` relay and `FontFace` fonts.
+fn element_route(path: &str) -> bool {
+    path.starts_with("/media/") || path.starts_with("/api/fonts/")
+}
+
+/// Client destinations; the mode check refuses `<a ping>` (empty destination, `no-cors`).
+fn fetch_metadata_allows(headers: &HeaderMap, path: &str) -> bool {
+    let Some(destination) = header_str(headers, FETCH_DEST) else {
+        return false;
+    };
+    if destination == "empty" {
+        return matches!(
+            header_str(headers, FETCH_MODE),
+            Some("cors" | "same-origin")
+        );
+    }
+    let elements: &[&str] = if path.starts_with("/media/") {
+        &["audio", "video"]
+    } else if path.starts_with("/api/fonts/") {
+        &["font"]
+    } else {
+        &[]
+    };
+    elements.contains(&destination)
+}
+
+/// Proof for engines without Fetch Metadata: the client's content type, or for element-route
+/// GETs a `Referer` from the client's origin. Those routes serve only inert audio and fonts.
+fn legacy_proof(headers: &HeaderMap, method: &Method, path: &str) -> bool {
+    if header_str(headers, header::CONTENT_TYPE)
+        .is_some_and(|value| value.eq_ignore_ascii_case(CLIENT_CONTENT_TYPE))
+    {
+        return true;
+    }
+    matches!(*method, Method::GET | Method::HEAD)
+        && element_route(path)
+        && header_str(headers, header::REFERER)
+            .and_then(|referer| Url::parse(referer).ok())
+            .and_then(|referer| parse_origin(&referer.origin().ascii_serialization()))
+            .is_some_and(|origin| trusted_origin(&origin, headers))
 }
 
 pub(super) fn ws_origin_allowed(headers: &HeaderMap, browser: bool) -> bool {
@@ -101,16 +172,12 @@ pub(super) fn ws_origin_allowed(headers: &HeaderMap, browser: bool) -> bool {
 }
 
 fn browser_origin(headers: &HeaderMap) -> Option<Url> {
-    let origin = header_origin(headers)?;
-    if configured_origin().is_some_and(|configured| configured == origin)
-        || (origin.scheme() == "http"
-            && is_loopback(&origin)
-            && matches_authority(&origin, headers))
-    {
-        Some(origin)
-    } else {
-        None
-    }
+    header_origin(headers).filter(|origin| trusted_origin(origin, headers))
+}
+
+fn trusted_origin(origin: &Url, headers: &HeaderMap) -> bool {
+    configured_origin().is_some_and(|configured| configured == *origin)
+        || (origin.scheme() == "http" && is_loopback(origin) && matches_authority(origin, headers))
 }
 
 fn matches_authority(origin: &Url, headers: &HeaderMap) -> bool {
@@ -162,7 +229,7 @@ fn header_origin(headers: &HeaderMap) -> Option<Url> {
     parse_origin(header_str(headers, header::ORIGIN)?)
 }
 
-fn header_str(headers: &HeaderMap, name: header::HeaderName) -> Option<&str> {
+fn header_str(headers: &HeaderMap, name: impl header::AsHeaderName) -> Option<&str> {
     headers.get(name)?.to_str().ok()
 }
 

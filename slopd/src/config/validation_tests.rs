@@ -42,3 +42,32 @@ fn startup_and_candidate_validation_share_the_agent_host_namespace() {
     validate_config(&cfg).unwrap();
     crate::storage::layout::validate(&cfg, &[]).unwrap();
 }
+
+#[test]
+fn usage_intervals_beyond_the_client_limit_are_rejected() {
+    let mut cfg = Config::default();
+    cfg.daemon.token = "test-token".into();
+    cfg.daemon.usage_poll_secs = crate::config::MAX_USAGE_POLL_SECS;
+    validate_config(&cfg).unwrap();
+    cfg.daemon.usage_poll_secs = i64::MAX as u64;
+    assert!(
+        validate_config(&cfg)
+            .unwrap_err()
+            .to_string()
+            .contains("usage_poll_secs")
+    );
+    cfg.daemon.usage_poll_secs = 120;
+    cfg.daemon.usage_items.insert(
+        "claude_session".into(),
+        crate::config::UsageItem {
+            poll: true,
+            interval_secs: Some(u64::MAX),
+        },
+    );
+    assert!(
+        validate_config(&cfg)
+            .unwrap_err()
+            .to_string()
+            .contains("claude_session")
+    );
+}

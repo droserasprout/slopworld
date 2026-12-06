@@ -1,7 +1,7 @@
 //! Always-available playback controls and track notices in the status bar. The ♫ button
 //! opens the jukebox menu.
 
-import { createEffect, onSettled } from "solid-js";
+import { createEffect } from "solid-js";
 import { useApp } from "../../app/context";
 import { openJukeboxMenu } from "../../views/jukebox/jukeboxMenu";
 import { useValue } from "../reactive";
@@ -39,15 +39,6 @@ export function JukeboxStatus() {
     } catch {
       // Some webviews expose the API without supporting system alerts.
     }
-  });
-
-  onSettled(() => {
-    const close = () => jukebox.closeLocal();
-    window.addEventListener("pagehide", close);
-    return () => {
-      window.removeEventListener("pagehide", close);
-      close();
-    };
   });
 
   return (

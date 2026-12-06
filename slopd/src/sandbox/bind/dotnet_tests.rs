@@ -21,6 +21,7 @@ fn aliases(presets: &[&SandboxPreset], ro: &[String], rw: &[String]) -> Result<V
         resolv: None,
         tmux: false,
         daemon_config: false,
+        environment: &crate::desktop::Environment::inherited(),
     };
     let mut args = Vec::new();
     push_nuget_binds(&mut args, &bind, presets, "/home/test")?;

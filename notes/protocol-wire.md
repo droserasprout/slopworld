@@ -17,26 +17,37 @@ socket (`shared/socket_deflate.rs`). The daemon compresses under the writer lock
 wire order. A lost segment or decode error desynchronizes the stream and closes the
 socket. tungstenite 0.24 rejects offer lists that contain spaces.
 
-A subscription with `row_delta` opts that pane into live row deltas on this socket.
-`api/ws/deltas.rs` keeps the last delivered live frame per pane and stages each
-projection under the writer lock, committing it only after the sink accepts the
-message. A delta carries `base_seq`, an upward `shift`, and the changed rows. The `shift` is only
+A subscription with `row_delta` opts that pane into live row deltas on this socket,
+once the subscription is authorized. `api/ws/deltas.rs` keeps the last delivered live
+frame per pane and stages each projection under the writer lock, committing it only
+after the sink accepts the message. Subscriptions change outside that lock, so a
+(re)subscribe or unsubscribe discards a staged frame of its pane. A delta carries `base_seq`, an upward `shift`, and the changed rows. The `shift` is only
 the cheapest encoding; how far the screen scrolled is `scrolled`. History
-replies, geometry changes, and the first frame after (re)subscribing stay complete. Clients must apply
-deltas in arrival order before dropping superseded frames, and a base mismatch closes
-the socket. Unknown Protobuf
+replies, geometry changes, and the first frame after (re)subscribing stay complete.
+Deltas may arrive after an unsubscribe or a new run, since commands and frames cross
+on the wire, so clients keep one baseline per pane for the socket's lifetime and
+expand every live frame before dropping superseded ones. A base mismatch closes the
+socket. Clients subscribe a pane only while it is visible: a subscription keeps its
+reader at the watched (60 Hz) draw rate. Hidden panes keep their last screen and
+resubscribe for a complete one. Unknown Protobuf
 fields remain readable; unexpected internal Serde keys fail conversion. Storage-only
 recovery fields must not leak into responses.
 
 `application/events.rs` owns payloads and the encoding cache; `api/events.rs` converts
 to Protobuf. Application services do not own transport or lifecycle policy. Live screens
-may coalesce; replies/control events retain ordering. History capture must not block
+may coalesce; replies/control events retain ordering. A connection queues four
+history captures; a request beyond them is dropped unanswered, like a capture with no
+screen, and the client budgets its requests across panes. History capture must not block
 input or panel switching. The WebSocket connection owns both intake and outbound
 pumping. Writer completion stops new intake and cancels commands waiting for admission;
 admitted commands retain their guards through effects and cleanup before the socket and
-terminal subscriptions are released. Send
-timeout/failure and broadcast lag close the socket so reconnect restores catalogs
-as well as terminal state.
+terminal subscriptions are released. Each socket drains the shared event broadcast
+into its own outbox (`api/ws/outbound.rs`) without waiting for its writer: unwatched
+panes' frames are dropped and watched panes keep only their latest frame between
+control events, so other panes' output cannot push a slow peer off the ring. Send
+timeout/failure, broadcast lag, and more than 256 queued control events close the
+socket so reconnect restores catalogs and terminal state; every write, the lag close
+included, has the same deadline.
 Deleting or renaming a session retires its watch generation and wakes socket intake to release
 the subscription. A reused name requires a fresh subscription; stopping a retained
 session preserves its subscriptions.
@@ -78,15 +89,43 @@ A browser Spotify selection can carry a `request_id`. Only the requesting socket
 receives that ID in its success or failure reply. Reconnect snapshots omit it.
 Relay capability is independent of host output capability.
 
-The radio relay uses two root-only media endpoints outside the Protobuf dispatcher.
+The radio and Spotify relays use four root-only media endpoints (each stream and its
+title) outside the Protobuf dispatcher.
 Root-token rotation retires opening and active relay listeners.
 The host forwards the station media type and supplies its daemon credential.
 A response owns its upstream read and listener-scoped ICY title through disconnect.
+Every station fetch (relay, shared player, recognition) connects only to public
+addresses, checked after DNS for each redirect hop and playlist entry
+(`audio/station_reach.rs`), unless the catalog URL itself names a local host. An HTTP
+proxy from the daemon environment resolves targets itself and bypasses that check.
 [HTTP contract](../docs/src/reference/api.md#radio-relay) covers the query fields.
 
 Browser pairing exchanges a one-time code on the same origin for an HttpOnly
-cookie. Cookie sessions belong to the daemon process and its current root token
-generation. The WebSocket checks Origin on browser upgrades and closes live
-sockets when their session expires or is revoked. Native clients continue to
-present the daemon token header. Browser session administration requires that
-root token header.
+cookie. Cookie sessions persist in `browser-sessions.json` (token hashes only) and
+survive restarts while the root token is unchanged; rotating it revokes them all.
+Leases expire by wall-clock time, so host suspend does not extend them. A revocation
+the file cannot record answers 500, because a restart would restore the session.
+A full session table answers pairing with 409. The WebSocket checks Origin on
+browser upgrades and closes live sockets when their session expires or is revoked.
+Native clients continue to present the daemon token header. Browser session
+administration requires that root token header.
+
+A browser session is root-equivalent: it can rewrite `daemon.token` and run host
+commands. Revoking it does not undo access already used. Two traps:
+
+- `SameSite=Strict` still sends the cookie on same-site subresources and same-origin
+  navigations (an `<img>` in agent Markdown, another `localhost` port, a clicked
+  link). `browser_auth::cookie_lease` admits a cookie only with
+  `Sec-Fetch-Site: same-origin` and an expected destination: `empty` (fetch in `cors`
+  or `same-origin` mode, which excludes `<a ping>`), `audio`/`video` on `/media/*`,
+  and `font` on `/api/fonts/:hash`. Without Fetch Metadata (Safari < 16.4,
+  Firefox < 90), a fetch must send `content-type: application/x-protobuf`, as every
+  client fetch does, and an element GET a same-origin `Referer`. Any other
+  `Sec-Fetch-Site` is refused. The WebSocket keeps its own Origin check. A new route
+  loaded as an element needs an entry there, and element URLs must use `daemonPath`
+  so the cookie's sub-path `Path` matches.
+- Cookies ignore ports: on loopback every local server, including an agent's dev
+  server under `network = host`, receives the cookie when the browser requests it and
+  can replay it. Clients must not load loopback URLs as Markdown images or other
+  automatic subresources. Behind a proxy path, the cookie's `Path` is the
+  `SLOPD_WEB_URL` path.

@@ -543,3 +543,102 @@ fn pictures_need_a_supported_type_and_leave_with_their_card() {
     apply(&edit).unwrap();
     assert_eq!(stored(&tx), 0);
 }
+
+#[test]
+fn unchanged_text_saves_record_no_activity() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    let tx = db.transaction().unwrap();
+    ensure_board(&tx, "root", "Root", "root").unwrap();
+    let mut edit = BoardEdit {
+        board: "root".into(),
+        action: "add-card".into(),
+        column: snapshot::read(&tx).unwrap().boards[0].columns[0].id.clone(),
+        text: "Plan".into(),
+        ..Default::default()
+    };
+    edits::apply(&tx, &edit, "host").unwrap();
+    edit.card = snapshot::read(&tx).unwrap().boards[0].columns[0].cards[0]
+        .id
+        .clone();
+    for (action, text) in [("title", "Plan"), ("describe", ""), ("assign", "")] {
+        edit.action = action.into();
+        edit.text = text.into();
+        edits::apply(&tx, &edit, "host").unwrap();
+    }
+    let card = snapshot::read(&tx).unwrap().boards[0].columns[0].cards[0].clone();
+    assert_eq!(card.activity.len(), 1);
+    edit.action = "describe".into();
+    edit.text = "Details".into();
+    for _ in 0..2 {
+        edits::apply(&tx, &edit, "host").unwrap();
+    }
+    let card = snapshot::read(&tx).unwrap().boards[0].columns[0].cards[0].clone();
+    assert_eq!(card.activity.len(), 2);
+}
+
+#[tokio::test]
+async fn reads_proceed_while_another_connection_holds_the_write_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("boards.sqlite");
+    let store = Store::new(path.clone());
+    let projects = vec![("root".to_owned(), "Root".to_owned())];
+    enable_project_boards(&store, &projects).await;
+    let mut writer = Connection::open(&path).unwrap();
+    let held = writer
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .unwrap();
+    // Well inside the 5 s busy timeout an IMMEDIATE begin would wait out.
+    let reads = async {
+        let catalog = store.run(projects.clone(), None).await.unwrap();
+        store
+            .linked_cards(projects.clone(), "task".into())
+            .await
+            .unwrap();
+        store.sync_projects(projects.clone()).await.unwrap();
+        catalog
+    };
+    let catalog = tokio::time::timeout(Duration::from_secs(3), reads)
+        .await
+        .expect("a read waited for the writer");
+    assert_eq!(catalog.boards.len(), 1);
+    drop(held);
+}
+
+#[tokio::test]
+async fn a_read_that_must_archive_waits_for_a_concurrent_writer() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("boards.sqlite");
+    let store = Store::new(path.clone());
+    store.run(Vec::new(), None).await.unwrap();
+    {
+        let mut db = Connection::open(&path).unwrap();
+        let tx = db.transaction().unwrap();
+        ensure_board(&tx, "gone", "Gone", "gone").unwrap();
+        tx.commit().unwrap();
+    }
+    let (locked, wait_locked) = std::sync::mpsc::channel();
+    let writer = std::thread::spawn({
+        let path = path.clone();
+        move || {
+            let mut db = Connection::open(&path).unwrap();
+            let tx = db
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .unwrap();
+            locked.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+            tx.commit().unwrap();
+        }
+    });
+    wait_locked.recv().unwrap();
+    let catalog = store.run(Vec::new(), None).await;
+    writer.join().unwrap();
+    catalog.unwrap();
+    let archived: i64 = Connection::open(&path)
+        .unwrap()
+        .query_row("SELECT archived FROM boards WHERE id='gone'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(archived, 1);
+}

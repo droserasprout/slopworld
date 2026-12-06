@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 pub(crate) enum ConfigArgs {
     /// Read one setting
     Get { key: String },
-    /// Persist one setting
+    /// Persist one setting; pass - for daemon.token to enter it without echo or from stdin
     Set {
         key: String,
         #[arg(allow_hyphen_values = true)]
@@ -71,12 +71,55 @@ fn patch(values: &Value, key: &str, text: &str) -> Result<Value, String> {
     Ok(json!({"values": selected, "paths": [key]}))
 }
 
+fn is_secret(key: &str) -> bool {
+    parts(key) == ["daemon", "token"]
+}
+
+fn secret_value(
+    key: &str,
+    value: String,
+    read: impl FnOnce() -> Result<String, String>,
+) -> Result<String, String> {
+    if !is_secret(key) {
+        return Ok(value);
+    }
+    if value != "-" {
+        return Err(format!(
+            "Pass - instead of the value: `slopctl config set {key} -` reads it without echo, or from stdin. Command-line arguments are visible to other processes."
+        ));
+    }
+    let secret = read()?;
+    if secret.trim().is_empty() {
+        return Err(format!("{key} cannot be empty."));
+    }
+    Ok(secret)
+}
+
 pub(super) fn run(
     endpoint: &Endpoint,
     session: &str,
     json_output: bool,
     args: ConfigArgs,
 ) -> Result<(), String> {
+    run_with(endpoint, session, json_output, args, || {
+        crate::endpoints::prompt::read_secret("New token")
+    })
+}
+
+fn run_with(
+    endpoint: &Endpoint,
+    session: &str,
+    json_output: bool,
+    args: ConfigArgs,
+    read_secret: impl FnOnce() -> Result<String, String>,
+) -> Result<(), String> {
+    let args = match args {
+        ConfigArgs::Set { key, value } => {
+            let value = secret_value(&key, value, read_secret)?;
+            ConfigArgs::Set { key, value }
+        }
+        get @ ConfigArgs::Get { .. } => get,
+    };
     let config = request(endpoint, session, "GET", routes::CONFIG, None)?;
     let values = config
         .get("values")

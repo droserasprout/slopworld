@@ -31,6 +31,12 @@ fn backoff(base: u64, fails: u32, asked: Option<u64>) -> u64 {
     })
 }
 
+/// Clamped so huge intervals cannot overflow `Instant` and end the poll loop.
+fn after(now: Instant, seconds: u64) -> Instant {
+    let seconds = seconds.min(crate::config::MAX_USAGE_POLL_SECS);
+    now.checked_add(Duration::from_secs(seconds)).unwrap_or(now)
+}
+
 /// Independent polling state for one provider.
 /// Rate limits and credential failures for this provider must not delay other providers or remove their values.
 pub(super) struct Poller {
@@ -50,6 +56,8 @@ pub(super) struct Poller {
     available: Option<HashSet<String>>,
     /// Absolute reset deadlines for retained rows, avoiding rounding drift between polls.
     reset_deadlines: HashMap<String, u64>,
+    /// A credential rewrite changes no quota, so it must not end this delay early.
+    pub(super) rate_limited_until: Option<Instant>,
 }
 
 impl Poller {
@@ -63,6 +71,7 @@ impl Poller {
             item_due: HashMap::new(),
             available: None,
             reset_deadlines: HashMap::new(),
+            rate_limited_until: None,
         }
     }
 
@@ -75,6 +84,7 @@ impl Poller {
         self.item_due.clear();
         self.available = None;
         self.reset_deadlines.clear();
+        self.rate_limited_until = None;
         let cleared = Snapshot {
             catalog: self.snap.catalog.clone(),
             ..Default::default()
@@ -104,8 +114,9 @@ impl Poller {
             backoff(base, self.fails, asked)
         };
 
+        self.due = after(now, delay);
+        self.rate_limited_until = (!next.ok && asked.is_some()).then_some(self.due);
         self.snap = next;
-        self.due = now + Duration::from_secs(delay);
         PollTransition { was_ok, delay }
     }
 
@@ -223,11 +234,11 @@ pub(super) fn filter_snapshot(
 
         let interval = item_interval(d, source, &window.key);
         let due = poller.item_due.entry(window.key.clone()).or_insert(now);
-        if *due > now + Duration::from_secs(interval) {
+        if *due > after(now, interval) {
             *due = now;
         }
         if *due <= now {
-            *due = now + Duration::from_secs(interval);
+            *due = after(now, interval);
             if let Some(seconds) = window.resets_in {
                 poller.reset_deadlines.insert(
                     window.key.clone(),

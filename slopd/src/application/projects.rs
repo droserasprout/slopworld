@@ -27,6 +27,27 @@ pub(crate) trait ProjectRuntime: crate::worktrees::relocation::Persistence + Syn
         worktrees: Option<&Store>,
     ) -> impl std::future::Future<Output = Result<()>> + Send;
     fn after_relocations(&self) -> impl std::future::Future<Output = ()> + Send;
+    fn unsaved_project_users(
+        &self,
+        cfg: &Config,
+        project: &str,
+    ) -> impl std::future::Future<Output = Vec<String>> + Send;
+    fn temporary_project_exists(
+        &self,
+        name: &str,
+    ) -> impl std::future::Future<Output = bool> + Send;
+}
+
+/// Running one-shot workers and errands hold their project by name in live state only,
+/// so renames and removals wait until they end.
+fn check_unsaved_users(name: &str, users: &[String]) -> Result<()> {
+    if !users.is_empty() {
+        bail!(
+            "project {name} still has running temporary agents: {}. Wait for them to finish or stop them first.",
+            users.join(", ")
+        );
+    }
+    Ok(())
 }
 
 pub(crate) fn list(cfg: &Config) -> Vec<ProjectView> {
@@ -178,14 +199,24 @@ pub(crate) fn remove(cfg: &mut Config, name: &str) -> Result<()> {
     Ok(())
 }
 pub(crate) async fn update(runtime: &impl ProjectRuntime, name: &str, p: ProjectCfg) -> Result<()> {
-    let replacement = ProjectReplacement::prepare(&runtime.config().await, name, p)?;
+    let cfg = runtime.config().await;
+    let replacement = ProjectReplacement::prepare(&cfg, name, p)?;
+    if replacement.next.name != name {
+        check_unsaved_users(name, &runtime.unsaved_project_users(&cfg, name).await)?;
+        if runtime
+            .temporary_project_exists(&replacement.next.name)
+            .await
+        {
+            bail!("project {} already exists", replacement.next.name);
+        }
+    }
     let RelocationPlan {
         store,
         moves,
         mut directories,
     } = plan_relocations(runtime, name, &replacement.old, &replacement.next).await?;
     let mut relocations = crate::worktrees::relocation::Relocations::new(store, moves)?;
-    relocations.execute_pending(runtime).await?;
+    relocations.execute_or_restore(runtime).await?;
     runtime.after_relocations().await;
     let result = runtime.prepare(replacement).await;
     let result = match result {
@@ -356,6 +387,9 @@ impl Projects {
             }
         }
         check_project(&p)?;
+        if self.sessions.temporary_project_exists(&p.name).await {
+            bail!("project {} already exists", p.name);
+        }
         self.configuration()
             .update_cfg(ConfigMutation::Projects, |cfg| add(cfg, p))
             .await?;
@@ -405,6 +439,9 @@ impl Projects {
             &self.workspace.configuration.records.worktrees(),
             name,
         )?;
+        if cfg.project(name).is_some() {
+            check_unsaved_users(name, &self.sessions.unsaved_project_users(&cfg, name).await)?;
+        }
         // Read board identity reservations before the project identity disappears.
         self.services
             .boards
@@ -471,6 +508,12 @@ impl crate::application::projects::ProjectRuntime for Projects {
         } else {
             self.configuration().commit_prepared_cfg(prepared).await
         }
+    }
+    async fn unsaved_project_users(&self, cfg: &Config, project: &str) -> Vec<String> {
+        self.sessions.unsaved_project_users(cfg, project).await
+    }
+    async fn temporary_project_exists(&self, name: &str) -> bool {
+        self.sessions.temporary_project_exists(name).await
     }
     async fn after_relocations(&self) {
         #[cfg(test)]

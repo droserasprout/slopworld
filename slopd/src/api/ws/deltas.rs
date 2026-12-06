@@ -37,11 +37,29 @@ impl Baseline {
 impl ScreenDeltas {
     /// Start or restart a pane. Its next live frame is complete.
     pub(super) fn enable(&mut self, name: &str) {
+        self.unstage(name);
         self.panes.insert(name.to_owned(), None);
     }
 
     pub(super) fn disable(&mut self, name: &str) {
+        self.unstage(name);
         self.panes.remove(name);
+    }
+
+    #[cfg(test)]
+    pub(super) fn pane_count(&self) -> usize {
+        self.panes.len()
+    }
+
+    /// A send may still be in flight; its commit must not restore the old baseline.
+    fn unstage(&mut self, name: &str) {
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|(staged, _)| staged == name)
+        {
+            self.pending = None;
+        }
     }
 
     /// Project one live frame for this socket and stage it as the pane baseline.
@@ -78,7 +96,7 @@ impl ScreenDeltas {
         Some(view)
     }
 
-    /// The staged frame reached the sink. A pane unsubscribed meanwhile stays off.
+    /// The staged frame reached the sink; an unsubscribe or restart meanwhile wins.
     pub(super) fn commit(&mut self) {
         if let Some((name, baseline)) = self.pending.take()
             && let Some(slot) = self.panes.get_mut(&name)

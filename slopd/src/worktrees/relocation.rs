@@ -17,6 +17,8 @@ pub(crate) struct Relocations {
     candidate: Store,
     moves: Vec<(usize, Worktree)>,
     completed: usize,
+    // A failed move could not restore its checkout; only manual repair clears the intent.
+    stranded: bool,
     #[cfg(test)]
     after_first_move: Option<Box<dyn FnOnce() + Send + Sync>>,
     #[cfg(test)]
@@ -38,6 +40,7 @@ impl Relocations {
             candidate,
             moves,
             completed: 0,
+            stranded: false,
             #[cfg(test)]
             after_first_move: None,
             #[cfg(test)]
@@ -86,9 +89,11 @@ impl Relocations {
                 self.repair_failure.take(),
             )
             .await;
-            if let Err(error) = moved {
+            if let Err(failure) = moved {
                 // The failed move can itself need manual recovery if Git repair and its rollback fail.
                 // Restore earlier successful moves but retain intent for the whole batch.
+                self.stranded = !failure.restored;
+                let error = failure.error;
                 return match self.restore_completed().await {
                     Ok(()) => Err(error),
                     Err(rollback) => Err(anyhow!("{error:#}; rollback also failed: {rollback:#}")),
@@ -111,11 +116,31 @@ impl Relocations {
         &self.candidate
     }
 
+    /// On failure, roll records back to `Ready` when every checkout can return; intent
+    /// remains only when a checkout is stranded.
+    pub(crate) async fn execute_or_restore(
+        &mut self,
+        owner: &(impl Persistence + Sync + ?Sized),
+    ) -> Result<()> {
+        let Err(error) = self.execute_pending(owner).await else {
+            return Ok(());
+        };
+        if self.stranded {
+            return Err(error);
+        }
+        match self.rollback(owner).await {
+            Ok(()) => Err(error),
+            Err(rollback) => Err(anyhow!(
+                "{error:#}; restoring the worktree records also failed: {rollback:#}"
+            )),
+        }
+    }
+
     pub(crate) async fn execute(
         &mut self,
         owner: &(impl Persistence + Sync + ?Sized),
     ) -> Result<()> {
-        self.execute_pending(owner).await?;
+        self.execute_or_restore(owner).await?;
         if !self.moves.is_empty()
             && let Err(error) = owner.save_worktree_records(&self.candidate).await
         {

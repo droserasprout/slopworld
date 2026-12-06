@@ -305,3 +305,31 @@ fn enabling_a_returned_faster_row_refreshes_without_erasing_failure_backoff() {
         assert_eq!(poller.due, if fails == 0 { later } else { original_due });
     }
 }
+
+#[test]
+fn huge_intervals_and_retry_after_do_not_overflow_deadlines() {
+    let mut daemon = crate::config::Daemon {
+        usage_poll_secs: u64::MAX,
+        ..Default::default()
+    };
+    daemon.usage_items.insert(
+        CLAUDE_SESSION.into(),
+        crate::config::UsageItem {
+            poll: true,
+            interval_secs: Some(u64::MAX),
+        },
+    );
+    let now = Instant::now();
+    let mut poller = Poller::new("Anthropic", now);
+    let interval = provider_interval(&daemon, "anthropic", &poller);
+    let filtered = filter_snapshot(&mut poller, session_snapshot(10), &daemon, "anthropic", now);
+    poller.settle(filtered, None, interval, now);
+    assert!(poller.due > now);
+    poller.settle(
+        Snapshot::failed(&Snapshot::default(), "limited"),
+        Some(u64::MAX),
+        interval,
+        now,
+    );
+    assert!(poller.due > now);
+}

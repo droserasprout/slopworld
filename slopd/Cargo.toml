@@ -27,7 +27,7 @@ time = { version = "0.3", default-features = false, features = ["parsing"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 url = "2"
 landlock = "0.4.7"
-nix = { version = "0.28", features = ["fs", "hostname", "term", "user"] }
+nix = { version = "0.28", features = ["dir", "fs", "hostname", "term", "user"] }
 percent-encoding = "2"
 rand = "0.8"
 ring = "0.17"

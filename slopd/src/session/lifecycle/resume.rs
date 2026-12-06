@@ -28,7 +28,20 @@ pub(super) fn has_history(command: &str, session: &SessionCfg) -> bool {
     let Ok(root) = crate::sandbox::state_dir(session) else {
         return false;
     };
-    conversation_files(&root.join(relative), 0, &mut 10_000)
+    history_dir(&root, relative).is_some_and(|path| conversation_files(&path, 0, &mut 10_000))
+}
+
+/// The agent controls its `home`, so every component must be a real directory: a
+/// link could point discovery at a host tree.
+fn history_dir(root: &Path, relative: &str) -> Option<std::path::PathBuf> {
+    let mut path = root.to_path_buf();
+    for component in Path::new(relative).components() {
+        path.push(component);
+        if !path.symlink_metadata().ok()?.is_dir() {
+            return None;
+        }
+    }
+    Some(path)
 }
 
 // Bound traversal, ignore links, and require a nonempty transcript rather than

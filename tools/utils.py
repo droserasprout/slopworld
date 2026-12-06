@@ -66,7 +66,7 @@ def run_main(main: Callable[[], None]) -> None:
     try:
         main()
     except subprocess.CalledProcessError as error:
-        # Arguments may contain a GOG authorization code. Report only the status.
+        # Arguments may hold credentials; report only the status.
         log(f'command failed with exit status {error.returncode}', file=sys.stderr)
         raise SystemExit(error.returncode if error.returncode > 0 else 128 - error.returncode) from error
     except (OSError, ValueError) as error:

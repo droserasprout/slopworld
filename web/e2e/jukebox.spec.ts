@@ -1,6 +1,6 @@
 import { create, toBinary } from "@bufbuild/protobuf";
-import { expect, test } from "@playwright/test";
 import { JukeboxLikeSchema } from "../src/protocol/gen/slopworld_pb";
+import { cleaned, expect, test } from "./fixtures";
 
 test("station presets update the jukebox catalog in another client", async ({ page, context }) => {
   const url = process.env.SLOPWORLD_E2E_URL!;
@@ -9,7 +9,7 @@ test("station presets update the jukebox catalog in another client", async ({ pa
     await client.goto(url);
     await expect(client.locator(".status")).toHaveText("connected");
     // The top-bar ♫ button is the playback menu; the station view opens from the palette.
-    await client.keyboard.press("Control+Shift+p");
+    await client.keyboard.press("Control+Backquote");
     const palette = client.getByRole("dialog", { name: "Command palette" }).getByRole("textbox");
     // The full label: with ncspot on the host, fuzzy "Open jukebox" ranks "Jukebox: Open Spotify Player" first.
     await palette.fill("Workspace: Open jukebox");
@@ -37,7 +37,7 @@ test("station presets update the jukebox catalog in another client", async ({ pa
     await remove.getByRole("button", { name: "Remove station" }).click();
     await expect(second.getByRole("heading", { name })).toBeHidden();
   } finally {
-    await page.request.delete(`${url}/api/jukebox/presets/${id}`);
+    await cleaned(await page.request.delete(`${url}/api/jukebox/presets/${id}`));
     await second.close();
   }
 });
@@ -62,7 +62,7 @@ test("History lists the daemon's likes, copies a field and edits the document", 
   expect(liked.ok(), await liked.text()).toBe(true);
   await page.goto(url);
   await expect(page.locator(".status")).toHaveText("connected");
-  await page.keyboard.press("Control+Shift+p");
+  await page.keyboard.press("Control+Backquote");
   const palette = page.getByRole("dialog", { name: "Command palette" }).getByRole("textbox");
   await palette.fill("Jukebox: History");
   await palette.press("Enter");
@@ -73,6 +73,15 @@ test("History lists the daemon's likes, copies a field and edits the document", 
   await row.click();
   const details = history.getByRole("region", { name: "Like details" });
   await expect(details).toContainText("E2E ARTIST - E2E SONG (radio edit)");
+
+  const search = history.getByRole("searchbox", { name: "Search liked songs" });
+  await search.fill("no such song");
+  await expect(history.getByText('No tracks match "no such song".')).toBeVisible();
+  await expect(history.getByText(/^0 of \d+ tracks$/)).toBeVisible();
+  await expect(details).toBeHidden();
+  await search.fill("e2e radio");
+  await expect(row).toBeVisible();
+  await search.fill("");
 
   await history.getByRole("button", { name: "Edit file" }).click();
   const editor = page.getByRole("dialog", { name: "Edit liked songs" });

@@ -250,7 +250,7 @@ pub(super) fn run(
 ) -> Result<(), String> {
     use BoardArgs::*;
     if let Attachment { id, output } = args {
-        return save_attachment(endpoint, session, &id, &output);
+        return save_attachment(endpoint, session, &id, &output, json_output);
     }
     let catalog = fetch(endpoint, session)?;
     let (body, shows) = match args {
@@ -556,13 +556,23 @@ fn save_attachment(
     session: &str,
     id: &str,
     output: &std::path::Path,
+    json_output: bool,
 ) -> Result<(), String> {
     let path = routes::BOARD_ATTACHMENT.replace(":id", &super::common::encode_component(id));
     let reply = request(endpoint, session, "GET", &path, None)?;
     let picture: crate::shared::wire::BoardAttachmentData =
         serde_json::from_value(reply).map_err(|e| e.to_string())?;
     std::fs::write(output, &picture.data).map_err(|e| format!("{}: {e}", output.display()))?;
-    print_json(&json!({"path":output,"mime":picture.mime,"bytes":picture.data.len()}));
+    if json_output {
+        print_json(&json!({"path":output,"mime":picture.mime,"bytes":picture.data.len()}));
+    } else {
+        println!(
+            "Saved {} ({}, {} bytes)",
+            output.display(),
+            picture.mime,
+            picture.data.len()
+        );
+    }
     Ok(())
 }
 
@@ -724,36 +734,51 @@ fn filter_cards(board: &mut ProjectBoard, assignee: Option<&str>, label: Option<
     }
 }
 
-/// The board of a card that the caller may edit, for linking a new task to it.
-fn writable_card_board(
+pub(super) struct LinkTarget<'a> {
+    board: String,
+    /// Resolved ID: the daemon matches exactly, the CLI case-insensitively.
+    card: String,
+    reference: &'a str,
+}
+
+fn writable_card_target<'a>(
     endpoint: &Endpoint,
     session: &str,
-    reference: &str,
-) -> Result<String, String> {
+    reference: &'a str,
+) -> Result<LinkTarget<'a>, String> {
     let catalog = fetch(endpoint, session)?;
     if !catalog.can_write {
         return Err("board write access required".into());
     }
-    let (board, _) = writable_card(&catalog, reference)?;
-    Ok(board.id.clone())
+    let (board, card) = writable_card(&catalog, reference)?;
+    Ok(LinkTarget {
+        board: board.id.clone(),
+        card: card.id.clone(),
+        reference,
+    })
 }
 
 pub(super) fn attachment_target<'a>(
     endpoint: &Endpoint,
     session: &str,
     card: Option<&'a str>,
-) -> Result<Option<(String, &'a str)>, String> {
-    card.map(|key| writable_card_board(endpoint, session, key).map(|board| (board, key)))
+) -> Result<Option<LinkTarget<'a>>, String> {
+    card.map(|key| writable_card_target(endpoint, session, key))
         .transpose()
 }
 
 pub(super) fn attach_created(
     endpoint: &Endpoint,
     session: &str,
-    target: Option<(String, &str)>,
+    target: Option<LinkTarget<'_>>,
     result: &Value,
 ) -> Result<(), String> {
-    let Some((board, card)) = target else {
+    let Some(LinkTarget {
+        board,
+        card,
+        reference,
+    }) = target
+    else {
         return Ok(());
     };
     let id = result
@@ -762,7 +787,7 @@ pub(super) fn attach_created(
         .ok_or("missing created task ID")?;
     request(endpoint, session, "POST", routes::BOARDS, Some(json!({"action":"link","board":board,"card":card,"kind":"task","text":id})))
         .map(|_| ())
-        .map_err(|e| format!("Created task {id}. Attachment failed: {e}. Retry with slopctl board link {card} task {id}"))
+        .map_err(|e| format!("Created task {id}. Attachment failed: {e}. Retry with slopctl board link {reference} task {id}"))
 }
 
 #[cfg(test)]

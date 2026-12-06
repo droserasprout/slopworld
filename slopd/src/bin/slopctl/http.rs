@@ -1,17 +1,78 @@
 //! CLI endpoint credentials, bounded Protobuf transport, and connection status projection.
+//! Failures carry a class so `task wait` can retry transient ones.
 use crate::shared::{http_wire, wire};
 use prost::Message;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 const TOKEN_HEADER: &str = crate::shared::protocol::TOKEN_HEADER;
 const SESSION_HEADER: &str = crate::shared::protocol::SESSION_HEADER;
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(crate) struct Endpoint {
     pub(crate) url: String,
     pub(crate) token: String,
+    #[serde(skip)]
+    pub(crate) source: Option<PathBuf>,
+}
+
+impl Endpoint {
+    /// `None` for environment endpoints.
+    pub(crate) fn reload(&self) -> Option<Result<Self, String>> {
+        self.source.as_deref().map(read_descriptor)
+    }
+}
+
+/// Without timeouts a half-open connection blocks forever.
+#[derive(Clone, Copy)]
+pub(crate) struct Timeouts {
+    pub(crate) connect: Duration,
+    pub(crate) read: Duration,
+    pub(crate) write: Duration,
+}
+
+pub(crate) const TIMEOUTS: Timeouts = Timeouts {
+    connect: Duration::from_secs(10),
+    read: Duration::from_secs(60),
+    write: Duration::from_secs(600),
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FailureKind {
+    /// No usable reply: connection errors, timeouts, gateway pages, and daemon 5xx.
+    Unavailable,
+    Unauthorized,
+    Refused(u16),
+    Invalid,
+}
+
+#[derive(Debug)]
+pub(crate) struct RequestError {
+    pub(crate) kind: FailureKind,
+    pub(crate) message: String,
+    /// A Protobuf reply or a passing 5xx/408/429 shows a daemon or its gateway; other pages
+    /// (SPA fallback, captive portal) do not, so a wrong URL fails fast.
+    pub(crate) answered: bool,
+}
+
+impl RequestError {
+    fn new(kind: FailureKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+            answered: false,
+        }
+    }
+
+    fn answered(kind: FailureKind, message: impl Into<String>) -> Self {
+        Self {
+            answered: true,
+            ..Self::new(kind, message)
+        }
+    }
 }
 
 pub(crate) fn load_endpoint(
@@ -26,12 +87,24 @@ pub(crate) fn load_endpoint(
             "SLOPD_URL is set, but SLOPD_TOKEN is missing. Set it to a root or scoped token."
                 .to_string()
         })?;
-        return Ok(Endpoint { url, token });
+        return Ok(Endpoint {
+            url,
+            token,
+            source: None,
+        });
     }
     let path = mode.endpoint_path_for(name)?;
+    read_descriptor(&path)
+}
+
+fn read_descriptor(path: &Path) -> Result<Endpoint, String> {
     let text =
-        std::fs::read_to_string(&path).map_err(|e| format!("reading {}: {e}", path.display()))?;
-    toml::from_str(&text).map_err(|e| format!("parsing {}: {e}", path.display()))
+        std::fs::read_to_string(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
+    // TOML errors quote the offending source line, which may be the token line.
+    let mut endpoint: Endpoint = toml::from_str(&text)
+        .map_err(|_error| format!("parsing {}: invalid endpoint descriptor", path.display()))?;
+    endpoint.source = Some(path.to_owned());
+    Ok(endpoint)
 }
 
 pub(crate) fn request(
@@ -41,7 +114,24 @@ pub(crate) fn request(
     path: &str,
     body: Option<Value>,
 ) -> Result<Value, String> {
+    send(endpoint, session, method, path, body, TIMEOUTS).map_err(|error| error.message)
+}
+
+pub(crate) fn send(
+    endpoint: &Endpoint,
+    session: &str,
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+    timeouts: Timeouts,
+) -> Result<Value, RequestError> {
+    use FailureKind::{Invalid, Refused, Unauthorized, Unavailable};
     let url = format!("{}{}", endpoint.url.trim_end_matches('/'), path);
+    let global = if method == "GET" {
+        timeouts.read
+    } else {
+        timeouts.write
+    };
     // Read the response body before handling an error status.
     // The body explains why the daemon rejected the request. The HTTP status alone cannot supply this detail.
     let mut res = match (method, body) {
@@ -56,6 +146,8 @@ pub(crate) fn request(
                 // The custom bearer header must never follow a redirect.
                 .max_redirects(0)
                 .http_status_as_error(false)
+                .timeout_connect(Some(timeouts.connect))
+                .timeout_global(Some(global))
                 .build()
                 .header(TOKEN_HEADER, &endpoint.token)
                 .header(SESSION_HEADER, session)
@@ -72,15 +164,25 @@ pub(crate) fn request(
                 // The custom bearer header must never follow a redirect.
                 .max_redirects(0)
                 .http_status_as_error(false)
+                .timeout_connect(Some(timeouts.connect))
+                .timeout_global(Some(global))
                 .build()
                 .header(TOKEN_HEADER, &endpoint.token)
                 .header(SESSION_HEADER, session)
                 .header("content-type", http_wire::CONTENT_TYPE)
-                .send(http_wire::encode_request(method, path, value).map_err(|e| e.to_string())?)
+                .send(
+                    http_wire::encode_request(method, path, value)
+                        .map_err(|e| RequestError::new(Invalid, e.to_string()))?,
+                )
         }
-        _ => return Err(format!("unsupported request: {method}")),
+        _ => {
+            return Err(RequestError::new(
+                Invalid,
+                format!("unsupported request: {method}"),
+            ));
+        }
     }
-    .map_err(|e| format!("request: {e}"))?;
+    .map_err(|e| RequestError::new(transport_kind(&e), format!("request: {e}")))?;
     let status = res.status();
     let content_type = res
         .headers()
@@ -93,21 +195,53 @@ pub(crate) fn request(
         .as_reader()
         .take(32 * 1024 * 1024 + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| format!("response: {e}"))?;
+        .map_err(|e| RequestError::new(Unavailable, format!("response: {e}")))?;
     if bytes.len() > 32 * 1024 * 1024 {
-        return Err("response exceeds limit".into());
+        return Err(RequestError::answered(Invalid, "response exceeds limit"));
     }
+    let code = status.as_u16();
+    let passing = status.is_server_error() || matches!(code, 408 | 429);
     if content_type != http_wire::CONTENT_TYPE {
-        return Err(format!("response {status}: expected Protobuf protocol 2"));
+        // Proxies answer with plain pages; only a daemon reply carries Protobuf.
+        let kind = if passing || status.is_success() {
+            Unavailable
+        } else {
+            Invalid
+        };
+        let message = format!("response {status}: expected Protobuf protocol 2");
+        return Err(if passing {
+            RequestError::answered(kind, message)
+        } else {
+            RequestError::new(kind, message)
+        });
     }
     if !status.is_success() {
-        return Err(wire::Error::decode(bytes.as_slice())
-            .map(|e| e.error)
-            .unwrap_or_else(|_| format!("refused: {status}")));
+        let kind = match code {
+            401 => Unauthorized,
+            _ if passing => Unavailable,
+            _ => Refused(code),
+        };
+        return Err(RequestError::answered(
+            kind,
+            wire::Error::decode(bytes.as_slice())
+                .map(|e| e.error)
+                .unwrap_or_else(|_| format!("refused: {status}")),
+        ));
     }
-    let value = http_wire::decode_response(method, path, &bytes)
-        .map_err(|e| format!("response {status}: {e}"))?;
-    Ok(value)
+    http_wire::decode_response(method, path, &bytes)
+        .map_err(|e| RequestError::answered(Invalid, format!("response {status}: {e}")))
+}
+
+fn transport_kind(error: &ureq::Error) -> FailureKind {
+    match error {
+        ureq::Error::Io(_)
+        | ureq::Error::Timeout(_)
+        | ureq::Error::HostNotFound
+        | ureq::Error::ConnectionFailed
+        | ureq::Error::Protocol(_)
+        | ureq::Error::BodyStalled => FailureKind::Unavailable,
+        _ => FailureKind::Invalid,
+    }
 }
 
 /// Report the caller's identity, daemon connection status, and pending task counts.

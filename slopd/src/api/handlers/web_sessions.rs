@@ -6,6 +6,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 
 use super::super::{ApiError, ApiResult, App, Proto, RootGeneration, err};
+use crate::application::browser_sessions::Revocation;
 use crate::credentials::Cap;
 use crate::shared::wire;
 
@@ -52,10 +53,14 @@ pub(crate) async fn revoke_browser_session(
     Path(id): Path<String>,
 ) -> ApiResult {
     require_bearer(&cap)?;
-    if !app.services.browser_sessions.revoke(generation, &id) {
-        return Err(err(StatusCode::NOT_FOUND, "browser session not found"));
+    match app.services.browser_sessions.revoke(generation, &id) {
+        Revocation::Revoked => Ok(Proto(wire::Ack { ok: true })),
+        Revocation::Missing => Err(err(StatusCode::NOT_FOUND, "browser session not found")),
+        Revocation::Unsaved => Err(err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "browser session revoked until the daemon restarts: the sessions file could not be saved; rotate the root token to revoke it for good",
+        )),
     }
-    Ok(Proto(wire::Ack { ok: true }))
 }
 
 fn require_bearer(cap: &Cap) -> Result<(), ApiError> {

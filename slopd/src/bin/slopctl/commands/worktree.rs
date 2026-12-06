@@ -22,7 +22,8 @@ pub(crate) enum WorktreeArgs {
         name: Option<String>,
         #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         base: Option<String>,
-        #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        /// Existing checkout to register; absolute, or starting with ~ or $VAR
+        #[arg(long, value_parser = checkout_path)]
         path: Option<String>,
     },
     /// Rename a registered worktree (requires worktree management permission)
@@ -39,6 +40,15 @@ pub(crate) enum WorktreeArgs {
         project: String,
         id: String,
     },
+}
+
+/// The daemon may run on another host, so relative paths cannot be resolved here.
+fn checkout_path(value: &str) -> Result<String, String> {
+    if value.starts_with(['/', '~', '$']) {
+        Ok(value.to_owned())
+    } else {
+        Err("use an absolute path; the daemon cannot resolve paths relative to this shell".into())
+    }
 }
 
 pub(super) fn run(
@@ -102,7 +112,7 @@ fn render_worktrees(value: &Value, removed: bool) -> String {
                 "{}  {}  {}\n  {}",
                 w.get("id").and_then(Value::as_str).unwrap_or(""),
                 w.get("name").and_then(Value::as_str).unwrap_or(""),
-                w.get("branch").and_then(Value::as_str).unwrap_or(""),
+                shown_branch(w),
                 w.get("path").and_then(Value::as_str).unwrap_or("")
             )
             .expect("writing to a String cannot fail");
@@ -132,6 +142,15 @@ fn render_worktrees(value: &Value, removed: bool) -> String {
         }
     }
     out
+}
+
+/// Mutation replies leave `branch` empty and carry `initial_branch`.
+fn shown_branch(w: &Value) -> &str {
+    let field = |name: &str| w.get(name).and_then(Value::as_str).unwrap_or("");
+    match (field("branch"), field("head")) {
+        ("", "") => field("initial_branch"),
+        (branch, _) => branch,
+    }
 }
 
 #[cfg(test)]

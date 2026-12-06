@@ -52,6 +52,14 @@ fn trash_root() -> PathBuf {
     state_root().join(".trash")
 }
 
+/// Staging for deletions: entries are renamed here under the session boundary and removed
+/// after it. Same filesystem, so the rename is atomic; inventory and restore never look inside.
+const DETACHED: &str = ".deleting";
+
+fn detached_root() -> PathBuf {
+    state_root().join(DETACHED)
+}
+
 const TRASH_SESSION: &str = ".slopworld-session.toml";
 
 mod inventory;
@@ -78,7 +86,7 @@ fn trash_entries() -> Result<Option<std::fs::ReadDir>> {
 }
 
 pub(crate) fn direct_child(root: &Path, key: &str) -> Result<PathBuf> {
-    if key == ".trash" {
+    if key == ".trash" || key == DETACHED {
         anyhow::bail!("private-state trash root is not an entry");
     }
     let mut parts = Path::new(key).components();
@@ -91,7 +99,140 @@ pub(crate) fn direct_child(root: &Path, key: &str) -> Result<PathBuf> {
     Ok(root.join(name))
 }
 
-pub(crate) fn delete_stored_state(kind: &str, key: &str, sessions: &[SessionCfg]) -> Result<()> {
+/// Entries detached from inventory and restore, removed without the session boundary.
+/// Dropping it unremoved still removes the tree, on its own thread under a runtime.
+#[must_use = "detached state is removed on a background thread when dropped"]
+pub(crate) struct Detached {
+    dir: Option<PathBuf>,
+    entries: usize,
+}
+
+impl Detached {
+    /// Delete the detached entries. A failure leaves them for the startup sweep.
+    pub(crate) fn remove(mut self) -> Result<usize> {
+        if let Some(dir) = self.dir.take() {
+            remove_detached_dir(&dir)?;
+        }
+        Ok(self.entries)
+    }
+}
+
+impl Drop for Detached {
+    fn drop(&mut self) {
+        let Some(dir) = self.dir.take() else {
+            return;
+        };
+        let remove = move || {
+            if let Err(error) = remove_detached_dir(&dir) {
+                tracing::error!("{error:#}");
+            }
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(_) => spawn_removal(remove),
+            Err(_) => remove(),
+        }
+    }
+}
+
+/// Remove on an unjoined OS thread, not the blocking pool that runtime shutdown waits for.
+/// Process exit abandons the removal; the next start sweeps what is left.
+pub(crate) fn remove_in_background(detached: Vec<Detached>) {
+    if detached.is_empty() {
+        return;
+    }
+    spawn_removal(move || {
+        for detached in detached {
+            if let Err(error) = detached.remove() {
+                tracing::error!("{error:#}");
+            }
+        }
+    });
+}
+
+fn spawn_removal(remove: impl FnOnce() + Send + 'static) {
+    if let Err(error) = std::thread::Builder::new()
+        .name("slopd-state-removal".into())
+        .spawn(move || {
+            #[cfg(test)]
+            drop(REMOVAL_GATE.lock());
+            remove()
+        })
+    {
+        // The unstarted closure drops here; what it held stays for the startup sweep.
+        tracing::error!("could not start private-state removal: {error}");
+    }
+}
+
+/// Held by a test to keep background removals waiting, as a large tree would.
+#[cfg(test)]
+static REMOVAL_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Remove one detached directory; leftovers stay in `.deleting` for the startup sweep.
+fn remove_detached_dir(dir: &Path) -> Result<()> {
+    remove_stored_path(dir).with_context(|| {
+        format!(
+            "deleted private state could not be removed completely and stays in {} until the next daemon start",
+            dir.display()
+        )
+    })
+}
+
+fn detach_into() -> Result<PathBuf> {
+    let root = detached_root();
+    std::fs::create_dir_all(&root).with_context(|| format!("making {}", root.display()))?;
+    let dir = root.join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir(&dir).with_context(|| format!("making {}", dir.display()))?;
+    Ok(dir)
+}
+
+fn detach(paths: impl IntoIterator<Item = PathBuf>) -> Result<Detached> {
+    let dir = detach_into()?;
+    let mut detached = Detached {
+        dir: Some(dir.clone()),
+        entries: 0,
+    };
+    for path in paths {
+        let name = path.file_name().context("stored entry has no name")?;
+        // `rename` moves a symlink itself, never its target. On failure the entries
+        // already moved are removed as `detached` drops; the rest stay in place.
+        std::fs::rename(&path, dir.join(name)).with_context(|| {
+            format!(
+                "detaching {} after {} other entries, which are being deleted",
+                path.display(),
+                detached.entries
+            )
+        })?;
+        detached.entries += 1;
+    }
+    Ok(detached)
+}
+
+/// Deletions a previous run detached but did not finish. Startup only.
+pub(crate) fn leftover_detachments() -> Result<Vec<Detached>> {
+    let root = detached_root();
+    let entries = match std::fs::read_dir(&root) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error).with_context(|| format!("reading {}", root.display())),
+        Ok(entries) => entries,
+    };
+    entries
+        .map(|entry| {
+            let entry = entry.with_context(|| format!("reading {}", root.display()))?;
+            Ok(Detached {
+                dir: Some(entry.path()),
+                entries: 0,
+            })
+        })
+        .collect()
+}
+
+/// Detach one orphaned state directory or trash entry. The caller holds the session
+/// boundary, so ownership checked here cannot change before the rename.
+pub(crate) fn detach_stored_state(
+    kind: &str,
+    key: &str,
+    sessions: &[SessionCfg],
+) -> Result<Detached> {
     if kind != "orphan" && kind != "trash" {
         anyhow::bail!("This operation deletes only orphaned state or trash.");
     }
@@ -108,18 +249,92 @@ pub(crate) fn delete_stored_state(kind: &str, key: &str, sessions: &[SessionCfg]
     {
         anyhow::bail!("private state is still owned by a configured agent");
     }
-    remove_stored_path(&path)
+    std::fs::symlink_metadata(&path).with_context(|| format!("reading {}", path.display()))?;
+    detach([path])
 }
 
+/// Remove a stored entry: a symlink itself, never its target, or a whole tree. Like
+/// `go clean -modcache`, give the owner access to read-only directories and retry once.
 fn remove_stored_path(path: &Path) -> Result<()> {
     let meta =
         std::fs::symlink_metadata(path).with_context(|| format!("reading {}", path.display()))?;
-    if meta.is_dir() {
-        std::fs::remove_dir_all(path)
-    } else {
-        std::fs::remove_file(path)
+    if !meta.is_dir() {
+        return std::fs::remove_file(path).with_context(|| format!("removing {}", path.display()));
+    }
+    match std::fs::remove_dir_all(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            grant_owner_access(path);
+            std::fs::remove_dir_all(path)
+        }
+        result => result,
     }
     .with_context(|| format!("removing {}", path.display()))
+}
+
+/// Best effort: give the owner rwx on every directory; what stays denied fails the retry.
+fn grant_owner_access(dir: &Path) {
+    grant_owner_access_at(None, dir);
+}
+
+/// Each directory is opened `O_NOFOLLOW` relative to its parent and changed through that
+/// descriptor, so a symlink swapped in is refused, never followed.
+fn grant_owner_access_at<P: ?Sized + nix::NixPath>(parent: Option<std::os::fd::RawFd>, name: &P) {
+    use nix::fcntl::{OFlag, openat};
+    use nix::sys::stat::{Mode, fchmod, fstat};
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let directory = OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+    let Ok(handle) = openat(parent, name, OFlag::O_PATH | directory, Mode::empty()) else {
+        return;
+    };
+    // SAFETY: openat returned a fresh descriptor that nothing else owns.
+    let handle = unsafe { OwnedFd::from_raw_fd(handle) };
+    let Ok(stat) = fstat(handle.as_raw_fd()) else {
+        return;
+    };
+    let mode = stat.st_mode & 0o7777;
+    if mode & 0o700 != 0o700 {
+        let granted = Mode::from_bits_truncate(mode | 0o700);
+        // O_PATH descriptors cannot be fchmod'ed: reopen a readable directory through it, else
+        // use its /proc link, which names the same inode.
+        let readable = openat(
+            Some(handle.as_raw_fd()),
+            ".",
+            OFlag::O_RDONLY | directory,
+            Mode::empty(),
+        )
+        // SAFETY: as above.
+        .map(|fd| unsafe { OwnedFd::from_raw_fd(fd) });
+        if !readable.is_ok_and(|fd| fchmod(fd.as_raw_fd(), granted).is_ok()) {
+            use std::os::unix::fs::PermissionsExt;
+            drop(std::fs::set_permissions(
+                format!("/proc/self/fd/{}", handle.as_raw_fd()),
+                std::fs::Permissions::from_mode(granted.bits()),
+            ));
+        }
+    }
+    let Ok(mut entries) = nix::dir::Dir::openat(
+        Some(handle.as_raw_fd()),
+        ".",
+        OFlag::O_RDONLY | directory,
+        Mode::empty(),
+    ) else {
+        return;
+    };
+    // Directory type comes from the entry itself, which never follows a link;
+    // the O_NOFOLLOW open rechecks it.
+    let children: Vec<std::ffi::CString> = entries
+        .iter()
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name().to_bytes();
+            name != b"." && name != b".."
+        })
+        .filter(|entry| matches!(entry.file_type(), Some(nix::dir::Type::Directory) | None))
+        .map(|entry| entry.file_name().to_owned())
+        .collect();
+    for child in children {
+        grant_owner_access_at(Some(entries.as_raw_fd()), child.as_c_str());
+    }
 }
 
 /// Reserve identities in current or retained private state during creation only.
@@ -159,20 +374,20 @@ pub(crate) fn retained_state_identities() -> Result<std::collections::HashSet<St
     Ok(ids)
 }
 
-/// Permanently remove every entry in the daemon's trash directory.
 /// Keep the trash directory for subsequent resets.
-pub(crate) fn empty_trash() -> Result<usize> {
+pub(crate) fn detach_trash() -> Result<Detached> {
     let root = trash_root();
-    let Some(entries) = trash_entries()? else {
-        return Ok(0);
+    let paths = match trash_entries()? {
+        Some(entries) => entries
+            .map(|entry| {
+                entry
+                    .map(|entry| entry.path())
+                    .with_context(|| format!("reading {}", root.display()))
+            })
+            .collect::<Result<Vec<_>>>()?,
+        None => Vec::new(),
     };
-    let mut removed = 0;
-    for entry in entries {
-        let entry = entry.with_context(|| format!("reading {}", root.display()))?;
-        remove_stored_path(&entry.path())?;
-        removed += 1;
-    }
-    Ok(removed)
+    detach(paths)
 }
 
 pub(crate) fn restore_stored_state(key: &str, sessions: &[SessionCfg]) -> Result<String> {

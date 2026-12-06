@@ -68,8 +68,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* /var/cache/debconf/*-old /var/lib/dpkg/*-old \
     && find /usr/lib/python3* -type d -name __pycache__ -prune -exec rm -rf '{}' +
 
-# Empty mount destinations are traversable for any selected UID. Mounted credentials
-# and persistent state retain their host permissions.
 RUN useradd --create-home --uid 1000 --shell /bin/bash slop \
     && install -d -o slop -g slop -m 0755 \
         /home/slop/.cache \
@@ -91,7 +89,8 @@ RUN useradd --create-home --uid 1000 --shell /bin/bash slop \
 # needs BuildKit.
 COPY docker/entrypoint.sh /usr/local/bin/slopd-entrypoint
 COPY docker/doctor.sh /usr/local/bin/slopd-doctor
-RUN chmod 0755 /usr/local/bin/slopd-entrypoint /usr/local/bin/slopd-doctor
+COPY docker/healthcheck.sh /usr/local/bin/slopd-healthcheck
+RUN chmod 0755 /usr/local/bin/slopd-entrypoint /usr/local/bin/slopd-doctor /usr/local/bin/slopd-healthcheck
 
 # Copy the completed runtime filesystem once so package upgrades do not retain
 # overwritten base files. Keep Debian's package database for user-supplied images.
@@ -101,15 +100,9 @@ COPY --from=build /build/target/release/slopd /usr/local/bin/slopd
 COPY --from=build /build/target/release/slopctl /usr/local/bin/slopctl
 COPY LICENSE /usr/share/licenses/slopworld/LICENSE
 
-ENV HOME=/home/slop \
-    USER=slop \
-    LOGNAME=slop \
-    SHELL=/bin/bash \
-    PATH=/home/slop/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin \
-    XDG_CACHE_HOME=/home/slop/.cache \
-    XDG_CONFIG_HOME=/home/slop/.config \
-    XDG_DATA_HOME=/home/slop/.local/share \
-    XDG_STATE_HOME=/home/slop/.local/state \
+# Root-safe; the entrypoint sets HOME, PATH and XDG for slop.
+ENV SHELL=/bin/bash \
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin \
     SLOPD_RUNTIME=sidecar \
     SLOPD_LOG=slopd=info
 
@@ -118,4 +111,4 @@ WORKDIR /home/slop
 EXPOSE 7718
 ENTRYPOINT ["/usr/local/bin/slopd-entrypoint"]
 CMD ["slopd"]
-HEALTHCHECK --interval=5s --timeout=3s --start-period=20s --retries=6 CMD ["/usr/bin/setpriv", "--reuid=slop", "--regid=slop", "--clear-groups", "--bounding-set=-all", "slopctl", "status"]
+HEALTHCHECK --interval=5s --timeout=3s --start-period=20s --retries=6 CMD ["/usr/local/bin/slopd-healthcheck"]

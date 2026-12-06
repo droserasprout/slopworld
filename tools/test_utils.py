@@ -38,7 +38,7 @@ def test_cli_failure_does_not_print_secret_arguments(
     status: int, expected: int, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def fail() -> None:
-        raise subprocess.CalledProcessError(status, ['gogdl', '--code', 'secret'])
+        raise subprocess.CalledProcessError(status, ['tool', '--token', 'secret'])
 
     with pytest.raises(SystemExit) as error:
         utils.run_main(fail)

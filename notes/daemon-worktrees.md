@@ -42,7 +42,8 @@ sibling checkouts. Locked worktrees and submodules require manual resolution. A
 failure after file deletion retains the record for missing-checkout recovery.
 
 Persist relocation intent before Git effects. Publish project/reference and checkout
-changes together or reverse movement. Failed reversal retains pending intent for
+changes together or reverse movement. A failed move whose checkouts all return to
+their sources restores `Ready` records. Failed reversal retains pending intent for
 manual inspection, never a ready record for an unverified path. Final cache
 reconciliation uses prepared checkout paths. User procedures belong to
 [Project worktrees](../docs/src/workspace/project-worktrees.md).

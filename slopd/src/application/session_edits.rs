@@ -9,6 +9,15 @@ use std::sync::Arc;
 
 const MAX_MANUAL_LABEL_CHARS: usize = 60;
 
+/// Task callers name the root as `host`; an agent with that name would be read as root.
+fn check_agent_name(name: &str) -> Result<()> {
+    check_name(name)?;
+    if name == crate::tasks::HOST {
+        bail!("The name {name:?} is reserved. Choose another name.");
+    }
+    Ok(())
+}
+
 #[derive(Clone)]
 pub(crate) struct SessionEdits {
     sessions: Arc<SessionRuntime>,
@@ -90,7 +99,7 @@ impl SessionEdits {
     /// Called under the exclusive session operation guard, before state or record changes.
     /// Saved stopped shells, unpublished live identities and surviving tmux panes all reserve names.
     async fn check_available_name(&self, cfg: &Config, name: &str) -> Result<()> {
-        check_name(name)?;
+        check_agent_name(name)?;
         if cfg.session(name).is_some()
             || cfg.host_terminals.iter().any(|host| host.name == name)
             || self.sessions.live_name_exists(name).await
@@ -128,7 +137,9 @@ impl SessionEdits {
         }
         let _terminal = self.sessions.terminal_boundary(name).write_owned().await;
         let renamed = s.name != name;
-        check_name(&s.name)?;
+        if renamed {
+            check_agent_name(&s.name)?;
+        }
         let new_name = s.name.clone();
         let tmux_running = renamed && self.sessions.tmux.exists(name).await;
         if renamed {
@@ -319,7 +330,8 @@ impl SessionEdits {
         }
         // The operation guard excludes starts through deletion. Inspect tmux rather
         // than UI activity: a running pane can temporarily have no capture reader.
-        if self.sessions.tmux.exists(name).await
+        // A failed listing is no evidence that the agent stopped.
+        if self.sessions.tmux.running_checked(name).await?
             && self.sessions.tmux.pane_exit(name).await?.is_none()
         {
             bail!("Agent {name} is running. Stop it before deleting it.");

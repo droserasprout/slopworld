@@ -10,6 +10,9 @@ export function createLaunchCatalog(hub: Hub) {
     load: async (hub) => (await hub.call("templates", "GET")).templates,
   });
   templates.retain();
+  const presets = new Resource(hub, {
+    load: (hub) => hub.call("presets", "GET"),
+  });
   return {
     templates,
     async saveTemplate(body: RequestOf<"template", "PUT">, previous?: string) {
@@ -41,8 +44,15 @@ export function createLaunchCatalog(hub: Hub) {
       requireConnection(hub, generation);
       void templates.refresh();
     },
-    presets: new Resource(hub, {
-      load: (hub) => hub.call("presets", "GET"),
-    }),
+    presets,
+    async removePreset(kind: "sandbox_presets" | "app_presets", name: string) {
+      const generation = requireConnection(hub);
+      try {
+        await hub.call("preset", "DELETE", { params: { kind, name } });
+      } finally {
+        if (generation === hub.generation) void presets.refresh();
+      }
+      requireConnection(hub, generation);
+    },
   };
 }

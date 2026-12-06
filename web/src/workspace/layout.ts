@@ -192,8 +192,9 @@ export function movePane(root: LayoutNode, paneId: string, targetGroupId: string
   if (!side && found.group.id === targetGroupId) return root;
   const target = groups(root).find((g) => g.id === targetGroupId);
   if (!target) return root;
-  const anchor = target.panes[0]!.id;
   if (side && found.group.id === targetGroupId && found.group.panes.length === 1) return root;
+  // Anchor on a pane that survives the move, so a pane split off its own group lands beside that group.
+  const anchor = target.panes.find((p) => p.id !== paneId)!.id;
   const without = closePane(root, paneId);
   if (!without) return group([found.pane]);
   if (side) {

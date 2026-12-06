@@ -198,7 +198,7 @@ jobs:
           cache-workspaces: . -> target
 
       - name: Install, typecheck and unit test the client
-        run: just client-install client-lint client-test
+        run: just ci-client
 
       - name: Run browser smoke tests against a private daemon
         run: just client-e2e-browser --with-deps && just client-e2e

@@ -1,6 +1,7 @@
 //! Root bearer operations for pairing and managing browser sessions.
 
 use super::common::encode_component;
+use crate::format::print_json;
 use crate::http::{Endpoint, request};
 use crate::shared::protocol::routes;
 use crate::shared::wire;
@@ -32,10 +33,7 @@ impl WebCommand {
                 let base = pairing.url.as_deref().unwrap_or(&endpoint.url);
                 let url = format!("{}/pair#code={}", base.trim_end_matches('/'), pairing.code);
                 if json {
-                    println!(
-                        "{}",
-                        serde_json::json!({ "code": pairing.code, "url": url })
-                    );
+                    print_json(&serde_json::json!({ "code": pairing.code, "url": url }));
                 } else {
                     println!("{url}\nPairing code: {}", pairing.code);
                 }
@@ -43,7 +41,7 @@ impl WebCommand {
             Self::List => {
                 let response = request(endpoint, session, "GET", routes::WEB_SESSIONS, None)?;
                 if json {
-                    println!("{response}");
+                    print_json(&response);
                 } else {
                     let sessions: wire::BrowserSessions =
                         serde_json::from_value(response).map_err(|error| error.to_string())?;
@@ -56,7 +54,9 @@ impl WebCommand {
                 let path = routes::WEB_SESSION.replace(":id", &encode_component(&id));
                 let response = request(endpoint, session, "DELETE", &path, None)?;
                 if json {
-                    println!("{response}");
+                    print_json(&response);
+                } else {
+                    println!("Revoked browser session {id}.");
                 }
             }
         }

@@ -1,5 +1,4 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { expect, type Page, test } from "@playwright/test";
 import {
   CreateTaskReqSchema,
   SessionConfigSchema,
@@ -8,6 +7,7 @@ import {
   TasksReplySchema,
   UpdateTaskReqSchema,
 } from "../src/protocol/gen/slopworld_pb";
+import { cleaned, expect, type Page, test } from "./fixtures";
 
 // The Tasks tab, its filters, the task reader and batch actions.
 
@@ -26,12 +26,13 @@ async function delegate(page: Page, to: string, body: string): Promise<string> {
 test("the Tasks tab lists, filters, opens, cancels and removes delegated tasks", async ({ page }) => {
   await page.goto(url());
   await expect(page.locator(".status")).toHaveText("connected");
+  // The second fixture shell receives host tasks; the first belongs to the terminal specs.
+  const other = process.env.SLOPWORLD_E2E_OTHER_SESSION!;
   const sessions = fromBinary(
     SessionsReplySchema,
     await (await page.request.get(`${url()}/api/sessions`)).body(),
   ).sessions;
-  // Any session other than the terminal fixture can receive host tasks.
-  const other = sessions.find(({ name }) => name !== process.env.SLOPWORLD_E2E_SESSION)!.name;
+  expect(sessions.map(({ name }) => name)).toContain(other);
   const first = await delegate(page, other, "E2E first task\nwith a second line");
   await delegate(page, other, "E2E second task");
 
@@ -154,6 +155,6 @@ test("Add › Task delegates from the dialog and the reader shows the agent's pr
     await expect(page.getByRole("group", { name: `${agent} is stopped` })).toBeVisible();
     await expect(page.locator(`.node-tree [data-session="${agent}"]`)).toHaveAttribute("aria-selected", "true");
   } finally {
-    await page.request.delete(`${url()}/api/sessions/${agent}`);
+    await cleaned(await page.request.delete(`${url()}/api/sessions/${agent}`));
   }
 });

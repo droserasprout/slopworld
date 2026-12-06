@@ -3,7 +3,8 @@
 
 use super::super::TASK_WAIT_INTERVAL;
 use super::super::format::{emit, print_json, print_task};
-use super::super::http::{Endpoint, request};
+use super::super::http::{Endpoint, FailureKind, RequestError, TIMEOUTS, request, send};
+use super::common::encode_component;
 use crate::shared::protocol::{enums::task_status, routes};
 use serde_json::{Value, json};
 use std::thread;
@@ -87,13 +88,7 @@ pub(super) fn run_task(
     json: bool,
     id: &str,
 ) -> Result<(), String> {
-    let v = request(
-        endpoint,
-        session,
-        "GET",
-        &format!("{}/{id}", routes::TASKS),
-        None,
-    )?;
+    let v = request(endpoint, session, "GET", &task_path(id), None)?;
     emit(&v, json);
     Ok(())
 }
@@ -109,58 +104,162 @@ pub(super) fn run_wait(
     Ok(())
 }
 
+const WAIT_BACKOFF_LIMIT: Duration = Duration::from_secs(15);
+const WAIT_HEARTBEAT: Duration = Duration::from_secs(30);
+
+/// Once the endpoint has answered, outages back off and retry; one that never answered
+/// fails at once. A 401 re-reads the descriptor, which token rotation rewrites.
 pub(crate) fn wait_for_task(
     endpoint: &Endpoint,
     session: &str,
     id: &str,
     interval: Duration,
 ) -> Result<Value, String> {
-    let started = Instant::now();
-    let mut reported_status = String::new();
-    let mut reported_at = started;
+    let path = task_path(id);
+    let mut endpoint = endpoint.clone();
+    let mut progress = WaitProgress::new(id);
+    let mut failures: u32 = 0;
+    let mut contacted = false;
     loop {
-        let v = request(
-            endpoint,
-            session,
-            "GET",
-            &format!("{}/{id}", routes::TASKS),
-            None,
-        )?;
-        if task_is_terminal(&v)? {
-            return Ok(v);
-        }
-        // Show progress during long waits without adding diagnostics to the final JSON.
-        // Reuse the response instead of making a separate status request.
-        let status = v
-            .get("task")
-            .and_then(|task| task.get("status"))
-            .and_then(Value::as_str)
-            .ok_or_else(|| "task response is missing status".to_string())?;
-        if status != reported_status || reported_at.elapsed() >= Duration::from_secs(30) {
-            eprintln!(
-                "Waiting for task {id}: {status} ({} s elapsed). The wait is active. Do not poll status separately.",
-                started.elapsed().as_secs()
-            );
-            status.clone_into(&mut reported_status);
-            reported_at = Instant::now();
-        }
-        thread::sleep(interval);
+        let pause = match send(&endpoint, session, "GET", &path, None, TIMEOUTS) {
+            Ok(v) => {
+                failures = 0;
+                contacted = true;
+                let status = task_status(&v)?;
+                if is_terminal(status) {
+                    return Ok(v);
+                }
+                progress.report(status, None);
+                interval
+            }
+            Err(error) if error.kind == FailureKind::Unauthorized => {
+                endpoint = rotated(&endpoint, &error.message, interval)?;
+                continue;
+            }
+            Err(error) if error.kind == FailureKind::Unavailable => {
+                contacted |= error.answered;
+                if !contacted {
+                    return Err(error.message);
+                }
+                failures = failures.saturating_add(1);
+                progress.report("daemon unreachable", Some(&error.message));
+                if let Some(Ok(reloaded)) = endpoint.reload()
+                    && (reloaded.url != endpoint.url || reloaded.token != endpoint.token)
+                {
+                    endpoint = reloaded;
+                    continue;
+                }
+                backoff(interval, failures)
+            }
+            Err(error) => return Err(progress.refused(error)),
+        };
+        thread::sleep(pause);
     }
 }
 
-pub(crate) fn task_is_terminal(v: &Value) -> Result<bool, String> {
-    let task = v
-        .get("task")
-        .ok_or_else(|| "response is missing task".to_string())?;
-    let status = task
+fn task_path(id: &str) -> String {
+    routes::TASK.replace(":id", &encode_component(id))
+}
+
+/// The daemon publishes a rotated token before rewriting the descriptor.
+const ROTATION_REREADS: u32 = 20;
+const ROTATION_PAUSE_LIMIT: Duration = Duration::from_millis(500);
+
+fn rotated(endpoint: &Endpoint, refusal: &str, interval: Duration) -> Result<Endpoint, String> {
+    for attempt in 0..ROTATION_REREADS {
+        if attempt > 0 {
+            thread::sleep(interval.min(ROTATION_PAUSE_LIMIT));
+        }
+        let Some(reloaded) = endpoint.reload() else {
+            return Err(refusal.to_owned());
+        };
+        let Ok(reloaded) = reloaded else { continue };
+        if reloaded.token != endpoint.token || reloaded.url != endpoint.url {
+            eprintln!(
+                "The daemon credential changed. Reloaded the endpoint descriptor and kept waiting."
+            );
+            return Ok(reloaded);
+        }
+    }
+    Err(refusal.to_owned())
+}
+
+fn backoff(interval: Duration, failures: u32) -> Duration {
+    let doubled = interval.saturating_mul(1 << failures.min(5));
+    doubled.min(WAIT_BACKOFF_LIMIT.max(interval))
+}
+
+struct WaitProgress<'a> {
+    id: &'a str,
+    started: Instant,
+    reported: String,
+    reported_at: Instant,
+    seen: Option<String>,
+}
+
+impl<'a> WaitProgress<'a> {
+    fn new(id: &'a str) -> Self {
+        let started = Instant::now();
+        Self {
+            id,
+            started,
+            reported: String::new(),
+            reported_at: started,
+            seen: None,
+        }
+    }
+
+    fn report(&mut self, state: &str, detail: Option<&str>) {
+        if detail.is_none() {
+            self.seen = Some(state.to_owned());
+        }
+        if state == self.reported && self.reported_at.elapsed() < WAIT_HEARTBEAT {
+            return;
+        }
+        let id = self.id;
+        let elapsed = self.started.elapsed().as_secs();
+        match detail {
+            None => eprintln!(
+                "Waiting for task {id}: {state} ({elapsed} s elapsed). The wait is active. Do not poll status separately."
+            ),
+            Some(detail) => eprintln!(
+                "Waiting for task {id}: {state} ({detail}; {elapsed} s elapsed). Still waiting; tasks survive daemon restarts."
+            ),
+        }
+        state.clone_into(&mut self.reported);
+        self.reported_at = Instant::now();
+    }
+
+    fn refused(&self, error: RequestError) -> String {
+        match (&self.seen, error.kind) {
+            (Some(status), FailureKind::Refused(404)) => format!(
+                "task {} was removed while waiting; its last seen status was {status}: {}",
+                self.id, error.message
+            ),
+            _ => error.message,
+        }
+    }
+}
+
+fn task_status(v: &Value) -> Result<&str, String> {
+    v.get("task")
+        .ok_or_else(|| "response is missing task".to_string())?
         .get("status")
         .and_then(Value::as_str)
-        .ok_or_else(|| "response task is missing status".to_string())?;
-    match status {
-        "queued" | "accepted" | "working" => Ok(false),
-        task_status::DONE | task_status::FAILED | task_status::CANCELED => Ok(true),
-        status => Err(format!("unknown task status: {status}")),
-    }
+        .ok_or_else(|| "response task is missing status".to_string())
+}
+
+/// Unknown statuses from a newer daemon count as unfinished.
+fn is_terminal(status: &str) -> bool {
+    matches!(
+        status,
+        task_status::DONE | task_status::FAILED | task_status::CANCELED
+    )
+}
+
+#[cfg(test)]
+pub(crate) fn task_is_terminal(v: &Value) -> Result<bool, String> {
+    task_status(v).map(is_terminal)
 }
 
 pub(super) fn run_update(
@@ -175,7 +274,7 @@ pub(super) fn run_update(
         endpoint,
         session,
         "POST",
-        &format!("{}/{id}", routes::TASKS),
+        &task_path(id),
         Some(json!({ "status": action.status(), "note": note })),
     )?;
     emit(&v, json);
@@ -193,7 +292,7 @@ pub(super) fn run_followup(
         endpoint,
         session,
         "POST",
-        &routes::TASK_FOLLOWUP.replace(":id", id),
+        &routes::TASK_FOLLOWUP.replace(":id", &encode_component(id)),
         Some(json!({"body": body})),
     )?;
     emit(&value, json_output);
@@ -213,7 +312,20 @@ pub(super) fn run_cancel(
         Some(json!({"ids": [id]})),
     )?;
     emit(&value, json_output);
-    batch_succeeded(&value)
+    batch_succeeded(&value)?;
+    let listed = |field: &str| {
+        value
+            .get(field)
+            .and_then(Value::as_array)
+            .is_some_and(|ids| ids.iter().any(|item| item.as_str() == Some(id)))
+    };
+    if listed("absent") {
+        return Err(format!("task {id} not found"));
+    }
+    if listed("unchanged") && !json_output {
+        eprintln!("task {id} was already canceled");
+    }
+    Ok(())
 }
 
 pub(super) fn run_remove(
@@ -222,13 +334,7 @@ pub(super) fn run_remove(
     json: bool,
     id: &str,
 ) -> Result<(), String> {
-    let v = request(
-        endpoint,
-        session,
-        "DELETE",
-        &format!("{}/{id}", routes::TASKS),
-        None,
-    )?;
+    let v = request(endpoint, session, "DELETE", &task_path(id), None)?;
     emit(&v, json);
     Ok(())
 }
@@ -307,7 +413,14 @@ pub(crate) struct InboxFilter {
     pub(crate) sent: bool,
     #[arg(long)]
     pub(crate) received: bool,
-    #[arg(long)]
+    #[arg(long, value_parser = [
+        task_status::QUEUED,
+        task_status::ACCEPTED,
+        task_status::WORKING,
+        task_status::DONE,
+        task_status::FAILED,
+        task_status::CANCELED,
+    ])]
     pub(crate) status: Option<String>,
 }
 

@@ -163,6 +163,7 @@ impl SessionRuntime {
             }
         }
 
+        dirty_list |= self.title_pushes.take_due(activity_now);
         if dirty_list {
             self.announce_sessions().await;
         }
@@ -209,7 +210,8 @@ impl SessionRuntime {
     pub(super) async fn persist_activity(&self, name: &str, record: ActivityRecord) {
         // Reader attachment renders inline during startup and rename. That caller
         // already excludes lifecycle changes and can own this terminal's writer.
-        let _terminal = if self.session_write_operation_active() {
+        // Root input and redraw resize already hold the terminal read; a second deadlocks.
+        let _terminal = if self.session_write_operation_active() || self.terminal_read_held(name) {
             None
         } else {
             Some(self.terminal_boundary(name).read_owned().await)

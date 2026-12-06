@@ -8,11 +8,12 @@ API responses explicitly project fields; schema additions do not extend them aut
 App variants live inside their root definition and resolve as `app/variant`.
 `Table::command` flattens them; `Table::app` returns the stored root used for files,
 copies, and source labels. App-specific behavior such as image paste or titles uses
-`presets::app_name`, never the qualified name. Before variants, bare `codex` and
-`claude` launched tuned commands. `config/variant_migration.rs` upgrades those
-stored selections in agent records and `[defaults]` once. A `preset_schema` marker
-written on save keeps a later vanilla choice. Captured command snapshots keep their
-pinned command line.
+`presets::app_name`, never the qualified name. A bare app name selects the vanilla
+root command. Agent records and `[defaults]` carry a `preset_schema` marker, written
+on save. `config/variant_migration.rs` reads a document without the current marker
+as selecting `codex/recommended` or `claude/recommended` where it names bare `codex`
+or `claude`; once saved with the marker, a bare name keeps its vanilla meaning.
+Captured command snapshots keep their pinned command line.
 Test preset parsing and sandbox mechanisms, not the contents of individual shipped TOML presets.
 
 Claude and Codex configuration roots are shared read-write with the host so logins
@@ -65,9 +66,11 @@ as forwarded. See [SSH agents](../docs/src/sandbox/sandbox-presets.md#ssh-agents
 
 Warning metadata describes access rather than gating permission. Explanatory text
 does not change the declared severity. Generated tmux and daemon-config capabilities
-force host-control severity. `PresetWarnings` resolves
-maximum severity through dependencies and template snapshots, including the implicit
-global preset. Locked rows retain warnings; editing metadata cannot downgrade root
+force host-control severity. The preset catalog reports the declared level, so an
+editor saving an entry back never turns that floor into a declaration. The client's
+`web/src/views/settings/presetWarnings.ts` resolves the maximum severity through
+dependencies and template snapshots, including the implicit global preset. Locked rows
+retain warnings; editing metadata cannot downgrade root
 capabilities. Missing references remain a separate invalid state.
 
 Storage belongs to [configuration stores](daemon-config-stores.md); user configuration

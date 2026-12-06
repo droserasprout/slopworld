@@ -13,11 +13,12 @@ use std::time::Duration;
 const DEADLINE: Duration = Duration::from_secs(5);
 type Server = thread::JoinHandle<Result<String, String>>;
 
-enum Response {
+pub(crate) enum Response {
     Wire(String),
     Raw(String, Vec<u8>),
     Redirect(String),
     Truncated,
+    Close,
 }
 
 pub(crate) fn serve(status: &str, body: &str) -> (Endpoint, Server) {
@@ -38,6 +39,15 @@ pub(crate) fn serve_sequence(responses: Vec<(&str, String)>) -> (Endpoint, Serve
         .map(|(status, body)| (status.to_owned(), Response::Wire(body)))
         .collect();
     start_sequence(responses)
+}
+
+pub(crate) fn serve_responses(responses: Vec<(&str, Response)>) -> (Endpoint, Server) {
+    start_sequence(
+        responses
+            .into_iter()
+            .map(|(status, response)| (status.to_owned(), response))
+            .collect(),
+    )
 }
 
 pub(super) fn serve_redirect(status: &str, location: &str) -> (Endpoint, Server) {
@@ -68,6 +78,7 @@ fn start_sequence(responses: Vec<(String, Response)>) -> (Endpoint, Server) {
         Endpoint {
             url: format!("http://{address}"),
             token: "secret".into(),
+            source: None,
         },
         server,
     )
@@ -103,6 +114,7 @@ fn handle(mut socket: TcpStream, status: &str, response: Response) -> Result<Str
         request.push_str(&value.to_string());
     }
     let (content_type, encoded) = match response {
+        Response::Close => return Ok(request),
         Response::Truncated => {
             write!(socket, "HTTP/1.1 {status}\r\nContent-Type: application/x-protobuf\r\nContent-Length: 10\r\nConnection: close\r\n\r\nx")
                 .map_err(|e| e.to_string())?;

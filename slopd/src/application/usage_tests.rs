@@ -26,12 +26,13 @@ async fn usage_broadcasts_only_when_the_readout_changes() {
 }
 
 #[tokio::test]
-async fn timestamp_only_usage_update_refreshes_snapshot_without_broadcasting() {
+async fn provider_fetch_times_publish_but_loop_timestamps_do_not() {
     let fixture = Fixture::new();
     let services = &fixture.services;
     let mut snapshot = crate::usage::Snapshot {
         ok: true,
         fetched_ms: 100,
+        source_fetched_ms: [("test".to_owned(), 100)].into(),
         sources: vec!["test".into()],
         ..Default::default()
     };
@@ -40,12 +41,16 @@ async fn timestamp_only_usage_update_refreshes_snapshot_without_broadcasting() {
 
     snapshot.fetched_ms = 200;
     services.set_usage(snapshot.clone()).await;
-
     assert_eq!(services.usage().await, snapshot);
     assert!(matches!(
         events.try_recv(),
         Err(tokio::sync::broadcast::error::TryRecvError::Empty)
     ));
+
+    snapshot.source_fetched_ms.insert("test".into(), 300);
+    services.set_usage(snapshot.clone()).await;
+    let event = events.try_recv().expect("usage event");
+    assert!(matches!(event.event(), Event::Usage { usage } if usage == &snapshot));
 }
 
 #[tokio::test]

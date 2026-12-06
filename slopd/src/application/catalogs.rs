@@ -95,6 +95,7 @@ impl CatalogState {
         .min()
         .unwrap_or(0)
     }
+    /// Blocking: scans disk under the stamp mutex.
     pub(crate) fn reload_presets_if_changed(&self) -> bool {
         {
             let mut seen = self

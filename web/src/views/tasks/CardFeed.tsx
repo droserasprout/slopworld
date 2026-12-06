@@ -24,8 +24,12 @@ function dismissals(app: AppContext): ReadonlySet<string> {
   return new Set(Array.isArray(saved) ? saved.filter((key): key is string => typeof key === "string") : []);
 }
 
+/** Keys are `<task id>/…`; a dismissal outlives its task only until the next one is written. */
 function dismiss(app: AppContext, key: string): void {
-  app.services.preferences.set("shared", DISMISSALS, [...dismissals(app), key]);
+  const tasks = app.services.tasks.feed.value.get();
+  const live = tasks && new Set(tasks.map((task) => task.id));
+  const kept = [...dismissals(app)].filter((saved) => !live || live.has(saved.slice(0, saved.indexOf("/"))));
+  app.services.preferences.set("shared", DISMISSALS, [...kept, key]);
 }
 
 export function CardFeed(props: {

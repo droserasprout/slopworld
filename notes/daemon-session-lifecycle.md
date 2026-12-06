@@ -28,8 +28,10 @@ recovery. Successfully read but incomplete worker identity is rejected by worker
 recovery. Ordinary malformed non-worker metadata remains available for inspection.
 Temporary non-workers publish identity/project/worktree metadata before launch. Invalid metadata leaves panes untouched; [workers](daemon-workers.md)
 owns worker rejection. Reconciliation must not reinterpret a host or different durable
-identity as a same-name configured agent. Retire incompatible processes first; failure
-keeps identities separate. Host refresh preserves live identity and input queues.
+identity as a same-name configured agent. Durable agent panes record their state ID
+(`@slopworld_state_id`) so adoption can tell; panes from before the marker adopt by
+name. Retire incompatible processes first; failure keeps identities separate. Host
+refresh preserves live identity and input queues.
 
 Identity/grants, terminal input, and persistence have separate boundaries so unrelated
 lifecycle work need not block root input. Scoped work retains authorization; delayed
@@ -43,7 +45,8 @@ the picker first, waits for a newer nonblank frame to settle, then confirms once
 Admission rechecks the settled frame and run identity. Completion requires another
 frame and a ready composer after the confirmation drains; timeout dismisses
 the picker for the same run, releases startup input, and records a warning. A queue fence
-alone is not evidence that a conversation resumed. Manual Resume uses the same startup
+alone is not evidence that a conversation resumed. One 30 s deadline covers the
+resume and the initial Library Prompt, bounding the input hold. Manual Resume uses the same startup
 sequence under lifecycle admission, requires a saved non-worker agent and supported
 history, and overrides auto-resume only in the launch plan. Missing history rejects
 the request before launch; the saved auto-resume preference remains unchanged.

@@ -33,8 +33,6 @@ export interface OpenOptions {
   reuseBy?: readonly string[];
   /** Split beside the focused pane instead of adding a tab. */
   side?: Side;
-  /** Leave focus where it is. */
-  background?: boolean;
 }
 
 interface DeviceLayout {
@@ -50,7 +48,7 @@ export class Workspace {
   readonly focused = new Value<string | null>(null);
   /** Tab shown in the lower sidebar pane (Files, Git, Search, Tasks, Library). */
   readonly sidebarTab = new Value<string>("files");
-  /** The whole sidebar column (tree and tab pane); Ctrl+B. */
+  /** The whole sidebar column (tree and tab pane); the palette's Toggle Sidebar. */
   readonly sidebarVisible = new Value(true);
   /** The lower tab pane below the always-on tree; F2–F6 toggle it. */
   readonly sidebarTabOpen = new Value(true);
@@ -58,8 +56,6 @@ export class Workspace {
   readonly focusRequest = new Value(0);
   /** The command palette is open; global chords other than its toggle are suspended. */
   readonly paletteOpen = new Value(false);
-  readonly dirtyPanes = new Value<ReadonlySet<string>>(new Set());
-  readonly #closeGuards = new Map<string, (close: () => void) => void>();
 
   #overlay: DeviceLayout = {
     active: {},
@@ -95,7 +91,7 @@ export class Workspace {
       const existing = findView(root, view, match);
       if (existing) {
         this.#set(updateProps(activate(root, existing.id), existing.id, props));
-        if (!options.background) this.focus(existing.id);
+        this.focus(existing.id);
         return existing.id;
       }
     }
@@ -105,7 +101,7 @@ export class Workspace {
     const next =
       root && options.side && focused ? splitBeside(root, focused, ref, options.side) : addTab(root, ref, host);
     this.#set(next);
-    if (!options.background || !focused) this.focus(ref.id);
+    this.focus(ref.id);
     return ref.id;
   }
 
@@ -126,29 +122,6 @@ export class Workspace {
 
   close(paneId: string | null = this.focused.get()): void {
     if (!paneId) return;
-    const guard = this.#closeGuards.get(paneId);
-    if (guard && this.dirtyPanes.get().has(paneId)) guard(() => this.#close(paneId));
-    else this.#close(paneId);
-  }
-
-  guardClose(paneId: string, guard: (close: () => void) => void): () => void {
-    this.#closeGuards.set(paneId, guard);
-    return () => {
-      // A newer guard for the same pane replaced this one; leave it in place.
-      if (this.#closeGuards.get(paneId) === guard) this.#closeGuards.delete(paneId);
-    };
-  }
-
-  setDirty(paneId: string, dirty: boolean): void {
-    const current = this.dirtyPanes.get();
-    if (current.has(paneId) === dirty) return;
-    const next = new Set(current);
-    if (dirty) next.add(paneId);
-    else next.delete(paneId);
-    this.dirtyPanes.set(next);
-  }
-
-  #close(paneId: string): void {
     const root = this.layout.get();
     if (!root) return;
     const found = findPane(root, paneId);
@@ -176,11 +149,11 @@ export class Workspace {
   }
 
   /** Show another view in an existing pane (a preview slot), then focus it. */
-  replace(paneId: string, view: string, props: Record<string, string>, options: { background?: boolean } = {}): void {
+  replace(paneId: string, view: string, props: Record<string, string>): void {
     const root = this.layout.get();
     if (!root || !findPane(root, paneId)) return;
     this.#set(activate(replacePane(root, paneId, view, props), paneId));
-    if (!options.background) this.focus(paneId);
+    this.focus(paneId);
   }
 
   setProps(paneId: string, props: Record<string, string>): void {
@@ -238,18 +211,7 @@ export class Workspace {
 
   // ---- sidebar -----------------------------------------------------------------
 
-  /** Show a tab in the lower pane, keeping it open if it already is. */
   revealSidebarTab(id: string): void {
-    if (this.sidebarTab.get() === id && this.sidebarTabOpen.get() && this.sidebarVisible.get()) return;
-    this.sidebarTab.set(id);
-    this.sidebarTabOpen.set(true);
-    this.sidebarVisible.set(true);
-    this.#persist();
-  }
-
-  /** Show a tab in the lower pane, or close the pane when that tab is already shown. */
-  /** Show a tab without toggling it closed: reveals and Find in Files. */
-  openSidebarTab(id: string): void {
     if (this.sidebarTab.get() === id && this.sidebarTabOpen.get() && this.sidebarVisible.get()) return;
     this.sidebarTab.set(id);
     this.sidebarTabOpen.set(true);

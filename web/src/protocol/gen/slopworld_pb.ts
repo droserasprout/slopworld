@@ -1405,6 +1405,8 @@ export type SandboxPreset = Message<"slopworld.SandboxPreset"> & {
   cache: string[];
 
   /**
+   * The declared level; tmux and daemon_config raise the effective level to host_control.
+   *
    * @generated from field: optional string warning_level = 18;
    */
   warningLevel?: string | undefined;

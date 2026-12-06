@@ -354,6 +354,51 @@ async fn session_actions_require_write_access_and_keep_response_shapes() {
 }
 
 #[tokio::test]
+async fn lifecycle_permission_covers_starting_an_own_worker_like_resume() {
+    let parent = crate::config::SessionCfg {
+        name: "parent".into(),
+        autostart: false,
+        ..Default::default()
+    };
+    let child = crate::config::SessionCfg {
+        name: "child".into(),
+        worker: true,
+        autostart: false,
+        parent_id: parent.state_id.clone(),
+        ..Default::default()
+    };
+    let manager = crate::application::test_application(Config {
+        sessions: vec![parent, child],
+        ..Default::default()
+    });
+    manager.sessions.sync_from_config().await;
+    let cap = scoped(&["parent"], Level::Rw);
+    for (scope, allowed) in [("deny", false), ("own_workers", true)] {
+        manager.config_authority.write().await.sessions[0].permissions =
+            serde_json::from_value(json!({ "lifecycle": scope })).unwrap();
+        let args = || {
+            (
+                State(manager.clone()),
+                Extension(cap.clone()),
+                Path("child".into()),
+            )
+        };
+        let status = |result: ApiResult| result.err().map_or(StatusCode::OK, |(status, _)| status);
+        let (state, extension, path) = args();
+        let started = status(start(state, extension, path).await);
+        let (state, extension, path) = args();
+        let resumed = status(resume(state, extension, path).await);
+        for status in [started, resumed] {
+            assert_eq!(
+                status == StatusCode::FORBIDDEN,
+                !allowed,
+                "{scope} {status}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn configured_session_stop_obeys_read_and_write_grants() {
     let manager = crate::application::test_application(Config {
         sessions: vec![crate::config::SessionCfg {

@@ -34,3 +34,29 @@ fn unknown_index_fields_still_fail() {
     .map(|_| ())
     .expect_err("unknown index fields must be rejected");
 }
+
+#[tokio::test]
+async fn saves_keep_only_the_committed_and_previous_generations() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = AgentTemplateStore::default();
+    store
+        .create(toml::from_str("name = 'personal'\n[defaults]\ncmd = 'agent'\n").unwrap())
+        .unwrap();
+    for version in 1..=3 {
+        store.next_version = 40 + version;
+        store.save(root.path()).await.unwrap();
+    }
+    let generations = std::fs::read_dir(root.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("generation-")
+        })
+        .count();
+    assert_eq!(generations, 2);
+    let loaded = AgentTemplateStore::load(root.path()).await.unwrap();
+    assert_eq!((loaded.next_version, loaded.templates.len()), (43, 1));
+}

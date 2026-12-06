@@ -30,6 +30,9 @@ pub(crate) fn patch(old: &Config, text: &str, patch: toml::Value) -> Result<Prep
     merge(&mut document, previous);
     // Upgrade stored values only; the patch already uses current variant names.
     super::super::variant_migration::upgrade_settings(&mut document);
+    // Startup clamps oversized stored intervals only in memory; persist the clamp so an
+    // unrelated edit is not refused for it.
+    clamp_stored_usage_intervals(&mut document);
     merge(&mut document, patch);
     prepare(old, document)
 }
@@ -57,6 +60,33 @@ fn prepare(old: &Config, mut document: toml::Value) -> Result<PreparedSettings> 
         candidate,
         text: toml::to_string_pretty(&document)?,
     })
+}
+
+/// Mirrors `clamp_loaded_usage_intervals` on the stored TOML document.
+fn clamp_stored_usage_intervals(document: &mut toml::Value) {
+    let Some(daemon) = document
+        .get_mut("daemon")
+        .and_then(toml::Value::as_table_mut)
+    else {
+        return;
+    };
+    let max = i64::try_from(crate::config::MAX_USAGE_POLL_SECS).unwrap_or(i64::MAX);
+    let clamp = |value: Option<&mut toml::Value>| {
+        if let Some(toml::Value::Integer(seconds)) = value
+            && *seconds > max
+        {
+            *seconds = max;
+        }
+    };
+    clamp(daemon.get_mut("usage_poll_secs"));
+    if let Some(items) = daemon
+        .get_mut("usage_items")
+        .and_then(toml::Value::as_table_mut)
+    {
+        for (_, item) in items.iter_mut() {
+            clamp(item.get_mut("interval_secs"));
+        }
+    }
 }
 
 fn reject_workspace(document: &toml::Value) -> Result<()> {

@@ -88,19 +88,48 @@ async fn require_cancel_permission(
     Ok(true)
 }
 
+fn followup_denied() -> OperationError {
+    err(Failure::Forbidden, "Follow-ups to this agent are denied.")
+}
+
 pub(crate) async fn followup_target(
     m: &Application,
     cap: &Cap,
-    _caller: &str,
+    caller: &str,
     id: &str,
 ) -> Result<String, OperationError> {
+    followup_destination(m, cap, caller, id)
+        .await
+        .map(|destination| destination.name)
+}
+
+pub(crate) struct FollowupDestination {
+    pub(crate) name: String,
+    pub(crate) recipient: String,
+    /// Only the sender (or root) reopens a finished task; others just deliver.
+    pub(crate) may_reopen: bool,
+}
+
+pub(crate) async fn followup_destination(
+    m: &Application,
+    cap: &Cap,
+    caller: &str,
+    id: &str,
+) -> Result<FollowupDestination, OperationError> {
     let task = m
         .sessions
         .task_store()
         .task_any_async(id)
         .await
-        .map_err(|e| err(Failure::Internal, e))?
-        .ok_or_else(|| err(Failure::Missing, "Task is unavailable."))?;
+        .map_err(|e| err(Failure::Internal, e))?;
+    // One answer for unknown and unpermitted tasks, so IDs cannot be probed.
+    let Some(task) = task else {
+        return Err(if cap.may_create() {
+            err(Failure::Missing, "Task is unavailable.")
+        } else {
+            followup_denied()
+        });
+    };
     let target = m
         .sessions
         .views()
@@ -113,10 +142,7 @@ pub(crate) async fn followup_target(
             None => None,
         };
         if !access.is_some_and(|access| access.followup) {
-            return Err(err(
-                Failure::Forbidden,
-                "Follow-ups to this agent are denied.",
-            ));
+            return Err(followup_denied());
         }
     }
     if task.status == crate::tasks::Status::Canceled {
@@ -131,7 +157,16 @@ pub(crate) async fn followup_target(
     if cfg.state_id != task.to_id {
         return Err(err(Failure::Forbidden, "Worker identity changed."));
     }
-    Ok(target.name)
+    let may_reopen = cap.may_create()
+        || m.sessions
+            .task_participant(caller)
+            .await
+            .is_ok_and(|caller| caller.identity == task.from_id);
+    Ok(FollowupDestination {
+        name: target.name,
+        recipient: task.to_id,
+        may_reopen,
+    })
 }
 
 pub(crate) async fn followup(
@@ -168,20 +203,60 @@ pub(crate) async fn followup(
         .wait_followup(&target)
         .await
         .map_err(|e| err(Failure::Invalid, e))?;
-    // Revalidate before handing submission to an owned operation.
+    // Revalidate first: cancellation must not leave a reopened task undelivered.
     Configuration::new(m)
         .session_request(async {
             validate_credentials()?;
-            followup_target(m, cap, &principal(cap, requested_caller.as_deref())?, &id).await?;
-            let sessions = m.sessions.clone();
+            let sender = principal(cap, requested_caller.as_deref())?;
+            let destination = followup_destination(m, cap, &sender, &id).await?;
+            let (sessions, id, body) = (m.sessions.clone(), id.clone(), body.clone());
+            // Failed delivery undoes the reopen unless the task changed meanwhile.
             m.sessions
-                .owned_session_operation(
-                    async move { sessions.submit_followup(&target, &body).await },
-                )
+                .owned_session_operation(async move {
+                    let reopened = if destination.may_reopen {
+                        let (task_id, recipient) = (id.clone(), destination.recipient);
+                        sessions
+                            .task_store()
+                            .run(move |tasks| {
+                                tasks.reopen_for_followup(&task_id, &recipient, &sender)
+                            })
+                            .await?
+                    } else {
+                        None
+                    };
+                    let body = match &reopened {
+                        Some(_) => reopened_followup_text(&body, &id),
+                        None => body,
+                    };
+                    let delivered = sessions.submit_followup(&target, &body).await;
+                    if delivered.is_err()
+                        && let Some(reopened) = reopened
+                        && let Err(error) = sessions
+                            .task_store()
+                            .run(move |tasks| tasks.restore_reopened(reopened))
+                            .await
+                    {
+                        tracing::warn!(
+                            task = %id,
+                            error = %format!("{error:#}"),
+                            "could not restore a task after a failed follow-up"
+                        );
+                    }
+                    delivered
+                })
                 .await
                 .map_err(|e| err(Failure::Invalid, e))
         })
         .await
+}
+
+/// Plain text only: control characters were checked on the caller's text.
+pub(crate) fn reopened_followup_text(body: &str, id: &str) -> String {
+    format!(
+        "{body}\n\n(This follow-up reopened task {id}. Run `slopctl task accept --id {id}` \
+         first, then report the result again with `slopctl task finish --id {id} \"result\"` \
+         or `slopctl task fail --id {id} \"reason\"`.)"
+    )
 }
 
 pub(crate) async fn cancel(

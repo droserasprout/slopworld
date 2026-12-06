@@ -103,6 +103,8 @@ impl SessionRuntime {
     }
 
     pub(crate) async fn announce_sessions(&self) {
+        // Before reading the views, so a title committed meanwhile pushes again.
+        self.title_pushes.published(tokio::time::Instant::now());
         self.emit(Event::Sessions {
             sessions: self.views().await,
         });

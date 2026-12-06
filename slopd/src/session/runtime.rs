@@ -56,6 +56,7 @@ pub struct SessionRuntime {
     pub(super) size_owners: super::size_owner::SizeOwners,
     // Prevent child-name collisions and interleaved task/session writes.
     pub(super) worker_spawn: tokio::sync::Mutex<()>,
+    pub(super) title_pushes: super::title_pushes::TitlePushes,
     #[cfg(test)]
     pub(super) frame_commit_pause:
         Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,

@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn warning_projection_and_wire_round_trip_preserve_capability_floor() {
+fn wire_carries_the_declared_warning_level_and_round_trips_the_capability_floor() {
     let table = crate::presets::Table::default();
     for (tmux, daemon_config) in [(true, false), (false, true)] {
         let preset = crate::presets::SandboxPreset {
@@ -11,10 +11,11 @@ fn warning_projection_and_wire_round_trip_preserve_capability_floor() {
             ..Default::default()
         };
         let json = sandbox_json(&preset, &table, &table);
-        assert_eq!(json["warning_level"], "host_control");
+        assert_eq!(json["warning_level"], "none");
         let mut wire: wire::SandboxPreset = serde_json::from_value(json).unwrap();
         wire.source = None;
         let round_trip: crate::presets::SandboxPreset = domain(wire).unwrap();
+        assert_eq!(round_trip.warning_level, crate::presets::WarningLevel::None);
         assert_eq!(
             round_trip.warning_level(),
             crate::presets::WarningLevel::HostControl

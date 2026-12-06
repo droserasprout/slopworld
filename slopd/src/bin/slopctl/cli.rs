@@ -27,7 +27,7 @@ pub(crate) enum Command {
     styles = crate::cli_styles::styles(),
     about = "Delegate work and inspect SlopWorld diagnostics",
     version = env!("SLOPWORLD_VERSION"),
-    after_long_help = "Connection precedence: --endpoint, SLOPD_URL/SLOPD_TOKEN, SLOPD_ENDPOINT, local.\nSave peers with slopctl endpoint add NAME [URL]; list them with slopctl endpoint list.\nSLOPWORLD_SESSION identifies the caller (default: host; requires the root token).\nSLOPWORLD_PROJECT supplies the default for --project.\nSLOPWORLD_TASK_ID supplies the current task ID.\n\nKeep the task ID returned by task delegate or worker spawn, then run task wait ID.\nWait has no short timeout; do not poll task, inbox, or status while it waits."
+    after_long_help = "Connection precedence: --endpoint, SLOPD_URL/SLOPD_TOKEN, SLOPD_ENDPOINT, local.\n--sidecar selects the sidecar's local descriptor and log sources; the sources above override its descriptor.\nSave peers with slopctl endpoint add NAME [URL]; list them with slopctl endpoint list.\nSLOPWORLD_SESSION identifies the caller (default: host; requires the root token).\nSLOPWORLD_PROJECT supplies the default for --project.\nSLOPWORLD_TASK_ID supplies the current task ID.\n\nKeep the task ID returned by task delegate or worker spawn, then run task wait ID.\nWait has no short timeout; do not poll task, inbox, or status while it waits."
 )]
 struct Cli {
     /// Print JSON instead of human-readable output
@@ -68,7 +68,7 @@ enum CliCommand {
     /// Manage project worktrees; mutations require worktree management permission
     #[command(subcommand)]
     Worktree(WorktreeArgs),
-    /// Manage delegated tasks; omit IDs when SLOPWORLD_TASK_ID is set
+    /// Manage delegated tasks; show, remove and updates default to SLOPWORLD_TASK_ID
     #[command(subcommand)]
     Task(TaskCommand),
     /// List sessions visible to the caller, including host
@@ -220,7 +220,7 @@ enum TaskCommand {
     Show { id: Option<String> },
     /// Wait for a terminal result; report changes and a 30-second heartbeat to stderr
     #[command(
-        after_help = "The final result goes to stdout. Do not use a status loop or a short timeout."
+        after_help = "The final result goes to stdout. Do not use a status loop or a short timeout.\nThe wait retries while the daemon is unreachable and exits 0 for done, failed and canceled.\nID is required; it does not default to SLOPWORLD_TASK_ID."
     )]
     Wait { id: Option<String> },
     /// Accept a queued task, with an optional note
@@ -231,9 +231,10 @@ enum TaskCommand {
     Finish(TaskUpdate),
     /// Mark a task failed, with an optional reason
     Fail(TaskUpdate),
-    /// Send a follow-up prompt to the current worker run (requires follow-up permission)
+    /// Send a follow-up prompt to the current worker run (requires follow-up permission);
+    /// the words are the required message
     Followup(TaskUpdate),
-    /// Cancel a task without stopping its worker
+    /// Cancel a task without stopping its worker; ID is required
     Cancel { id: Option<String> },
     /// Remove one terminal task
     Remove { id: Option<String> },
@@ -344,6 +345,18 @@ pub(crate) fn parse_with_project(
             "--endpoint selects a peer for other commands, not endpoint add or list".into(),
         );
     }
+    if cli.endpoint.is_some()
+        && match &command {
+            Command::Logs { .. } | Command::Completions { .. } => true,
+            Command::Paths { name } => name != "endpoint",
+            _ => false,
+        }
+    {
+        return Err(
+            "--endpoint selects a peer for daemon requests and paths endpoint; this command is local"
+                .into(),
+        );
+    }
     Ok(Parsed {
         command,
         mode,
@@ -423,25 +436,38 @@ impl TaskCommand {
                 .or_else(|| injected.map(str::to_owned))
                 .ok_or_else(|| format!("task {name} needs a task id"))
         };
+        let explicit = |value: Option<String>, name: &str| {
+            value.ok_or_else(|| {
+                format!(
+                    "task {name} needs the task ID returned by task delegate or worker spawn; it does not default to SLOPWORLD_TASK_ID"
+                )
+            })
+        };
         Ok(match self {
             Self::Delegate { agent, task, card } => RemoteCommand::Delegate {
                 card,
                 to: agent,
                 body: task.join(" "),
             },
-            Self::Followup(args) => RemoteCommand::Followup {
-                id: id(args.id, "followup")?,
-                body: args.note.join(" "),
-            },
+            Self::Followup(args) => {
+                if args.note.is_empty() {
+                    return Err("task followup needs a message".into());
+                }
+                RemoteCommand::Followup {
+                    id: id(args.id, "followup")?,
+                    body: args.note.join(" "),
+                }
+            }
+            // A worker would wait on its own assignment forever; require an explicit ID.
             Self::Cancel { id: value } => RemoteCommand::Cancel {
-                id: id(value, "cancel")?,
+                id: explicit(value, "cancel")?,
             },
             Self::List(filter) => RemoteCommand::Inbox { filter },
             Self::Show { id: value } => RemoteCommand::Task {
                 id: id(value, "show")?,
             },
             Self::Wait { id: value } => RemoteCommand::Wait {
-                id: id(value, "wait")?,
+                id: explicit(value, "wait")?,
             },
             Self::Remove { id: value } => RemoteCommand::Remove {
                 id: id(value, "remove")?,

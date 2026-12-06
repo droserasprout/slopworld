@@ -31,7 +31,10 @@ impl SessionRuntime {
             live.cfg.label = saved;
             live.title.label_changed(live.role.is_host());
         }
-        self.persist_reader_metadata(name).await?;
+        // The label is durable and live already; the tmux copy only serves adoption.
+        if let Err(error) = self.persist_reader_metadata(name).await {
+            tracing::warn!(session = %name, "could not store reader label in tmux: {error:#}");
+        }
         self.announce_sessions().await;
         Ok(())
     }
@@ -63,6 +66,28 @@ impl SessionRuntime {
             return Some(s.clone());
         }
         self.live.read().await.get(name).map(|l| l.cfg.clone())
+    }
+
+    /// Running unsaved rows that name `project`. A Down row with a reader is a launch
+    /// still inside its session operation.
+    pub(crate) async fn unsaved_project_users(&self, cfg: &Config, project: &str) -> Vec<String> {
+        let live = self.live.read().await;
+        let mut users: Vec<String> = live
+            .values()
+            .filter(|row| row.cfg.project == project)
+            .filter(|row| row.state != State::Down || row.capture.reader_token.is_some())
+            .filter(|row| {
+                cfg.session(&row.cfg.name).is_none()
+                    && !cfg.host_terminals.iter().any(|h| h.name == row.cfg.name)
+            })
+            .map(|row| row.cfg.name.clone())
+            .collect();
+        users.sort();
+        users
+    }
+
+    pub(crate) async fn temporary_project_exists(&self, name: &str) -> bool {
+        self.temp.read().await.contains_key(name)
     }
 
     pub(super) async fn project_for(&self, cfg: &Config, s: &SessionCfg) -> Option<ProjectCfg> {
@@ -152,17 +177,25 @@ impl SessionRuntime {
 
     pub async fn set_reader_pinned(self: &Arc<Self>, name: &str, pinned: bool) -> Result<()> {
         self.session_operation(async {
-            {
-                let mut live = self.live.write().await;
+            // tmux holds the only durable copy: write it first so a failure changes nothing.
+            let metadata = {
+                let live = self.live.read().await;
                 let row = live
-                    .get_mut(name)
+                    .get(name)
                     .ok_or_else(|| anyhow!("no such session: {name}"))?;
                 if row.launch.intent != "view" && row.launch.intent != "diff" {
                     bail!("session {name} is not a pinnable reader");
                 }
+                let mut launch = row.launch.clone();
+                launch.reader.pinned = pinned;
+                launch.metadata(&row.cfg)
+            };
+            if let Some(metadata) = metadata {
+                self.tmux.set_reader_metadata(name, &metadata).await?;
+            }
+            if let Some(row) = self.live.write().await.get_mut(name) {
                 row.launch.reader.pinned = pinned;
             }
-            self.persist_reader_metadata(name).await?;
             self.announce_sessions().await;
             Ok(())
         })

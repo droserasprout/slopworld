@@ -68,6 +68,7 @@ impl SessionRuntime {
             terminal_resizes: Mutex::new(HashMap::new()),
             size_owners: Default::default(),
             worker_spawn: tokio::sync::Mutex::new(()),
+            title_pushes: Default::default(),
         });
 
         Ok(m)

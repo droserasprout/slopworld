@@ -33,7 +33,7 @@ pub(super) fn parse_openai(v: &Value) -> Snapshot {
             unit: Unit::Pct,
             amount: None,
             limit: None,
-            resets_in: resets_in(w),
+            resets_in: resets_in(w, unix_ms()),
             period_secs: w["limit_window_seconds"].as_u64().filter(|secs| *secs > 0),
         });
     }
@@ -109,7 +109,12 @@ pub(super) fn parse_credits(v: &Value) -> Snapshot {
 
 /// Parse known usage windows and extra-usage amounts.
 /// Return an empty result for unknown response formats instead of incorrect zero values.
+#[cfg(test)]
 pub(super) fn parse(v: &Value, plan: String) -> Snapshot {
+    parse_at(v, plan, unix_ms())
+}
+
+pub(super) fn parse_at(v: &Value, plan: String, fetched_ms: u64) -> Snapshot {
     let mut windows = Vec::new();
 
     // Object order out of serde_json is alphabetical, which happens to be the order
@@ -131,7 +136,7 @@ pub(super) fn parse(v: &Value, plan: String) -> Snapshot {
                 unit: Unit::Pct,
                 amount: None,
                 limit: None,
-                resets_in: resets_in(w),
+                resets_in: resets_in(w, fetched_ms),
                 period_secs: Some(period),
             });
         }
@@ -145,7 +150,7 @@ pub(super) fn parse(v: &Value, plan: String) -> Snapshot {
             ok: false,
             error: Some("Anthropic answered in a shape slopd does not know".into()),
             plan,
-            fetched_ms: unix_ms(),
+            fetched_ms,
             windows,
             ..Default::default()
         };
@@ -159,7 +164,7 @@ pub(super) fn parse(v: &Value, plan: String) -> Snapshot {
         ok: true,
         error: None,
         plan,
-        fetched_ms: unix_ms(),
+        fetched_ms,
         windows,
         ..Default::default()
     }
@@ -274,7 +279,8 @@ fn percent(w: &Value) -> Option<f32> {
 }
 
 /// Absolute instants are converted here, so clients never parse a date.
-fn resets_in(w: &Value) -> Option<u64> {
+/// Relative values count from `fetched_ms`, when the provider answered.
+fn resets_in(w: &Value, fetched_ms: u64) -> Option<u64> {
     for k in ["resets_in_seconds", "resetsInSeconds"] {
         if let Some(s) = w[k].as_u64() {
             return Some(s);
@@ -284,13 +290,13 @@ fn resets_in(w: &Value) -> Option<u64> {
     for k in ["resets_at", "resetsAt", "reset_at"] {
         // Epoch seconds.
         if let Some(at) = w[k].as_u64() {
-            return Some(at.saturating_sub(unix_ms() / 1000));
+            return Some(at.saturating_sub(fetched_ms / 1000));
         }
         // RFC3339 with an explicit timezone.
         if let Some(s) = w[k].as_str()
             && let Some(at) = epoch_from_rfc3339(s)
         {
-            return Some(at.saturating_sub(unix_ms() / 1000));
+            return Some(at.saturating_sub(fetched_ms / 1000));
         }
     }
     None

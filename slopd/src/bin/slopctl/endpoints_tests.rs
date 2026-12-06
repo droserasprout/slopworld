@@ -137,6 +137,8 @@ fn authenticated_connect_saves_private_peer_without_selection_and_reuses_credent
     let listing = list(&root).unwrap();
     assert_eq!(listing, format!("tank\t{url}\n"));
     assert!(!listing.contains("saved-secret"));
+    fs::write(path.with_file_name("broken.toml"), "token = 'x").unwrap();
+    assert_eq!(list(&root).unwrap(), format!("tank\t{url}\n"));
     fs::remove_dir_all(root).unwrap();
 }
 

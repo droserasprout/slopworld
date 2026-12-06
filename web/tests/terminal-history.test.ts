@@ -182,6 +182,34 @@ describe("history view (TerminalPanel.Scrolling)", () => {
     expect(scrolls().at(-1)!.off).toBe(18);
   });
 
+  it("asks again when a capture no longer fits the screen", () => {
+    const { feed, scrolls, reply } = setup();
+    reply();
+    feed.scrollBy(10);
+    const sent = scrolls().length;
+    const request = scrolls()[1]!;
+    feed.receive(
+      view(["x", "y", "z"], { rows: 3, off: request.off, requestId: request.requestId, history: 30, scrolled: 30n }),
+    );
+    expect(scrolls().length).toBe(sent + 1);
+  });
+
+  it("re-asks once for captures that keep missing the screen, then waits for a live frame", () => {
+    const { feed, scrolls, reply, output } = setup();
+    reply();
+    feed.scrollBy(10);
+    const misfit = (request: { off: number; requestId: bigint }) =>
+      feed.receive(
+        view(["x", "y", "z"], { rows: 3, off: request.off, requestId: request.requestId, history: 30, scrolled: 30n }),
+      );
+    const before = scrolls().length;
+    for (let answered = 1; answered < scrolls().length && answered < 50; answered++) misfit(scrolls()[answered]!);
+    const asked = scrolls().length - before;
+    expect(asked).toBeLessThanOrEqual(1);
+    output(0);
+    expect(scrolls().length).toBeGreaterThan(before + asked);
+  });
+
   it("keeps rows through repaints at a full scrollback and follows real scrolls", () => {
     const { feed, reply, repaint, output, scrolls } = setup(100, 4, 100);
     reply();
@@ -251,6 +279,25 @@ describe("history view (TerminalPanel.Scrolling)", () => {
     feed.receive(view(["a", "b", "c", "d"], { history: 30, rows: 4, cols: 30, seq: 5n }));
     feed.scrollBy(1);
     expect(feed.history.get()).toBeNull();
+  });
+
+  it("a history capture requested before the rows were dropped is discarded and re-requested, not placed in the new history", () => {
+    const { feed, scrolls, reply } = setup();
+    reply();
+    feed.scrollBy(10);
+    const stale = scrolls()[1]!;
+    expect(stale.off).toBe(10);
+    feed.receive(view(["n0", "n1", "n2", "n3"], { history: 20, scrolled: 30n, rows: 4, seq: 9n, cy: 3 }));
+    expect(feed.position).toBe(0);
+    reply(stale);
+    const sent = scrolls().length;
+    feed.scrollBy(10);
+    expect(feed.history.get()).toBeNull();
+    expect(
+      scrolls()
+        .slice(sent)
+        .map((request) => request.off),
+    ).toContain(10);
   });
 });
 

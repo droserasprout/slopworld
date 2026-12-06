@@ -153,6 +153,36 @@ async fn drive_socket_commands(
 }
 
 #[tokio::test]
+async fn socket_audio_does_not_take_the_exclusive_session_boundary() {
+    use crate::shared::wire::{self, client_message::Payload as C};
+    let manager = crate::application::test_application(crate::config::Config::default());
+    let (release, released) = tokio::sync::oneshot::channel::<()>();
+    let (held, holding) = tokio::sync::oneshot::channel();
+    let sessions = manager.sessions.clone();
+    let reader = tokio::spawn(async move {
+        sessions
+            .session_read_operation(async {
+                held.send(()).unwrap();
+                released.await.unwrap();
+            })
+            .await;
+    });
+    holding.await.unwrap();
+    drive_socket_commands(
+        &manager,
+        Cap::Root,
+        [C::Audio(wire::AudioRequest {
+            volume: Some(0.4),
+            ..Default::default()
+        })],
+    )
+    .await;
+    assert!(!reader.is_finished());
+    release.send(()).unwrap();
+    reader.await.unwrap();
+}
+
+#[tokio::test]
 async fn rejected_spotify_selection_replies_without_waiting_for_a_state_change() {
     // Reject advances the process-wide playback generation. Isolate it from the
     // decoder tests, which deliberately keep a generation alive across assertions.
@@ -851,6 +881,7 @@ async fn scroll_replies_keep_request_order_and_skip_missing_or_cancelled_capture
         scrolls.pending.push_back(PendingScroll {
             capture,
             ready: None,
+            sending: None,
         });
     }
     let tx = socket.tx.clone();
@@ -881,6 +912,7 @@ async fn scroll_replies_keep_request_order_and_skip_missing_or_cancelled_capture
     scrolls.pending.push_back(PendingScroll {
         capture: tokio::spawn(async { Some(screen("a", 3)) }),
         ready: None,
+        sending: None,
     });
     assert!(!scrolls.send_next(&socket.tx, &cap).await);
 }
@@ -893,6 +925,7 @@ async fn cancelled_scroll_send_keeps_ready_reply_in_pending_queue() {
     scrolls.pending.push_back(PendingScroll {
         capture: tokio::spawn(async { Some(screen("a", 7)) }),
         ready: None,
+        sending: None,
     });
     let writer = socket.tx.lock().await;
     tokio::time::timeout(
@@ -918,6 +951,7 @@ async fn scroll_admission_counts_completed_replies_until_delivery() {
         scrolls.pending.push_back(PendingScroll {
             capture: tokio::spawn(async move { Some(screen("a", seq)) }),
             ready: None,
+            sending: None,
         });
     }
     tokio::time::timeout(Duration::from_secs(1), async {
@@ -970,6 +1004,7 @@ async fn dropping_scroll_replies_cancels_pending_captures() {
     scrolls.pending.push_back(PendingScroll {
         capture: task,
         ready: None,
+        sending: None,
     });
     drop(scrolls);
     tokio::time::timeout(Duration::from_secs(2), async {
@@ -1187,6 +1222,7 @@ async fn panel_switch_and_unsubscribe_overtake_an_unfinished_history_capture() {
             Some(screen("pager", 17))
         }),
         ready: None,
+        sending: None,
     });
     let mut intake = CommandIntake {
         tx: WsTx::new(
@@ -1243,49 +1279,96 @@ async fn panel_switch_and_unsubscribe_overtake_an_unfinished_history_capture() {
 }
 
 #[tokio::test]
-async fn broadcast_lag_closes_socket_for_authoritative_catalog_recovery() {
+async fn control_events_beyond_the_outbox_close_socket_for_authoritative_catalog_recovery() {
     let mut socket = socket_pair().await;
-    let (events, rx) = broadcast::channel(256);
+    // A ring larger than the outbox: the socket's own backlog decides, not the ring.
+    let (events, rx) = broadcast::channel(1024);
     let writer = socket.tx.lock().await;
     let pump = spawn_frame_pump(rx, socket.tx.clone(), WsSubs::default(), Cap::Root);
-    events
-        .send(message(Event::Sessions { sessions: vec![] }))
-        .ok()
-        .unwrap();
-    // The event leaves the ring before its send waits for the held writer.
+    for _ in 0..=super::outbound::QUEUED_CONTROL_EVENTS + 1 {
+        events
+            .send(message(Event::Projects { projects: vec![] }))
+            .ok()
+            .unwrap();
+    }
     tokio::time::timeout(Duration::from_secs(2), async {
         while !events.is_empty() {
             tokio::task::yield_now().await;
         }
     })
     .await
-    .ok()
     .unwrap();
-    events
-        .send(message(Event::Projects { projects: vec![] }))
-        .ok()
-        .unwrap();
-    for seq in 0..257 {
-        events
-            .send(message(Event::Screen {
-                screen: screen("unsubscribed", seq),
-            }))
-            .ok()
-            .unwrap();
-    }
     drop(writer);
-    receive(&mut socket.client).await;
-    let next = tokio::time::timeout(Duration::from_secs(2), socket.client.next())
-        .await
-        .unwrap();
-    assert!(matches!(
-        next,
-        Some(Ok(tokio_tungstenite::tungstenite::Message::Close(_)))
-    ));
+    let closed = tokio::time::timeout(Duration::from_secs(2), async {
+        while let Some(Ok(message)) = socket.client.next().await {
+            if matches!(message, tokio_tungstenite::tungstenite::Message::Close(_)) {
+                return true;
+            }
+        }
+        false
+    })
+    .await
+    .unwrap();
+    assert!(closed);
     tokio::time::timeout(Duration::from_secs(2), pump)
         .await
         .unwrap()
         .unwrap();
+}
+
+#[tokio::test]
+async fn a_stalled_socket_drops_unwatched_frames_and_keeps_only_the_latest_watched_one() {
+    use crate::shared::wire::event::Payload as P;
+    let manager = crate::application::test_application(crate::config::Config::default());
+    let mut socket = socket_pair_for(&manager).await;
+    let subs = WsSubs::default();
+    subs.lock()
+        .await
+        .insert("watched".into(), manager.sessions.watching("watched"));
+    // A small ring that other panes' frames would fill while this peer's write waits.
+    let (events, rx) = broadcast::channel(16);
+    let writer = socket.tx.lock().await;
+    let pump = spawn_frame_pump(rx, socket.tx.clone(), subs.clone(), Cap::Root);
+    for seq in 0..300 {
+        for name in ["busy", "watched"] {
+            events
+                .send(message(Event::Screen {
+                    screen: screen(name, seq),
+                }))
+                .ok()
+                .unwrap();
+        }
+        tokio::task::yield_now().await;
+    }
+    events
+        .send(message(Event::Sessions { sessions: vec![] }))
+        .ok()
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !events.is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    drop(writer);
+    let mut frames = Vec::new();
+    loop {
+        match receive(&mut socket.client).await {
+            P::Screen(s) => {
+                assert_eq!(s.name, "watched");
+                frames.push(s.seq);
+            }
+            P::Sessions(_) => break,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    assert_eq!(frames.last(), Some(&299));
+    assert!(frames.len() <= 2, "frames were not coalesced: {frames:?}");
+    assert!(!pump.is_finished());
+    pump.abort();
+    subs.lock().await.clear();
+    std::fs::remove_dir_all(manager.sessions.cfg_path().parent().unwrap()).unwrap();
 }
 
 #[tokio::test]
@@ -1509,6 +1592,10 @@ async fn deleted_sessions_release_socket_subscriptions_without_unsubscribe() {
         auth_changes: manager.config_authority.auth_changes(),
         scrolls: ScrollReplies::new(),
     };
+    for name in &names {
+        intake.tx.set_row_delta(name, true);
+    }
+    let deltas = Arc::clone(&intake.tx.deltas);
     let running_manager = manager.clone();
     let driving = tokio::spawn(async move {
         let (_closed, mut closing) = tokio::sync::watch::channel(false);
@@ -1536,6 +1623,7 @@ async fn deleted_sessions_release_socket_subscriptions_without_unsubscribe() {
     assert_eq!(subscriptions.len(), 1);
     assert!(subscriptions.contains_key("retained"));
     drop(subscriptions);
+    assert_eq!(deltas.lock().unwrap().pane_count(), 0);
     client.close(None).await.unwrap();
     tokio::time::timeout(Duration::from_secs(2), driving)
         .await
@@ -1633,7 +1721,6 @@ async fn root_commands_queued_behind_rotation_have_no_effect() {
     );
     let socket = socket_pair_for(&manager).await;
     let subs = WsSubs::default();
-    let volume = manager.services.music.state().await.volume;
     let mut transaction = Box::pin(
         manager
             .sessions
@@ -1641,20 +1728,6 @@ async fn root_commands_queued_behind_rotation_have_no_effect() {
     );
     assert!(futures::poll!(transaction.as_mut()).is_pending());
     let admitted = std::sync::atomic::AtomicBool::new(false);
-    let audio = super::commands::dispatch_client_msg(
-        ClientMsg::Audio(
-            AudioRequest {
-                volume: Some(if volume < 0.5 { 0.75 } else { 0.25 }),
-                ..Default::default()
-            }
-            .into(),
-        ),
-        &manager,
-        &Cap::Root,
-        &socket.tx,
-        &subs,
-        &admitted,
-    );
     let prompt = super::commands::dispatch_client_msg(
         ClientMsg::PastePrompt(PastePromptReq {
             name: "target".into(),
@@ -1666,15 +1739,12 @@ async fn root_commands_queued_behind_rotation_have_no_effect() {
         &subs,
         &admitted,
     );
-    tokio::pin!(audio, prompt);
-    assert!(futures::poll!(audio.as_mut()).is_pending());
+    tokio::pin!(prompt);
     assert!(futures::poll!(prompt.as_mut()).is_pending());
     rotate_root(&manager).await;
     drop(transaction);
-    assert!(!audio.await);
     assert!(!prompt.await);
     assert!(input.try_recv().is_err());
-    assert_eq!(manager.services.music.state().await.volume, volume);
 }
 
 #[tokio::test]
@@ -1770,13 +1840,10 @@ async fn root_revocation_cancels_dispatch_still_waiting_for_admission() {
     );
     assert!(futures::poll!(transaction.as_mut()).is_pending());
     let dispatch = handle_client_msg(
-        ClientMsg::Audio(
-            AudioRequest {
-                volume: Some(0.25),
-                ..Default::default()
-            }
-            .into(),
-        ),
+        ClientMsg::PastePrompt(crate::api::types::PastePromptReq {
+            name: "target".into(),
+            prompt: "context".into(),
+        }),
         &manager,
         &Cap::Root,
         &socket.tx,
@@ -1970,7 +2037,7 @@ async fn malformed_frames_do_not_prevent_a_later_valid_socket_command() {
 }
 
 #[tokio::test]
-async fn scroll_overload_closes_the_socket_and_releases_its_subscription() {
+async fn scroll_overload_drops_excess_requests_and_keeps_the_socket() {
     use crate::shared::wire::{self, client_message::Payload as C, event::Payload as E};
     let (manager, mut client, server, driving) = live_intake_socket().await;
     send_wire_command(
@@ -1997,18 +2064,16 @@ async fn scroll_overload_closes_the_socket_and_releases_its_subscription() {
         )
         .await;
     }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!driving.is_finished());
+    assert!(manager.sessions.watched_for_test("pager"));
+
+    client.close(None).await.unwrap();
     tokio::time::timeout(Duration::from_secs(2), driving)
         .await
-        .expect("overloaded receive loop did not terminate")
+        .expect("closed receive loop did not terminate")
         .unwrap();
     assert!(!manager.sessions.watched_for_test("pager"));
-    let closed = tokio::time::timeout(Duration::from_secs(2), client.next())
-        .await
-        .unwrap();
-    assert!(matches!(
-        closed,
-        None | Some(Err(_)) | Some(Ok(tokio_tungstenite::tungstenite::Message::Close(_)))
-    ));
     // Cancelled capture tasks must release their queued read-lock futures while
     // the writer is still held; otherwise they could run after socket teardown.
     tokio::time::timeout(Duration::from_secs(2), async {
@@ -2334,4 +2399,155 @@ fn cancelled_compressed_send_fails_later_sends_closed() {
     deflate.compress(b"second").expect("second");
     // No `sent`: the sender was dropped after compressing, so the peer lacks this segment.
     deflate.compress(b"third").unwrap_err();
+}
+
+#[tokio::test]
+async fn unauthorized_row_delta_subscriptions_keep_no_delta_state() {
+    let manager = crate::application::test_application(crate::config::Config::default());
+    let (socket, mut client, server) = raw_socket_pair().await;
+    let (sink, _) = socket.split();
+    let cap = scoped(&["mine"], Level::Ro);
+    let tx = WsTx::new(
+        sink,
+        &manager,
+        &cap,
+        manager.config_authority.root_generation(),
+    );
+    let subs = WsSubs::default();
+    for n in 0..100 {
+        assert!(
+            handle_client_msg(
+                ClientMsg::Sub {
+                    name: format!("nope-{n}"),
+                    row_delta: true,
+                },
+                &manager,
+                &cap,
+                &tx,
+                &subs,
+            )
+            .await
+        );
+    }
+    assert_eq!(tx.deltas.lock().unwrap().pane_count(), 0);
+    assert!(subs.lock().await.is_empty());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), client.next())
+            .await
+            .is_err(),
+        "an unauthorized subscription sent a screen"
+    );
+    server.abort();
+}
+
+/// Queue a large raw frame the stalled peer has not read, so the next write blocks in flush.
+async fn stall_writer(tx: &WsTx) {
+    use futures::SinkExt;
+    let mut writer = tx.lock().await;
+    let filler = Message::Binary(vec![0; 16 * 1024 * 1024]);
+    tokio::time::timeout(Duration::from_millis(100), writer.send(filler))
+        .await
+        .expect_err("the peer should not have read 16 MiB");
+}
+
+#[tokio::test]
+async fn scroll_reply_cancelled_after_compression_still_arrives_once() {
+    use crate::shared::socket_deflate::MessageInflater;
+    use crate::shared::wire::event::Payload as P;
+    use prost::Message as _;
+    let manager = crate::application::test_application(crate::config::Config::default());
+    let (socket, mut client, server) = raw_socket_pair().await;
+    let (sink, _) = socket.split();
+    let tx = WsTx::new(
+        sink,
+        &manager,
+        &Cap::Root,
+        manager.config_authority.root_generation(),
+    )
+    .with_deflate();
+    stall_writer(&tx).await;
+    let mut scrolls = ScrollReplies::new();
+    scrolls.pending.push_back(PendingScroll {
+        capture: tokio::spawn(async { Some(screen("a", 7)) }),
+        ready: None,
+        sending: None,
+    });
+    tokio::time::timeout(
+        Duration::from_millis(100),
+        scrolls.send_next(&tx, &Cap::Root),
+    )
+    .await
+    .expect_err("the stalled peer should hold the reply");
+
+    let mut inflater = MessageInflater::new(64 * 1024 * 1024);
+    let mut frames = Vec::new();
+    for _ in 0..2 {
+        let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
+            .await
+            .expect("socket response timed out")
+            .unwrap()
+            .unwrap();
+        frames.push(frame.into_data());
+    }
+    assert_eq!(frames[0].len(), 16 * 1024 * 1024);
+    let reply = inflater.inflate(&frames[1]).unwrap();
+    let event = crate::shared::wire::Event::decode(reply.as_slice()).unwrap();
+    assert!(matches!(event.payload, Some(P::Screen(s)) if s.seq == 7));
+    assert!(scrolls.send_next(&tx, &Cap::Root).await);
+    assert!(scrolls.pending.is_empty());
+
+    send(
+        &tx,
+        &Cap::Root,
+        &message(Event::Projects { projects: vec![] }),
+    )
+    .await
+    .unwrap();
+    let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
+        .await
+        .expect("socket response timed out")
+        .unwrap()
+        .unwrap();
+    let after = inflater.inflate(&frame.into_data()).unwrap();
+    let event = crate::shared::wire::Event::decode(after.as_slice()).unwrap();
+    assert!(matches!(event.payload, Some(P::Projects(_))));
+    server.abort();
+}
+
+#[tokio::test]
+async fn broadcast_lag_close_gives_up_on_a_stalled_peer() {
+    let socket = socket_pair().await;
+    let (events, rx) = broadcast::channel(16);
+    let subs = WsSubs::default();
+    // Park the pump on the subscription lock while the peer stalls and the ring overflows.
+    let parked = subs.lock().await;
+    let pump = spawn_frame_pump(rx, socket.tx.clone(), subs.clone(), Cap::Root);
+    events
+        .send(message(Event::Screen {
+            screen: screen("unsubscribed", 0),
+        }))
+        .ok()
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !events.is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    stall_writer(&socket.tx).await;
+    for seq in 1..=32 {
+        events
+            .send(message(Event::Screen {
+                screen: screen("unsubscribed", seq),
+            }))
+            .ok()
+            .unwrap();
+    }
+    drop(parked);
+    tokio::time::timeout(Duration::from_secs(3), pump)
+        .await
+        .expect("the lag close waited on a stalled peer")
+        .unwrap();
+    drop(socket);
 }

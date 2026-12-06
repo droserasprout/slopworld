@@ -11,10 +11,13 @@
 //!   it and the daemon pushes it whole after each change, so it is applied directly; an
 //!   HTTP read is only for a caller that needs one started after its own request.
 //! - A catalog push supersedes any HTTP read that started before it.
-//! - Row-delta baselines belong to one socket; a desynchronized delta closes it.
+//! - Messages reaching a connecting attempt before its commit are replayed after it.
+//! - Row-delta baselines are per socket and track every live frame, shown or not.
+//! - A feed is subscribed only while a pane shows it on a shown page.
 
 import { fromBinary } from "@bufbuild/protobuf";
 import { writeClipboard } from "../platform/clipboard";
+import { documentVisibility, type PageVisibility } from "../platform/pageVisibility";
 import {
   type Capabilities,
   type Event,
@@ -27,8 +30,8 @@ import { type CallOptions, call, type ReplyOf, type RouteMethod, type RouteName 
 import { type ClientPayload, decodeEvent, describeError, encodeClient } from "../protocol/wire";
 import { DeltaError, type Frame, LiveDeltas, toFrame } from "../terminal/frames";
 import type { DaemonSocket, Transport } from "../transport/types";
-import { type HistoryAnchor, TerminalFeed } from "./terminal";
-import { Value } from "./value";
+import { type HistoryAnchor, type ScrollBudget, TerminalFeed } from "./terminal";
+import { notify, Value } from "./value";
 
 export type ConnectionStatus =
   | { kind: "connecting"; attempt: number }
@@ -51,6 +54,9 @@ const browserClock: HubClock = {
 
 const RETRY_MIN_MS = 500;
 const RETRY_MAX_MS = 5000;
+const STABLE_MS = 10_000;
+/** History captures the daemon queues per connection; it drops any beyond them. */
+const SCROLLS_IN_FLIGHT = 4;
 /** Closed terminals whose last screen is kept for reopening. */
 const LAST_FRAMES = 32;
 
@@ -80,8 +86,13 @@ export class Hub {
   #live: Live | null = null;
   #attempt = 0;
   #retry: unknown = null;
+  #stable: unknown = null;
+  #early: { generation: number; messages: Uint8Array[] } | null = null;
   #catalogRevision = 0;
+  #scrollsInFlight = 0;
   readonly #feeds = new Map<string, TerminalFeed>();
+  readonly #shown = new Map<string, number>();
+  readonly #active = new Set<string>();
   readonly #lastFrames = new Map<string, Frame>();
   /** Reading positions of closed terminals, with the connection they belong to. */
   readonly #anchors = new Map<string, { generation: number; anchor: HistoryAnchor }>();
@@ -91,7 +102,12 @@ export class Hub {
   constructor(
     readonly transport: Transport,
     readonly clock: HubClock = browserClock,
-  ) {}
+    readonly page: PageVisibility = documentVisibility,
+  ) {
+    page.subscribe(() => {
+      for (const name of [...this.#feeds.keys()]) this.#syncActivity(name);
+    });
+  }
 
   // ---- lifecycle -------------------------------------------------------------
 
@@ -102,6 +118,8 @@ export class Hub {
 
   stop(): void {
     this.#generation++;
+    this.#early = null;
+    this.#cancelStable();
     this.#cancelRetry();
     if (this.#live) this.#discardHeld(this.#live);
     this.#live?.socket.close();
@@ -110,12 +128,20 @@ export class Hub {
     this.status.set({ kind: "stopped" });
   }
 
-  /** Close the current socket and reconnect immediately, e.g. after a protocol error. */
   reconnect(reason: string): void {
     const live = this.#live;
-    if (!live) return;
+    if (live) {
+      live.socket.close();
+      this.#lost(live.generation, reason, 0);
+    } else if (this.status.get().kind === "offline") {
+      void this.#connect();
+    }
+  }
+
+  /** Reconnect after an unhandled frame; only the first after a stable connection is immediate. */
+  #protocolError(live: Live, reason: string): void {
     live.socket.close();
-    this.#lost(live.generation, reason, 0);
+    this.#lost(live.generation, reason, this.#attempt === 0 ? 0 : undefined);
   }
 
   async #connect(): Promise<void> {
@@ -124,6 +150,7 @@ export class Hub {
     this.#attempt++;
     this.status.set({ kind: "connecting", attempt: this.#attempt });
     this.capabilities.set(null);
+    this.#early = { generation, messages: [] };
 
     let socket: DaemonSocket;
     try {
@@ -141,23 +168,31 @@ export class Hub {
     }
 
     // Commit the connection, then restore everything that belongs to a socket.
+    const early = this.#early?.generation === generation ? this.#early.messages : [];
+    this.#early = null;
     this.#live = { generation, socket, deltas: new LiveDeltas(), held: [] };
     if (this.endpointIdentity.get() !== socket.endpointIdentity) {
       this.health.set(null);
-      // Another daemon's sessions must not show until its own catalog arrives.
       this.sessionsKnown.set(false);
       this.sessions.set([]);
+      this.#lastFrames.clear();
+      this.terminalTitles.set(new Map());
       this.endpointIdentity.set(socket.endpointIdentity);
     }
-    this.#attempt = 0;
+    // Backoff resets only once the connection stays up, so repeated protocol errors back off.
+    this.#stable = this.clock.setTimeout(() => {
+      this.#stable = null;
+      if (this.#live?.generation === generation) this.#attempt = 0;
+    }, STABLE_MS);
     this.status.set({ kind: "connected" });
     for (const feed of this.#feeds.values()) {
-      this.#send({ case: "sub", value: { name: feed.name, rowDelta: true } });
+      if (this.#active.has(feed.name)) this.#send({ case: "sub", value: { name: feed.name, rowDelta: true } });
       feed.flushSize();
     }
     // The catalog needs no read: every socket's first messages carry it.
     void this.#refreshHealth(generation, socket.health);
-    for (const listener of [...this.#connectListeners]) listener(generation);
+    notify(this.#connectListeners, generation);
+    for (const bytes of early) this.#receive(generation, bytes);
   }
 
   /** Current connection generation; async work compares it before publishing. */
@@ -209,6 +244,8 @@ export class Hub {
   #lost(generation: number, reason: string, delayOverride?: number): void {
     if (generation !== this.#generation) return;
     this.#generation++;
+    this.#early = null;
+    this.#cancelStable();
     if (this.#live) this.#discardHeld(this.#live);
     this.#live = null;
     this.capabilities.set(null);
@@ -226,16 +263,24 @@ export class Hub {
     this.#retry = null;
   }
 
+  #cancelStable(): void {
+    if (this.#stable !== null) this.clock.clearTimeout(this.#stable);
+    this.#stable = null;
+  }
+
   // ---- inbound ---------------------------------------------------------------
 
   #receive(generation: number, bytes: Uint8Array): void {
     const live = this.#live;
-    if (!live || live.generation !== generation) return;
+    if (!live || live.generation !== generation) {
+      if (this.#early?.generation === generation) this.#early.messages.push(bytes);
+      return;
+    }
     let event: Event;
     try {
       event = decodeEvent(bytes);
     } catch (error) {
-      this.reconnect(`undecodable event: ${describeError(error)}`);
+      this.#protocolError(live, `undecodable event: ${describeError(error)}`);
       return;
     }
     const payload = event.payload;
@@ -268,23 +313,24 @@ export class Hub {
     }
     if (payload.case) {
       const listeners = this.#eventListeners.get(payload.case);
-      if (listeners) for (const listener of [...listeners]) (listener as (value: unknown) => void)(payload.value);
+      if (listeners) notify(listeners as Set<(value: unknown) => void>, payload.value);
     }
   }
 
   #screen(live: Live, view: ScreenView): void {
-    const feed = this.#feeds.get(view.name);
-    if (!feed) return;
+    // Expand even for unshown feeds: the daemon's baseline is the last frame it sent.
     let lines: readonly string[];
     try {
       lines = live.deltas.expand(view);
     } catch (error) {
       if (error instanceof DeltaError) {
-        this.reconnect(error.message);
+        this.#protocolError(live, error.message);
         return;
       }
       throw error;
     }
+    const feed = this.#feeds.get(view.name);
+    if (!feed) return;
     const frame = toFrame(view, lines, feed.live.get() ?? undefined);
     feed.receive(frame);
     if (!frame.off && !frame.requestId) this.#terminalTitle(view.name, frame.title);
@@ -336,8 +382,7 @@ export class Hub {
       // the run (an open tab on an exited session) subscribes again to the next run.
       const started = run !== undefined && run !== feed.runId && !subscribedToListedRuns;
       feed.setRun(run);
-      if (started) {
-        this.#live?.deltas.forget(feed.name);
+      if (started && this.#active.has(feed.name)) {
         this.#send({ case: "sub", value: { name: feed.name, rowDelta: true } });
       }
       if (changed) {
@@ -345,6 +390,9 @@ export class Hub {
         feed.flushSize();
       }
     }
+    // Kept screens and positions belong to listed sessions: a reused name opens blank.
+    for (const name of [...this.#lastFrames.keys()]) if (!runs.has(name)) this.#lastFrames.delete(name);
+    for (const name of [...this.#anchors.keys()]) if (!runs.has(name)) this.#anchors.delete(name);
     this.sessions.set(sessions);
     this.sessionsKnown.set(true);
   }
@@ -365,8 +413,11 @@ export class Hub {
     return this.#send({ case: "redraw", value: {} });
   }
 
-  /** Reference-counted terminal feed. Release it when the pane closes. */
-  openTerminal(name: string): { feed: TerminalFeed; release: () => void } {
+  /** Reference-counted terminal feed; only feeds reported shown via `show` get frames. */
+  openTerminal(
+    name: string,
+    shown = true,
+  ): { feed: TerminalFeed; release: () => void; show: (shown: boolean) => void } {
     let feed = this.#feeds.get(name);
     if (!feed) {
       feed = new TerminalFeed(
@@ -374,24 +425,35 @@ export class Hub {
         (payload) => this.#send(payload),
         this.clock,
         () => this.capabilities.get()?.terminal?.scrollbackLines,
+        this.#scrollBudget,
       );
       feed.setRun(this.sessions.get().find((session) => session.name === name)?.runtime?.runId);
       this.#feeds.set(name, feed);
       const saved = this.#anchors.get(name);
       this.#anchors.delete(name);
       if (saved?.generation === this.#generation) feed.restoreAnchor(saved.anchor);
-      this.#send({ case: "sub", value: { name, rowDelta: true } });
     }
     feed.retain();
     const owned = feed;
     let released = false;
+    let showing = false;
+    const show = (next: boolean) => {
+      if (released || next === showing) return;
+      showing = next;
+      this.#shown.set(name, (this.#shown.get(name) ?? 0) + (next ? 1 : -1));
+      this.#syncActivity(name);
+    };
+    show(shown);
     return {
       feed: owned,
+      show,
       release: () => {
         if (released) return;
+        show(false);
         released = true;
         if (owned.release() > 0) return;
         this.#feeds.delete(name);
+        this.#shown.delete(name);
         const last = owned.live.get();
         if (last) {
           this.#lastFrames.delete(name);
@@ -406,11 +468,37 @@ export class Hub {
         }
         this.#terminalTitle(name, "");
         owned.connectionReset(false);
-        this.#live?.deltas.forget(name);
-        this.#send({ case: "unsub", value: { name } });
       },
     };
   }
+
+  /** A hidden feed's frame title would go stale, so its pane falls back to the list's. */
+  #syncActivity(name: string): void {
+    const wanted = this.#feeds.has(name) && (this.#shown.get(name) ?? 0) > 0 && !this.page.hidden();
+    if (wanted === this.#active.has(name)) return;
+    if (wanted) {
+      this.#active.add(name);
+      this.#send({ case: "sub", value: { name, rowDelta: true } });
+    } else {
+      this.#active.delete(name);
+      this.#terminalTitle(name, "");
+      this.#send({ case: "unsub", value: { name } });
+    }
+  }
+
+  /** One capture budget per socket: the daemon queues only a few per connection. */
+  readonly #scrollBudget: ScrollBudget = {
+    acquire: () => {
+      if (this.#scrollsInFlight >= SCROLLS_IN_FLIGHT) return false;
+      this.#scrollsInFlight++;
+      return true;
+    },
+    release: (owner, freed) => {
+      this.#scrollsInFlight = Math.max(0, this.#scrollsInFlight - 1);
+      if (!freed) return;
+      for (const feed of [...this.#feeds.values()]) if (feed !== owner) feed.pumpHistory();
+    },
+  };
 
   #send(payload: ClientPayload): boolean {
     const live = this.#live;
@@ -441,13 +529,17 @@ export class Hub {
     }
   }
 
-  /** Send the input held for this socket's first session list, naming the runs it reported. */
+  /** Typed input follows the session's current run; an image upload only the run it was pasted into. */
   #releaseInput(live: Live): void {
     const held = live.held;
     live.held = null;
     for (const payload of held ?? []) {
       if (payload?.case === "keys") payload.value.runId = this.#runOf(payload.value.name);
-      else if (payload?.case === "paste") payload.value.runId = this.#runOf(payload.value.name);
+      else if (payload?.case === "paste") {
+        const run = this.#runOf(payload.value.name);
+        if (payload.value.imageData?.length && payload.value.runId !== run) continue;
+        payload.value.runId = run;
+      }
       live.socket.send(encodeClient(payload));
     }
   }

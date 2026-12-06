@@ -4276,7 +4276,7 @@ _slopctl() {
             fi
             case "${prev}" in
                 --status)
-                    COMPREPLY=($(compgen -f "${cur}"))
+                    COMPREPLY=($(compgen -W "queued accepted working done failed canceled" -- "${cur}"))
                     return 0
                     ;;
                 --endpoint)

@@ -18,7 +18,12 @@ def test_unknown_route_family_fails() -> None:
 
 @pytest.mark.parametrize(
     ('family', 'scope'),
-    [('root_routes', 'root-only'), ('scoped_routes', 'scoped'), ('followup_routes', 'scoped')],
+    [
+        ('root_routes', 'root-only'),
+        ('root_io_routes', 'root-only'),
+        ('scoped_routes', 'scoped'),
+        ('followup_routes', 'scoped'),
+    ],
 )
 def test_route_families_retain_explicit_access_labels(family: str, scope: str) -> None:
     routes = api_routes(

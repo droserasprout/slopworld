@@ -68,6 +68,9 @@ impl Daemon {
                 .env_remove("OPENROUTER_API_KEY")
                 .env("NO_PROXY", "*")
                 .env("no_proxy", "*")
+                // Symbolizing a debug-binary backtrace makes startup errors slow.
+                .env_remove("RUST_BACKTRACE")
+                .env_remove("RUST_LIB_BACKTRACE")
                 .stdin(Stdio::null())
                 .stdout(log.try_clone().unwrap())
                 .stderr(log)

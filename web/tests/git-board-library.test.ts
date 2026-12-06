@@ -1,11 +1,12 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BoardsService } from "../src/app/services/boards";
 import { changeTree, diffPaths, type GitRepo, GitService } from "../src/app/services/git";
 import { LibraryService } from "../src/app/services/library";
 import type { BrowseScope, ProjectsService } from "../src/app/services/projects";
 import { Hub } from "../src/hub/hub";
 import { Value } from "../src/hub/value";
+import { ManualVisibility } from "../src/platform/pageVisibility";
 import {
   BoardCatalogSchema,
   EventSchema,
@@ -45,7 +46,7 @@ async function connect(respond: Respond) {
             toBinary(
               EventSchema,
               create(EventSchema, {
-                payload: { case: "library", value: {} },
+                payload: { case: "library", value: { library: [{ name: "pushed" }] } },
               }),
             ),
           ),
@@ -91,6 +92,21 @@ describe("Git changes", () => {
       ["b", true],
     ]);
     expect(unstaged!.kids[1]!.kids.map(({ rel }) => rel)).toEqual(["b/c", "b/z.txt"]);
+  });
+
+  it("shows an untracked folder Git collapses to 'dir/' as one named folder row with its status", () => {
+    const files = [
+      create(GitFileSchema, { path: ".claude/worktrees/agent-x/", status: "??" }),
+      create(GitFileSchema, { path: "a.txt", status: " M", added: 1n, deleted: 0n }),
+    ];
+    const [unstaged] = changeTree(files);
+    const claude = unstaged!.kids[0]!;
+    const worktrees = claude.kids[0]!;
+    expect(worktrees.kids).toHaveLength(1);
+    const nested = worktrees.kids[0]!;
+    expect(nested).toMatchObject({ name: "agent-x", rel: ".claude/worktrees/agent-x", directory: true, kids: [] });
+    expect(nested.status.mark).toBe("?");
+    expect(nested.added).toBe(-1);
   });
 
   it("includes literal rename sources only for the selected rename side", () => {
@@ -139,6 +155,34 @@ describe("Git changes", () => {
     expect(service.busy.get()).toBe(false);
     hub.stop();
   });
+
+  it("drops a status reply from a replaced connection, and the next poll reads again", async () => {
+    const old = deferred<Uint8Array>();
+    let reads = 0;
+    const hub = await connect(() =>
+      ++reads === 1
+        ? old.promise
+        : toBinary(GitResultSchema, create(GitResultSchema, { repo: true, root: "/demo", branch: "fresh" })),
+    );
+    const projects = {
+      current: (current: BrowseScope) => current,
+      scopes: new Value([scope]),
+      selected: new Value([scope]),
+    } as unknown as ProjectsService;
+    const service = new GitService(hub, projects);
+    const read = service.fetch(scope);
+    hub.stop();
+    hub.start();
+    await settle();
+    old.resolve(toBinary(GitResultSchema, create(GitResultSchema, { repo: true, root: "/demo", branch: "stale" })));
+    await read;
+    expect(service.branch(scope)).not.toBe("stale");
+    expect(service.get(scope).loading).toBe(false);
+    service.refreshIfDue([scope]);
+    await vi.waitFor(() => expect(service.branch(scope)).toBe("fresh"));
+    expect(reads).toBe(2);
+    hub.stop();
+  });
 });
 
 describe("Boards", () => {
@@ -177,6 +221,72 @@ describe("Boards", () => {
   });
 });
 
+describe("Board polling", () => {
+  const board = toBinary(BoardCatalogSchema, create(BoardCatalogSchema, { boards: [{ id: "b", name: "B" }] }));
+
+  async function polled(page: ManualVisibility) {
+    const reads: string[] = [];
+    const transport: Transport = {
+      kind: "browser",
+      async http(_method, url) {
+        if (url === "/api/health" || url === "/api/sessions") return new Uint8Array();
+        reads.push(url);
+        return board;
+      },
+      async connect(): Promise<DaemonSocket> {
+        return { send() {}, close() {} };
+      },
+    };
+    const hub = new Hub(transport, undefined, page);
+    hub.start();
+    await Promise.resolve();
+    return { hub, reads, service: new BoardsService(hub) };
+  }
+
+  it("polls only while the page is shown and catches up once when it shows again", async () => {
+    vi.useFakeTimers();
+    try {
+      const page = new ManualVisibility(true);
+      const { hub, reads, service } = await polled(page);
+      const release = service.watch();
+      await vi.advanceTimersByTimeAsync(0);
+      const first = reads.length;
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(reads.length).toBe(first);
+      page.set(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads.length).toBe(first + 1);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(reads.length).toBe(first + 2);
+      release();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(reads.length).toBe(first + 2);
+      hub.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads a task reader's cards with the task filter, not the whole catalog", async () => {
+    vi.useFakeTimers();
+    try {
+      const { hub, reads, service } = await polled(new ManualVisibility());
+      const watched = service.watchTask("t-1");
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(reads.length).toBeGreaterThan(0);
+      expect(reads.every((url) => url === "/api/boards?task=t-1")).toBe(true);
+      expect(watched.value.get()?.boards[0]?.name).toBe("B");
+      watched.release();
+      const count = reads.length;
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(reads.length).toBe(count);
+      hub.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("Library", () => {
   it("passes the selected worktree to RunWhere", async () => {
     const hub = await connect((method, url, body) => {
@@ -207,10 +317,10 @@ describe("Library", () => {
     await Promise.resolve();
     pending.resolve(toBinary(TimerPreviewSchema, create(TimerPreviewSchema, { nextAt: [10n] })));
     await expect(result).rejects.toThrow(/connection changed/i);
-    // The new socket's library push triggers the reload.
     await new Promise((done) => setTimeout(done, 0));
     await Promise.resolve();
-    expect(service.items.value.get()?.[0]?.name).toBe("2");
+    expect(service.items.value.get()?.[0]?.name).toBe("pushed");
+    expect(reads).toBe(1);
     release();
     hub.stop();
   });

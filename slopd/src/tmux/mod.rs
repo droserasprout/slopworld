@@ -43,6 +43,7 @@ const WORKER_DURABLE: &str = "@slopworld_worker_durable";
 const WORKER_STATE: &str = "@slopworld_worker_state";
 const READER_METADATA: &str = "@slopworld_reader";
 const TEMPORARY_AGENT_CONFIG: &str = "@slopworld_temporary_agent_config";
+const AGENT_STATE: &str = "@slopworld_state_id";
 // tmux otherwise counts newer emoji modifiers as separate wide characters (for example
 // 🤝🏻 occupies four cells and 🫱🏻‍🫲🏼 six). Its emoji grapheme handling collapses the
 // complete sequence to two cells when modifiers have zero width.
@@ -133,6 +134,22 @@ pub struct MouseModes {
     pub sgr: bool,
 }
 
+/// Exact session target; a bare `-t name` falls back to siblings such as `name-2`.
+/// `check_name` rejects `$`, which tmux still reads as an id after `=`.
+fn session_target(name: &str) -> String {
+    format!("={name}")
+}
+
+/// The session's current window. Pane-typed commands (`set-option`, `set-hook`) try a
+/// bare name as a window first, so `:` forces the session part.
+fn window_target(name: &str) -> String {
+    format!("={name}:")
+}
+
+fn pane_target(name: &str) -> String {
+    format!("={name}:.0")
+}
+
 impl Tmux {
     pub fn new(socket: impl Into<String>) -> Self {
         Self {
@@ -155,14 +172,16 @@ impl Tmux {
         }
     }
 
-    fn socket_args(&self) -> [&str; 2] {
+    /// `-u` keeps the client UTF-8 without a UTF-8 locale (the sidecar sets none);
+    /// otherwise tmux turns non-ASCII into `_` and breaks host metadata framing.
+    fn socket_args(&self) -> [&str; 3] {
         // Test fixtures supply absolute socket paths instead of using the host's
         // default socket directory. Production keeps its named socket contract.
         #[cfg(test)]
         if std::path::Path::new(&self.socket).is_absolute() {
-            return ["-S", &self.socket];
+            return ["-u", "-S", &self.socket];
         }
-        ["-L", &self.socket]
+        ["-u", "-L", &self.socket]
     }
 
     /// Make the next session listing fail as if tmux could not be run.
@@ -256,6 +275,20 @@ impl Tmux {
         Ok(self.list_checked().await?.iter().any(|s| s == name))
     }
 
+    /// Session names; a stopped server runs none. Never starts a server, and an
+    /// unreadable server is an error, not an empty list.
+    pub(crate) async fn list_running(&self) -> Result<Vec<String>> {
+        match self.list_checked().await {
+            Ok(names) => Ok(names),
+            Err(error) if self.server_running().await? => Err(error),
+            Err(_) => Ok(Vec::new()),
+        }
+    }
+
+    pub(crate) async fn running_checked(&self, name: &str) -> Result<bool> {
+        Ok(self.list_running().await?.iter().any(|s| s == name))
+    }
+
     /// Kill a session this daemon created, by the identity `spawn` returned. A session
     /// that has since exited is already gone; a reused name is never touched.
     pub(crate) async fn kill_created(&self, id: &str) -> Result<()> {
@@ -267,7 +300,7 @@ impl Tmux {
         {
             return Ok(());
         }
-        self.kill(id).await
+        self.kill_target(id).await
     }
 
     /// Create a detached session and return its tmux identity (`$N`), which names this
@@ -318,7 +351,12 @@ impl Tmux {
             .strip_prefix('$')
             .is_some_and(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
         {
-            bail!("tmux did not return the created session identity");
+            // The caller reserved the name under its session boundary, so it is ours.
+            let error = anyhow::anyhow!("tmux did not return the created session identity");
+            if let Err(cleanup) = self.kill(name).await {
+                return Err(error.context(format!("rollback failed: {cleanup:#}")));
+            }
+            return Err(error);
         }
 
         // Without this a detached pane clamps to the size of any later client. `window-size`
@@ -343,7 +381,7 @@ impl Tmux {
             .await
         {
             // Session IDs cannot follow a name reused while this command was in flight.
-            if let Err(cleanup) = self.kill(created).await {
+            if let Err(cleanup) = self.kill_target(created).await {
                 return Err(error.context(format!(
                     "created tmux session {created}; rollback failed: {cleanup:#}"
                 )));
@@ -363,7 +401,7 @@ impl Tmux {
         {
             bail!("injected command launch failure: secret-worker-token");
         }
-        let target = format!("{name}:.0");
+        let target = pane_target(name);
         let mut args = vec!["respawn-pane", "-k", "-t", &target, "-c", dir, "--"];
         args.extend(argv.iter().map(String::as_str));
         self.run(&args).await?;
@@ -379,7 +417,7 @@ impl Tmux {
     /// Keep process status and terminal output until the reader records the exit.
     /// Detaching readers on pane death wakes their control streams without a timer.
     pub(crate) async fn retain_exit(&self, name: &str) -> Result<()> {
-        let target = format!("{name}:.0");
+        let target = pane_target(name);
         self.run(&["set-option", "-p", "-t", &target, "remain-on-exit", "on"])
             .await?;
         // Session IDs survive rename; a saved name would leave the renamed
@@ -388,14 +426,14 @@ impl Tmux {
             .run(&["display-message", "-p", "-t", &target, "#{session_id}"])
             .await?;
         let hook = format!("detach-client -s {}", id.trim());
-        self.run(&["set-hook", "-t", name, "pane-died", &hook])
+        self.run(&["set-hook", "-t", &window_target(name), "pane-died", &hook])
             .await?;
         Ok(())
     }
 
     /// A live pane is distinct from a disconnected capture client.
     pub(crate) async fn pane_exit(&self, name: &str) -> Result<Option<String>> {
-        let target = format!("{name}:.0");
+        let target = pane_target(name);
         let value = self
             .run(&[
                 "display-message",
@@ -421,9 +459,15 @@ impl Tmux {
     /// The tmux server can continue after slopd stops.
     /// Keep the host flag in a private session option to distinguish host shells from agents during adoption.
     pub async fn is_host(&self, name: &str) -> bool {
-        self.run(&["show-options", "-qv", "-t", name, "@slopworld_host"])
-            .await
-            .is_ok_and(|value| value.trim() == "1")
+        self.run(&[
+            "show-options",
+            "-qv",
+            "-t",
+            &window_target(name),
+            "@slopworld_host",
+        ])
+        .await
+        .is_ok_and(|value| value.trim() == "1")
     }
 
     /// Store each host tab's project and last known directory on the tmux server.
@@ -431,9 +475,15 @@ impl Tmux {
     /// These tmux options take precedence while the server continues across daemon deployment.
     /// Adoption uses them to restore shell directory changes.
     pub async fn set_host_metadata(&self, name: &str, project: &str, path: &str) -> Result<()> {
-        self.run(&["set-option", "-t", name, HOST_PROJECT, project])
-            .await?;
-        self.run(&["set-option", "-t", name, HOST_PATH, path])
+        self.run(&[
+            "set-option",
+            "-t",
+            &window_target(name),
+            HOST_PROJECT,
+            project,
+        ])
+        .await?;
+        self.run(&["set-option", "-t", &window_target(name), HOST_PATH, path])
             .await?;
         Ok(())
     }
@@ -447,8 +497,14 @@ impl Tmux {
     /// Reader identity belongs to the tmux session so it survives a daemon redeploy.
     pub async fn set_reader_metadata(&self, name: &str, value: &ReaderMetadata) -> Result<()> {
         let encoded = serde_json::to_string(value)?;
-        self.run(&["set-option", "-t", name, READER_METADATA, &encoded])
-            .await?;
+        self.run(&[
+            "set-option",
+            "-t",
+            &window_target(name),
+            READER_METADATA,
+            &encoded,
+        ])
+        .await?;
         Ok(())
     }
 
@@ -465,21 +521,40 @@ impl Tmux {
         durable: bool,
         state_id: &str,
     ) -> Result<()> {
-        self.run(&["set-option", "-t", name, WORKER, "1"]).await?;
-        self.run(&["set-option", "-t", name, WORKER_PARENT, parent])
-            .await?;
-        self.run(&["set-option", "-t", name, WORKER_TASK, task_id])
+        self.run(&["set-option", "-t", &window_target(name), WORKER, "1"])
             .await?;
         self.run(&[
             "set-option",
             "-t",
-            name,
+            &window_target(name),
+            WORKER_PARENT,
+            parent,
+        ])
+        .await?;
+        self.run(&[
+            "set-option",
+            "-t",
+            &window_target(name),
+            WORKER_TASK,
+            task_id,
+        ])
+        .await?;
+        self.run(&[
+            "set-option",
+            "-t",
+            &window_target(name),
             WORKER_DURABLE,
             if durable { "1" } else { "0" },
         ])
         .await?;
-        self.run(&["set-option", "-t", name, WORKER_STATE, state_id])
-            .await?;
+        self.run(&[
+            "set-option",
+            "-t",
+            &window_target(name),
+            WORKER_STATE,
+            state_id,
+        ])
+        .await?;
         Ok(())
     }
 
@@ -492,7 +567,7 @@ impl Tmux {
         self.run(&[
             "set-option",
             "-t",
-            name,
+            &window_target(name),
             "@slopworld-worker-project",
             project,
         ])
@@ -500,7 +575,7 @@ impl Tmux {
         self.run(&[
             "set-option",
             "-t",
-            name,
+            &window_target(name),
             "@slopworld-worker-worktree",
             worktree,
         ])
@@ -515,8 +590,14 @@ impl Tmux {
     ) -> Result<()> {
         // SessionCfg serialization excludes per-run worker credentials.
         let value = serde_json::to_string(session)?;
-        self.run(&["set-option", "-t", name, "@slopworld-worker-config", &value])
-            .await?;
+        self.run(&[
+            "set-option",
+            "-t",
+            &window_target(name),
+            "@slopworld-worker-config",
+            &value,
+        ])
+        .await?;
         Ok(())
     }
 
@@ -548,6 +629,15 @@ impl Tmux {
         }))
     }
 
+    /// The durable agent identity a pane was launched for; adoption checks it.
+    pub(crate) async fn set_agent_state_id(&self, name: &str, state_id: &str) -> Result<()> {
+        self.set_option(name, AGENT_STATE, state_id).await
+    }
+
+    pub(crate) async fn agent_state_id(&self, name: &str) -> Result<Option<String>> {
+        self.query_option(name, AGENT_STATE).await
+    }
+
     pub(crate) async fn set_temporary_agent_config(
         &self,
         name: &str,
@@ -573,7 +663,7 @@ impl Tmux {
     /// successful launch, so callers keep the saved plan and report the observation as unknown.
     /// Follow-up input must never be consumed by a shell after an agent exits.
     pub(crate) async fn require_agent_input(&self, name: &str) -> Result<()> {
-        let target = format!("{name}:.0");
+        let target = pane_target(name);
         let value = self
             .run(&[
                 "display-message",
@@ -595,7 +685,7 @@ impl Tmux {
             "display-message",
             "-p",
             "-t",
-            &format!("{name}:.0"),
+            &pane_target(name),
             "#{pane_pid}",
         ])
         .await
@@ -622,7 +712,7 @@ impl Tmux {
     }
 
     pub async fn current_path(&self, name: &str) -> Option<String> {
-        let target = format!("{name}:.0");
+        let target = pane_target(name);
         // tmux cannot always inspect the cwd of a sandboxed pane whose immediate
         // process is pasta/bwrap. The launch directory is still useful for links
         // printed by agents started at the project root.
@@ -641,13 +731,14 @@ impl Tmux {
     }
 
     pub(crate) async fn set_option(&self, name: &str, option: &str, value: &str) -> Result<()> {
-        self.run(&["set-option", "-t", name, option, value]).await?;
+        self.run(&["set-option", "-t", &window_target(name), option, value])
+            .await?;
         Ok(())
     }
 
     async fn query_option(&self, name: &str, option: &str) -> Result<Option<String>> {
         let value = self
-            .run(&["show-options", "-qv", "-t", name, option])
+            .run(&["show-options", "-qv", "-t", &window_target(name), option])
             .await?;
         let value = value.trim();
         Ok((!value.is_empty()).then(|| value.to_owned()))
@@ -662,7 +753,13 @@ impl Tmux {
     /// host marker and the pane title.
     pub async fn activity(&self, name: &str) -> Option<(State, u64)> {
         let state = self
-            .run(&["show-options", "-qv", "-t", name, ACTIVITY_STATE])
+            .run(&[
+                "show-options",
+                "-qv",
+                "-t",
+                &window_target(name),
+                ACTIVITY_STATE,
+            ])
             .await
             .ok()?
             .trim()
@@ -673,7 +770,13 @@ impl Tmux {
             _ => return None,
         };
         let since = self
-            .run(&["show-options", "-qv", "-t", name, ACTIVITY_SINCE])
+            .run(&[
+                "show-options",
+                "-qv",
+                "-t",
+                &window_target(name),
+                ACTIVITY_SINCE,
+            ])
             .await
             .ok()?
             .trim()
@@ -689,19 +792,43 @@ impl Tmux {
             State::Down => return self.clear_activity(name).await,
         };
         let since = since.to_string();
-        self.run(&["set-option", "-t", name, ACTIVITY_STATE, state])
-            .await?;
-        self.run(&["set-option", "-t", name, ACTIVITY_SINCE, &since])
-            .await?;
+        self.run(&[
+            "set-option",
+            "-t",
+            &window_target(name),
+            ACTIVITY_STATE,
+            state,
+        ])
+        .await?;
+        self.run(&[
+            "set-option",
+            "-t",
+            &window_target(name),
+            ACTIVITY_SINCE,
+            &since,
+        ])
+        .await?;
         Ok(())
     }
 
     pub async fn clear_activity(&self, name: &str) -> Result<()> {
         let state = self
-            .run(&["set-option", "-uq", "-t", name, ACTIVITY_STATE])
+            .run(&[
+                "set-option",
+                "-uq",
+                "-t",
+                &window_target(name),
+                ACTIVITY_STATE,
+            ])
             .await;
         let since = self
-            .run(&["set-option", "-uq", "-t", name, ACTIVITY_SINCE])
+            .run(&[
+                "set-option",
+                "-uq",
+                "-t",
+                &window_target(name),
+                ACTIVITY_SINCE,
+            ])
             .await;
         match (state, since) {
             (Ok(_), Ok(_)) => Ok(()),
@@ -739,7 +866,11 @@ impl Tmux {
                 .swap(false, std::sync::atomic::Ordering::SeqCst),
             "injected tmux kill failure"
         );
-        self.run(&["kill-session", "-t", name]).await?;
+        self.kill_target(&session_target(name)).await
+    }
+
+    async fn kill_target(&self, target: &str) -> Result<()> {
+        self.run(&["kill-session", "-t", target]).await?;
         Ok(())
     }
 
@@ -753,7 +884,8 @@ impl Tmux {
                 bail!("injected tmux rename failure on call {call}");
             }
         }
-        self.run(&["rename-session", "-t", old, new]).await?;
+        self.run(&["rename-session", "-t", &session_target(old), new])
+            .await?;
         #[cfg(test)]
         {
             let pause = self.rename_test.lock().unwrap().pause.take();
@@ -783,7 +915,7 @@ impl Tmux {
     /// `-e` preserves SGR escape sequences.
     /// Capture tmux scrollback to restore history that the emulator loses during a daemon restart.
     pub async fn capture(&self, name: &str, history: u32) -> Result<Screen> {
-        let target = format!("{name}:.0");
+        let target = pane_target(name);
         let start = format!("-{history}");
         let mut args: Vec<&str> = vec!["capture-pane", "-p", "-e", "-t", &target];
         if history > 0 {
@@ -846,7 +978,7 @@ impl Tmux {
         let mut command = Command::new("tmux");
         command
             .args(self.socket_args())
-            .args(["-C", "attach", "-t", name]);
+            .args(["-C", "attach", "-t", &session_target(name)]);
         // A real child retaining the PTY exercises timeout cleanup and reaping.
         #[cfg(test)]
         let stalled = self
@@ -877,11 +1009,10 @@ impl Tmux {
         Ok((child, std::fs::File::from(pty.master)))
     }
 
-    /// Include the colon in `name:` to target the session's window.
-    /// tmux checks window names before session names. These windows all have the name `bwrap`.
-    /// A bare `b` can match another session's `bwrap` window and resize it.
+    /// Exact window target: tmux matches window names first, and every sandboxed
+    /// window is named `bwrap`.
     pub async fn resize(&self, name: &str, cols: u16, rows: u16) -> Result<()> {
-        let target = format!("{name}:");
+        let target = window_target(name);
         let cols = cols.to_string();
         let rows = rows.to_string();
         self.run(&["resize-window", "-t", &target, "-x", &cols, "-y", &rows])
@@ -891,8 +1022,7 @@ impl Tmux {
 
     /// Read the terminal size that tmux preserves after the daemon stops.
     pub async fn size(&self, name: &str) -> Option<(u16, u16)> {
-        // `name:` for the same reason `resize` needs it - see there.
-        let target = format!("{name}:");
+        let target = window_target(name);
         let out = self
             .run(&[
                 "display-message",
@@ -911,7 +1041,7 @@ impl Tmux {
 
     /// Report whether the pane's application is on the alternate screen.
     pub async fn alternate_on(&self, name: &str) -> Option<bool> {
-        let target = format!("{name}:.0");
+        let target = pane_target(name);
         let out = self
             .run(&["display-message", "-p", "-t", &target, "#{alternate_on}"])
             .await
@@ -936,7 +1066,7 @@ impl Tmux {
         if keys.iter().any(|key| key.ends_with(';')) {
             bail!("tmux key names must not end with a semicolon");
         }
-        let target = format!("{name}:.0");
+        let target = pane_target(name);
         let shift_enter = if keys.iter().any(|key| key == "S-Enter") {
             // Non-UTF-8 tmux clients sanitize embedded newlines to underscores.
             // Use a printable separator; the key mode cannot contain a colon.
@@ -972,7 +1102,7 @@ impl Tmux {
     /// `send-keys -H` is hex, so mouse reports and escape sequences reach the app
     /// verbatim.
     pub async fn send_bytes(&self, name: &str, bytes: &[u8]) -> Result<()> {
-        let target = format!("{name}:.0");
+        let target = pane_target(name);
         let hexes: Vec<String> = bytes.iter().map(|b| format!("{b:02x}")).collect();
         let mut args: Vec<&str> = vec!["send-keys", "-t", &target, "-H"];
         args.extend(hexes.iter().map(String::as_str));
@@ -1006,7 +1136,7 @@ impl Tmux {
             })
             .await?;
         let buf = format!("slopworld-{name}");
-        let target = format!("{name}:.0");
+        let target = pane_target(name);
         let mut child = Command::new("tmux")
             .args(self.socket_args())
             .args(["load-buffer", "-b", buf.as_str(), "-"])

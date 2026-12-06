@@ -168,7 +168,7 @@ fn caches_share_sources_across_worktrees_and_inventory_survives_removal() {
             .iter()
             .any(|e| e.kind == "cache-managed" && e.project.is_none() && e.bytes == 6)
     );
-    assert!(super::super::delete_stored_state("cache-managed", &p.id, &[]).is_err());
+    assert!(super::super::detach_stored_state("cache-managed", &p.id, &[]).is_err());
 }
 
 #[test]
@@ -330,6 +330,64 @@ fn absolute_cache_destinations_keep_direct_mounts() {
         && args[1] == src.to_string_lossy()
         && args[2] == destination.to_string_lossy()));
     std::fs::symlink_metadata(&destination).unwrap_err();
+}
+
+#[test]
+fn nested_managed_cache_destinations_are_refused_before_any_link_can_redirect_them() {
+    let Some(temp) = crate::test_support::isolated() else {
+        return;
+    };
+    let checkout = temp.join("repo");
+    std::fs::create_dir_all(&checkout).unwrap();
+    let secrets = temp.join("host-secrets");
+    std::fs::create_dir_all(&secrets).unwrap();
+    let outer = temp.join("cache-target");
+    let inner = outer.join("sub");
+    let deeper = outer.join("link/deeper");
+    let cache = |to: &Path| Mount {
+        from: String::new(),
+        to: to.to_string_lossy().into_owned(),
+        mode: MountMode::Cache,
+    };
+    let mut p = ProjectCfg {
+        id: crate::storage_id::draft_identity(),
+        name: "repo".into(),
+        dir: checkout.to_string_lossy().into_owned(),
+        mounts: vec![cache(&outer), cache(&inner), cache(&deeper)],
+        ..Default::default()
+    };
+    // An agent could swap a nested source for a link before bwrap mounts it.
+    let outer_source = source(&p, &p.mounts[0]).unwrap();
+    std::fs::create_dir_all(&outer_source).unwrap();
+    std::os::unix::fs::symlink(&secrets, outer_source.join("link")).unwrap();
+    let s = SessionCfg {
+        name: "agent".into(),
+        project: p.name.clone(),
+        network: NetworkMode::Host,
+        state_id: crate::storage_id::draft_identity(),
+        cmd: Some("/usr/bin/true".into()),
+        ..Default::default()
+    };
+    for order in [[0, 1], [1, 0], [0, 2]] {
+        let mut nested = p.clone();
+        nested.mounts = order.iter().map(|&index| p.mounts[index].clone()).collect();
+        let error = crate::config::validate_mount_paths(&nested).unwrap_err();
+        assert!(error.to_string().contains("cannot be nested"), "{error}");
+        let cfg = Config {
+            projects: vec![nested.clone()],
+            ..Default::default()
+        };
+        let error = super::super::build_argv(&cfg, &s, &nested).unwrap_err();
+        assert!(error.to_string().contains("cannot be nested"), "{error}");
+    }
+    assert!(!secrets.join("deeper").exists());
+    p.mounts = vec![cache(&outer), cache(&temp.join("other-cache"))];
+    crate::config::validate_mount_paths(&p).unwrap();
+    let cfg = Config {
+        projects: vec![p.clone()],
+        ..Default::default()
+    };
+    super::super::build_argv(&cfg, &s, &p).unwrap();
 }
 
 #[test]

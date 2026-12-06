@@ -21,11 +21,15 @@ export interface TaskDialogOptions {
 }
 
 export function openWorkerDialog(project = "", caller?: string, options: TaskDialogOptions = {}): void {
-  openDialog("Spawn worker", (close) => <WorkerDialog {...{ project, caller, close, options }} />, {
-    wide: true,
-    resizable: true,
-    minSize: "initial",
-  });
+  openDialog(
+    "Spawn worker",
+    (close) => <WorkerDialog project={project} caller={caller} close={close} options={options} />,
+    {
+      wide: true,
+      resizable: true,
+      minSize: "initial",
+    },
+  );
 }
 
 function WorkerDialog(props: { close: () => void; project: string; caller?: string; options: TaskDialogOptions }) {
@@ -79,9 +83,8 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
     );
 
   createEffect(
-    () => (entries() ?? []).find((entry) => entry.project.name === project() && !entry.error),
-    (entry) => {
-      const id = worktree();
+    () => [(entries() ?? []).find((entry) => entry.project.name === project() && !entry.error), worktree()] as const,
+    ([entry, id]) => {
       if (entry && id && id !== "@new" && !entry.worktrees.some((tree) => tree.id === id && tree.phase === "ready")) {
         setWorktree("");
       }
@@ -266,7 +269,7 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
 export function openAssignmentDialog(recipient = "", options: TaskDialogOptions = {}): void {
   openDialog(
     recipient ? `Delegate task to '${recipient}'` : "Delegate task",
-    (close) => <AssignmentDialog {...{ recipient, close, options }} />,
+    (close) => <AssignmentDialog recipient={recipient} close={close} options={options} />,
     { resizable: true, minSize: "initial" },
   );
 }

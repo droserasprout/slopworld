@@ -32,7 +32,7 @@ export function browseCommands(app: AppContext): Command[] {
       title: "Find in Files",
       category: "Search",
       group: "View",
-      run: () => app.workspace.openSidebarTab("search"),
+      run: () => app.workspace.revealSidebarTab("search"),
     },
     { id: "search.run", title: "Run Search", category: "Search", run: () => search.submit() },
     {

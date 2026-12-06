@@ -33,6 +33,7 @@ Project boards and archives share the SQLite database at `<DATA>/boards.sqlite3`
 | `<CONFIG>/sandbox_presets/<name>.toml` | under `SLOPD_CONFIG_ROOT` | User sandbox definitions, one definition per file. |
 | `<CONFIG>/app_presets/<name>.toml` | under `SLOPD_CONFIG_ROOT` | User app definitions, one definition per file. |
 | `<CONFIG>/jukebox/<name>.toml` | under `SLOPD_CONFIG_ROOT` | User-defined radio stations. SlopWorld includes no stations. |
+| `<CONFIG>/client-preferences.json` | under `SLOPD_CONFIG_ROOT` | Client settings shared by every client of this daemon: themes, keybindings and per-device layers. |
 | `<CACHE>/mounts/<project-id>/` | under `SLOPD_CACHE` | Shared managed cache data. |
 
 ## Data
@@ -44,6 +45,7 @@ Project boards and archives share the SQLite database at `<DATA>/boards.sqlite3`
 | `<DATA>/worktrees/<id>.toml` | under `SLOPD_DATA` | Registered checkout records and phases. |
 | `<DATA>/tasks/<id>.toml` | under `SLOPD_DATA` | Complete task records; no runtime task journal. |
 | `<DATA>/credentials.toml` | under `SLOPD_DATA` | Agent identity credentials, mode `0600`. |
+| `<DATA>/browser-sessions.json` | under `SLOPD_DATA` | Paired browser sessions as token hashes, mode `0600`. Deleting it signs every browser out. |
 | `<DATA>/workspace.save-journal` | under `SLOPD_DATA` | Pending transaction recovery; do not delete. |
 | `<DATA>/sessions/<state-id>/` | under `SLOPD_DATA` | Per-agent private state. The daemon assigns the opaque state ID at creation. |
 | `<DATA>/sessions/.trash/` | under `SLOPD_DATA` | Recoverable private-state trash. |

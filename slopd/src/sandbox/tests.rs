@@ -224,6 +224,7 @@ fn persistent_tmp_is_created_under_the_agent_state() {
         &s,
         &p,
         &crate::sandbox::presets_for(&Config::default(), &s, &p, &s.preset_table()).unwrap(),
+        &crate::desktop::Environment::inherited(),
     )
     .expect("persistent tmp preparation");
     assert!(persistent_tmp_path(&s).unwrap().is_dir());
@@ -270,6 +271,7 @@ fn preparation_uses_captured_presets_like_the_launch_plan() {
         &s,
         &p,
         &crate::sandbox::presets_for(&cfg, &s, &p, &s.preset_table()).unwrap(),
+        &crate::desktop::Environment::inherited(),
     )
     .expect("snapshot preparation");
     let copy = private_path(&state_id, host.to_string_lossy().as_ref()).unwrap();
@@ -315,7 +317,14 @@ fn a_missing_private_source_still_gets_its_own_copy_on_first_launch() {
     let cfg = Config::default();
     let table = s.preset_table();
     let presets = crate::sandbox::presets_for(&cfg, &s, &p, &table).unwrap();
-    crate::sandbox::network::prepare(&cfg, &s, &p, &presets).expect("preparation");
+    crate::sandbox::network::prepare(
+        &cfg,
+        &s,
+        &p,
+        &presets,
+        &crate::desktop::Environment::inherited(),
+    )
+    .expect("preparation");
 
     let copy = private_path(&state_id, host.to_string_lossy().as_ref()).unwrap();
     assert!(copy.is_dir(), "no private copy for a missing source");
@@ -362,7 +371,7 @@ pub(crate) fn build_argv(cfg: &Config, s: &SessionCfg, p: &ProjectCfg) -> Result
         &crate::sandbox::presets_for(cfg, s, p, &s.preset_table())?,
         &Environment::inherited(),
     )
-    .map(|plan| plan.lower())
+    .map(|plan| plan.lower_resolved())
 }
 
 #[tokio::test]

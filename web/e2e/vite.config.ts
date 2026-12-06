@@ -16,6 +16,7 @@ export default {
     host: client.server?.host,
     port: client.server?.port,
     strictPort: true,
+    cors: false,
     proxy: client.server?.proxy,
   },
   build: { ...client.build, outDir: join(cacheDir, "dist"), emptyOutDir: true },

@@ -77,13 +77,15 @@ async fn main() -> Result<()> {
         )
         .init();
 
+    // Reject a misconfigured environment before journal recovery can write to stores.
+    runtime::validate_runtime_name()?;
+
     // Load and validate configuration before starting services.
     let cfg_path = Config::path_in_use();
     let binding = storage::target::StorageBinding::resolved(&cfg_path)?;
     let reservations = storage::startup::reserve(&binding).await?;
     let loaded = storage::layout::load(&binding).await?;
     let cfg = &loaded.config;
-    runtime::validate_runtime_name()?;
     tracing::info!("config: {}", cfg_path.display());
     tracing::info!(
         "runtime: {}",
@@ -150,13 +152,7 @@ async fn main() -> Result<()> {
     // Warm Git caches before publishing the endpoint so initial status reads are incremental.
     git::warm_projects(git_dirs).await;
 
-    let poller = services.spawn_maintenance(m.sessions.clone(), m.clone());
-
-    // Spawn even when disabled so polling can be enabled without a restart.
-    let usage = services.spawn_usage_poll(config_authority.daemon_settings());
-
-    // Monitor the jukebox. The client selects what to play.
-    let audio = services.spawn_music_poll();
+    let loops = spawn_loops(&services, &m);
 
     // Publish discovery information only after the listener is bound.
     let app = api::router(m.clone())
@@ -168,20 +164,53 @@ async fn main() -> Result<()> {
     tracing::info!("listening on http://{bind}");
     endpoint::write(&bind, &m.config_authority.snapshot().await.daemon.token).await?;
 
-    axum::serve(listener, app)
+    let served = axum::serve(listener, app)
         .with_graceful_shutdown(async move {
             shutdown().await;
             services.radio_listeners.shutdown();
             tracing::info!("shutting down (tmux sessions keep running)");
         })
-        .await?;
+        .await;
 
+    // Withdraw even on failure: the descriptor holds the root token and advertises the daemon.
     endpoint::remove();
 
-    poller.abort();
-    usage.abort();
-    audio.abort();
-    Ok(())
+    for running in loops {
+        running.abort();
+    }
+    Ok(served?)
+}
+
+/// Usage polling runs even when disabled, so enabling it needs no restart.
+fn spawn_loops(
+    services: &Arc<application::Services>,
+    m: &application::Application,
+) -> [tokio::task::AbortHandle; 3] {
+    [
+        (
+            "maintenance",
+            services.spawn_maintenance(m.sessions.clone(), m.clone()),
+        ),
+        (
+            "usage polling",
+            services.spawn_usage_poll(m.config_authority.daemon_settings()),
+        ),
+        ("music polling", services.spawn_music_poll()),
+    ]
+    .map(|(name, handle)| watch_loop(name, handle))
+}
+
+/// Report a background loop that ends early: these never return, so that is a silent panic.
+fn watch_loop(name: &'static str, handle: tokio::task::JoinHandle<()>) -> tokio::task::AbortHandle {
+    let abort = handle.abort_handle();
+    tokio::spawn(async move {
+        match handle.await {
+            Err(error) if error.is_cancelled() => {}
+            Err(error) => tracing::error!("{name} loop panicked and stopped: {error}"),
+            Ok(()) => tracing::error!("{name} loop stopped"),
+        }
+    });
+    abort
 }
 
 /// Wait for Ctrl+C or SIGTERM to begin graceful HTTP shutdown.
@@ -225,8 +254,14 @@ async fn auth(
     let cap = if req.headers().contains_key(api::TOKEN_HEADER) {
         app.config_authority.resolve_cap(presented.as_deref()).await
     } else {
-        api::browser_auth::cookie_lease(&app, root_generation, req.headers(), req.method())
-            .map(credentials::Cap::Browser)
+        api::browser_auth::cookie_lease(
+            &app,
+            root_generation,
+            req.headers(),
+            req.method(),
+            req.uri().path(),
+        )
+        .map(credentials::Cap::Browser)
     };
     match cap.filter(credentials::Cap::is_valid) {
         Some(cap) => {

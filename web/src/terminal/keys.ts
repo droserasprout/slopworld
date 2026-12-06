@@ -44,8 +44,10 @@ export function mapKey(e: KeyChord, altScreen: boolean): string | null {
   // Shifted navigation belongs to alternate-screen applications.
   if (e.shiftKey && altScreen && !functionKey) mod += "S-";
 
-  if (e.key === "Enter") return e.shiftKey ? "S-Enter" : "Enter";
-  if (e.key === "Escape") return "Escape";
+  // Alt prefixes ESC as xterm does; Ctrl has no Enter or Escape encoding.
+  const alt = e.altKey && !e.ctrlKey ? "M-" : "";
+  if (e.key === "Enter") return e.shiftKey ? "S-Enter" : `${alt}Enter`;
+  if (e.key === "Escape") return `${alt}Escape`;
   if (e.key === "Tab") {
     if (e.altKey && !e.ctrlKey) return null;
     return characterMod + (e.shiftKey ? "BTab" : "Tab");
@@ -76,6 +78,9 @@ export function mapKey(e: KeyChord, altScreen: boolean): string | null {
       case "Minus":
         if (e.shiftKey) return `${characterMod}_`;
         break;
+      // xterm sends Ctrl+/ as C-_ (0x1f), undo in readline, nano and emacs.
+      case "Slash":
+        return `${characterMod}_`;
     }
   }
 

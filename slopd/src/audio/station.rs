@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use super::m3u::RemoteEntry;
 use super::station_http::{StationHttp, StreamBody};
+use super::station_reach::Reach;
 use anyhow::{Context, Result, anyhow};
 use rand::seq::SliceRandom;
 use rodio::{ChannelCount, SampleRate, Source};
@@ -60,10 +61,10 @@ impl Entry {
         }
     }
 
-    fn open(&self, title: &TitleSink) -> Result<Box<dyn Source + Send>> {
+    fn open(&self, reach: Reach, title: &TitleSink) -> Result<Box<dyn Source + Send>> {
         match self {
             Self::File(path) => open_file(path),
-            Self::Remote(entry) => open_remote(&entry.url, title),
+            Self::Remote(entry) => open_remote(&entry.url, reach, title),
         }
     }
 }
@@ -76,6 +77,8 @@ pub(crate) struct Playlist {
     pub(crate) next: usize,
     pub(crate) last: Option<Entry>,
     pub(crate) shuffle: bool,
+    /// The playlist station's reach: remote entry URLs come from the upstream, not root.
+    reach: Reach,
 }
 
 impl Playlist {
@@ -96,6 +99,7 @@ impl Playlist {
             next: 0,
             last: None,
             shuffle: true,
+            reach: Reach::Public,
         })
     }
 
@@ -106,15 +110,17 @@ impl Playlist {
             next: 0,
             last: None,
             shuffle: true,
+            reach: Reach::Public,
         }
     }
 
-    pub(crate) fn remote(entries: Vec<RemoteEntry>) -> Self {
+    pub(crate) fn remote(entries: Vec<RemoteEntry>, reach: Reach) -> Self {
         Self {
             entries: entries.into_iter().map(Entry::Remote).collect(),
             next: 0,
             last: None,
             shuffle: false,
+            reach,
         }
     }
 
@@ -148,7 +154,7 @@ impl Playlist {
     ) -> Option<Box<dyn Source + Send>> {
         for _ in 0..self.len() {
             let entry = self.next()?;
-            match entry.open(title) {
+            match entry.open(self.reach, title) {
                 Ok(decoded)
                     if format.is_none_or(|format| {
                         decoded.channels() == format.channels
@@ -195,8 +201,12 @@ pub(crate) fn next_playlist_source(
 
 /// One finite remote file, such as a playlist entry: a single response with no reconnect,
 /// so the end of the body ends the track and the playlist moves on.
-pub(crate) fn open_remote(url: &str, title: &TitleSink) -> Result<Box<dyn Source + Send>> {
-    let http = StationHttp::new(title.cancelled.clone(), super::STREAM_IDLE);
+pub(crate) fn open_remote(
+    url: &str,
+    reach: Reach,
+    title: &TitleSink,
+) -> Result<Box<dyn Source + Send>> {
+    let http = StationHttp::new(reach, title.cancelled.clone(), super::STREAM_IDLE);
     let (content_type, body) = http.open(url, |_| {})?;
     let mime = content_type
         .split(';')
@@ -272,7 +282,11 @@ impl StreamConnector {
         body_timeout: std::time::Duration,
     ) -> Self {
         Self {
-            http: StationHttp::new(title.cancelled.clone(), body_timeout),
+            http: StationHttp::new(
+                Reach::of_station(url),
+                title.cancelled.clone(),
+                body_timeout,
+            ),
             url: url.to_owned(),
             title,
             mime: None,

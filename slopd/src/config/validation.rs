@@ -216,12 +216,59 @@ pub(crate) fn validate_mount_paths(project: &ProjectCfg) -> Result<()> {
             );
         }
     }
+    refuse_nested_managed_caches(project)
+}
+
+/// Nested managed sources would live inside a cache every agent writes, and any check
+/// before bwrap mounts by path would race a link swap there.
+fn refuse_nested_managed_caches(project: &ProjectCfg) -> Result<()> {
+    let managed: Vec<_> = project
+        .mounts
+        .iter()
+        .filter(|mount| {
+            mount.mode == super::MountMode::Cache
+                && mount.from.trim().is_empty()
+                && !crate::sandbox::cache::relative(mount)
+        })
+        .map(|mount| std::path::PathBuf::from(mount_target(project, &mount.to)))
+        .collect();
+    for (index, target) in managed.iter().enumerate() {
+        if let Some(outer) = managed
+            .iter()
+            .take(index)
+            .find(|prior| target.starts_with(prior) || prior.starts_with(target))
+        {
+            bail!(
+                "Managed cache destinations {} and {} in project {:?} cannot be nested.",
+                outer.display(),
+                target.display(),
+                project.name
+            );
+        }
+    }
     Ok(())
 }
 
 #[cfg(test)]
 #[path = "validation_mount_tests.rs"]
 mod mount_tests;
+
+/// Clamp hand-edited oversized intervals so the daemon starts; API writes still refuse them.
+pub(crate) fn clamp_loaded_usage_intervals(cfg: &mut Config) {
+    let max = crate::config::MAX_USAGE_POLL_SECS;
+    let clamp = |field: &str, seconds: &mut u64| {
+        if *seconds > max {
+            tracing::warn!("usage interval {field} = {seconds} exceeds {max} seconds; using {max}");
+            *seconds = max;
+        }
+    };
+    clamp("usage_poll_secs", &mut cfg.daemon.usage_poll_secs);
+    for (key, item) in &mut cfg.daemon.usage_items {
+        if let Some(seconds) = item.interval_secs.as_mut() {
+            clamp(key, seconds);
+        }
+    }
+}
 
 pub(crate) fn validate_config(cfg: &Config) -> Result<()> {
     // Agent and host records share both the sidebar and tmux namespace. Apply the
@@ -240,6 +287,20 @@ pub(crate) fn validate_config(cfg: &Config) -> Result<()> {
         "Set a non-empty [daemon] token. Daemon authentication cannot be disabled."
     );
     crate::config::validate_project_names(&cfg.projects)?;
+    let max_poll = crate::config::MAX_USAGE_POLL_SECS;
+    for (field, seconds) in std::iter::once(("usage_poll_secs", Some(cfg.daemon.usage_poll_secs)))
+        .chain(
+            cfg.daemon
+                .usage_items
+                .iter()
+                .map(|(key, item)| (key.as_str(), item.interval_secs)),
+        )
+    {
+        anyhow::ensure!(
+            seconds.is_none_or(|seconds| seconds <= max_poll),
+            "Set the usage interval for {field} to at most {max_poll} seconds."
+        );
+    }
     cfg.daemon
         .bind
         .parse::<std::net::SocketAddr>()

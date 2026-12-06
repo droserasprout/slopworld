@@ -5,7 +5,7 @@
 //! the last one. `BoardDrag` owns the gesture; this component renders it.
 
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 import { useApp } from "../../app/context";
 import type { BoardChange } from "../../app/services/boards";
 import { HOST } from "../../app/services/tasks";
@@ -385,9 +385,12 @@ export function InlineEntry(props: {
   save: (text: string) => Promise<void>;
   close: () => void;
 }): JSX.Element {
-  const [text, setText] = createSignal(props.initial ?? "");
+  // The text starts from `initial` once: a rename elsewhere must not replace what is typed.
+  const [text, setText] = createSignal(untrack(() => props.initial) ?? "");
   const [busy, setBusy] = createSignal(false);
   let field!: HTMLInputElement | HTMLTextAreaElement;
+  // Escape discards: Chromium blurs the field as Escape's close removes it, which must not save.
+  let closing = false;
   // The field stays live while a save runs, so the next title or Escape is never lost.
   const commit = async () => {
     const typed = text();
@@ -415,6 +418,7 @@ export function InlineEntry(props: {
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
+      closing = true;
       props.close();
     } else if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -430,7 +434,7 @@ export function InlineEntry(props: {
   };
   // Without a submit button the field saves when it loses focus, like a title in place.
   const blur = () => {
-    if (!props.submit && !busy()) void commit();
+    if (!props.submit && !busy() && !closing) void commit();
   };
   return (
     <div class={["board-entry", { compact: props.compact }]}>

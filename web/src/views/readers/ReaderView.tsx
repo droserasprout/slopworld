@@ -40,7 +40,14 @@ function ReaderView(props: ViewProps) {
   const connection = useValue(hub.status);
   const path = () => props.pane.props.path ?? "";
   const scope = () => scopes().find(({ key }) => key === props.pane.props.scope);
-  const identity = createMemo(() => JSON.stringify([scope()?.root, scope()?.key, path()]));
+  // The file this pane reads: a catalog push with the same checkout and path is no change.
+  const reading = createMemo(
+    () => {
+      const current = scope();
+      return { scope: current, path: path(), key: JSON.stringify([current?.root, current?.key, path()]) };
+    },
+    { equals: (a, b) => a.key === b.key },
+  );
   const [data, setData] = createSignal<{ text: string } | { image: Uint8Array }>();
   const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
@@ -101,15 +108,14 @@ function ReaderView(props: ViewProps) {
   createEffect(themePath, (plain) => (plain ? files.themes.retain() : undefined));
 
   createEffect(
-    () => [identity(), revision(), changed(), connection().kind, generation()] as const,
-    ([target], previous) => {
-      const scope = scopes().find(({ key }) => key === props.pane.props.scope);
-      const path = props.pane.props.path ?? "";
+    () => [reading(), revision(), changed(), connection().kind, generation()] as const,
+    ([reading], previous) => {
+      const { scope, path } = reading;
       const generation = hub.generation;
       let current = true;
       const active = () => current && generation === hub.generation;
       // Keep the current document through a reload of the same path.
-      if (target !== previous?.[0]) {
+      if (reading.key !== previous?.[0].key) {
         setData(undefined);
         setSource(false);
         setActualSize(false);
@@ -149,14 +155,14 @@ function ReaderView(props: ViewProps) {
   const readerLine = () => parseLineTarget(props.pane.props.line ?? "");
   const markdown = () => isMarkdown(path()) && !source() && !readerLine();
   createEffect(
-    () => [text(), theme(), engine(), identity(), connection().kind, markdown()] as const,
-    ([text, theme, engine, , , markdown]) => {
+    () => [text(), theme(), engine(), reading(), connection().kind, markdown()] as const,
+    ([text, theme, engine, { path }, , markdown]) => {
       setHighlighted(undefined);
       setHighlightError("");
       if (!text || markdown || !hub.connected) return;
       let current = true;
       const generation = hub.generation;
-      const name = baseName(props.pane.props.path ?? "");
+      const name = baseName(path);
       const language = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : name.toLowerCase();
       void files.highlight({ text, language, engine, theme: codeTheme(engine, theme) }).then(
         (value) => {

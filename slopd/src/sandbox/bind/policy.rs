@@ -4,9 +4,9 @@
 //! Resolve effective preset paths and select existing host sources here.
 //! This module does not generate bwrap arguments or permit additional paths.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use crate::config::{Config, SessionCfg, expand};
+use crate::config::{Config, SessionCfg};
 use crate::presets::SandboxPreset;
 
 use crate::sandbox::{private_path, refused};
@@ -14,21 +14,22 @@ use crate::sandbox::{private_path, refused};
 pub(super) fn private_bind_paths(
     s: &SessionCfg,
     presets: &[&SandboxPreset],
+    environment: &crate::desktop::Environment,
 ) -> anyhow::Result<Vec<(String, String)>> {
     let mut out: Vec<(String, String)> = Vec::new();
     for pr in presets {
         for path in &pr.private {
-            let host = expand(path);
+            let host = environment.expand(path);
             if host.is_empty() {
                 continue;
             }
-            let Ok(copy) = private_path(&s.state_id, &host) else {
-                tracing::warn!(
-                    "not preparing private path for session {:?}: invalid state identity",
+            // A skipped overlay would expose the original through covering binds.
+            let copy = private_path(&s.state_id, &host).map_err(|error| {
+                anyhow::anyhow!(
+                    "cannot map private path {host} for session {:?}: {error:#}",
                     s.name
-                );
-                continue;
-            };
+                )
+            })?;
             // The host path or the prepared session-state copy must exist. Paths under /tmp/
             // never exist on the host (the skeleton mounts its own tmpfs there), but
             // Launch preparation creates the copy beforehand.
@@ -47,11 +48,14 @@ pub(super) fn private_bind_paths(
 /// Returns existing regular files that presets may share read-write into private state.
 /// Refused paths and directories are excluded so shared state cannot grant execution or reach
 /// another session's secrets.
-pub(super) fn shared_binds(presets: &[&SandboxPreset]) -> Vec<String> {
+pub(super) fn shared_binds(
+    presets: &[&SandboxPreset],
+    environment: &crate::desktop::Environment,
+) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for pr in presets {
         for path in &pr.shared {
-            let host = expand(path);
+            let host = environment.expand(path);
             if host.is_empty() || out.contains(&host) {
                 continue;
             }
@@ -72,28 +76,40 @@ pub(super) fn shared_binds(presets: &[&SandboxPreset]) -> Vec<String> {
     out
 }
 
+pub(super) struct TmuxSocketBind {
+    pub(super) source: String,
+    /// tmux refuses a socket directory others can access, so the launcher makes it 0700.
+    pub(super) guest_dir: String,
+    pub(super) target: String,
+}
+
 /// The host tmux server uses the host UID in its socket directory path.
 /// A bwrap session preserves the daemon's UID in its user namespace.
-/// For debug presets, mount the host directory at the path that tmux expects inside the session.
-/// Use a read-only mount. Clients communicate through the socket.
-pub(super) fn tmux_socket_bind(socket: &str) -> Option<(String, String)> {
-    if socket.trim().is_empty() {
+/// For debug presets, mount only slopd's socket file, read-only, where tmux expects it.
+/// The user's other tmux servers in that directory stay hidden.
+pub(super) fn tmux_socket_bind(socket: &str) -> Option<TmuxSocketBind> {
+    if socket.trim().is_empty() || socket.contains('/') {
         return None;
     }
-    let root = std::env::var_os("TMUX_TMPDIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp"));
-    let host_dir = root.join(format!("tmux-{}", nix::unistd::getuid().as_raw()));
-    if !host_dir.is_dir() || !host_dir.join(socket).exists() {
+    let uid = nix::unistd::getuid().as_raw();
+    let host_socket = crate::sandbox::paths::host_tmux_dir().join(socket);
+    // tmux creates the socket itself; refuse anything else at that name.
+    match std::fs::symlink_metadata(&host_socket) {
+        Ok(meta) if !meta.file_type().is_symlink() && !meta.is_dir() => {}
+        _ => return None,
+    }
+    let source = host_socket.to_string_lossy().into_owned();
+    if let Some(what) = refused(&source) {
+        tracing::warn!("not exposing tmux socket {source}: it reaches {what}");
         return None;
     }
-    let host_dir = host_dir.to_string_lossy().into_owned();
-    if let Some(what) = refused(&host_dir) {
-        tracing::warn!("not exposing tmux socket directory {host_dir}: it reaches {what}");
-        return None;
-    }
-    let guest_dir = format!("/tmp/tmux-{}", nix::unistd::getuid().as_raw());
-    Some((host_dir, guest_dir))
+    let guest_dir = format!("/tmp/tmux-{uid}");
+    let target = format!("{guest_dir}/{socket}");
+    Some(TmuxSocketBind {
+        source,
+        guest_dir,
+        target,
+    })
 }
 
 /// The debug capability selects individual files without mounting their parent directory.
@@ -164,11 +180,12 @@ pub(super) fn paths(
 pub(super) fn validate_private_sources<'a>(
     presets: &[&crate::presets::SandboxPreset],
     sources: impl Iterator<Item = &'a String>,
+    environment: &crate::desktop::Environment,
 ) -> anyhow::Result<()> {
     let private: Vec<_> = presets
         .iter()
         .flat_map(|preset| &preset.private)
-        .map(|path| expand(path))
+        .map(|path| environment.expand(path))
         .filter(|path| !path.is_empty())
         .collect();
     for source in sources {

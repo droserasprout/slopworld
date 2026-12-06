@@ -1,12 +1,8 @@
 //! One terminal subscription: live frames, a pinned history view, and ordered
 //! terminal input. The hub owns socket and session identity.
 //!
-//! History scrolling: the reading position is local
-//! and fractional, and the view is assembled from rows already received
-//! (`HistoryRows`), so a touchpad moves without waiting for the daemon. One capture is
-//! in flight at a time: first what the view lacks, then up to eight screens of
-//! lookahead in the direction of travel. A live pane warms the first window once so
-//! the first scroll is already local.
+//! History scrolls locally over received rows (`HistoryRows`), with up to three captures
+//! per terminal in flight within the hub's socket budget.
 
 import type { ClientPayload } from "../protocol/wire";
 import type { Frame } from "../terminal/frames";
@@ -35,6 +31,14 @@ const HISTORY_TIMEOUT_MS = 1500;
  * four per connection and drops the rest; leave one for other panes.
  */
 const HISTORY_IN_FLIGHT = 3;
+
+export interface ScrollBudget {
+  acquire(): boolean;
+  /** A capture ended. `freed` is false for one whose request never left. */
+  release(owner: TerminalFeed, freed: boolean): void;
+}
+
+const UNLIMITED: ScrollBudget = { acquire: () => true, release: () => undefined };
 let nextRequestId = 0n;
 
 const MAX_HISTORY = 10_000;
@@ -97,6 +101,7 @@ export class TerminalFeed {
   readonly #pending = new Map<bigint, { off: number; epoch: number; timer: unknown }>();
   #runId: bigint | undefined;
   #freshScreen = false;
+  #misfit = false;
   /** A saved reading position, applied to the first live frame. */
   #restore: HistoryAnchor | undefined;
 
@@ -105,6 +110,7 @@ export class TerminalFeed {
     private readonly send: (payload: ClientPayload) => boolean,
     private readonly clock: HubClock,
     private readonly scrollbackLimit: () => number | undefined,
+    private readonly scrolls: ScrollBudget = UNLIMITED,
   ) {}
 
   retain(): void {
@@ -158,6 +164,7 @@ export class TerminalFeed {
     this.#cancelScroll();
     this.#forgetRows();
     this.#freshScreen = false;
+    this.#misfit = false;
     terminalLatency.reset(this.name);
     this.#sentSize = null;
     this.#pos = 0;
@@ -174,13 +181,21 @@ export class TerminalFeed {
     const pending = this.#pending.get(frame.requestId);
     if (!pending) return;
     this.clock.clearTimeout(pending.timer);
-    this.#pending.delete(frame.requestId);
+    this.#settle(frame.requestId);
     const live = this.live.get();
     if (pending.epoch !== this.#epoch || !live) {
       this.#pump();
       return;
     }
-    if (live.altScreen || frame.cols !== live.cols || frame.rows !== live.rows) return;
+    if (live.altScreen || frame.cols !== live.cols || frame.rows !== live.rows) {
+      // Ask again once; repeated misses mean the size moved without a live frame yet.
+      if (!this.#misfit) {
+        this.#misfit = true;
+        this.#pump();
+      }
+      return;
+    }
+    this.#misfit = false;
     if (!frame.off) {
       // The daemon has no history here (cleared or too short): back to live.
       this.followLive();
@@ -199,6 +214,7 @@ export class TerminalFeed {
   }
 
   #receiveLive(frame: Frame): void {
+    this.#misfit = false;
     const previous = this.live.get();
     const shift = liveShift(previous, frame);
     const kept = this.#rows.updateLive(frame, previous, shift);
@@ -376,6 +392,10 @@ export class TerminalFeed {
     });
   }
 
+  pumpHistory(): void {
+    this.#pump();
+  }
+
   /** What the view lacks first, then lookahead; a live pane warms one window once. */
   #pump(): void {
     const live = this.live.get();
@@ -384,9 +404,8 @@ export class TerminalFeed {
     if (!max) return;
     if (!this.#pos) {
       if (this.#pending.size || this.#warmed || live.appMouse || live.rows < 2) return;
-      this.#warmed = true;
       const offset = this.#rows.prefetchOffset(0, live.rows, true, max);
-      if (offset !== undefined) this.#request(offset);
+      if (offset === undefined || this.#request(offset)) this.#warmed = true;
       return;
     }
     while (this.#pending.size < HISTORY_IN_FLIGHT) {
@@ -407,19 +426,31 @@ export class TerminalFeed {
   }
 
   #request(off: number): boolean {
+    if (!this.scrolls.acquire()) return false;
     const requestId = ++nextRequestId;
-    if (!this.send({ case: "scroll", value: { name: this.name, off, requestId } })) return false;
+    if (!this.send({ case: "scroll", value: { name: this.name, off, requestId } })) {
+      this.scrolls.release(this, false);
+      return false;
+    }
     const timer = this.clock.setTimeout(() => {
-      if (!this.#pending.delete(requestId)) return;
+      if (!this.#settle(requestId)) return;
       this.#pump();
     }, HISTORY_TIMEOUT_MS);
     this.#pending.set(requestId, { off, epoch: this.#epoch, timer });
     return true;
   }
 
+  #settle(requestId: bigint): boolean {
+    if (!this.#pending.delete(requestId)) return false;
+    this.scrolls.release(this, true);
+    return true;
+  }
+
   #cancelScroll(): void {
-    for (const pending of this.#pending.values()) this.clock.clearTimeout(pending.timer);
-    this.#pending.clear();
+    for (const [requestId, pending] of [...this.#pending]) {
+      this.clock.clearTimeout(pending.timer);
+      this.#settle(requestId);
+    }
   }
 
   #forgetRows(): void {

@@ -2,6 +2,15 @@ use super::*;
 use std::fs;
 use std::time::{Duration, SystemTime};
 
+// These tests run both deletion stages back to back.
+fn delete_stored_state(kind: &str, key: &str, sessions: &[SessionCfg]) -> Result<()> {
+    detach_stored_state(kind, key, sessions)?.remove().map(drop)
+}
+
+fn empty_trash() -> Result<usize> {
+    detach_trash()?.remove()
+}
+
 fn session(name: &str) -> SessionCfg {
     SessionCfg {
         name: name.into(),
@@ -223,7 +232,16 @@ fn deletion_rejects_owned_state_and_traversal_and_removes_only_requested_orphans
     for kind in ["active", "unknown", ""] {
         assert!(delete_stored_state(kind, &owned.state_id, &sessions).is_err());
     }
-    for bad in ["", ".", "..", "../escape", "/", ".trash", "one/two"] {
+    for bad in [
+        "",
+        ".",
+        "..",
+        "../escape",
+        "/",
+        ".trash",
+        ".deleting",
+        "one/two",
+    ] {
         for kind in ["orphan", "trash"] {
             assert!(delete_stored_state(kind, bad, &sessions).is_err());
         }
@@ -306,6 +324,127 @@ fn inventory_and_deletion_do_not_follow_symlinks() {
     assert_eq!(empty_trash().unwrap(), 1);
     assert_eq!(fs::read(outside.join("keep")).unwrap(), b"external data");
     assert_eq!(tree_size(&root.join("missing")), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn removal_repairs_owner_read_only_directories_without_following_links() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(root) = crate::test_support::isolated() else {
+        return;
+    };
+    let outside = root.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o555)).unwrap();
+    let make_read_only = |base: &Path| {
+        let module = base.join("pkg/mod/example.com@v1.0.0");
+        fs::create_dir_all(&module).unwrap();
+        fs::write(module.join("go.mod"), "module example.com").unwrap();
+        std::os::unix::fs::symlink(&outside, module.join("outside")).unwrap();
+        for dir in [module, base.join("pkg/mod"), base.join("pkg")] {
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+        }
+    };
+    let s = session("gopher");
+    let live = seed(&s);
+    make_read_only(&live.join("home"));
+    let trashed = trash_state(&s, "reset").unwrap().unwrap();
+    delete_stored_state("trash", key(&trashed), &[]).unwrap();
+    assert!(!trashed.exists());
+
+    // A tree a crashed run left in `.deleting`.
+    let leftover = detached_root().join("leftover");
+    fs::create_dir_all(&leftover).unwrap();
+    make_read_only(&leftover);
+    for leftover in leftover_detachments().unwrap() {
+        leftover.remove().unwrap();
+    }
+    assert_eq!(fs::read_dir(detached_root()).unwrap().count(), 0);
+    assert_eq!(
+        fs::metadata(&outside).unwrap().permissions().mode() & 0o777,
+        0o555
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn owner_access_repair_reaches_unlistable_directories_and_refuses_links() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let mode = |path: &Path| fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777;
+    let outside = dir.path().join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o500)).unwrap();
+    let tree = dir.path().join("tree");
+    let sealed = tree.join("sealed");
+    fs::create_dir_all(sealed.join("inner")).unwrap();
+    std::os::unix::fs::symlink(&outside, tree.join("link")).unwrap();
+    fs::set_permissions(sealed.join("inner"), fs::Permissions::from_mode(0o500)).unwrap();
+    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o000)).unwrap();
+    fs::set_permissions(&tree, fs::Permissions::from_mode(0o500)).unwrap();
+
+    grant_owner_access(&tree.join("link"));
+    assert_eq!(mode(&outside), 0o500, "a starting link is not followed");
+    grant_owner_access(&tree);
+    assert_eq!(mode(&tree), 0o700);
+    assert_eq!(mode(&sealed), 0o700, "unreadable, changed through /proc");
+    assert_eq!(mode(&sealed.join("inner")), 0o700);
+    assert_eq!(mode(&outside), 0o500, "a nested link is not followed");
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[test]
+fn dropped_detachments_are_removed() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    let s = session("abandoned");
+    seed(&s);
+    let trashed = trash_state(&s, "reset").unwrap().unwrap();
+    let detached = detach_trash().unwrap();
+    assert!(!trashed.exists());
+    assert_eq!(fs::read_dir(detached_root()).unwrap().count(), 1);
+    // No runtime here, so the removal runs inline.
+    drop(detached);
+    assert_eq!(fs::read_dir(detached_root()).unwrap().count(), 0);
+}
+
+#[test]
+fn background_removal_outlives_runtime_shutdown() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    for name in ["swept-a", "swept-b"] {
+        fs::create_dir_all(detached_root().join(name).join("tree")).unwrap();
+    }
+    // Hold removals as a huge tree would: one swept at startup, one dropped.
+    let gate = REMOVAL_GATE.lock().unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let leftovers = leftover_detachments().unwrap();
+        assert_eq!(leftovers.len(), 2);
+        let mut leftovers = leftovers.into_iter();
+        drop(leftovers.next());
+        remove_in_background(leftovers.collect());
+    });
+    let started = std::time::Instant::now();
+    runtime.shutdown_timeout(Duration::from_secs(5));
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "shutdown waited for removal"
+    );
+    assert_eq!(fs::read_dir(detached_root()).unwrap().count(), 2);
+    drop(gate);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while fs::read_dir(detached_root()).unwrap().count() > 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "removal never finished"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[test]
@@ -404,4 +543,35 @@ fn private_paths_cannot_escape_the_identity_root() {
         private_path("1111111111111111", "/tmp/example").unwrap(),
         private_path("2222222222222222", "/tmp/example").unwrap()
     );
+}
+
+#[test]
+fn detached_entries_leave_inventory_at_once_and_startup_sweeps_leftovers() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    let orphan = session("orphan");
+    let orphan_path = seed(&orphan);
+    let trashed = session("trashed");
+    seed(&trashed);
+    let archive = trash_state(&trashed, "reset").unwrap().unwrap();
+
+    let mut orphan_detached = detach_stored_state("orphan", &orphan.state_id, &[]).unwrap();
+    let trash_detached = detach_trash().unwrap();
+    assert!(!orphan_path.exists() && !archive.exists());
+    assert!(stored_states(&[], false).is_empty());
+    restore_stored_state(&archive.file_name().unwrap().to_string_lossy(), &[]).unwrap_err();
+    assert!(retained_state_identities().unwrap().is_empty());
+
+    // The process dies holding the detachment, so startup finds the staging tree.
+    orphan_detached.dir = None;
+    assert_eq!(trash_detached.remove().unwrap(), 1);
+    assert_eq!(fs::read_dir(detached_root()).unwrap().count(), 1);
+    for _ in 0..2 {
+        for leftover in leftover_detachments().unwrap() {
+            leftover.remove().unwrap();
+        }
+        assert_eq!(fs::read_dir(detached_root()).unwrap().count(), 0);
+    }
+    assert!(stored_states(&[], false).is_empty());
 }

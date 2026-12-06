@@ -1,10 +1,9 @@
-//! Library discovery, retained snapshots, catalog mutation policy, and publication.
+//! Library catalog mutation policy and publication.
 //! Session adapters retain configuration transaction and authorization guards.
 use super::{Event, Services};
-use crate::config::{Config, LibraryItemCfg, check_library_item};
+use crate::config::{Config, LibraryItemCfg, LibraryItemKind, check_library_item};
 use anyhow::{Result, anyhow, bail};
 use std::sync::Arc;
-use std::sync::Mutex;
 
 #[derive(Clone)]
 pub(crate) struct Library {
@@ -76,10 +75,6 @@ impl Library {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct LibraryCatalog {
-    snapshot: Mutex<Vec<LibraryItemCfg>>,
-}
 pub(crate) enum LibraryMutation {
     Add(LibraryItemCfg),
     Replace { name: String, item: LibraryItemCfg },
@@ -110,7 +105,11 @@ impl LibraryMutation {
                     .library
                     .get_mut(idx)
                     .ok_or_else(|| anyhow!("library item {} does not exist", sc.name))?;
+                let kind = item.kind;
                 *item = sc.clone();
+                if sc.name != name {
+                    rename_timer_references(cfg, kind, &name, &sc.name);
+                }
                 Ok(())
             }
             Self::Remove(name) => {
@@ -123,6 +122,23 @@ impl LibraryMutation {
         }
     }
 }
+// A rename follows timer references; a removal leaves them to withhold the action.
+fn rename_timer_references(cfg: &mut Config, kind: LibraryItemKind, from: &str, to: &str) {
+    for timer in cfg
+        .library
+        .iter_mut()
+        .filter_map(|item| item.timer.as_mut())
+    {
+        let reference = match kind {
+            LibraryItemKind::Prompt => &mut timer.prompt,
+            LibraryItemKind::Shell => &mut timer.shell,
+            _ => return,
+        };
+        if reference == from {
+            to.clone_into(reference);
+        }
+    }
+}
 pub(crate) trait LibraryRuntime: Sync {
     fn reload(&self) -> impl std::future::Future<Output = ()> + Send;
     fn config(&self) -> impl std::future::Future<Output = Config> + Send;
@@ -132,37 +148,9 @@ pub(crate) trait LibraryRuntime: Sync {
     ) -> impl std::future::Future<Output = Result<()>> + Send;
     fn announce_projects(&self) -> impl std::future::Future<Output = ()> + Send;
 }
-impl LibraryCatalog {
-    pub(crate) fn seed(&self, items: Vec<LibraryItemCfg>) {
-        *self.snapshot.lock().unwrap_or_else(|e| e.into_inner()) = items;
-    }
-    async fn list(&self, cfg: Config) -> Vec<LibraryItemCfg> {
-        self.accept(tokio::task::spawn_blocking(move || cfg.library).await)
-    }
-    fn accept(
-        &self,
-        result: Result<Vec<LibraryItemCfg>, tokio::task::JoinError>,
-    ) -> Vec<LibraryItemCfg> {
-        match result {
-            Ok(items) => {
-                self.seed(items.clone());
-                items
-            }
-            Err(error) => {
-                tracing::error!(
-                    "library discovery task failed; keeping its last snapshot: {error}"
-                );
-                self.snapshot
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .clone()
-            }
-        }
-    }
-}
 impl Services {
     pub(crate) async fn library(&self, cfg: Config) -> Vec<LibraryItemCfg> {
-        let mut items = self.library.list(cfg).await;
+        let mut items = cfg.library;
         self.timers.decorate(&mut items).await;
         items
     }

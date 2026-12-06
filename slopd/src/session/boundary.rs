@@ -11,6 +11,23 @@ tokio::task_local! {
     static OWNER: (usize, Arc<tokio::sync::OwnedRwLockWriteGuard<()>>);
     static READ_OWNER: (usize, Arc<tokio::sync::OwnedRwLockReadGuard<()>>);
     static REQUEST: usize;
+    static TERMINAL_READER: (usize, String);
+}
+
+/// A held terminal read. Tokio's `RwLock` is fair, so a nested read would deadlock
+/// behind a pending writer; nested work runs in [`TerminalReadGuard::scope`] instead.
+pub(crate) struct TerminalReadGuard {
+    owner: usize,
+    name: String,
+    _guard: tokio::sync::OwnedRwLockReadGuard<()>,
+}
+
+impl TerminalReadGuard {
+    pub(crate) async fn scope<F: Future>(&self, operation: F) -> F::Output {
+        TERMINAL_READER
+            .scope((self.owner, self.name.clone()), operation)
+            .await
+    }
 }
 
 /// A synchronous task-file owner inherits the active request's session guard.
@@ -58,6 +75,20 @@ impl SessionRuntime {
         named_lock(&self.terminal_boundaries, name)
     }
 
+    pub(crate) async fn terminal_read(&self, name: &str) -> TerminalReadGuard {
+        TerminalReadGuard {
+            owner: self as *const Self as usize,
+            name: name.to_owned(),
+            _guard: self.terminal_boundary(name).read_owned().await,
+        }
+    }
+
+    pub(super) fn terminal_read_held(&self, name: &str) -> bool {
+        TERMINAL_READER
+            .try_with(|(owner, held)| *owner == self as *const Self as usize && held == name)
+            .unwrap_or(false)
+    }
+
     /// Resize publication and redraw restoration serialize only within this name.
     pub(super) fn terminal_resize(&self, name: &str) -> Arc<tokio::sync::Mutex<()>> {
         named_lock(&self.terminal_resizes, name)
@@ -67,6 +98,14 @@ impl SessionRuntime {
         OWNER
             .try_with(|current| current.0 == self as *const Self as usize)
             .unwrap_or(false)
+    }
+
+    /// A shared operation cannot upgrade; optional exclusive work checks this first.
+    pub(crate) fn session_read_operation_active(&self) -> bool {
+        !self.session_write_operation_active()
+            && READ_OWNER
+                .try_with(|current| current.0 == self as *const Self as usize)
+                .unwrap_or(false)
     }
 
     pub(crate) fn session_request_active(&self) -> bool {
@@ -162,6 +201,7 @@ impl SessionRuntime {
     }
 
     /// Nested lifecycle calls share the boundary. Spawned tasks must acquire their own boundary.
+    /// Panics inside a shared operation of this runtime, which would deadlock.
     pub(crate) fn session_operation<'a, F: Future + 'a>(
         &'a self,
         operation: F,

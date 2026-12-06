@@ -17,11 +17,17 @@ import { isImage, isText } from "../files/fileTypes";
 
 const leaf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
+let latestRequest = 0;
+
 export async function openPathMenu(app: AppContext, request: TerminalPathRequest, x: number, y: number): Promise<void> {
   const {
     hub,
     services: { projects },
   } = app;
+  const id = ++latestRequest;
+  const generation = hub.generation;
+  // The menu opens at the click after daemon reads; a later click or a reconnect wins.
+  const current = () => id === latestRequest && generation === hub.generation;
   const info = hub.sessions.get().find((session) => session.name === request.session);
   if (!info?.project) return;
   const scope = projects.scopes
@@ -63,10 +69,10 @@ export async function openPathMenu(app: AppContext, request: TerminalPathRequest
       file = stat.isFile;
     }
     const prefix = scope.root.replace(/\/+$/, "") + "/";
-    if (!absolute.startsWith(prefix)) return;
+    if (!absolute.startsWith(prefix) || !current()) return;
     showPathMenu(app, { scope, path: absolute.slice(prefix.length) }, absolute, request.line, file, x, y);
   } catch (error) {
-    showActionError("Could not open the path", error);
+    if (current()) showActionError("Could not open the path", error);
   }
 }
 

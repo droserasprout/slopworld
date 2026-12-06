@@ -203,7 +203,7 @@ fn compatibility_command_aliases_are_rejected() {
 fn task_commands_require_explicit_subcommands() {
     assert_eq!(
         parse_command(&words("task wait")).unwrap_err(),
-        "task wait needs a task id"
+        "task wait needs the task ID returned by task delegate or worker spawn; it does not default to SLOPWORLD_TASK_ID"
     );
     assert_eq!(
         parse_command(&words("task show task-7")),
@@ -223,10 +223,17 @@ fn task_commands_use_the_worker_task_id_when_id_is_omitted() {
             id: "task-7".into()
         }))
     );
+    for command in ["task wait", "task cancel"] {
+        let error = parse_command_with_task_id(&words(command), task_id).unwrap_err();
+        assert!(
+            error.contains("does not default to SLOPWORLD_TASK_ID"),
+            "{error}"
+        );
+    }
     assert_eq!(
-        parse_command_with_task_id(&words("task wait"), task_id),
+        parse_command_with_task_id(&words("task wait task-9"), task_id),
         Ok(Command::Remote(RemoteCommand::Wait {
-            id: "task-7".into()
+            id: "task-9".into()
         }))
     );
     for (command, action) in [
@@ -585,10 +592,11 @@ fn inbox_filters_direction_status_and_newest_first() {
     );
     assert_eq!(ids(parse_inbox(&words("--status done")).unwrap()), ["done"]);
     parse_inbox(&words("--unknown")).unwrap_err();
+    parse_inbox(&words("--status complete")).unwrap_err();
 }
 
 #[test]
-fn task_completion_accepts_only_known_terminal_states() {
+fn task_completion_treats_only_known_terminal_states_as_final() {
     for status in ["queued", "accepted", "working"] {
         assert!(
             !task_is_terminal(&json!({
@@ -605,10 +613,7 @@ fn task_completion_accepts_only_known_terminal_states() {
             .unwrap()
         );
     }
-    assert_eq!(
-        task_is_terminal(&json!({ "task": { "status": "stalled" } })).unwrap_err(),
-        "unknown task status: stalled"
-    );
+    assert!(!task_is_terminal(&json!({ "task": { "status": "stalled" } })).unwrap());
     assert_eq!(
         task_is_terminal(&json!({})).unwrap_err(),
         "response is missing task"
@@ -725,6 +730,7 @@ fn request_sends_headers_and_supports_each_used_method() {
             &Endpoint {
                 url: String::new(),
                 token: String::new(),
+                source: None,
             },
             "caller",
             "PUT",
@@ -1103,7 +1109,7 @@ fn construction_options_reject_flags_as_values_and_accept_inline_dash_values() {
         other => panic!("unexpected {other:?}"),
     }
     parse_command_with_task_id(
-        &words("worktree create --project=-p --name=-n --base=-b --path=-d"),
+        &words("worktree create --project=-p --name=-n --base=-b --path=/-d"),
         None,
     )
     .unwrap();
@@ -1404,4 +1410,291 @@ fn read_only_card_cannot_start_a_linked_assignment() {
             .unwrap()
             .starts_with("GET /api/boards")
     );
+}
+
+#[test]
+fn wait_outlasts_dropped_connections_gateway_errors_and_unknown_statuses() {
+    use http_fixture::Response;
+    let task =
+        |status: &str| Response::Wire(format!(r#"{{"task":{{"id":"t1","status":"{status}"}}}}"#));
+    let (endpoint, server) = http_fixture::serve_responses(vec![
+        ("200 OK", task("working")),
+        ("200 OK", Response::Close),
+        (
+            "502 Bad Gateway",
+            Response::Raw("text/plain".into(), b"upstream restarting".to_vec()),
+        ),
+        (
+            "503 Service Unavailable",
+            Response::Wire(r#"{"error":"starting"}"#.into()),
+        ),
+        ("200 OK", task("reviewing")),
+        ("200 OK", task("done")),
+    ]);
+    let task = wait_for_task(&endpoint, "caller", "t1", Duration::ZERO).unwrap();
+    assert_eq!(task["task"]["status"], "done");
+    let requests = server.join().unwrap().unwrap();
+    assert_eq!(requests.matches("GET /api/tasks/t1 ").count(), 6);
+}
+
+#[test]
+fn wait_rereads_a_rotated_token_and_stops_on_an_unchanged_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("local.toml");
+    let (mut endpoint, server) = http_fixture::serve_sequence(vec![
+        ("401 Unauthorized", r#"{"error":"bad token"}"#.into()),
+        ("200 OK", r#"{"task":{"id":"t1","status":"done"}}"#.into()),
+    ]);
+    std::fs::write(
+        &path,
+        format!("url = '{}'\ntoken = 'rotated'\n", endpoint.url),
+    )
+    .unwrap();
+    endpoint.source = Some(path.clone());
+    let task = wait_for_task(&endpoint, "caller", "t1", Duration::ZERO).unwrap();
+    assert_eq!(task["task"]["status"], "done");
+    let requests = server.join().unwrap().unwrap().to_lowercase();
+    let refused = requests.find("x-slop-token: secret\r\n").unwrap();
+    let retried = requests.find("x-slop-token: rotated\r\n").unwrap();
+    assert!(refused < retried, "{requests}");
+
+    let (mut endpoint, server) =
+        http_fixture::serve("401 Unauthorized", r#"{"error":"bad token"}"#);
+    std::fs::write(
+        &path,
+        format!("url = '{}'\ntoken = 'secret'\n", endpoint.url),
+    )
+    .unwrap();
+    endpoint.source = Some(path);
+    assert_eq!(
+        wait_for_task(&endpoint, "caller", "t1", Duration::ZERO).unwrap_err(),
+        "bad token"
+    );
+    server.join().unwrap().unwrap();
+
+    let (endpoint, server) = http_fixture::serve("401 Unauthorized", r#"{"error":"bad token"}"#);
+    assert_eq!(
+        wait_for_task(&endpoint, "caller", "t1", Duration::ZERO).unwrap_err(),
+        "bad token"
+    );
+    server.join().unwrap().unwrap();
+}
+
+#[test]
+fn wait_reports_the_last_status_when_the_task_is_removed_mid_wait() {
+    let (endpoint, server) = http_fixture::serve_sequence(vec![
+        (
+            "200 OK",
+            r#"{"task":{"id":"t1","status":"working"}}"#.into(),
+        ),
+        (
+            "404 Not Found",
+            r#"{"error":"Task t1 was not found."}"#.into(),
+        ),
+    ]);
+    let error = wait_for_task(&endpoint, "caller", "t1", Duration::ZERO).unwrap_err();
+    server.join().unwrap().unwrap();
+    assert!(
+        error.contains("removed while waiting") && error.contains("last seen status was working"),
+        "{error}"
+    );
+
+    let (endpoint, server) = serve("404 Not Found", r#"{"error":"Task t1 was not found."}"#);
+    let error = wait_for_task(&endpoint, "caller", "t1", Duration::ZERO).unwrap_err();
+    server.join().unwrap().unwrap();
+    assert_eq!(error, "Task t1 was not found.");
+}
+
+#[test]
+fn task_routes_encode_ids_as_one_segment() {
+    for (command, route, response) in [
+        (
+            RemoteCommand::Task { id: "a/b".into() },
+            "GET /api/tasks/a%2Fb",
+            r#"{"task":{"id":"a/b","status":"done"}}"#,
+        ),
+        (
+            RemoteCommand::Wait {
+                id: "a?all=true".into(),
+            },
+            "GET /api/tasks/a%3Fall%3Dtrue",
+            r#"{"task":{"id":"a?all=true","status":"done"}}"#,
+        ),
+        (
+            RemoteCommand::Remove {
+                id: "x?all=true".into(),
+            },
+            "DELETE /api/tasks/x%3Fall%3Dtrue",
+            r#"{"task":{"id":"x?all=true","status":"done"}}"#,
+        ),
+        (
+            RemoteCommand::Update {
+                action: UpdateAction::Finish,
+                id: "a/b".into(),
+                note: None,
+            },
+            "POST /api/tasks/a%2Fb",
+            r#"{"task":{"id":"a/b","status":"done"}}"#,
+        ),
+        (
+            RemoteCommand::Followup {
+                id: "a/b".into(),
+                body: "check".into(),
+            },
+            "POST /api/tasks/a%2Fb/followup",
+            r#"{"ok":true}"#,
+        ),
+    ] {
+        let (endpoint, server) = serve("200 OK", response);
+        let result = command.run(&endpoint, "agent", true);
+        let request = server.join().unwrap().unwrap();
+        result.unwrap();
+        assert!(
+            request.starts_with(&format!("{route} HTTP/1.1\r\n")),
+            "{request}"
+        );
+    }
+}
+
+#[test]
+fn single_cancel_fails_for_an_absent_task_and_accepts_an_already_canceled_one() {
+    let (endpoint, server) = serve("200 OK", r#"{"absent":["t1"],"tasks":[]}"#);
+    let error = RemoteCommand::Cancel { id: "t1".into() }
+        .run(&endpoint, "agent", false)
+        .unwrap_err();
+    server.join().unwrap().unwrap();
+    assert!(error.contains("task t1 not found"), "{error}");
+
+    let (endpoint, server) = serve(
+        "200 OK",
+        r#"{"unchanged":["t1"],"tasks":[{"id":"t1","status":"canceled"}]}"#,
+    );
+    RemoteCommand::Cancel { id: "t1".into() }
+        .run(&endpoint, "agent", false)
+        .unwrap();
+    assert!(
+        server
+            .join()
+            .unwrap()
+            .unwrap()
+            .starts_with("POST /api/tasks/cancel ")
+    );
+}
+
+#[test]
+fn card_links_post_the_resolved_card_id_for_a_case_insensitive_key() {
+    for command in [
+        "worker spawn --project repo --template agent --card sw-42 review",
+        "task delegate --card sw-42 agent review",
+    ] {
+        let (endpoint, server) = http_fixture::serve_sequence(vec![
+            (
+                "200 OK",
+                r#"{"can_write":true,"boards":[{"id":"project","columns":[{"cards":[{"id":"card-1","key":"SW-42"}]}]}]}"#.into(),
+            ),
+            ("200 OK", r#"{"task":{"id":"created"}}"#.into()),
+            ("200 OK", r#"{"can_write":true,"boards":[]}"#.into()),
+        ]);
+        let Command::Remote(cmd) = parse_command(&words(command)).unwrap() else {
+            panic!("expected command")
+        };
+        cmd.run(&endpoint, "agent", true).unwrap();
+        let requests = server.join().unwrap().unwrap();
+        let link = requests.rsplit("POST /api/boards ").next().unwrap();
+        assert!(link.contains(r#""card":"card-1""#), "{link}");
+        assert!(!link.contains("sw-42"), "{link}");
+    }
+}
+
+#[test]
+fn wait_waits_for_the_descriptor_rewrite_after_a_rotation_401() {
+    // The first re-read still holds the refused token.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("local.toml");
+    let (mut endpoint, server) = http_fixture::serve_sequence(vec![
+        ("401 Unauthorized", r#"{"error":"bad token"}"#.into()),
+        ("200 OK", r#"{"task":{"id":"t1","status":"done"}}"#.into()),
+    ]);
+    let descriptor = |token: &str| format!("url = '{}'\ntoken = '{token}'\n", endpoint.url);
+    std::fs::write(&path, descriptor("secret")).unwrap();
+    endpoint.source = Some(path.clone());
+    let rotated = descriptor("rotated");
+    let rewrite = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        std::fs::write(&path, rotated).unwrap();
+    });
+    let task = wait_for_task(&endpoint, "caller", "t1", Duration::from_millis(50)).unwrap();
+    rewrite.join().unwrap();
+    assert_eq!(task["task"]["status"], "done");
+    let requests = server.join().unwrap().unwrap().to_lowercase();
+    assert!(requests.contains("x-slop-token: rotated\r\n"), "{requests}");
+}
+
+#[test]
+fn wait_fails_fast_when_the_daemon_was_never_reachable() {
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", closed.local_addr().unwrap());
+    drop(closed);
+    let endpoint = Endpoint {
+        url,
+        token: "secret".into(),
+        source: None,
+    };
+    let started = std::time::Instant::now();
+    wait_for_task(&endpoint, "caller", "t1", Duration::from_secs(1)).unwrap_err();
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn wait_rides_out_a_first_poll_daemon_or_gateway_error() {
+    use http_fixture::Response;
+    let (endpoint, server) = http_fixture::serve_responses(vec![
+        (
+            "503 Service Unavailable",
+            Response::Wire(r#"{"error":"starting"}"#.into()),
+        ),
+        (
+            "502 Bad Gateway",
+            Response::Raw("text/plain".into(), b"upstream restarting".to_vec()),
+        ),
+        (
+            "200 OK",
+            Response::Wire(r#"{"task":{"id":"t1","status":"done"}}"#.into()),
+        ),
+    ]);
+    let task = wait_for_task(&endpoint, "caller", "t1", Duration::ZERO).unwrap();
+    assert_eq!(task["task"]["status"], "done");
+    server.join().unwrap().unwrap();
+}
+
+#[test]
+fn wait_fails_fast_when_the_url_serves_an_ordinary_web_page() {
+    let (endpoint, server) = http_fixture::serve_raw("200 OK", "text/html", b"<html></html>");
+    let started = std::time::Instant::now();
+    let error = wait_for_task(&endpoint, "caller", "t1", Duration::from_secs(1)).unwrap_err();
+    assert!(error.contains("expected Protobuf"), "{error}");
+    assert!(started.elapsed() < Duration::from_secs(5));
+    server.join().unwrap().unwrap();
+}
+
+#[test]
+fn wait_follows_a_moved_descriptor_during_an_outage() {
+    use http_fixture::Response;
+    let (mut old, old_server) = http_fixture::serve_responses(vec![
+        (
+            "200 OK",
+            Response::Wire(r#"{"task":{"id":"t1","status":"working"}}"#.into()),
+        ),
+        ("200 OK", Response::Close),
+    ]);
+    let (moved, moved_server) =
+        http_fixture::serve("200 OK", r#"{"task":{"id":"t1","status":"done"}}"#);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("local.toml");
+    std::fs::write(&path, format!("url = '{}'\ntoken = 'secret'\n", moved.url)).unwrap();
+    old.source = Some(path);
+    let task = wait_for_task(&old, "caller", "t1", Duration::ZERO).unwrap();
+    assert_eq!(task["task"]["status"], "done");
+    old_server.join().unwrap().unwrap();
+    moved_server.join().unwrap().unwrap();
 }

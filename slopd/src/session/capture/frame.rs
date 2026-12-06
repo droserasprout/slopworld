@@ -11,6 +11,7 @@ pub(super) struct FrameEffects {
     screen: Option<ScreenView>,
     activity: Option<ActivityRecord>,
     announce: bool,
+    title_moved: bool,
 }
 
 pub(super) enum FrameCommit {
@@ -232,6 +233,14 @@ impl SessionRuntime {
         };
         // A newer run or frame makes this capture obsolete.
         if !previous.owns(l) {
+            // The bell went to this capture only; a newer frame supersedes just the rows.
+            if delta.bell && !l.bell && previous.same_mirror(l) {
+                l.bell = true;
+                return FrameCommit::Applied(FrameEffects {
+                    announce: true,
+                    ..FrameEffects::default()
+                });
+            }
             return FrameCommit::Superseded;
         }
         // State decay invalidates classification, not terminal output.
@@ -255,7 +264,7 @@ impl SessionRuntime {
             }
         }
         // Listed titles and newly latched bells must also reach inactive tabs.
-        effects.announce |=
+        effects.title_moved =
             shown_before.is_some_and(|before| before != super::super::views::shown_title(l));
         if delta.bell && !l.bell {
             l.bell = true;
@@ -273,7 +282,9 @@ impl SessionRuntime {
         if let Some(activity) = effects.activity {
             self.persist_activity(name, activity).await;
         }
-        if effects.announce {
+        if effects.announce
+            || (effects.title_moved && self.title_pushes.admit(tokio::time::Instant::now()))
+        {
             self.announce_sessions().await;
         }
     }

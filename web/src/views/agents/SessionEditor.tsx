@@ -7,6 +7,7 @@ import type { SessionDraft } from "../../app/services/sessions";
 import type { AgentTemplate, CommandPreset, SessionView, SettingsPreview } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { describeError } from "../../protocol/wire";
+import { sessionNameError } from "../../sidebar/agents/agentModel";
 import { copyName } from "../../ui/kit/copyName";
 import { Button, Checkbox, Field, Select, Status, TextArea, TextInput } from "../../ui/kit/Fields";
 import { openDialog } from "../../ui/kit/overlay";
@@ -176,7 +177,8 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
   const [version, setVersion] = createSignal(props.copy ? 0n : (props.template?.version ?? 0n));
   const save = useSubmission();
   const editing = props.source && props.mode === "edit";
-  const canSave = () => !save.busy() && (!props.worker || !!props.source?.worker?.parentBound);
+  const nameError = () => (props.recipe || props.worker ? null : sessionNameError(draft().name?.trim() ?? ""));
+  const canSave = () => !save.busy() && !nameError() && (!props.worker || !!props.source?.worker?.parentBound);
 
   const patch = (update: Partial<SessionDraft>) => setDraft((current) => ({ ...current, ...update }));
   const capturedCommand = () => draft().commandSnapshot as CommandPreset | undefined;
@@ -413,7 +415,7 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
               <Show when={props.template && !props.recipe}>
                 <Status>Template: {props.template?.name}. This agent copies its settings once.</Status>
               </Show>
-              <Field label={props.recipe ? "Template name" : "Name"}>
+              <Field label={props.recipe ? "Template name" : "Name"} error={nameError()}>
                 <TextInput value={draft().name} onInput={(name) => patch({ name })} />
               </Field>
               <Show

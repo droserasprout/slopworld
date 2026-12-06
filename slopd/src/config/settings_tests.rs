@@ -94,6 +94,28 @@ fn root_edits_reject_inline_sections_even_when_empty_and_malformed_settings() {
 }
 
 #[test]
+fn unrelated_patch_persists_the_startup_clamp_but_a_patched_oversized_interval_is_refused() {
+    let max = crate::config::MAX_USAGE_POLL_SECS;
+    let mut old = workspace();
+    old.daemon.usage_poll_secs = max;
+    let text = "[daemon]\nbind = '127.0.0.1:7717'\ntoken = 'secret'\nusage_poll_secs = 99999999999\n[daemon.usage_items.claude]\ninterval_secs = 99999999999\n";
+    let patch = toml::from_str("[daemon]\ntitle_min_chars = 3\n").unwrap();
+    let prepared = document::patch(&old, text, patch).unwrap();
+    crate::config::validate_config(&prepared.candidate).unwrap();
+    assert_eq!(prepared.candidate.daemon.usage_poll_secs, max);
+    assert_eq!(
+        prepared.candidate.daemon.usage_items["claude"].interval_secs,
+        Some(max)
+    );
+    let saved: Settings = toml::from_str(&prepared.text).unwrap();
+    assert_eq!(saved.daemon.usage_poll_secs, max);
+    assert_eq!(saved.daemon.title_min_chars, 3);
+    let oversized = toml::from_str("[daemon]\nusage_poll_secs = 99999999999\n").unwrap();
+    let prepared = document::patch(&old, text, oversized).unwrap();
+    assert!(crate::config::validate_config(&prepared.candidate).is_err());
+}
+
+#[test]
 fn usage_defaults_are_opt_in_with_a_two_minute_interval() {
     let defaults = crate::config::Daemon::default();
     assert_eq!(defaults.usage_poll_secs, 120);

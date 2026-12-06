@@ -110,6 +110,7 @@ def api_routes(files: dict[Path, str] | None = None) -> list[Route]:
             family = functions[-1].group(1) if functions else None
             if family not in {
                 'root_routes',
+                'root_io_routes',
                 'followup_routes',
                 'scoped_routes',
                 'shared_routes',
@@ -117,7 +118,7 @@ def api_routes(files: dict[Path, str] | None = None) -> list[Route]:
                 'snapshot_routes',
             }:
                 raise ValueError(f'unknown API route family: {family}')
-            scope = 'root-only' if family == 'root_routes' else 'scoped'
+            scope = 'root-only' if family in {'root_routes', 'root_io_routes'} else 'scoped'
             for method_match in method_pattern.finditer(body):
                 routes.append(
                     Route(
@@ -145,8 +146,8 @@ def render() -> str:
         'for encoding, errors, and authorization. `Empty` means no body.',
         '',
         'Route access groups describe middleware placement. `scoped` does not promise',
-        'access to every scoped credential: handlers also enforce permissions, and',
-        'session creation requires root. See [Authorization](api.md#authorization).',
+        'access to every scoped credential: handlers also enforce permissions.',
+        'See [Authorization](api.md#authorization).',
         '',
     ]
     routes = api_routes()

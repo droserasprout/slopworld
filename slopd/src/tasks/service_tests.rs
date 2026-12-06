@@ -708,3 +708,215 @@ fn recipient_single_and_bulk_cancellation_agree_for_every_status() {
         );
     }
 }
+
+#[test]
+fn finished_tasks_cannot_reopen_so_worker_exit_keeps_the_result() {
+    let mut f = Fixture::new();
+    let worker = f
+        .tasks
+        .create_worker(
+            "host".into(),
+            "worker".into(),
+            "work".into(),
+            "host".into(),
+            false,
+        )
+        .unwrap();
+    f.tasks
+        .update(
+            "worker",
+            "worker",
+            &worker.id,
+            Status::Done,
+            Some("result".into()),
+        )
+        .unwrap();
+    let finished = f.tasks.get("host", &worker.id).unwrap();
+    for status in [Status::Queued, Status::Accepted, Status::Working] {
+        let error = f
+            .tasks
+            .update("worker", "worker", &worker.id, status, Some("late".into()))
+            .unwrap_err();
+        assert!(error.to_string().contains("Task is finished"), "{error}");
+    }
+    assert_eq!(
+        f.tasks.get("host", &worker.id).unwrap().history,
+        finished.history
+    );
+    f.tasks
+        .fail_worker(&worker.id, "worker", "exited".into())
+        .unwrap();
+    let kept = Tasks::load_records(&f.root)
+        .unwrap()
+        .get("host", &worker.id)
+        .unwrap();
+    assert_eq!(kept.status, Status::Done);
+    assert_eq!(kept.note.as_deref(), Some("result"));
+    assert_eq!(kept.history, finished.history);
+    let revised = f
+        .tasks
+        .update(
+            "worker",
+            "worker",
+            &worker.id,
+            Status::Failed,
+            Some("revised".into()),
+        )
+        .unwrap();
+    assert_eq!(revised.status, Status::Failed);
+    assert_eq!(revised.note.as_deref(), Some("revised"));
+}
+
+fn finished_worker_task(f: &mut Fixture) -> Task {
+    let worker = f
+        .tasks
+        .create_worker(
+            "host".into(),
+            "worker".into(),
+            "work".into(),
+            "host".into(),
+            true,
+        )
+        .unwrap();
+    f.tasks
+        .update(
+            "worker",
+            "worker",
+            &worker.id,
+            Status::Done,
+            Some("first".into()),
+        )
+        .unwrap()
+}
+
+#[test]
+fn followup_reopens_a_finished_task_for_a_full_worker_cycle() {
+    let mut f = Fixture::new();
+    let task = finished_worker_task(&mut f);
+    let reopened = f
+        .tasks
+        .reopen_for_followup(&task.id, "worker", "host")
+        .unwrap();
+    assert!(reopened.is_some());
+    let open = f.tasks.get("host", &task.id).unwrap();
+    assert_eq!(open.status, Status::Queued);
+    assert_eq!(open.history.last().unwrap().sender, "host");
+    for (status, note) in [
+        (Status::Accepted, None),
+        (Status::Working, Some("fixing")),
+        (Status::Done, Some("second")),
+    ] {
+        f.tasks
+            .update("worker", "worker", &task.id, status, note.map(Into::into))
+            .unwrap();
+    }
+    let revised = Tasks::load_records(&f.root)
+        .unwrap()
+        .get("host", &task.id)
+        .unwrap();
+    assert_eq!(revised.status, Status::Done);
+    assert_eq!(revised.note.as_deref(), Some("second"));
+    let error = f
+        .tasks
+        .update("worker", "worker", &task.id, Status::Working, None)
+        .unwrap_err();
+    assert!(error.to_string().contains("Task is finished"), "{error}");
+}
+
+#[test]
+fn worker_exit_after_an_untaken_followup_reopen_restores_the_result() {
+    let mut f = Fixture::new();
+    let task = finished_worker_task(&mut f);
+    f.tasks
+        .reopen_for_followup(&task.id, "worker", "host")
+        .unwrap();
+    let reopened = f.tasks.get("host", &task.id).unwrap();
+    f.tasks
+        .fail_worker(&task.id, "worker", "worker session stopped".into())
+        .unwrap();
+    let kept = Tasks::load_records(&f.root)
+        .unwrap()
+        .get("host", &task.id)
+        .unwrap();
+    assert_eq!(kept.status, Status::Done);
+    assert_eq!(
+        kept.note.as_deref(),
+        Some("Follow-up not answered (worker session stopped). Kept the earlier result: first")
+    );
+    assert_eq!(kept.history.len(), task.history.len() + 2);
+    assert_eq!(kept.history[..reopened.history.len()], reopened.history[..]);
+    let last = kept.history.last().unwrap();
+    assert_eq!((last.sender.as_str(), last.status), ("slopd", Status::Done));
+    assert!(kept.updated_ms >= reopened.updated_ms);
+    f.tasks
+        .reopen_for_followup(&task.id, "worker", "host")
+        .unwrap();
+    f.tasks
+        .update("worker", "worker", &task.id, Status::Accepted, None)
+        .unwrap();
+    let failed = f
+        .tasks
+        .fail_worker(&task.id, "worker", "worker session stopped".into())
+        .unwrap()
+        .unwrap();
+    assert_eq!(failed.status, Status::Failed);
+}
+
+#[test]
+fn followup_reopen_leaves_open_tasks_and_checks_the_recipient() {
+    let mut f = Fixture::new();
+    let task = finished_worker_task(&mut f);
+    assert!(
+        f.tasks
+            .reopen_for_followup(&task.id, "someone-else", "host")
+            .is_err()
+    );
+    assert_eq!(f.tasks.get("host", &task.id).unwrap().status, Status::Done);
+    f.tasks
+        .reopen_for_followup(&task.id, "worker", "host")
+        .unwrap();
+    let before = f.tasks.get("host", &task.id).unwrap();
+    assert!(
+        f.tasks
+            .reopen_for_followup(&task.id, "worker", "host")
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        f.tasks.get("host", &task.id).unwrap().history,
+        before.history
+    );
+}
+
+#[test]
+fn failed_followup_delivery_restores_the_result_unless_the_worker_moved_on() {
+    let mut f = Fixture::new();
+    let task = finished_worker_task(&mut f);
+    let reopened = f
+        .tasks
+        .reopen_for_followup(&task.id, "worker", "host")
+        .unwrap()
+        .unwrap();
+    assert!(f.tasks.restore_reopened(reopened).unwrap());
+    let restored = Tasks::load_records(&f.root)
+        .unwrap()
+        .get("host", &task.id)
+        .unwrap();
+    assert_eq!(restored.status, Status::Done);
+    assert_eq!(restored.note.as_deref(), Some("first"));
+    assert_eq!(restored.history, task.history);
+
+    let reopened = f
+        .tasks
+        .reopen_for_followup(&task.id, "worker", "host")
+        .unwrap()
+        .unwrap();
+    f.tasks
+        .update("worker", "worker", &task.id, Status::Accepted, None)
+        .unwrap();
+    assert!(!f.tasks.restore_reopened(reopened).unwrap());
+    assert_eq!(
+        f.tasks.get("host", &task.id).unwrap().status,
+        Status::Accepted
+    );
+}

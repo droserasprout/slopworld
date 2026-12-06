@@ -1,0 +1,104 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readerRevisions, watchReaderFiles } from "../src/views/readers/readerRefresh";
+import { findPane } from "../src/workspace/layout";
+import { fakeApp, pagerProps } from "./fake-app";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((yes) => (resolve = yes));
+  return { promise, resolve };
+}
+
+const sweep = () => vi.advanceTimersByTimeAsync(5000);
+
+describe("reader file refresh (watchReaderFiles)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  async function setup() {
+    const fake = fakeApp();
+    await fake.connect();
+    const stop = watchReaderFiles(fake.app);
+    return { ...fake, stop };
+  }
+
+  const open = (workspace: ReturnType<typeof fakeApp>["workspace"], path: string) =>
+    workspace.open("reader", { scope: "k", path });
+
+  it("reloads a native reader in place when its file's stamp changes", async () => {
+    const { workspace, stat, stop } = await setup();
+    const pane = open(workspace, "a.md");
+    await sweep();
+    const before = readerRevisions.get().get(pane) ?? 0;
+    stat.mockResolvedValue({ isFile: true, stamp: "2" });
+    await sweep();
+    expect(readerRevisions.get().get(pane)).toBe(before + 1);
+    stop();
+  });
+
+  it("a stat that resolves after the pane changed identity is ignored", async () => {
+    const { workspace, stat, stop } = await setup();
+    const pane = open(workspace, "a.md");
+    const probe = deferred<{ isFile: boolean; stamp: string }>();
+    stat.mockReturnValueOnce(probe.promise);
+    await sweep();
+    workspace.replace(pane, "reader", { scope: "k", path: "b.md" });
+    probe.resolve({ isFile: false, stamp: "" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(findPane(workspace.layout.get()!, pane)?.pane.props.path).toBe("b.md");
+    stop();
+  });
+
+  it("a stat from a replaced connection is ignored", async () => {
+    const fake = await setup();
+    const pane = open(fake.workspace, "a.md");
+    const probe = deferred<{ isFile: boolean; stamp: string }>();
+    fake.stat.mockReturnValueOnce(probe.promise);
+    await sweep();
+    await fake.reconnect();
+    probe.resolve({ isFile: false, stamp: "" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(findPane(fake.workspace.layout.get()!, pane)).not.toBeNull();
+    fake.stop();
+  });
+
+  it("a failed pager restart keeps the old stamp so the next sweep retries", async () => {
+    const { workspace, stat, tools, stop } = await setup();
+    workspace.open("terminal", pagerProps("pager-1"));
+    await sweep();
+    stat.mockResolvedValue({ isFile: true, stamp: "2" });
+    tools.mockRejectedValue(new Error("daemon busy"));
+    await sweep();
+    expect(tools).toHaveBeenCalledTimes(1);
+    await sweep();
+    expect(tools).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it("a missing file closes only its pane", async () => {
+    const { workspace, stat, stop } = await setup();
+    const gone = open(workspace, "gone.md");
+    const kept = open(workspace, "kept.md");
+    stat.mockImplementation(async (target) =>
+      target.path === "gone.md" ? { isFile: false, stamp: "" } : { isFile: true, stamp: "1" },
+    );
+    await sweep();
+    expect(findPane(workspace.layout.get()!, gone)).toBeNull();
+    expect(findPane(workspace.layout.get()!, kept)).not.toBeNull();
+    stop();
+  });
+
+  it("checks nothing while disconnected and stops checking once disposed", async () => {
+    const fake = await setup();
+    open(fake.workspace, "a.md");
+    fake.transport.handlers!.closed("gone");
+    await sweep();
+    expect(fake.stat).not.toHaveBeenCalled();
+    await fake.reconnect();
+    await sweep();
+    expect(fake.stat).toHaveBeenCalledTimes(1);
+    fake.stop();
+    await sweep();
+    expect(fake.stat).toHaveBeenCalledTimes(1);
+  });
+});

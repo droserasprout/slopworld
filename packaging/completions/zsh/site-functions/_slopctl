@@ -943,7 +943,7 @@ _arguments "${_arguments_options[@]}" : \
 '--project=[]:PROJECT:_default' \
 '--name=[]:NAME:_default' \
 '--base=[]:BASE:_default' \
-'--path=[]:PATH:_default' \
+'--path=[Existing checkout to register; absolute, or starting with ~ or \$VAR]:PATH:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
@@ -1045,7 +1045,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (list)
 _arguments "${_arguments_options[@]}" : \
-'--status=[]:STATUS:_default' \
+'--status=[]:STATUS:(queued accepted working done failed canceled)' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--all[]' \
 '--sent[]' \
@@ -2052,7 +2052,7 @@ _slopctl_commands() {
 'board:Collaborate on project boards and archives' \
 'template:Discover and inspect agent templates' \
 'worktree:Manage project worktrees; mutations require worktree management permission' \
-'task:Manage delegated tasks; omit IDs when SLOPWORLD_TASK_ID is set' \
+'task:Manage delegated tasks; show, remove and updates default to SLOPWORLD_TASK_ID' \
 'peers:List sessions visible to the caller, including host' \
 'status:Show caller, endpoint, daemon reachability, and pending task counts' \
 'sandbox:Inspect sanitized sandbox launch plans and live process trees' \
@@ -2580,7 +2580,7 @@ _slopctl__subcmd__completions_commands() {
 _slopctl__subcmd__config_commands() {
     local commands; commands=(
 'get:Read one setting' \
-'set:Persist one setting' \
+'set:Persist one setting; pass - for daemon.token to enter it without echo or from stdin' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'slopctl config commands' commands "$@"
@@ -2594,7 +2594,7 @@ _slopctl__subcmd__config__subcmd__get_commands() {
 _slopctl__subcmd__config__subcmd__help_commands() {
     local commands; commands=(
 'get:Read one setting' \
-'set:Persist one setting' \
+'set:Persist one setting; pass - for daemon.token to enter it without echo or from stdin' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'slopctl config help commands' commands "$@"
@@ -2672,7 +2672,7 @@ _slopctl__subcmd__help_commands() {
 'board:Collaborate on project boards and archives' \
 'template:Discover and inspect agent templates' \
 'worktree:Manage project worktrees; mutations require worktree management permission' \
-'task:Manage delegated tasks; omit IDs when SLOPWORLD_TASK_ID is set' \
+'task:Manage delegated tasks; show, remove and updates default to SLOPWORLD_TASK_ID' \
 'peers:List sessions visible to the caller, including host' \
 'status:Show caller, endpoint, daemon reachability, and pending task counts' \
 'sandbox:Inspect sanitized sandbox launch plans and live process trees' \
@@ -2940,7 +2940,7 @@ _slopctl__subcmd__help__subcmd__completions_commands() {
 _slopctl__subcmd__help__subcmd__config_commands() {
     local commands; commands=(
 'get:Read one setting' \
-'set:Persist one setting' \
+'set:Persist one setting; pass - for daemon.token to enter it without echo or from stdin' \
     )
     _describe -t commands 'slopctl help config commands' commands "$@"
 }
@@ -3038,8 +3038,8 @@ _slopctl__subcmd__help__subcmd__task_commands() {
 'progress:Set an accepted task to working, with an optional note' \
 'finish:Mark a task done, with an optional result' \
 'fail:Mark a task failed, with an optional reason' \
-'followup:Send a follow-up prompt to the current worker run (requires follow-up permission)' \
-'cancel:Cancel a task without stopping its worker' \
+'followup:Send a follow-up prompt to the current worker run (requires follow-up permission); the words are the required message' \
+'cancel:Cancel a task without stopping its worker; ID is required' \
 'remove:Remove one terminal task' \
 'prune:Remove terminal tasks sent or received by the caller' \
     )
@@ -3294,8 +3294,8 @@ _slopctl__subcmd__task_commands() {
 'progress:Set an accepted task to working, with an optional note' \
 'finish:Mark a task done, with an optional result' \
 'fail:Mark a task failed, with an optional reason' \
-'followup:Send a follow-up prompt to the current worker run (requires follow-up permission)' \
-'cancel:Cancel a task without stopping its worker' \
+'followup:Send a follow-up prompt to the current worker run (requires follow-up permission); the words are the required message' \
+'cancel:Cancel a task without stopping its worker; ID is required' \
 'remove:Remove one terminal task' \
 'prune:Remove terminal tasks sent or received by the caller' \
 'help:Print this message or the help of the given subcommand(s)' \
@@ -3343,8 +3343,8 @@ _slopctl__subcmd__task__subcmd__help_commands() {
 'progress:Set an accepted task to working, with an optional note' \
 'finish:Mark a task done, with an optional result' \
 'fail:Mark a task failed, with an optional reason' \
-'followup:Send a follow-up prompt to the current worker run (requires follow-up permission)' \
-'cancel:Cancel a task without stopping its worker' \
+'followup:Send a follow-up prompt to the current worker run (requires follow-up permission); the words are the required message' \
+'cancel:Cancel a task without stopping its worker; ID is required' \
 'remove:Remove one terminal task' \
 'prune:Remove terminal tasks sent or received by the caller' \
 'help:Print this message or the help of the given subcommand(s)' \

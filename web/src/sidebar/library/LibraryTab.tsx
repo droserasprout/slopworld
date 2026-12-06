@@ -3,7 +3,7 @@
 //! its buttons. Click selects; right-click selects and opens the row menu. The + bar at
 //! the foot of the sidebar owns creation.
 
-import { createMemo, For, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, For, onSettled, Show } from "solid-js";
 import { type AppContext, useApp } from "../../app/context";
 import { Value } from "../../hub/value";
 import { formatLocal } from "../../platform/locale";
@@ -12,7 +12,7 @@ import { fail } from "../../ui/kit/failure";
 import { Icon } from "../../ui/kit/Icon";
 import { type MenuItem, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
-import { openRowMenu, primaryAction, secondaryAction, setTemporaryRoot } from "../../views/library/libraryActions";
+import { openRowMenu, primaryAction, secondaryAction } from "../../views/library/libraryActions";
 import { HeadingRow, NoteRow } from "../browse/BrowseRows";
 import { FilterSelection } from "../filterSelection";
 import type { SidebarTab } from "../registry";
@@ -155,13 +155,14 @@ function LibraryTab() {
   let list!: HTMLDivElement;
 
   onSettled(() => {
-    const releases = [library.watch(), launchCatalog.presets.retain(), projects.catalog.retain()];
+    const releases = [
+      library.watch(),
+      library.temporaryRoot.retain(),
+      launchCatalog.presets.retain(),
+      projects.catalog.retain(),
+    ];
     // Entering the tab reads every source again.
     void refreshLibrary(app).catch(() => {});
-    void app.hub.call("config", "GET").then(
-      (reply) => setTemporaryRoot(reply.metadata?.temporaryRoot ?? ""),
-      () => {},
-    );
     return () => {
       for (const release of releases) release();
     };
@@ -169,7 +170,7 @@ function LibraryTab() {
 
   const sections = createMemo(() => {
     revision();
-    const built = buildSections({
+    return buildSections({
       items: items() ?? [],
       templates: templates() ?? [],
       projects: (catalog() ?? []).map(({ project, worktrees }) => ({ project, worktrees })),
@@ -179,8 +180,10 @@ function LibraryTab() {
       kind: type(),
       projectFilter,
     });
+  });
+  // Fold All reads the shown sections from outside the component.
+  createEffect(sections, (built) => {
     shownSections = built.map(({ key }) => key);
-    return built;
   });
   const selectedRow = createMemo(() => {
     const key = selected();

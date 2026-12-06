@@ -205,6 +205,14 @@ select {
   .sidebar-bookmark.open {
     inset-inline-start: 100%;
   }
+  /* Folded, the bookmark keeps its own gutter so it never hides the first terminal columns. */
+  .sidebar-bookmark:not(.open) ~ .workspace-column .main {
+    padding-inline-start: 20px;
+  }
+  :root[data-sidebar-side="right"] .sidebar-bookmark:not(.open) ~ .workspace-column .main {
+    padding-inline-start: 0;
+    padding-inline-end: 20px;
+  }
   .sidebar-bookmark.open .icon {
     transform: scaleX(-1);
   }
@@ -462,7 +470,7 @@ select {
 .palette-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--backdrop-faint);
   display: flex;
   justify-content: center;
   align-items: flex-start;
@@ -578,6 +586,19 @@ select {
   opacity: 0.5;
   cursor: default;
 }
+.input[type="file"]::file-selector-button {
+  margin-inline-end: var(--space-3);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--fg);
+  border-radius: var(--radius-md);
+  padding: 2px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+.input[type="file"]::file-selector-button:hover {
+  background: var(--surface-3);
+}
 .btn.primary {
   background: var(--accent);
   border-color: var(--accent);
@@ -587,7 +608,7 @@ select {
 .btn.danger {
   background: var(--danger);
   border-color: var(--danger);
-  color: #fff;
+  color: var(--on-danger);
 }
 /* Filled buttons keep their fill on hover; the generic hover rule outranks them. */
 .btn.primary:hover:not(:disabled) {
@@ -734,7 +755,7 @@ select {
   position: fixed;
   inset: 0;
   z-index: 55;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--backdrop);
   display: grid;
   place-items: center;
   padding: 16px;
@@ -1275,7 +1296,7 @@ select {
   border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
   border-radius: var(--radius, 4px);
-  box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
+  box-shadow: var(--shadow-sm);
   white-space: pre-line;
   overflow-wrap: anywhere;
 }

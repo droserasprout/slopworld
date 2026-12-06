@@ -9,6 +9,7 @@ import {
   AckSchema,
   ConfigResultSchema,
   EventSchema,
+  SessionResultSchema,
   SessionsReplySchema,
   type SessionViewSchema,
   TasksReplySchema,
@@ -80,6 +81,8 @@ class TestDaemon implements Transport {
       return catalogBytes(this.sessions);
     }
     if (method === "PUT" && path.startsWith("/api/sessions/")) return this.nextUpdate ?? ack;
+    if (path.startsWith("/api/templates/"))
+      return toBinary(SessionResultSchema, create(SessionResultSchema, { ok: true, session: "derived" }));
     if (path === "/api/config") {
       return toBinary(
         ConfigResultSchema,
@@ -156,6 +159,8 @@ async function setup(initial: SessionInit[] = []) {
 describe("session handoffs", () => {
   it("opens a launch from the next pushed catalog and drops a read the push overtook", async () => {
     const { daemon, hub, sessions, clock } = await setup();
+    // The hub's own timers (the connection's backoff reset) are not the handoff's.
+    const timers = clock.timers.size;
     const older = pending<Uint8Array>();
     daemon.nextCatalog = older.promise;
     const handoff = vi.fn();
@@ -174,6 +179,34 @@ describe("session handoffs", () => {
 
     expect(handoff).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: "fresh" }));
     expect(hub.sessions.get().map(({ name }) => name)).toEqual(["fresh"]);
+    expect(clock.timers.size).toBe(timers);
+  });
+
+  it("hands off the session the daemon created from a template", async () => {
+    const { daemon, sessions } = await setup();
+    const launch = sessions.create({ name: "asked" }, "tmpl");
+    await nextTurn();
+    daemon.sessions = [agent("derived", "new")];
+    daemon.pushSessions();
+    await expect(launch).resolves.toEqual(expect.objectContaining({ name: "derived" }));
+  });
+
+  it("a launch that never appears rejects after the grace period and leaves no subscribers or timers", async () => {
+    const { daemon, hub, sessions, clock } = await setup();
+    const timers = clock.timers.size;
+    const outcome = sessions.create({ name: "ghost" }).then(
+      () => "opened",
+      (error: Error) => error.message,
+    );
+    await nextTurn();
+    expect(clock.timers.size).toBe(timers + 1);
+    clock.advance();
+    expect(await outcome).toMatch(/ghost has not appeared in the catalog/);
+    expect(clock.timers.size).toBe(0);
+    const reads = vi.spyOn(hub.sessions, "get");
+    daemon.sessions = [agent("ghost", "late")];
+    daemon.pushSessions();
+    expect(reads).not.toHaveBeenCalled();
     expect(clock.timers.size).toBe(0);
   });
 

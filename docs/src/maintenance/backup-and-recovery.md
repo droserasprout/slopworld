@@ -9,12 +9,12 @@ for sandbox limits.
 The table lists default locations for an installation without a sidecar. If the
 daemon runs remotely, back up its configuration and data on that machine. On client
 machines, also back up saved connections in
-`<CONFIG>/endpoints/`, and likes in `<DATA>/jukebox.toml`. See
+`<CONFIG>/endpoints/`. See
 [Paths and files](../reference/paths.md) for overrides, XDG locations, and sidecar paths.
 
 | Data | Default location | Include |
 | --- | --- | --- |
-| Configuration and catalogs | `~/.config/slopworld/` | `config.toml`, project records, user libraries, presets, and the entire `agent_templates/` directory including its index and generations. |
+| Configuration and catalogs | `~/.config/slopworld/` | `config.toml`, project records, user libraries, presets, `client-preferences.json` (client settings), and the entire `agent_templates/` directory including its index and generations. |
 | Workspace records and authority | `~/.local/share/slopworld/` | Agent definitions and permissions, host-shell definitions, worktree/task records, `boards.sqlite3`, `timer-state.json`, and any pending workspace recovery journal. |
 | Agent private state | `~/.local/share/slopworld/sessions/` | Tool state, history, configuration copies, and recoverable trash. |
 | Jukebox | `~/.config/slopworld/jukebox/` and `~/.local/share/slopworld/jukebox.toml` | Stations and liked songs. |
@@ -24,6 +24,7 @@ Preserve `config.toml`, which contains the authoritative daemon token.
 The daemon recreates its `endpoints/local.toml` descriptor; it cannot replace that
 configuration. Saved client connections in `endpoints/NAME.toml` must be backed up.
 Daemon caches, including activity and prompt summaries, are disposable.
+`<DATA>/browser-sessions.json` may be left out; browsers then pair again.
 
 ## Backup procedure
 

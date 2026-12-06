@@ -18,22 +18,76 @@ pub(crate) enum AuthChange {
 /// One accepted settings lock, persisted credentials, and credential invalidation epochs.
 pub(crate) struct ConfigAuthority {
     config: Arc<RwLock<Config>>,
-    grants: RwLock<crate::credentials::CredentialStore>,
+    // Writers hold this only to swap in an already persisted store.
+    grants: Arc<RwLock<crate::credentials::CredentialStore>>,
+    grants_persist: Arc<tokio::sync::Mutex<()>>,
+    #[cfg(test)]
+    grants_persist_pause: std::sync::Mutex<Option<GrantsPersistPause>>,
     auth_generation: AtomicU64,
     root_generation: AtomicU64,
     changes: broadcast::Sender<AuthChange>,
 }
+
+#[cfg(test)]
+type GrantsPersistPause = (Arc<tokio::sync::Notify>, std::sync::mpsc::Receiver<()>);
 
 impl ConfigAuthority {
     pub(crate) fn new(config: Config, grants: crate::credentials::CredentialStore) -> Self {
         let (changes, _) = broadcast::channel(16);
         Self {
             config: Arc::new(RwLock::new(config)),
-            grants: RwLock::new(grants),
+            grants: Arc::new(RwLock::new(grants)),
+            grants_persist: Default::default(),
+            #[cfg(test)]
+            grants_persist_pause: Default::default(),
             auth_generation: AtomicU64::new(0),
             root_generation: AtomicU64::new(0),
             changes,
         }
+    }
+
+    /// Persist a changed copy off the runtime, then publish it even on failure (the store rolled
+    /// itself back). The persist gate is held through publication, so cancellation is safe.
+    async fn mutate_grants<T: Send + 'static>(
+        &self,
+        change: impl FnOnce(&mut crate::credentials::CredentialStore) -> T + Send + 'static,
+    ) -> T {
+        let gate = self.grants_persist.clone().lock_owned().await;
+        let mut next = self.grants.read().await.clone();
+        let grants = self.grants.clone();
+        #[cfg(test)]
+        let pause = self
+            .grants_persist_pause
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take();
+        #[expect(
+            clippy::expect_used,
+            reason = "propagate a panic from the credential writer"
+        )]
+        tokio::task::spawn_blocking(move || {
+            let _gate = gate;
+            #[cfg(test)]
+            if let Some((reached, release)) = pause {
+                reached.notify_one();
+                release.recv().unwrap_or_default();
+            }
+            let result = change(&mut next);
+            *grants.blocking_write() = next;
+            result
+        })
+        .await
+        .expect("credential writer panicked")
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pause_grants_persist(
+        &self,
+    ) -> (Arc<tokio::sync::Notify>, std::sync::mpsc::Sender<()>) {
+        let reached = Arc::new(tokio::sync::Notify::new());
+        let (release, wait) = std::sync::mpsc::channel();
+        *self.grants_persist_pause.lock().unwrap() = Some((reached.clone(), wait));
+        (reached, release)
     }
 
     /// Return an owned snapshot so callers cannot retain the config lock across I/O.
@@ -72,6 +126,21 @@ impl ConfigAuthority {
         self.root_generation.load(Ordering::Acquire)
     }
 
+    /// Whether an admitted credential is unrevoked and, for root, unrotated since `generation`.
+    pub(crate) fn still_admits(
+        &self,
+        cap: &crate::credentials::Cap,
+        generation: Option<u64>,
+    ) -> bool {
+        cap.is_valid() && generation.is_none_or(|generation| generation == self.root_generation())
+    }
+
+    /// Read under one guard so an old generation never pairs with a new token.
+    pub(crate) async fn root_identity(&self) -> (u64, String) {
+        let config = self.read_config().await;
+        (self.root_generation(), config.daemon.token.clone())
+    }
+
     pub(crate) fn auth_generation(&self) -> u64 {
         self.auth_generation.load(Ordering::Acquire)
     }
@@ -107,10 +176,10 @@ impl ConfigAuthority {
         grantor_state_id: String,
         session_state_ids: std::collections::BTreeMap<String, String>,
     ) -> Result<String> {
-        self.grants
-            .write()
-            .await
-            .mint_persisted(grant, grantor_state_id, session_state_ids)
+        self.mutate_grants(move |grants| {
+            grants.mint_persisted(grant, grantor_state_id, session_state_ids)
+        })
+        .await
     }
     /// Lifecycle supplies a non-host identity under the session operation guard.
     pub(crate) async fn mint_launch_credential(
@@ -123,26 +192,42 @@ impl ConfigAuthority {
             "launch credential requires a stable identity"
         );
         self.revoke_launch_credentials(name).await?;
-        self.grants.write().await.mint_launch(name, state_id)
+        let (name, state_id) = (name.to_owned(), state_id.to_owned());
+        self.mutate_grants(move |grants| grants.mint_launch(&name, &state_id))
+            .await
     }
 
-    pub(crate) async fn revoke_launch_credentials(&self, name: &str) -> Result<()> {
-        let mut grants = self.grants.write().await;
-        let count = grants.count();
-        let result = grants.revoke_launch(name);
-        let changed = grants.count() < count;
-        drop(grants);
+    async fn revoke_grants_where(
+        &self,
+        revoke: impl FnOnce(&mut crate::credentials::CredentialStore) -> Result<bool> + Send + 'static,
+    ) -> Result<bool> {
+        let (result, changed) = self
+            .mutate_grants(move |grants| {
+                let count = grants.count();
+                let result = revoke(grants);
+                (result, grants.count() < count)
+            })
+            .await;
         if changed {
             self.invalidate_auth(AuthChange::CredentialsRevoked);
         }
-        result.map(|_| ())
+        result
+    }
+
+    pub(crate) async fn revoke_launch_credentials(&self, name: &str) -> Result<()> {
+        let name = name.to_owned();
+        self.revoke_grants_where(move |grants| grants.revoke_launch(&name))
+            .await
+            .map(|_| ())
     }
 
     pub(crate) async fn prune_absent_launch_credentials(
         &self,
         panes: &std::collections::HashSet<String>,
     ) -> Result<bool> {
-        self.grants.write().await.prune_absent_launches(panes)
+        let panes = panes.clone();
+        self.mutate_grants(move |grants| grants.prune_absent_launches(&panes))
+            .await
     }
 
     /// Startup only, after session adoption and before client admission.
@@ -151,10 +236,9 @@ impl ConfigAuthority {
         state_ids: &std::collections::HashMap<String, String>,
         host_sessions: &std::collections::HashSet<String>,
     ) -> Result<bool> {
-        self.grants
-            .write()
+        let (state_ids, host_sessions) = (state_ids.clone(), host_sessions.clone());
+        self.mutate_grants(move |grants| grants.prune_stale(&state_ids, &host_sessions))
             .await
-            .prune_stale(state_ids, host_sessions)
     }
     #[cfg(test)]
     pub(crate) async fn grant_count(&self) -> usize {
@@ -166,27 +250,19 @@ impl ConfigAuthority {
     }
     #[cfg(test)]
     pub(crate) async fn revoke_grants(&self, grantor: &str) -> Result<()> {
-        let mut grants = self.grants.write().await;
-        let count = grants.count();
-        let result = grants.try_revoke_grantor(grantor);
-        let changed = grants.count() < count;
-        drop(grants);
-        if changed {
-            self.invalidate_auth(AuthChange::CredentialsRevoked);
-        }
-        result.map(|_| ())
+        let grantor = grantor.to_owned();
+        self.revoke_grants_where(move |grants| grants.try_revoke_grantor(&grantor))
+            .await
+            .map(|_| ())
     }
 
     pub(crate) async fn invalidate_session_credentials(&self, name: &str) {
-        let mut grants = self.grants.write().await;
-        let count = grants.count();
-        if let Err(error) = grants.try_invalidate_session(name) {
+        let owned = name.to_owned();
+        if let Err(error) = self
+            .revoke_grants_where(move |grants| grants.try_invalidate_session(&owned))
+            .await
+        {
             tracing::error!("persisting credentials invalidated with session {name}: {error:#}");
-        }
-        let changed = grants.count() < count;
-        drop(grants);
-        if changed {
-            self.invalidate_auth(AuthChange::CredentialsRevoked);
         }
     }
 }

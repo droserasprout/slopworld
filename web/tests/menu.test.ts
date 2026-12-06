@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { FilterSelection } from "../src/sidebar/filterSelection";
 import { fileNameError } from "../src/ui/kit/fileNames";
-import { FilterSelection, MenuTree, placeRoot, placeSubmenu } from "../src/ui/kit/menuModel";
+import { MenuTree, placeRoot, placeSubmenu } from "../src/ui/kit/menuModel";
 import type { MenuItem } from "../src/ui/kit/overlay";
 
 function tree(items: readonly MenuItem[] | (() => readonly MenuItem[])) {
@@ -26,6 +27,25 @@ describe("menu keyboard", () => {
     const up = tree(rows).tree;
     key(up, "ArrowUp");
     expect(up.active.selected).toBe(4);
+  });
+
+  it("starts a selector's keyboard selection at its current value, so Enter keeps it", () => {
+    const chosen: string[] = [];
+    const options = (): MenuItem[] =>
+      ["project", "temp", "ask"].map((value) => ({
+        label: value,
+        checked: value === "temp",
+        run: () => chosen.push(value),
+      }));
+    const enter = tree(options()).tree;
+    key(enter, "Enter");
+    expect(chosen).toEqual(["temp"]);
+    const down = tree(options()).tree;
+    key(down, "ArrowDown");
+    expect(down.active.selected).toBe(2);
+    const up = tree(options()).tree;
+    key(up, "ArrowUp");
+    expect(up.active.selected).toBe(0);
   });
 
   it("advances from the hovered row and skips separators and disabled rows", () => {

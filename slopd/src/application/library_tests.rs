@@ -10,19 +10,49 @@ fn item(name: &str) -> LibraryItemCfg {
     }
 }
 
-#[tokio::test]
-async fn failed_discovery_retains_snapshot_and_next_success_replaces_it() {
-    let catalog = LibraryCatalog::default();
-    catalog.seed(vec![item("previous")]);
-    let failure = tokio::spawn(async { panic!("discovery failed") })
-        .await
-        .unwrap_err();
-    assert_eq!(catalog.accept(Err(failure))[0].name, "previous");
-    assert_eq!(
-        catalog.accept(Ok(vec![item("recovered")]))[0].name,
-        "recovered"
-    );
-    assert_eq!(catalog.snapshot.lock().unwrap()[0].name, "recovered");
+#[test]
+fn renames_follow_timer_prompt_and_shell_references() {
+    let mut cfg = Config::default();
+    LibraryMutation::Add(item("Triage"))
+        .apply(&mut cfg)
+        .unwrap();
+    let mut shell = item("Build");
+    shell.kind = LibraryItemKind::Shell;
+    shell.host = true;
+    shell.link = crate::config::LibraryItemLink::Temp;
+    cfg.library.push(shell.clone());
+    for (name, action) in [("Nightly", "prompt"), ("Spawn", "worker"), ("Run", "shell")] {
+        cfg.library.push(LibraryItemCfg {
+            name: name.into(),
+            kind: LibraryItemKind::Timer,
+            timer: Some(crate::config::TimerCfg {
+                action: action.into(),
+                prompt: "Triage".into(),
+                shell: "Build".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+    }
+    LibraryMutation::Replace {
+        name: "Triage".into(),
+        item: item("Bug triage"),
+    }
+    .apply(&mut cfg)
+    .unwrap();
+    shell.name = "Compile".into();
+    LibraryMutation::Replace {
+        name: "Build".into(),
+        item: shell,
+    }
+    .apply(&mut cfg)
+    .unwrap();
+    for timer in cfg.library.iter().filter_map(|item| item.timer.as_ref()) {
+        assert_eq!(
+            (timer.prompt.as_str(), timer.shell.as_str()),
+            ("Bug triage", "Compile")
+        );
+    }
 }
 
 #[test]

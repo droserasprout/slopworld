@@ -71,10 +71,28 @@ fn append_in(path: &Path, like: &Like) -> Result<()> {
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
+        .read(true)
         .open(path)
         .with_context(|| format!("opening {}", path.display()))?;
-    file.write_all(format(like).as_bytes())
+    // A hand-edited document may end without a newline; the new table must start a line.
+    let separator = if ends_without_newline(&mut file)? {
+        "\n"
+    } else {
+        ""
+    };
+    file.write_all(format!("{separator}{}", format(like)).as_bytes())
         .with_context(|| format!("writing {}", path.display()))
+}
+
+fn ends_without_newline(file: &mut std::fs::File) -> Result<bool> {
+    use std::io::{Read, Seek, SeekFrom};
+    if file.metadata()?.len() == 0 {
+        return Ok(false);
+    }
+    file.seek(SeekFrom::End(-1))?;
+    let mut last = [0u8];
+    file.read_exact(&mut last)?;
+    Ok(last[0] != b'\n')
 }
 
 /// Replace the document when it still reads as `original` (the editor's stale check).

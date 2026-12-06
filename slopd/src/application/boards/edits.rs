@@ -168,20 +168,21 @@ fn edit_card(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
     match e.action.as_str() {
         "title" => {
             required(&e.text, "card title")?;
+            // Unchanged saves (an editor blur) must not record activity.
             tx.execute(
-                "UPDATE cards SET title=? WHERE id=?",
+                "UPDATE cards SET title=?1 WHERE id=?2 AND title IS NOT ?1",
                 params![e.text, e.card],
             )?;
         }
         "describe" => {
             tx.execute(
-                "UPDATE cards SET description=? WHERE id=?",
+                "UPDATE cards SET description=?1 WHERE id=?2 AND description IS NOT ?1",
                 params![e.text, e.card],
             )?;
         }
         "assign" => {
             tx.execute(
-                "UPDATE cards SET assignee=? WHERE id=?",
+                "UPDATE cards SET assignee=?1 WHERE id=?2 AND assignee IS NOT ?1",
                 params![e.text.trim(), e.card],
             )?;
         }

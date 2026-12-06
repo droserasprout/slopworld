@@ -37,22 +37,23 @@ fn preserve_parse_failure(previous: &Snapshot, parsed: Snapshot) -> Snapshot {
 fn watch_anthropic_stamp(
     d: &crate::config::Daemon,
     poller: &mut Poller,
-    anthropic_creds_stamp: &mut Option<SystemTime>,
+    // Outer None: not checked yet. Inner None: checked, file absent.
+    anthropic_creds_stamp: &mut Option<Option<SystemTime>>,
     now: Instant,
 ) {
     let creds_path = PathBuf::from(crate::config::expand(&d.claude_credentials));
     let stamp = std::fs::metadata(&creds_path)
         .and_then(|md| md.modified())
         .ok();
-    if stamp != *anthropic_creds_stamp {
-        // End a retry delay early only after a failure and after the first file check.
-        // Claude Code rewrites this file when it refreshes a token.
-        // Do not let those writes control the polling rate when polls succeed.
-        if anthropic_creds_stamp.is_some() && poller.fails > 0 {
+    if Some(stamp) != *anthropic_creds_stamp {
+        // Credential rewrites end a retry delay only after a failure: Claude Code rewrites the
+        // file on token refresh, which must not drive the poll rate or cut a rate limit short.
+        let rate_limited = poller.rate_limited_until.is_some_and(|until| until > now);
+        if anthropic_creds_stamp.is_some() && poller.fails > 0 && !rate_limited {
             poller.fails = 0;
             poller.due = now;
         }
-        *anthropic_creds_stamp = stamp;
+        *anthropic_creds_stamp = Some(stamp);
     }
 }
 
@@ -111,7 +112,7 @@ const LOOK: Duration = Duration::from_secs(30);
 /// Log errors without logging each successful poll.
 pub(crate) struct UsagePollers {
     providers: [Provider; 3],
-    anthropic_creds_stamp: Option<SystemTime>,
+    anthropic_creds_stamp: Option<Option<SystemTime>>,
 }
 
 impl UsagePollers {

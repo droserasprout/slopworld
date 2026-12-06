@@ -115,6 +115,8 @@ pub struct SandboxPreset {
 
 impl SandboxPreset {
     /// Generated host-control capabilities cannot be downgraded by descriptive metadata.
+    /// Clients apply this floor themselves (`presetWarnings.ts`); the tests pin the rule here.
+    #[cfg(test)]
     pub fn warning_level(&self) -> WarningLevel {
         if self.tmux || self.daemon_config {
             WarningLevel::HostControl

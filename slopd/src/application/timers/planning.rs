@@ -10,37 +10,42 @@ pub(super) struct Plan {
     pub(super) action: TimerCfg,
 }
 
+/// Grace for delayed checks; longer gaps are downtime and are not replayed.
+pub(super) const CALENDAR_GRACE_SECS: u64 = 300;
+
 pub(super) fn scheduled(
     active: &Activation,
     record: Option<&Occurrence>,
-    previously_checked: bool,
+    previous_check: Option<u64>,
     now: u64,
     elapsed: u64,
 ) -> Option<Plan> {
     let calendar = matches!(active.trigger, Trigger::Calendar(_));
-    let due = if let Some(deadline) = active.next {
-        elapsed >= deadline
-    } else if calendar && previously_checked {
-        // Only the current wall-clock minute is eligible; no downtime backlog.
-        active
-            .trigger
-            .next_calendar(now.saturating_sub(now % 60 + 1))
-            .is_some_and(|at| {
-                at > active.calendar_after && at <= now && record.is_none_or(|r| r.calendar_at < at)
-            })
+    let (due, scheduled_at) = if let Some(deadline) = active.next {
+        (elapsed >= deadline, deadline)
+    } else if let Some(checked) = previous_check.filter(|_| calendar) {
+        // At most one occurrence, after the last check, the activation, and the last claim.
+        let after = checked
+            .max(now.saturating_sub(CALENDAR_GRACE_SECS))
+            .max(active.calendar_after)
+            .max(record.map_or(0, |r| r.calendar_at));
+        match active.trigger.next_calendar(after).filter(|at| *at <= now) {
+            Some(at) => (true, at),
+            None => (false, 0),
+        }
     } else {
-        false
+        (false, 0)
     };
     if !due {
         return None;
     }
-    let key = format!("{}:{}", active.id, active.next.unwrap_or(now / 60 * 60));
+    let key = format!("{}:{scheduled_at}", active.id);
     let claim = record.is_none_or(|r| r.key != key).then(|| {
         claimed(
             now,
             key,
             if calendar {
-                now / 60 * 60
+                scheduled_at
             } else {
                 record.map_or(0, |r| r.calendar_at)
             },

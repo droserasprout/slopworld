@@ -30,6 +30,27 @@ pub(crate) struct TaskStamp {
     incarnation: u64,
 }
 
+/// Worker-exit handling recognizes this note.
+const REOPEN_NOTE: &str = "Reopened by a follow-up.";
+
+pub(crate) struct Reopened {
+    previous: Task,
+    order: u64,
+    incarnation: u64,
+    history: usize,
+}
+
+/// A follow-up reopened a finished result and no recipient update followed.
+fn untaken_reopen(task: &Task) -> bool {
+    let [.., result, reopen] = task.history.as_slice() else {
+        return false;
+    };
+    task.status == Status::Queued
+        && reopen.status == Status::Queued
+        && reopen.note.as_deref() == Some(REOPEN_NOTE)
+        && matches!(result.status, Status::Done | Status::Failed)
+}
+
 struct Entry {
     task: Task,
     order: u64,
@@ -267,6 +288,7 @@ impl Tasks {
         note: Option<String>,
     ) -> Result<Task> {
         let entry = self.by_id.get(id).context("Task does not exist")?;
+        // The recipient owns the work, so only it may revise a final result; root acts as it.
         ensure!(
             entry.task.recipient_is(who),
             "Only the recipient can update this task."
@@ -274,6 +296,12 @@ impl Tasks {
         ensure!(
             entry.task.status != Status::Canceled,
             "Task is canceled. You cannot update it."
+        );
+        // Terminal results are final: a stray progress would let a later worker exit fail the
+        // result. Only `reopen_for_followup` reopens; another terminal status may replace it.
+        ensure!(
+            !entry.task.status.is_terminal() || status.is_terminal(),
+            "Task is finished. Report a revised result with finish or fail instead."
         );
         if status == Status::Canceled {
             let plan = CancellationPlan::prepare(entry, who, false, false)?;
@@ -283,6 +311,52 @@ impl Tasks {
         let order = entry.order;
         task.record_update(sender.into(), status, note);
         self.persist(task, order)
+    }
+
+    /// A finished task returns to `queued` so the recipient finishes it again and `task wait`
+    /// blocks; open tasks stay. The caller owns authorization.
+    pub(crate) fn reopen_for_followup(
+        &mut self,
+        id: &str,
+        expected_recipient: &str,
+        sender: &str,
+    ) -> Result<Option<Reopened>> {
+        let entry = self.by_id.get(id).context("Task is unavailable.")?;
+        ensure!(
+            entry.task.to_id == expected_recipient,
+            "Worker identity changed."
+        );
+        ensure!(entry.task.status != Status::Canceled, "Task is canceled.");
+        if !entry.task.status.is_terminal() {
+            return Ok(None);
+        }
+        let previous = entry.task.clone();
+        let (order, incarnation) = (entry.order, entry.incarnation);
+        let mut task = previous.clone();
+        task.record_update(sender.into(), Status::Queued, Some(REOPEN_NOTE.into()));
+        let history = task.history.len();
+        self.persist(task, order)?;
+        Ok(Some(Reopened {
+            previous,
+            order,
+            incarnation,
+            history,
+        }))
+    }
+
+    /// Undo a reopen whose delivery failed, unless the task changed since.
+    pub(crate) fn restore_reopened(&mut self, reopened: Reopened) -> Result<bool> {
+        let unchanged = self.by_id.get(&reopened.previous.id).is_some_and(|e| {
+            e.incarnation == reopened.incarnation
+                && e.order == reopened.order
+                && e.task.history.len() == reopened.history
+                && e.task.status == Status::Queued
+        });
+        if !unchanged {
+            return Ok(false);
+        }
+        self.persist(reopened.previous, reopened.order)?;
+        Ok(true)
     }
 
     fn cancel(
@@ -357,6 +431,24 @@ impl Tasks {
         let order = entry.order;
         if task.status.is_terminal() {
             return Ok(Some(task));
+        }
+        // The worker never took the reopened task: keep its earlier result.
+        if untaken_reopen(&task) {
+            let result = task
+                .history
+                .iter()
+                .rev()
+                .nth(1)
+                .cloned()
+                .context("missing reopened result")?;
+            let kept = match result.note {
+                Some(previous) => {
+                    format!("Follow-up not answered ({note}). Kept the earlier result: {previous}")
+                }
+                None => format!("Follow-up not answered ({note}). Kept the earlier result."),
+            };
+            task.record_update("slopd".into(), result.status, Some(kept));
+            return self.persist(task, order).map(Some);
         }
         task.record_update("slopd".into(), Status::Failed, Some(note));
         self.persist(task, order).map(Some)

@@ -133,8 +133,17 @@ impl SessionRuntime {
         tracing::warn!(session = %name, "control reader disconnected; reattaching to live pane");
         // Attachment takes the terminal writer before sampling dimensions, so a
         // resize admitted after retirement completes before the new mirror is built.
-        if let Err(error) = self.spawn_reader(name).await {
-            tracing::warn!(session = %name, "control reader recovery failed; process retained: {error}");
+        match self.spawn_reader(name).await {
+            // Output since the seeding capture is lost; ask full-screen apps to repaint.
+            Ok(true) => {
+                let manager = self.clone();
+                let name = name.to_owned();
+                tokio::spawn(async move { manager.nudge_redraw(&name).await });
+            }
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(session = %name, "control reader recovery failed; process retained: {error}");
+            }
         }
     }
 

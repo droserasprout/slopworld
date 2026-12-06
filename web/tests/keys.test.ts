@@ -42,4 +42,11 @@ describe("mapKey", () => {
     expect(mapKey(chord("Tab", "Tab", { shiftKey: true }), false)).toBe("BTab");
     expect(mapKey(chord("Enter", "Enter", { shiftKey: true }), false)).toBe("S-Enter");
   });
+
+  it("sends Alt+Enter and Alt+Escape with ESC first, and Ctrl+/ as C-_", () => {
+    expect(mapKey(chord("Enter", "Enter", { altKey: true }), false)).toBe("M-Enter");
+    expect(mapKey(chord("Escape", "Escape", { altKey: true }), false)).toBe("M-Escape");
+    expect(mapKey(chord("Enter", "Enter", { ctrlKey: true }), false)).toBe("Enter");
+    expect(mapKey(chord("/", "Slash", { ctrlKey: true }), false)).toBe("C-_");
+  });
 });

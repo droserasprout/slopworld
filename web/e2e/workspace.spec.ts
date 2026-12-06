@@ -4,8 +4,8 @@ import { request } from "node:http";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { fromBinary } from "@bufbuild/protobuf";
-import { expect, type Page, test } from "@playwright/test";
 import { ClientMessageSchema } from "../src/protocol/gen/slopworld_pb";
+import { cleaned, expect, type Page, runPaletteCommand, test } from "./fixtures";
 
 declare global {
   interface Window {
@@ -17,7 +17,6 @@ const shellName = "E2E-Shell";
 const otherShellName = "E2E-Other-Shell";
 
 test.beforeEach(async ({ page }) => {
-  page.on("pageerror", (error) => console.error(error));
   page.on("websocket", (socket) => {
     if (new URL(socket.url()).pathname === "/ws") {
       socket.on("socketerror", (error) => console.error(error));
@@ -170,10 +169,26 @@ test("the command palette splits a terminal right and closes the new pane", asyn
   const second = await groups.nth(1).boundingBox();
   expect(second!.x).toBeGreaterThan(first!.x);
 
-  // The split's new pane is focused; Shift+Escape closes it.
-  await page.keyboard.press("Shift+Escape");
+  // The split's new pane is focused; Close pane closes it.
+  await runPaletteCommand(page, "Pane: Close pane");
   await expect(page.locator(".group")).toHaveCount(1);
   await expectTerminalLine(page, "fixture-ready");
+});
+
+test("the gear brings a Settings tab hidden behind a terminal forward instead of closing it", async ({ page }) => {
+  const gear = page.getByRole("button", { name: "Settings", exact: true });
+  const topName = page.locator(".topbar-context .topbar-name");
+  await gear.click();
+  await expect(topName).toHaveText("Settings");
+  await sessionButton(page, shellName).click();
+  await expect(terminalInput(page)).toBeFocused();
+  await expect(page.locator(".settings-view")).toBeHidden();
+
+  await gear.click();
+  await expect(topName).toHaveText("Settings");
+  await expect(page.locator(".settings-view")).toBeVisible();
+  await gear.click();
+  await expect(page.locator(".settings-view")).toHaveCount(0);
 });
 
 test("an open terminal resumes after the daemon restarts", async ({ page }) => {
@@ -231,7 +246,7 @@ test("a terminal closed while reading history reopens at the same place", async 
   const reading = await badge.textContent();
 
   // Close the pane: the hub drops the subscription and keeps the reading position.
-  await page.keyboard.press("Shift+Escape");
+  await runPaletteCommand(page, "Pane: Close pane");
   await expect(terminalInput(page)).toHaveCount(0);
   await sessionButton(page, shellName).click();
   await expect(badge).toHaveText(reading!);
@@ -246,34 +261,30 @@ test("Ctrl+click on a checkout path opens the file menu and views it at the line
   const input = page.getByRole("textbox", { name: /^Terminal input for / });
   await expect(input).toBeFocused();
   const session = (await input.getAttribute("aria-label"))!.replace("Terminal input for ", "");
-  await input.pressSequentially("printf 'editable.txt:2\\n'");
-  await input.press("Enter");
-  await expectTerminalLine(page, "editable.txt:2");
+  try {
+    await input.pressSequentially("printf 'editable.txt:2\\n'");
+    await input.press("Enter");
+    await expectTerminalLine(page, "editable.txt:2");
 
-  // Find the painted row and Ctrl+click its first cell.
-  const canvas = page.locator(".pane-host:not(.hidden) canvas.terminal-canvas");
-  const y = await canvas.evaluate((element) => {
-    const canvas = element as HTMLCanvasElement;
-    const rows = window.terminalRows.get(canvas)!;
-    const baseline = [...rows].find(([, text]) => text.startsWith("editable.txt:2"))![0];
-    return (baseline * canvas.clientHeight) / canvas.height - 4;
-  });
-  await canvas.click({ position: { x: 4, y }, modifiers: ["Control"] });
-  const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitem").first()).toHaveText("Focus");
-  await expect(menu.getByRole("menuitem", { name: "View", exact: true })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "Edit", exact: true })).toBeVisible();
-  await expect(menu.getByRole("menuitem").last()).toHaveText("Copy path");
-  await menu.getByRole("menuitem", { name: "View", exact: true }).click();
-  await expect(page.locator(".topbar-context")).toContainText("editable.txt");
-
-  // Leave no project shell behind for the sidebar specs.
-  await sessionButton(page, session)
-    .click({ button: "right" })
-    .catch(() => undefined);
-  await page.request.post(`${process.env.SLOPWORLD_E2E_URL}/api/sessions/${session}/stop`, {
-    headers: { "content-type": "application/x-protobuf" },
-  });
+    const canvas = page.locator(".pane-host:not(.hidden) canvas.terminal-canvas");
+    const y = await canvas.evaluate((element) => {
+      const canvas = element as HTMLCanvasElement;
+      const rows = window.terminalRows.get(canvas)!;
+      const baseline = [...rows].find(([, text]) => text.startsWith("editable.txt:2"))![0];
+      return (baseline * canvas.clientHeight) / canvas.height - 4;
+    });
+    await canvas.click({ position: { x: 4, y }, modifiers: ["Control"] });
+    const menu = page.getByRole("menu");
+    await expect(menu.getByRole("menuitem").first()).toHaveText("Focus");
+    await expect(menu.getByRole("menuitem", { name: "View", exact: true })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Edit", exact: true })).toBeVisible();
+    await expect(menu.getByRole("menuitem").last()).toHaveText("Copy path");
+    await menu.getByRole("menuitem", { name: "View", exact: true }).click();
+    await expect(page.locator(".topbar-context")).toContainText("editable.txt");
+  } finally {
+    // Leave no project shell behind: a saved one would autostart again on a daemon restart.
+    await removeSession(page, session);
+  }
 });
 
 /** Open a project shell of its own from Add › Host shell; returns its session name. */
@@ -287,7 +298,7 @@ async function openProjectShell(page: Page): Promise<string> {
 }
 
 async function removeSession(page: Page, name: string) {
-  await page.request.delete(`${process.env.SLOPWORLD_E2E_URL}/api/sessions/${name}`);
+  await cleaned(await page.request.delete(`${process.env.SLOPWORLD_E2E_URL}/api/sessions/${name}`));
 }
 
 // Logs its size at start and on every SIGWINCH; "alt" runs it on the alternate screen.

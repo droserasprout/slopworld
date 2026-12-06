@@ -83,6 +83,53 @@ pub(super) fn push_ro_binds(a: &mut Vec<String>, bind: &BindContext<'_>) {
     for path in bind.dev {
         push_args(a, &["--dev-bind", path, path]);
     }
+    push_shadowed_ro(a, bind, |_| true);
+}
+
+/// A writable ancestor's bind hides read-only descendants from other presets; reapply them.
+/// bwrap follows links agents could plant, so reapply only while no component below the
+/// outermost writable ancestor is a link.
+fn push_shadowed_ro(a: &mut Vec<String>, bind: &BindContext<'_>, keep: impl Fn(&str) -> bool) {
+    for path in bind.ro.iter().filter(|path| keep(path)) {
+        let outermost = bind
+            .rw
+            .iter()
+            .chain(bind.dev)
+            .map(Path::new)
+            .filter(|writable| {
+                Path::new(path) != *writable && Path::new(path).starts_with(writable)
+            })
+            .min_by_key(|writable| writable.components().count());
+        let Some(writable) = outermost else {
+            continue;
+        };
+        if !plain_below(writable, Path::new(path)) {
+            tracing::warn!(
+                "not reapplying read-only {path}: a link or missing directory lies below writable {}",
+                writable.display()
+            );
+            continue;
+        }
+        push_args(a, &["--ro-bind", path, path]);
+    }
+}
+
+fn plain_below(ancestor: &Path, path: &Path) -> bool {
+    let Ok(rest) = path.strip_prefix(ancestor) else {
+        return false;
+    };
+    let mut probe = ancestor.to_path_buf();
+    for component in rest.components() {
+        let std::path::Component::Normal(name) = component else {
+            return false;
+        };
+        probe.push(name);
+        match std::fs::symlink_metadata(&probe) {
+            Ok(meta) if !meta.file_type().is_symlink() => {}
+            _ => return false,
+        }
+    }
+    true
 }
 
 /// Explicit host capabilities follow workspace and persistent /tmp mounts.
@@ -91,9 +138,10 @@ pub(super) fn push_capability_binds(a: &mut Vec<String>, bind: &BindContext<'_>)
     // Mount the debug socket after ordinary mounts so another preset's /tmp mount cannot hide it.
     // The guest retains the daemon's UID, which tmux uses in its socket path.
     if bind.tmux
-        && let Some((source, target)) = tmux_socket_bind(crate::tmux::tmux_socket())
+        && let Some(socket) = tmux_socket_bind(crate::tmux::tmux_socket())
     {
-        push_args(a, &["--ro-bind", &source, &target]);
+        push_args(a, &["--perms", "0700", "--dir", &socket.guest_dir]);
+        push_args(a, &["--ro-bind", &socket.source, &socket.target]);
     }
     if bind.daemon_config {
         for path in daemon_config_binds() {
@@ -134,6 +182,7 @@ pub(super) fn push_persistent_tmp(
                 }
             }
         }
+        push_shadowed_ro(a, bind, under_tmp);
     }
     Ok(())
 }
@@ -145,13 +194,13 @@ pub(super) fn push_private_binds(
 ) -> anyhow::Result<()> {
     // Mount private copies after preset and project mounts.
     // Each copy hides earlier mounts at the same target and blocks access to the original.
-    for (copy, host) in private_bind_paths(bind.s, bind.presets)? {
+    for (copy, host) in private_bind_paths(bind.s, bind.presets, bind.environment)? {
         push_args(a, &["--bind", &copy, &host]);
     }
 
     // Mount shared files inside private copies.
     // Bubblewrap creates the mount point without copying the host file first.
-    for path in shared_binds(bind.presets) {
+    for path in shared_binds(bind.presets, bind.environment) {
         push_args(a, &["--bind", &path, &path]);
     }
 
@@ -180,7 +229,7 @@ fn push_mount(a: &mut Vec<String>, m: &ResolvedMount) {
     }
 }
 
-pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) {
+pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) -> Vec<String> {
     let EnvArgs {
         cfg,
         home,
@@ -206,12 +255,17 @@ pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) {
     push_args(a, &["--setenv", "COLORTERM", "truecolor"]);
     push_args(a, &["--setenv", "LESSUTFCHARDEF", &pane_less_utfchardef()]);
 
+    // Every value from here on can be secret, so bwrap reads it from the launch secrets
+    // descriptor at this position; the order below is still the precedence order.
+    push_args(a, &["--args", crate::sandbox::SECRET_ARGS_FD]);
+    let mut d = Vec::new();
+
     // Keep the standard host variables needed by existing configurations after --clearenv.
     // Agents need PATH to find executables.
     let mut passed: Vec<String> = vec!["LESSUTFCHARDEF".into()];
     for (k, v) in environment.text_vars() {
         if BASE_ENV.contains(&k) || k.starts_with("LC_") {
-            push_args(a, &["--setenv", k, v]);
+            push_args(&mut d, &["--setenv", k, v]);
             passed.push(k.to_owned());
         }
     }
@@ -227,14 +281,14 @@ pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) {
         }
         passed.push(k.to_string());
         if let Some(v) = environment.get(k) {
-            push_args(a, &["--setenv", k, v]);
+            push_args(&mut d, &["--setenv", k, v]);
         }
     }
 
     // Apply preset values after inherited values so presets take precedence.
     for pr in presets {
         for (k, v) in &pr.setenv {
-            push_args(a, &["--setenv", k.as_str(), v.as_str()]);
+            push_args(&mut d, &["--setenv", k.as_str(), v.as_str()]);
         }
     }
 
@@ -242,7 +296,7 @@ pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) {
     // Apply it after host and preset values so it takes precedence.
     // Use an absolute path because Codex rejects a bare name and falls back to the account shell.
     // Shell errands still use `[defaults] shell`.
-    push_args(a, &["--setenv", "SHELL", agent_shell]);
+    push_args(&mut d, &["--setenv", "SHELL", agent_shell]);
 
     // slopd captures Pi and Codex prompts before they enter tmux.
     // Disable the project's Pi title extension in managed sessions.
@@ -252,16 +306,17 @@ pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) {
             .file_name()
             .is_some_and(|name| name == "pi")
     }) {
-        push_args(a, &["--setenv", "SLOPWORLD_PI_TITLES", "never"]);
+        push_args(&mut d, &["--setenv", "SLOPWORLD_PI_TITLES", "never"]);
     }
 
     if let Some(token) = s.daemon_token.as_deref() {
         // Set the agent token after preset values so a preset cannot replace it with the root token.
         // This also removes the need to mount endpoints/local.toml, which contains the root token.
         let url = crate::endpoint::url_for(&cfg.daemon.bind);
-        push_args(a, &["--setenv", "SLOPD_URL", &url]);
-        push_args(a, &["--setenv", "SLOPD_TOKEN", token]);
+        push_args(&mut d, &["--setenv", "SLOPD_URL", &url]);
+        push_args(&mut d, &["--setenv", "SLOPD_TOKEN", token]);
     }
+    d
 }
 
 /// The host's `/etc/resolv.conf` often points to a file in `/run`, which the sandbox does not mount.

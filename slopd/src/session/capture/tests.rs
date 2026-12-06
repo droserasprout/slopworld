@@ -375,6 +375,7 @@ async fn metadata_only_frame_updates_the_screen_and_emits_no_content_change() {
 
     manager.apply_frame("agent", frame(1, "old", false)).await;
     while events.try_recv().is_ok() {}
+    title_push_interval_passed(&manager);
     manager.apply_frame("agent", frame(4, "new", true)).await;
 
     let live = manager.live.read().await;
@@ -392,8 +393,17 @@ async fn metadata_only_frame_updates_the_screen_and_emits_no_content_change() {
     assert!(events.try_recv().is_err());
 }
 
+fn title_push_interval_passed(manager: &SessionRuntime) {
+    let now = tokio::time::Instant::now();
+    let interval = crate::session::title_pushes::TITLE_PUSH_INTERVAL;
+    manager
+        .title_pushes
+        .published(now.checked_sub(interval).unwrap_or(now));
+}
+
 #[tokio::test]
 async fn title_animation_announces_sessions_only_when_the_listed_title_changes() {
+    use crate::session::title_pushes::TITLE_PUSH_INTERVAL;
     for (label, announced) in [(None, true), (Some("Named"), false)] {
         let manager = crate::session::test_manager(Config::default());
         manager.live.write().await.insert(
@@ -412,20 +422,37 @@ async fn title_animation_announces_sessions_only_when_the_listed_title_changes()
             title: title.into(),
             ..test_frame("same", 7)
         };
+        let lists = |events: &mut tokio::sync::broadcast::Receiver<_>| {
+            std::iter::from_fn(|| events.try_recv().ok())
+                .filter(|event: &std::sync::Arc<crate::application::EventMessage>| {
+                    matches!(event.event(), Event::Sessions { .. })
+                })
+                .count()
+        };
         // Settle the activity transition first, so only the title moves afterwards.
         manager.apply_frame("agent", frame("⠋ Working")).await;
         manager.apply_frame("agent", frame("⠙ Working")).await;
+        title_push_interval_passed(&manager);
         while events.try_recv().is_ok() {}
 
         manager.apply_frame("agent", frame("⠹ Working")).await;
-
         assert!(
             matches!(events.try_recv(), Ok(event) if matches!(event.event(), Event::Screen { .. }))
         );
-        let sessions = std::iter::from_fn(|| events.try_recv().ok())
-            .filter(|event| matches!(event.event(), Event::Sessions { .. }))
-            .count();
-        assert_eq!(sessions > 0, announced, "label {label:?}");
+        assert_eq!(lists(&mut events) > 0, announced, "label {label:?}");
+
+        for step in 0..20 {
+            let spinner = ["⠸ Working", "⠼ Working"][step % 2];
+            manager.apply_frame("agent", frame(spinner)).await;
+        }
+        assert_eq!(lists(&mut events), 0, "label {label:?}");
+        assert_eq!(
+            manager
+                .title_pushes
+                .take_due(tokio::time::Instant::now() + TITLE_PUSH_INTERVAL),
+            announced,
+            "label {label:?}"
+        );
     }
 }
 
@@ -725,6 +752,50 @@ async fn control_read_failures_reach_the_attach_boundary() {
     let mut receiver = spawn_control_reader(master);
     let error = wait_for_control_attach(&mut receiver).await.unwrap_err();
     assert!(error.downcast_ref::<std::io::Error>().is_some());
+}
+
+#[tokio::test]
+async fn resize_during_a_render_keeps_frame_rows_and_the_bell() {
+    let manager = crate::session::test_manager(Config::default());
+    let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
+    let mut row = Live::new(
+        SessionCfg {
+            name: "agent".into(),
+            ..Default::default()
+        },
+        TitleCapture::default(),
+    );
+    row.role = SessionRole::Agent(AgentLifetime::Temporary);
+    row.set_state(State::Working);
+    row.capture.emu = Some(emu.clone());
+    manager.live.write().await.insert("agent".into(), row);
+    let reached = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    *manager.frame_commit_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    emu.lock().unwrap().feed(b"output\x07");
+    let capture = manager.render_and_broadcast("agent", &emu);
+    tokio::pin!(capture);
+    tokio::select! { () = reached.notified() => {}, () = capture.as_mut() => panic!("capture finished before resize") }
+    let resize = {
+        let manager = manager.clone();
+        tokio::spawn(async move { manager.resize("agent", 100, 30).await })
+    };
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while manager.live.read().await["agent"].rows != 30 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    release.notify_one();
+    capture.await;
+    resize.await.unwrap().unwrap();
+
+    let live = manager.live.read().await;
+    let screen = live["agent"].screen.as_ref().unwrap();
+    assert_eq!(screen.lines.len(), usize::from(screen.rows));
+    assert_eq!((screen.cols, screen.rows), (100, 30));
+    assert!(live["agent"].bell, "the superseded capture's bell was lost");
 }
 
 #[tokio::test]

@@ -108,7 +108,13 @@ function runFileAction(app: AppContext, target: FileTarget, action: LibraryItem)
   const files = app.services.files;
   const path = checkoutPath(target.scope.root, target.path);
   if (!path) return;
-  const command = fileActionCommand(action.command ?? "", path, target.path || null);
+  let command: string;
+  try {
+    command = fileActionCommand(action.command ?? "", path, target.path || null);
+  } catch (error) {
+    fail("File action failed", error);
+    return;
+  }
   const name = action.name || "File action";
   const show = () => {
     void files.runAction(target, command).then(
@@ -263,7 +269,7 @@ export function fileMenu(
 /** Reveal a path in the Files tab. */
 export function focusInFiles(app: AppContext, target: FileTarget): void {
   app.services.files.reveal(target);
-  app.workspace.openSidebarTab("files");
+  app.workspace.revealSidebarTab("files");
 }
 
 /** An open-file row: the file menu plus Focus in Files and Diff (`FilesActions.ReaderMenu`). */

@@ -116,6 +116,9 @@ pub enum TitlePolicy {
     Always,
 }
 
+/// Largest accepted usage poll interval, matching the settings client's limit.
+pub(crate) const MAX_USAGE_POLL_SECS: u64 = (1 << 31) - 1;
+
 fn default_usage_poll() -> u64 {
     DEFAULT_USAGE_POLL_SECS
 }

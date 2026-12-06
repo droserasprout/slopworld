@@ -82,6 +82,7 @@ struct RenderCache {
     activity_hash: u64,
     display_offset: usize,
     alt_screen: Option<bool>,
+    scrolled: u64,
     valid: bool,
 }
 
@@ -98,6 +99,7 @@ impl RenderCache {
             activity_hash: 0,
             display_offset: 0,
             alt_screen: None,
+            scrolled: 0,
             valid: false,
         }
     }
@@ -275,85 +277,100 @@ impl SessionEmu {
         let mut plain = Vec::with_capacity(bytes.len());
         for &byte in bytes {
             let state = std::mem::replace(&mut self.tmux_title, TmuxTitleState::Ground);
-            self.tmux_title = match state {
-                TmuxTitleState::Ground if byte == 0x1b => TmuxTitleState::Escape,
-                TmuxTitleState::Ground => {
-                    plain.push(byte);
-                    TmuxTitleState::Ground
-                }
-                TmuxTitleState::Escape if byte == b'k' => {
-                    self.feed_plain(&plain);
-                    plain.clear();
-                    TmuxTitleState::Body(Vec::new())
-                }
-                TmuxTitleState::Escape if matches!(byte, b'_' | b'^' | b'X') => {
-                    TmuxTitleState::ControlString {
-                        title: None,
-                        escape: false,
-                    }
-                }
-                TmuxTitleState::Escape if byte == 0x1b => {
-                    plain.push(0x1b);
-                    TmuxTitleState::Escape
-                }
-                TmuxTitleState::Escape => {
-                    plain.extend_from_slice(&[0x1b, byte]);
-                    TmuxTitleState::Ground
-                }
-                TmuxTitleState::Body(title) if byte == 0x1b => TmuxTitleState::BodyEscape(title),
-                TmuxTitleState::Body(_) if matches!(byte, 0x18 | 0x1a) => TmuxTitleState::Ground,
-                TmuxTitleState::Body(mut title) => {
-                    if title.len() < TMUX_TITLE_MAX {
-                        title.push(byte);
-                        TmuxTitleState::Body(title)
-                    } else {
-                        recover_tmux_title(&mut plain, &title, &[byte]);
-                        TmuxTitleState::Ground
-                    }
-                }
-                TmuxTitleState::BodyEscape(title) if byte == b'\\' => {
-                    self.finish_tmux_title(&title);
-                    TmuxTitleState::Ground
-                }
-                TmuxTitleState::BodyEscape(title) if matches!(byte, b'_' | b'^' | b'X' | b'P') => {
-                    TmuxTitleState::ControlString {
-                        title: Some(title),
-                        escape: false,
-                    }
-                }
-                TmuxTitleState::BodyEscape(_) if matches!(byte, 0x18 | 0x1a) => {
-                    TmuxTitleState::Ground
-                }
-                TmuxTitleState::BodyEscape(mut title) if byte == 0x1b => {
-                    if title.len() < TMUX_TITLE_MAX {
-                        title.push(0x1b);
-                        TmuxTitleState::BodyEscape(title)
-                    } else {
-                        recover_tmux_title(&mut plain, &title, &[0x1b, 0x1b]);
-                        TmuxTitleState::Ground
-                    }
-                }
-                TmuxTitleState::BodyEscape(mut title) => {
-                    if title.len().saturating_add(2) <= TMUX_TITLE_MAX {
-                        title.extend_from_slice(&[0x1b, byte]);
-                        TmuxTitleState::Body(title)
-                    } else {
-                        recover_tmux_title(&mut plain, &title, &[0x1b, byte]);
-                        TmuxTitleState::Ground
-                    }
-                }
-                TmuxTitleState::ControlString { title, escape }
-                    if (escape && byte == b'\\') || matches!(byte, 0x18 | 0x1a) =>
-                {
-                    title.map_or(TmuxTitleState::Ground, TmuxTitleState::Body)
-                }
-                TmuxTitleState::ControlString { title, .. } => TmuxTitleState::ControlString {
-                    title,
-                    escape: byte == 0x1b,
-                },
-            };
+            self.tmux_title = self.step_tmux_title(state, byte, &mut plain);
         }
         self.feed_plain(&plain);
+    }
+
+    fn step_tmux_title(
+        &mut self,
+        state: TmuxTitleState,
+        byte: u8,
+        plain: &mut Vec<u8>,
+    ) -> TmuxTitleState {
+        match state {
+            TmuxTitleState::Ground if byte == 0x1b => TmuxTitleState::Escape,
+            TmuxTitleState::Ground => {
+                plain.push(byte);
+                TmuxTitleState::Ground
+            }
+            TmuxTitleState::Escape if byte == b'k' => {
+                self.feed_plain(plain);
+                plain.clear();
+                TmuxTitleState::Body(Vec::new())
+            }
+            TmuxTitleState::Escape if matches!(byte, b'_' | b'^' | b'X') => {
+                TmuxTitleState::ControlString {
+                    title: None,
+                    escape: false,
+                }
+            }
+            TmuxTitleState::Escape if byte == 0x1b => {
+                plain.push(0x1b);
+                TmuxTitleState::Escape
+            }
+            TmuxTitleState::Escape => {
+                plain.extend_from_slice(&[0x1b, byte]);
+                TmuxTitleState::Ground
+            }
+            TmuxTitleState::Body(title) if byte == 0x1b => TmuxTitleState::BodyEscape(title),
+            TmuxTitleState::Body(_) if matches!(byte, 0x18 | 0x1a) => TmuxTitleState::Ground,
+            TmuxTitleState::Body(mut title) => {
+                if title.len() < TMUX_TITLE_MAX {
+                    title.push(byte);
+                    TmuxTitleState::Body(title)
+                } else {
+                    recover_tmux_title(plain, &title, &[byte]);
+                    TmuxTitleState::Ground
+                }
+            }
+            TmuxTitleState::BodyEscape(title) if byte == b'\\' => {
+                self.finish_tmux_title(&title);
+                TmuxTitleState::Ground
+            }
+            TmuxTitleState::BodyEscape(title) if matches!(byte, b'_' | b'^' | b'X' | b'P') => {
+                TmuxTitleState::ControlString {
+                    title: Some(title),
+                    escape: false,
+                }
+            }
+            TmuxTitleState::BodyEscape(_) if matches!(byte, 0x18 | 0x1a) => TmuxTitleState::Ground,
+            TmuxTitleState::BodyEscape(mut title) if byte == 0x1b => {
+                if title.len() < TMUX_TITLE_MAX {
+                    title.push(0x1b);
+                    TmuxTitleState::BodyEscape(title)
+                } else {
+                    recover_tmux_title(plain, &title, &[0x1b, 0x1b]);
+                    TmuxTitleState::Ground
+                }
+            }
+            TmuxTitleState::BodyEscape(mut title) => {
+                if title.len().saturating_add(2) <= TMUX_TITLE_MAX {
+                    title.extend_from_slice(&[0x1b, byte]);
+                    TmuxTitleState::Body(title)
+                } else {
+                    recover_tmux_title(plain, &title, &[0x1b, byte]);
+                    TmuxTitleState::Ground
+                }
+            }
+            TmuxTitleState::ControlString { title, escape }
+                if (escape && byte == b'\\') || matches!(byte, 0x18 | 0x1a) =>
+            {
+                title.map_or(TmuxTitleState::Ground, TmuxTitleState::Body)
+            }
+            // Like tmux, any ESC ends an APC/PM/SOS string and starts the next sequence.
+            TmuxTitleState::ControlString {
+                title,
+                escape: true,
+            } => {
+                let resumed = title.map_or(TmuxTitleState::Escape, TmuxTitleState::BodyEscape);
+                self.step_tmux_title(resumed, byte, plain)
+            }
+            TmuxTitleState::ControlString { title, .. } => TmuxTitleState::ControlString {
+                title,
+                escape: byte == 0x1b,
+            },
+        }
     }
 
     /// A pager can clear the viewport before tmux has delivered its replacement rows.
@@ -787,20 +804,56 @@ impl SessionEmu {
                 self.render_cache.content_hash = hash_rows(&self.render_cache.row_hashes);
                 self.render_cache.activity_hash = hash_rows(&self.render_cache.activity_row_hashes);
             }
+            self.render_cache.scrolled = self.scrolled.0;
         }
         (serialized_rows, cells_inspected)
     }
 
+    /// Rows matching their scrolled or unmoved predecessor keep its `Arc`, which socket
+    /// deltas compare by pointer. Returns the rows serialized.
     fn rebuild_render_cache(&mut self, display_offset: usize, alt_screen: bool) -> u64 {
         let grid = self.capture_visible_grid();
-        let mut lines = Vec::with_capacity(self.rows as usize);
-        let mut row_hashes = Vec::with_capacity(self.rows as usize);
-        for row in &grid {
-            let line: Arc<str> = Arc::from(serialize_row(row));
+        let rows = self.rows as usize;
+        let previous = std::mem::replace(&mut self.render_cache, RenderCache::new());
+        // An invalidated cache may hold cells its rows were not serialized from.
+        let reusable = previous.valid
+            && previous.cols == self.cols
+            && previous.rows == self.rows
+            && previous.display_offset == display_offset
+            && previous.alt_screen == Some(alt_screen);
+        let moved = usize::try_from(self.scrolled.0.saturating_sub(previous.scrolled))
+            .unwrap_or(usize::MAX);
+        let mut lines = Vec::with_capacity(rows);
+        let mut row_hashes = Vec::with_capacity(rows);
+        let mut activity_row_hashes = Vec::with_capacity(rows);
+        let mut serialized = 0;
+        for (row, cells) in grid.iter().enumerate() {
+            let kept = reusable
+                .then(|| {
+                    [row.checked_add(moved), Some(row)]
+                        .into_iter()
+                        .flatten()
+                        .find(|&old| previous.cells.get(old) == Some(cells))
+                })
+                .flatten();
+            if let Some(old) = kept
+                && let (Some(line), Some(&row_hash), Some(&activity)) = (
+                    previous.lines.get(old),
+                    previous.row_hashes.get(old),
+                    previous.activity_row_hashes.get(old),
+                )
+            {
+                lines.push(Arc::clone(line));
+                row_hashes.push(row_hash);
+                activity_row_hashes.push(activity);
+                continue;
+            }
+            let line: Arc<str> = Arc::from(serialize_row(cells));
             row_hashes.push(hash_row(&line));
+            activity_row_hashes.push(activity_row_hash(cells));
             lines.push(line);
+            serialized += 1;
         }
-        let activity_row_hashes: Vec<_> = grid.iter().map(|row| activity_row_hash(row)).collect();
         self.render_cache = RenderCache {
             cols: self.cols,
             rows: self.rows,
@@ -812,9 +865,10 @@ impl SessionEmu {
             row_hashes,
             display_offset,
             alt_screen: Some(alt_screen),
+            scrolled: self.scrolled.0,
             valid: true,
         };
-        self.rows as u64
+        serialized
     }
 }
 

@@ -63,6 +63,7 @@ fn recovered_activity_is_kept_only_for_durable_workers() {
                 tmux_host: None,
                 activity: None,
                 current_path: None,
+                agent_state: None,
                 reader: None,
             },
             host_project: String::new(),
@@ -287,6 +288,42 @@ async fn surviving_worker_cannot_replace_a_different_saved_identity() {
 }
 
 #[tokio::test]
+async fn surviving_agent_pane_cannot_be_adopted_by_a_different_durable_identity() {
+    use super::*;
+    let socket = crate::test_support::TmuxSocket::new();
+    let cfg = Config {
+        sessions: vec![SessionCfg {
+            name: "foo".into(),
+            state_id: "2222222222222222".into(),
+            autostart: false,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let manager = crate::session::test_manager_with_socket(cfg.clone(), socket.path.clone());
+    for (launched, adopted) in [(Some("1111111111111111"), false), (None, true)] {
+        manager
+            .tmux
+            .spawn("foo", "/tmp", 80, 24, &["sleep".into(), "60".into()], false)
+            .await
+            .unwrap();
+        if let Some(state_id) = launched {
+            manager
+                .tmux
+                .set_agent_state_id("foo", state_id)
+                .await
+                .unwrap();
+        }
+        manager.live.write().await.clear();
+        manager
+            .session_operation(manager.adopt_orphans(&cfg))
+            .await
+            .unwrap();
+        assert_eq!(manager.tmux.exists("foo").await, adopted, "{launched:?}");
+    }
+}
+
+#[tokio::test]
 async fn surviving_host_cannot_be_adopted_as_a_configured_agent_at_startup() {
     use super::*;
     let socket = crate::test_support::TmuxSocket::new();
@@ -380,6 +417,7 @@ fn adoption_restores_reader_context_without_putting_it_in_agent_configuration() 
             tmux_host: None,
             activity: None,
             current_path: None,
+            agent_state: None,
             reader: Some(metadata.clone()),
         },
         identity: AdoptionIdentity::Host(SessionRole::HostAction),
@@ -443,6 +481,7 @@ fn host_adoption_uses_saved_catalog_for_lifetime_and_never_restores_agent_activi
                     state_since: 123,
                 }),
                 current_path: None,
+                agent_state: None,
                 reader: None,
             },
             &crate::session::test_manager(cfg.clone()).activity_cache,
@@ -487,6 +526,7 @@ fn worker_recovery_replaces_stale_host_role_and_directory() {
                 tmux_host: None,
                 activity: None,
                 current_path: None,
+                agent_state: None,
                 reader: None,
             },
             &manager.activity_cache,

@@ -180,7 +180,7 @@ fn no_shipped_preset_asks_for_something_refused() {
             .chain(&pr.private)
             .chain(&pr.seed)
         {
-            let full = expand(path);
+            let full = crate::config::expand(path);
             if full.is_empty() {
                 continue; // an unset $VAR, which `paths` drops anyway
             }
@@ -226,6 +226,21 @@ fn preset_validation_covers_private_seed_skip_and_shared_paths() {
     assert!(error.contains("skip path"), "{error}");
 
     drop(std::fs::remove_dir_all(&root));
+}
+
+#[test]
+fn private_roots_reject_parent_components() {
+    let p = SandboxPreset {
+        name: "tool".into(),
+        private: vec!["/opt/tool/x/../y".into()],
+        ..Default::default()
+    };
+    let table = Table {
+        sandbox: vec![p.clone()],
+        commands: Vec::new(),
+    };
+    let error = validate_preset(&p, &table).unwrap_err().to_string();
+    assert!(error.contains("must not contain '..'"), "{error}");
 }
 
 #[test]
@@ -392,6 +407,8 @@ fn private_storage_overlap_is_rejected_even_when_host_aliases_are_disjoint() {
         host.to_string_lossy().into_owned(),
         host.join("alias/child").to_string_lossy().into_owned(),
     ];
-    assert!(validate_private_roots(roots.iter()).is_err());
+    assert!(
+        validate_private_roots(roots.iter(), &crate::desktop::Environment::inherited()).is_err()
+    );
     std::fs::remove_dir_all(root).unwrap();
 }

@@ -84,6 +84,18 @@ impl Cap {
     }
 }
 
+/// Compare a presented token with the root token without an early exit on the
+/// first differing byte. Digests give both sides the same length.
+fn same_secret(presented: &str, root: &str) -> bool {
+    use sha2::{Digest, Sha256};
+    let (presented, root) = (Sha256::digest(presented), Sha256::digest(root));
+    presented
+        .iter()
+        .zip(root.iter())
+        .fold(0u8, |diff, (a, b)| diff | (a ^ b))
+        == 0
+}
+
 #[derive(Debug, Clone)]
 struct Entry {
     /// Test fixtures can model credentials without a running process.
@@ -108,7 +120,9 @@ struct StoredCredential {
 
 /// Private persisted process credentials, indexed by bearer token.
 /// The default store supports capability tests that do not need disk persistence.
-#[derive(Default)]
+/// Clones share each grant's revocation flag, so revoking in a clone revokes
+/// every resolved copy before the clone is published.
+#[derive(Default, Clone)]
 pub struct CredentialStore {
     path: Option<PathBuf>,
     by_token: HashMap<String, Entry>,
@@ -207,7 +221,7 @@ impl CredentialStore {
             return None;
         }
         match presented {
-            Some(t) if t == root => Some(Cap::Root),
+            Some(t) if same_secret(t, root) => Some(Cap::Root),
             Some(t) => self
                 .by_token
                 .get(t)

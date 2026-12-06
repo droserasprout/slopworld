@@ -20,10 +20,17 @@ function bytesOf(value: unknown): Uint8Array {
   throw new Error("unexpected IPC payload");
 }
 
+function randomRequestBase(): number {
+  const [high, low] = crypto.getRandomValues(new Uint32Array(2));
+  return (high! & 0xfffff) * 2 ** 32 + low!;
+}
+
 export class TauriTransport implements Transport {
   readonly kind = "tauri";
   #active: number | undefined;
   #attempt = 0;
+  /** Starts at a random 52-bit point: the bridge may hold cancel marks from the previous page. */
+  #nextRequest = randomRequestBase();
 
   async http(
     method: HttpMethod,
@@ -31,21 +38,36 @@ export class TauriTransport implements Transport {
     body?: Uint8Array,
     _keepalive?: boolean,
     caller?: string,
+    signal?: AbortSignal,
   ): Promise<Uint8Array> {
     const id = this.#active;
     if (id === undefined) throw new Error("Waiting for the daemon connection.");
+    signal?.throwIfAborted();
+    // An abort cancels the bridge's request, which drops the daemon's, as `fetch` does.
+    const request = signal ? ++this.#nextRequest : undefined;
+    let settled = false;
+    const cancel = () => {
+      if (!settled) invoke("daemon_http_cancel", { id: request }).catch(() => undefined);
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
     try {
       const headers: Record<string, string> = { "x-method": method, "x-path": path, "x-socket": String(id) };
       if (caller) headers[SESSION_HEADER] = caller;
+      if (request !== undefined) headers["x-request"] = String(request);
       const reply = await invoke("daemon_http", body ?? new Uint8Array(), {
         headers,
       });
+      signal?.throwIfAborted();
       return bytesOf(reply);
     } catch (error) {
+      signal?.throwIfAborted();
       const failure = error as Partial<HttpFailure>;
       if (typeof failure?.status === "number")
         throw new DaemonHttpError(failure.status, Uint8Array.from(failure.body ?? []), failure.message ?? "HTTP error");
       throw error instanceof Error ? error : new Error(String(error));
+    } finally {
+      settled = true;
+      signal?.removeEventListener("abort", cancel);
     }
   }
 

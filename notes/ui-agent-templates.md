@@ -12,7 +12,7 @@ GET revisions reject stale replies; there is no pushed template-snapshot handler
 See [daemon templates](daemon-agent-templates.md) for contracts and
 [Configuring agents](../docs/src/agents/configuring-agents.md) for editing.
 
-The shared Workers tab owns a deep-copied portable policy in agent/template drafts.
+The shared Permissions tab owns a deep-copied portable policy in agent/template drafts.
 Delegation defaults off; its template picker uses the full catalog. Settings > Agents >
 Workers owns only the global initial prompt.
 Worker editors also expose captured relationship access through a separate root-only

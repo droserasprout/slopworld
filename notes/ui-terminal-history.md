@@ -23,7 +23,8 @@ Confirmed older history survives ordinary live growth.
 Warmup runs during eligible visible-panel draws, is bounded, and never moves the
 displayed position. Visible gaps precede lookahead. Offline, size-dirty, editor,
 pending-request, mismatched-dimension, alternate-screen, and application-mouse panes
-cannot warm. Each owner keeps one request in flight.
+cannot warm. Each owner keeps up to three requests in flight, and the hub caps the
+socket at the daemon's four queued captures; a freed slot lets a starved pane ask.
 
 Returning live retains indexed rows. Tab reuse requires matching run, viewport,
 connection, and screen mode; pending requests do not survive the switch. A pinned

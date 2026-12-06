@@ -11,6 +11,9 @@ library references in one transaction, checking library revisions before record 
 Captured definitions and mount shortcuts hold copied values, not project references.
 Removal is blocked while any saved reference or [worktree record](daemon-worktrees.md)
 remains, including stopped sessions. Successful removal archives the [project board](project-boards.md).
+Running one-shot workers and temporary errands hold their project by name in live
+state only, so rename and removal wait until they end. Names of in-memory errand
+projects stay reserved against new and renamed projects.
 
 Configured temporary projects persist until removed. Library errands use in-memory
 project records discarded with the session. Their directories follow the host's `/tmp`

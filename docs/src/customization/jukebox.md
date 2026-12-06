@@ -6,13 +6,14 @@ Open the status-bar jukebox control. The OST is a built-in source;
 The OST is streamed from the online book (`ost/ost.m3u`); no package bundles it.
 The daemon plays radio, the OST and Spotify.
 
-Open **Jukebox → Output** to choose where you hear music.
+Open **Jukebox → Output** to choose where you hear music. **Settings > Audio >
+Playback location** offers the same choice as **This browser** and **Daemon host**.
 
 - **This device** (default) plays the OST or a radio station in your browser.
   Each listener can choose a different source and volume. If the browser asks for
   interaction before playing, click or press a key. Pausing radio disconnects the
   stream. Playing again joins the live broadcast.
-- **Server** plays through the named daemon host. Everyone controlling that server
+- **Server (shared)** plays through the named daemon host. Everyone controlling that server
   sees the same selection and volume. Pause keeps the selection so any client can
   resume it. The latest command controls playback. If shared controls ask for a
   daemon update, update `slopd` or choose **This device** for local playback.
@@ -21,7 +22,7 @@ Local playback starts paused, and the browser downloads no music until you press
 Play. The browser remembers your output and whether you left local playback
 playing. Switching outputs stops local sound and leaves
 the server player alone. On returning to **This device**, press Play to hear your
-local selection again. With **Server** selected, **Stop shared player on exit** stops shared
+local selection again. With **Server (shared)** selected, **Stop shared player on exit** stops shared
 playback when you close the workspace normally, even if another device last changed
 the music.
 
@@ -36,12 +37,18 @@ without that priority if the request fails; the daemon journal records the failu
 
 ## Internet radio
 
-Add a radio station with **Settings > Audio > Add source**. Edit or remove sources
-in the Sources table. ICY metadata supplies the track display. Pausing a station releases its stream at the selected output.
+Add a radio station with **Settings > Audio > Add station**. Edit or remove stations
+in the **Sources** group. ICY metadata supplies the track display. Pausing a station releases its stream at the selected output.
 
-Open **Jukebox → History** to see your liked tracks. Likes survive
-reloads and are shared by tabs using the same browser profile and origin, for both
-**This device** and **Server** playback. **Edit file** opens the liked tracks as TOML.
+The daemon follows a station's redirects and playlist entries only to public internet
+addresses. To play a station on your own machine or network, give its URL with an IP
+address (`http://192.168.1.20:8000/stream`), `localhost`, a single-word host name
+(`http://nas:8000/`), or a `.local`, `.lan`, `.home.arpa` or `.internal` name.
+
+Open **Jukebox → History** to see your liked tracks. The daemon stores likes in
+`<DATA>/jukebox.toml`, so every client of that daemon shares them, for both
+**This device** and **Server (shared)** playback. **Edit file** opens the liked tracks
+as TOML.
 
 ## Spotify via ncspot
 
@@ -54,7 +61,7 @@ support Spotify playback. The menu explains when Spotify is unavailable.
 3. Complete ncspot's login.
 4. Choose music in its terminal.
 
-Choosing Spotify selects **Server** and opens its player. Switching output back to **This device** leaves Spotify playing on the server. Pausing the server or choosing OST/radio on the server closes `ncspot`. Playing starts it again. Use its
+Choosing Spotify selects **Server (shared)** and opens its player. Switching output back to **This device** leaves Spotify playing on the server. Pausing the server or choosing OST/radio on the server closes `ncspot`. Playing starts it again. Use its
 terminal to resume or choose music. **Stop on exit** also applies. Playback and
 Spotify library controls remain in `ncspot`. "Like" button writes only SlopWorld's local likes.
 
@@ -90,13 +97,16 @@ names its songs, or for Spotify.
 
 ## Radio output
 
-In **Settings → Audio**, use **Server audio device** to choose where the daemon plays shared OST and radio. Leave
-Output and Backend on **Auto** for normal use. Auto prefers buffered PulseAudio-compatible output. Auto shows the detected output in parentheses. The list contains outputs exposed by the daemon host's audio system.
-With a sound-server output, use desktop sound settings to choose speakers or
-headphones. **Refresh outputs** updates the list and shows the currently open output.
+In **Settings → Audio → Radio output**, use **Server device** to choose where the
+daemon plays shared OST and radio. Leave **Audio system** and **Server device** on
+**Auto** for normal use. Auto prefers buffered PulseAudio-compatible output and shows
+the detected choice in parentheses. The list contains outputs exposed by the daemon
+host's audio system. With a sound-server output, use desktop sound settings to choose
+speakers or headphones. **Refresh devices** updates the list and shows the currently
+open output.
 
-The advanced backend preference can favor PulseAudio-compatible output (including
-PipeWire's Pulse server) or the system default. Direct PipeWire output is not offered. If a selected output
+**Audio system** can favor PulseAudio-compatible output (including PipeWire's Pulse
+server) or the system default. Direct PipeWire output is not offered. If a selected output
 cannot open, the daemon falls back automatically. **Save** persists the choice on
 the daemon host and reconnects any playing radio stream; **Discard** restores the
 saved settings. These choices do not route Spotify.

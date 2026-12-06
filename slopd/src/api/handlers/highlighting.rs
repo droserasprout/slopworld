@@ -19,15 +19,27 @@ pub(crate) async fn highlight_themes(
     State(m): State<App>,
     Query(q): Query<HighlightThemesQuery>,
 ) -> ApiResult<wire::HighlightThemes> {
-    let command = q.command.unwrap_or(
-        m.config_authority
-            .read_config()
-            .await
-            .clone()
-            .settings
-            .commands
-            .highlighter,
-    );
+    let saved = m
+        .config_authority
+        .read_config()
+        .await
+        .settings
+        .commands
+        .highlighter
+        .clone();
+    let command = match q.command {
+        // GETs are easier to forge: a draft may only run a PATH program or the saved one.
+        Some(draft) => {
+            if !service::draft_program_allowed(&draft, &saved) {
+                return Err(err(
+                    StatusCode::BAD_REQUEST,
+                    "Name the highlighter by its program name, such as bat, or save the setting first.",
+                ));
+            }
+            draft
+        }
+        None => saved,
+    };
     let catalog = service::themes(&command)
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;

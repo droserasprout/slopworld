@@ -4,6 +4,7 @@
 
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
+import { documentVisibility, visiblePoll } from "../../platform/pageVisibility";
 import type { Task, TaskBatchResult } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { requireConnection } from "./connection";
@@ -89,7 +90,7 @@ export class Tasks {
   readonly feed: Resource<Task[]>;
 
   #readers = 0;
-  #poll: ReturnType<typeof setInterval> | undefined;
+  #stopPoll: (() => void) | undefined;
 
   constructor(readonly hub: Hub) {
     this.feed = new Resource(hub, {
@@ -104,16 +105,16 @@ export class Tasks {
   retain(): () => void {
     const release = this.feed.retain();
     if (this.#readers++ === 0) {
-      this.#poll = setInterval(() => {
+      this.#stopPoll = visiblePoll(this.hub.page ?? documentVisibility, 10_000, () => {
         if (!this.feed.loading.get()) void this.feed.refresh();
-      }, 10_000);
+      });
     }
     let released = false;
     return () => {
       if (released) return;
       released = true;
       release();
-      if (--this.#readers === 0) clearInterval(this.#poll);
+      if (--this.#readers === 0) this.#stopPoll?.();
     };
   }
 

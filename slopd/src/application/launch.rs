@@ -32,7 +32,11 @@ impl Launches {
     }
 
     pub(crate) async fn run_launch(&self, request: LaunchRequest) -> Result<String> {
-        self.sessions.session_operation(self.run(request)).await
+        let launches = self.clone();
+        // Owned: a requester disconnect must not skip failed-start cleanup or errand delivery.
+        self.sessions
+            .owned_session_operation(Box::pin(async move { launches.run(request).await }))
+            .await
     }
 
     async fn run(&self, request: LaunchRequest) -> Result<String> {

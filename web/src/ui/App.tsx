@@ -3,11 +3,10 @@
 
 import { onSettled, Show } from "solid-js";
 import { useApp } from "../app/context";
-import { sidebarTabs } from "../sidebar/registry";
 import { openJukeboxMenu } from "../views/jukebox/jukeboxMenu";
 import { toggleSettings } from "../views/settings/SettingsView";
-import { chordOf, normalizeChord } from "../workspace/commands";
 import { CommandPalette } from "./CommandPalette";
+import { routeGlobalKey } from "./keyRouting";
 import { Bubble } from "./kit/bubble";
 import { Overlays } from "./kit/Dialogs";
 import { Icon } from "./kit/Icon";
@@ -29,26 +28,11 @@ export function App() {
   };
   const sidebarVisible = useValue(app.workspace.sidebarVisible);
 
-  // Ctrl+sidebar key: with the sidebar view's current
-  // binding, jump to that view's latest target instead of toggling the view.
-  const focusLastCommand = (chord: string) => {
-    if (!chord.startsWith("Ctrl+")) return null;
-    const plain = app.commands.resolve(chord.slice("Ctrl+".length));
-    if (plain?.id === "focus.agents") return { run: () => app.sidebar.focusLast("agents") };
-    const tab = sidebarTabs().find(({ id }) => plain?.id === `sidebar.${id}`)?.id;
-    return tab ? { run: () => app.sidebar.focusLast(tab) } : null;
-  };
-
   // Global chords run in the capture phase so they win over focused inputs and
   // terminals. Everything unbound reaches the focused element untouched.
   onSettled(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLElement && e.target.matches("[data-keybinding]")) return;
-      const chord = chordOf(e);
-      if (!chord) return;
-      const normal = normalizeChord(chord);
-      if (app.workspace.paletteOpen.get() && !app.commands.keysFor("workspace.palette").includes(normal)) return;
-      const command = app.commands.resolve(normal) ?? focusLastCommand(normal);
+      const command = routeGlobalKey(app, e);
       if (!command) return;
       e.preventDefault();
       e.stopPropagation();

@@ -9,18 +9,19 @@ In the sidebar, open **+ > Host shell**, then select `~` or a project.
 The terminal opens in the selected directory. See [Input and panes](terminal-interface.md)
 for typing, splitting the view, and closing panes.
 
-## Stop, restart, or remove a tab
+## Stop, restart, or remove a shell
 
-Use the tab's context menu to stop a project shell while keeping its saved tab and
-working directory. Starting it again uses that directory. **Remove** ends the shell
-and deletes the saved tab.
+Host shells appear as session rows in the Agents tree. Use the row's context menu to
+stop a project shell while keeping its saved row and working directory. Starting it
+again uses that directory. **Remove** ends the shell and deletes the saved row.
 
-The unscoped `~` shell is temporary: its tab disappears when stopped or exited.
-Project host tabs remain after their shell stops. After a reboot, saved project
-tabs start automatically when autostart is enabled (the default). Otherwise,
-they return as stopped tabs.
+The unscoped `~` shell is temporary: its row disappears when stopped or exited.
+Project host shells remain after their shell stops. After a reboot, saved project
+shells start automatically when autostart is enabled (the default). Otherwise,
+they return as stopped rows.
 
-## Label a tab
+## Label a shell
 
-Host tabs show the terminal application's title. Choose **Edit label** from the tab's
-context menu to save a fixed title; clear the label to restore the application's title.
+Host shell rows show the terminal application's title. Choose **Edit label** from the
+row's context menu to save a fixed title; clear the label to restore the application's
+title.

@@ -191,6 +191,7 @@
 
 /* The row's action button floats over its right edge on hover, so it reserves no width. */
 .tree-row {
+  --row-action-w: 24px;
   position: relative;
 }
 .tree-row .agent-more {
@@ -198,9 +199,17 @@
   right: var(--space-1);
   top: 50%;
   transform: translateY(-50%);
-  padding: 0 var(--space-2);
+  display: flex;
+  justify-content: center;
+  width: var(--row-action-w);
+  padding: 0;
   visibility: hidden;
   background: var(--surface-2);
+}
+.tree-row:hover:has(> .agent-more),
+.node-tree:focus-within .tree-row.cursor:has(> .agent-more),
+.tree-row:has(> .agent-more:focus-visible) {
+  padding-right: calc(var(--space-1) + var(--row-action-w));
 }
 .tree-row.selected .agent-more,
 .tree-row.current .agent-more {

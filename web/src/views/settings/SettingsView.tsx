@@ -32,11 +32,11 @@ export function openSettings(app: AppContext, page?: PageId, newPreset = false):
   app.workspace.open("settings", {}, { reuseBy: [] });
 }
 
-/** The top bar's gear: open Settings, or close it when it is already open. */
+/** The gear: close Settings when focused, else open it or bring it forward. */
 export function toggleSettings(app: AppContext): void {
   const layout = app.workspace.layout.get();
   const settings = layout && findView(layout, "settings");
-  if (settings) app.workspace.close(settings.id);
+  if (settings && app.workspace.focused.get() === settings.id) app.workspace.close(settings.id);
   else openSettings(app);
 }
 

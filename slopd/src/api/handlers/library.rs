@@ -1,4 +1,4 @@
-use crate::api::protobuf::{Proto, domain, reply};
+use crate::api::protobuf::{OptionalProto, Proto, domain, reply};
 use crate::application::launch::Launches;
 use crate::application::library::Library;
 use crate::application::projects::Projects;
@@ -101,16 +101,16 @@ pub(crate) async fn destroy_library_item(
 /// Return the temporary agent's name after startup, before delayed text delivery.
 /// This prevents the client from waiting for the text and reaching its timeout.
 /// The body selects the destination with `{"project":"..."}` or `{"temp":true}`.
-/// `Option<Proto<wire::RunWhere>>` permits a missing body when the errand specifies its destination.
+/// An empty body is allowed when the errand specifies its destination.
 pub(crate) async fn run_library_item(
     State(m): State<App>,
     Path(name): Path<String>,
-    want: Option<Proto<wire::RunWhere>>,
+    OptionalProto(want): OptionalProto<wire::RunWhere>,
 ) -> ApiResult<wire::SessionResult> {
     let session = Launches::new(&m)
         .run_library_item(
             &name,
-            want.map(|Proto(w)| domain::<RunWhere>(w))
+            want.map(domain::<RunWhere>)
                 .transpose()?
                 .unwrap_or_default(),
         )

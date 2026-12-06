@@ -31,6 +31,8 @@ export interface ResourceOptions<T, C extends EventCase = EventCase> {
    * read it): skip the HTTP read on connect unless no value arrives meanwhile.
    */
   snapshot?: boolean;
+  /** Refresh after every reconnect (default); dependents opt out and let their owner refresh them. */
+  connectRefresh?: boolean;
 }
 
 export class Resource<T, C extends EventCase = EventCase> {
@@ -89,7 +91,16 @@ export class Resource<T, C extends EventCase = EventCase> {
       }
     })();
     this.#pending = run;
-    return run.then(() => (this.#pending && this.#pending !== run ? this.#pending : undefined));
+    return this.#settled(run);
+  }
+
+  async #settled(run: Promise<void>): Promise<void> {
+    let last = run;
+    await last;
+    while (this.#pending && this.#pending !== last) {
+      last = this.#pending;
+      await last;
+    }
   }
 
   /** Publish a locally known newer value (e.g. a mutation reply); stale reads lose. */
@@ -118,15 +129,18 @@ export class Resource<T, C extends EventCase = EventCase> {
     this.#detach.push(
       this.hub.onConnected((generation) => {
         if (this.options.snapshot) this.#awaitSnapshot(generation);
-        else void this.refresh();
+        else if (this.options.connectRefresh !== false) void this.refresh();
       }),
     );
     for (const kind of this.options.refreshOn ?? []) {
       this.#detach.push(
         this.hub.on(kind, (pushed) => {
           const direct = this.options.applyPush?.(kind, pushed);
-          if (direct === undefined) void this.refresh();
-          else this.publish(direct);
+          if (direct !== undefined) this.publish(direct);
+          else {
+            this.#cancelSnapshotWait();
+            void this.refresh();
+          }
         }),
       );
     }

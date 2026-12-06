@@ -1,6 +1,7 @@
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
 import { Value } from "../../hub/value";
+import { documentVisibility, visiblePoll } from "../../platform/pageVisibility";
 import type { BoardCatalog } from "../../protocol/gen/slopworld_pb";
 
 import type { RequestOf } from "../../protocol/rpc";
@@ -22,6 +23,14 @@ interface CachedPicture {
   users: number;
 }
 
+const POLL_MS = 1500;
+
+interface TaskCards {
+  readonly resource: Resource<BoardCatalog>;
+  readonly release: () => void;
+  users: number;
+}
+
 /** A shown picture: its blob URL stays valid until `release`. */
 export interface PictureHold {
   readonly url: Promise<string>;
@@ -32,25 +41,86 @@ export class BoardsService {
   readonly catalog: Resource<BoardCatalog>;
   readonly busy = new Value(false);
 
+  #watchers = 0;
+  #stopPoll: (() => void) | undefined;
+  readonly #tasks = new Map<string, TaskCards>();
+
   constructor(readonly hub: Hub) {
     this.catalog = new Resource<BoardCatalog>(hub, {
       refreshOn: ["projects"],
       load: () => hub.call("boards", "GET"),
     });
+    // Attachment IDs belong to one daemon: another endpoint's pictures are not cached.
+    hub.endpointIdentity?.subscribe(() => this.#dropPictures());
   }
 
   watch(): () => void {
     const release = this.catalog.retain();
-    const timer = setInterval(() => {
-      if (!this.busy.get() && !this.catalog.loading.get()) void this.catalog.refresh();
-    }, 1500);
+    this.#watchers++;
+    this.#syncPoll();
+    let released = false;
     return () => {
-      clearInterval(timer);
+      if (released) return;
+      released = true;
       release();
+      this.#watchers--;
+      this.#syncPoll();
     };
   }
 
+  watchTask(task: string): { readonly value: Value<BoardCatalog | null>; release(): void } {
+    let entry = this.#tasks.get(task);
+    if (!entry) {
+      const resource = new Resource<BoardCatalog>(this.hub, {
+        refreshOn: ["projects"],
+        load: () => this.hub.call("boards", "GET", { query: { task } }),
+      });
+      entry = { resource, release: resource.retain(), users: 0 };
+      this.#tasks.set(task, entry);
+    }
+    entry.users++;
+    this.#syncPoll();
+    const held = entry;
+    let released = false;
+    return {
+      value: held.resource.value,
+      release: () => {
+        if (released) return;
+        released = true;
+        if (--held.users === 0) {
+          held.release();
+          this.#tasks.delete(task);
+        }
+        this.#syncPoll();
+      },
+    };
+  }
+
+  #syncPoll(): void {
+    const wanted = this.#watchers > 0 || this.#tasks.size > 0;
+    if (wanted && !this.#stopPoll) {
+      this.#stopPoll = visiblePoll(this.hub.page ?? documentVisibility, POLL_MS, () => this.#pollOnce());
+    } else if (!wanted && this.#stopPoll) {
+      this.#stopPoll();
+      this.#stopPoll = undefined;
+    }
+  }
+
+  #pollOnce(): void {
+    if (this.busy.get()) return;
+    if (this.#watchers && !this.catalog.loading.get()) void this.catalog.refresh();
+    for (const { resource } of this.#tasks.values()) if (!resource.loading.get()) void resource.refresh();
+  }
+
   readonly #pictures = new Map<string, CachedPicture>();
+
+  /** Forget every cached picture; holders keep their URLs until they release them. */
+  #dropPictures(): void {
+    for (const entry of this.#pictures.values()) {
+      if (!entry.users) void entry.url.then(URL.revokeObjectURL, () => {});
+    }
+    this.#pictures.clear();
+  }
 
   /** A blob URL for an attachment's picture, fetched once and reused while held or cached. */
   picture(id: string): PictureHold {
@@ -77,6 +147,8 @@ export class BoardsService {
         if (released) return;
         released = true;
         held.users--;
+        // A picture the cache dropped while held (an endpoint switch) has no other owner.
+        if (!held.users && this.#pictures.get(id) !== held) void held.url.then(URL.revokeObjectURL, () => {});
         this.#evictPictures();
       },
     };
@@ -103,6 +175,8 @@ export class BoardsService {
       const result = await this.hub.call("boards", "POST", { body });
       requireConnection(this.hub, generation);
       this.catalog.publish(result);
+      // The reply is the whole catalog; task readers read their own filter again.
+      for (const { resource } of this.#tasks.values()) void resource.refresh();
     } catch (error) {
       if (generation === this.hub.generation) void this.catalog.refresh();
       throw error;

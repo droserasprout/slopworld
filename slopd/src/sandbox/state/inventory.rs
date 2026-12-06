@@ -71,6 +71,10 @@ pub(crate) fn stored_states(sessions: &[SessionCfg], measure_sizes: bool) -> Vec
     };
     for entry in entries.flatten() {
         let key = entry.file_name().to_string_lossy().into_owned();
+        // Detached entries are already deleted as far as the operator is concerned.
+        if key == super::DETACHED {
+            continue;
+        }
         if key == ".trash" {
             if let Ok(Some(trash)) = trash_entries() {
                 for item in trash.flatten() {

@@ -735,8 +735,11 @@ async fn ordinary_preparation_injects_self_credentials_and_redacts_diagnostics()
         .unwrap();
     assert!(cap.allows("agent", false, crate::credentials::Level::Rw));
     assert!(!cap.allows("other", false, crate::credentials::Level::Ro));
+    assert!(plan.argv.iter().all(|arg| !arg.contains(token)));
+    let secrets = plan.launch.as_ref().unwrap().secrets.as_ref().unwrap();
     assert!(
-        plan.argv
+        secrets
+            .args
             .windows(3)
             .any(|w| w[0] == "--setenv" && w[1] == "SLOPD_TOKEN" && w[2] == token)
     );
@@ -905,6 +908,30 @@ async fn start_refuses_when_tmux_cannot_list_sessions_and_keeps_the_live_credent
             .is_some(),
         "a refused start must not revoke the running launch's credential"
     );
+}
+
+#[tokio::test]
+async fn failed_reader_attachment_releases_the_startup_input_hold() {
+    let Some(_root) = crate::test_support::isolated() else {
+        return;
+    };
+    for fail_attach in [true, false] {
+        let socket = crate::test_support::TmuxSocket::new();
+        let mut cfg = manager_for_start_on(socket.path.clone()).config().await;
+        cfg.sessions[0].initial_prompt = "hello".into();
+        let manager = crate::session::test_manager_with_socket(cfg.clone(), socket.path.clone());
+        manager.upsert_sessions(&cfg).await;
+        if fail_attach {
+            manager.tmux.fail_next_attach_for_test();
+        } else {
+            manager.tmux.fail_next_start_command_for_test();
+        }
+
+        manager.start("agent").await.unwrap_err();
+
+        assert!(!manager.live.read().await["agent"].input.auto_resume_pending);
+        assert!(!manager.tmux.exists("agent").await);
+    }
 }
 
 #[tokio::test]

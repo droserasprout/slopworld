@@ -25,6 +25,12 @@ pub(super) fn generate() -> io::Result<()> {
             )));
         }
         if present {
+            // web/dist may be older than the sources or hold stale hashed assets.
+            if requested.is_none() {
+                println!(
+                    "cargo:warning=embedding the existing web/dist; set SLOPWORLD_DIST to a fresh `just client-bundle` output to embed the current client"
+                );
+            }
             let bundle = bundle.canonicalize()?;
             write_entries(&bundle, &bundle, &mut output)?;
         }

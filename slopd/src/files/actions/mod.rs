@@ -21,12 +21,24 @@ pub(crate) fn normalize_path(path: &Path) -> PathBuf {
     out
 }
 
+/// Request paths are literal filenames: `$`, `~` and whitespace never expand.
 pub(crate) fn absolute_path(raw: &str) -> Result<PathBuf> {
     if raw.trim().is_empty() {
         bail!("Enter a path for the file action.");
     }
-    let expanded = expand(raw);
-    let path = Path::new(&expanded);
+    rooted(Path::new(raw))
+}
+
+/// The project directory is a configuration expression and expands like other config paths.
+fn project_root(project: &ProjectCfg) -> Result<PathBuf> {
+    let dir = expand(&project.dir);
+    if dir.trim().is_empty() {
+        bail!("Project {:?} has no directory.", project.name);
+    }
+    rooted(Path::new(&dir))
+}
+
+fn rooted(path: &Path) -> Result<PathBuf> {
     let path = if path.is_absolute() {
         path.to_path_buf()
     } else {
@@ -36,7 +48,7 @@ pub(crate) fn absolute_path(raw: &str) -> Result<PathBuf> {
 }
 
 pub(crate) fn project_action_path(project: &ProjectCfg, raw: &str) -> Result<PathBuf> {
-    let root = absolute_path(&project.dir)?;
+    let root = project_root(project)?;
     let path = absolute_path(raw)?;
     // Resolve existing ancestors as well as the leaf: new-file actions must not follow
     // a directory symlink out of the selected checkout.

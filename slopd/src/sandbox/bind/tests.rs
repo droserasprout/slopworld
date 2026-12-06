@@ -31,7 +31,7 @@ fn launch_plan_fixture() -> LaunchPlan {
 }
 
 fn argv() -> Vec<String> {
-    launch_plan_fixture().lower()
+    launch_plan_fixture().lower_resolved()
 }
 
 fn at(a: &[String], needle: &str) -> usize {
@@ -184,12 +184,12 @@ fn network_mode_selects_the_expected_namespace() {
     };
     s.network = NetworkMode::None;
     let none = build_argv(&cfg, &s, &p).expect("no-network argv");
-    assert_eq!(none[0], "bwrap");
+    assert_eq!((none[0].as_str(), none[5].as_str()), ("/bin/sh", "bwrap"));
     assert!(!none.contains(&"--share-net".into()));
 
     s.network = NetworkMode::Host;
     let host = build_argv(&cfg, &s, &p).expect("host-network argv");
-    assert_eq!(host[0], "bwrap");
+    assert_eq!((host[0].as_str(), host[5].as_str()), ("/bin/sh", "bwrap"));
     assert!(host.contains(&"--share-net".into()));
 
     s.network = NetworkMode::Private;
@@ -324,7 +324,7 @@ fn an_agent_can_widen_the_project_network_default() {
     };
 
     let argv = build_argv(&cfg, &s, &p).expect("widened host-network argv");
-    assert_eq!(argv[0], "bwrap");
+    assert_eq!((argv[0].as_str(), argv[5].as_str()), ("/bin/sh", "bwrap"));
     assert!(argv.contains(&"--share-net".into()));
 }
 
@@ -369,7 +369,10 @@ fn resource_limits_wrap_the_agent_in_a_systemd_scope() {
     assert!(!a.iter().any(|x| x.starts_with("LimitNOFILE")));
     // bwrap follows the scope's own `--` separator.
     let sep = a.iter().position(|x| x == "--").expect("scope separator");
-    assert_eq!(a[sep + 1], "bwrap");
+    assert_eq!(
+        (a[sep + 1].as_str(), a[sep + 6].as_str()),
+        ("/bin/sh", "bwrap")
+    );
 }
 
 #[test]
@@ -436,7 +439,7 @@ fn binds_come_after_the_skeleton() {
         ]
     );
     let args = plan.lower();
-    let mounts_start = plan.limits.len() + plan.pasta.len() + plan.bwrap.len();
+    let mounts_start = at(&args, "bwrap") + plan.bwrap.len();
     assert_eq!(
         &args[mounts_start..mounts_start + plan.mounts.len()],
         plan.mounts.as_slice()
@@ -511,6 +514,107 @@ fn worker_identity_is_exported_to_the_sandbox() {
     assert!(a.windows(2).any(|w| w[0] == "--tcp-ns" && w[1] == "7717"));
     assert!(!a.contains(&"--map-host-loopback".into()));
     assert!(a.contains(&"--share-net".into()));
+}
+
+/// tmux reports a pane's argv as `pane_start_command`, and `/proc/PID/cmdline` is
+/// world-readable: the agent token must reach bwrap through a descriptor instead.
+#[test]
+fn launch_argv_never_carries_the_agent_token() {
+    let Some(_root) = crate::test_support::isolated() else {
+        return;
+    };
+    let cfg = Config::default();
+    let s = SessionCfg {
+        name: "agent".into(),
+        project: "p".into(),
+        command: "bash".into(),
+        state_id: "token-test".into(),
+        sandbox: vec!["gh".into(), "psql".into()],
+        daemon_token: Some("agent-secret-token".into()),
+        ..Default::default()
+    };
+    let p = ProjectCfg {
+        name: "p".into(),
+        dir: "/tmp".into(),
+        ..Default::default()
+    };
+    let host = Environment::inherited_with(&[
+        ("GH_TOKEN", "ghp_host_secret"),
+        ("PGPASSWORD", "pg-host-secret"),
+        ("LANG", "C.UTF-8-host-lang"),
+    ]);
+    let plan = crate::sandbox::build_plan(
+        &cfg,
+        &s,
+        &p,
+        &presets_for(&cfg, &s, &p, &s.preset_table()).unwrap(),
+        &host,
+    )
+    .unwrap();
+    let argv = plan.lower();
+    for secret in [
+        "agent-secret-token",
+        "ghp_host_secret",
+        "pg-host-secret",
+        "C.UTF-8-host-lang",
+    ] {
+        assert!(
+            argv.iter().all(|arg| !arg.contains(secret)),
+            "{secret} in launch argv: {argv:?}"
+        );
+        assert!(!plan.render_human().contains(secret));
+    }
+    let setenv: Vec<&str> = argv
+        .windows(2)
+        .filter(|w| w[0] == "--setenv")
+        .map(|w| w[1].as_str())
+        .collect();
+    assert_eq!(
+        setenv,
+        [
+            "HOME",
+            "SLOPWORLD_SESSION",
+            "SLOPWORLD_PROJECT",
+            "TERM",
+            "COLORTERM",
+            "LESSUTFCHARDEF"
+        ]
+    );
+
+    let secrets = plan.secrets.as_ref().expect("launch secrets");
+    let path = secrets.path.to_string_lossy().into_owned();
+    let bwrap = at(&argv, "bwrap");
+    assert_eq!(argv[bwrap - 1], path);
+    assert_eq!(argv[bwrap - 5], "/bin/sh");
+    let fixed = at(&argv, "LESSUTFCHARDEF");
+    assert_eq!(&argv[fixed + 2..fixed + 4], ["--args", "3"]);
+
+    let pairs: Vec<(&str, &str)> = secrets
+        .args
+        .chunks(3)
+        .map(|c| (c[1].as_str(), c[2].as_str()))
+        .collect();
+    assert!(pairs.contains(&("GH_TOKEN", "ghp_host_secret")));
+    assert!(pairs.contains(&("PGPASSWORD", "pg-host-secret")));
+    assert!(pairs.contains(&("LANG", "C.UTF-8-host-lang")));
+    assert_eq!(pairs.last(), Some(&("SLOPD_TOKEN", "agent-secret-token")));
+
+    std::fs::create_dir_all(secrets.path.parent().unwrap()).unwrap();
+    secrets.write().unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    let meta = std::fs::metadata(&secrets.path).unwrap();
+    assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+    let written = std::fs::read(&secrets.path).unwrap();
+    assert!(
+        written
+            .windows(b"GH_TOKEN\0ghp_host_secret\0".len())
+            .any(|w| w == b"GH_TOKEN\0ghp_host_secret\0")
+    );
+    assert!(written.ends_with(b"--setenv\0SLOPD_TOKEN\0agent-secret-token\0"));
+    assert!(!format!("{secrets:?}").contains("agent-secret-token"));
+    secrets.discard();
+    secrets.discard();
+    assert!(!secrets.path.exists());
 }
 
 /// Check protected paths when resolving preset mounts as well as during validation.
@@ -702,7 +806,10 @@ fn only_a_file_is_ever_shared() {
         ..Default::default()
     };
     assert_eq!(
-        shared_binds(&presets_for(&Config::default(), &s, &p, &t).unwrap()),
+        shared_binds(
+            &presets_for(&Config::default(), &s, &p, &t).unwrap(),
+            &crate::desktop::Environment::inherited()
+        ),
         vec![file],
         "the valid shared file did not get through"
     );
@@ -755,12 +862,12 @@ fn agent_shell_overrides_the_host_shell() {
         cfg.defaults.agent_shell = name.into();
         let expected = crate::sandbox::agent_shell_path(&cfg).expect("agent shell path");
         let a = build_argv(&cfg, &s, &p).expect("sandbox argv");
-        let shell = a
+        let shells = a
             .windows(3)
             .filter(|w| w[0] == "--setenv" && w[1] == "SHELL")
             .map(|w| w[2].as_str())
-            .next_back();
-        assert_eq!(shell, Some(expected.as_str()), "agent shell {name}");
+            .collect::<Vec<_>>();
+        assert_eq!(shells, [expected.as_str()], "agent shell {name}");
     }
 }
 
@@ -1021,7 +1128,14 @@ fn persistent_tmp_preserves_preset_sockets_and_private_overlays() {
     let cfg = Config::default();
     let table = session.preset_table();
     let presets = presets_for(&cfg, &session, &project, &table).unwrap();
-    crate::sandbox::network::prepare(&cfg, &session, &project, &presets).unwrap();
+    crate::sandbox::network::prepare(
+        &cfg,
+        &session,
+        &project,
+        &presets,
+        &crate::desktop::Environment::inherited(),
+    )
+    .unwrap();
     let plan = crate::sandbox::build_plan(
         &cfg,
         &session,
@@ -1085,6 +1199,7 @@ fn workspace_and_persistent_tmp_do_not_hide_debug_sockets() {
         "socket fixture",
     )
     .unwrap();
+    std::fs::write(socket_dir.join("default"), "personal socket fixture").unwrap();
     let cfg = Config::default();
     let session = SessionCfg {
         name: "a".into(),
@@ -1122,16 +1237,35 @@ fn workspace_and_persistent_tmp_do_not_hide_debug_sockets() {
         ))
     );
     let guest_dir = format!("/tmp/tmux-{}", nix::unistd::getuid().as_raw());
+    let guest_socket = format!("{guest_dir}/{}", crate::tmux::tmux_socket());
+    let host_socket = socket_dir.join(crate::tmux::tmux_socket());
     assert_eq!(
-        effective_mount(&plan.mounts, &guest_dir),
+        effective_mount(&plan.mounts, &guest_socket),
         Some((
             "--ro-bind",
-            socket_dir.to_str().unwrap(),
-            guest_dir.as_str()
+            host_socket.to_str().unwrap(),
+            guest_socket.as_str()
         ))
     );
+    assert!(
+        plan.mounts
+            .windows(4)
+            .any(|w| w == ["--perms", "0700", "--dir", guest_dir.as_str()])
+    );
+    assert!(
+        !plan
+            .mounts
+            .iter()
+            .any(|arg| arg == socket_dir.to_str().unwrap()),
+        "the host socket directory is not a mount source"
+    );
+    let personal = format!("{guest_dir}/default");
+    assert_ne!(
+        effective_mount(&plan.mounts, &personal).map(|(_, source, _)| source),
+        Some(socket_dir.to_str().unwrap())
+    );
     let args = plan.lower();
-    let skeleton_end = plan.limits.len() + plan.pasta.len() + plan.bwrap.len();
+    let skeleton_end = at(&args, "bwrap") + plan.bwrap.len();
     assert_eq!(
         &args[skeleton_end..skeleton_end + plan.mounts.len()],
         plan.mounts.as_slice()
@@ -1365,5 +1499,140 @@ fn nuget_alias_is_mounted_after_its_private_cli_home_overlay() {
     assert!(
         alias > overlay,
         "private overlay must not hide selected NuGet sources"
+    );
+}
+
+#[test]
+fn unmappable_private_roots_fail_the_plan_instead_of_dropping_the_overlay() {
+    // A stale snapshot can predate validation that rejects `..` in private roots.
+    let preset = SandboxPreset {
+        private: vec!["/tmp/x/../y".into()],
+        ..Default::default()
+    };
+    let session = SessionCfg {
+        state_id: uuid::Uuid::new_v4().to_string(),
+        ..Default::default()
+    };
+    let Err(error) = assemble_plan(BuildArgs {
+        cfg: &Config::default(),
+        s: &session,
+        p: &ProjectCfg::default(),
+        network: NetworkMode::default(),
+        dns: &DnsConfig::default(),
+        agent_shell: "/bin/sh",
+        agent_argv: vec!["true".into()],
+        presets: &[&preset],
+        home: "/nonexistent-home",
+        mounts: &[],
+        environment: &Environment::inherited(),
+    }) else {
+        panic!("an unmappable private root must fail the plan");
+    };
+    assert!(
+        error.to_string().contains("cannot map private path"),
+        "{error}"
+    );
+}
+
+#[test]
+fn read_only_preset_paths_win_over_broader_writable_presets() {
+    let fixture = crate::test_support::fixture("ro-under-rw");
+    let parent = fixture.join("nuget");
+    let plugins = parent.join("plugins");
+    std::fs::create_dir_all(&plugins).unwrap();
+    std::fs::create_dir(fixture.join("project")).unwrap();
+    let (parent, plugins) = (
+        parent.to_string_lossy().into_owned(),
+        plugins.to_string_lossy().into_owned(),
+    );
+    let session = SessionCfg {
+        name: "agent".into(),
+        project: "repo".into(),
+        cmd: Some("true".into()),
+        sandbox: vec!["narrow".into(), "broad".into()],
+        sandbox_snapshots: vec![
+            SandboxPreset {
+                name: "narrow".into(),
+                ro: vec![plugins.clone()],
+                ..Default::default()
+            },
+            SandboxPreset {
+                name: "broad".into(),
+                rw: vec![parent.clone()],
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let project = ProjectCfg {
+        name: "repo".into(),
+        dir: fixture.join("project").to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let argv = build_argv(&Config::default(), &session, &project).unwrap();
+    assert_eq!(
+        effective_mount(&argv, &plugins),
+        Some(("--ro-bind", plugins.as_str(), plugins.as_str()))
+    );
+    assert_eq!(
+        effective_mount(&argv, &format!("{parent}/other")),
+        Some(("--bind", parent.as_str(), parent.as_str()))
+    );
+}
+
+#[test]
+fn reapplied_read_only_paths_never_follow_links_planted_in_the_writable_parent() {
+    // An agent replaced the read-only child with a link to a sibling secret directory.
+    let fixture = crate::test_support::fixture("ro-under-rw-link");
+    let parent = fixture.join("nuget");
+    let secret = fixture.join("secret");
+    let nested = parent.join("real");
+    std::fs::create_dir_all(secret.join("inner")).unwrap();
+    std::fs::create_dir_all(nested.join("deeper")).unwrap();
+    std::os::unix::fs::symlink("../secret", parent.join("plugins")).unwrap();
+    std::os::unix::fs::symlink("../../secret", nested.join("link")).unwrap();
+    std::fs::create_dir(fixture.join("project")).unwrap();
+    let text = |path: std::path::PathBuf| path.to_string_lossy().into_owned();
+    let (plugins, through, deeper) = (
+        text(parent.join("plugins")),
+        text(nested.join("link/inner")),
+        text(nested.join("deeper")),
+    );
+    let parent = text(parent);
+    let session = SessionCfg {
+        name: "agent".into(),
+        project: "repo".into(),
+        cmd: Some("true".into()),
+        sandbox: vec!["narrow".into(), "broad".into()],
+        sandbox_snapshots: vec![
+            SandboxPreset {
+                name: "narrow".into(),
+                ro: vec![plugins.clone(), through.clone(), deeper.clone()],
+                ..Default::default()
+            },
+            SandboxPreset {
+                name: "broad".into(),
+                rw: vec![parent.clone()],
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let project = ProjectCfg {
+        name: "repo".into(),
+        dir: fixture.join("project").to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let argv = build_argv(&Config::default(), &session, &project).unwrap();
+    for linked in [&plugins, &through] {
+        assert_eq!(
+            effective_mount(&argv, linked),
+            Some(("--bind", parent.as_str(), parent.as_str())),
+            "{linked} must stay under the writable parent"
+        );
+    }
+    assert_eq!(
+        effective_mount(&argv, &deeper),
+        Some(("--ro-bind", deeper.as_str(), deeper.as_str()))
     );
 }

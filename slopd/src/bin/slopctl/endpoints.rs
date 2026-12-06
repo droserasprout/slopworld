@@ -8,7 +8,7 @@ use std::path::Path;
 #[path = "peer_probe.rs"]
 mod probe;
 #[path = "peer_prompt.rs"]
-mod prompt;
+pub(crate) mod prompt;
 #[path = "peer_store.rs"]
 mod store;
 use probe::{normalize_url, verify};
@@ -90,9 +90,10 @@ fn list(config: &Path) -> Result<String, String> {
         if validate_endpoint_name(name).is_err() {
             continue;
         }
-        let peer = load(&path)?;
-        let url = normalize_url(&peer.url)?;
-        output.push_str(&format!("{name}\t{url}\n"));
+        match load(&path).and_then(|peer| normalize_url(&peer.url)) {
+            Ok(url) => output.push_str(&format!("{name}\t{url}\n")),
+            Err(error) => eprintln!("skipping {name}: {error}"),
+        }
     }
     if output.is_empty() {
         output.push_str("No saved endpoints. Use `slopctl endpoint add NAME URL`.\n");

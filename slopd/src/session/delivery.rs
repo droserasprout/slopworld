@@ -495,7 +495,8 @@ impl SessionRuntime {
             false
         };
         if restored {
-            self.deliver_initial(target).await;
+            // Input stays held until `finish_auto_resume`, so share the startup deadline.
+            self.deliver_initial(target, deadline).await;
         } else {
             // A stale/empty picker must not leave startup input locked forever.
             // Dismiss only this run; never send Enter again or replay a prompt.
@@ -528,13 +529,18 @@ impl SessionRuntime {
         if let Some(target) = self.delivery_target(name).await {
             let manager = self.clone();
             tokio::spawn(async move {
-                manager.deliver_initial(&target).await;
+                let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
+                manager.deliver_initial(&target, deadline).await;
                 manager.finish_auto_resume(&target).await;
             });
         }
     }
 
-    async fn deliver_initial(self: &Arc<Self>, target: &DeliveryTarget) {
+    async fn deliver_initial(
+        self: &Arc<Self>,
+        target: &DeliveryTarget,
+        deadline: tokio::time::Instant,
+    ) {
         let cfg = self.config().await;
         let Some(session) = cfg
             .session(&target.name)
@@ -542,19 +548,18 @@ impl SessionRuntime {
         else {
             return;
         };
-        if session.initial_prompt.is_empty()
-            || !target.requires_paste_mode
-            || !self
-                .delivery_fence(target, tokio::time::Instant::now() + READY_TIMEOUT)
-                .await
-        {
+        if session.initial_prompt.is_empty() || !target.requires_paste_mode {
+            return;
+        }
+        if !self.delivery_fence(target, deadline).await {
+            tracing::warn!(session = %target.name, "initial Library Prompt withheld: queued input did not drain before the startup deadline, or the session went away");
             return;
         }
         match self
             .prepare_automated_prompt(&cfg, session, &session.initial_prompt)
             .await
         {
-            Ok(text) if !text.is_empty() => self.deliver(target, &text).await,
+            Ok(text) if !text.is_empty() => self.deliver_until(target, &text, deadline).await,
             Ok(_) => {}
             Err(error) => {
                 tracing::warn!(session = %target.name, %error, "initial Library Prompt withheld")

@@ -78,6 +78,21 @@ describe("layout", () => {
     expect(ids(root)).toEqual([["a", "c"], ["b"]]);
   });
 
+  it("splits a group's own first pane beside that group, not beside another group", () => {
+    const a = pane("t", { n: "a" });
+    const b = pane("t", { n: "b" });
+    const c = pane("t", { n: "c" });
+    // [G1(a), G2(b, c)]: b is G2's first pane.
+    let root: LayoutNode = splitBeside(addTab(null, a), a.id, b, "right");
+    const g2 = findPane(root, b.id)!.group.id;
+    root = addTab(root, c, g2);
+    const g1 = findPane(root, a.id)!.group;
+    root = movePane(root, b.id, g2, "right");
+    expect(ids(root)).toEqual([["a"], ["c"], ["b"]]);
+    expect(neighbor(root, g2, "right")).toBe(findPane(root, b.id)!.group.id);
+    expect(findPane(root, a.id)!.group).toEqual(g1);
+  });
+
   it("parses persisted layouts and drops unknown views", () => {
     const a = pane("terminal", { n: "a" });
     const b = pane("gone", { n: "b" });

@@ -38,9 +38,9 @@ export function ReaderImage(props: {
   const [url, setUrl] = createSignal("");
   const [failed, setFailed] = createSignal(false);
   createEffect(
-    () => props.bytes,
-    (bytes) => {
-      const next = imageUrl(bytes, props.name);
+    () => [props.bytes, props.name] as const,
+    ([bytes, name]) => {
+      const next = imageUrl(bytes, name);
       setFailed(false);
       setUrl(next);
       props.onSize(undefined);

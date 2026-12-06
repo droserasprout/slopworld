@@ -20,7 +20,8 @@ preset remains live. See [presets](daemon-presets.md).
 Daemon-assigned versions reject stale edit/delete requests. Create/duplicate require
 an absent destination; deletion leaves instances intact. The committed index selects
 one generation directory. Without an index the catalog is empty, including after an
-interrupted first save; loading never scans direct files.
+interrupted first save; loading never scans direct files. A save keeps the committed
+and previous generations, for readers of the old index, and removes older ones.
 
 See [API](../docs/src/reference/api.md#agent-templates), [worker visibility](daemon-workers.md),
 [client editors](ui-agent-templates.md), and

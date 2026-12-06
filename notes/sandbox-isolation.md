@@ -1,11 +1,22 @@
 # Sandbox boundaries
 
+Threat model: agents are trusted tools that can make mistakes or follow a bad prompt. The
+sandbox keeps them inside their project and away from secrets, other projects and daemon
+authority. It does not try to stop an agent that deliberately engineers an escape through
+race windows or the operator's own UI actions (Git tab mutations, mount sources it can
+rewrite); run such agents in a VM.
+
 Within `slopd/src/`, `sandbox/bind/` builds mounts, `sandbox/paths.rs` guards paths,
 and `sandbox/state/` owns private storage. `application/stored_state.rs` coordinates
-read-only inventory and trash deletion. Destructive administration retains an owned
-session lifecycle guard through blocking deletion, including requester cancellation;
-reset/restore and runtime expiration cleanup use that same boundary. Session owns
-live reconciliation.
+read-only inventory and trash deletion. Deletion holds an owned session lifecycle
+guard (through requester cancellation) only to recheck the requester's credential and
+rename entries into `<data>/sessions/.deleting/`. Recursive removal runs afterwards,
+survives the requester, and makes read-only directories (Go module caches) writable
+before retrying. Startup clears crash leftovers there on an unjoined thread, so
+shutdown never waits for it. Inventory, identities and restore ignore `.deleting`; a
+tree that cannot be removed shows only in the DELETE error and the log.
+Reset/restore and runtime expiration cleanup use the same boundary. Session owns live
+reconciliation.
 [Presets](daemon-presets.md) select access; [grants](agent-grants.md) separately select
 API authority. Every non-host launch receives self-scoped daemon credentials after
 preset environment values, so presets cannot override that injected authority.
@@ -26,14 +37,21 @@ presets stop launch rather than changing the workspace. Expanded preset paths mu
 be absolute because validation and Bubblewrap use different working directories.
 Private overlays hide earlier host binds; aliases to protected originals reject launch.
 Restore the PID namespace's `/proc` after overlays. Preserve mount precedence:
-preset read-only, read-write, devices; then project mounts, persistent `/tmp`,
+preset read-only, read-write, devices, then read-only paths under a writable one (the
+narrower definition wins); then project mounts, persistent `/tmp`,
 capabilities, private/shared files, and the private-network resolver. Image imports
-mount last and read-only; see [clipboard](daemon-clipboard.md).
+mount last and read-only; see [clipboard](daemon-clipboard.md). bwrap follows links
+when it mounts, so an agent-writable source can be redirected: a read-only path under
+a writable one is reapplied only while nothing below the writable ancestor is a link
+(a planted `plugins -> ../.ssh` leaves it under the writable bind), and managed cache
+destinations cannot nest. The link check runs at plan time, so a concurrent agent
+with write access can still race it.
 Persistent `/tmp` reapplies preset descendant binds before capabilities and private
 overlays so host display and agent sockets remain reachable.
 At each launch, `desktop.rs` refreshes desktop variables from the systemd user
-manager. Preset validation, ordinary bind expansion, and forwarded variables share
-that snapshot; presets still select access and explicit `setenv` values win.
+manager. Preset validation, every preset path (binds, caches, private roots, seed,
+skip and shared entries), and forwarded variables share that snapshot, so a private
+overlay names the directory its covering bind exposes. Explicit `setenv` values win.
 The launch coordinator resolves and validates presets once, then shares the selection
 with resource preparation and bind planning.
 This avoids retaining a pre-login daemon environment without requiring graphical login
@@ -67,7 +85,19 @@ port for an IPv4 loopback/unspecified listener, not arbitrary host loopback serv
 
 The debug preset deliberately exposes host control. Read-only credentials still grant
 full credential authority. Its opt-in `daemon_config` mounts existing config/endpoint
-files, never parent catalogs, and is withheld from workers.
+files, never parent catalogs, and is withheld from workers. Its `tmux` capability binds
+only slopd's socket file into a fresh 0700 `/tmp/tmux-<uid>`; the user's other tmux
+servers in that host directory stay hidden.
+
+Secrets never enter launch argv: tmux shows it as `pane_start_command` and
+`/proc/PID/cmdline` is world-readable. Argv sets only fixed variables (HOME, the
+SlopWorld identity, TERM). Passthroughs (`GH_TOKEN`, `PGPASSWORD`...), preset
+literals, the agent shell and the agent token go, in precedence order, into a 0600
+`launch-args` file in the private state dir, written just before tmux launches. A
+`/bin/sh` launcher between pasta (which closes inherited descriptors) and bwrap opens
+it on fd 3 and deletes it; bwrap reads `--args 3`. Exit and stop cleanup remove an
+unconsumed file. The saved plan lists the variables with redacted values. bwrap's PID
+namespace and fresh `/proc` hide host cmdlines from the guest.
 
 Inspection compares the saved executable with an observable pane process tree; it
 does not verify every launch-plan field. Without usable evidence, comparison is

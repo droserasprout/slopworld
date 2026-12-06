@@ -42,6 +42,10 @@ before pane removal, falling back to the last frame if needed. Failed evidence w
 retain the dead pane for inspection. Inspection/attachment failures schedule bounded
 monotonic maintenance retries, independently of configuration reconciliation. Recheck
 pending identity under the session boundary; reset or success retires retries.
+A reattached reader seeds from a capture, then attaches: inline output written in
+between reaches neither, so the mirror can miss it. Recovery asks alternate-screen
+apps to repaint, as adoption and rename do. A pane that tmux no longer lists by its
+exact name is gone, even when a sibling such as `name-2` exists.
 
 Tmux metadata restores temporary-reader intent and source identity. Native previews
 have no process to adopt. Startup seeding/repaint belongs to [redeploy](daemon-redeploy.md);
@@ -79,6 +83,12 @@ not meet this contract, even though release binaries compile on Debian 13.
 Accepted live resizes publish immediately without waiting for output. Compare frame
 dimensions and reject captures from an older size. A stopped mirror resize must not
 activate the session.
+
+Trap: the per-name terminal boundary is a fair `tokio::sync::RwLock`, so a second
+read in the same task queues behind a pending writer (stop, exit, rename) that waits
+on the first read: deadlock. Root input, resize, subscription and scroll take
+`TerminalReadGuard` (`session/boundary.rs`) and run inside `guard.scope(...)`; nested
+readers on the same name check `terminal_read_held` and reuse the held read.
 
 A shared terminal takes its size from the connection whose input reached it last
 (`session/size_owner.rs`); resizes from other connections are ignored, so viewing

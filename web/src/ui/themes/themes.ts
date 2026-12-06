@@ -1,6 +1,7 @@
 //! Load the version-one palette format and adapt it to shell and canvas colors.
 
 import { object, type PreferenceLayer, type PreferencesService } from "../../app/services/preferences";
+import { Value } from "../../hub/value";
 import { browserFontFallbacks } from "../../platform/fonts";
 import { defaultTheme, type Rgb, type Theme } from "../../terminal/theme";
 import builtins from "./builtins.json";
@@ -153,6 +154,11 @@ function choose(entries: readonly Palette[], id: unknown): Palette | undefined {
   return entries.find((entry) => entry.id === id);
 }
 
+/** The UI palette fixes light or dark; the color mode applies only to the plain scheme. */
+export function uiPalette(shared: PreferenceLayer): Palette | undefined {
+  return choose(palettes(shared, "ui"), uiThemeId(shared));
+}
+
 const lightTerminal: Theme = {
   ...defaultTheme,
   bg: rgb("#f7f4fa"),
@@ -186,15 +192,31 @@ export function terminalPalette(shared: PreferenceLayer, deviceLight: boolean): 
   return { theme: isColor(cursor) ? { ...theme, cursor: rgb(cursor) } : theme, selection: entry?.selection };
 }
 
+let systemScheme: Value<boolean> | undefined;
+
+export function systemPrefersLight(): Value<boolean> {
+  if (!systemScheme) {
+    const query = matchMedia("(prefers-color-scheme: light)");
+    const value = new Value(query.matches);
+    query.addEventListener("change", () => value.set(query.matches));
+    systemScheme = value;
+  }
+  return systemScheme;
+}
+
+export function lightMode(shared: PreferenceLayer, systemLight: boolean): boolean {
+  return shared.colorMode === "light" || (shared.colorMode === "system" && systemLight);
+}
+
 export function applyAppearance(preferences: PreferencesService): void {
-  const system = matchMedia("(prefers-color-scheme: light)");
+  const system = systemPrefersLight();
   const root = document.documentElement;
   let fontRevision = 0;
   let fontIdentity = "";
   const update = () => {
     const { shared, device } = preferences.layers.get();
-    const light = shared.colorMode === "light" || (shared.colorMode === "system" && system.matches);
-    const selected = choose(palettes(shared, "ui"), uiThemeId(shared));
+    const light = lightMode(shared, system.get());
+    const selected = uiPalette(shared);
     root.dataset.theme = (selected?.light ?? light) ? "light" : "dark";
     root.dataset.appearance = light ? "light" : "dark";
     root.dataset.sidebarSide = device.sidebarSide === "right" ? "right" : "left";
@@ -229,7 +251,7 @@ export function applyAppearance(preferences: PreferencesService): void {
       });
     }
   };
-  system.addEventListener("change", update);
+  system.subscribe(update);
   preferences.layers.subscribe(update);
   preferences.hub.status.subscribe(update);
   update();

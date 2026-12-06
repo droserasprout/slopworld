@@ -7,6 +7,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 
 use super::super::{ApiResult, App, err};
+use crate::jukebox::SaveMode;
 
 pub(crate) async fn jukebox_presets() -> ApiResult<wire::JukeboxCatalog> {
     // The regular catalog omits URLs before sending data to clients.
@@ -65,15 +66,20 @@ pub(crate) async fn delete_jukebox_preset(
 
 async fn save(m: App, body: wire::Station, original_id: Option<String>) -> ApiResult<wire::Ack> {
     let station = station_from_wire(body);
-    if let Some(original_id) = original_id
-        && station.id != original_id
+    if let Some(original_id) = &original_id
+        && station.id != *original_id
     {
         return Err(err(
             StatusCode::BAD_REQUEST,
             "Keep the station ID unchanged when you edit it.",
         ));
     }
-    tokio::task::spawn_blocking(move || crate::jukebox::save_user(station))
+    let mode = if original_id.is_some() {
+        SaveMode::Update
+    } else {
+        SaveMode::Create
+    };
+    tokio::task::spawn_blocking(move || crate::jukebox::save_user(station, mode))
         .await
         .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, error))?
         .map_err(jukebox_error)?;
@@ -116,6 +122,7 @@ fn jukebox_error(error: crate::jukebox::JukeboxError) -> super::super::protobuf:
     let status = match &error {
         crate::jukebox::JukeboxError::Missing(_) => StatusCode::NOT_FOUND,
         crate::jukebox::JukeboxError::Invalid(_) => StatusCode::BAD_REQUEST,
+        crate::jukebox::JukeboxError::Conflict(_) => StatusCode::CONFLICT,
         crate::jukebox::JukeboxError::Storage(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
     err(status, error)

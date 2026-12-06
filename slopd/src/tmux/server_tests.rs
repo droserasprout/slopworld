@@ -27,15 +27,15 @@ async fn systemd_startup_uses_distinct_units_for_sockets_and_restarts() {
         &root,
         r#"
 printf '%s\n' "$*" >> "$TMUX_TEST_LOG"
-case "$3" in
+case "$4" in
 list-sessions)
-    if [ -f "$TMUX_TEST_LOG.ready.$2" ]; then
+    if [ -f "$TMUX_TEST_LOG.ready.$3" ]; then
         printf 'no sessions' >&2
     else
         printf 'no server running on socket' >&2
     fi
     exit 1;;
-start-server) : > "$TMUX_TEST_LOG.ready.$2";;
+start-server) : > "$TMUX_TEST_LOG.ready.$3";;
 esac
 "#,
     );
@@ -70,9 +70,11 @@ exec "$@"
     ] {
         assert_eq!(commands.lines().filter(|line| *line == flag).count(), 3);
     }
-    assert!(commands.contains("tmux\n-L\nfirst\nstart-server\n;\nset-option\n-s\nexit-empty\noff"));
     assert!(
-        commands.contains("tmux\n-L\nsecond\nstart-server\n;\nset-option\n-s\nexit-empty\noff")
+        commands.contains("tmux\n-u\n-L\nfirst\nstart-server\n;\nset-option\n-s\nexit-empty\noff")
+    );
+    assert!(
+        commands.contains("tmux\n-u\n-L\nsecond\nstart-server\n;\nset-option\n-s\nexit-empty\noff")
     );
 }
 
@@ -84,7 +86,7 @@ async fn systemd_startup_preserves_the_explicit_fixture_socket_path() {
     mock_tmux(
         &root,
         r#"
-case "$3" in
+case "$4" in
 list-sessions)
     if [ -f "$TMUX_TEST_LOG.ready" ]; then
         printf 'no sessions' >&2
@@ -114,7 +116,7 @@ exec "$@"
         .await
         .unwrap();
     let commands = std::fs::read_to_string(root.join("commands.systemd")).unwrap();
-    assert!(commands.contains(&format!("tmux\n-S\n{}\nstart-server", socket.display())));
+    assert!(commands.contains(&format!("tmux\n-u\n-S\n{}\nstart-server", socket.display())));
 }
 
 #[tokio::test]
@@ -146,7 +148,7 @@ async fn inline_startup_failure_stops_session_creation() {
         &root,
         r#"
 printf '%s\n' "$*" >> "$TMUX_TEST_LOG"
-case "$3" in
+case "$4" in
 list-sessions) printf 'no server running on socket' >&2; exit 1;;
 start-server) exit 1;;
 esac
@@ -170,7 +172,7 @@ async fn successful_inline_command_without_ready_server_stops_session_creation()
         &root,
         r#"
 printf '%s\n' "$*" >> "$TMUX_TEST_LOG"
-case "$3" in
+case "$4" in
 list-sessions) printf 'no server running on socket' >&2; exit 1;;
 esac
 "#,
@@ -194,7 +196,7 @@ async fn failed_host_marker_rolls_back_the_created_session_id() {
         &root,
         r#"
 printf '%s\n' "$*" >> "$TMUX_TEST_LOG"
-case "$3" in
+case "$4" in
 new-session) printf '$42\n';;
 set-option) case "$*" in *@slopworld_host*) exit 1;; esac;;
 esac
@@ -210,6 +212,29 @@ esac
 }
 
 #[tokio::test]
+async fn unreadable_created_identity_rolls_back_the_exact_session_name() {
+    let Some(root) = isolated_tmux() else {
+        return;
+    };
+    mock_tmux(
+        &root,
+        r#"
+printf '%s\n' "$*" >> "$TMUX_TEST_LOG"
+case "$4" in
+new-session) printf 'noise\n';;
+esac
+"#,
+    );
+    let error = Tmux::new("test")
+        .spawn("fresh", "/tmp", 80, 24, &["true".into()], false)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("created session identity"));
+    let commands = std::fs::read_to_string(root.join("commands")).unwrap();
+    assert!(commands.contains("kill-session -t =fresh"), "{commands}");
+}
+
+#[tokio::test]
 async fn clear_activity_attempts_both_removals_and_reports_failure() {
     let Some(root) = isolated_tmux() else {
         return;
@@ -222,4 +247,48 @@ async fn clear_activity_attempts_both_removals_and_reports_failure() {
     let commands = std::fs::read_to_string(root.join("commands")).unwrap();
     assert!(commands.contains(ACTIVITY_STATE));
     assert!(commands.contains(ACTIVITY_SINCE));
+}
+
+#[tokio::test]
+async fn missing_tmux_binary_reads_as_no_running_sessions() {
+    let Some(root) = isolated_tmux() else {
+        return;
+    };
+    std::fs::create_dir_all(root.join("bin")).unwrap();
+    let tmux = Tmux::new("missing");
+    assert!(!tmux.server_running().await.unwrap());
+    assert!(tmux.list_running().await.unwrap().is_empty());
+    assert!(!tmux.running_checked("agent").await.unwrap());
+}
+
+#[tokio::test]
+async fn missing_tmux_binary_with_a_live_socket_refuses_to_read_as_stopped() {
+    let Some(root) = isolated_tmux() else {
+        return;
+    };
+    std::fs::create_dir_all(root.join("bin")).unwrap();
+    let sockets = root
+        .join("sockets")
+        .join(format!("tmux-{}", nix::unistd::getuid().as_raw()));
+    std::fs::create_dir_all(&sockets).unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(sockets.join("upgrading")).unwrap();
+    let tmux = Tmux::new("upgrading");
+    tmux.server_running().await.unwrap_err();
+    tmux.running_checked("agent").await.unwrap_err();
+    // A stale socket file refuses connections.
+    drop(listener);
+    assert!(sockets.join("upgrading").exists());
+    assert!(!tmux.server_running().await.unwrap());
+    assert!(!tmux.running_checked("agent").await.unwrap());
+}
+
+#[tokio::test]
+async fn tmux_that_runs_but_cannot_list_still_refuses() {
+    let Some(root) = isolated_tmux() else {
+        return;
+    };
+    mock_tmux(&root, "printf 'protocol version mismatch' >&2\nexit 1\n");
+    let tmux = Tmux::new("broken");
+    tmux.server_running().await.unwrap_err();
+    tmux.list_running().await.unwrap_err();
 }

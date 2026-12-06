@@ -249,6 +249,27 @@ fn repeated_renders_reuse_cached_rows() {
 }
 
 #[test]
+fn scrolled_output_keeps_the_rows_that_only_moved() {
+    let mut e = SessionEmu::new(20, 4);
+    e.feed(b"one\r\ntwo\r\nthree\r\nfour");
+    let first = e.render();
+    e.feed(b"\r\nfive");
+    let second = e.render();
+    assert_eq!(second.scrolled, first.scrolled + 1);
+    for row in 0..3 {
+        assert!(
+            Arc::ptr_eq(&first.lines[row + 1], &second.lines[row]),
+            "row {row} was serialized again"
+        );
+    }
+    assert_eq!(second.content_hash, benchmark_content_hash(&second.lines));
+    e.feed(b"\x1b[1;1HXX\r\nsix");
+    let third = e.render();
+    assert!(!Arc::ptr_eq(&second.lines[0], &third.lines[0]));
+    assert_eq!(third.content_hash, benchmark_content_hash(&third.lines));
+}
+
+#[test]
 fn activity_keeps_real_braille_text_and_background_changes() {
     let mut emu = SessionEmu::new(80, 24);
     emu.feed(b"\x1b[48;2;30;30;30m ");
@@ -793,6 +814,28 @@ fn kitty_payloads_never_enter_osc_or_tmux_titles() {
     let frame = e.render();
     assert_eq!(frame.title, "build ready");
     assert!(frame.lines.iter().any(|line| line.contains("visible")));
+    assert!(frame.lines.iter().all(|line| !line.contains("junk")));
+}
+
+#[test]
+fn an_unterminated_control_string_ends_at_the_next_escape_like_tmux() {
+    let mut e = SessionEmu::new(40, 3);
+    e.feed(b"\x1b_Gi=1;abc");
+    e.feed(b"\x1b[31mvisible\x1b[0m");
+    e.feed(b"\r\n\x1b^pm\x1bXsos\x1b[1mnext");
+    let frame = e.render();
+    assert!(frame.lines.iter().any(|line| line.contains("visible")));
+    assert!(frame.lines.iter().any(|line| line.contains("next")));
+    assert!(
+        frame
+            .lines
+            .iter()
+            .all(|line| !line.contains("abc") && !line.contains("pm") && !line.contains("sos"))
+    );
+
+    e.feed(b"\x1bkbuild\x1b_Gjunk\x1bk ready\x1b\\after");
+    let frame = e.render();
+    assert!(frame.lines.iter().any(|line| line.contains("after")));
     assert!(frame.lines.iter().all(|line| !line.contains("junk")));
 }
 

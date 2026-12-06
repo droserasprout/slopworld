@@ -122,10 +122,15 @@ export default async function setup() {
 
   const control = createHttpServer(async (request, response) => {
     try {
+      // A daemon that failed to stop or exited on its own must not wedge `/start` into a 409.
+      const exited = daemon && (daemon.child.exitCode !== null || daemon.child.signalCode !== null);
       if (request.method === "POST" && request.url === "/stop") {
-        await stop(daemon);
-        daemon = undefined;
-      } else if (request.method === "POST" && request.url === "/start" && !daemon) {
+        try {
+          await stop(daemon);
+        } finally {
+          daemon = undefined;
+        }
+      } else if (request.method === "POST" && request.url === "/start" && (!daemon || exited)) {
         await startDaemon();
       } else {
         response.writeHead(409).end();
@@ -193,6 +198,14 @@ export default async function setup() {
         '<img src="https://example.com/remote.png" alt="remote badge">',
         "",
         "![missing badge](https://example.com/missing.png)",
+        "",
+        '<svg width="300" height="40"><a xlink:href="https://example.com/svg-link"><text y="20">SVG link</text></a>' +
+          '<image href="https://example.com/svg-image.png" width="1" height="1"/>' +
+          '<filter id="f"><feImage href="https://example.com/fe.png"/></filter>' +
+          '<rect width="1" height="1" fill="url(https://example.com/paint.svg#p)"/></svg>',
+        "",
+        '<img src="pixel.png" alt="mapped" usemap="#m"><map name="m">' +
+          '<area shape="rect" coords="0,0,300,300" href="https://example.com/area" alt="area link"></map>',
         "",
         "![pixel](pixel.png) [Notes](../notes.md) [Top](#guide)",
         "",
@@ -283,6 +296,7 @@ export default async function setup() {
     process.env.SLOPWORLD_E2E_URL = url;
     process.env.SLOPWORLD_E2E_CONTROL = socket;
     process.env.SLOPWORLD_E2E_SESSION = sessionNames[0];
+    process.env.SLOPWORLD_E2E_OTHER_SESSION = sessionNames[1];
     process.env.SLOPWORLD_E2E_EDIT_FILE = editFile;
     // The private tmux server is `tmux -L e2e` with TMUX_TMPDIR set to this root.
     process.env.SLOPWORLD_E2E_ROOT = root;

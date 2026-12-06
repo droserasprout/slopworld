@@ -74,9 +74,9 @@ async fn calendar_restart_clock_rollback_and_missed_minutes_do_not_replay_claims
             .unwrap(),
         saved
     );
-    // A missed minute is skipped; the next daily occurrence still runs.
+    let late = planning::CALENDAR_GRACE_SECS + 60;
     reopened
-        .tick_at(&app.sessions, &app, nine + 86400 + 60, 86400)
+        .tick_at(&app.sessions, &app, nine + 86400 + late, 86400)
         .await
         .unwrap();
     assert_eq!(
@@ -505,4 +505,274 @@ async fn worker_and_shell_actions_launch_selected_library_content() {
     assert!(runtime.tmux.exists(name).await);
     runtime.stop(name).await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn payload_only_edits_keep_activation_and_do_not_refire() {
+    let fixture = super::super::test_support::Fixture::new();
+    let timers = Timers::new(fixture.root.join("timers.json"));
+    let cfg = timer_config("startup", "30s");
+    let app = crate::application::test_application(cfg.clone());
+    timers.tick_at(&app.sessions, &app, 1000, 0).await.unwrap();
+    timers.tick_at(&app.sessions, &app, 1030, 30).await.unwrap();
+    assert_eq!(timers.records.load().await.unwrap()["Timer"].at, 1030);
+    let id = timers.runtime.lock().await.activations["Timer"].id.clone();
+    let mut edited = cfg.clone();
+    let timer = edited.library[0].timer.as_mut().unwrap();
+    timer.prompt = "Other".into();
+    timer.project = "renamed".into();
+    let app = crate::application::test_application(edited.clone());
+    timers
+        .tick_at(&app.sessions, &app, 1100, 100)
+        .await
+        .unwrap();
+    assert_eq!(timers.records.load().await.unwrap()["Timer"].at, 1030);
+    let runtime = timers.runtime.lock().await;
+    assert_eq!(runtime.activations["Timer"].id, id);
+    assert_eq!(
+        Some(&runtime.activations["Timer"].config),
+        edited.library[0].timer.as_ref()
+    );
+    drop(runtime);
+    let mut items = edited.library.clone();
+    timers.decorate(&mut items).await;
+    assert_eq!(items[0].timer_status.as_ref().unwrap().state, "Elapsed");
+
+    let mut runtime = Runtime::default();
+    let mut cfg = timer_config("interval", "10s");
+    runtime.reconcile(&cfg, 0, 0);
+    cfg.library[0].timer.as_mut().unwrap().prompt = "Other".into();
+    assert!(!runtime.reconcile(&cfg, 3, 3));
+    assert_eq!(runtime.activations["Timer"].next, Some(10));
+    cfg.library[0].timer.as_mut().unwrap().schedule = "20s".into();
+    assert!(runtime.reconcile(&cfg, 4, 4));
+    assert_eq!(runtime.activations["Timer"].next, Some(24));
+}
+
+#[tokio::test]
+async fn late_calendar_check_claims_the_missed_minute_once() {
+    let fixture = super::super::test_support::Fixture::new();
+    let timers = Timers::new(fixture.root.join("timers.json"));
+    let mut config = timer_config("calendar", "09:00");
+    config.library[0].timer.as_mut().unwrap().timezone = "UTC".into();
+    let app = crate::application::test_application(config);
+    let nine = 9 * 3600;
+    timers
+        .tick_at(&app.sessions, &app, nine - 30, 0)
+        .await
+        .unwrap();
+    timers
+        .tick_at(&app.sessions, &app, nine + 70, 100)
+        .await
+        .unwrap();
+    let claim = timers.records.load().await.unwrap()["Timer"].clone();
+    assert_eq!((claim.at, claim.calendar_at), (nine + 70, nine));
+    timers
+        .tick_at(&app.sessions, &app, nine + 80, 110)
+        .await
+        .unwrap();
+    assert_eq!(timers.records.load().await.unwrap()["Timer"].at, nine + 70);
+}
+
+#[tokio::test]
+async fn unreadable_history_is_quarantined_without_stopping_timers() {
+    for text in ["", "{"] {
+        let fixture = super::super::test_support::Fixture::new();
+        let path = fixture.root.join("timers.json");
+        let timers = Timers::new(path.clone());
+        let cfg = timer_config("interval", "10s");
+        let app = crate::application::test_application(cfg.clone());
+        timers.tick_at(&app.sessions, &app, 1000, 0).await.unwrap();
+        tokio::fs::create_dir_all(&fixture.root).await.unwrap();
+        tokio::fs::write(&path, text).await.unwrap();
+        let outcome = |items: &[crate::config::LibraryItemCfg]| {
+            items[0].timer_status.as_ref().unwrap().outcome.clone()
+        };
+        let mut items = cfg.library.clone();
+        timers.decorate(&mut items).await;
+        assert!(outcome(&items).starts_with("Timer history unreadable"));
+        timers.tick_at(&app.sessions, &app, 1005, 5).await.unwrap();
+        timers.decorate(&mut items).await;
+        assert!(outcome(&items).starts_with("Timer history unreadable"));
+        timers.tick_at(&app.sessions, &app, 1010, 10).await.unwrap();
+        assert_eq!(timers.records.load().await.unwrap()["Timer"].at, 1010);
+        let mut other = cfg.library.clone();
+        other[0].name = "Other".into();
+        timers.decorate(&mut other).await;
+        assert_eq!(outcome(&other), "No attempts yet");
+        let kept = std::fs::read_dir(&fixture.root)
+            .unwrap()
+            .filter_map(Result::ok)
+            .find(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("timers.json.corrupt-")
+            })
+            .expect("quarantined history");
+        assert_eq!(std::fs::read_to_string(kept.path()).unwrap(), text);
+    }
+}
+
+#[tokio::test]
+async fn records_of_removed_timers_are_pruned() {
+    let fixture = super::super::test_support::Fixture::new();
+    let timers = Timers::new(fixture.root.join("timers.json"));
+    timers
+        .records
+        .save(&BTreeMap::from([(
+            "Removed".into(),
+            Occurrence {
+                at: 40,
+                outcome: "Submitted".into(),
+                ..Default::default()
+            },
+        )]))
+        .await
+        .unwrap();
+    let app = crate::application::test_application(timer_config("interval", "10s"));
+    timers.tick_at(&app.sessions, &app, 1000, 0).await.unwrap();
+    assert!(timers.records.load().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn idle_ticks_do_not_wait_for_the_exclusive_session_boundary() {
+    let fixture = super::super::test_support::Fixture::new();
+    let timers = Timers::new(fixture.root.join("timers.json"));
+    let app = crate::application::test_application(timer_config("interval", "1min"));
+    timers.tick_at(&app.sessions, &app, 1000, 0).await.unwrap();
+    let (release, released) = tokio::sync::oneshot::channel::<()>();
+    let (held, holding) = tokio::sync::oneshot::channel();
+    let sessions = app.sessions.clone();
+    let reader = tokio::spawn(async move {
+        sessions
+            .session_read_operation(async {
+                held.send(()).unwrap();
+                released.await.unwrap();
+            })
+            .await;
+    });
+    holding.await.unwrap();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        timers.tick_at(&app.sessions, &app, 1010, 10),
+    )
+    .await
+    .expect("an idle tick waited for the exclusive session boundary")
+    .unwrap();
+    let clock = std::sync::atomic::AtomicU64::new(60);
+    let due = timers.tick_with(&app.sessions, &app, || {
+        let elapsed = clock.load(std::sync::atomic::Ordering::SeqCst);
+        (1000 + elapsed, elapsed)
+    });
+    tokio::pin!(due);
+    tokio::time::timeout(std::time::Duration::from_millis(50), due.as_mut())
+        .await
+        .expect_err("a due tick ran beside a shared operation");
+    clock.store(75, std::sync::atomic::Ordering::SeqCst);
+    release.send(()).unwrap();
+    assert!(due.await.unwrap());
+    reader.await.unwrap();
+    assert_eq!(timers.records.load().await.unwrap()["Timer"].at, 1075);
+}
+
+#[tokio::test]
+async fn renaming_a_timer_keeps_its_anchor_so_an_elapsed_startup_does_not_refire() {
+    let fixture = super::super::test_support::Fixture::new();
+    let timers = Timers::new(fixture.root.join("renamed"));
+    let app = crate::application::test_application(timer_config("startup", "60s"));
+    timers.tick_at(&app.sessions, &app, 1000, 60).await.unwrap();
+    assert!(timers.records.load().await.unwrap().contains_key("Timer"));
+    let id = timers.runtime.lock().await.activations["Timer"].id.clone();
+    app.config_authority.write().await.library[0].name = "Renamed".into();
+    timers
+        .tick_at(&app.sessions, &app, 4600, 3660)
+        .await
+        .unwrap();
+    let records = timers.records.load().await.unwrap();
+    assert!(
+        !records.contains_key("Renamed"),
+        "renamed timer fired again"
+    );
+    let runtime = timers.runtime.lock().await;
+    assert_eq!(runtime.activations["Renamed"].id, id);
+    assert!(!runtime.activations.contains_key("Timer"));
+}
+
+#[tokio::test]
+async fn timer_anchors_move_only_for_an_unambiguous_rename() {
+    let fixture = super::super::test_support::Fixture::new();
+    let timers = Timers::new(fixture.root.join("ambiguous"));
+    let mut cfg = timer_config("startup", "60s");
+    let mut second = cfg.library[0].clone();
+    second.name = "Other".into();
+    cfg.library.push(second.clone());
+    let app = crate::application::test_application(cfg);
+    timers.tick_at(&app.sessions, &app, 1000, 60).await.unwrap();
+    let (old, disabled) = {
+        let runtime = timers.runtime.lock().await;
+        (
+            runtime.activations["Other"].id.clone(),
+            runtime.activations["Timer"].id.clone(),
+        )
+    };
+    {
+        let mut cfg = app.config_authority.write().await;
+        cfg.library[0].timer.as_mut().unwrap().enabled = false;
+        let mut added = second.clone();
+        added.name = "Added".into();
+        cfg.library.push(added);
+    }
+    timers.tick_at(&app.sessions, &app, 1010, 70).await.unwrap();
+    {
+        let runtime = timers.runtime.lock().await;
+        assert_eq!(runtime.activations["Other"].id, old);
+        assert!(!runtime.activations.contains_key("Timer"));
+        assert!(runtime.activations["Added"].id != disabled);
+    }
+    {
+        let mut cfg = app.config_authority.write().await;
+        cfg.library.retain(|item| item.name == "Added");
+        let mut fresh = second;
+        fresh.name = "Fresh".into();
+        cfg.library.push(fresh);
+        cfg.library.retain(|item| item.name == "Fresh");
+    }
+    let added = timers.runtime.lock().await.activations["Added"].id.clone();
+    timers.tick_at(&app.sessions, &app, 1020, 80).await.unwrap();
+    let runtime = timers.runtime.lock().await;
+    assert!(runtime.activations["Fresh"].id != added);
+    assert!(runtime.activations["Fresh"].id != old);
+}
+
+#[tokio::test]
+async fn an_invalid_timer_does_not_block_rename_inference() {
+    let fixture = super::super::test_support::Fixture::new();
+    let timers = Timers::new(fixture.root.join("invalid"));
+    let mut cfg = timer_config("startup", "60s");
+    let mut broken = cfg.library[0].clone();
+    broken.name = "Broken".into();
+    broken.timer.as_mut().unwrap().schedule = "not a duration".into();
+    cfg.library.push(broken);
+    let app = crate::application::test_application(cfg);
+    timers.tick_at(&app.sessions, &app, 1000, 60).await.unwrap();
+    assert!(
+        !timers
+            .runtime
+            .lock()
+            .await
+            .activations
+            .contains_key("Broken")
+    );
+    let id = timers.runtime.lock().await.activations["Timer"].id.clone();
+    app.config_authority.write().await.library[0].name = "Renamed".into();
+    timers
+        .tick_at(&app.sessions, &app, 4600, 3660)
+        .await
+        .unwrap();
+    assert!(
+        !timers.records.load().await.unwrap().contains_key("Renamed"),
+        "renamed timer fired again"
+    );
+    assert_eq!(timers.runtime.lock().await.activations["Renamed"].id, id);
 }

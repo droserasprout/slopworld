@@ -82,6 +82,7 @@ pub(crate) async fn load(binding: &StorageBinding) -> Result<Loaded> {
     // Never accept a revision sampled after loading different catalog contents.
     let library_revision =
         revision.filter(|stamp| catalog::revision(&anchor).ok().as_ref() == Some(stamp));
+    crate::config::clamp_loaded_usage_intervals(&mut cfg);
     validate(&cfg, &stores.worktrees.ordered())?;
     if new_settings {
         crate::paths::create_atomic_async(

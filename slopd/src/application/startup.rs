@@ -17,9 +17,6 @@ pub(crate) async fn start_sessions(
         .music
         .configure_output(authority.read_config().await.daemon.audio_output.clone())
         .await;
-    services
-        .library
-        .seed(authority.read_config().await.library.clone());
     let workspace = Arc::new(super::Workspace::new(storage, crate::endpoint::path()));
     let host_records = super::HostRecords::new(workspace.clone(), authority.clone());
     let manager = SessionRuntime::new(
@@ -27,7 +24,7 @@ pub(crate) async fn start_sessions(
         services.session_services(),
         tmux,
         authority.clone(),
-        host_records,
+        host_records.clone(),
     )
     .await?;
     let application = super::Application {
@@ -36,7 +33,12 @@ pub(crate) async fn start_sessions(
         services,
         config_authority: authority,
     };
-    // Filesystem recovery must finish before configured sessions are reconciled.
+    // Remove crash-interrupted deletions off the runtime; a stop must not wait on them.
+    match crate::sandbox::leftover_detachments() {
+        Ok(leftovers) => crate::sandbox::remove_in_background(leftovers),
+        Err(error) => tracing::warn!("could not list detached private state: {error:#}"),
+    }
+    // The rest of filesystem recovery finishes before configured sessions are reconciled.
     match crate::sandbox::purge_trash() {
         Ok(n) if n > 0 => tracing::info!("purged {n} expired private-state trash entries"),
         Ok(_) => {}
@@ -47,6 +49,9 @@ pub(crate) async fn start_sessions(
     }
     if let Err(error) = manager.tmux.ensure_server().await {
         tracing::error!("could not prepare tmux server: {error:#}");
+    }
+    if let Err(error) = host_records.migrate_legacy_names(&manager).await {
+        tracing::error!("could not rename legacy host terminals: {error:#}");
     }
     manager.sync_from_config_checked().await?;
     manager.recover_missing_worker_tasks().await?;

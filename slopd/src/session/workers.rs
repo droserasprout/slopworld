@@ -14,13 +14,15 @@ impl SessionRuntime {
         caller: &str,
         requested_name: &str,
     ) -> Result<()> {
+        // Surviving panes without a live row still own their names.
+        let tmux = self.tmux.list_running().await?;
         session.name = if requested_name.is_empty() {
             let prefix = if caller == crate::tasks::HOST {
                 super::validation::name_slug(&session.project, "project")
             } else {
                 caller.to_owned()
             };
-            self.fresh_worker_name(&prefix).await
+            self.fresh_worker_name(&prefix, &tmux).await
         } else {
             check_name(requested_name)?;
             let cfg = self.config().await;
@@ -31,6 +33,7 @@ impl SessionRuntime {
                     .host_terminals
                     .iter()
                     .any(|tab| tab.name == requested_name)
+                || tmux.iter().any(|name| name == requested_name)
                 || requested_name == crate::tasks::HOST
             {
                 bail!("Worker name {requested_name:?} is already in use. Choose another name.");
@@ -61,23 +64,22 @@ impl SessionRuntime {
         Ok(())
     }
 
-    async fn fresh_worker_name(&self, owner: &str) -> String {
+    async fn fresh_worker_name(&self, owner: &str, tmux: &[String]) -> String {
         let base = format!("{owner}-worker");
         let cfg = self.config().await;
         let live = self.live.read().await;
-        if !live.contains_key(&base)
-            && cfg.session(&base).is_none()
-            && !cfg.host_terminals.iter().any(|tab| tab.name == base)
-        {
+        let free = |name: &str| {
+            !live.contains_key(name)
+                && cfg.session(name).is_none()
+                && !cfg.host_terminals.iter().any(|tab| tab.name == name)
+                && !tmux.iter().any(|listed| listed == name)
+        };
+        if free(&base) {
             return base;
         }
         (2..)
             .map(|n| format!("{base}-{n}"))
-            .find(|name| {
-                !live.contains_key(name)
-                    && cfg.session(name).is_none()
-                    && !cfg.host_terminals.iter().any(|tab| tab.name == *name)
-            })
+            .find(|name| free(name))
             .unwrap_or_else(|| format!("{base}-{}", uuid::Uuid::new_v4()))
     }
 }

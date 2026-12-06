@@ -186,6 +186,8 @@ async fn failed_existing_attachment_releases_capture_and_allows_retry() {
     let run = live.run_id;
     manager.live.write().await.insert("worker".into(), live);
 
+    // Otherwise `tmux -C attach` forks a dying default server the spawn could hit.
+    manager.tmux.ensure_server().await.unwrap();
     // No pane exists: the real tmux control handshake must fail, repeatedly,
     // without leaving an emulator that makes the next attempt skip attachment.
     for _ in 0..2 {
@@ -466,6 +468,72 @@ async fn confirmed_worker_exit_preserves_private_evidence_and_task_exit_status()
 }
 
 #[tokio::test]
+async fn an_exited_agent_drops_unread_launch_secrets() {
+    let Some(root) = crate::test_support::isolated() else {
+        return;
+    };
+    let socket = root.join("socket");
+    let manager = crate::session::test_manager_with_socket(
+        Config::default(),
+        socket.to_string_lossy().into_owned(),
+    );
+    manager
+        .tmux
+        .spawn(
+            "agent",
+            "/tmp",
+            80,
+            24,
+            &["sleep".into(), "2147483647".into()],
+            false,
+        )
+        .await
+        .unwrap();
+    manager.tmux.retain_exit("agent").await.unwrap();
+    let session = SessionCfg {
+        name: "agent".into(),
+        state_id: "exit-view".into(),
+        ..Default::default()
+    };
+    let token = Arc::new(());
+    let mut live = Live::new(session, TitleCapture::default());
+    live.set_state(State::Working);
+    live.capture.reader_token = Some(token.clone());
+    manager.live.write().await.insert("agent".into(), live);
+    manager
+        .tmux
+        .start_command(
+            "agent",
+            "/tmp",
+            &["sh".into(), "-c".into(), "echo boom; exit 3".into()],
+        )
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while manager.tmux.pane_exit("agent").await.unwrap().is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let launch_args = crate::sandbox::state_dir(&manager.live.read().await["agent"].cfg)
+        .unwrap()
+        .join("launch-args");
+    std::fs::create_dir_all(launch_args.parent().unwrap()).unwrap();
+    std::fs::write(&launch_args, "--setenv\0SLOPD_TOKEN\0stale\0").unwrap();
+    manager.reader_ended("agent".into(), token.clone()).await;
+    assert!(!launch_args.exists());
+
+    assert_eq!(manager.live.read().await["agent"].state, State::Down);
+    drop(
+        tokio::process::Command::new("tmux")
+            .args(["-S", socket.to_str().unwrap(), "kill-server"])
+            .status()
+            .await,
+    );
+}
+
+#[tokio::test]
 async fn adoption_finalizes_a_pane_that_exited_without_a_reader() {
     let Some(_root) = crate::test_support::isolated() else {
         return;
@@ -713,6 +781,51 @@ async fn disappeared_host_panes_do_not_allocate_private_storage() {
             assert!(!live.contains_key("host-tab"));
         }
     }
+}
+
+#[tokio::test]
+async fn a_vanished_pane_never_recovers_into_a_prefix_sibling() {
+    let Some(_root) = crate::test_support::isolated() else {
+        return;
+    };
+    let socket = crate::test_support::TmuxSocket::new();
+    let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
+    manager
+        .tmux
+        .spawn(
+            "host-tab-2",
+            "/tmp",
+            80,
+            24,
+            &["sleep".into(), "2147483647".into()],
+            false,
+        )
+        .await
+        .unwrap();
+    let sibling = manager.tmux.pane_pid("host-tab-2").await.unwrap();
+    let token = Arc::new(());
+    let mut live = Live::new(
+        SessionCfg {
+            name: "host-tab".into(),
+            ..Default::default()
+        },
+        TitleCapture::default(),
+    );
+    live.role = SessionRole::HostShell;
+    live.process_running = true;
+    live.set_state(State::Working);
+    live.capture.reader_token = Some(token.clone());
+    manager.live.write().await.insert("host-tab".into(), live);
+
+    manager.reader_ended("host-tab".into(), token).await;
+
+    {
+        let live = manager.live.read().await;
+        assert_eq!(live["host-tab"].state, State::Down);
+        assert!(!live["host-tab"].process_running);
+        assert!(live["host-tab"].capture.reader.is_none());
+    }
+    assert_eq!(manager.tmux.pane_pid("host-tab-2").await, Some(sibling));
 }
 
 #[tokio::test]

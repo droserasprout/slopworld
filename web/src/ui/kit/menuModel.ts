@@ -55,6 +55,10 @@ function findSelectable(items: readonly MenuItem[], start: number, step: 1 | -1)
   return -1;
 }
 
+function checkedRow(items: readonly MenuItem[]): number {
+  return items.findIndex((item) => selectable(item) && isChecked(item) === true);
+}
+
 export class MenuTree {
   readonly levels: MenuLevel[];
   /** Set once the keyboard moved the selection, so hover stops lighting rows. */
@@ -166,9 +170,13 @@ export class MenuTree {
     const direction = delta < 0 ? -1 : 1;
     let steps = Math.abs(delta);
     if (!selectable(level.items[level.selected])) {
-      // With no selection, the first arrow lands on the nearest end.
-      level.selected = findSelectable(level.items, direction > 0 ? 0 : level.items.length - 1, direction);
-      steps = 0;
+      // With no selection, the first arrow moves off the checked row, like a native select.
+      const current = checkedRow(level.items);
+      if (current >= 0) level.selected = current;
+      else {
+        level.selected = findSelectable(level.items, direction > 0 ? 0 : level.items.length - 1, direction);
+        steps = 0;
+      }
     }
     for (let n = 0; n < steps; n++) {
       const next = findSelectable(level.items, level.selected + direction, direction);
@@ -189,9 +197,12 @@ export class MenuTree {
     this.hooks.changed();
   }
 
+  /** Enter or Space with no selection acts on the checked row, so it keeps a selector's value. */
   ensureSelection(): void {
     const level = this.active;
-    if (!selectable(level.items[level.selected])) level.selected = findSelectable(level.items, 0, 1);
+    if (selectable(level.items[level.selected])) return;
+    const current = checkedRow(level.items);
+    level.selected = current >= 0 ? current : findSelectable(level.items, 0, 1);
   }
 
   /**
@@ -329,44 +340,4 @@ function overlaps(a: Box, b: Box, seam: number): boolean {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(value, Math.max(min, max)));
-}
-
-/**
- * Checkbox filter with distinct All and empty states (`FilterSelection`). Leaving All
- * takes the current catalog, so a checked child always toggles off.
- */
-export class FilterSelection<T> {
-  #all = true;
-  #selected = new Set<T>();
-
-  get allSelected(): boolean {
-    return this.#all;
-  }
-
-  contains(value: T): boolean {
-    return this.#all || this.#selected.has(value);
-  }
-
-  selectAll(): void {
-    this.#selected.clear();
-    this.#all = true;
-  }
-
-  deselectAll(): void {
-    this.#selected.clear();
-    this.#all = false;
-  }
-
-  toggleAll(): void {
-    if (this.#all) this.deselectAll();
-    else this.selectAll();
-  }
-
-  toggle(value: T, catalog: Iterable<T>): void {
-    if (this.#all) {
-      for (const item of catalog) this.#selected.add(item);
-      this.#all = false;
-    }
-    if (!this.#selected.delete(value)) this.#selected.add(value);
-  }
 }

@@ -10,6 +10,7 @@ use super::{Event, EventPublisher};
 use crate::shared::wire;
 
 pub(crate) const DOCUMENT_LIMIT: usize = 256 * 1024;
+/// Past this, the least recently written device overlay is evicted.
 const DEVICE_LIMIT: usize = 64;
 
 #[derive(Clone, Default, serde::Deserialize, serde::Serialize)]
@@ -17,6 +18,8 @@ struct Preferences {
     revision: u64,
     shared: serde_json::Map<String, serde_json::Value>,
     devices: BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
+    #[serde(default)]
+    device_written: BTreeMap<String, u64>,
 }
 
 pub(crate) struct Store {
@@ -101,20 +104,23 @@ impl Store {
             if let Some(shared) = shared {
                 next.shared = shared;
             }
+            let wrote_overlay = overlay.as_ref().is_some_and(|overlay| !overlay.is_empty());
             if let Some(overlay) = overlay {
                 if overlay.is_empty() {
                     next.devices.remove(device);
+                    next.device_written.remove(device);
                 } else {
                     next.devices.insert(device.to_owned(), overlay);
                 }
-            }
-            if next.devices.len() > DEVICE_LIMIT {
-                return Err(SaveError::Invalid);
             }
             if next.shared == accepted.shared && next.devices == accepted.devices {
                 return Ok(accepted.view(device));
             }
             next.revision = next_revision(accepted.revision)?;
+            if wrote_overlay {
+                next.device_written.insert(device.to_owned(), next.revision);
+            }
+            next.evict_stale_devices(device);
             self.commit(accepted, next)?;
             Ok(accepted.view(device))
         })
@@ -128,6 +134,28 @@ fn next_revision(revision: u64) -> Result<u64, SaveError> {
 }
 
 impl Preferences {
+    fn evict_stale_devices(&mut self, keep: &str) {
+        while self.devices.len() > DEVICE_LIMIT {
+            let stalest = self
+                .devices
+                .keys()
+                .filter(|device| device.as_str() != keep)
+                .min_by_key(|device| {
+                    (
+                        self.device_written.get(*device).copied().unwrap_or(0),
+                        *device,
+                    )
+                })
+                .cloned();
+            let Some(stalest) = stalest else { break };
+            self.devices.remove(&stalest);
+            self.device_written.remove(&stalest);
+        }
+        let devices = &self.devices;
+        self.device_written
+            .retain(|device, _| devices.contains_key(device));
+    }
+
     fn view(&self, device: &str) -> wire::ClientPreferences {
         let overlay = self.devices.get(device).cloned().unwrap_or_default();
         wire::ClientPreferences {

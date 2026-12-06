@@ -63,6 +63,7 @@ function TerminalView(props: ViewProps) {
   let input!: HTMLTextAreaElement;
   let renderer: TerminalRenderer | null = null;
   let feed: TerminalFeed | null = null;
+  let showFeed: ((shown: boolean) => void) | null = null;
   let scheduled = 0;
   let blinkTimer = 0;
   let blinkOn = true;
@@ -165,13 +166,15 @@ function TerminalView(props: ViewProps) {
     if (!target) return;
     const generation = app.hub.generation;
     const run = target.runId;
-    pasteQueue.perform(() => {
-      if (feed !== target || run !== target.runId) return;
-      // The hub drops input while offline; count it for the banner.
-      if (generation !== app.hub.generation || !target.keys(keys, literal)) {
-        setDropped((count) => count + keystrokeCount(keys, literal));
-      }
-    });
+    const drop = () => setDropped((count) => count + keystrokeCount(keys, literal));
+    pasteQueue.perform(
+      () => {
+        if (feed !== target || run !== target.runId) return;
+        if (generation !== app.hub.generation || !target.keys(keys, literal)) drop();
+      },
+      // Keys queued behind a discarded paste never reached the pane.
+      drop,
+    );
   }
 
   function restoreFocus() {
@@ -408,7 +411,8 @@ function TerminalView(props: ViewProps) {
 
   createEffect(name, (name) => {
     if (!name) return;
-    const handle = app.hub.openTerminal(name);
+    const handle = app.hub.openTerminal(name, untrack(props.visible));
+    showFeed = handle.show;
     const target = handle.feed;
     feed = target;
     const update = () => {
@@ -463,6 +467,7 @@ function TerminalView(props: ViewProps) {
       pendingScroll.stop();
       setHoverLink(null);
       handle.release();
+      showFeed = null;
       feed = null;
     };
   });
@@ -477,6 +482,7 @@ function TerminalView(props: ViewProps) {
   createEffect(
     () => ({ focused: props.focused(), visible: props.visible() }),
     ({ focused, visible }) => {
+      showFeed?.(visible);
       if (!visible) {
         pointer.cancel();
         focusRevision++;

@@ -225,6 +225,38 @@ fn link_present(target: &Path, source: &Path) -> Result<bool> {
     }
 }
 
+/// `validate_mount_paths` refuses nested destinations; as defence in depth against links, the
+/// source (or its deepest existing ancestor) must resolve to its own spelling under the root.
+pub(crate) fn pin_managed(mount: &Mount, source: &Path) -> Result<()> {
+    if !mount.from.trim().is_empty() {
+        return Ok(());
+    }
+    let root = root();
+    anyhow::ensure!(
+        source.starts_with(&root),
+        "managed cache source is outside the cache root"
+    );
+    let Some(existing) = source
+        .ancestors()
+        .take_while(|path| path.starts_with(&root))
+        .find(|path| path.exists())
+    else {
+        return Ok(()); // Nothing exists yet, so nothing can redirect it.
+    };
+    let expected = root.canonicalize()?.join(existing.strip_prefix(&root)?);
+    let resolved = existing
+        .canonicalize()
+        .with_context(|| format!("resolving cache source {}", existing.display()))?;
+    if resolved != expected {
+        bail!(
+            "managed cache source {} resolves to {}; remove the link before launching",
+            existing.display(),
+            resolved.display()
+        );
+    }
+    Ok(())
+}
+
 pub(crate) fn validate(project: &ProjectCfg, mount: &Mount) -> Result<PathBuf> {
     let path = source(project, mount)?;
     let value = path.to_string_lossy();

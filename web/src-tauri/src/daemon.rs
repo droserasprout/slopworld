@@ -10,13 +10,13 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request, Response};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest, http::HeaderValue};
 use url::Url;
 
@@ -85,13 +85,31 @@ async fn endpoint() -> Result<Endpoint> {
     Ok(Endpoint { base, token })
 }
 
-/// Only daemon API routes, relative to the endpoint base.
+/// Only daemon API routes. Segments are checked and the query kept as encoded; URL
+/// parsing resolves encoded dot segments, so the joined URL must stay under `api/`.
 fn api_route(base: &Url, path: &str) -> Result<Url> {
     let relative = path.strip_prefix('/').unwrap_or(path);
-    if !relative.starts_with("api/") || relative.contains("..") || relative.contains("://") {
+    let route = relative
+        .split_once('?')
+        .map_or(relative, |(route, _query)| route);
+    let dot_segment = |segment: &str| {
+        let decoded = segment.to_ascii_lowercase().replace("%2e", ".");
+        decoded == "." || decoded == ".."
+    };
+    if !route.starts_with("api/")
+        || route.contains('\\')
+        || route.contains("://")
+        || relative.contains('#')
+        || route.split('/').any(dot_segment)
+    {
         bail!("not a daemon API route: {path}");
     }
-    Ok(base.join(relative)?)
+    let url = base.join(relative)?;
+    let mount = base.join("api/")?;
+    if url.origin() != base.origin() || !url.path().starts_with(mount.path()) {
+        bail!("not a daemon API route: {path}");
+    }
+    Ok(url)
 }
 
 // ---- shared state ------------------------------------------------------------
@@ -101,6 +119,74 @@ pub struct Bridge {
     sockets: Arc<Mutex<HashMap<u64, SocketRoute>>>,
     endpoint_identity: Mutex<Option<(Endpoint, u64)>>,
     next_socket: AtomicU64,
+    requests: Requests,
+}
+
+/// Cancellable requests by webview ID. An early cancel leaves a mark that expires after
+/// the request timeout; pages start IDs at random so reloads avoid marked IDs.
+#[derive(Default)]
+struct Requests(Mutex<HashMap<u64, Cancel>>);
+
+enum Cancel {
+    Running(oneshot::Sender<()>),
+    Cancelled(Instant),
+}
+
+const CANCEL_MARK_TTL: Duration = HTTP_TIMEOUT;
+
+struct Registered<'a> {
+    requests: &'a Requests,
+    id: u64,
+}
+
+impl Drop for Registered<'_> {
+    fn drop(&mut self) {
+        locked(&self.requests.0).remove(&self.id);
+    }
+}
+
+impl Requests {
+    /// `None` when the request was cancelled before it started.
+    fn register(&self, id: u64) -> Option<(Registered<'_>, oneshot::Receiver<()>)> {
+        self.register_at(id, Instant::now())
+    }
+
+    fn register_at(
+        &self,
+        id: u64,
+        now: Instant,
+    ) -> Option<(Registered<'_>, oneshot::Receiver<()>)> {
+        let mut requests = locked(&self.0);
+        expire_marks(&mut requests, now);
+        if matches!(requests.remove(&id), Some(Cancel::Cancelled(_))) {
+            return None;
+        }
+        let (cancel, cancelled) = oneshot::channel();
+        requests.insert(id, Cancel::Running(cancel));
+        Some((Registered { requests: self, id }, cancelled))
+    }
+
+    fn cancel(&self, id: u64) {
+        self.cancel_at(id, Instant::now());
+    }
+
+    fn cancel_at(&self, id: u64, now: Instant) {
+        let mut requests = locked(&self.0);
+        expire_marks(&mut requests, now);
+        match requests.remove(&id) {
+            Some(Cancel::Running(cancel)) => drop(cancel.send(())),
+            _ => {
+                requests.insert(id, Cancel::Cancelled(now));
+            }
+        }
+    }
+}
+
+fn expire_marks(requests: &mut HashMap<u64, Cancel>, now: Instant) {
+    requests.retain(|_, entry| match entry {
+        Cancel::Running(_) => true,
+        Cancel::Cancelled(at) => now.saturating_duration_since(*at) < CANCEL_MARK_TTL,
+    });
 }
 
 struct SocketRoute {
@@ -133,6 +219,7 @@ impl Bridge {
             sockets: Arc::default(),
             endpoint_identity: Mutex::default(),
             next_socket: AtomicU64::new(1),
+            requests: Requests::default(),
         })
     }
 }
@@ -177,24 +264,54 @@ impl HttpFailure {
     }
 }
 
-/// Forward one Protobuf request. Raw body in, raw body out.
+/// Forward one Protobuf request; with `x-request`, `daemon_http_cancel` can drop it.
 #[tauri::command]
 pub async fn daemon_http(
     request: Request<'_>,
     bridge: tauri::State<'_, Bridge>,
 ) -> Result<Response, HttpFailure> {
-    let method = header(&request, "x-method").map_err(HttpFailure::local)?;
+    let cancellable = match header(&request, "x-request") {
+        Ok(id) => Some(
+            id.parse::<u64>()
+                .map_err(|error| HttpFailure::local(format!("bad request id: {error}")))?,
+        ),
+        Err(_missing) => None,
+    };
+    let Some(id) = cancellable else {
+        return forward(&request, &bridge).await;
+    };
+    let Some((_registered, cancelled)) = bridge.requests.register(id) else {
+        return Err(HttpFailure::local("request cancelled"));
+    };
+    tokio::select! {
+        reply = forward(&request, &bridge) => reply,
+        _ = cancelled => Err(HttpFailure::local("request cancelled")),
+    }
+}
+
+/// Cancel a request started with this `x-request` ID; unknown IDs are remembered.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri commands take their arguments by value"
+)]
+pub fn daemon_http_cancel(id: u64, bridge: tauri::State<'_, Bridge>) {
+    bridge.requests.cancel(id);
+}
+
+async fn forward(request: &Request<'_>, bridge: &Bridge) -> Result<Response, HttpFailure> {
+    let method = header(request, "x-method").map_err(HttpFailure::local)?;
     let method = match method {
         "GET" | "POST" | "PUT" | "DELETE" | "PATCH" => {
             reqwest::Method::from_bytes(method.as_bytes()).map_err(HttpFailure::local)?
         }
         other => return Err(HttpFailure::local(format!("unsupported method {other}"))),
     };
-    let path = header(&request, "x-path")
+    let path = header(request, "x-path")
         .map_err(HttpFailure::local)?
         .to_owned();
-    let body = raw_body(&request);
-    let id = header(&request, "x-socket")
+    let body = raw_body(request);
+    let id = header(request, "x-socket")
         .and_then(|id| {
             id.parse::<u64>()
                 .map_err(|error| format!("bad socket id: {error}"))
@@ -220,10 +337,8 @@ pub async fn daemon_http(
         .request(method.clone(), url)
         .header("x-slop-token", endpoint.token)
         .header(reqwest::header::CONTENT_TYPE, PROTOBUF);
-    if method == reqwest::Method::POST
-        && matches!(path.as_str(), "/api/workers" | "/api/worktrees/preview")
-        && let Some(caller) = request.headers().get("x-slop-session")
-    {
+    // The daemon decides whether this credential may use the named task identity.
+    if let Some(caller) = request.headers().get("x-slop-session") {
         outgoing = outgoing.header("x-slop-session", caller);
     }
     if method != reqwest::Method::GET {
@@ -433,5 +548,77 @@ mod tests {
         api_route(&base, "/ws").unwrap_err();
         api_route(&base, "/api/../secret").unwrap_err();
         api_route(&base, "http://evil/api/x").unwrap_err();
+        for path in [
+            "/api/%2e%2e/secret",
+            "/api/.%2E/secret",
+            "/api/%2e./secret",
+            "/api/%2e%2e/%2e%2e/x",
+            "/api/x/%2E%2E/%2e%2e/y",
+            "/api/./x",
+            "/api\\..\\x",
+            "/api/x#y",
+        ] {
+            api_route(&base, path).unwrap_err();
+        }
+    }
+
+    #[test]
+    fn api_route_queries_keep_dots_as_text() {
+        let base = Url::parse("http://127.0.0.1:7717/prefix/").unwrap();
+        assert_eq!(
+            api_route(&base, "/api/search?q=a..b").unwrap().as_str(),
+            "http://127.0.0.1:7717/prefix/api/search?q=a..b"
+        );
+        assert_eq!(
+            api_route(&base, "/api/files/read?path=release..draft.txt")
+                .unwrap()
+                .as_str(),
+            "http://127.0.0.1:7717/prefix/api/files/read?path=release..draft.txt"
+        );
+        assert_eq!(
+            api_route(&base, "/api/files/read?path=..%2Fsecret")
+                .unwrap()
+                .path(),
+            "/prefix/api/files/read"
+        );
+        api_route(&base, "/api/files/a..b").unwrap();
+    }
+
+    #[test]
+    fn a_cancel_reaches_its_request_even_before_it_starts() {
+        let requests = Requests::default();
+        let (registered, mut cancelled) = requests.register(1).unwrap();
+        requests.cancel(1);
+        cancelled.try_recv().unwrap();
+        drop(registered);
+        assert!(locked(&requests.0).is_empty());
+
+        requests.cancel(2);
+        assert!(requests.register(2).is_none());
+        let (registered, _cancelled) = requests.register(2).unwrap();
+        drop(registered);
+        assert!(locked(&requests.0).is_empty());
+    }
+
+    #[test]
+    fn a_cancel_that_arrives_after_its_request_finished_expires() {
+        let requests = Requests::default();
+        let start = Instant::now();
+        let (registered, _cancelled) = requests.register_at(1, start).unwrap();
+        drop(registered);
+        requests.cancel_at(1, start);
+        assert!(
+            requests.register_at(1, start).is_none(),
+            "an early cancel still applies"
+        );
+        requests.cancel_at(1, start);
+        let later = start + CANCEL_MARK_TTL;
+        let (registered, _cancelled) = requests
+            .register_at(1, later)
+            .expect("the late mark expired");
+        drop(registered);
+        requests.cancel_at(2, start);
+        requests.cancel_at(3, later);
+        assert_eq!(locked(&requests.0).keys().copied().collect::<Vec<_>>(), [3]);
     }
 }

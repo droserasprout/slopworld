@@ -29,10 +29,15 @@ http:
     sessions:
       protobuf:
         GET: [Empty, SessionsReply]
+      path: "/api/sessions"
+      methods: [GET]
+      scope: scoped
+    session_create:
+      protobuf:
         POST: [SessionConfig, Ack]
       path: "/api/sessions"
-      methods: [GET, POST]
-      scope: scoped
+      methods: [POST]
+      scope: root
     session:
       protobuf:
         GET: [Empty, SessionView]

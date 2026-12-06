@@ -19,7 +19,9 @@ See [Remote connection](../installation/linux.md#remote-connection) for setup.
 
 For one command, use `slopctl --endpoint tank status`. The default
 `--endpoint local` can be omitted.
-`--sidecar` uses the catalog under `<CONFIG>/sidecar/`.
+`--sidecar` uses the catalog under `<CONFIG>/sidecar/`; `--endpoint`,
+`SLOPD_URL`, and `SLOPD_ENDPOINT` override it. Local commands (`logs`,
+`completions`, and `paths` except `paths endpoint`) reject `--endpoint`.
 `slopctl peers` continues to list live daemon sessions.
 
 Use scoped credentials for agents; see [Agent collaboration](../agents/agent-collaboration.md)
@@ -49,6 +51,8 @@ take JSON, for example `slopctl config set daemon.usage_items.claude.poll true`.
 Paths use dots; escape dots in map keys as `~1` and tildes as `~0`.
 Use `--` before a literal value that looks like an option.
 
+Set `daemon.token` with `slopctl config set daemon.token -`: the CLI reads it without
+echo or from piped stdin, and refuses a token on the command line.
 Changing `daemon.bind` requires a daemon restart. Changing `daemon.token` takes
 effect immediately and invalidates the old token; reconnect saved remote peers
 with `slopctl endpoint add NAME URL` and enter the new token. The daemon updates its
@@ -79,7 +83,12 @@ A task is terminal when its status is `done`, `failed`, or `canceled`.
 Use `slopctl task list` to find work.
 Use `slopctl task followup --id ID "message"` to send a follow-up to a
 running interactive worker. The parent must have follow-up permission. The worker receives the message
-verbatim. Task history and status stay unchanged. Delivery requires a running agent.
+verbatim. A follow-up to an unfinished task leaves it unchanged.
+A follow-up from the task's sender to a `done` or `failed` task reopens it as `queued`
+and appends a notice asking the worker to `accept`, then `finish` or `fail` it;
+`task wait ID` then waits for the new result. If delivery fails, or the worker stops
+before taking up the reopened task, the earlier result stays. Follow-ups from other
+sessions never reopen a task. Delivery requires a running agent.
 Use `slopctl task cancel ID` to cancel a task. Parents with task cancellation permission can cancel their unfinished
 worker tasks, including working tasks; ordinary recipients can cancel queued or
 accepted tasks. Cancellation does not stop the worker process.
@@ -97,8 +106,12 @@ let `SLOPWORLD_TASK_ID` supply it. Positional words always become the note.
 For example, `slopctl task progress Reviewing the code`
 updates the injected task, while `slopctl task progress --id other-task Reviewing the code`
 updates `other-task`. Without either source of task identity, the update fails.
-Read, wait, cancel, and remove commands take a positional ID, which may be omitted when
-`SLOPWORLD_TASK_ID` is set.
+`show` and `remove` take a positional ID, which may be omitted when
+`SLOPWORLD_TASK_ID` is set. `wait` and `cancel` always need the ID returned by
+`task delegate` or `worker spawn`; `cancel` fails for an unknown ID.
+On a `done` or `failed` task, the recipient's `accept` and `progress` are refused;
+`finish` and `fail` can still replace the result. Only the recipient can change `done`
+to `failed` or back; the sender and supervising sessions cannot.
 
 Put options before task text or notes. Once text starts, all following words are
 literal, including `--json`, `--endpoint`, `--sidecar`, and `--help`.
@@ -111,7 +124,13 @@ slopctl task progress --id ID -- --help is now working
 
 `slopctl task list` shows unfinished tasks that you sent or received, newest first.
 `wait` blocks until `done`, `failed`, or `canceled`, then prints the final task.
-Stdout (including `--json`) contains only the final task result.
+Stdout (including `--json`) contains only the final task result. `wait` exits 0
+for every terminal status; read the status from the result.
+If the daemon cannot be reached at the first request, `wait` fails at once. After
+that it survives daemon restarts, token rotation and network loss: it retries,
+reports `daemon unreachable` on stderr, and re-reads the endpoint descriptor. A
+refusal, such as the task being removed, ends it with an error naming the last
+status seen. Requests time out, so a silent daemon cannot stall `wait` or `status`.
 
 ## Board
 
@@ -166,7 +185,8 @@ selects an existing checkout; omitting it uses the project's main checkout.
 
 The worker receives its exact task ID in `SLOPWORLD_TASK_ID`, and `slopctl` uses it when a lifecycle
 command omits `ID`. Workers are persistent by default.
-Use `slopctl agent stop NAME` to stop an agent or worker with lifecycle permission.
+Lifecycle permission lets an agent start, stop, restart, or resume the workers it covers,
+for example `slopctl agent stop NAME`.
 The daemon removes `--one-shot` worker sessions on exit or explicit stop.
 Persistent workers remain as stopped sessions that you can inspect.
 
@@ -210,6 +230,8 @@ Use `--json` for a JSON result document, such as a task list or status object.
 Ordinary results are pretty-printed and may span several lines; log output emits
 one compact JSON object per log line. The result shape varies by command.
 Help and shell completion scripts remain text.
+Usage errors exit with status 2. Daemon refusals and connection failures exit with
+status 1.
 
 ## Shell completions
 

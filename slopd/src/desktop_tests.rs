@@ -63,7 +63,16 @@ fn inputs() -> (Config, SessionCfg, ProjectCfg) {
 }
 
 fn exported(plan: &crate::sandbox::LaunchPlan, name: &str) -> Option<String> {
+    let descriptor = plan
+        .secrets
+        .as_ref()
+        .map(|s| s.args.clone())
+        .unwrap_or_default();
     plan.environment
+        .iter()
+        .chain(&descriptor)
+        .cloned()
+        .collect::<Vec<_>>()
         .windows(3)
         .rfind(|args| args[0] == "--setenv" && args[1] == name)
         .map(|args| args[2].clone())
@@ -159,6 +168,51 @@ async fn late_desktop_login_refreshes_forwarding_and_mounts_without_restarting_d
     assert_eq!(exported(&next, "DISPLAY").as_deref(), Some(":88"));
     assert_eq!(exported(&next, "XAUTHORITY"), None);
     assert!(!next.mounts.iter().any(|arg| arg == auth.to_str().unwrap()));
+}
+
+/// A private root and the bind covering it must name the same login's directory, or the
+/// snapshot's copy would be exposed through the bind with no overlay.
+#[tokio::test]
+async fn private_roots_expand_with_the_same_desktop_snapshot_as_ordinary_binds() {
+    let Some(root) = isolated() else { return };
+    tool(&root, "/bin/cat \"$SLOPD_TEST_ROOT/manager.json\"");
+    let runtime = root.join("runtime");
+    let state = runtime.join("agent-state");
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(state.join("token"), "login secret").unwrap();
+    manager(
+        &root,
+        &serde_json::json!({"DISPLAY": ":77", "XDG_RUNTIME_DIR": runtime}),
+    );
+    assert_ne!(
+        std::env::var_os("XDG_RUNTIME_DIR"),
+        Some(runtime.clone().into())
+    );
+    let (cfg, mut session, project) = inputs();
+    let preset = session.sandbox_snapshots.first_mut().unwrap();
+    preset.ro.clear();
+    preset.rw = vec!["$XDG_RUNTIME_DIR".into()];
+    preset.private = vec!["$XDG_RUNTIME_DIR/agent-state".into()];
+    preset.seed = vec!["$XDG_RUNTIME_DIR/agent-state/token".into()];
+    session.state_id = "desktop-private".into();
+
+    let plan = crate::sandbox::prepare_launch(&cfg, &session, &project)
+        .await
+        .unwrap();
+    let state = state.to_str().unwrap();
+    let copy = crate::sandbox::private_path(&session.state_id, state).unwrap();
+    assert!(
+        plan.mounts
+            .windows(3)
+            .any(|args| args == ["--bind", copy.to_str().unwrap(), state]),
+        "the snapshot's private root needs its overlay: {:?}",
+        plan.mounts
+    );
+    assert_eq!(
+        std::fs::read_to_string(copy.join("token")).unwrap(),
+        "login secret",
+        "seeding expands with the same snapshot"
+    );
 }
 
 #[tokio::test]

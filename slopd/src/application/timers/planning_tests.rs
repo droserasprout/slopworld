@@ -10,7 +10,7 @@ fn overdue_interval_plan_retains_anchor_watermark_and_action_snapshot() {
         calendar_at: 900,
         ..Default::default()
     };
-    let plan = scheduled(active, Some(&record), true, 800, 45).unwrap();
+    let plan = scheduled(active, Some(&record), Some(799), 800, 45).unwrap();
     let claim = plan.claim.unwrap();
     assert_eq!(claim.key, format!("{}:10", active.id));
     assert_eq!(claim.at, 800);
@@ -20,7 +20,7 @@ fn overdue_interval_plan_retains_anchor_watermark_and_action_snapshot() {
     // Planning does not consume a deadline; a failed persistence can retry it.
     assert_eq!(active.next, Some(10));
     assert_eq!(
-        scheduled(active, Some(&record), true, 800, 45)
+        scheduled(active, Some(&record), Some(799), 800, 45)
             .unwrap()
             .claim
             .unwrap()
@@ -28,32 +28,44 @@ fn overdue_interval_plan_retains_anchor_watermark_and_action_snapshot() {
         claim.key
     );
     // A claim persisted before interruption advances without another action.
-    let resumed = scheduled(active, Some(&claim), true, 801, 46).unwrap();
+    let resumed = scheduled(active, Some(&claim), Some(800), 801, 46).unwrap();
     assert!(resumed.claim.is_none());
     assert_eq!(resumed.next_deadline, Some(50));
 }
 
 #[test]
-fn calendar_plan_requires_prior_check_current_minute_and_new_watermark() {
+fn calendar_plan_requires_prior_check_and_claims_each_occurrence_once() {
     let mut cfg = timer_config("calendar", "09:00");
     cfg.library[0].timer.as_mut().unwrap().timezone = "UTC".into();
     let nine = 9 * 3600;
     let mut runtime = Runtime::default();
     runtime.reconcile(&cfg, nine - 60, 0);
     let active = &runtime.activations["Timer"];
-    assert!(scheduled(active, None, false, nine, 60).is_none());
-    assert!(scheduled(active, None, true, nine + 60, 120).is_none());
-    let plan = scheduled(active, None, true, nine + 15, 75).unwrap();
+    assert!(scheduled(active, None, None, nine, 60).is_none());
+    assert!(scheduled(active, None, Some(nine - 1), nine - 1, 59).is_none());
+    assert!(scheduled(active, None, Some(nine), nine + 60, 120).is_none());
+    let plan = scheduled(active, None, Some(nine - 10), nine + 15, 75).unwrap();
     assert_eq!(plan.next_deadline, None);
     let claim = plan.claim.unwrap();
     assert_eq!(claim.calendar_at, nine);
     assert_eq!(claim.key, format!("{}:{nine}", active.id));
-    assert!(scheduled(active, Some(&claim), true, nine + 30, 90).is_none());
-    assert!(scheduled(active, None, true, nine - 1, 59).is_none());
+    assert!(scheduled(active, Some(&claim), Some(nine - 10), nine + 30, 90).is_none());
+    assert!(scheduled(active, None, Some(nine - 10), nine + 200, 260).is_some());
+    let late = nine + CALENDAR_GRACE_SECS + 1;
+    assert!(scheduled(active, None, Some(nine - 10), late, late - nine + 60).is_none());
     // Enabling in the scheduled minute must not backfill its occurrence.
     runtime.reconcile(&crate::config::Config::default(), nine, 60);
     runtime.reconcile(&cfg, nine, 60);
-    assert!(scheduled(&runtime.activations["Timer"], None, true, nine + 1, 61).is_none());
+    assert!(
+        scheduled(
+            &runtime.activations["Timer"],
+            None,
+            Some(nine),
+            nine + 1,
+            61
+        )
+        .is_none()
+    );
 }
 
 #[test]

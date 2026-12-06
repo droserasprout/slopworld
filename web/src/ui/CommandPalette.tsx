@@ -3,7 +3,7 @@
 //! Each level keeps its filter and selection while a deeper one is open; Escape or
 //! Backspace on an empty filter goes back. Ranking lives in `workspace/paletteSearch`.
 
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, For, flush, onSettled, Show } from "solid-js";
 import { type AppContext, useApp } from "../app/context";
 import { readLocal, writeLocal } from "../app/services/preferences";
 import { Value } from "../hub/value";
@@ -335,6 +335,8 @@ function PaletteBody() {
     const kept = index();
     level.entries = level.source();
     setLevels((stack) => [...stack]);
+    // Reads return the value from before the write until it flushes.
+    flush();
     setIndex(Math.min(kept, Math.max(0, rows().length - 1)));
   };
 
@@ -430,8 +432,9 @@ function PaletteBody() {
                     </span>
                   </Show>
                   <span class="palette-title">
-                    <For each={highlightRuns(row().label, row().hits)}>
-                      {(run) => (run.hit ? <mark>{run.text}</mark> : run.text)}
+                    {/* Runs are rebuilt on every keystroke: reuse their nodes by position. */}
+                    <For each={highlightRuns(row().label, row().hits)} keyed={false}>
+                      {(run) => <>{run().hit ? <mark>{run().text}</mark> : run().text}</>}
                     </For>
                   </span>
                   <span class="palette-detail">{row().detail}</span>

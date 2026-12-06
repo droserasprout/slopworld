@@ -4,6 +4,18 @@ use crate::config::{LibraryItemCfg, SessionCfg};
 use crate::session::test_manager;
 
 #[tokio::test]
+async fn reload_inside_a_shared_socket_operation_defers_instead_of_panicking() {
+    let manager = test_manager(Config::default());
+    let reloaded = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        manager.session_read_operation(manager.configuration().reload_if_changed()),
+    )
+    .await
+    .expect("reload waited inside its own shared boundary");
+    assert!(!reloaded);
+}
+
+#[tokio::test]
 async fn settings_cannot_clear_root_authority_or_change_accepted_state_on_failure() {
     let manager = test_manager(Config::default());
     let before = std::fs::read_to_string(manager.cfg_path()).unwrap();

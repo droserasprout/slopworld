@@ -3,7 +3,7 @@
 import { useApp } from "../../../app/context";
 import { Button, Status } from "../../../ui/kit/Fields";
 import { useValue } from "../../../ui/reactive";
-import { DEFAULT_THEME, palettes } from "../../../ui/themes/themes";
+import { DEFAULT_THEME, palettes, uiPalette } from "../../../ui/themes/themes";
 import { FontPicker, Preview, ThemeImport } from "../AppearanceControls";
 import { controls, Group, options } from "../controls";
 
@@ -29,6 +29,12 @@ export function Appearance() {
           "Color mode",
           options(["dark", "Dark"], ["light", "Light"], ["system", "System"]),
           "dark",
+          () => {
+            const fixed = uiPalette(layers().shared);
+            return fixed
+              ? `${fixed.label} is always ${fixed.light ? "light" : "dark"}. Color mode changes the SlopWorld theme and the plain terminal colors.`
+              : undefined;
+          },
         )}
         <ThemeImport kind="ui" />
       </Group>

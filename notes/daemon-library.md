@@ -1,8 +1,8 @@
 # Daemon library
 
 `config/library.rs` owns definitions/validation; `config/catalog.rs` prepares catalog
-transactions. `application/library.rs` owns discovery, mutations, snapshots, and
-publication. Session adapters supply guarded commits; API handlers own HTTP.
+transactions. `application/library.rs` owns mutations and publication; a Prompt or Shell
+script rename follows Timer references. Session adapters supply guarded commits; API handlers own HTTP.
 [Agent templates](daemon-agent-templates.md) have their own catalog.
 
 ## Launch and delivery
@@ -50,6 +50,9 @@ Maintenance checks timers without a connected client. Configuration
 commit/reload reconciles activation while retaining the session operation guard, so
 rapid disable/enable edits cannot disappear between checks. The lock order is session
 operation, then timer runtime gate; status projection takes only the timer gate.
+Each tick first checks, under the timer gate alone, whether anything could be due
+(claims only narrow that). Idle ticks stop there and never queue on the daemon-wide
+exclusive boundary.
 
 Timers dispatch Prompt, Worker, and Shell actions through `timers/actions.rs`.
 Prompt actions reference stable durable-agent identities; Worker actions use the
@@ -59,12 +62,17 @@ and execution settings. Timer worker project references participate in project
 rename/removal transactions. Admission freezes catalog and lifecycle identity
 through claim and execution. `session/delivery.rs` rechecks readiness and uses
 guarded input. Claims precede execution, missed ticks do not accumulate, and
-uncertain actions are not replayed. Manual activation shares the claim path without
+uncertain actions are not replayed. Activation identity is the schedule (enabled,
+trigger, schedule, zone); action edits update the activation in place without
+re-arming. Calendar checks claim at most one occurrence since the previous check,
+within a five-minute grace window. Manual activation shares the claim path without
 consuming the scheduled deadline. Relative timers re-arm on daemon restart; calendar
 claims retain their wall-time watermark. The runtime gate is released before action
 execution because worker/launch commits can reconcile timer activation; the session
-operation remains held. Runtime status stays out of Library configuration. Invalid
-disk schedules are skipped without blocking other Timers.
+operation remains held; claim writes also run outside the gate. Runtime status stays
+out of Library configuration. Invalid disk schedules are skipped without blocking other
+Timers. Unparseable claim history is renamed to `timer-state.json.corrupt-<ms>`, shown
+in status, and scheduling continues; claims of removed timers are pruned.
 
 The client resolves its time-zone preference to an explicit zone when creating a
 calendar timer; daemon scheduling never depends on client display preferences. Named

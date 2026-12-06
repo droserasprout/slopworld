@@ -5,7 +5,7 @@ import { useApp } from "../../../app/context";
 import { terminalFontPreference, terminalFontSpec } from "../../../platform/fonts";
 import { css } from "../../../terminal/theme";
 import { useValue } from "../../../ui/reactive";
-import { DEFAULT_THEME, palettes, terminalPalette } from "../../../ui/themes/themes";
+import { DEFAULT_THEME, lightMode, palettes, systemPrefersLight, terminalPalette } from "../../../ui/themes/themes";
 import { FontPicker, Preview, ThemeImport } from "../AppearanceControls";
 import { controls, Group, options } from "../controls";
 
@@ -13,7 +13,9 @@ export function Terminal() {
   const c = controls();
   const layers = useValue(useApp().services.preferences.layers);
   const font = useValue(terminalFontPreference);
-  const theme = () => terminalPalette(layers().shared, document.documentElement.dataset.appearance === "light").theme;
+  // Tracked: under "system" the OS scheme flips the preview without a preference change.
+  const systemLight = useValue(systemPrefersLight());
+  const theme = () => terminalPalette(layers().shared, lightMode(layers().shared, systemLight())).theme;
   const cursor = () => c.read("shared", "terminalCursor");
   return (
     <>

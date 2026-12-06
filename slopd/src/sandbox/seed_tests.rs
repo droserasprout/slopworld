@@ -20,7 +20,15 @@ fn failed_seed_is_not_published_and_retry_preserves_completed_agent_changes() {
     // A socket is deterministically uncopyable, even for a privileged test user.
     let socket = host.join("selected/socket");
     let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
-    assert!(seed_into(&preset, host.to_str().unwrap(), &copy).is_err());
+    assert!(
+        seed_into(
+            &preset,
+            host.to_str().unwrap(),
+            &copy,
+            &crate::desktop::Environment::inherited()
+        )
+        .is_err()
+    );
     assert!(!copy.exists());
     assert_eq!(
         std::fs::read_dir(copy.parent().unwrap()).unwrap().count(),
@@ -28,18 +36,39 @@ fn failed_seed_is_not_published_and_retry_preserves_completed_agent_changes() {
     );
     drop(listener);
     std::fs::remove_file(socket).unwrap();
-    seed_into(&preset, host.to_str().unwrap(), &copy).unwrap();
+    seed_into(
+        &preset,
+        host.to_str().unwrap(),
+        &copy,
+        &crate::desktop::Environment::inherited(),
+    )
+    .unwrap();
     std::fs::write(copy.join("auth"), "agent change").unwrap();
     std::fs::write(host.join("auth"), "new host value").unwrap();
-    seed_into(&preset, host.to_str().unwrap(), &copy).unwrap();
+    seed_into(
+        &preset,
+        host.to_str().unwrap(),
+        &copy,
+        &crate::desktop::Environment::inherited(),
+    )
+    .unwrap();
     assert_eq!(std::fs::read(copy.join("auth")).unwrap(), b"agent change");
     // A lookup error must fail rather than become optional missing state.
     let invalid = root.join(std::ffi::OsStr::from_bytes(b"invalid\0path"));
-    assert!(seed_into(&preset, invalid.to_str().unwrap(), &root.join("bad")).is_err());
+    assert!(
+        seed_into(
+            &preset,
+            invalid.to_str().unwrap(),
+            &root.join("bad"),
+            &crate::desktop::Environment::inherited()
+        )
+        .is_err()
+    );
     seed_into(
         &preset,
         root.join("missing").to_str().unwrap(),
         &root.join("absent"),
+        &crate::desktop::Environment::inherited(),
     )
     .unwrap();
     assert!(!root.join("absent").exists());
@@ -61,7 +90,13 @@ fn seed_omits_symlink_cycles_external_links_and_linked_seed_parents() {
         .seed
         .push(host.join("linked/secret").to_string_lossy().into_owned());
     std::fs::write(host.join("selected/kept"), "keep").unwrap();
-    seed_into(&preset, host.to_str().unwrap(), &copy).unwrap();
+    seed_into(
+        &preset,
+        host.to_str().unwrap(),
+        &copy,
+        &crate::desktop::Environment::inherited(),
+    )
+    .unwrap();
     assert_eq!(std::fs::read(copy.join("selected/kept")).unwrap(), b"keep");
     for path in [
         "selected/ancestor",
@@ -85,7 +120,15 @@ fn excessive_directory_nesting_fails_without_publishing() {
         deep.push("d");
     }
     std::fs::create_dir_all(deep).unwrap();
-    assert!(seed_into(&preset, host.to_str().unwrap(), &copy).is_err());
+    assert!(
+        seed_into(
+            &preset,
+            host.to_str().unwrap(),
+            &copy,
+            &crate::desktop::Environment::inherited()
+        )
+        .is_err()
+    );
     assert!(!copy.exists());
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -123,7 +166,13 @@ fn a_private_tree_is_seeded_once_with_the_files_on_top_and_what_the_preset_names
         ..Default::default()
     };
     let copy = root.join("copy");
-    seed_into(&pr, &host.to_string_lossy(), &copy).unwrap();
+    seed_into(
+        &pr,
+        &host.to_string_lossy(),
+        &copy,
+        &crate::desktop::Environment::inherited(),
+    )
+    .unwrap();
 
     // Copy top-level credentials without an explicit seed entry.
     assert_eq!(
@@ -140,7 +189,13 @@ fn a_private_tree_is_seeded_once_with_the_files_on_top_and_what_the_preset_names
     // Preserve the agent's changes when the host source changes after initialization.
     std::fs::write(copy.join("auth.json"), "the agent's own").unwrap();
     std::fs::write(host.join("auth.json"), "changed since").unwrap();
-    seed_into(&pr, &host.to_string_lossy(), &copy).unwrap();
+    seed_into(
+        &pr,
+        &host.to_string_lossy(),
+        &copy,
+        &crate::desktop::Environment::inherited(),
+    )
+    .unwrap();
     assert_eq!(
         std::fs::read_to_string(copy.join("auth.json")).unwrap(),
         "the agent's own"
@@ -174,7 +229,13 @@ fn the_files_on_top_are_cut_back_by_skip_and_by_what_is_shared() {
         ..Default::default()
     };
     let copy = root.join("copy");
-    seed_into(&pr, &host.to_string_lossy(), &copy).unwrap();
+    seed_into(
+        &pr,
+        &host.to_string_lossy(),
+        &copy,
+        &crate::desktop::Environment::inherited(),
+    )
+    .unwrap();
 
     assert!(
         copy.join("settings.json").exists(),
@@ -213,7 +274,13 @@ fn a_seeded_directory_comes_across_whole_bar_what_skip_names() {
         ..Default::default()
     };
     let copy = root.join("copy");
-    seed_into(&pr, &host.to_string_lossy(), &copy).unwrap();
+    seed_into(
+        &pr,
+        &host.to_string_lossy(),
+        &copy,
+        &crate::desktop::Environment::inherited(),
+    )
+    .unwrap();
 
     // Preserve settings and nested files outside excluded paths.
     assert_eq!(
@@ -243,9 +310,38 @@ fn normalized_skip_and_shared_paths_exclude_top_level_credentials() {
             .into_owned(),
     ];
     crate::sandbox::validate_preset(&preset, &crate::presets::Table::builtins()).unwrap();
-    seed_into(&preset, host.to_str().unwrap(), &copy).unwrap();
+    seed_into(
+        &preset,
+        host.to_str().unwrap(),
+        &copy,
+        &crate::desktop::Environment::inherited(),
+    )
+    .unwrap();
     assert!(!copy.join("auth").exists());
     assert!(!copy.join("shared-auth").exists());
     assert!(copy.join("selected").is_dir());
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn seed_copies_only_the_opened_regular_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = crate::test_support::fixture("seed-leaf");
+    let secret = fixture.join("secret");
+    std::fs::write(&secret, "host secret").unwrap();
+    let link = fixture.join("link");
+    std::os::unix::fs::symlink(&secret, &link).unwrap();
+    copy_regular(&link, &fixture.join("from-link")).unwrap_err();
+    assert!(!fixture.join("from-link").exists());
+    nix::unistd::mkfifo(&fixture.join("fifo"), nix::sys::stat::Mode::S_IRWXU).unwrap();
+    copy_regular(&fixture.join("fifo"), &fixture.join("from-fifo")).unwrap_err();
+
+    std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o640)).unwrap();
+    copy_regular(&secret, &fixture.join("copy")).unwrap();
+    let copy = fixture.join("copy");
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), "host secret");
+    assert_eq!(
+        std::fs::metadata(&copy).unwrap().permissions().mode() & 0o777,
+        0o640
+    );
 }

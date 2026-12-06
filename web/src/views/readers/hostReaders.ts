@@ -326,64 +326,18 @@ function daemonReader(app: AppContext, name: string): boolean {
   return !!session?.runtime?.alive && session.host && OWNED.has(session.intent);
 }
 
-/** Stop a pager or diff session once no pane shows it. */
+/** Stop a reader once no pane shows it; the saved layout is restored before this watches. */
 export function watchReaderPanes(app: AppContext): () => void {
   let previous = ownedSessions(app.workspace.layout.get());
-  const closeGone = closeEndedReaders(app);
   const stopOrphans = app.workspace.layout.subscribe((layout) => {
     const next = ownedSessions(layout);
-    // A restored or cleared layout is not the user closing a reader.
-    if (layout) {
-      for (const session of previous) {
-        if (next.has(session)) continue;
-        if (daemonReader(app, session) && app.hub.connected) {
-          void app.hub.call("sessionStop", "POST", { params: { name: session } }).catch(() => {});
-        }
+    for (const session of previous) {
+      if (next.has(session)) continue;
+      if (daemonReader(app, session) && app.hub.connected) {
+        void app.hub.call("sessionStop", "POST", { params: { name: session } }).catch(() => {});
       }
     }
     previous = next;
   });
-  return () => {
-    stopOrphans();
-    closeGone();
-  };
-}
-
-/**
- * Close reader and editor panes once the daemon drops their session: pager and editor
- * rows are listed from their sessions, so a stopped (ephemeral, removed) reader leaves
- * with its tab. The first catalog after each connect also closes panes whose session
- * is not listed at all: a saved layout restores panes whose session ended while no
- * client was connected. Later updates close only sessions seen listed and then gone,
- * because a new reader's pane may open before the pushed catalog lists its session.
- */
-function closeEndedReaders(app: AppContext): () => void {
-  let listed = new Set(app.hub.sessions.get().map(({ name }) => name));
-  let snapshot = false;
-  const connected = app.hub.onConnected(() => {
-    snapshot = true;
-  });
-  const updates = app.hub.sessions.subscribe((sessions) => {
-    // A disconnect empties the catalog; that is not the daemon removing sessions.
-    if (!app.hub.connected) return;
-    const next = new Set(sessions.map(({ name }) => name));
-    const previous = listed;
-    const reconcile = snapshot;
-    const ended = (name: string) => !next.has(name) && (reconcile || previous.has(name));
-    snapshot = false;
-    listed = next;
-    const layout = app.workspace.layout.get();
-    if (!layout) return;
-    for (const { panes } of groups(layout)) {
-      for (const pane of panes) {
-        if (pane.view === "terminal" && pane.props.reader && ended(pane.props.session ?? "")) {
-          app.workspace.close(pane.id);
-        }
-      }
-    }
-  });
-  return () => {
-    connected();
-    updates();
-  };
+  return stopOrphans;
 }

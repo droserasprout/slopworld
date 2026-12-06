@@ -145,6 +145,15 @@ async fn radio_relay_streams_independently_and_cancels_silent_station() {
     );
 }
 
+/// The Fetch Metadata of the client's own `fetch` calls.
+fn client_fetch() -> reqwest::header::HeaderMap {
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert("sec-fetch-site", "same-origin".parse().unwrap());
+    headers.insert("sec-fetch-dest", "empty".parse().unwrap());
+    headers.insert("sec-fetch-mode", "cors".parse().unwrap());
+    headers
+}
+
 #[tokio::test]
 async fn radio_relay_accepts_browser_range_probes_and_closes_on_cookie_revocation() {
     let Some(root) = crate::test_support::isolated_with_env(|command, root| {
@@ -195,6 +204,8 @@ async fn radio_relay_accepts_browser_range_probes_and_closes_on_cookie_revocatio
         let mut response = client
             .get(url)
             .header("cookie", cookie)
+            .header("sec-fetch-site", "same-origin")
+            .header("sec-fetch-dest", "audio")
             .header("range", "bytes=0-")
             .send()
             .await
@@ -212,6 +223,7 @@ async fn radio_relay_accepts_browser_range_probes_and_closes_on_cookie_revocatio
         let metadata = client
             .get(&title)
             .header("cookie", cookie)
+            .headers(client_fetch())
             .send()
             .await
             .unwrap();
@@ -223,7 +235,10 @@ async fn radio_relay_accepts_browser_range_probes_and_closes_on_cookie_revocatio
         );
 
         let sessions = browsers.list(generation).unwrap();
-        assert!(browsers.revoke(generation, &sessions[0].id));
+        assert_eq!(
+            browsers.revoke(generation, &sessions[0].id),
+            crate::application::browser_sessions::Revocation::Revoked
+        );
         // Keep the HTTP body open while waiting for the upstream disconnect.
         closed.await.unwrap();
         assert!(response.chunk().await.unwrap().is_none());
@@ -231,6 +246,7 @@ async fn radio_relay_accepts_browser_range_probes_and_closes_on_cookie_revocatio
             client
                 .get(title)
                 .header("cookie", cookie)
+                .headers(client_fetch())
                 .send()
                 .await
                 .unwrap()

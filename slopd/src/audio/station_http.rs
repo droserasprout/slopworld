@@ -1,12 +1,16 @@
 //! Opens cancellable station responses and strips ICY blocks from the encoded stream.
-//! Callers own title publication, decoding (if any), and reconnect policy.
+//! Callers own title publication, decoding and reconnects; `station_reach` owns addresses.
 
+use super::station_reach::{Reach, ReachResolver};
 use super::{CONNECT, OPEN};
 use std::io::{self, Read};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use ureq::unversioned::transport::Connector;
+
+/// Real stations redirect at most twice (geo relay, then edge); upstream chains stay bounded.
+const MAX_REDIRECTS: u32 = 5;
 
 pub(super) type StreamBody = Box<dyn Read + Send>;
 
@@ -17,7 +21,7 @@ pub(super) struct StationHttp {
 }
 
 impl StationHttp {
-    pub(super) fn new(cancelled: Arc<AtomicBool>, idle_timeout: Duration) -> Self {
+    pub(super) fn new(reach: Reach, cancelled: Arc<AtomicBool>, idle_timeout: Duration) -> Self {
         let opening_deadline = Arc::new(AtomicU64::new(0));
         // Live responses have no lifetime deadline. The transport bounds each wait for
         // input instead, so continuous traffic and feeder backpressure never expire a body.
@@ -26,6 +30,7 @@ impl StationHttp {
             .timeout_recv_response(None)
             .timeout_recv_body(None)
             .timeout_global(None)
+            .max_redirects(MAX_REDIRECTS)
             .build();
         let connector =
             ureq::unversioned::transport::DefaultConnector::new().chain(CancelConnector {
@@ -33,11 +38,7 @@ impl StationHttp {
                 opening_deadline: opening_deadline.clone(),
                 idle_timeout,
             });
-        let agent = ureq::Agent::with_parts(
-            config,
-            connector,
-            ureq::unversioned::resolver::DefaultResolver::default(),
-        );
+        let agent = ureq::Agent::with_parts(config, connector, ReachResolver::new(reach));
         Self {
             agent,
             cancelled,
@@ -168,8 +169,12 @@ impl ureq::unversioned::transport::Transport for CancelTransport {
         const POLL: std::time::Duration = std::time::Duration::from_millis(100);
         // Start a fresh idle budget only when the caller needs more input. Time spent
         // decoding or waiting for playback to drain is not network inactivity.
+        // While a response opens, the opening deadline bounds the wait; idle is for body traffic.
+        let opening = self.opening_deadline.load(Ordering::Acquire) != 0;
         let (budget, reason) = match timeout.not_zero() {
             Some(limit) if limit <= self.idle_timeout.into() => (limit, timeout.reason),
+            Some(limit) if opening => (limit, timeout.reason),
+            None if opening => (OPEN.into(), timeout.reason),
             _ => (self.idle_timeout.into(), ureq::Timeout::RecvBody),
         };
         let started = Instant::now();

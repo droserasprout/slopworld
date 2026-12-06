@@ -291,6 +291,37 @@ fn credential_renewal_shortens_only_an_established_failure_delay() {
     std::fs::remove_dir_all(fixture).unwrap();
 }
 
+#[test]
+fn login_creating_credentials_ends_failure_delay_but_not_rate_limit() {
+    let fixture = tempfile::tempdir().unwrap();
+    let path = fixture.path().join("credentials");
+    let config = crate::config::Daemon {
+        claude_credentials: path.to_str().unwrap().into(),
+        ..Default::default()
+    };
+    let now = Instant::now();
+    let failed = || Snapshot::failed(&Snapshot::default(), "missing credentials");
+    let mut poller = Poller::new("Anthropic", now);
+    poller.settle(failed(), None, 600, now);
+    let deadline = poller.due;
+    let mut stamp = None;
+    watch_anthropic_stamp(&config, &mut poller, &mut stamp, now);
+    assert_eq!(poller.due, deadline, "the first check leaves backoff alone");
+    std::fs::write(&path, "credentials").unwrap();
+    watch_anthropic_stamp(&config, &mut poller, &mut stamp, now);
+    assert_eq!((poller.due, poller.fails), (now, 0));
+
+    poller.settle(failed(), Some(3600), 600, now);
+    let limited = poller.due;
+    assert!(limited >= now + Duration::from_secs(3600));
+    let file = std::fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1000))
+        .unwrap();
+    watch_anthropic_stamp(&config, &mut poller, &mut stamp, now);
+    assert_eq!(poller.due, limited);
+    assert_eq!(poller.fails, 1);
+}
+
 #[tokio::test]
 async fn missing_credentials_hide_rows_and_restored_credentials_recover_them() {
     let Some(root) = crate::test_support::isolated() else {

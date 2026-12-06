@@ -285,6 +285,28 @@ describe("clipboard", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(log).toEqual(["clipboard", "keypress", "error"]);
   });
+
+  it("reports keystrokes a reset discarded behind a pending paste", async () => {
+    const queue = new PasteQueue();
+    const log: string[] = [];
+    let release!: (text: string) => void;
+    queue.submit(
+      new Promise<string>((resolve) => {
+        release = resolve;
+      }),
+      () => true,
+      () => undefined,
+      () => undefined,
+    );
+    queue.perform(
+      () => log.push("sent"),
+      () => log.push("dropped"),
+    );
+    queue.reset();
+    release("late");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(log).toEqual(["dropped"]);
+  });
 });
 
 describe("renderer and latency", () => {
@@ -314,6 +336,19 @@ describe("renderer and latency", () => {
     expect(ctx.fillRect).not.toHaveBeenCalled();
     renderer.paint(frame(["top", "edited"]), true);
     expect(ctx.fillRect).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves rows a live frame scrolled instead of painting their glyphs again", () => {
+    const { ctx, renderer } = mockRenderer();
+    const live = (seq: bigint, scrolled: number, lines: string[]) =>
+      frame(lines, { seq, history: scrolled, cx: 0, cy: lines.length - 1 });
+    renderer.paint(live(1n, 10, ["one", "two", "three", "four"]), true);
+    ctx.fillText.mockClear();
+    renderer.paint(live(2n, 11, ["two", "three", "four", "five"]), true);
+    const painted = ctx.fillText.mock.calls.map((call) => call[0]).join("");
+    expect(painted.startsWith("fourfive")).toBe(true);
+    expect(painted).not.toMatch(/two|three/);
+    expect(ctx.drawImage).toHaveBeenCalled();
   });
 
   it("draws a plain ASCII run in one call only when the font keeps it on the grid", () => {

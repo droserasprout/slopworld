@@ -7,15 +7,33 @@ import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/t
 
 const clock: HubClock = { setTimeout: () => 0, clearTimeout: () => {} };
 
+class ManualClock implements HubClock {
+  #id = 0;
+  readonly timers = new Map<number, { callback: () => void; ms: number }>();
+  setTimeout(callback: () => void, ms: number): unknown {
+    this.timers.set(++this.#id, { callback, ms });
+    return this.#id;
+  }
+  clearTimeout(handle: unknown): void {
+    this.timers.delete(handle as number);
+  }
+  fire(): void {
+    const timers = [...this.timers.values()];
+    this.timers.clear();
+    for (const timer of timers) timer.callback();
+  }
+}
+
 class Socketed implements Transport {
   readonly kind = "browser";
   handlers: SocketHandlers | null = null;
+  endpointIdentity: number | undefined;
   async http(): Promise<Uint8Array> {
     return new Uint8Array();
   }
   async connect(handlers: SocketHandlers): Promise<DaemonSocket> {
     this.handlers = handlers;
-    return { send() {}, close() {} };
+    return { endpointIdentity: this.endpointIdentity, send() {}, close() {} };
   }
 }
 
@@ -23,9 +41,16 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
-  const promise = new Promise<T>((r) => (resolve = r));
-  return { promise, resolve };
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
 }
+
+const libraryPush = (name: string) =>
+  toBinary(EventSchema, create(EventSchema, { payload: { case: "library", value: { library: [{ name }] } } }));
 
 describe("Resource", () => {
   it("keeps the newest read when older ones settle later", async () => {
@@ -43,6 +68,61 @@ describe("Resource", () => {
     reads[0]!.resolve("old");
     await tick();
     expect(resource.value.get()).toBe("new");
+  });
+
+  it("resolves a refresh only after the newest overlapping read publishes", async () => {
+    const transport = new Socketed();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    const reads = [deferred<string>(), deferred<string>(), deferred<string>()];
+    let n = 0;
+    const resource = new Resource(hub, { load: () => reads[n++]!.promise });
+    const a = resource.refresh();
+    let done = false;
+    void a.then(() => (done = true));
+    void resource.refresh();
+    reads[0]!.resolve("a");
+    await tick();
+    void resource.refresh();
+    reads[1]!.resolve("b");
+    await tick();
+    expect(done).toBe(false);
+    reads[2]!.resolve("c");
+    await a;
+    expect(resource.value.get()).toBe("c");
+  });
+
+  it("reads a snapshot once when its push arrives, however slow the read", async () => {
+    const transport = new Socketed();
+    const timers: (() => void)[] = [];
+    const slowClock: HubClock = {
+      setTimeout: (callback) => timers.push(callback),
+      clearTimeout: (handle) => {
+        timers[(handle as number) - 1] = () => undefined;
+      },
+    };
+    const hub = new Hub(transport, slowClock);
+    hub.start();
+    await tick();
+    let loads = 0;
+    const read = deferred<string>();
+    const resource = new Resource(hub, {
+      load: () => (++loads, read.promise),
+      refreshOn: ["projects"],
+      snapshot: true,
+    });
+    resource.retain();
+    hub.reconnect("test");
+    for (const fire of timers.splice(0)) fire();
+    await tick();
+    loads = 0;
+    transport.handlers!.message(
+      toBinary(EventSchema, create(EventSchema, { payload: { case: "projects", value: {} } })),
+    );
+    for (const fire of timers.splice(0)) fire();
+    expect(loads).toBe(1);
+    read.resolve("catalog");
   });
 
   it("refreshes on a named push instead of trusting it", async () => {
@@ -94,6 +174,155 @@ describe("Resource", () => {
     expect(resource.value.get()).toBeNull();
   });
 
+  it("a direct push wins over a read that started before it", async () => {
+    const transport = new Socketed();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    const read = deferred<string>();
+    const resource = new Resource<string, "library">(hub, {
+      load: () => read.promise,
+      refreshOn: ["library"],
+      applyPush: (_, reply) => reply.library.map((item) => item.name).join(","),
+    });
+    resource.retain();
+    expect(resource.loading.get()).toBe(true);
+    transport.handlers!.message(libraryPush("pushed"));
+    expect(resource.value.get()).toBe("pushed");
+    expect(resource.loading.get()).toBe(false);
+    read.resolve("stale");
+    await tick();
+    expect(resource.value.get()).toBe("pushed");
+  });
+
+  it("a failed read sets error and the next success clears it; a superseded failure is ignored", async () => {
+    const transport = new Socketed();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    const reads: ReturnType<typeof deferred<string>>[] = [];
+    const resource = new Resource(hub, {
+      load: () => {
+        const read = deferred<string>();
+        reads.push(read);
+        return read.promise;
+      },
+    });
+    resource.retain();
+    reads[0]!.reject(new Error("boom"));
+    await tick();
+    expect(resource.error.get()).toBe("boom");
+    expect(resource.loading.get()).toBe(false);
+
+    void resource.refresh();
+    reads[1]!.resolve("ok");
+    await tick();
+    expect(resource.error.get()).toBeNull();
+    expect(resource.value.get()).toBe("ok");
+
+    void resource.refresh();
+    void resource.refresh();
+    reads[3]!.resolve("newest");
+    await tick();
+    reads[2]!.reject(new Error("superseded"));
+    await tick();
+    expect(resource.error.get()).toBeNull();
+    expect(resource.value.get()).toBe("newest");
+  });
+
+  it("after the last release, pushes and reconnects no longer refresh", async () => {
+    const manual = new ManualClock();
+    const transport = new Socketed();
+    const hub = new Hub(transport, manual);
+    hub.start();
+    await tick();
+    let loads = 0;
+    const resource = new Resource(hub, { load: async () => ++loads, refreshOn: ["projects"] });
+    const first = resource.retain();
+    const second = resource.retain();
+    await tick();
+    expect(loads).toBe(1);
+    first();
+    first();
+    transport.handlers!.message(
+      toBinary(EventSchema, create(EventSchema, { payload: { case: "projects", value: {} } })),
+    );
+    await tick();
+    expect(loads).toBe(2);
+
+    second();
+    transport.handlers!.message(
+      toBinary(EventSchema, create(EventSchema, { payload: { case: "projects", value: {} } })),
+    );
+    transport.handlers!.closed("gone");
+    manual.fire();
+    await tick();
+    expect(hub.status.get().kind).toBe("connected");
+    expect(loads).toBe(2);
+    expect(resource.value.get()).toBe(2);
+  });
+
+  it("an endpoint identity change drops the cached value and a read from the old endpoint", async () => {
+    const manual = new ManualClock();
+    const transport = new Socketed();
+    const hub = new Hub(transport, manual);
+    hub.start();
+    await tick();
+    const reads: ReturnType<typeof deferred<string>>[] = [];
+    const resource = new Resource(hub, {
+      load: () => {
+        const read = deferred<string>();
+        reads.push(read);
+        return read.promise;
+      },
+    });
+    resource.retain();
+    reads[0]!.resolve("first daemon");
+    await tick();
+    expect(resource.value.get()).toBe("first daemon");
+    void resource.refresh();
+    expect(resource.loading.get()).toBe(true);
+
+    transport.endpointIdentity = 2;
+    transport.handlers!.closed("gone");
+    manual.fire();
+    await tick();
+    expect(resource.value.get()).toBeNull();
+    expect(reads.length).toBe(3);
+    reads[1]!.resolve("first daemon again");
+    await tick();
+    expect(resource.value.get()).toBeNull();
+    reads[2]!.resolve("second daemon");
+    await tick();
+    expect(resource.value.get()).toBe("second daemon");
+  });
+
+  it("two concurrent refresh() callers both resolve once the newest read settles", async () => {
+    const transport = new Socketed();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    const reads: ReturnType<typeof deferred<string>>[] = [];
+    const resource = new Resource(hub, {
+      load: () => {
+        const read = deferred<string>();
+        reads.push(read);
+        return read.promise;
+      },
+    });
+    resource.retain();
+    const settled: string[] = [];
+    void resource.refresh().then(() => settled.push(`older saw ${resource.value.get()}`));
+    void resource.refresh().then(() => settled.push(`newer saw ${resource.value.get()}`));
+    reads[0]!.resolve("first");
+    reads[1]!.resolve("second");
+    await tick();
+    expect(settled).toEqual([]);
+    reads[2]!.resolve("third");
+    await tick();
+    expect(settled.sort()).toEqual(["newer saw third", "older saw third"]);
+  });
+
   describe("snapshot values", () => {
     function setup() {
       const timers: (() => void)[] = [];
@@ -138,6 +367,25 @@ describe("Resource", () => {
       for (const timer of timers) timer();
       await tick();
       expect(resource.value.get()).toBe("read 1");
+      expect(loads()).toBe(1);
+    });
+
+    it("a snapshot wait from a replaced connection does not read", async () => {
+      // This clock cannot cancel, so the first connection's grace timer still fires.
+      const { hub, timers, loads } = setup();
+      const transport = hub.transport as Socketed;
+      hub.start();
+      await tick();
+      const [firstWait] = timers.splice(0);
+      transport.handlers!.closed("gone");
+      for (const retry of timers.splice(0)) retry();
+      await tick();
+      expect(hub.status.get().kind).toBe("connected");
+      firstWait!();
+      await tick();
+      expect(loads()).toBe(0);
+      for (const timer of timers.splice(0)) timer();
+      await tick();
       expect(loads()).toBe(1);
     });
   });

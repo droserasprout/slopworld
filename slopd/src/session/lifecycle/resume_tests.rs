@@ -122,6 +122,24 @@ fn transcript_links_are_not_followed() {
 }
 
 #[test]
+fn links_above_the_transcript_directory_are_not_followed() {
+    let root = crate::test_support::fixture("resume-parent-links");
+    let outside = root.join("outside");
+    std::fs::create_dir_all(outside.join("sessions")).unwrap();
+    std::fs::write(outside.join("sessions/x.jsonl"), "{}\n").unwrap();
+    std::fs::create_dir(root.join("home")).unwrap();
+    std::os::unix::fs::symlink(&outside, root.join("home/.codex")).unwrap();
+    assert!(history_dir(&root, "home/.codex/sessions").is_none());
+
+    std::fs::remove_file(root.join("home/.codex")).unwrap();
+    std::fs::create_dir_all(root.join("home/.codex/sessions")).unwrap();
+    assert_eq!(
+        history_dir(&root, "home/.codex/sessions"),
+        Some(root.join("home/.codex/sessions"))
+    );
+}
+
+#[test]
 fn directory_and_dangling_links_do_not_supply_history() {
     let root = crate::test_support::fixture("resume-directory-links");
     let outside = root.join("outside");

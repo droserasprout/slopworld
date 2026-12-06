@@ -36,17 +36,37 @@ use std::time::Duration;
 const HOST: &str = shared::protocol::HOST_IDENTITY;
 const TASK_WAIT_INTERVAL: Duration = Duration::from_secs(1);
 
+/// Usage errors exit 2, like Clap, to tell them from daemon refusals.
+enum Failure {
+    Usage(StyledStr),
+    Run(StyledStr),
+}
+
+impl<T: Into<StyledStr>> From<T> for Failure {
+    fn from(error: T) -> Self {
+        Self::Run(error.into())
+    }
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
+        Err(Failure::Usage(e)) => {
+            if e.to_string().starts_with("error:") {
+                anstream::eprint!("{}", e.ansi());
+            } else {
+                anstream::eprintln!("slopctl: {}", e.ansi());
+            }
+            ExitCode::from(2)
+        }
+        Err(Failure::Run(e)) => {
             anstream::eprintln!("slopctl: {}", e.ansi());
             ExitCode::FAILURE
         }
     }
 }
 
-fn run() -> Result<(), StyledStr> {
+fn run() -> Result<(), Failure> {
     let cli::Parsed {
         command,
         mode,
@@ -56,7 +76,8 @@ fn run() -> Result<(), StyledStr> {
         std::env::args().skip(1).collect(),
         commands::task_id_from_env().as_deref(),
         std::env::var("SLOPWORLD_PROJECT").ok().as_deref(),
-    )?;
+    )
+    .map_err(Failure::Usage)?;
     let command = match command {
         Command::Help { usage } => {
             anstream::print!("{}", usage.ansi());
@@ -67,9 +88,9 @@ fn run() -> Result<(), StyledStr> {
             return Ok(());
         }
         Command::EndpointAdd { name, url } => {
-            return endpoints::register(mode, &name, url.as_deref()).map_err(Into::into);
+            return Ok(endpoints::register(mode, &name, url.as_deref())?);
         }
-        Command::EndpointList => return endpoints::print_list(mode).map_err(Into::into),
+        Command::EndpointList => return Ok(endpoints::print_list(mode)?),
         Command::Paths { name } => {
             let path = mode.query(&name, named_endpoint.as_deref())?;
             if json {
@@ -83,7 +104,7 @@ fn run() -> Result<(), StyledStr> {
             return Ok(());
         }
         // Local logs remain available without daemon credentials or connectivity.
-        Command::Logs { options } => return run_logs(options, json).map_err(Into::into),
+        Command::Logs { options } => return Ok(run_logs(options, json)?),
         Command::Remote(command) => command,
     };
 
@@ -95,5 +116,5 @@ fn run() -> Result<(), StyledStr> {
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| HOST.to_string());
 
-    command.run(&endpoint, &session, json).map_err(Into::into)
+    Ok(command.run(&endpoint, &session, json)?)
 }

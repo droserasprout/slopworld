@@ -136,12 +136,17 @@ async fn administration_protects_configured_state_and_repeated_cleanup_preserves
     std::fs::create_dir_all(&private).unwrap();
     std::fs::write(private.join("memory"), "retained").unwrap();
     assert!(
-        delete_stored_state(&application, "orphan", &session.state_id)
-            .await
-            .is_err()
+        delete_stored_state(
+            &application,
+            root(&application),
+            "orphan",
+            &session.state_id
+        )
+        .await
+        .is_err()
     );
     assert!(
-        delete_stored_state(&application, "trash", "../escape")
+        delete_stored_state(&application, root(&application), "trash", "../escape")
             .await
             .is_err()
     );
@@ -151,7 +156,7 @@ async fn administration_protects_configured_state_and_repeated_cleanup_preserves
     std::fs::create_dir_all(&private).unwrap();
     std::fs::write(private.join("memory"), "current").unwrap();
     for _ in 0..2 {
-        empty_trash(&application).await.unwrap();
+        empty_trash(&application, root(&application)).await.unwrap();
         assert!(!archived.exists());
         assert_eq!(
             std::fs::read_to_string(private.join("memory")).unwrap(),
@@ -159,7 +164,7 @@ async fn administration_protects_configured_state_and_repeated_cleanup_preserves
         );
     }
     let unowned = crate::application::test_application(Config::default());
-    delete_stored_state(&unowned, "orphan", &session.state_id)
+    delete_stored_state(&unowned, root(&unowned), "orphan", &session.state_id)
         .await
         .unwrap();
     assert!(!private.exists());
@@ -179,6 +184,76 @@ pub(super) fn pause_cleanup() {
         release
             .recv_timeout(std::time::Duration::from_secs(10))
             .unwrap();
+    }
+}
+
+static REMOVAL_PAUSE: std::sync::Mutex<Option<CleanupPause>> = std::sync::Mutex::new(None);
+
+pub(super) fn pause_removal() {
+    let pause = REMOVAL_PAUSE.lock().unwrap().take();
+    if let Some((reached, release)) = pause {
+        reached.notify_one();
+        release
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn deletion_removes_detached_trees_without_holding_the_session_boundary() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    let session = crate::config::SessionCfg {
+        name: "agent".into(),
+        state_id: "0123456789abcdef".into(),
+        ..Default::default()
+    };
+    let cfg = Config {
+        sessions: vec![session.clone()],
+        ..Default::default()
+    };
+    let application = crate::application::test_application(cfg.clone());
+    let private = crate::sandbox::state_dir(&session).unwrap();
+    for empty_all in [false, true] {
+        std::fs::create_dir_all(&private).unwrap();
+        std::fs::write(private.join("memory"), "large tree").unwrap();
+        let archived = crate::sandbox::trash_state(&session, "reset")
+            .unwrap()
+            .unwrap();
+        let key = archived.file_name().unwrap().to_str().unwrap().to_owned();
+        let reached = std::sync::Arc::new(tokio::sync::Notify::new());
+        let (release, receiver) = std::sync::mpsc::channel();
+        *REMOVAL_PAUSE.lock().unwrap() = Some((reached.clone(), receiver));
+        let owner = application.clone();
+        let request = tokio::spawn(async move { delete_archive(&owner, empty_all, &key).await });
+        tokio::time::timeout(std::time::Duration::from_secs(5), reached.notified())
+            .await
+            .unwrap();
+
+        drop(
+            application
+                .sessions
+                .session_boundary_fixture()
+                .try_write()
+                .expect("removal must run outside the session boundary"),
+        );
+        assert!(!archived.exists());
+        assert!(
+            stored_states(cfg.clone(), false)
+                .await
+                .unwrap()
+                .iter()
+                .all(|entry| entry.kind != "trash")
+        );
+        release.send(()).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), request)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let detached = crate::sandbox::state_root().join(".deleting");
+        assert_eq!(std::fs::read_dir(&detached).unwrap().count(), 0);
     }
 }
 
@@ -240,9 +315,94 @@ async fn inventory_during_trash_metadata_publication_preserves_old_state() {
 
 async fn delete_archive(owner: &Application, empty_all: bool, key: &str) -> Result<()> {
     if empty_all {
-        empty_trash(owner).await
+        empty_trash(owner, root(owner)).await
     } else {
-        delete_stored_state(owner, "trash", key).await
+        delete_stored_state(owner, root(owner), "trash", key).await
+    }
+}
+
+fn root(application: &Application) -> Requester {
+    Requester {
+        cap: Cap::Root,
+        root_generation: Some(application.config_authority.root_generation()),
+    }
+}
+
+#[tokio::test]
+async fn deletion_queued_behind_the_boundary_refuses_a_credential_revoked_meanwhile() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    let session = crate::config::SessionCfg {
+        name: "agent".into(),
+        state_id: "0123456789abcdef".into(),
+        ..Default::default()
+    };
+    let application = crate::application::test_application(Config {
+        sessions: vec![session.clone()],
+        ..Default::default()
+    });
+    let private = crate::sandbox::state_dir(&session).unwrap();
+    for (rotate, empty_all) in [(true, false), (true, true), (false, false), (false, true)] {
+        std::fs::create_dir_all(&private).unwrap();
+        std::fs::write(private.join("memory"), "keep me").unwrap();
+        let archived = crate::sandbox::trash_state(&session, "reset")
+            .unwrap()
+            .unwrap();
+        let key = archived.file_name().unwrap().to_str().unwrap().to_owned();
+        let revoked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let requester = if rotate {
+            root(&application)
+        } else {
+            Requester {
+                cap: Cap::Scoped(crate::credentials::AgentCredential {
+                    grantor: "agent".into(),
+                    sessions: Default::default(),
+                    level: crate::credentials::Level::Rw,
+                    revoked: revoked.clone(),
+                }),
+                root_generation: None,
+            }
+        };
+        let (request,) = application
+            .sessions
+            .session_operation(async {
+                // The spawned request does not inherit this scope, so it queues for the boundary.
+                let owner = application.clone();
+                let request = tokio::spawn(async move {
+                    if empty_all {
+                        empty_trash(&owner, requester).await
+                    } else {
+                        delete_stored_state(&owner, requester, "trash", &key).await
+                    }
+                });
+                if rotate {
+                    Configuration::new(&application)
+                        .patch_config(
+                            serde_json::json!({"daemon":{"token":format!("rotated-{empty_all}")}}),
+                        )
+                        .await
+                        .unwrap();
+                } else {
+                    revoked.store(true, std::sync::atomic::Ordering::Release);
+                }
+                (request,)
+            })
+            .await;
+        let error = tokio::time::timeout(std::time::Duration::from_secs(5), request)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap_err();
+        assert!(
+            error.downcast_ref::<CapabilityRevoked>().is_some(),
+            "{error:#}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(archived.join("memory")).unwrap(),
+            "keep me"
+        );
+        std::fs::remove_dir_all(&archived).unwrap();
     }
 }
 
@@ -307,6 +467,14 @@ async fn canceled_blocking_cleanup_excludes_restore_until_deletion_finishes() {
             .unwrap();
         assert!(result.is_err(), "restore must see the completed deletion");
         assert!(!archived.exists());
+        let detached = crate::sandbox::state_root().join(".deleting");
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while std::fs::read_dir(&detached).unwrap().count() > 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("a cancelled deletion must still remove its detached tree");
         assert!(
             !private.exists(),
             "cleanup must not race a rename into active state"

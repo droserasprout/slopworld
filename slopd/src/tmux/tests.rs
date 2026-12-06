@@ -1099,3 +1099,121 @@ async fn checked_existence_answers_only_from_a_running_server() {
     tmux.exists_checked("agent").await.unwrap_err();
     assert!(tmux.exists_checked("agent").await.unwrap());
 }
+
+async fn spawn_sleeper(tmux: &super::Tmux, name: &str) {
+    tmux.spawn(
+        name,
+        "/tmp",
+        80,
+        24,
+        &["sleep".into(), "2147483647".into()],
+        false,
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn option_and_hook_targets_reach_only_the_named_session() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let tmux = super::Tmux::new(socket.path.clone());
+    tmux.ensure_server().await.unwrap();
+    spawn_sleeper(&tmux, "zsh").await;
+    spawn_sleeper(&tmux, "0").await;
+    spawn_sleeper(&tmux, "proj-zsh").await;
+    // Panes can rename their window (`ESC k`). In the newest (current) session,
+    // pane-typed commands look for a window called `zsh` (or index 0) first.
+    tmux.run(&["rename-window", "-t", "=proj-zsh:", "zsh"])
+        .await
+        .unwrap();
+
+    for name in ["zsh", "0"] {
+        let option = format!("@slopworld_test_{name}");
+        tmux.set_option(name, &option, "mine").await.unwrap();
+        assert_eq!(tmux.option(name, &option).await.as_deref(), Some("mine"));
+        assert_eq!(tmux.option("proj-zsh", &option).await, None);
+    }
+    tmux.set_activity("zsh", crate::session::State::Working, 7)
+        .await
+        .unwrap();
+    assert!(tmux.activity("zsh").await.is_some());
+    assert!(tmux.activity("proj-zsh").await.is_none());
+
+    tmux.retain_exit("zsh").await.unwrap();
+    for (name, installed) in [("zsh", true), ("proj-zsh", false)] {
+        let hooks = tmux
+            .run(&["show-hooks", "-t", &format!("={name}:"), "pane-died"])
+            .await
+            .unwrap();
+        assert_eq!(
+            hooks.contains("detach-client"),
+            installed,
+            "{name}: {hooks}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn session_targets_never_fall_back_to_a_prefix_sibling() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let tmux = super::Tmux::new(socket.path.clone());
+    tmux.ensure_server().await.unwrap();
+    spawn_sleeper(&tmux, "a-2").await;
+    spawn_sleeper(&tmux, "a").await;
+    let sibling = tmux.pane_pid("a-2").await.unwrap();
+    tmux.run(&["kill-session", "-t", "=a"]).await.unwrap();
+
+    tmux.pane_exit("a").await.unwrap_err();
+    assert_eq!(tmux.pane_pid("a").await, None);
+    assert!(tmux.capture("a", 10).await.is_err());
+    tmux.send_keys("a", &["x".into()], false).await.unwrap_err();
+    tmux.send_bytes("a", b"x").await.unwrap_err();
+    tmux.paste_bytes("a", b"x").await.unwrap_err();
+    tmux.start_command("a", "/tmp", &["true".into()])
+        .await
+        .unwrap_err();
+    tmux.set_option("a", "@slopworld_test", "x")
+        .await
+        .unwrap_err();
+    tmux.resize("a", 100, 30).await.unwrap_err();
+    tmux.rename("a", "b").await.unwrap_err();
+    tmux.kill("a").await.unwrap_err();
+
+    assert_eq!(tmux.list_checked().await.unwrap(), vec!["a-2"]);
+    assert_eq!(tmux.pane_pid("a-2").await, Some(sibling));
+    assert_eq!(tmux.option("a-2", "@slopworld_test").await, None);
+    assert_eq!(tmux.size("a-2").await, Some((80, 24)));
+}
+
+#[tokio::test]
+async fn host_metadata_keeps_non_ascii_paths_without_a_utf8_locale() {
+    let Some(_root) = crate::test_support::isolated_with_env(|command, _| {
+        command
+            .env_remove("LANG")
+            .env_remove("LC_ALL")
+            .env_remove("LC_CTYPE");
+    }) else {
+        return;
+    };
+    let socket = crate::test_support::TmuxSocket::new();
+    let directory = std::path::Path::new(&socket.path)
+        .with_file_name("日本")
+        .to_str()
+        .unwrap()
+        .to_owned();
+    std::fs::create_dir(&directory).unwrap();
+    let tmux = super::Tmux::new(socket.path.clone());
+    tmux.ensure_server().await.unwrap();
+    tmux.spawn(
+        "host",
+        &directory,
+        80,
+        24,
+        &["sleep".into(), "2147483647".into()],
+        true,
+    )
+    .await
+    .unwrap();
+    let rows = tmux.current_host_metadata_all().await.unwrap();
+    assert_eq!(rows["host"].path.as_deref(), Some(directory.as_str()));
+}

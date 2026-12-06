@@ -52,8 +52,9 @@ daemon writes belong to you. Then edit `compose.yaml`:
   matching paths instead. The file has commented examples.
 
 Never mount `/`, your whole home folder, the sidecar's own config and data
-directories, or a Docker socket. The container refuses to start with a Docker
-socket mounted, because it would give every agent control of the host.
+directories, or a container engine socket. The container refuses to start when it
+sees a Docker, Podman, containerd or CRI-O socket by name, because it would give
+every agent control of the host.
 
 Start it:
 
@@ -73,12 +74,16 @@ survive container replacement.
 
 ## Connect from the host
 
-Open `http://127.0.0.1:7718` in a browser for the web client, or point the
-desktop app at that address. With `slopctl` on the host:
+Open `http://127.0.0.1:7718` in a browser for the web client. A browser pairs once
+before it can connect. With `slopctl` on the host:
 
 ```sh
 slopctl --sidecar status
+slopctl --sidecar web pair
 ```
+
+Without `slopctl` on the host, run `docker compose exec -u slop slopd slopctl web pair`.
+Open the printed link, or enter the six-digit code in the client within five minutes.
 
 `--sidecar` reads the endpoint the daemon writes to
 `<CONFIG>/sidecar/endpoints/local.toml`, which is the config directory
@@ -115,6 +120,14 @@ all agents share.
 The container starts as root only to apply `PUID`/`PGID` to its `slop` account,
 then drops every capability before running the daemon. Nested sandboxes need the
 seccomp profile in `seccomp.json`, unconfined `/proc` and `/sys` paths, and
-`/dev/net/tun`; `compose.yaml` sets all three. See
+`/dev/net/tun`; `compose.yaml` sets all three.
+
+Run shells in the container as `slop` (`docker compose exec -u slop`). Root shells
+use root's own home and `PATH`, so they never run files agents can change, but they
+do not see slop's configuration.
+
+Inside the container the daemon listens on all addresses, so other containers on its
+Docker network can reach the pairing page; other routes still need a token. Keep the
+sidecar on its own Compose network, as `compose.yaml` does. See
 [Paths and files](../reference/paths.md#sidecar-host-storage) for host layout and the
 fixed container mount targets.

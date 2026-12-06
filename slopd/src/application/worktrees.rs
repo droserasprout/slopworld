@@ -108,7 +108,9 @@ impl<'a> Coordinator<'a> {
         let mut removal = self.prepare_worktree_removal(project, id).await?;
         removal.record_intent(self.runtime).await?;
         let result = remove_worktree_checkout(&removal.project, &removal.worktree).await;
-        removal.finish(self.runtime, result).await
+        let finished = removal.finish(self.runtime, result).await;
+        self.runtime.publish_projects().await;
+        finished
     }
     async fn rename(&self, project: &str, id: &str, name: String) -> Result<Worktree> {
         let cfg = self.runtime.config().await;
@@ -154,7 +156,9 @@ impl<'a> Coordinator<'a> {
                 store,
                 vec![(index, updated.clone())],
             )?;
-            relocations.execute(self.runtime).await?;
+            let moved = relocations.execute(self.runtime).await;
+            self.runtime.publish_projects().await;
+            moved?;
         }
         Ok(updated)
     }
@@ -289,11 +293,7 @@ impl<'a> Coordinator<'a> {
             .ok_or_else(|| anyhow!("created worktree disappeared before publication"))? =
             worktree.clone();
         self.runtime.save_worktree_records(&store).await?;
-        crate::application::projects::publish(
-            &self.runtime.config_authority,
-            &self.runtime.services,
-        )
-        .await;
+        self.runtime.publish_projects().await;
         if !worktree.error.is_empty() {
             bail!(
                 "worktree {} retained after allocation failure: {}",
@@ -457,6 +457,11 @@ impl Worktrees {
             config_authority: application.config_authority.clone(),
             services: application.services.clone(),
         }
+    }
+
+    /// Clients re-read checkouts on a `projects` push.
+    async fn publish_projects(&self) {
+        crate::application::projects::publish(&self.config_authority, &self.services).await;
     }
 
     pub(crate) async fn rename_worktree(

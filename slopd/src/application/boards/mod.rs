@@ -6,14 +6,25 @@ mod snapshot;
 use crate::shared::wire;
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
+/// One shared connection, opened lazily so `prepare_cached` statements carry across calls.
 #[derive(Clone)]
-pub(crate) struct Store(PathBuf);
+pub(crate) struct Store {
+    path: PathBuf,
+    db: Arc<Mutex<Option<Connection>>>,
+}
 
 impl Store {
     pub(crate) fn new(path: PathBuf) -> Self {
-        Self(path)
+        Self {
+            path,
+            db: Arc::default(),
+        }
     }
 
     pub(crate) async fn run(
@@ -24,7 +35,12 @@ impl Store {
         let live_project = edit
             .as_ref()
             .is_some_and(|(e, _)| projects.iter().any(|(id, _)| id == &e.board));
-        self.transaction(projects, move |tx| {
+        let access = if edit.is_some() {
+            Access::Write
+        } else {
+            Access::Read
+        };
+        self.transaction(projects, access, move |tx| {
             if let Some((edit, author)) = edit {
                 apply_board_edit(tx, edit, &author, live_project)?;
             }
@@ -38,7 +54,7 @@ impl Store {
         projects: Vec<(String, String)>,
         task: String,
     ) -> Result<wire::BoardCatalog> {
-        self.transaction(projects, move |tx| {
+        self.transaction(projects, Access::Read, move |tx| {
             Ok(snapshot::read_filtered(tx, Some(&task))?)
         })
         .await
@@ -50,8 +66,10 @@ impl Store {
         projects: Vec<(String, String)>,
         id: String,
     ) -> Result<Option<(String, wire::BoardAttachmentData)>> {
-        self.transaction(projects, move |tx| Ok(snapshot::attachment(tx, &id)?))
-            .await
+        self.transaction(projects, Access::Read, move |tx| {
+            Ok(snapshot::attachment(tx, &id)?)
+        })
+        .await
     }
 
     /// Lifecycle callers only need the identities still reserved by this store.
@@ -59,7 +77,7 @@ impl Store {
         &self,
         projects: Vec<(String, String)>,
     ) -> Result<Vec<String>> {
-        self.transaction(projects, |tx| {
+        self.transaction(projects, Access::Read, |tx| {
             Ok(tx
                 .prepare("SELECT lower(prefix) FROM board_prefixes UNION SELECT owner FROM board_counters")?
                 .query_map([], |r| r.get(0))?
@@ -71,57 +89,29 @@ impl Store {
     async fn transaction<T: Send + 'static>(
         &self,
         projects: Vec<(String, String)>,
+        access: Access,
         operation: impl FnOnce(&Transaction<'_>) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let path = self.0.clone();
+        let (path, db) = (self.path.clone(), Arc::clone(&self.db));
         tokio::task::spawn_blocking(move || {
-            use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-            let parent = path
-                .parent()
-                .context("board database needs a data directory")?;
-            std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(parent)
-                .with_context(|| format!("creating board directory {}", parent.display()))?;
-            std::fs::OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .mode(0o600)
-                .open(&path)
-                .with_context(|| format!("creating board database {}", path.display()))?;
-            let mut db = Connection::open(path).context("opening board database")?;
-            db.busy_timeout(Duration::from_secs(5))?;
-            db.pragma_update(None, "foreign_keys", true)?;
-            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            tx.execute_batch(include_str!("schema.sql"))?;
-            if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 0 {
-                // Older stores accumulated aliases. Keep the last recorded non-current key.
-                tx.execute_batch(
-                    "DELETE FROM card_key_aliases WHERE public_key IN (SELECT public_key FROM cards);
-                     DELETE FROM card_key_aliases WHERE rowid NOT IN
-                         (SELECT max(rowid) FROM card_key_aliases GROUP BY card);
-                     PRAGMA user_version=1;",
-                )?;
-            }
-            if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 1 {
-                // Keep used boards and their cards; hide empty automatic boards.
-                tx.execute_batch("UPDATE boards SET archived=2 WHERE archived=0 AND NOT EXISTS
-                    (SELECT 1 FROM columns JOIN cards ON cards.col=columns.id WHERE columns.board=boards.id);
-                    PRAGMA user_version=2;")?;
-            }
-            if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 2 {
-                // Stores created before priority lack the column; new ones get it from schema.sql.
-                let has_priority: bool = tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM pragma_table_info('cards') WHERE name='priority')",
-                    [],
-                    |r| r.get(0),
-                )?;
-                if !has_priority {
-                    tx.execute("ALTER TABLE cards ADD COLUMN priority TEXT NOT NULL DEFAULT ''", [])?;
-                }
-                tx.execute_batch("PRAGMA user_version=3;")?;
+            let mut slot = db.lock().unwrap_or_else(|poisoned| {
+                let mut slot = poisoned.into_inner();
+                *slot = None;
+                slot
+            });
+            let db = match slot.as_mut() {
+                Some(db) => db,
+                None => slot.insert(open(&path)?),
+            };
+            // SQLite fails a SHARED to RESERVED upgrade beside a writer at once, so a read
+            // that must archive restarts as IMMEDIATE, which waits in the busy handler.
+            let mut tx = db.transaction_with_behavior(match access {
+                Access::Read => TransactionBehavior::Deferred,
+                Access::Write => TransactionBehavior::Immediate,
+            })?;
+            if matches!(access, Access::Read) && !stale_boards(&tx, &projects)?.is_empty() {
+                drop(tx);
+                tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             }
             reconcile(&tx, &projects)?;
             let result = operation(&tx)?;
@@ -132,15 +122,85 @@ impl Store {
     }
 }
 
-fn reconcile(tx: &Transaction<'_>, projects: &[(String, String)]) -> Result<()> {
+fn open(path: &Path) -> Result<Connection> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    let parent = path
+        .parent()
+        .context("board database needs a data directory")?;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(parent)
+        .with_context(|| format!("creating board directory {}", parent.display()))?;
+    std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .open(path)
+        .with_context(|| format!("creating board database {}", path.display()))?;
+    let mut db = Connection::open(path).context("opening board database")?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    db.pragma_update(None, "foreign_keys", true)?;
+    prepare_schema(&mut db)?;
+    Ok(db)
+}
+
+#[derive(Clone, Copy)]
+enum Access {
+    Read,
+    Write,
+}
+
+/// `schema.sql` gains tables without a version bump, so it runs on every open.
+fn prepare_schema(db: &mut Connection) -> Result<()> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute_batch(include_str!("schema.sql"))?;
+    if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 0 {
+        tx.execute_batch(
+            "DELETE FROM card_key_aliases WHERE public_key IN (SELECT public_key FROM cards);
+             DELETE FROM card_key_aliases WHERE rowid NOT IN
+                 (SELECT max(rowid) FROM card_key_aliases GROUP BY card);
+             PRAGMA user_version=1;",
+        )?;
+    }
+    if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 1 {
+        tx.execute_batch("UPDATE boards SET archived=2 WHERE archived=0 AND NOT EXISTS
+            (SELECT 1 FROM columns JOIN cards ON cards.col=columns.id WHERE columns.board=boards.id);
+            PRAGMA user_version=2;")?;
+    }
+    if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 2 {
+        let has_priority: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('cards') WHERE name='priority')",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_priority {
+            tx.execute(
+                "ALTER TABLE cards ADD COLUMN priority TEXT NOT NULL DEFAULT ''",
+                [],
+            )?;
+        }
+        tx.execute_batch("PRAGMA user_version=3;")?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+fn stale_boards(tx: &Transaction<'_>, projects: &[(String, String)]) -> Result<Vec<String>> {
     let mut active = tx.prepare("SELECT id FROM boards WHERE archived=0 OR (archived=2 AND EXISTS (SELECT 1 FROM columns JOIN cards ON cards.col=columns.id WHERE columns.board=boards.id))")?;
-    for id in active
+    let stale = active
         .query_map([], |r| r.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?
-    {
-        if !projects.iter().any(|(project, _)| *project == id) {
-            tx.execute("UPDATE boards SET archived=1 WHERE id=?", [id])?;
-        }
+        .into_iter()
+        .filter(|id| !projects.iter().any(|(project, _)| project == id))
+        .collect();
+    Ok(stale)
+}
+
+fn reconcile(tx: &Transaction<'_>, projects: &[(String, String)]) -> Result<()> {
+    for id in stale_boards(tx, projects)? {
+        tx.execute("UPDATE boards SET archived=1 WHERE id=?", [id])?;
     }
     Ok(())
 }

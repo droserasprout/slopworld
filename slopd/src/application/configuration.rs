@@ -140,7 +140,8 @@ impl Configuration {
             .await
     }
     pub(crate) async fn reload_if_changed(&self) -> bool {
-        if self.sessions.session_request_active() {
+        // A shared WebSocket operation also blocks a reload; the next admission reloads.
+        if self.sessions.session_request_active() || self.sessions.session_read_operation_active() {
             return false;
         }
         let manager = self.clone();

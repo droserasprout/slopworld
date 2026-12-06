@@ -6,7 +6,6 @@ use std::path::Path;
 use anyhow::Result;
 
 use super::BindContext;
-use crate::config::expand;
 use crate::presets::SandboxPreset;
 
 const CLI_HOME: &str = "/tmp/slopworld-dotnet-cli";
@@ -29,7 +28,7 @@ pub(super) fn push_nuget_binds(
         || !presets
             .iter()
             .flat_map(|preset| &preset.private)
-            .any(|path| expand(path) == CLI_HOME)
+            .any(|path| bind.environment.expand(path) == CLI_HOME)
     {
         return Ok(());
     }
@@ -37,7 +36,7 @@ pub(super) fn push_nuget_binds(
     let private: Vec<_> = presets
         .iter()
         .flat_map(|preset| &preset.private)
-        .map(|path| expand(path))
+        .map(|path| bind.environment.expand(path))
         .filter(|path| !path.is_empty())
         .collect();
     for (flag, paths) in [("--ro-bind", bind.ro), ("--bind", bind.rw)] {

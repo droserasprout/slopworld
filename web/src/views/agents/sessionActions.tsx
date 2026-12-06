@@ -1,9 +1,4 @@
 //! Per-session actions shared by the sidebar menu, sidebar keys and the stopped pane.
-//!
-//! The set and its conditions:
-//! Terminal and Stop while alive, Start and Resume while stopped; hosts add Label
-//! only while alive; configured agents add Edit, Label, Duplicate (with a project)
-//! and Remove. Keys are rebindable and apply while the sidebar has focus.
 
 import type { AppContext } from "../../app/context";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
@@ -113,7 +108,8 @@ export function sessionCommands(app: AppContext, session: SessionView): SessionC
   if (session.host) {
     if (alive) commands.push(label);
   } else {
-    if (editableAgent(session)) {
+    // A worker's identity belongs to its task: only the menu and palette edit workers.
+    if (savedAgent(session) && !session.worker?.enabled) {
       commands.push({
         id: "edit",
         label: "Edit",
@@ -133,17 +129,15 @@ export function sessionCommands(app: AppContext, session: SessionView): SessionC
       });
     }
   }
-  if (savedAgent(session) || session.host) {
-    commands.push({
-      id: "remove",
-      label: session.host ? "Remove shell" : "Remove",
-      key: "Delete",
-      danger: true,
-      disabled: !session.host && alive,
-      description: session.host ? `Remove ${session.name}.` : `Remove ${session.name} and its private state.`,
-      run: () => removeSession(app, session),
-    });
-  }
+  commands.push({
+    id: "remove",
+    label: session.host ? "Remove shell" : "Remove",
+    key: "Delete",
+    danger: true,
+    disabled: !session.host && alive,
+    description: session.host ? `Remove ${session.name}.` : `Remove ${session.name} and its private state.`,
+    run: () => removeSession(app, session),
+  });
   return commands;
 }
 
@@ -178,7 +172,7 @@ export function sessionMenuItems(app: AppContext, session: SessionView): MenuIte
   if (savedAgent(session)) items.push({ label: "Storage", run: () => openAgentStorage(app, session.name) });
   if (session.host || savedAgent(session)) {
     // The daemon refuses to delete a running agent; the menu offers it and reports the refusal.
-    items.push({ label: "Remove", disabled: !session.host && alive, run: () => removeSession(app, session) });
+    items.push({ label: "Remove", run: () => removeSession(app, session) });
   }
   return items;
 }

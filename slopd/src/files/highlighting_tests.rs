@@ -1,5 +1,5 @@
 use super::*;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[test]
 fn themes_are_request_local_and_preserve_command_arguments() {
@@ -171,10 +171,62 @@ async fn highlighter_rejects_invalid_output_missing_program_and_timeout() {
     }
 }
 
+#[test]
+fn highlighter_input_stays_out_of_temporary_projects() {
+    // A temporary project mounted read-write into its agents lives at temp_dir("highlight").
+    let temporary = PathBuf::from(crate::paths::temp_dir("highlight"));
+    assert!(!scratch_dir().starts_with(crate::paths::TEMP_ROOT));
+    assert!(!scratch_dir().starts_with(&temporary));
+    assert!(crate::sandbox::refused(&scratch_dir().to_string_lossy()).is_some());
+}
+
+#[test]
+fn protecting_highlighter_input_leaves_the_cache_directory_bindable() {
+    let cache = crate::paths::cache_root();
+    for path in [cache.as_path(), cache.parent().unwrap(), &cache.join("pip")] {
+        assert_eq!(
+            crate::sandbox::refused(&path.to_string_lossy()),
+            None,
+            "{}",
+            path.display()
+        );
+    }
+    let scratch = scratch_dir();
+    let above = scratch.parent().unwrap();
+    assert!(crate::sandbox::refused(&above.to_string_lossy()).is_some());
+}
+
+#[test]
+fn highlighter_refuses_a_shared_or_redirected_scratch_directory() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = crate::test_support::fixture("highlight-scratch");
+    let elsewhere = fixture.join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    std::fs::set_permissions(&elsewhere, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let linked = fixture.join("linked");
+    std::os::unix::fs::symlink(&elsewhere, &linked).unwrap();
+    write_scratch(&linked.join("input.txt"), "secret").unwrap_err();
+    assert!(!elsewhere.join("input.txt").exists());
+
+    let shared = fixture.join("shared");
+    std::fs::create_dir(&shared).unwrap();
+    std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_scratch(&shared.join("input.txt"), "secret").unwrap_err();
+    assert!(!shared.join("input.txt").exists());
+
+    let private = fixture.join("private");
+    write_scratch(&private.join("input.txt"), "secret").unwrap();
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&private), 0o700);
+    assert_eq!(mode(&private.join("input.txt")), 0o600);
+    std::os::unix::fs::symlink(&elsewhere, private.join("link.txt")).unwrap();
+    write_scratch(&private.join("link.txt"), "secret").unwrap_err();
+    write_scratch(&private.join("input.txt"), "other").unwrap_err();
+}
+
 #[tokio::test]
 async fn cancelled_highlight_removes_its_temporary_file() {
-    let dir = PathBuf::from(crate::paths::temp_dir("highlight"));
-    tokio::fs::create_dir_all(&dir).await.unwrap();
+    let dir = scratch_dir();
     let marker = format!("cancelled-highlight-{}", uuid::Uuid::new_v4());
     let task_marker = marker.clone();
     let mut tasks = tokio::task::JoinSet::new();
@@ -192,7 +244,10 @@ async fn cancelled_highlight_removes_its_temporary_file() {
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
     let mut temporary = None;
     while tokio::time::Instant::now() < deadline {
-        let mut entries = tokio::fs::read_dir(&dir).await.unwrap();
+        let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            continue;
+        };
         while let Some(entry) = entries.next_entry().await.unwrap() {
             if tokio::fs::read(entry.path()).await.ok().as_deref() == Some(marker.as_bytes()) {
                 temporary = Some(entry.path());

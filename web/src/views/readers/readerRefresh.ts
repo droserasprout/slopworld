@@ -6,6 +6,7 @@
 import type { AppContext } from "../../app/context";
 import type { FileTarget } from "../../app/services/files";
 import { Value } from "../../hub/value";
+import { visiblePoll } from "../../platform/pageVisibility";
 import { findPane, groups, type PaneRef } from "../../workspace/layout";
 import { restartReader } from "./hostReaders";
 
@@ -95,18 +96,22 @@ export function watchReaderFiles(app: AppContext): () => void {
     const list = probes(app);
     const live = new Set(list.map(({ identity }) => identity));
     for (const identity of stamps.keys()) if (!live.has(identity)) stamps.delete(identity);
+    const layout = app.workspace.layout.get();
+    const revisions = readerRevisions.get();
+    const open = [...revisions.keys()].filter((paneId) => layout && findPane(layout, paneId));
+    if (open.length < revisions.size)
+      readerRevisions.set(new Map(open.map((paneId) => [paneId, revisions.get(paneId)!])));
     for (const probe of list) {
       if (!app.hub.connected) return;
       await check(probe);
     }
   }
 
-  const timer = setInterval(() => {
+  return visiblePoll(app.hub.page, INTERVAL_MS, () => {
     if (checking || !app.hub.connected) return;
     checking = true;
     void sweep().finally(() => {
       checking = false;
     });
-  }, INTERVAL_MS);
-  return () => clearInterval(timer);
+  });
 }

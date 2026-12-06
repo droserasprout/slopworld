@@ -148,7 +148,23 @@ fn slugs_are_names_tmux_accepts() {
     assert_eq!(slug(" . "), "library");
     assert_eq!(slug(""), "library");
 
-    for name in ["review diff", "v1.2 checks", "a/b", "", " . "] {
+    assert_eq!(slug("$0 run"), "0-run");
+    assert_eq!(slug("=shell"), "shell");
+    assert_eq!(slug("a*b?;"), "a-b");
+
+    for name in [
+        "review diff",
+        "v1.2 checks",
+        "a/b",
+        "",
+        " . ",
+        "$0",
+        "%1",
+        "-@{x}",
+        "x;",
+        "[*]",
+        "tab\tname",
+    ] {
         assert!(check_name(&slug(name)).is_ok(), "slug of {name:?}");
     }
 }
@@ -158,22 +174,27 @@ fn free_name_counts_up_past_config_live_and_host_tables() {
     let mut cfg = Config::default();
     let mut live: HashMap<String, Live> = HashMap::new();
 
-    assert_eq!(free_name(&live, &cfg, "review-diff"), "review-diff");
+    assert_eq!(free_name(&live, &cfg, &[], "review-diff"), "review-diff");
 
     cfg.sessions.push(SessionCfg {
         name: "review-diff".into(),
         ..Default::default()
     });
-    assert_eq!(free_name(&live, &cfg, "review-diff"), "review-diff-2");
+    assert_eq!(free_name(&live, &cfg, &[], "review-diff"), "review-diff-2");
 
     live.insert("review-diff-2".into(), placeholder());
-    assert_eq!(free_name(&live, &cfg, "review-diff"), "review-diff-3");
+    assert_eq!(free_name(&live, &cfg, &[], "review-diff"), "review-diff-3");
 
     cfg.host_terminals.push(crate::config::HostTerminalCfg {
         name: "review-diff-3".into(),
         ..Default::default()
     });
-    assert_eq!(free_name(&live, &cfg, "review-diff"), "review-diff-4");
+    assert_eq!(free_name(&live, &cfg, &[], "review-diff"), "review-diff-4");
+
+    assert_eq!(
+        free_name(&live, &cfg, &["review-diff-4".into()], "review-diff"),
+        "review-diff-5"
+    );
 }
 
 #[test]
@@ -207,6 +228,27 @@ fn rejects_names_tmux_would_read_as_targets() {
     assert!(check_name("two words").is_err());
     assert!(check_name("win:pane").is_err());
     assert!(check_name("dot.ted").is_err());
+    check_name("0").unwrap();
+    check_name("proj-zsh").unwrap();
+    check_name("日本").unwrap();
+    for name in [
+        "=shell",
+        "$0",
+        "%1",
+        "@2",
+        "-x",
+        "!",
+        "~x",
+        "+1",
+        "{marked}",
+        "a*",
+        "a?",
+        "a[1]",
+        "x;",
+        "bell\u{7}",
+    ] {
+        assert!(check_name(name).is_err(), "{name:?}");
+    }
 }
 
 #[test]

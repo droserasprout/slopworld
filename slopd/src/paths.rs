@@ -121,6 +121,9 @@ fn publish_atomic(path: &Path, text: &str, mode: Option<u32>, exclusive: bool) -
         created = true;
         file.write_all(text.as_bytes())
             .with_context(|| format!("writing {}", tmp.display()))?;
+        // Sync before the rename publishes, or a crash can leave an empty or truncated file.
+        file.sync_data()
+            .with_context(|| format!("syncing {}", tmp.display()))?;
         set_private_mode(&tmp, mode)?;
         drop(file);
         if exclusive {
@@ -291,6 +294,8 @@ async fn write_and_finish(file: &mut tokio::fs::File, bytes: &[u8]) -> Result<()
     use tokio::io::AsyncWriteExt;
     file.write_all(bytes).await?;
     file.flush().await?;
+    // Durable before publication; see `publish_atomic`.
+    file.sync_data().await?;
     Ok(())
 }
 

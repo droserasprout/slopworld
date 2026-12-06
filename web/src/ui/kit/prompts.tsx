@@ -140,9 +140,11 @@ export function promptText(options: TextPromptOptions): () => void {
 function TextForm(props: { options: TextPromptOptions; close: () => void }) {
   const [error, setError] = createSignal<string | null>(null);
   const submit = useSubmission();
-  let current = props.options.initial ?? "";
+  // The field binds this draft: a seed-only `initial` would overwrite typed text while
+  // busy (`disabled` shares the binding) and diverge from what submits.
+  const [draft, setDraft] = createSignal(props.options.initial ?? "");
   const accept = () => {
-    const text = current;
+    const text = draft();
     const problem = props.options.validate?.(text) ?? null;
     setError(problem);
     if (problem !== null) return;
@@ -161,13 +163,13 @@ function TextForm(props: { options: TextPromptOptions; close: () => void }) {
         <p class="dialog-note">{props.options.note}</p>
       </Show>
       <TextInput
-        initial={props.options.initial}
+        value={draft()}
         placeholder={props.options.placeholder}
         monospace={props.options.monospace}
         disabled={submit.busy()}
         autofocus
         onInput={(text) => {
-          current = text;
+          setDraft(text);
           if (error()) setError(null);
         }}
       />

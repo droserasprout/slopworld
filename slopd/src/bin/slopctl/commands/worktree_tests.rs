@@ -119,3 +119,47 @@ fn create_preserves_daemon_refusal_instead_of_printing_success() {
     server.join().unwrap().unwrap();
     assert_eq!(result.unwrap_err(), "worktree permission required");
 }
+
+#[test]
+fn mutation_rows_show_the_initial_branch_and_detached_checkouts_stay_blank() {
+    let created = json!({"id": "tree", "name": "feature", "initial_branch": "feature",
+        "path": "/tmp/tree", "managed": true});
+    assert_eq!(
+        render_worktrees(&created, false),
+        "tree  feature  feature\n  /tmp/tree\n"
+    );
+    let moved = json!({"id": "tree", "name": "feature", "initial_branch": "feature",
+        "branch": "topic", "head": "abc123", "path": "/tmp/tree"});
+    assert_eq!(
+        render_worktrees(&moved, false),
+        "tree  feature  topic\n  /tmp/tree\n"
+    );
+    let detached = json!({"id": "tree", "name": "feature", "initial_branch": "feature",
+        "head": "abc123", "path": "/tmp/tree"});
+    assert_eq!(
+        render_worktrees(&detached, false),
+        "tree  feature  \n  /tmp/tree\n"
+    );
+}
+
+#[test]
+fn create_rejects_relative_checkout_paths() {
+    use crate::cli::parse_command;
+    let parse = |path: &str| {
+        parse_command(&[
+            "worktree".into(),
+            "create".into(),
+            "--project".into(),
+            "repo".into(),
+            "--path".into(),
+            path.into(),
+        ])
+    };
+    for path in ["./checkout", "checkout", "../x"] {
+        let error = parse(path).unwrap_err();
+        assert!(error.contains("absolute path"), "{path}: {error}");
+    }
+    for path in ["/srv/checkout", "~/checkout", "$HOME/checkout"] {
+        parse(path).unwrap();
+    }
+}

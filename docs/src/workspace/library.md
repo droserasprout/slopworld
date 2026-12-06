@@ -10,11 +10,11 @@ Use **+ > Library** to create a prompt named `Explain this project`. Enter:
 
 > Read the README and summarize how to build and test this project. Do not edit files.
 
-Choose **Run using > Agent template** and select a template. Set **Where it runs**
-to **One project, named below**, select the project, then save. In Library,
-right-click the entry and select **Run**. A temporary agent terminal opens with
-that prompt. Read its response there. Set **Where it runs** to **Ask me every time**
-to reuse one entry across projects.
+Choose your agent template under **Run using**. Set **Run location** to **Saved
+project**, select the project, then save. In Library, right-click the entry and
+select **Run**. A temporary agent terminal opens with that prompt. Read its response
+there. Set **Run location** to **Ask when running** to reuse one entry across
+projects, or to **Temporary project** to run it in an empty temporary project.
 
 Choose **Run using > Reusable text only** for prompts used by terminals, Timers, or
 agent startup without an errand's **Run** action.
@@ -65,7 +65,17 @@ choose the entry under **File actions** to see its line count.
 
 Actions also appear in Git and Search context menus. They run on the daemon
 host, outside the agent's sandbox. Commands can use `{{ absolute_path }}` and
-`{{ relative_path }}` for the selected path.
+`{{ relative_path }}` for the selected path. Each placeholder becomes one quoted
+argument, even inside your own quotes, so a file name never runs as a command.
+
+A second shell would parse the path as code, so commands are refused when a
+placeholder sits inside `sh -c '…'`, `bash -c "…"` or other quoted text with spaces,
+inside `$(…)` or backquotes, or after `ssh`, `eval` or `watch`. Pass the path to the
+inner shell as an argument instead:
+
+```sh
+kitty -e sh -c 'nvim "$1"' sh {{ absolute_path }}
+```
 
 Choose how to present results based on whether the command needs interaction.
 Leave the mode at **Ask** to decide each time; that choice is not saved.
@@ -92,8 +102,9 @@ interval for work tied to daemon startup or timer activation.
 
 Durations accept `s`, `min`, `h`, and `d`, including combinations such as `1h 30min`.
 Use a duration between one second and 366 days. The first interval occurs after a
-full duration. Activation delays and intervals restart when you enable or change
-the Timer, or restart the daemon. A startup timer enabled after its startup deadline
+full duration. Activation delays and intervals restart when you enable the Timer,
+change its trigger, schedule, or time zone, or restart the daemon; other edits keep
+the schedule. A startup timer enabled after its startup deadline
 runs on the next scheduler check. One-shot timers remain enabled with status **Elapsed**
 after their attempt; disable and enable them to arm them again.
 
@@ -113,7 +124,8 @@ deadline unchanged. Check its details for the last attempt, outcome, and next oc
 The daemon schedules Timers independently of clients, checking at approximately
 one-second resolution. Calendar schedules use wall time; delays and intervals use
 elapsed monotonic time, unaffected by system clock corrections. Prompt actions skip
-busy, stopped, shell, and unready targets. Missed calendar minutes are not replayed after downtime;
+busy, stopped, shell, and unready targets. A calendar time runs once if a delayed check
+reaches it within five minutes; longer gaps and downtime are not replayed;
 relative timers start fresh after daemon restart. A delayed interval check makes at
 most one attempt and preserves its original cadence. Multiple Timers due in one
 scheduler pass submit at most one prompt to the same agent.

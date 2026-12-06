@@ -3,7 +3,8 @@
 `tasks/service.rs` owns policy and participant authority; `tasks/io.rs` owns serialized
 persistence and accepted state. Session/API adapters resolve callers. Sandboxes use
 APIs, never task files. Arrival does not wake an agent, and reads do not consume tasks.
-Explicit follow-ups use [worker delivery](daemon-workers.md) without changing task status.
+Explicit follow-ups use [worker delivery](daemon-workers.md); a sender's follow-up
+reopens a finished task (see Cancellation).
 
 Authority follows stable session IDs: rename preserves it, replacement under the same
 name does not. It is separate from [terminal grants](agent-grants.md). Participants
@@ -31,12 +32,28 @@ separate task policy. See [workers](daemon-workers.md) for startup and failure,
 
 Project planning and informational assignments belong to [Board](project-boards.md).
 
+`slopctl task wait` polls by ID and is the orchestrator's completion signal. After
+the first answer, connection failures, timeouts, gateway pages, 5xx and unknown
+statuses are transient; it keeps waiting and re-reads the descriptor. On 401 it
+re-reads it for a bounded window, because the daemon publishes a rotated token before
+rewriting the descriptor. Refusals end it. `wait` and `cancel` never default to
+`SLOPWORLD_TASK_ID`, since a worker waiting on its own task would never finish.
+
 ## Cancellation
 
 Supervised cancellation checks the caller's current cancel scope against each target
 and carries that selection into the task store. It can cancel unfinished tasks,
 including ordinary working project tasks, without requiring sender participation.
 Recipients can cancel only queued or accepted tasks, including through generic task updates.
+A recipient's update never returns a `done`/`failed` task to an unfinished status:
+a stray `progress` after `finish` would let the later worker exit fail the result.
+Only the recipient, the session that owns the work, may replace `done` with `failed` or
+the reverse; root does so only by acting as that session. Only the sender's (or root's)
+follow-up reopens: inside the owned delivery operation, before submission, the store
+moves the task to `queued`. Failed delivery restores the previous result unless the
+task changed meanwhile. If the worker exits while the reopen is still the latest
+update, slopd appends the previous status with a note that the follow-up went
+unanswered, instead of failing the task.
 Cancellation preserves the latest result note and prevents subsequent recipient
 updates. It does not stop the process.
 

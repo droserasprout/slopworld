@@ -31,6 +31,15 @@ impl Environment {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn inherited_with(vars: &[(&str, &str)]) -> Self {
+        let mut environment = Self::inherited();
+        for (name, value) in vars {
+            environment.values.insert((*name).into(), (*value).into());
+        }
+        environment
+    }
+
     pub(crate) async fn current() -> Self {
         let mut environment = Self::inherited();
         // Containers have no native desktop manager. Missing/older systemd, a headless

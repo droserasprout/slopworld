@@ -31,13 +31,14 @@ it("registers the daemon's ordered coverage and eagerly loads only the primary f
 
   const chain = await browserFontFallbacks("Selected Font", 1);
   expect(get).toHaveBeenCalledWith("api/fonts?family=Selected+Font", {
+    headers: { "content-type": "application/x-protobuf" },
     credentials: "same-origin",
     redirect: "error",
   });
   expect(chain).toEqual([alias(primary), alias(fallback)]);
   expect(load.mock.calls).toEqual([[alias(primary)]]);
   expect(add.mock.calls[1]?.[0]).toMatchObject({
-    source: `url("/api/fonts/${fallback.hash}")`,
+    source: `url("api/fonts/${fallback.hash}")`,
     descriptors: { unicodeRange: "U+1f600" },
   });
   const spec = terminalFontSpec({ family: "Selected Font", size: 14 }, chain, "browser");

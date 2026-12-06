@@ -3,11 +3,11 @@
 //! bar names the focused one. Drop a tree row on a group to stack it there, or near
 //! an edge to split beside it.
 //!
-//! Nodes are keyed by ID so a layout edit keeps unaffected panes mounted. Hidden
-//! tabs stay mounted (terminals keep their subscription and scroll position).
+//! Nodes are keyed by ID and hidden tabs stay mounted; a group that gets a new parent
+//! (split or collapse) remounts its panes.
 
 import { Dynamic } from "@solidjs/web";
-import { type Accessor, For, Show } from "solid-js";
+import { type Accessor, createSignal, For, Show } from "solid-js";
 import { useApp } from "../app/context";
 import { viewDefinition } from "../views/registry";
 import { isPaneDrag, PANE_MIME, SESSION_MIME } from "../workspace/drag";
@@ -52,6 +52,8 @@ function NodeView(props: { node: Accessor<LayoutNode> }) {
 function SplitView(props: { split: Accessor<Split> }) {
   const app = useApp();
   let container!: HTMLDivElement;
+  // Sizes shown while a handle is dragged; the layout takes them on release only.
+  const [preview, setPreview] = createSignal<readonly number[] | undefined>(undefined);
 
   const startDrag = (index: number, e: PointerEvent) => {
     e.preventDefault();
@@ -65,18 +67,22 @@ function SplitView(props: { split: Accessor<Split> }) {
     const initial = [...split.sizes];
     const pair = initial[index]! + initial[index + 1]!;
     const min = Math.min(0.05, pair / 2);
+    let latest: number[] | undefined;
     const move = (ev: PointerEvent) => {
       const delta = ((row ? ev.clientX : ev.clientY) - start) / total;
       const left = Math.max(min, Math.min(pair - min, initial[index]! + delta));
       const sizes = [...initial];
       sizes[index] = left;
       sizes[index + 1] = pair - left;
-      app.workspace.resize(split.id, sizes);
+      latest = sizes;
+      setPreview(sizes);
     };
     const up = () => {
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", up);
       handle.removeEventListener("pointercancel", up);
+      if (latest) app.workspace.resize(split.id, latest);
+      setPreview(undefined);
     };
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", up);
@@ -91,7 +97,7 @@ function SplitView(props: { split: Accessor<Split> }) {
             <Show when={index() > 0}>
               <div class="split-handle" onPointerDown={(e) => startDrag(index() - 1, e)} />
             </Show>
-            <div class="split-cell" style={{ flex: `${props.split().sizes[index()] ?? 1} 1 0` }}>
+            <div class="split-cell" style={{ flex: `${(preview() ?? props.split().sizes)[index()] ?? 1} 1 0` }}>
               <NodeView node={child} />
             </div>
           </>

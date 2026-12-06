@@ -4,40 +4,55 @@ Tables show defaults. Change rebindable assignments in **Settings > Keyboard**; 
 
 Press **?** to show current shortcuts.
 
+Some commands have no default key, such as **Toggle Sidebar**, **Next tab**,
+**Previous tab**, **Close pane** and the terminal font size commands. Run them from
+the command palette or bind them in **Settings > Keyboard**.
+
 ## Interface
 
 | Default | Action | Rebindable |
 | --- | --- | --- |
-| Ctrl+backquote | Command palette | yes (key only, Ctrl is fixed) |
-| F9 | Show/hide open files | yes |
+| Ctrl+backquote | Command palette | yes |
+| ? | Open or leave the keyboard shortcuts view | yes |
+| F9 | Fold/unfold the **Open** section of the Agents tree | yes |
 | F10 | Open/close Board | yes |
 | F11 | Toggle window-manager fullscreen | yes |
 | F12 | Open/close terminal | yes |
+
+## Panes
+
+| Default | Action | Rebindable |
+| --- | --- | --- |
+| Alt+Shift+\ | Split the focused pane right | yes |
+| Alt+Shift+- | Split the focused pane down | yes |
+| Alt+Shift+Arrows | Focus the pane in that direction | yes |
 
 ## Navigation
 
 | Default | Action | Rebindable |
 | --- | --- | --- |
-| F1 | Sidebar: Agents view | yes |
+| F1 | Focus the Agents tree | yes |
 | F2 | Sidebar: Files view | yes |
 | F3 | Sidebar: Git view | yes |
 | F4 | Sidebar: Search view | yes |
 | F5 | Sidebar: Tasks view | yes |
 | F6 | Sidebar: Library view | yes |
+| Alt+Z / Alt+X | Previous/next agent or shell session | yes |
+| Alt+A / Alt+S | Previous/next open file (view, editor, search reader or diff) | yes |
+| Alt+1..9, Alt+0 | Select a session by its position in the Agents tree: switch the focused terminal pane to it; 0 is tenth | yes |
+
+Switching between sessions and open files with these Alt shortcuts returns to the
+last active item in that group. Press again to cycle. If that item is closed or
+filtered out, navigation starts at the first item (next) or last item (previous).
 
 ## Built-in navigation
 
 | Key | Action and scope |
 | --- | --- |
-| ? | Open help, or leave the open help view. |
-| Ctrl+current sidebar key | Focus that sidebar view's last target. |
-| Alt+Z / Alt+X | Previous/next agent or shell session. |
-| Alt+A / Alt+S | Previous/next open file (view, editor, search reader or diff). |
-| Alt+1..9, Alt+0 | Select a session by its position in the Agents sidebar: switch the focused terminal pane to it; 0 is tenth. |
-
-Switching between sessions and open files with these Alt shortcuts returns to the
-last active item in that group. Press again to cycle. If that item is closed or
-filtered out, navigation starts at the first item (next) or last item (previous).
+| Ctrl+sidebar key | Focus that sidebar view's last target, using its current binding. |
+| Up / Down, Home / End | Move the cursor in the Agents tree. |
+| Left / Right, Enter | Fold or unfold a project; Enter opens a session. |
+| Escape | Leave the keyboard shortcuts view. |
 
 ## Agent (with agent selected)
 
@@ -57,8 +72,7 @@ These shortcuts are active inside the terminal pane and cannot be rebound.
 
 | Key | Action |
 | --- | --- |
-| Escape | Forwarded to the agent; in help content, return to the backing pane. |
-| Shift+Escape | Close the focused pane; closing the last pane closes the terminal window. |
+| Escape | Forwarded to the agent. |
 | Shift+Enter | Send a newline-without-submit sequence to compatible applications. |
 | Ctrl+C | Copy selected text. Without a selection, send SIGINT. |
 | Ctrl+V | Paste from clipboard. |

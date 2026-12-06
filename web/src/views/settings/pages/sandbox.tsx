@@ -1,9 +1,10 @@
 //! Sandbox preset fields. PresetEditor owns persistence, selection and drafts.
 
 import type { Value } from "../../../hub/value";
-import type { SandboxPreset } from "../../../protocol/gen/slopworld_pb";
+import type { PresetsReply, SandboxPreset } from "../../../protocol/gen/slopworld_pb";
 import type { ConfigField } from "../ConfigPage";
 import { options } from "../controls";
+import type { Fields } from "../draft";
 import { lines, PresetEditor } from "../PresetEditor";
 
 const lists = [
@@ -19,6 +20,15 @@ const lists = [
   ["env", "Inherited environment variables"],
 ] as const;
 
+/** One `NAME=value` per line, each name once: a repeated name would keep only its last value. */
+export function setenvError(text: string): string | undefined {
+  const rows = lines(text);
+  if (rows.some((row) => !/^[a-zA-Z_][a-zA-Z0-9_]*=/.test(row))) return "Use NAME=value on each line.";
+  const names = rows.map((row) => row.slice(0, row.indexOf("=")));
+  const repeated = names.find((name, index) => names.indexOf(name) !== index);
+  return repeated ? `${repeated} is set more than once.` : undefined;
+}
+
 const fields: readonly ConfigField[] = [
   { path: "description", label: "Description" },
   ...lists.map(([path, label]) => ({ path, label, kind: "text" as const })),
@@ -26,8 +36,7 @@ const fields: readonly ConfigField[] = [
     path: "setenv",
     label: "Environment overrides (NAME=value)",
     kind: "text",
-    validate: (text) =>
-      lines(text).some((row) => !/^[a-zA-Z_][a-zA-Z0-9_]*=/.test(row)) ? "Use NAME=value on each line." : undefined,
+    validate: setenvError,
   },
   {
     path: "warningLevel",
@@ -57,34 +66,31 @@ function fieldsOf(entry?: SandboxPreset) {
   };
 }
 
+export const sandboxPresetForm = {
+  entries: (catalog: PresetsReply) => catalog.presets,
+  fieldsOf,
+  definition: (_: SandboxPreset | undefined, fields: Fields) => ({
+    case: "sandbox" as const,
+    value: {
+      ...Object.fromEntries(lists.map(([key]) => [key, lines(fields[key] ?? "")])),
+      description: fields.description,
+      warningLevel: fields.warningLevel || undefined,
+      escapes: fields.escapes,
+      setenv: Object.fromEntries(
+        (fields.setenv ?? "")
+          .split("\n")
+          .filter((row) => row.trim())
+          .map((row) => {
+            const equal = row.indexOf("=");
+            return [row.slice(0, equal).trim(), row.slice(equal + 1)];
+          }),
+      ),
+      tmux: fields.tmux === "true",
+      daemonConfig: fields.daemonConfig === "true",
+    },
+  }),
+};
+
 export function SandboxSettings(newPreset: Value<boolean>) {
-  return (
-    <PresetEditor
-      newPreset={newPreset}
-      kind="sandbox_presets"
-      entries={(catalog) => catalog.presets}
-      fields={fields}
-      fieldsOf={fieldsOf}
-      definition={(_, fields) => ({
-        case: "sandbox",
-        value: {
-          ...Object.fromEntries(lists.map(([key]) => [key, lines(fields[key] ?? "")])),
-          description: fields.description,
-          warningLevel: fields.warningLevel || undefined,
-          escapes: fields.escapes,
-          setenv: Object.fromEntries(
-            (fields.setenv ?? "")
-              .split("\n")
-              .filter((row) => row.trim())
-              .map((row) => {
-                const equal = row.indexOf("=");
-                return [row.slice(0, equal).trim(), row.slice(equal + 1)];
-              }),
-          ),
-          tmux: fields.tmux === "true",
-          daemonConfig: fields.daemonConfig === "true",
-        },
-      })}
-    />
-  );
+  return <PresetEditor newPreset={newPreset} kind="sandbox_presets" fields={fields} {...sandboxPresetForm} />;
 }

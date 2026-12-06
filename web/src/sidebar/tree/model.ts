@@ -9,12 +9,18 @@
 import type { Services } from "../../app/services";
 import { Value } from "../../hub/value";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
+import { findView } from "../../workspace/layout";
 import type { Workspace } from "../../workspace/workspace";
 import { matchesStatus, parseAgentStatus } from "../agents/agentModel";
 import { foldedIds, setFolded } from "./folds";
 import { ViewHistory, type ViewLocation } from "./history";
 import { type FlatRow, flatten, OPEN_SECTION, sessionOrder, type ViewNode } from "./nodes";
 import { type AgentTreeInput, openViewNodes, workspaceTree } from "./policy";
+
+const IDENTITY: Readonly<Record<string, readonly string[]>> = {
+  terminal: ["session"],
+  reader: ["scope", "path", "source"],
+};
 
 function statusFilter(device: Readonly<Record<string, unknown>>): (session: SessionView) => boolean {
   const mask = parseAgentStatus(device.sidebarAgentStatus);
@@ -141,11 +147,21 @@ export class SidebarModel {
       const props = location.props ?? {};
       // A stale target leaves the tab visible; there is nothing else to show.
       const gone = location.view === "terminal" && !this.services.sessions.find(props.session ?? "");
-      if (location.view && !gone) this.workspace.show(location.view, { ...props });
+      if (location.view && !gone) this.#reopen(location.view, props);
     } finally {
       this.#restoring = false;
     }
     this.#historyChanged();
+  }
+
+  #reopen(view: string, props: Readonly<Record<string, string>>): void {
+    const keys = IDENTITY[view] ?? Object.keys(props).filter((key) => key !== "pinned");
+    const match = Object.fromEntries(keys.map((key) => [key, props[key] ?? ""]));
+    const root = this.workspace.layout.get();
+    const existing = root ? findView(root, view, match) : null;
+    if (existing) this.workspace.focus(existing.id);
+    else if (this.workspace.focusedPane()?.props.pinned === "1") this.workspace.open(view, { ...props });
+    else this.workspace.show(view, { ...props });
   }
 
   #historyChanged(): void {

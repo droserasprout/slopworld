@@ -112,3 +112,40 @@ async fn configured_agent_never_inherits_a_former_host_row() {
     assert!(live["shell"].role.is_host());
     assert_ne!(live["shell"].cfg.state_id, session.state_id);
 }
+
+#[tokio::test]
+async fn incompatible_identity_stays_attached_while_tmux_cannot_be_listed() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let cfg = Config {
+        sessions: vec![SessionCfg {
+            name: "shell".into(),
+            state_id: crate::storage_id::draft_identity(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let manager = crate::session::test_manager_with_socket(cfg.clone(), socket.path.clone());
+    manager
+        .tmux
+        .spawn("shell", "/tmp", 80, 24, &["cat".into()], true)
+        .await
+        .unwrap();
+    let mut host = Live::new(
+        SessionCfg {
+            name: "shell".into(),
+            ..Default::default()
+        },
+        TitleCapture::default(),
+    );
+    host.role = SessionRole::HostAction;
+    manager.live.write().await.insert("shell".into(), host);
+
+    manager.tmux.fail_next_list_for_test();
+    manager.prune_removed(&cfg).await;
+    assert!(manager.live.read().await["shell"].role.is_host());
+    assert!(manager.tmux.exists_checked("shell").await.unwrap());
+
+    manager.prune_removed(&cfg).await;
+    assert!(!manager.live.read().await.contains_key("shell"));
+    assert!(!manager.tmux.exists_checked("shell").await.unwrap());
+}

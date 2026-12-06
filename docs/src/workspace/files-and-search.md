@@ -23,14 +23,13 @@ Choose **Other** to select another application. See
 Rendered Markdown can display local resources within the project scope, but
 does not load remote images or images embedded as data URLs.
 
-## Preview tabs
+## Open files
 
-Press **F9** or click the stacked-documents button before the Project filter to
-show or hide **Open files** across sidebar tabs. Drag its divider to resize it.
-Hiding the pane keeps your files open; opening a file reveals it again.
+Open files appear in the **Open** section of the Agents tree. Press **F9** to fold
+or unfold that section; folding it keeps your files open.
 
-Opening a file uses a replaceable preview. Double-click its sidebar header to
-pin it before opening another file; middle-click the header to close it.
+Opening a file uses a replaceable preview. Double-click its row in the **Open**
+section to keep it open before opening another file; middle-click the row to close it.
 Files and Git share readers, while Search has its own. Source readers refresh
 when file changes are detected, including pinned readers. For updated diffs,
 see [Change review](review-changes.md#change-review).
@@ -53,7 +52,7 @@ For reusable commands on a selected path, create a
    ignored by Git. All options start off; their text and underline highlight
    when selected.
 3. Toggle **inc** or **exc** to show include or exclude path filters. Enter a glob
-   such as `*.cs`, `src/**`, or `*.{cs,rs}`, or a directory name such as `notes`
+   such as `*.rs`, `src/**`, or `*.{ts,tsx}`, or a directory name such as `notes`
    to search its contents at any depth. Exclusions win when both filters match.
    Toggling either filter applies it immediately when the query is non-empty.
    Turning a filter off keeps its text but leaves it out of the search.

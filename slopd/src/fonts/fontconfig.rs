@@ -59,6 +59,18 @@ impl Drop for Set {
         }
     }
 }
+struct StrList(Ptr);
+impl Drop for StrList {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            drop(destroy_str_list(self.0));
+        }
+    }
+}
+fn destroy_str_list(p: Ptr) -> Result<()> {
+    call!("FcStrListDone", unsafe extern "C" fn(Ptr), p);
+    Ok(())
+}
 fn destroy_set(p: Ptr) -> Result<()> {
     call!("FcFontSetDestroy", unsafe extern "C" fn(Ptr), p);
     Ok(())
@@ -135,16 +147,17 @@ pub(super) fn inventory() -> Result<(Vec<PathBuf>, Vec<PathBuf>)> {
         ensure!(!symbol.is_null(), "Missing Fontconfig config accessor");
         // SAFETY: all three FcConfig accessors take FcConfig* and return FcStrList*.
         let get: unsafe extern "C" fn(Ptr) -> Ptr = unsafe { std::mem::transmute(symbol) };
+        // Released on every exit, including an early `?` from a symbol lookup.
         // SAFETY: config is the current Fontconfig configuration under GATE.
-        let list = unsafe { get(config) };
-        if list.is_null() {
+        let list = StrList(unsafe { get(config) });
+        if list.0.is_null() {
             continue;
         }
         loop {
             let next = call!(
                 "FcStrListNext",
                 unsafe extern "C" fn(Ptr) -> *const c_char,
-                list
+                list.0
             );
             if next.is_null() {
                 break;
@@ -156,7 +169,6 @@ pub(super) fn inventory() -> Result<(Vec<PathBuf>, Vec<PathBuf>)> {
                     .into_owned(),
             ));
         }
-        call!("FcStrListDone", unsafe extern "C" fn(Ptr), list);
     }
     watches.sort_unstable();
     watches.dedup();

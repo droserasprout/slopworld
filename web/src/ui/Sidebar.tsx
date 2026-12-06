@@ -1,7 +1,8 @@
 //! Sidebar column: the always-on workspace tree on top, a draggable divider, the tab
 //! pane, and the row of tab buttons beneath it, which stays at the bottom whether or
-//! not a page is open. F1 focuses the tree; F2–F6 show or hide the tab
-//! pane; Ctrl+B hides the whole column. The tab row starts with the + (Add) button.
+//! not a page is open. F1 focuses the tree; F2–F6 show or hide the tab pane; the
+//! palette's Toggle Sidebar hides the whole column. The tab row starts with the +
+//! (Add) button.
 //! On narrow screens the column floats over the workspace and a bookmark on its edge
 //! folds and unfolds it.
 

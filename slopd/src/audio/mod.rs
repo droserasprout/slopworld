@@ -22,6 +22,7 @@ mod ring;
 pub(crate) mod spotify;
 mod station;
 mod station_http;
+mod station_reach;
 #[cfg(test)]
 mod test_support;
 mod title;

@@ -96,11 +96,18 @@ async fn read_file_bounded(
             tokio::task::spawn_blocking(move || super::preview_scope::open(&root, &path)).await??,
         )
     } else {
-        tokio::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(nix::libc::O_NONBLOCK)
-            .open(path)
-            .await?
+        let path = path.to_owned();
+        tokio::fs::File::from_std(
+            tokio::task::spawn_blocking(move || -> Result<std::fs::File> {
+                use std::os::unix::fs::OpenOptionsExt;
+                let located = std::fs::OpenOptions::new()
+                    .read(true)
+                    .custom_flags(nix::libc::O_PATH | nix::libc::O_CLOEXEC)
+                    .open(&path)?;
+                super::preview_scope::reopen_regular(&located)
+            })
+            .await??,
+        )
     };
     // Inspect the opened descriptor: a replacement between metadata and open must not
     // bypass file-kind or size limits, and a FIFO must never block the preview request.

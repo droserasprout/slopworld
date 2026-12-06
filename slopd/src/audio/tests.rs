@@ -528,15 +528,14 @@ fn an_idle_http_body_reconnects_without_rebuilding_the_reader() {
     let address = listener.local_addr().unwrap();
     listener.set_nonblocking(true).unwrap();
 
+    // Generous fixture waits, so a loaded machine cannot fail the test.
+    const FIXTURE_WAIT: Duration = Duration::from_secs(30);
     let (idle_tx, idle_rx) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
         for audio in [b"abc".as_slice(), b"def".as_slice()] {
-            let mut socket =
-                crate::test_http::accept_request(&listener, Duration::from_secs(3)).unwrap();
-            crate::test_http::read_request(&socket, Duration::from_secs(3)).unwrap();
-            socket
-                .set_write_timeout(Some(Duration::from_secs(3)))
-                .unwrap();
+            let mut socket = crate::test_http::accept_request(&listener, FIXTURE_WAIT).unwrap();
+            crate::test_http::read_request(&socket, FIXTURE_WAIT).unwrap();
+            socket.set_write_timeout(Some(FIXTURE_WAIT)).unwrap();
             let mut response =
                 b"HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nConnection: keep-alive\r\n\r\n"
                     .to_vec();
@@ -545,10 +544,11 @@ fn an_idle_http_body_reconnects_without_rebuilding_the_reader() {
             socket.flush().unwrap();
             // The client acknowledges the first timeout, then consumption of the second body.
             // Keep each response open until that phase completes, independent of scheduling.
-            idle_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+            idle_rx.recv_timeout(FIXTURE_WAIT).unwrap();
         }
     });
 
+    // Opening a response waits under the opening deadline, not the short idle budget.
     let title = TitleSink::new(None, 0);
     let mut connector = StreamConnector::new_with_body_timeout(
         &format!("http://{address}"),
@@ -567,7 +567,7 @@ fn an_idle_http_body_reconnects_without_rebuilding_the_reader() {
             .and_then(|error| error.downcast_ref::<ureq::Error>()),
         Some(ureq::Error::Timeout(_))
     ));
-    assert!(started.elapsed() < Duration::from_secs(2));
+    assert!(started.elapsed() < super::STREAM_IDLE / 3);
     idle_tx.send(()).unwrap();
     let mut stream = Reconnect {
         inner: first,

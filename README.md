@@ -26,7 +26,7 @@ SlopWorld is an IDE and terminal multiplexer for coding agents.
 - Small UNIX friends: [pagers, highlighters](https://slopworld.space/customization/settings.html#applying-changes), [ripgrep](https://slopworld.space/workspace/files-and-search.html#search-workspace-text), [git-delta](https://slopworld.space/workspace/review-changes.html#change-review).
 
 The Rust daemon [`slopd`](https://slopworld.space/development/architecture.html) manages terminal sessions and agent sandboxes.
-The [client](https://slopworld.space/workspace/interface.html) connects to it from a browser or desktop app to display terminals and agent status.
+The [client](https://slopworld.space/workspace/interface.html) connects to it from a browser to display terminals and agent status.
 From a shell, use [`slopctl`](https://slopworld.space/reference/slopctl.html) to inspect sessions, assign tasks, and follow worker progress through the [daemon’s API](https://slopworld.space/reference/api.html).
 
 ## Get started

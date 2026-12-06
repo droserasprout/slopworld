@@ -125,7 +125,7 @@ export function StorageSettings(props: { agent: Value<string> }) {
             onClick={() => {
               // Files shows the folder as its only root.
               app.services.files.focusStorage(entry.path, entry.project ?? entry.session ?? entry.key);
-              app.workspace.openSidebarTab("files");
+              app.workspace.revealSidebarTab("files");
             }}
           >
             Explore

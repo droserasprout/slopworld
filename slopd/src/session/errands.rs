@@ -46,6 +46,8 @@ impl SessionRuntime {
                 SessionRole::Agent(AgentLifetime::Temporary)
             }
         };
+        // Surviving panes without a live row still own their names.
+        let tmux = self.tmux.list().await;
         let live = self.live.read().await;
         // Serialized editor opens reuse the same running pane, including after adoption.
         if role == SessionRole::HostAction
@@ -67,7 +69,8 @@ impl SessionRuntime {
             crate::storage_id::allocate(|id| {
                 Ok(live.contains_key(id)
                     || cfg.sessions.iter().any(|session| session.name == id)
-                    || cfg.host_terminals.iter().any(|tab| tab.name == id))
+                    || cfg.host_terminals.iter().any(|tab| tab.name == id)
+                    || tmux.iter().any(|name| name == id))
             })?
         } else {
             let preferred = if role == SessionRole::HostShell {
@@ -75,7 +78,7 @@ impl SessionRuntime {
             } else {
                 slug(&request.content.name)
             };
-            free_name(&live, cfg, &preferred)
+            free_name(&live, cfg, &tmux, &preferred)
         };
         check_name(&name)?;
         drop(live);

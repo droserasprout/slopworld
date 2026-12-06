@@ -5,13 +5,26 @@ use super::*;
 impl Tmux {
     /// `list-sessions` returns a nonzero exit code if the server is stopped or has no sessions.
     /// Only a stopped server produces the corresponding stderr message.
+    /// A missing binary means no server unless the socket accepts connections; that
+    /// server may still serve panes, so it is an error and destructive callers refuse.
     pub(super) async fn server_running(&self) -> Result<bool> {
-        let output = Command::new("tmux")
+        let output = match Command::new("tmux")
             .args(self.socket_args())
             .arg("list-sessions")
             .output()
             .await
-            .context("checking tmux server")?;
+        {
+            Ok(output) => output,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if self.socket_accepts() {
+                    return Err(error).context(
+                        "checking tmux server: tmux cannot be run, but its server socket accepts connections",
+                    );
+                }
+                return Ok(false);
+            }
+            Err(error) => return Err(error).context("checking tmux server"),
+        };
         if output.status.success() {
             return Ok(true);
         }
@@ -27,6 +40,26 @@ impl Tmux {
             return Ok(false);
         }
         bail!("cannot check tmux server: {}", error.trim());
+    }
+
+    fn socket_file(&self) -> std::path::PathBuf {
+        let socket = std::path::Path::new(&self.socket);
+        if socket.is_absolute() {
+            return socket.to_path_buf();
+        }
+        crate::sandbox::host_tmux_dir().join(socket)
+    }
+
+    /// Whether a server may be listening. A missing file or refused connection (stale
+    /// socket) means no; any other probe error may still be one.
+    fn socket_accepts(&self) -> bool {
+        match std::os::unix::net::UnixStream::connect(self.socket_file()) {
+            Ok(_) => true,
+            Err(error) => !matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            ),
+        }
     }
 
     /// tmux inherits the caller's cgroup unless it starts in a separate systemd user unit.
@@ -101,18 +134,9 @@ impl Tmux {
             command.arg("--setenv=TMUX_TMPDIR");
         }
         command
-            .args([
-                "--",
-                "tmux",
-                self.socket_args()[0],
-                self.socket_args()[1],
-                "start-server",
-                ";",
-                "set-option",
-                "-s",
-                "exit-empty",
-                "off",
-            ])
+            .args(["--", "tmux"])
+            .args(self.socket_args())
+            .args(["start-server", ";", "set-option", "-s", "exit-empty", "off"])
             .status()
             .await
     }

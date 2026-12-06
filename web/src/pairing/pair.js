@@ -19,6 +19,8 @@ form.addEventListener("submit", async (event) => {
       redirect: "error",
     });
     if (response.ok) location.replace("./");
+    else if (response.status === 409)
+      message.textContent = "Too many browsers are paired. Revoke one with slopctl web revoke, then try again.";
     else message.textContent = "Pairing failed. Check the code or generate a new one.";
   } catch {
     message.textContent = "Could not reach the daemon. Try again.";

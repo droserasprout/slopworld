@@ -155,12 +155,16 @@ async fn project_crud_returns_not_found_and_persists_rename() {
 #[tokio::test]
 async fn missing_library_errands_return_bad_request() {
     let m = crate::application::test_application(Config::default());
-    for want in [None, Some(proto(json!({"temp":true})))] {
+    for want in [None, Some(proto(json!({"temp":true})).0)] {
         assert_eq!(
-            run_library_item(State(m.clone()), Path("missing".into()), want)
-                .await
-                .unwrap_err()
-                .0,
+            run_library_item(
+                State(m.clone()),
+                Path("missing".into()),
+                OptionalProto(want),
+            )
+            .await
+            .unwrap_err()
+            .0,
             StatusCode::BAD_REQUEST
         );
     }

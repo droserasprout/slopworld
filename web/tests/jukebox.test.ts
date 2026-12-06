@@ -14,6 +14,9 @@ import {
   SessionResultSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/types";
+// Imported statically: a cold dynamic import of a whole view can exceed the test timeout.
+import { historyStatus, likeKey, likeMatches } from "../src/views/jukebox/JukeboxHistory";
+import { deviceLabel } from "../src/views/settings/pages/audio";
 import { fromBinaryClient } from "./support";
 
 function deferred<T>() {
@@ -543,10 +546,30 @@ it("plays Spotify here one track per response, following on and waiting while no
   }
 });
 
-it("labels audio devices: system routes by name, others by name and id", async () => {
-  const { deviceLabel } = await import("../src/views/settings/pages/audio");
+it("labels audio devices: system routes by name, others by name and id", () => {
   expect(deviceLabel({ id: "pulse", name: "pulse" })).toBe("PulseAudio");
   expect(deviceLabel({ id: "default" })).toBe("System default");
   expect(deviceLabel({ id: "hw:1,0", name: "hw:1,0" })).toBe("hw:1,0");
   expect(deviceLabel({ id: "alsa_output.usb", name: "USB DAC" })).toBe("USB DAC (alsa_output.usb)");
+});
+
+it("searches liked songs as the mod did: any shown field, ignoring case, with an N of M count", () => {
+  const like = (artist: string, title: string, source = "Radio X") =>
+    create(JukeboxLikeSchema, { at: "2026-12-04T10:00:00Z", source, artist, title, originalTitle: `${title} (edit)` });
+  const likes = [like("Boards of Canada", "Roygbiv"), like("Aphex Twin", "Xtal"), like("Autechre", "Bike", "FIP")];
+  const matching = (query: string) => likes.filter((each) => likeMatches(each, query)).map((each) => each.title);
+  expect(matching("  canada ")).toEqual(["Roygbiv"]);
+  expect(matching("XTAL")).toEqual(["Xtal"]);
+  expect(matching("fip")).toEqual(["Bike"]);
+  expect(matching("bike (edit)")).toEqual(["Bike"]);
+  expect(matching("2026-12-04")).toHaveLength(3);
+  expect(matching("")).toHaveLength(3);
+  expect(likeMatches(likes[0]!, "4 dec", "4 Dec 2026, 10:00")).toBe(true);
+
+  expect(historyStatus(3, 3, "/likes.toml")).toBe("3 tracks  -  /likes.toml");
+  expect(historyStatus(3, 1, "/likes.toml")).toBe("1 of 3 tracks");
+  expect(historyStatus(0, 0, "/likes.toml")).toBe("No likes yet  -  /likes.toml");
+
+  expect(likeKey(like("Aphex Twin", "Xtal"))).toBe(likeKey(likes[1]!));
+  expect(likeKey(likes[0]!)).not.toBe(likeKey(likes[1]!));
 });

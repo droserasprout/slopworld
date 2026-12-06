@@ -314,10 +314,11 @@ pub(crate) fn open(source: &str, title: TitleSink) -> Result<OpenedSource> {
     let mut playlist = if Path::new(source).is_dir() {
         Some(Playlist::from_dir(Path::new(source))?)
     } else if super::m3u::is_playlist_url(source) {
-        Some(Playlist::remote(super::m3u::fetch(
-            source,
-            title.cancelled.clone(),
-        )?))
+        // Entries inherit the catalog URL's reach: the upstream chose them, not root.
+        Some(Playlist::remote(
+            super::m3u::fetch(source, title.cancelled.clone())?,
+            super::station_reach::Reach::of_station(source),
+        ))
     } else {
         None
     };

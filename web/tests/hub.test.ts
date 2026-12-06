@@ -1,20 +1,29 @@
 import { create, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 import { Hub, type HubClock } from "../src/hub/hub";
+import { listenerErrors } from "../src/hub/value";
+import { ManualVisibility } from "../src/platform/pageVisibility";
+import { HealthSchema } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/types";
 import { EventSchema, fromBinaryClient, SessionsReplySchema } from "./support";
 
 class FakeClock implements HubClock {
-  timers: (() => void)[] = [];
-  setTimeout(callback: () => void): unknown {
-    this.timers.push(callback);
-    return this.timers.length;
+  #id = 0;
+  readonly timers = new Map<number, { callback: () => void; ms: number }>();
+  setTimeout(callback: () => void, ms: number): unknown {
+    this.timers.set(++this.#id, { callback, ms });
+    return this.#id;
   }
-  clearTimeout(): void {}
+  clearTimeout(handle: unknown): void {
+    this.timers.delete(handle as number);
+  }
+  get delays(): number[] {
+    return [...this.timers.values()].map((timer) => timer.ms);
+  }
   fire(): void {
-    const timers = this.timers;
-    this.timers = [];
-    for (const t of timers) t();
+    const timers = [...this.timers.values()];
+    this.timers.clear();
+    for (const timer of timers) timer.callback();
   }
 }
 
@@ -123,8 +132,8 @@ describe("Hub", () => {
     transport.sockets[0]!.handlers.closed("gone");
     clock.fire();
     await tick();
-    const kinds = transport.sockets[1]!.sent.map((b) => fromBinaryClient(b).payload.case);
-    expect(kinds).toContain("sub");
+    const subs = transport.sockets[1]!.sent.map((b) => fromBinaryClient(b).payload).filter((p) => p.case === "sub");
+    expect(subs.map((p) => p.value.name)).toEqual(["agent"]);
   });
 
   it("subscribes an open terminal again when its session starts a new run", async () => {
@@ -336,5 +345,523 @@ describe("Hub", () => {
     expect(hub.send({ case: "pastePrompt", value: { name: "agent", prompt: "stored" } })).toBe(true);
     expect(feed.historyOff).toBe(0);
     expect(fromBinaryClient(socket.sent.at(-1)!).payload.case).toBe("pastePrompt");
+  });
+});
+
+type EventInit = Parameters<typeof create<typeof EventSchema>>[1];
+const event = (payload: EventInit) => toBinary(EventSchema, create(EventSchema, payload));
+const runs = (name: string, runId: bigint) =>
+  event({ payload: { case: "sessions", value: { sessions: [{ name, runtime: { runId } }] } } });
+
+describe("Hub row-delta baselines", () => {
+  it("keeps decoding a delta already in flight when a pane closes and reopens", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock());
+    hub.start();
+    await tick();
+    const socket = transport.sockets[0]!;
+    const first = hub.openTerminal("s");
+    socket.handlers.message(screenEvent("s", 1n, ["a"]));
+    socket.handlers.message(screenEvent("s", 2n, ["b"], 1n));
+    // A pane move releases and reopens in one tick; the daemon sent 3 before it saw either.
+    first.release();
+    const { feed } = hub.openTerminal("s");
+    socket.handlers.message(screenEvent("s", 3n, ["c"], 2n));
+    expect(socket.closed).toBe(false);
+    expect(feed.live.get()?.lines).toEqual(["c"]);
+  });
+
+  it("keeps the baseline of a terminal no pane shows", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock());
+    hub.start();
+    await tick();
+    const socket = transport.sockets[0]!;
+    hub.openTerminal("s").release();
+    socket.handlers.message(screenEvent("s", 1n, ["a"]));
+    const { feed } = hub.openTerminal("s");
+    socket.handlers.message(screenEvent("s", 2n, ["b"], 1n));
+    expect(socket.closed).toBe(false);
+    expect(feed.live.get()?.lines).toEqual(["b"]);
+  });
+
+  it("decodes a delta for a new run that the daemon sent before the new subscription", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock());
+    hub.start();
+    await tick();
+    const socket = transport.sockets[0]!;
+    socket.handlers.message(runs("s", 1n));
+    const { feed } = hub.openTerminal("s");
+    socket.handlers.message(screenEvent("s", 1n, ["a"]));
+    socket.handlers.message(runs("s", 2n));
+    socket.handlers.message(screenEvent("s", 2n, ["b"], 1n));
+    expect(socket.closed).toBe(false);
+    expect(feed.live.get()?.lines).toEqual(["b"]);
+  });
+});
+
+describe("Hub terminal visibility", () => {
+  const subscriptions = (sent: Uint8Array[]) =>
+    sent
+      .map((b) => fromBinaryClient(b).payload)
+      .filter((p) => p.case === "sub" || p.case === "unsub")
+      .map((p) => `${p.case}:${(p.value as { name: string }).name}`);
+
+  it("subscribes only the shown tab of a group and follows tab switches", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock(), new ManualVisibility());
+    hub.start();
+    await tick();
+    const socket = transport.sockets[0]!;
+    const a = hub.openTerminal("a", true);
+    const b = hub.openTerminal("b", false);
+    expect(subscriptions(socket.sent)).toEqual(["sub:a"]);
+    a.show(false);
+    b.show(true);
+    expect(subscriptions(socket.sent)).toEqual(["sub:a", "unsub:a", "sub:b"]);
+    b.show(true);
+    a.show(false);
+    expect(subscriptions(socket.sent)).toEqual(["sub:a", "unsub:a", "sub:b"]);
+    a.release();
+    b.release();
+    expect(subscriptions(socket.sent)).toEqual(["sub:a", "unsub:a", "sub:b", "unsub:b"]);
+  });
+
+  it("keeps a feed subscribed while any of its panes shows it", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock(), new ManualVisibility());
+    hub.start();
+    await tick();
+    const socket = transport.sockets[0]!;
+    const first = hub.openTerminal("s", true);
+    const second = hub.openTerminal("s", true);
+    first.show(false);
+    expect(subscriptions(socket.sent)).toEqual(["sub:s"]);
+    second.release();
+    expect(subscriptions(socket.sent)).toEqual(["sub:s", "unsub:s"]);
+    first.show(true);
+    expect(subscriptions(socket.sent)).toEqual(["sub:s", "unsub:s", "sub:s"]);
+  });
+
+  it("unsubscribes every terminal while the page is hidden and keeps the last screen", async () => {
+    const transport = new FakeTransport();
+    const page = new ManualVisibility();
+    const hub = new Hub(transport, new FakeClock(), page);
+    hub.start();
+    await tick();
+    const socket = transport.sockets[0]!;
+    const { feed } = hub.openTerminal("a");
+    hub.openTerminal("b");
+    socket.handlers.message(screenEvent("a", 1n, ["x"]));
+    page.set(true);
+    expect(subscriptions(socket.sent)).toEqual(["sub:a", "sub:b", "unsub:a", "unsub:b"]);
+    expect(feed.live.get()?.lines).toEqual(["x"]);
+    socket.handlers.message(screenEvent("a", 2n, ["y"], 1n));
+    expect(socket.closed).toBe(false);
+    page.set(false);
+    expect(subscriptions(socket.sent)).toEqual(["sub:a", "sub:b", "unsub:a", "unsub:b", "sub:a", "sub:b"]);
+  });
+
+  it("subscribes only shown terminals on a new socket or a new run", async () => {
+    const transport = new FakeTransport();
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock, new ManualVisibility());
+    hub.start();
+    await tick();
+    hub.openTerminal("shown");
+    hub.openTerminal("hidden", false);
+    transport.sockets[0]!.handlers.closed("gone");
+    clock.fire();
+    await tick();
+    const socket = transport.sockets[1]!;
+    expect(subscriptions(socket.sent)).toEqual(["sub:shown"]);
+    socket.handlers.message(runs("hidden", 1n));
+    socket.handlers.message(runs("hidden", 2n));
+    expect(subscriptions(socket.sent)).toEqual(["sub:shown"]);
+  });
+});
+
+describe("Hub connection lifecycle", () => {
+  it("replays messages a transport delivers before its connect resolves", async () => {
+    const transport = new FakeTransport();
+    const connect = transport.connect.bind(transport);
+    transport.connect = async (handlers) => {
+      const socket = await connect(handlers);
+      // The Tauri channel can deliver the snapshot before the invoke reply.
+      handlers.message(event({ payload: { case: "capabilities", value: {} } }));
+      handlers.message(runs("shell", 0n));
+      return socket;
+    };
+    const hub = new Hub(transport, new FakeClock());
+    hub.start();
+    await tick();
+    expect(hub.capabilities.get()).not.toBeNull();
+    expect(hub.sessionsKnown.get()).toBe(true);
+    expect(hub.sessions.get().map((s) => s.name)).toEqual(["shell"]);
+    const { feed } = hub.openTerminal("shell");
+    feed.keys(["x"], true);
+    const sent = transport.sockets[0]!.sent.map((b) => fromBinaryClient(b).payload.case);
+    expect(sent).toContain("keys");
+  });
+
+  it("never publishes early messages of a superseded attempt", async () => {
+    const transport = new FakeTransport();
+    let open!: () => void;
+    const connect = transport.connect.bind(transport);
+    transport.connect = (handlers) =>
+      new Promise((resolve) => {
+        handlers.message(runs("ghost", 0n));
+        open = () => void connect(handlers).then(resolve);
+      });
+    const hub = new Hub(transport, new FakeClock());
+    hub.start();
+    hub.stop();
+    open();
+    await tick();
+    expect(hub.sessions.get()).toEqual([]);
+    expect(transport.sockets[0]!.closed).toBe(true);
+  });
+
+  it("backs off protocol-error reconnects until a connection stays up", async () => {
+    const transport = new FakeTransport();
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    clock.fire();
+    const delays: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      transport.sockets.at(-1)!.handlers.message(new Uint8Array([0xff, 0xff, 0xff]));
+      const status = hub.status.get();
+      delays.push(status.kind === "offline" ? status.retryInMs : -1);
+      clock.fire();
+      await tick();
+    }
+    expect(delays).toEqual([0, 500, 1000, 2000]);
+  });
+
+  it("reconnects at once from the palette while waiting to retry", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock());
+    hub.start();
+    await tick();
+    transport.sockets[0]!.handlers.closed("gone");
+    expect(hub.status.get().kind).toBe("offline");
+    hub.reconnect("requested from the palette");
+    await tick();
+    expect(transport.sockets.length).toBe(2);
+    expect(hub.status.get().kind).toBe("connected");
+  });
+
+  it("finishes the catalog transition when a subscriber throws", async () => {
+    const report = listenerErrors.report;
+    const errors: unknown[] = [];
+    listenerErrors.report = (error) => errors.push(error);
+    try {
+      const transport = new FakeTransport();
+      const hub = new Hub(transport, new FakeClock());
+      hub.start();
+      await tick();
+      hub.sessions.subscribe(() => {
+        throw new Error("view failed");
+      });
+      const seen: string[][] = [];
+      hub.sessions.subscribe((sessions) => seen.push(sessions.map((s) => s.name)));
+      const { feed } = hub.openTerminal("shell");
+      feed.keys(["x"], true);
+      transport.sockets[0]!.handlers.message(runs("shell", 0n));
+      expect(hub.sessionsKnown.get()).toBe(true);
+      expect(seen).toEqual([["shell"]]);
+      const sent = transport.sockets[0]!.sent.map((b) => fromBinaryClient(b).payload.case);
+      expect(sent).toContain("keys");
+      expect(errors).toHaveLength(1);
+    } finally {
+      listenerErrors.report = report;
+    }
+  });
+
+  it("forgets another endpoint's last screens", async () => {
+    const transport = new FakeTransport();
+    const clock = new FakeClock();
+    let identity = 1;
+    const connect = transport.connect.bind(transport);
+    transport.connect = async (handlers) => ({ ...(await connect(handlers)), endpointIdentity: identity });
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    const terminal = hub.openTerminal("s");
+    transport.sockets[0]!.handlers.message(screenEvent("s", 1n, ["a"]));
+    terminal.release();
+    expect(hub.lastFrame("s")).toBeDefined();
+    identity = 2;
+    transport.sockets[0]!.handlers.closed("endpoint changed");
+    clock.fire();
+    await tick();
+    expect(hub.lastFrame("s")).toBeUndefined();
+  });
+
+  it("forgets the last screen of a session the catalog no longer lists (TerminalSessionCaches.Prune)", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock());
+    hub.start();
+    await tick();
+    const catalog = (...names: string[]) =>
+      transport.sockets[0]!.handlers.message(
+        toBinary(
+          EventSchema,
+          create(EventSchema, { payload: { case: "sessions", value: { sessions: names.map((name) => ({ name })) } } }),
+        ),
+      );
+    catalog("s");
+    const terminal = hub.openTerminal("s");
+    transport.sockets[0]!.handlers.message(screenEvent("s", 1n, ["old screen"]));
+    terminal.release();
+    catalog("s", "t");
+    expect(hub.lastFrame("s")).toBeDefined();
+    catalog("t");
+    expect(hub.lastFrame("s")).toBeUndefined();
+    hub.stop();
+  });
+});
+
+describe("Hub held input", () => {
+  it("drops an image upload whose run is not current, and retargets typing", async () => {
+    const transport = new FakeTransport();
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    transport.sockets[0]!.handlers.message(runs("agent", 3n));
+    const { feed } = hub.openTerminal("agent");
+    transport.sockets[0]!.handlers.closed("gone");
+    clock.fire();
+    await tick();
+    feed.pasteImage(new Uint8Array([137, 80, 78, 71]));
+    feed.keys(["y"], true);
+    transport.sockets[1]!.handlers.message(runs("agent", 4n));
+    const input = transport.sockets[1]!.sent.map((b) => fromBinaryClient(b).payload).filter(
+      (p) => p.case === "keys" || p.case === "paste",
+    );
+    expect(input.map((p) => [p.case, p.value.runId])).toEqual([["keys", 4n]]);
+  });
+
+  it("sends a held image upload when its run is still current", async () => {
+    const transport = new FakeTransport();
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    transport.sockets[0]!.handlers.message(runs("agent", 3n));
+    const { feed } = hub.openTerminal("agent");
+    transport.sockets[0]!.handlers.closed("gone");
+    clock.fire();
+    await tick();
+    feed.pasteImage(new Uint8Array([137, 80, 78, 71]));
+    transport.sockets[1]!.handlers.message(runs("agent", 3n));
+    const pastes = transport.sockets[1]!.sent.map((b) => fromBinaryClient(b).payload).filter((p) => p.case === "paste");
+    expect(pastes.map((p) => p.value.runId)).toEqual([3n]);
+  });
+});
+
+describe("Hub history budget", () => {
+  const live = (name: string) =>
+    event({
+      payload: {
+        case: "screen",
+        value: { name, seq: 1n, cols: 20, rows: 4, history: 50, lines: ["a", "b", "c", "d"] },
+      },
+    });
+
+  it("keeps the socket's captures within the daemon's queue and hands freed slots on", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock());
+    hub.start();
+    await tick();
+    const socket = transport.sockets[0]!;
+    const scrolls = () =>
+      socket.sent.flatMap((b) => {
+        const payload = fromBinaryClient(b).payload;
+        return payload.case === "scroll" ? [payload.value] : [];
+      });
+    const names = ["a", "b", "c", "d", "e"];
+    for (const name of names) hub.openTerminal(name);
+    for (const name of names) socket.handlers.message(live(name));
+    expect(scrolls().map((s) => s.name)).toEqual(["a", "b", "c", "d"]);
+    const first = scrolls()[0]!;
+    socket.handlers.message(
+      event({
+        payload: {
+          case: "screen",
+          value: {
+            name: "a",
+            seq: 1n,
+            cols: 20,
+            rows: 4,
+            history: 50,
+            off: first.off,
+            requestId: first.requestId,
+            lines: ["0", "1", "2", "3"],
+          },
+        },
+      }),
+    );
+    expect(scrolls().map((s) => s.name)).toEqual(["a", "b", "c", "d", "e"]);
+  });
+});
+
+describe("Hub connection failures", () => {
+  it("stop while offline cancels the retry and stays stopped after the clock fires", async () => {
+    const transport = new FakeTransport();
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    transport.sockets[0]!.handlers.closed("gone");
+    expect(clock.timers.size).toBe(1);
+    hub.stop();
+    expect(clock.timers.size).toBe(0);
+    clock.fire();
+    await tick();
+    expect(transport.sockets.length).toBe(1);
+    expect(hub.status.get().kind).toBe("stopped");
+  });
+
+  it("a connect that resolves after stop is closed and never published", async () => {
+    const transport = new FakeTransport();
+    const connect = transport.connect.bind(transport);
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    transport.connect = async (handlers) => {
+      await gate;
+      return connect(handlers);
+    };
+    const hub = new Hub(transport, new FakeClock());
+    const connected = vi.fn();
+    hub.onConnected(connected);
+    hub.start();
+    hub.openTerminal("agent");
+    hub.stop();
+    open();
+    await tick();
+    expect(transport.sockets[0]!.closed).toBe(true);
+    expect(transport.sockets[0]!.sent).toEqual([]);
+    expect(hub.connected).toBe(false);
+    expect(hub.status.get().kind).toBe("stopped");
+    expect(connected).not.toHaveBeenCalled();
+  });
+
+  it("a late close from a socket replaced by reconnect() leaves the new connection connected", async () => {
+    const transport = new FakeTransport();
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    hub.reconnect("protocol error");
+    expect(transport.sockets[0]!.closed).toBe(true);
+    expect(clock.delays).toEqual([0]);
+    clock.fire();
+    await tick();
+    expect(hub.status.get().kind).toBe("connected");
+    // A browser socket reports its close after close(); by then it is replaced.
+    transport.sockets[0]!.handlers.closed("closed by client");
+    expect(hub.status.get().kind).toBe("connected");
+    expect(hub.connected).toBe(true);
+    expect(transport.sockets[1]!.closed).toBe(false);
+    clock.fire();
+    expect(transport.sockets).toHaveLength(2);
+    expect(hub.status.get().kind).toBe("connected");
+  });
+
+  it("a rejected connect goes offline with growing backoff capped at 5 s and resets the attempt count after success", async () => {
+    const transport = new FakeTransport();
+    const connect = transport.connect.bind(transport);
+    let failures = 6;
+    transport.connect = async (handlers) => {
+      if (failures-- > 0) throw new Error("refused");
+      return connect(handlers);
+    };
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    const delays: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      await tick();
+      expect(hub.status.get()).toMatchObject({ kind: "offline", reason: "refused" });
+      delays.push(...clock.delays);
+      clock.fire();
+    }
+    expect(delays).toEqual([500, 1000, 2000, 4000, 5000, 5000]);
+    await tick();
+    expect(hub.status.get().kind).toBe("connected");
+    clock.fire();
+    transport.sockets[0]!.handlers.closed("gone");
+    expect(hub.status.get()).toMatchObject({ kind: "offline", retryInMs: 500 });
+  });
+
+  it("a health read from a replaced connection does not publish", async () => {
+    const transport = new FakeTransport();
+    const reads: { resolve: (bytes: Uint8Array) => void; reject: (error: Error) => void }[] = [];
+    transport.http = (_method, path) =>
+      path === "/api/health"
+        ? new Promise((resolve, reject) => reads.push({ resolve, reject }))
+        : Promise.reject(new Error("unavailable"));
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    expect(reads.length).toBe(1);
+    transport.sockets[0]!.handlers.closed("gone");
+    clock.fire();
+    await tick();
+    reads[0]!.resolve(toBinary(HealthSchema, create(HealthSchema, { version: "stale" })));
+    await tick();
+    expect(hub.health.get()).toBeNull();
+    transport.sockets[1]!.handlers.closed("gone");
+    clock.fire();
+    await tick();
+    reads[1]!.reject(new Error("old failure"));
+    await tick();
+    expect(hub.lastError.get()).toBeNull();
+    reads[2]!.resolve(toBinary(HealthSchema, create(HealthSchema, { version: "current" })));
+    await tick();
+    expect(hub.health.get()?.version).toBe("current");
+  });
+
+  it("an anchor saved on an old generation is not restored when the terminal reopens", async () => {
+    const transport = new FakeTransport();
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    const frame = (socket: number) =>
+      transport.sockets[socket]!.handlers.message(
+        toBinary(
+          EventSchema,
+          create(EventSchema, {
+            payload: { case: "screen", value: { name: "agent", seq: 1n, lines: ["a", "b"], history: 10 } },
+          }),
+        ),
+      );
+    const readAndClose = (socket: number) => {
+      const { feed, release } = hub.openTerminal("agent");
+      frame(socket);
+      feed.scrollBy(3);
+      expect(feed.historyOff).toBe(3);
+      release();
+    };
+
+    readAndClose(0);
+    const same = hub.openTerminal("agent");
+    frame(0);
+    expect(same.feed.historyOff).toBe(3);
+    same.release();
+
+    transport.sockets[0]!.handlers.closed("gone");
+    clock.fire();
+    await tick();
+    const reopened = hub.openTerminal("agent");
+    frame(1);
+    expect(reopened.feed.historyOff).toBe(0);
   });
 });

@@ -756,6 +756,44 @@ async fn queued_root_mutation_rechecks_rotation_after_acquiring_boundary() {
 #[path = "radio_relay_tests.rs"]
 mod radio_relay;
 
+fn fetch_mode(destination: &str) -> &'static str {
+    match destination {
+        "document" => "navigate",
+        "empty" => "cors",
+        _ => "no-cors",
+    }
+}
+
+/// Follow-ups need the root generation `auth` attaches; without it this is 401, not 404.
+async fn assert_browser_followups_are_admitted_as_root(
+    app: &axum::Router,
+    address: std::net::SocketAddr,
+    origin: &str,
+    cookie: &str,
+) {
+    use axum::http::header;
+    let followup = Request::post("/api/tasks/missing/followup")
+        .header(header::COOKIE, cookie)
+        .header(header::HOST, address.to_string())
+        .header(header::ORIGIN, origin)
+        .header("sec-fetch-site", "same-origin")
+        .header("sec-fetch-dest", "empty")
+        .header("sec-fetch-mode", fetch_mode("empty"))
+        .header(crate::shared::protocol::SESSION_HEADER, crate::tasks::HOST)
+        .header(header::CONTENT_TYPE, "application/x-protobuf")
+        .body(Body::from(
+            wire::WorkerFollowupReq {
+                body: "hello".into(),
+            }
+            .encode_to_vec(),
+        ))
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(followup).await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
 #[tokio::test]
 async fn pairing_authenticates_http_and_same_origin_sockets_until_revoked() {
     use axum::http::header;
@@ -786,16 +824,31 @@ async fn pairing_authenticates_http_and_same_origin_sockets_until_revoked() {
         StatusCode::UNAUTHORIZED
     );
 
-    let health = || {
-        Request::get("/api/health")
+    let cookie_get = |path: &str, destination: &str| {
+        Request::get(path)
             .header(header::COOKIE, &cookie)
+            .header("sec-fetch-site", "same-origin")
+            .header("sec-fetch-dest", destination)
+            .header("sec-fetch-mode", fetch_mode(destination))
             .body(Body::empty())
             .unwrap()
     };
+    let health = || cookie_get("/api/health", "empty");
     assert_eq!(
         app.clone().oneshot(health()).await.unwrap().status(),
         StatusCode::OK
     );
+    for destination in ["image", "document"] {
+        assert_eq!(
+            app.clone()
+                .oneshot(cookie_get("/api/highlight/themes?command=bat", destination))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED,
+            "{destination}"
+        );
+    }
 
     let upgrade = |origin: &str| {
         let mut request = format!("ws://{address}/ws").into_client_request().unwrap();
@@ -821,8 +874,13 @@ async fn pairing_authenticates_http_and_same_origin_sockets_until_revoked() {
         .unwrap();
     assert!(socket.next().await.unwrap().unwrap().is_binary());
 
+    assert_browser_followups_are_admitted_as_root(&app, address, &origin, &cookie).await;
+
     let sessions = browsers.list(generation).unwrap();
-    assert!(browsers.revoke(generation, &sessions.first().unwrap().id));
+    assert_eq!(
+        browsers.revoke(generation, &sessions.first().unwrap().id),
+        crate::application::browser_sessions::Revocation::Revoked
+    );
     tokio::time::timeout(std::time::Duration::from_secs(2), async {
         while let Some(Ok(message)) = socket.next().await {
             if message.is_close() {

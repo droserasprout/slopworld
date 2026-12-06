@@ -2,8 +2,9 @@
 //! document as a table, the selected like's fields to copy, and the document's editor.
 //! `JukeboxService` owns the document; this file only shows and edits it.
 
-import { createSignal, For, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
+import { requireConnection } from "../../app/services/connection";
 import { writeClipboard } from "../../platform/clipboard";
 import { formatLocal } from "../../platform/locale";
 import type { JukeboxLike } from "../../protocol/gen/slopworld_pb";
@@ -27,6 +28,23 @@ function likeLine(like: Pick<JukeboxLike, "artist" | "title">): string {
   return like.artist ? `${like.artist} - ${like.title}` : like.title;
 }
 
+export function likeKey(like: JukeboxLike): string {
+  return JSON.stringify([like.at, like.source, like.artist, like.title, like.originalArtist, like.originalTitle]);
+}
+
+export function likeMatches(like: JukeboxLike, query: string, shownAt = like.at): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  return [like.artist, like.title, like.source, like.at, shownAt, originalLine(like)].some((text) =>
+    text.toLowerCase().includes(needle),
+  );
+}
+
+export function historyStatus(total: number, shown: number, path: string): string {
+  if (total === 0) return `No likes yet  -  ${path}`;
+  return shown === total ? `${total} tracks  -  ${path}` : `${shown} of ${total} tracks`;
+}
+
 function JukeboxHistory() {
   const app = useApp();
   const { jukebox, preferences } = app.services;
@@ -34,16 +52,23 @@ function JukeboxHistory() {
   const loading = useValue(jukebox.likes.loading);
   const error = useValue(jukebox.likes.error);
   const layers = useValue(preferences.layers);
-  const [selected, select] = createSignal<JukeboxLike>();
+  const [query, setQuery] = createSignal("");
+  const [selectedKey, select] = createSignal<string>();
   onSettled(() => {
-    void jukebox.likes.refresh();
-    return jukebox.likes.retain();
+    const release = jukebox.likes.retain();
+    // The first retain reads already; an earlier holder's value may be old.
+    if (!jukebox.likes.loading.get()) void jukebox.likes.refresh();
+    return release;
   });
 
   const when = (at: string) => {
     const date = new Date(at);
     return Number.isNaN(date.getTime()) ? at : formatLocal(date, layers().device);
   };
+  const all = () => likes()?.likes ?? [];
+  const shown = createMemo(() => all().filter((like) => likeMatches(like, query(), when(like.at))));
+  // By key, so a reread keeps the selection.
+  const selected = () => shown().find((like) => likeKey(like) === selectedKey());
   const copy = (text: string) => {
     if (!text) return;
     void writeClipboard(app.hub.transport.kind, "clipboard", text)
@@ -75,9 +100,13 @@ function JukeboxHistory() {
   return (
     <div class="jukebox-history">
       <div class="jukebox-toolbar">
-        <span class="jukebox-history-location" title={likes()?.path}>
-          {likes()?.path ?? ""}
-        </span>
+        <input
+          type="search"
+          class="input jukebox-history-search"
+          placeholder="Search liked songs…"
+          aria-label="Search liked songs"
+          onInput={(event) => setQuery(event.currentTarget.value)}
+        />
         <Button kind="plain" disabled={!likes()} onClick={() => editLikes(app, likes()?.text ?? "")}>
           Edit file
         </Button>
@@ -85,6 +114,13 @@ function JukeboxHistory() {
           Refresh
         </Button>
       </div>
+      <Show when={likes()}>
+        {(document) => (
+          <span class="jukebox-history-location" title={document().path}>
+            {historyStatus(all().length, shown().length, document().path)}
+          </span>
+        )}
+      </Show>
       <Status busy={loading() && !likes()} error={error()} />
       <div class="kit-table jukebox-history-table" role="table" aria-label="Liked songs">
         <div class="kit-table-row head" role="row">
@@ -96,26 +132,36 @@ function JukeboxHistory() {
             )}
           </For>
         </div>
-        <Show when={likes()?.likes.length} fallback={<div class="kit-table-empty">No liked songs yet.</div>}>
-          <For each={likes()!.likes}>
-            {(like) => (
-              <div
-                class={["kit-table-row", "jukebox-history-row", { selected: selected() === like }]}
-                role="row"
-                aria-selected={selected() === like ? "true" : "false"}
-                onClick={() => {
-                  select(() => like);
-                }}
-              >
-                <For each={columns}>
-                  {([, cell]) => (
-                    <div class="kit-table-cell" role="cell">
-                      {cell(like) || "-"}
-                    </div>
-                  )}
-                </For>
-              </div>
-            )}
+        <Show
+          when={shown().length}
+          fallback={
+            <div class="kit-table-empty">
+              {all().length ? `No tracks match "${query().trim()}".` : "No liked songs yet."}
+            </div>
+          }
+        >
+          <For each={shown()}>
+            {(like) => {
+              const key = likeKey(like);
+              return (
+                <div
+                  class={["kit-table-row", "jukebox-history-row", { selected: selectedKey() === key }]}
+                  role="row"
+                  aria-selected={selectedKey() === key ? "true" : "false"}
+                  onClick={() => {
+                    select(selectedKey() === key ? undefined : key);
+                  }}
+                >
+                  <For each={columns}>
+                    {([, cell]) => (
+                      <div class="kit-table-cell" role="cell">
+                        {cell(like) || "-"}
+                      </div>
+                    )}
+                  </For>
+                </div>
+              );
+            }}
           </For>
         </Show>
       </div>
@@ -143,7 +189,14 @@ function JukeboxHistory() {
 /** Read the likes document, then edit it (`JukeboxLikesFile.Edit`). */
 export async function openLikesEditor(app: ReturnType<typeof useApp>): Promise<void> {
   try {
-    editLikes(app, (await app.hub.call("jukeboxLikes", "GET")).text);
+    const { likes } = app.services.jukebox;
+    // Offline, a refresh resolves without reading: the editor would open on nothing.
+    const generation = requireConnection(app.hub);
+    await likes.refresh();
+    requireConnection(app.hub, generation);
+    const failure = likes.error.get();
+    if (failure) throw new Error(failure);
+    editLikes(app, likes.value.get()?.text ?? "");
   } catch (failure) {
     showNotice(`could not open liked songs: ${describeError(failure)}`, "danger");
   }

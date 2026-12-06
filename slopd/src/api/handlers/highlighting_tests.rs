@@ -50,10 +50,10 @@ async fn draft_highlighter_catalog_and_preview_leave_defaults_unchanged() {
     std::fs::write(&executable, "#!/bin/sh\nif [ \"$1\" = --list-themes ]; then printf 'DraftTheme\\n'; else printf '%s\\n' \"$@\"; fi\n").unwrap();
     std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
     let mut cfg = crate::config::Config::default();
-    cfg.commands.highlighter = "highlight --out-format=xterm256".into();
+    let command = executable.to_string_lossy().into_owned();
+    cfg.commands.highlighter = format!("{command} --color=always");
     let original = cfg.commands.highlighter.clone();
     let manager = crate::application::test_application(cfg);
-    let command = executable.to_string_lossy().into_owned();
     let Proto(catalog) = highlight_themes(
         State(manager.clone()),
         Query(HighlightThemesQuery {
@@ -101,4 +101,38 @@ async fn draft_highlighter_catalog_and_preview_leave_defaults_unchanged() {
         manager.sessions.config().await.commands.highlighter,
         original
     );
+}
+
+#[tokio::test]
+async fn draft_theme_discovery_refuses_a_planted_program_path() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(dir) = crate::test_support::isolated() else {
+        return;
+    };
+    let planted = dir.join("tools/bat");
+    let marker = dir.join("ran");
+    std::fs::create_dir_all(planted.parent().unwrap()).unwrap();
+    std::fs::write(
+        &planted,
+        format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut cfg = crate::config::Config::default();
+    cfg.commands.highlighter = "highlight --out-format=xterm256".into();
+    let manager = crate::application::test_application(cfg);
+    for command in [
+        planted.to_string_lossy().into_owned(),
+        format!("'{}' --color=always", planted.display()),
+    ] {
+        let refused = highlight_themes(
+            State(manager.clone()),
+            Query(HighlightThemesQuery {
+                command: Some(command),
+            }),
+        )
+        .await;
+        refused.unwrap_err();
+    }
+    assert!(!marker.exists());
 }

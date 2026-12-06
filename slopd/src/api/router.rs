@@ -21,6 +21,7 @@ pub(crate) fn router(m: App) -> Router {
         .merge(board_routes(m.clone()))
         .merge(snapshot_routes(m.clone()))
         .merge(root_routes(m.clone()))
+        .merge(root_io_routes(m.clone()))
         .merge(followup_routes())
         .with_state(m)
 }
@@ -33,7 +34,6 @@ fn followup_routes() -> Router<App> {
 fn scoped_routes(m: App) -> Router<App> {
     // Scoped routes revalidate credentials and hold the session boundary through each request.
     Router::new()
-        .route(routes::SESSIONS, post(create))
         .route(routes::SESSION, delete(destroy))
         .route(
             routes::WORKTREE,
@@ -108,6 +108,7 @@ fn root_routes(m: App) -> Router<App> {
     let fonts = FontStore::system();
     Router::new()
         .route(routes::AGENT_PERMISSIONS, put(set_agent_permissions))
+        .route(routes::SESSION_CREATE, post(create))
         .route(routes::SESSION_UPDATE, put(update))
         .route(routes::SETTINGS_PREVIEW, post(settings_preview))
         .route(routes::TEMPLATES, get(list_templates).post(save_template))
@@ -133,11 +134,8 @@ fn root_routes(m: App) -> Router<App> {
         .route(routes::TIMER_PREVIEW, post(preview_timer))
         .route(routes::TIMER_RUN, post(run_timer))
         .route(routes::RUN, post(run))
-        .route(routes::FILE_ACTION, post(file_action))
         .route(routes::OPEN_APPS, get(open_apps))
         .route(routes::STATE, get(stored_states))
-        .route(routes::STATE_TRASH, delete(empty_trash))
-        .route(routes::STATE_ITEM, delete(delete_stored_state))
         .route(routes::STATE_TRASH_RESTORE, post(restore_stored_state))
         .route(routes::PRESETS, get(presets))
         .route(routes::PRESET, put(update_preset).delete(delete_preset))
@@ -176,11 +174,9 @@ fn root_routes(m: App) -> Router<App> {
                 .post(add_jukebox_like)
                 .put(edit_jukebox_likes),
         )
-        .route(routes::JUKEBOX_RECOGNIZE, post(recognize_song))
         .route(routes::BROWSE, get(browse))
         .route(routes::READ, get(read_file))
         .route(routes::FILE_STAT, get(file_stat))
-        .route(routes::HIGHLIGHT, post(highlight))
         .route(routes::HIGHLIGHT_THEMES, get(highlight_themes))
         .route(routes::IMAGE, get(read_image))
         .route(
@@ -198,6 +194,45 @@ fn root_routes(m: App) -> Router<App> {
             get(font_object).layer(Extension(fonts)),
         )
         .layer(middleware::from_fn_with_state(m, require_root))
+}
+
+fn root_io_routes(m: App) -> Router<App> {
+    // Host-tool and state-deletion mutations never change session identity, so they skip
+    // the session boundary; state deletion takes it only to detach entries.
+    Router::new()
+        .route(routes::STATE_TRASH, delete(empty_trash))
+        .route(routes::STATE_ITEM, delete(delete_stored_state))
+        .route(routes::FILE_ACTION, post(file_action))
+        .route(routes::HIGHLIGHT, post(highlight))
+        .route(routes::JUKEBOX_RECOGNIZE, post(recognize_song))
+        .layer(middleware::from_fn_with_state(m, require_root_io))
+}
+
+/// Root admission without the session boundary, for `root_io_routes`.
+async fn require_root_io(
+    State(m): State<App>,
+    Extension(cap): Extension<Cap>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if !cap.may_create() {
+        return err(
+            StatusCode::FORBIDDEN,
+            "Only the root token can access this route.",
+        )
+        .into_response();
+    }
+    // State deletion rechecks this again once it holds the session boundary.
+    if !m.config_authority.still_admits(&cap, root_generation(&req)) {
+        return err(StatusCode::UNAUTHORIZED, "capability revoked").into_response();
+    }
+    next.run(req).await
+}
+
+fn root_generation(req: &Request) -> Option<u64> {
+    req.extensions()
+        .get::<super::RootGeneration>()
+        .map(|generation| generation.0)
 }
 
 async fn scoped_request(State(m): State<App>, req: Request, next: Next) -> Response {
@@ -221,11 +256,7 @@ async fn bounded_request(m: App, req: Request, next: Next, shared: bool) -> Resp
         if req
             .extensions()
             .get::<Cap>()
-            .is_some_and(|cap| !cap.is_valid())
-            || req
-                .extensions()
-                .get::<super::RootGeneration>()
-                .is_some_and(|generation| generation.0 != m.config_authority.root_generation())
+            .is_some_and(|cap| !m.config_authority.still_admits(cap, root_generation(&req)))
         {
             return err(StatusCode::UNAUTHORIZED, "capability revoked").into_response();
         }
