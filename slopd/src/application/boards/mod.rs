@@ -6,7 +6,10 @@ mod snapshot;
 use crate::shared::wire;
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 #[derive(Clone)]
 pub(crate) struct Store(PathBuf);
@@ -24,7 +27,12 @@ impl Store {
         let live_project = edit
             .as_ref()
             .is_some_and(|(e, _)| projects.iter().any(|(id, _)| id == &e.board));
-        self.transaction(projects, move |tx| {
+        let access = if edit.is_some() {
+            Access::Write
+        } else {
+            Access::Read
+        };
+        self.transaction(projects, access, move |tx| {
             if let Some((edit, author)) = edit {
                 apply_board_edit(tx, edit, &author, live_project)?;
             }
@@ -38,7 +46,7 @@ impl Store {
         projects: Vec<(String, String)>,
         task: String,
     ) -> Result<wire::BoardCatalog> {
-        self.transaction(projects, move |tx| {
+        self.transaction(projects, Access::Read, move |tx| {
             Ok(snapshot::read_filtered(tx, Some(&task))?)
         })
         .await
@@ -50,8 +58,10 @@ impl Store {
         projects: Vec<(String, String)>,
         id: String,
     ) -> Result<Option<(String, wire::BoardAttachmentData)>> {
-        self.transaction(projects, move |tx| Ok(snapshot::attachment(tx, &id)?))
-            .await
+        self.transaction(projects, Access::Read, move |tx| {
+            Ok(snapshot::attachment(tx, &id)?)
+        })
+        .await
     }
 
     /// Lifecycle callers only need the identities still reserved by this store.
@@ -59,7 +69,7 @@ impl Store {
         &self,
         projects: Vec<(String, String)>,
     ) -> Result<Vec<String>> {
-        self.transaction(projects, |tx| {
+        self.transaction(projects, Access::Read, |tx| {
             Ok(tx
                 .prepare("SELECT lower(prefix) FROM board_prefixes UNION SELECT owner FROM board_counters")?
                 .query_map([], |r| r.get(0))?
@@ -71,6 +81,7 @@ impl Store {
     async fn transaction<T: Send + 'static>(
         &self,
         projects: Vec<(String, String)>,
+        access: Access,
         operation: impl FnOnce(&Transaction<'_>) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let path = self.0.clone();
@@ -91,38 +102,16 @@ impl Store {
                 .mode(0o600)
                 .open(&path)
                 .with_context(|| format!("creating board database {}", path.display()))?;
-            let mut db = Connection::open(path).context("opening board database")?;
+            let mut db = Connection::open(&path).context("opening board database")?;
             db.busy_timeout(Duration::from_secs(5))?;
             db.pragma_update(None, "foreign_keys", true)?;
-            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            tx.execute_batch(include_str!("schema.sql"))?;
-            if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 0 {
-                // Older stores accumulated aliases. Keep the last recorded non-current key.
-                tx.execute_batch(
-                    "DELETE FROM card_key_aliases WHERE public_key IN (SELECT public_key FROM cards);
-                     DELETE FROM card_key_aliases WHERE rowid NOT IN
-                         (SELECT max(rowid) FROM card_key_aliases GROUP BY card);
-                     PRAGMA user_version=1;",
-                )?;
-            }
-            if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 1 {
-                // Keep used boards and their cards; hide empty automatic boards.
-                tx.execute_batch("UPDATE boards SET archived=2 WHERE archived=0 AND NOT EXISTS
-                    (SELECT 1 FROM columns JOIN cards ON cards.col=columns.id WHERE columns.board=boards.id);
-                    PRAGMA user_version=2;")?;
-            }
-            if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 2 {
-                // Stores created before priority lack the column; new ones get it from schema.sql.
-                let has_priority: bool = tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM pragma_table_info('cards') WHERE name='priority')",
-                    [],
-                    |r| r.get(0),
-                )?;
-                if !has_priority {
-                    tx.execute("ALTER TABLE cards ADD COLUMN priority TEXT NOT NULL DEFAULT ''", [])?;
-                }
-                tx.execute_batch("PRAGMA user_version=3;")?;
-            }
+            prepare_schema(&mut db, &path)?;
+            // Reads take no lock up front, so they proceed beside a writer until its
+            // commit; `reconcile` upgrades only when it has a board to archive.
+            let tx = db.transaction_with_behavior(match access {
+                Access::Read => TransactionBehavior::Deferred,
+                Access::Write => TransactionBehavior::Immediate,
+            })?;
             reconcile(&tx, &projects)?;
             let result = operation(&tx)?;
             tx.commit()?;
@@ -130,6 +119,65 @@ impl Store {
         })
         .await?
     }
+}
+
+#[derive(Clone, Copy)]
+enum Access {
+    Read,
+    Write,
+}
+
+const SCHEMA_VERSION: i64 = 3;
+
+/// Paths whose schema this process has applied. `schema.sql` gains tables without a
+/// version bump, so every store gets it once per process; the version check catches a
+/// store replaced on disk since then.
+static PREPARED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+fn prepare_schema(db: &mut Connection, path: &Path) -> Result<()> {
+    let version = db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))?;
+    let prepared = || PREPARED.lock().unwrap_or_else(|e| e.into_inner());
+    if version == SCHEMA_VERSION && prepared().iter().any(|p| p == path) {
+        return Ok(());
+    }
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute_batch(include_str!("schema.sql"))?;
+    if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 0 {
+        // Older stores accumulated aliases. Keep the last recorded non-current key.
+        tx.execute_batch(
+            "DELETE FROM card_key_aliases WHERE public_key IN (SELECT public_key FROM cards);
+             DELETE FROM card_key_aliases WHERE rowid NOT IN
+                 (SELECT max(rowid) FROM card_key_aliases GROUP BY card);
+             PRAGMA user_version=1;",
+        )?;
+    }
+    if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 1 {
+        // Keep used boards and their cards; hide empty automatic boards.
+        tx.execute_batch("UPDATE boards SET archived=2 WHERE archived=0 AND NOT EXISTS
+            (SELECT 1 FROM columns JOIN cards ON cards.col=columns.id WHERE columns.board=boards.id);
+            PRAGMA user_version=2;")?;
+    }
+    if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 2 {
+        // Stores created before priority lack the column; new ones get it from schema.sql.
+        let has_priority: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('cards') WHERE name='priority')",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_priority {
+            tx.execute(
+                "ALTER TABLE cards ADD COLUMN priority TEXT NOT NULL DEFAULT ''",
+                [],
+            )?;
+        }
+        tx.execute_batch("PRAGMA user_version=3;")?;
+    }
+    tx.commit()?;
+    let mut prepared = prepared();
+    if !prepared.iter().any(|p| p == path) {
+        prepared.push(path.to_owned());
+    }
+    Ok(())
 }
 
 fn reconcile(tx: &Transaction<'_>, projects: &[(String, String)]) -> Result<()> {

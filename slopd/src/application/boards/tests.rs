@@ -543,3 +543,54 @@ fn pictures_need_a_supported_type_and_leave_with_their_card() {
     apply(&edit).unwrap();
     assert_eq!(stored(&tx), 0);
 }
+
+#[test]
+fn unchanged_text_saves_record_no_activity() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    let tx = db.transaction().unwrap();
+    ensure_board(&tx, "root", "Root", "root").unwrap();
+    let mut edit = BoardEdit {
+        board: "root".into(),
+        action: "add-card".into(),
+        column: snapshot::read(&tx).unwrap().boards[0].columns[0].id.clone(),
+        text: "Plan".into(),
+        ..Default::default()
+    };
+    edits::apply(&tx, &edit, "host").unwrap();
+    edit.card = snapshot::read(&tx).unwrap().boards[0].columns[0].cards[0]
+        .id
+        .clone();
+    for (action, text) in [("title", "Plan"), ("describe", ""), ("assign", "")] {
+        edit.action = action.into();
+        edit.text = text.into();
+        edits::apply(&tx, &edit, "host").unwrap();
+    }
+    let card = snapshot::read(&tx).unwrap().boards[0].columns[0].cards[0].clone();
+    assert_eq!(card.activity.len(), 1);
+    edit.action = "describe".into();
+    edit.text = "Details".into();
+    for _ in 0..2 {
+        edits::apply(&tx, &edit, "host").unwrap();
+    }
+    let card = snapshot::read(&tx).unwrap().boards[0].columns[0].cards[0].clone();
+    assert_eq!(card.activity.len(), 2);
+}
+
+#[tokio::test]
+async fn reads_proceed_while_another_connection_holds_the_write_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("boards.sqlite");
+    let store = Store::new(path.clone());
+    let projects = vec![("root".to_owned(), "Root".to_owned())];
+    enable_project_boards(&store, &projects).await;
+    let mut writer = Connection::open(&path).unwrap();
+    let held = writer
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .unwrap();
+    let started = std::time::Instant::now();
+    let catalog = store.run(projects.clone(), None).await.unwrap();
+    assert_eq!(catalog.boards.len(), 1);
+    assert!(started.elapsed() < Duration::from_secs(2));
+    drop(held);
+}
