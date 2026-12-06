@@ -499,10 +499,9 @@ fn worker_identity_is_exported_to_the_sandbox() {
         a.windows(3)
             .any(|w| { w[0] == "--setenv" && w[1] == "SLOPWORLD_TASK_ID" && w[2] == "task-7" })
     );
-    assert!(
-        a.windows(3)
-            .any(|w| { w[0] == "--setenv" && w[1] == "SLOPD_TOKEN" && w[2] == "worker-secret" })
-    );
+    // The token reaches bwrap through the launch secrets descriptor (see
+    // launch_argv_never_carries_the_agent_token).
+    assert!(a.windows(2).any(|w| w[0] == "--args" && w[1] == "3"));
     assert!(
         a.windows(3).any(|w| {
             w[0] == "--setenv" && w[1] == "SLOPD_URL" && w[2] == "http://127.0.0.1:7717"
@@ -511,6 +510,67 @@ fn worker_identity_is_exported_to_the_sandbox() {
     assert!(a.windows(2).any(|w| w[0] == "--tcp-ns" && w[1] == "7717"));
     assert!(!a.contains(&"--map-host-loopback".into()));
     assert!(a.contains(&"--share-net".into()));
+}
+
+/// tmux reports a pane's argv as `pane_start_command`, and `/proc/PID/cmdline` is
+/// world-readable: the agent token must reach bwrap through a descriptor instead.
+#[test]
+fn launch_argv_never_carries_the_agent_token() {
+    let Some(_root) = crate::test_support::isolated() else {
+        return;
+    };
+    let cfg = Config::default();
+    let s = SessionCfg {
+        name: "agent".into(),
+        project: "p".into(),
+        command: "bash".into(),
+        sandbox: Vec::new(),
+        state_id: "token-test".into(),
+        daemon_token: Some("agent-secret-token".into()),
+        ..Default::default()
+    };
+    let p = ProjectCfg {
+        name: "p".into(),
+        dir: "/tmp".into(),
+        ..Default::default()
+    };
+    let plan = crate::sandbox::build_plan(
+        &cfg,
+        &s,
+        &p,
+        &presets_for(&cfg, &s, &p, &s.preset_table()).unwrap(),
+        &Environment::inherited(),
+    )
+    .unwrap();
+    let argv = plan.lower();
+    assert!(
+        argv.iter().all(|arg| !arg.contains("agent-secret-token")),
+        "token in launch argv: {argv:?}"
+    );
+
+    // The launcher opens the secrets file on fd 3 directly before bwrap,
+    // and bwrap reads it where the token's --setenv used to be.
+    let secrets = plan.secrets.as_ref().expect("launch secrets");
+    let path = secrets.path.to_string_lossy().into_owned();
+    let bwrap = at(&argv, "bwrap");
+    assert_eq!(argv[bwrap - 1], path);
+    assert_eq!(argv[bwrap - 5], "/bin/sh");
+    let url = at(&argv, "SLOPD_URL");
+    assert_eq!(&argv[url + 2..url + 4], ["--args", "3"]);
+
+    std::fs::create_dir_all(secrets.path.parent().unwrap()).unwrap();
+    secrets.write().unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    let meta = std::fs::metadata(&secrets.path).unwrap();
+    assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+    assert_eq!(
+        std::fs::read(&secrets.path).unwrap(),
+        b"--setenv\0SLOPD_TOKEN\0agent-secret-token\0"
+    );
+    assert!(!format!("{secrets:?}").contains("agent-secret-token"));
+    secrets.discard();
+    secrets.discard();
+    assert!(!secrets.path.exists());
 }
 
 /// Check protected paths when resolving preset mounts as well as during validation.
@@ -758,12 +818,13 @@ fn agent_shell_overrides_the_host_shell() {
         cfg.defaults.agent_shell = name.into();
         let expected = crate::sandbox::agent_shell_path(&cfg).expect("agent shell path");
         let a = build_argv(&cfg, &s, &p).expect("sandbox argv");
-        let shell = a
+        // Exactly one SHELL: the host's is not passed and then overridden.
+        let shells = a
             .windows(3)
             .filter(|w| w[0] == "--setenv" && w[1] == "SHELL")
             .map(|w| w[2].as_str())
-            .next_back();
-        assert_eq!(shell, Some(expected.as_str()), "agent shell {name}");
+            .collect::<Vec<_>>();
+        assert_eq!(shells, [expected.as_str()], "agent shell {name}");
     }
 }
 

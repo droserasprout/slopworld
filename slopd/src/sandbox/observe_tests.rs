@@ -110,6 +110,7 @@ fn plan(limits: Vec<String>) -> PlanView {
         mounts: Vec::new(),
         command: vec!["agent".into()],
         argv: Vec::new(),
+        launcher: Vec::new(),
     }
 }
 
@@ -250,6 +251,7 @@ fn process_comparison_does_not_claim_success_without_a_live_command() {
         mounts: Vec::new(),
         command: vec!["codex".into()],
         argv: Vec::new(),
+        launcher: Vec::new(),
     };
     assert_eq!(
         compare(plan.command.first().map(String::as_str), &[]),

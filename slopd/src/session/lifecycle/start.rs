@@ -373,7 +373,19 @@ impl SessionRuntime {
                 return Err(error.context(format!("starting session {name} reader")));
             }
         }
-        if let Err(error) = self.tmux.start_command(name, &plan.dir, &plan.argv).await {
+        // The launcher deletes the secrets file once it holds the descriptor.
+        let secrets = plan
+            .launch
+            .as_ref()
+            .and_then(|launch| launch.secrets.as_ref());
+        let launched = match secrets.map(crate::sandbox::LaunchSecrets::write) {
+            Some(Err(error)) => Err(error),
+            _ => self.tmux.start_command(name, &plan.dir, &plan.argv).await,
+        };
+        if let Err(error) = launched {
+            if let Some(secrets) = secrets {
+                secrets.discard();
+            }
             self.cleanup_failed_start(name, plan.is_worker(), Some(&pane))
                 .await;
             self.release_start_hold(name, run_id).await;

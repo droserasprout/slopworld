@@ -5,8 +5,8 @@ use anyhow::Result;
 use crate::config::{Config, DnsConfig, NetworkMode, ProjectCfg, SessionCfg};
 use crate::presets::SandboxPreset;
 
-use super::LaunchPlan;
 use super::ResolvedMount;
+use super::{LaunchPlan, LaunchSecrets};
 
 mod dotnet;
 mod mounts;
@@ -14,7 +14,8 @@ mod policy;
 #[cfg(test)]
 use policy::{paths, resolver_target, shared_binds};
 
-const BASE_ENV: &[&str] = &["PATH", "LANG", "USER", "LOGNAME", "SHELL"];
+// SHELL is not inherited: the environment always sets the agent shell.
+const BASE_ENV: &[&str] = &["PATH", "LANG", "USER", "LOGNAME"];
 
 // Private networking uses a separate address range from the host LAN.
 // pasta forwards DNS from this synthetic gateway to the host resolver.
@@ -126,10 +127,19 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
         },
     );
 
+    let secrets = match mounts::secret_env(s) {
+        Some(args) => Some(LaunchSecrets {
+            path: super::state_dir(s)?.join("launch-args"),
+            args,
+        }),
+        None => None,
+    };
+
     let limits = cfg.limits_of(s, p);
     let pasta = mounts::pasta_prefix(dns, &cfg.daemon.bind, network);
     let limits = mounts::scope_prefix(&limits);
     Ok(LaunchPlan {
+        secrets,
         cache_dirs,
         session: s.name.clone(),
         limits,

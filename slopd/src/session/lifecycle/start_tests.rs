@@ -735,8 +735,11 @@ async fn ordinary_preparation_injects_self_credentials_and_redacts_diagnostics()
         .unwrap();
     assert!(cap.allows("agent", false, crate::credentials::Level::Rw));
     assert!(!cap.allows("other", false, crate::credentials::Level::Ro));
+    assert!(plan.argv.iter().all(|arg| !arg.contains(token)));
+    let secrets = plan.launch.as_ref().unwrap().secrets.as_ref().unwrap();
     assert!(
-        plan.argv
+        secrets
+            .args
             .windows(3)
             .any(|w| w[0] == "--setenv" && w[1] == "SLOPD_TOKEN" && w[2] == token)
     );

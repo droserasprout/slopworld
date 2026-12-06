@@ -29,7 +29,7 @@ pub(crate) use network::{dns_servers, private_resolver_path};
 pub(crate) use observe::inspect_session;
 pub(crate) use paths::host_tmux_dir;
 pub use paths::{refused, validate_preset, validate_preset_name};
-pub(crate) use plan::{LaunchPlan, PlanView};
+pub(crate) use plan::{LaunchPlan, LaunchSecrets, PlanView, SECRET_ARGS_FD};
 pub(crate) use plan::{sanitize_diagnostic, sanitize_process_argv};
 pub(crate) use preset_cache::prepare as prepare_preset_caches;
 pub use state::StoredState;

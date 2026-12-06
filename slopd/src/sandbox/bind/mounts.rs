@@ -311,13 +311,20 @@ pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) {
         push_args(a, &["--setenv", "SLOPWORLD_PI_TITLES", "never"]);
     }
 
-    if let Some(token) = s.daemon_token.as_deref() {
+    if s.daemon_token.is_some() {
         // Set the agent token after preset values so a preset cannot replace it with the root token.
         // This also removes the need to mount endpoints/local.toml, which contains the root token.
+        // The token itself comes from the launch secrets descriptor, never from argv.
         let url = crate::endpoint::url_for(&cfg.daemon.bind);
         push_args(a, &["--setenv", "SLOPD_URL", &url]);
-        push_args(a, &["--setenv", "SLOPD_TOKEN", token]);
+        push_args(a, &["--args", crate::sandbox::SECRET_ARGS_FD]);
     }
+}
+
+/// The bwrap options `push_env` reads from the launch secrets descriptor.
+pub(super) fn secret_env(s: &crate::config::SessionCfg) -> Option<Vec<String>> {
+    let token = s.daemon_token.as_deref()?;
+    Some(vec!["--setenv".into(), "SLOPD_TOKEN".into(), token.into()])
 }
 
 /// The host's `/etc/resolv.conf` often points to a file in `/run`, which the sandbox does not mount.

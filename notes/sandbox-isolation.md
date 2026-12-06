@@ -82,6 +82,14 @@ files, never parent catalogs, and is withheld from workers. Its `tmux` capabilit
 only slopd's socket file into a fresh 0700 `/tmp/tmux-<uid>`; the user's other tmux
 servers in that host directory stay hidden.
 
+Secrets never enter launch argv: tmux shows it as `pane_start_command` and
+`/proc/PID/cmdline` is world-readable. The agent token goes into a 0600
+`launch-args` file in the private state dir, written just before tmux launches.
+A `/bin/sh` launcher between pasta (which closes inherited descriptors) and bwrap
+opens it on fd 3 and deletes it; bwrap's `--args 3` sits where the token's
+`--setenv` belongs, after preset values. bwrap's PID namespace and fresh `/proc`
+hide host processes' cmdlines from the guest.
+
 Inspection compares the saved executable with an observable pane process tree; it
 does not verify every launch-plan field. Without usable evidence, comparison is
 unavailable. Serialized plans remain redacted and survive exit/restart. Cache/checkouts
