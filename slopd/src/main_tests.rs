@@ -794,6 +794,27 @@ async fn assert_browser_followups_are_admitted_as_root(
         app.clone().oneshot(followup).await.unwrap().status(),
         StatusCode::NOT_FOUND
     );
+    // A paired browser may list (and revoke) sessions, but only the bearer enrols more.
+    for (request, expected) in [
+        (Request::get("/api/web/sessions"), StatusCode::OK),
+        (Request::post("/api/web/pair"), StatusCode::FORBIDDEN),
+    ] {
+        let request = request
+            .header(header::COOKIE, cookie)
+            .header(crate::shared::protocol::BROWSER_PROOF_HEADER, proof)
+            .header(header::HOST, address.to_string())
+            .header(header::ORIGIN, origin)
+            .header("sec-fetch-site", "same-origin")
+            .header("sec-fetch-dest", "empty")
+            .header("sec-fetch-mode", fetch_mode("empty"))
+            .header(header::CONTENT_TYPE, "application/x-protobuf")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(request).await.unwrap().status(),
+            expected
+        );
+    }
 }
 
 /// A cookie harvested on another port comes without the proof, or with a guess.

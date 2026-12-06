@@ -1,5 +1,7 @@
-//! Root-bearer routes that mint browser pairing codes and list or revoke browser
-//! sessions. Cookie admission and the pairing page belong to `api/browser_auth.rs`.
+//! Root routes that mint browser pairing codes and list or revoke browser sessions.
+//! A paired browser is root-equivalent and may list and revoke; only the root bearer
+//! mints codes, so a browser session cannot enrol further browsers.
+//! Cookie admission and the pairing page belong to `api/browser_auth.rs`.
 
 use axum::Extension;
 use axum::extract::{Path, State};
@@ -29,10 +31,8 @@ pub(crate) async fn mint_browser_pairing(
 
 pub(crate) async fn list_browser_sessions(
     State(app): State<App>,
-    Extension(cap): Extension<Cap>,
     Extension(RootGeneration(generation)): Extension<RootGeneration>,
 ) -> ApiResult<wire::BrowserSessions> {
-    require_bearer(&cap)?;
     let sessions = app
         .services
         .browser_sessions
@@ -48,11 +48,9 @@ pub(crate) async fn list_browser_sessions(
 
 pub(crate) async fn revoke_browser_session(
     State(app): State<App>,
-    Extension(cap): Extension<Cap>,
     Extension(RootGeneration(generation)): Extension<RootGeneration>,
     Path(id): Path<String>,
 ) -> ApiResult {
-    require_bearer(&cap)?;
     match app.services.browser_sessions.revoke(generation, &id) {
         Revocation::Revoked => Ok(Proto(wire::Ack { ok: true })),
         Revocation::Missing => Err(err(StatusCode::NOT_FOUND, "browser session not found")),

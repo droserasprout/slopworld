@@ -204,7 +204,8 @@ slopctl web pair
 
 Open the printed link, or open the client and enter the six-digit code within five
 minutes. The browser keeps a session cookie; `slopctl web list` shows paired browsers
-and `slopctl web revoke ID` signs one out.
+and `slopctl web revoke ID` signs one out. **Settings > General > Paired devices**
+shows the same list with a **Revoke** button. Pairing codes come only from `slopctl`.
 
 ### Desktop app
 
