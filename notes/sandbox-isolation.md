@@ -1,5 +1,11 @@
 # Sandbox boundaries
 
+Threat model: agents are trusted tools that can make mistakes or follow a bad prompt. The
+sandbox keeps them inside their project and away from secrets, other projects and daemon
+authority. It does not try to stop an agent that deliberately engineers an escape through
+race windows or the operator's own UI actions (Git tab mutations, mount sources it can
+rewrite); run such agents in a VM.
+
 Within `slopd/src/`, `sandbox/bind/` builds mounts, `sandbox/paths.rs` guards paths,
 and `sandbox/state/` owns private storage. `application/stored_state.rs` coordinates
 read-only inventory and trash deletion. Deletion holds an owned session lifecycle
