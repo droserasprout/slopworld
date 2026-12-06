@@ -154,7 +154,20 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         (call,) = self.calls('uv')
         self.assertEqual(call['args'][-6:], ['--suite', 'daemon', '--build', 'release', '--run', 'trial with spaces'])
 
+    def run_python_tools(self) -> None:
+        # Let `uv run --locked python ...` reach the real tool so the container stub sees its parsing.
+        uv = self.directory / 'uv'
+        uv.unlink()
+        uv.write_text(
+            f'#!{sys.executable}\n'
+            'import os, sys\n'
+            'assert sys.argv[1:4] == ["run", "--locked", "python"], sys.argv\n'
+            'os.execv(sys.executable, [sys.executable, *sys.argv[4:]])\n'
+        )
+        uv.chmod(0o755)
+
     def test_docker_image_builds_from_the_checkout_root(self) -> None:
+        self.run_python_tools()
         self.env['CONTAINER'] = 'container'
         self.run_recipe('docker-image', 'slopd:test')
         (call,) = self.calls('container')
@@ -169,13 +182,34 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         (call,) = self.calls('container')
         self.assertIn('SLOPWORLD_BUILD_VERSION=1.2.3', call['args'])
 
+    def test_container_settings_are_shell_words_in_every_container_recipe(self) -> None:
+        self.run_python_tools()
+        self.env.update(
+            CONTAINER=f'"{self.directory / "container"}" --remote',
+            CONTAINER_BUILD_ARGS="--build-arg 'NOTE=two words' $(false)",
+            CONTAINER_RUN_ARGS='--env "NOTE=two words"',
+        )
+        build = ['--remote', 'build', '--build-arg', 'NOTE=two words', '$(false)']
+        for recipe, prefix in (
+            (['docker-image'], build),
+            (['image-debian'], build),
+            (['package-test', 'debian'], ['--remote', 'run', '--env', 'NOTE=two words']),
+        ):
+            with self.subTest(recipe=recipe):
+                self.log.unlink(missing_ok=True)
+                self.run_recipe(*recipe)
+                (call,) = self.calls('container')
+                self.assertEqual(call['args'][: len(prefix)], prefix)
+
     def test_distribution_recipes_pass_the_distribution_to_their_tools(self) -> None:
         for distribution in ('arch', 'debian', 'fedora'):
             with self.subTest(distribution=distribution):
                 self.log.unlink(missing_ok=True)
-                self.run_recipe(f'CONTAINER={self.directory / "container"}', f'image-{distribution}')
-                (container,) = self.calls('container')
-                self.assertIn(f'packaging/{distribution}/Dockerfile', container['args'])
+                self.run_recipe(f'image-{distribution}')
+                (image,) = self.calls('uv')
+                self.assertEqual(image['args'][4:6], ['tools.release.container', 'build'])
+                self.assertIn(f'packaging/{distribution}/Dockerfile', image['args'])
+                self.log.unlink()
                 self.run_recipe(f'package-{distribution}')
                 (package,) = self.calls('uv')
                 self.assertEqual(package['args'][-2:], ['tools.release.native', distribution])

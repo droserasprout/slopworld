@@ -110,3 +110,32 @@ def test_container_trusts_only_mounted_checkout_and_mounts_external_git_metadata
     assert (f'{common}:{common}:ro' in invocation) == linked_worktree
     assert archive.name == published
     assert archive.read_bytes() == b'fixture archive'
+
+
+def test_engine_reads_the_container_and_its_arguments_as_shell_words(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('CONTAINER', '"/opt/my tools/podman" --remote')
+    monkeypatch.setenv('CONTAINER_BUILD_ARGS', "--build-arg 'NOTE=two words' $(false)")
+    monkeypatch.setenv('CONTAINER_RUN_ARGS', '')
+    assert container.engine('build', '.') == [
+        '/opt/my tools/podman',
+        '--remote',
+        'build',
+        '--build-arg',
+        'NOTE=two words',
+        '$(false)',
+        '.',
+    ]
+    assert container.engine('run', 'image') == ['/opt/my tools/podman', '--remote', 'run', 'image']
+
+
+def test_recipe_entry_point_runs_only_build_or_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(container, 'run', lambda arguments, **kwargs: calls.append(arguments))
+    monkeypatch.setenv('CONTAINER', 'docker')
+    monkeypatch.delenv('CONTAINER_RUN_ARGS', raising=False)
+    monkeypatch.setattr('sys.argv', ['container', 'run', '--rm', 'image'])
+    container.main()
+    assert calls == [['docker', 'run', '--rm', 'image']]
+    monkeypatch.setattr('sys.argv', ['container', 'push', 'image'])
+    with pytest.raises(ValueError, match='build\\|run'):
+        container.main()

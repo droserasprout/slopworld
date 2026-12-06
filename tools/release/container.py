@@ -5,6 +5,7 @@ Native packagers own version conversion, payload staging, and archive formats.
 
 import os
 import shlex
+import sys
 import tempfile
 from pathlib import Path
 
@@ -15,6 +16,16 @@ from tools.release.debian import debian_version
 from tools.release.fedora import rpm_version
 from tools.utils import command
 from tools.utils import run
+from tools.utils import run_main
+
+# Engine subcommands that take extra arguments from the environment.
+EXTRA_ARGUMENTS = {'build': 'CONTAINER_BUILD_ARGS', 'run': 'CONTAINER_RUN_ARGS'}
+
+
+def engine(subcommand: str, *arguments: str) -> list[str]:
+    """CONTAINER and its *_ARGS are shell words (quotes honored, nothing expanded) for recipes and tools alike."""
+    extra = shlex.split(os.environ.get(EXTRA_ARGUMENTS[subcommand], ''))
+    return [*command('CONTAINER', 'podman'), subcommand, *extra, *arguments]
 
 
 def package(
@@ -91,22 +102,19 @@ def compile_package(
     product: str,
     architecture: str = 'amd64',
 ) -> None:
-    container = command('CONTAINER', 'podman')
     suffix = '' if architecture == 'amd64' else '-arm64'
     image = f'slopworld-{distribution}{suffix}-release'
     run(
-        [
-            *container,
+        engine(
             'build',
             '--platform',
             f'linux/{architecture}',
-            *shlex.split(os.environ.get('CONTAINER_BUILD_ARGS', '')),
             '-t',
             image,
             '-f',
             str(root / f'packaging/{distribution}/Dockerfile'),
             str(root / f'packaging/{distribution}'),
-        ]
+        )
     )
     cache = root / f'dist/{distribution}{suffix}-build'
     mounts = []
@@ -129,12 +137,10 @@ def compile_package(
     binary_dir = '/build/target/release'
     compile_command = 'cargo build --manifest-path slopd/Cargo.toml --release --locked; '
     run(
-        [
-            *container,
+        engine(
             'run',
             '--platform',
             f'linux/{architecture}',
-            *shlex.split(os.environ.get('CONTAINER_RUN_ARGS', '')),
             '--rm',
             # Arch's root makepkg wrapper needs nested Bubblewrap namespaces.
             *(['--privileged'] if distribution == 'arch' else []),
@@ -173,5 +179,16 @@ def compile_package(
             f'release-{distribution}',
             revision,
             version,
-        ]
+        )
     )
+
+
+def main() -> None:
+    """Run `CONTAINER build|run ARGS...` for the just recipes."""
+    if len(sys.argv) < 2 or sys.argv[1] not in EXTRA_ARGUMENTS:
+        raise ValueError('usage: python -m tools.release.container build|run ARGS...')
+    run(engine(sys.argv[1], *sys.argv[2:]), cwd=Path.cwd())
+
+
+if __name__ == '__main__':
+    run_main(main)

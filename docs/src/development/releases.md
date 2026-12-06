@@ -97,7 +97,9 @@ still receive updates.
 packaging flow. It requires a clean tagged commit on `main` (or a detached tagged
 commit belonging to `main`), an x86_64 Linux build host, and Podman. It packages
 x86_64 only; hosted releases add ARM64. Set
-`CONTAINER=docker` to use Docker. All native packages build in containers. Install [mdBook](contributing.md#documentation) for book
+`CONTAINER=docker` to use Docker. `CONTAINER`, `CONTAINER_BUILD_ARGS` and
+`CONTAINER_RUN_ARGS` are shell words: quote a path with spaces, and add engine options
+directly, as in `CONTAINER='podman --remote'`. Nothing in them is expanded. All native packages build in containers. Install [mdBook](contributing.md#documentation) for book
 validation. Output goes to
 `dist/{{#constant release_version}}/`; set `RELEASE_DIR` to override it.
 
