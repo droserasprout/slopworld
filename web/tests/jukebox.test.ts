@@ -14,6 +14,10 @@ import {
   SessionResultSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/types";
+// Imported statically: a cold dynamic import of a whole view inside a test ran into
+// the test timeout on a loaded machine.
+import { historyStatus, likeKey, likeMatches } from "../src/views/jukebox/JukeboxHistory";
+import { deviceLabel } from "../src/views/settings/pages/audio";
 import { fromBinaryClient } from "./support";
 
 function deferred<T>() {
@@ -543,18 +547,14 @@ it("plays Spotify here one track per response, following on and waiting while no
   }
 });
 
-// The settings page import compiles its whole view tree on a cold cache; under a busy
-// machine that alone can pass the default 5 s timeout.
-it("labels audio devices: system routes by name, others by name and id", { timeout: 30_000 }, async () => {
-  const { deviceLabel } = await import("../src/views/settings/pages/audio");
+it("labels audio devices: system routes by name, others by name and id", () => {
   expect(deviceLabel({ id: "pulse", name: "pulse" })).toBe("PulseAudio");
   expect(deviceLabel({ id: "default" })).toBe("System default");
   expect(deviceLabel({ id: "hw:1,0", name: "hw:1,0" })).toBe("hw:1,0");
   expect(deviceLabel({ id: "alsa_output.usb", name: "USB DAC" })).toBe("USB DAC (alsa_output.usb)");
 });
 
-it("searches liked songs as the mod did: any shown field, ignoring case, with an N of M count", async () => {
-  const { historyStatus, likeKey, likeMatches } = await import("../src/views/jukebox/JukeboxHistory");
+it("searches liked songs as the mod did: any shown field, ignoring case, with an N of M count", () => {
   const like = (artist: string, title: string, source = "Radio X") =>
     create(JukeboxLikeSchema, { at: "2026-12-04T10:00:00Z", source, artist, title, originalTitle: `${title} (edit)` });
   const likes = [like("Boards of Canada", "Roygbiv"), like("Aphex Twin", "Xtal"), like("Autechre", "Bike", "FIP")];
