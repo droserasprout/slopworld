@@ -54,7 +54,8 @@ plain browsers.
   that a service owns; mutations go through the service, which republishes.
 - **Persist stable IDs,** never labels or positions (views, tabs, themes, commands).
 - **Default chords stay out of the terminal's way:** F-keys, `Alt+`, `Ctrl+\``,
-  `Alt+Shift+…`. Everything unbound reaches the focused terminal. The only plain
+  `Alt+Shift+…`. The terminal's own zoom chords (`Ctrl+=`, `Ctrl+-`, `Ctrl+0`) are the
+  exception. Everything unbound reaches the focused terminal. The only plain
   keys are `?` (disabled while a text field or terminal has focus) and the session
   keys, which only the focused Agents tree or a stopped pane handles.
 

@@ -165,13 +165,16 @@ function TerminalView(props: ViewProps) {
     if (!target) return;
     const generation = app.hub.generation;
     const run = target.runId;
-    pasteQueue.perform(() => {
-      if (feed !== target || run !== target.runId) return;
-      // The hub drops input while offline; count it for the banner.
-      if (generation !== app.hub.generation || !target.keys(keys, literal)) {
-        setDropped((count) => count + keystrokeCount(keys, literal));
-      }
-    });
+    const drop = () => setDropped((count) => count + keystrokeCount(keys, literal));
+    pasteQueue.perform(
+      () => {
+        if (feed !== target || run !== target.runId) return;
+        // The hub drops input while offline; count it for the banner.
+        if (generation !== app.hub.generation || !target.keys(keys, literal)) drop();
+      },
+      // Keys queued behind a paste that a blur or reset discarded never reached the pane.
+      drop,
+    );
   }
 
   function restoreFocus() {

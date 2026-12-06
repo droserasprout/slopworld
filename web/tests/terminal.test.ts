@@ -285,6 +285,29 @@ describe("clipboard", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(log).toEqual(["clipboard", "keypress", "error"]);
   });
+
+  it("reports keystrokes a reset discarded behind a pending paste", async () => {
+    const queue = new PasteQueue();
+    const log: string[] = [];
+    let release!: (text: string) => void;
+    queue.submit(
+      new Promise<string>((resolve) => {
+        release = resolve;
+      }),
+      () => true,
+      () => undefined,
+      () => undefined,
+    );
+    queue.perform(
+      () => log.push("sent"),
+      () => log.push("dropped"),
+    );
+    queue.reset();
+    // The slow clipboard read finishes after the pane lost focus.
+    release("late");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(log).toEqual(["dropped"]);
+  });
 });
 
 describe("renderer and latency", () => {
