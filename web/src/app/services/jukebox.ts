@@ -24,6 +24,8 @@ interface Preferences {
   volume: number;
   notices: boolean;
   station?: StationSelection;
+  /** Desktop: the server player was playing when this app last saw it. */
+  playing?: boolean;
 }
 
 /** The device preference `radio`: `station:stream`; `ost` names the OST station. */
@@ -58,6 +60,7 @@ function readPreferences(storage?: Storage): Preferences {
           ? Math.max(0, Math.min(1, saved.volume))
           : defaults.volume,
       notices: saved.notices === true,
+      playing: saved.playing === true,
       station:
         typeof saved.station?.station === "string" && typeof saved.station?.stream === "string"
           ? saved.station
@@ -182,6 +185,9 @@ export class JukeboxService {
   #entry = 0;
   #revision = 0;
   #lastTitle = "";
+  #playing: boolean;
+  /** The connection generation whose first server state was checked for a resume. */
+  #resumeChecked = -1;
   #noticeTimer: ReturnType<typeof setTimeout> | undefined;
   /** The track a recognition result belongs to: source and raw title while playing. */
   #track = "";
@@ -199,6 +205,7 @@ export class JukeboxService {
     this.output = new Value(hub.transport.kind === "browser" ? preferences.output : "host");
     this.notices = new Value(preferences.notices);
     this.#volume = preferences.volume;
+    this.#playing = preferences.playing === true;
     this.selection = new Value<StationSelection | undefined>(preferences.station);
     radio.setVolume(this.#volume);
     this.catalog = new Resource(hub, {
@@ -233,11 +240,18 @@ export class JukeboxService {
     hub.on("audio", (state) => {
       if (!state.requestId && !state.stopAck) this.shared.publish(state);
     });
-    this.shared.value.subscribe(() => this.#publish());
+    this.shared.value.subscribe((state) => {
+      this.#followShared(state);
+      this.#publish();
+    });
     radio.state.subscribe(() => this.#publish());
-    hub.capabilities.subscribe(() => this.#publish());
+    hub.capabilities.subscribe(() => {
+      this.#followShared(this.shared.value.get());
+      this.#publish();
+    });
     hub.status.subscribe((status) => {
       if (status.kind === "connected") {
+        this.#followShared(this.shared.value.get());
         this.#publish();
         return;
       }
@@ -249,6 +263,29 @@ export class JukeboxService {
     this.shared.retain();
     this.catalog.retain();
     this.#publish();
+  }
+
+  /**
+   * Desktop app: remember whether the server player is playing, and play again once
+   * per connection when the first state after a reload, restart or daemon restart
+   * finds it stopped. Browsers do not resume: their playback needs a gesture.
+   */
+  #followShared(state: AudioState | null | undefined): void {
+    if (this.hub.transport.kind !== "tauri" || !state || !this.hub.connected) return;
+    // The state and the capabilities arrive in either order after a connect.
+    if (!this.hub.capabilities.get()?.audioPlayback) return;
+    const active = !!state.active;
+    if (this.#resumeChecked !== this.hub.generation) {
+      this.#resumeChecked = this.hub.generation;
+      if (this.#playing && !active && !this.muted.get()) {
+        this.play();
+        return;
+      }
+    }
+    if (active !== this.#playing) {
+      this.#playing = active;
+      this.#save();
+    }
   }
 
   closeLocal(): void {
@@ -762,6 +799,7 @@ export class JukeboxService {
           volume: this.#volume,
           notices: this.notices.get(),
           station: this.selection.get(),
+          playing: this.#playing,
         } satisfies Preferences),
       );
     } catch {

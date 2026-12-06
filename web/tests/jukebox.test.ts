@@ -37,7 +37,7 @@ const catalog = (id: string) =>
   );
 
 class Daemon implements Transport {
-  readonly kind = "browser";
+  kind: Transport["kind"] = "browser";
   readonly sent: ReturnType<typeof fromBinaryClient>[] = [];
   readonly reads: string[] = [];
   readonly answers = new Map<string, Promise<Uint8Array>>();
@@ -103,6 +103,44 @@ async function fixture(radio?: LocalPlayback) {
   daemon.push({ case: "capabilities", value: { audioPlayback: true, radioRelay: true, ncspot: true } });
   return { daemon, hub, jukebox };
 }
+
+it("on desktop, plays the server player again when the first state after a restart finds it stopped", async () => {
+  const saved = new Map<string, string>([["slopworld.jukebox", JSON.stringify({ playing: true })]]);
+  const storage = {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value),
+  } as unknown as Storage;
+  const start = async (kind: Transport["kind"]) => {
+    const daemon = new Daemon();
+    daemon.kind = kind;
+    daemon.answers.set("/api/jukebox", Promise.resolve(catalog("station")));
+    daemon.answers.set("/api/audio", Promise.resolve(toBinary(AudioStateSchema, create(AudioStateSchema, {}))));
+    const hub = new Hub(daemon, { setTimeout: () => 0, clearTimeout() {} });
+    const jukebox = new JukeboxService(hub, undefined, storage);
+    hub.start();
+    await settle();
+    daemon.push({ case: "capabilities", value: { audioPlayback: true } });
+    return { daemon, hub, jukebox };
+  };
+  const plays = (daemon: Daemon) =>
+    daemon.sent.filter(
+      ({ payload }) =>
+        payload.case === "audio" && payload.value.change.case === "transport" && payload.value.change.value === "play",
+    ).length;
+  const browser = await start("browser");
+  expect(plays(browser.daemon)).toBe(0);
+  browser.hub.stop();
+
+  const desktop = await start("tauri");
+  expect(plays(desktop.daemon)).toBe(1);
+  // Later states are remembered, not resumed: a stop elsewhere stays stopped.
+  desktop.daemon.push({ case: "audio", value: { active: true, playing: true } });
+  expect(JSON.parse(saved.get("slopworld.jukebox")!).playing).toBe(true);
+  desktop.daemon.push({ case: "audio", value: {} });
+  expect(JSON.parse(saved.get("slopworld.jukebox")!).playing).toBe(false);
+  expect(plays(desktop.daemon)).toBe(1);
+  desktop.hub.stop();
+});
 
 it("applies a jukebox push to the catalog, refreshes presets, and drops superseded catalog reads", async () => {
   const { daemon, hub, jukebox } = await fixture();

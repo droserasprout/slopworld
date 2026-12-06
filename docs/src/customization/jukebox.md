@@ -22,7 +22,9 @@ Local playback starts paused, and the browser downloads no music until you press
 Play. The browser remembers your output and whether you left local playback
 playing. Switching outputs stops local sound and leaves
 the server player alone. On returning to **This device**, press Play to hear your
-local selection again. The server player keeps playing when you close the workspace.
+local selection again. The server player keeps playing when you close the workspace. The desktop app
+remembers whether the server player was playing: if it finds the player stopped when it
+connects again, after a reload, a restart or a daemon restart, it starts playback again.
 
 Playback controls act on tracks for OST and on stations for radio. Switching radio
 stations preserves the closest available bitrate. Pausing stops playback; playing
