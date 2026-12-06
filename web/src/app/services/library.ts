@@ -7,6 +7,8 @@ import { requireConnection } from "./connection";
 
 export class LibraryService {
   readonly items: Resource<LibraryItem[]>;
+  /** The daemon's temporary project root, named by the Run menu's last row. */
+  readonly temporaryRoot: Resource<string>;
   readonly busy = new Value(false);
   #readers = 0;
   #poll: ReturnType<typeof setInterval> | undefined;
@@ -17,6 +19,9 @@ export class LibraryService {
       refreshOn: ["library"],
       load: async () => (await hub.call("library", "GET")).library,
       snapshot: true,
+    });
+    this.temporaryRoot = new Resource<string>(hub, {
+      load: async () => (await hub.call("config", "GET")).metadata?.temporaryRoot ?? "",
     });
   }
 

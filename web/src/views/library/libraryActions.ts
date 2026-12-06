@@ -32,12 +32,6 @@ const menuAtPointer = (items: MenuItem[]) => {
   if (items.length) openMenu(pointer.x, pointer.y, items);
 };
 
-/** The daemon's temporary project root, for the Run menu's last row. */
-let temporaryRoot = "";
-export function setTemporaryRoot(root: string): void {
-  temporaryRoot = root;
-}
-
 function project(app: AppContext, name: string): Project | undefined {
   return app.services.projects.catalog.value.get()?.find(({ project }) => project.name === name)?.project;
 }
@@ -75,7 +69,10 @@ function whereItems(app: AppContext, item: LibraryItem): MenuItem[] {
         run: () => runItem(app, item, { project: each.name }),
       }),
     ),
-    { label: `A temporary project under ${temporaryRoot}`, run: () => runItem(app, item, { temp: true }) },
+    {
+      label: `A temporary project under ${app.services.library.temporaryRoot.value.get() ?? ""}`,
+      run: () => runItem(app, item, { temp: true }),
+    },
   ];
 }
 
