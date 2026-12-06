@@ -4,7 +4,7 @@ import { type SessionView, SessionViewSchema } from "../src/protocol/gen/slopwor
 import { Navigation } from "../src/sidebar/tree/model";
 import { type FlatRow, flatten, sessionOrder, type TreeNode } from "../src/sidebar/tree/nodes";
 import { agentTree, compareNames, openViewNodes, workspaceTree } from "../src/sidebar/tree/policy";
-import { group, type LayoutNode, pane, splitBeside } from "../src/workspace/layout";
+import { group, groups, type LayoutNode, pane, splitBeside } from "../src/workspace/layout";
 
 type Init = {
   name: string;
@@ -305,5 +305,55 @@ describe("preview slots", () => {
     );
     expect(files()).toEqual(["files:c.ts!", "search:d.ts", "files:e.ts", "files:f.ts!"]);
     expect(workspace.focused.get()).toBe(pinned);
+  });
+});
+
+describe("view history restore", () => {
+  async function setup() {
+    const { Workspace } = await import("../src/workspace/workspace");
+    const { SidebarModel } = await import("../src/sidebar/tree/model");
+    const { Value } = await import("../src/hub/value");
+    const workspace = new Workspace(() => true);
+    const services = {
+      sessions: { find: (name: string) => (name ? session({ name }) : undefined) },
+      preferences: { layers: new Value({ shared: {}, device: {} }), set: () => {} },
+    } as unknown as ConstructorParameters<typeof SidebarModel>[0];
+    return { workspace, model: new SidebarModel(services, workspace) };
+  }
+  const reader = (path: string) => ({ scope: "s", path, line: "", source: "files", pinned: "1" });
+
+  it("Back focuses a pinned reader that is still open instead of replacing the focused one", async () => {
+    const { workspace, model } = await setup();
+    const a = workspace.open("reader", reader("a.ts"));
+    const b = workspace.open("reader", reader("b.ts"), { side: "right" });
+    workspace.focus(a);
+    workspace.focus(b);
+    expect(model.back()).toBe(true);
+    const shown = openViewNodes(workspace.layout.get()).map(({ paneId, props }) => `${paneId}:${props.path}`);
+    expect(shown).toEqual([`${a}:a.ts`, `${b}:b.ts`]);
+    expect(workspace.focused.get()).toBe(a);
+  });
+
+  it("Back focuses a session's open terminal instead of showing it twice", async () => {
+    const { workspace, model } = await setup();
+    const x = workspace.open("terminal", { session: "x" });
+    const y = workspace.open("terminal", { session: "y" }, { side: "right" });
+    workspace.focus(x);
+    workspace.focus(y);
+    model.back();
+    const sessions = groups(workspace.layout.get()!).flatMap((g) => g.panes.map((p) => p.props.session));
+    expect(sessions).toEqual(["x", "y"]);
+    expect(workspace.focused.get()).toBe(x);
+  });
+
+  it("Back opens a closed file instead of replacing a pinned focused pane", async () => {
+    const { workspace, model } = await setup();
+    const a = workspace.open("reader", reader("a.ts"));
+    const b = workspace.open("reader", reader("b.ts"));
+    workspace.close(a);
+    workspace.focus(b);
+    model.back();
+    const shown = openViewNodes(workspace.layout.get()).map(({ props }) => props.path);
+    expect(shown).toEqual(["b.ts", "a.ts"]);
   });
 });
