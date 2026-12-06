@@ -4,6 +4,7 @@ http:
   headers:
     token: x-slop-token
     session: x-slop-session
+    browser_proof: x-slop-browser-proof
   # `caller: true`: the route acts as a task identity. A scoped token is its own; a
   # root client names one (`host` or an agent) in the session header.
   routes:

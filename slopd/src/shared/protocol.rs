@@ -4,6 +4,7 @@
 
 pub(crate) const TOKEN_HEADER: &str = "x-slop-token";
 pub(crate) const SESSION_HEADER: &str = "x-slop-session";
+pub(crate) const BROWSER_PROOF_HEADER: &str = "x-slop-browser-proof";
 pub(crate) const WS_PATH: &str = "/ws";
 
 pub(crate) mod routes {

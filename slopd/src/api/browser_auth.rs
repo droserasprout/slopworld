@@ -9,6 +9,7 @@ use url::Url;
 
 use super::App;
 use crate::application::browser_sessions::{BrowserLease, PairingRefused, SESSION_TTL};
+use crate::shared::protocol::BROWSER_PROOF_HEADER;
 
 const COOKIE: &str = "slopworld_browser";
 /// The public URL browsers open; it may carry a path when a proxy serves the client
@@ -38,7 +39,7 @@ async fn exchange(
     // Read generation and token together, or a racing rotation's session survives restart.
     let (generation, root_token) = app.config_authority.root_identity().await;
     let label = header_str(&headers, header::USER_AGENT).unwrap_or("Browser");
-    let token = app
+    let pairing = app
         .services
         .browser_sessions
         .exchange(generation, &root_token, &form.code, label)
@@ -47,15 +48,21 @@ async fn exchange(
             PairingRefused::Full => StatusCode::CONFLICT,
             PairingRefused::Rejected => StatusCode::UNAUTHORIZED,
         })?;
-    let cookie = session_cookie(&token, &origin, public_url().as_ref());
+    let cookie = session_cookie(&pairing.cookie, &origin, public_url().as_ref());
     let cookie = HeaderValue::from_str(&cookie)
         .map_err(|_invalid_cookie| StatusCode::INTERNAL_SERVER_ERROR)?;
+    // The body is the proof: the pair page keeps it in its origin's storage, where no
+    // other port of this host name can read it.
     Ok((
-        StatusCode::NO_CONTENT,
         [
             (header::SET_COOKIE, cookie),
             (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("text/plain; charset=utf-8"),
+            ),
         ],
+        pairing.proof,
     ))
 }
 
@@ -88,6 +95,12 @@ pub(crate) fn cookie_lease(
     if !fetched_by_client(headers, method, path) {
         return None;
     }
+    // Elements cannot send the proof; their routes serve only inert audio and fonts.
+    let proof = if element_route(path) && matches!(*method, Method::GET | Method::HEAD) {
+        None
+    } else {
+        Some(presented_proof(headers, path)?)
+    };
     let token = headers
         .get_all(header::COOKIE)
         .iter()
@@ -95,7 +108,28 @@ pub(crate) fn cookie_lease(
         .flat_map(|value| value.split(';'))
         .filter_map(|item| item.trim().split_once('='))
         .find_map(|(name, value)| (name == COOKIE).then_some(value))?;
-    app.services.browser_sessions.resolve(generation, token)
+    app.services
+        .browser_sessions
+        .resolve(generation, token, proof)
+}
+
+/// The origin-bound proof: a header on fetches, and on the socket a subprotocol named
+/// `<header>.<proof>`, because a browser WebSocket cannot set headers.
+fn presented_proof<'a>(headers: &'a HeaderMap, path: &str) -> Option<&'a str> {
+    if path != crate::shared::protocol::WS_PATH {
+        return header_str(headers, BROWSER_PROOF_HEADER);
+    }
+    headers
+        .get_all(header::SEC_WEBSOCKET_PROTOCOL)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .find_map(|protocol| {
+            protocol
+                .trim()
+                .strip_prefix(BROWSER_PROOF_HEADER)?
+                .strip_prefix('.')
+        })
 }
 
 const FETCH_SITE: &str = "sec-fetch-site";

@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Value } from "../hub/value";
 import { media } from "../protocol/gen/routes";
 import type { FontSpec } from "../terminal/renderer";
+import { clientHeaders } from "../transport/browserProof";
 import { daemonPath } from "../transport/daemonPath";
 import type { ClipboardHost } from "./clipboard";
 
@@ -93,10 +94,6 @@ interface BrowserFont {
   readonly coverage: readonly (readonly [number, number])[];
 }
 
-/** Browsers without Fetch Metadata prove a cookie fetch came from the client with the
- * API content type (see `fetched_by_client` in slopd/src/api/browser_auth.rs). */
-const CLIENT_PROOF = { "content-type": "application/x-protobuf" };
-
 const browserFaces = new Map<string, FontFace>();
 const browserCatalogs = new Map<string, Promise<readonly string[]>>();
 let browserGeneration = -1;
@@ -136,7 +133,7 @@ export function browserFontFallbacks(family: string, generation: number): Promis
   if (cached) return cached;
   const query = new URLSearchParams({ family });
   const loading = fetch(`${daemonPath(media.fontCatalog)}?${query}`, {
-    headers: CLIENT_PROOF,
+    headers: clientHeaders(),
     credentials: "same-origin",
     redirect: "error",
   })
@@ -167,7 +164,7 @@ export interface InstalledFont {
 export async function installedFonts(hub: import("../hub/hub").Hub): Promise<readonly InstalledFont[]> {
   if (hub.transport.kind === "tauri") return invoke<InstalledFont[]>("window_installed_fonts");
   const response = await fetch(daemonPath(media.fontCatalog), {
-    headers: CLIENT_PROOF,
+    headers: clientHeaders(),
     credentials: "same-origin",
     redirect: "error",
     cache: "no-store",

@@ -2,6 +2,7 @@
 //! The trusted Vite preview can authenticate upstream with its daemon token.
 
 import { SESSION_HEADER } from "../protocol/gen/routes";
+import { clientHeaders, proofProtocols } from "./browserProof";
 import { daemonPath } from "./daemonPath";
 import { DEFLATE_PROTOCOL, MessageInflater, PROTOCOL } from "./socketDeflate";
 import { DaemonHttpError, type DaemonSocket, type HttpMethod, type SocketHandlers, type Transport } from "./types";
@@ -19,7 +20,7 @@ export class BrowserTransport implements Transport {
     caller?: string,
     signal?: AbortSignal,
   ): Promise<Uint8Array> {
-    const headers = new Headers({ "content-type": "application/x-protobuf" });
+    const headers = new Headers(clientHeaders());
     if (caller) headers.set(SESSION_HEADER, caller);
     const response = await fetch(daemonPath(path), {
       method,
@@ -39,7 +40,7 @@ export class BrowserTransport implements Transport {
     // Browsers hide the HTTP status of a failed WebSocket upgrade.
     const health = await fetch(daemonPath("/api/health"), {
       cache: "no-store",
-      headers: { "content-type": "application/x-protobuf" },
+      headers: clientHeaders(),
       credentials: "same-origin",
       redirect: "error",
       signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS),
@@ -59,7 +60,7 @@ export class BrowserTransport implements Transport {
     const url = new URL(daemonPath("/ws"), location.href);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     // The daemon compresses its messages when offered the deflate protocol.
-    const socket = new WebSocket(url, [DEFLATE_PROTOCOL, PROTOCOL]);
+    const socket = new WebSocket(url, [DEFLATE_PROTOCOL, PROTOCOL, ...proofProtocols()]);
     socket.binaryType = "arraybuffer";
     return new Promise((resolve, reject) => {
       let inflater: MessageInflater | undefined;

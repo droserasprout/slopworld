@@ -127,7 +127,7 @@ def validate(data: dict[str, Any]) -> None:
     ):
         raise ValueError('invalid HTTP WebSocket declaration')
     if not isinstance(headers, dict) or any(
-        not isinstance(headers.get(key), str) or not headers[key] for key in ('token', 'session')
+        not isinstance(headers.get(key), str) or not headers[key] for key in ('token', 'session', 'browser_proof')
     ):
         raise ValueError('invalid HTTP headers')
     for name, values in {**protocol['websocket'], **protocol['enums']}.items():
@@ -257,6 +257,7 @@ def rust(data: dict[str, Any]) -> str:
     lines += [
         'pub(crate) const TOKEN_HEADER: &str = ' + rust_string(data['http']['headers']['token']) + ';',
         'pub(crate) const SESSION_HEADER: &str = ' + rust_string(data['http']['headers']['session']) + ';',
+        'pub(crate) const BROWSER_PROOF_HEADER: &str = ' + rust_string(data['http']['headers']['browser_proof']) + ';',
         'pub(crate) const WS_PATH: &str = ' + rust_string(data['http']['websocket']['path']) + ';',
         '',
         'pub(crate) mod routes {',
@@ -317,6 +318,7 @@ def typescript(data: dict[str, Any]) -> str:
         '',
         f'export const TOKEN_HEADER = {json.dumps(data["http"]["headers"]["token"])};',
         f'export const SESSION_HEADER = {json.dumps(data["http"]["headers"]["session"])};',
+        f'export const BROWSER_PROOF_HEADER = {json.dumps(data["http"]["headers"]["browser_proof"])};',
         f'export const WS_PATH = {json.dumps(data["http"]["websocket"]["path"])};',
         '',
         'export const routes = {',

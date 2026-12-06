@@ -770,10 +770,12 @@ async fn assert_browser_followups_are_admitted_as_root(
     address: std::net::SocketAddr,
     origin: &str,
     cookie: &str,
+    proof: &str,
 ) {
     use axum::http::header;
     let followup = Request::post("/api/tasks/missing/followup")
         .header(header::COOKIE, cookie)
+        .header(crate::shared::protocol::BROWSER_PROOF_HEADER, proof)
         .header(header::HOST, address.to_string())
         .header(header::ORIGIN, origin)
         .header("sec-fetch-site", "same-origin")
@@ -792,6 +794,54 @@ async fn assert_browser_followups_are_admitted_as_root(
         app.clone().oneshot(followup).await.unwrap().status(),
         StatusCode::NOT_FOUND
     );
+}
+
+/// A cookie harvested on another port comes without the proof, or with a guess.
+async fn assert_cookie_needs_its_proof(
+    app: &axum::Router,
+    proven: impl Fn() -> Request<Body>,
+    cookie: &str,
+) {
+    for stolen in [None, Some("guess"), Some(cookie)] {
+        let mut request = proven();
+        request
+            .headers_mut()
+            .remove(crate::shared::protocol::BROWSER_PROOF_HEADER);
+        if let Some(stolen) = stolen {
+            request.headers_mut().insert(
+                crate::shared::protocol::BROWSER_PROOF_HEADER,
+                stolen.parse().unwrap(),
+            );
+        }
+        assert_eq!(
+            app.clone().oneshot(request).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED,
+            "{stolen:?}"
+        );
+    }
+}
+
+/// A browser's socket upgrade; the proof travels as a subprotocol.
+fn browser_upgrade(
+    url: &str,
+    origin: &str,
+    cookie: &str,
+    proof: Option<&str>,
+) -> tokio_tungstenite::tungstenite::handshake::client::Request {
+    use axum::http::header;
+    let protocols = match proof {
+        Some(proof) => format!(
+            "slopworld.protobuf.v2, {}.{proof}",
+            crate::shared::protocol::BROWSER_PROOF_HEADER
+        ),
+        None => "slopworld.protobuf.v2".to_owned(),
+    };
+    let mut request = url.into_client_request().unwrap();
+    let headers = request.headers_mut();
+    headers.insert(header::ORIGIN, origin.parse().unwrap());
+    headers.insert(header::COOKIE, cookie.parse().unwrap());
+    headers.insert("sec-websocket-protocol", protocols.parse().unwrap());
+    request
 }
 
 #[tokio::test]
@@ -815,10 +865,16 @@ async fn pairing_authenticates_http_and_same_origin_sockets_until_revoked() {
             .unwrap()
     };
     let paired = app.clone().oneshot(exchange()).await.unwrap();
-    assert_eq!(paired.status(), StatusCode::NO_CONTENT);
+    assert_eq!(paired.status(), StatusCode::OK);
     let set_cookie = paired.headers()[header::SET_COOKIE].to_str().unwrap();
     assert!(set_cookie.contains("; HttpOnly; SameSite=Strict;"));
     let cookie = set_cookie.split(';').next().unwrap().to_owned();
+    // The body is the origin-bound proof; the cookie alone no longer opens the API.
+    let proof = axum::body::to_bytes(paired.into_body(), 1024)
+        .await
+        .unwrap();
+    let proof = String::from_utf8(proof.to_vec()).unwrap();
+    assert!(!proof.is_empty() && !cookie.contains(&proof));
     assert_eq!(
         app.clone().oneshot(exchange()).await.unwrap().status(),
         StatusCode::UNAUTHORIZED
@@ -827,6 +883,7 @@ async fn pairing_authenticates_http_and_same_origin_sockets_until_revoked() {
     let cookie_get = |path: &str, destination: &str| {
         Request::get(path)
             .header(header::COOKIE, &cookie)
+            .header(crate::shared::protocol::BROWSER_PROOF_HEADER, &proof)
             .header("sec-fetch-site", "same-origin")
             .header("sec-fetch-dest", destination)
             .header("sec-fetch-mode", fetch_mode(destination))
@@ -838,6 +895,7 @@ async fn pairing_authenticates_http_and_same_origin_sockets_until_revoked() {
         app.clone().oneshot(health()).await.unwrap().status(),
         StatusCode::OK
     );
+    assert_cookie_needs_its_proof(&app, health, &cookie).await;
     for destination in ["image", "document"] {
         assert_eq!(
             app.clone()
@@ -850,31 +908,26 @@ async fn pairing_authenticates_http_and_same_origin_sockets_until_revoked() {
         );
     }
 
-    let upgrade = |origin: &str| {
-        let mut request = format!("ws://{address}/ws").into_client_request().unwrap();
-        request
-            .headers_mut()
-            .insert(header::ORIGIN, origin.parse().unwrap());
-        request
-            .headers_mut()
-            .insert(header::COOKIE, cookie.parse().unwrap());
-        request.headers_mut().insert(
-            "sec-websocket-protocol",
-            "slopworld.protobuf.v2".parse().unwrap(),
-        );
-        request
+    let upgrade = |origin: &str, proof: Option<&str>| {
+        browser_upgrade(&format!("ws://{address}/ws"), origin, &cookie, proof)
     };
-    let cross = tokio_tungstenite::connect_async(upgrade("https://example.invalid")).await;
+    let unproven = tokio_tungstenite::connect_async(upgrade(&origin, None)).await;
+    assert!(
+        matches!(unproven, Err(tokio_tungstenite::tungstenite::Error::Http(response))
+        if response.status() == StatusCode::UNAUTHORIZED)
+    );
+    let cross =
+        tokio_tungstenite::connect_async(upgrade("https://example.invalid", Some(&proof))).await;
     assert!(
         matches!(cross, Err(tokio_tungstenite::tungstenite::Error::Http(response))
         if response.status() == StatusCode::FORBIDDEN)
     );
-    let (mut socket, _) = tokio_tungstenite::connect_async(upgrade(&origin))
+    let (mut socket, _) = tokio_tungstenite::connect_async(upgrade(&origin, Some(&proof)))
         .await
         .unwrap();
     assert!(socket.next().await.unwrap().unwrap().is_binary());
 
-    assert_browser_followups_are_admitted_as_root(&app, address, &origin, &cookie).await;
+    assert_browser_followups_are_admitted_as_root(&app, address, &origin, &cookie, &proof).await;
 
     let sessions = browsers.list(generation).unwrap();
     assert_eq!(

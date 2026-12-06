@@ -18,8 +18,11 @@ form.addEventListener("submit", async (event) => {
       credentials: "same-origin",
       redirect: "error",
     });
-    if (response.ok) location.replace("./");
-    else if (response.status === 409)
+    if (response.ok) {
+      // The origin-bound proof (see transport/browserProof.ts, which reads this key).
+      localStorage.setItem(`slopworld.browser-proof:${new URL("./", location.href).pathname}`, await response.text());
+      location.replace("./");
+    } else if (response.status === 409)
       message.textContent = "Too many browsers are paired. Revoke one with slopctl web revoke, then try again.";
     else message.textContent = "Pairing failed. Check the code or generate a new one.";
   } catch {

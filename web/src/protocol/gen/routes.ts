@@ -88,6 +88,7 @@ import {
 
 export const TOKEN_HEADER = "x-slop-token";
 export const SESSION_HEADER = "x-slop-session";
+export const BROWSER_PROOF_HEADER = "x-slop-browser-proof";
 export const WS_PATH = "/ws";
 
 export const routes = {

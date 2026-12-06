@@ -187,7 +187,7 @@ async fn radio_relay_accepts_browser_range_probes_and_closes_on_cookie_revocatio
             .send()
             .await
             .unwrap();
-        assert_eq!(paired.status(), StatusCode::NO_CONTENT);
+        assert_eq!(paired.status(), StatusCode::OK);
         let cookie = paired.headers()["set-cookie"]
             .to_str()
             .unwrap()

@@ -8,14 +8,18 @@ async fn exchanging_a_code_once_and_revoking_the_session_invalidates_live_leases
     let code = store.mint(1).unwrap();
     let token = store.exchange(1, ROOT, &code, "phone").unwrap();
     store.exchange(1, ROOT, &code, "phone").unwrap_err();
-    let lease = store.resolve(1, &token).unwrap();
+    let lease = store.resolve(1, &token.cookie, Some(&token.proof)).unwrap();
     let list = store.list(1).unwrap();
     assert_eq!(list.len(), 1);
-    assert_ne!(list[0].id, token);
+    assert_ne!(list[0].id, token.cookie);
     assert_eq!(store.revoke(1, &list[0].id), Revocation::Revoked);
     assert!(!lease.is_valid());
     lease.invalidated().await;
-    assert!(store.resolve(1, &token).is_none());
+    assert!(
+        store
+            .resolve(1, &token.cookie, Some(&token.proof))
+            .is_none()
+    );
 }
 
 #[test]
@@ -26,8 +30,12 @@ fn a_stale_epoch_cannot_consume_codes_or_revoke_new_sessions() {
     store.exchange(2, ROOT, &code, "old").unwrap_err();
     store.exchange(1, ROOT, &next_code, "old").unwrap_err();
     let token = store.exchange(2, ROOT, &next_code, "new").unwrap();
-    let lease = store.resolve(2, &token).unwrap();
-    assert!(store.resolve(3, &token).is_none());
+    let lease = store.resolve(2, &token.cookie, Some(&token.proof)).unwrap();
+    assert!(
+        store
+            .resolve(3, &token.cookie, Some(&token.proof))
+            .is_none()
+    );
     assert!(!lease.is_valid());
 }
 
@@ -70,7 +78,8 @@ fn sessions_survive_a_restart_and_the_file_holds_no_tokens() {
     let code = first.mint(0).unwrap();
     let token = first.exchange(0, ROOT, &code, "phone").unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
-    assert!(!text.contains(&token));
+    assert!(!text.contains(&token.cookie));
+    assert!(!text.contains(&token.proof));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -82,7 +91,12 @@ fn sessions_survive_a_restart_and_the_file_holds_no_tokens() {
 
     let second = BrowserSessions::new(path);
     second.restore(ROOT);
-    assert!(second.resolve(0, &token).unwrap().is_valid());
+    assert!(
+        second
+            .resolve(0, &token.cookie, Some(&token.proof))
+            .unwrap()
+            .is_valid()
+    );
     assert_eq!(second.list(0).unwrap()[0].label, "phone");
     // Codes never outlive the process.
     second.exchange(0, ROOT, &code, "again").unwrap_err();
@@ -98,11 +112,19 @@ fn a_root_token_changed_while_stopped_drops_saved_sessions() {
 
     let second = BrowserSessions::new(path.clone());
     second.restore("rotated");
-    assert!(second.resolve(0, &token).is_none());
+    assert!(
+        second
+            .resolve(0, &token.cookie, Some(&token.proof))
+            .is_none()
+    );
     // The file was rewritten, so restoring with the old root finds nothing either.
     let third = BrowserSessions::new(path);
     third.restore(ROOT);
-    assert!(third.resolve(0, &token).is_none());
+    assert!(
+        third
+            .resolve(0, &token.cookie, Some(&token.proof))
+            .is_none()
+    );
 }
 
 #[test]
@@ -124,14 +146,26 @@ fn revocation_and_root_rotation_reach_the_file() {
     assert_eq!(store.revoke(0, &id), Revocation::Revoked);
     let reloaded = BrowserSessions::new(path.clone());
     reloaded.restore(ROOT);
-    assert!(reloaded.resolve(0, &revoked).is_none());
-    assert!(reloaded.resolve(0, &rotated).is_some());
+    assert!(
+        reloaded
+            .resolve(0, &revoked.cookie, Some(&revoked.proof))
+            .is_none()
+    );
+    assert!(
+        reloaded
+            .resolve(0, &rotated.cookie, Some(&rotated.proof))
+            .is_some()
+    );
 
     // A root epoch bump clears the sessions, on disk too.
     assert!(store.list(1).unwrap().is_empty());
     let reloaded = BrowserSessions::new(path);
     reloaded.restore(ROOT);
-    assert!(reloaded.resolve(0, &rotated).is_none());
+    assert!(
+        reloaded
+            .resolve(0, &rotated.cookie, Some(&rotated.proof))
+            .is_none()
+    );
 }
 
 #[test]
@@ -143,8 +177,8 @@ fn a_full_session_table_refuses_pairing_distinctly_and_keeps_the_code() {
     }
     let code = store.mint(1).unwrap();
     assert_eq!(
-        store.exchange(1, ROOT, &code, "late"),
-        Err(PairingRefused::Full)
+        store.exchange(1, ROOT, &code, "late").unwrap_err(),
+        PairingRefused::Full
     );
     let id = store.list(1).unwrap()[0].id.clone();
     assert_eq!(store.revoke(1, &id), Revocation::Revoked);
@@ -156,12 +190,16 @@ fn leases_expire_by_wall_clock_even_when_monotonic_time_lags() {
     let store = BrowserSessions::default();
     let code = store.mint(1).unwrap();
     let token = store.exchange(1, ROOT, &code, "laptop").unwrap();
-    let lease = store.resolve(1, &token).unwrap();
+    let lease = store.resolve(1, &token.cookie, Some(&token.proof)).unwrap();
     let past = crate::clock::unix_ms() - 1;
     for session in store.state.lock().unwrap().sessions.values_mut() {
         session.expires_ms = past;
     }
-    assert!(store.resolve(1, &token).is_none());
+    assert!(
+        store
+            .resolve(1, &token.cookie, Some(&token.proof))
+            .is_none()
+    );
     assert!(!lease.is_valid());
 }
 
@@ -197,7 +235,12 @@ async fn resolving_a_cookie_never_waits_for_the_sessions_file() {
     let resolver = store.clone();
     std::thread::spawn(move || {
         let _runtime = runtime.enter();
-        done.send(resolver.resolve(1, &token).is_none()).unwrap();
+        done.send(
+            resolver
+                .resolve(1, &token.cookie, Some(&token.proof))
+                .is_none(),
+        )
+        .unwrap();
     });
     assert!(
         resolved
@@ -220,4 +263,29 @@ async fn resolving_a_cookie_never_waits_for_the_sessions_file() {
         );
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
+}
+
+#[test]
+fn a_cookie_without_its_proof_resolves_only_where_no_proof_is_required() {
+    let store = BrowserSessions::default();
+    let code = store.mint(1).unwrap();
+    let paired = store.exchange(1, ROOT, &code, "phone").unwrap();
+    let other = store
+        .exchange(1, ROOT, &store.mint(1).unwrap(), "laptop")
+        .unwrap();
+    assert_ne!(paired.cookie, paired.proof);
+    assert!(store.resolve(1, &paired.cookie, None).is_some());
+    assert!(store.resolve(1, &paired.cookie, Some("")).is_none());
+    assert!(
+        store
+            .resolve(1, &paired.cookie, Some(&paired.cookie))
+            .is_none()
+    );
+    // Another browser's proof does not vouch for this cookie.
+    assert!(
+        store
+            .resolve(1, &paired.cookie, Some(&other.proof))
+            .is_none()
+    );
+    assert!(store.resolve(1, &paired.proof, None).is_none());
 }

@@ -137,6 +137,24 @@ describe("browser transport", () => {
     expect(FakeSocket.sockets).toEqual([]);
   });
 
+  it("sends the pairing proof stored for its path with fetches and as a socket subprotocol", async () => {
+    stubBrowser();
+    const stored = new Map([
+      ["slopworld.browser-proof:/app/", "proof-1"],
+      ["slopworld.browser-proof:/other/", "not-mine"],
+    ]);
+    vi.stubGlobal("localStorage", { getItem: (key: string) => stored.get(key) ?? null });
+
+    const { socket } = await connecting();
+    expect(socket.protocols).toEqual([DEFLATE_PROTOCOL, PROTOCOL, "x-slop-browser-proof.proof-1"]);
+    const request = vi.mocked(fetch);
+    await new BrowserTransport().http("GET", "/api/health");
+    for (const [, init] of request.mock.calls) {
+      expect(new Headers(init?.headers).get("x-slop-browser-proof")).toBe("proof-1");
+    }
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
   it("offers deflate first on the page-relative socket URL and hands back the health reply", async () => {
     stubBrowser();
     const { connected, socket } = await connecting();

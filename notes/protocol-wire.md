@@ -131,7 +131,13 @@ commands. Revoking it does not undo access already used. Two traps:
   loaded as an element needs an entry there, and element URLs must use `daemonPath`
   so the cookie's sub-path `Path` matches.
 - Cookies ignore ports: on loopback every local server, including an agent's dev
-  server under `network = host`, receives the cookie when the browser requests it and
-  can replay it. Clients must not load loopback URLs as Markdown images or other
-  automatic subresources. Behind a proxy path, the cookie's `Path` is the
-  `SLOPD_WEB_URL` path.
+  server under `network = host`, receives the cookie when the browser requests it.
+  The cookie alone therefore opens only the element routes (`/media/*`,
+  `/api/fonts/:hash`). Every other route and the WebSocket also need the pairing
+  proof: `/pair/exchange` returns it in the body, `pairing/pair.js` keeps it in
+  `localStorage` (bound to the origin, port included), and
+  `transport/browserProof.ts` sends it as `x-slop-browser-proof`, or on the socket as
+  the subprotocol `x-slop-browser-proof.<proof>`. A client fetch outside the transport
+  must use `clientHeaders()`. Clients still must not load loopback URLs as Markdown
+  images or other automatic subresources. Behind a proxy path, the cookie's `Path` is
+  the `SLOPD_WEB_URL` path.

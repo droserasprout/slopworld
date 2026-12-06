@@ -26,7 +26,16 @@ const CODE_DIGITS: u32 = 6;
 /// Wrong codes in a row before every outstanding code is withdrawn. With a
 /// million codes this bounds a guesser to a few tries per code the owner mints.
 const MAX_FAILURES: u32 = 5;
-const FILE_VERSION: u32 = 1;
+const FILE_VERSION: u32 = 2;
+
+/// What a paired browser holds. The cookie reaches every port of the host name; the
+/// proof stays in the pairing origin's storage, so the cookie alone opens only the
+/// element routes (see `api::browser_auth`).
+#[derive(Debug)]
+pub(crate) struct Pairing {
+    pub(crate) cookie: String,
+    pub(crate) proof: String,
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct BrowserLease {
@@ -57,6 +66,8 @@ struct Session {
     metadata: wire::BrowserSession,
     /// Hash of the root token this browser was paired under.
     root: String,
+    /// Hash of the origin-bound proof issued with the cookie.
+    proof: String,
     expires: Instant,
     expires_ms: u64,
     active: watch::Sender<bool>,
@@ -83,6 +94,7 @@ struct StoredSessions {
 #[derive(serde::Serialize, serde::Deserialize)]
 struct StoredSession {
     token_sha256: String,
+    proof_sha256: String,
     root_sha256: String,
     id: String,
     label: String,
@@ -190,6 +202,7 @@ impl State {
             .iter()
             .map(|(token_sha256, session)| StoredSession {
                 token_sha256: token_sha256.clone(),
+                proof_sha256: session.proof.clone(),
                 root_sha256: session.root.clone(),
                 id: session.metadata.id.clone(),
                 label: session.metadata.label.clone(),
@@ -271,6 +284,7 @@ impl BrowserSessions {
                             created_ms: record.created_ms,
                         },
                         root: record.root_sha256,
+                        proof: record.proof_sha256,
                         expires: Instant::now() + Duration::from_millis(record.expires_ms - now_ms),
                         expires_ms: record.expires_ms,
                         active,
@@ -305,14 +319,14 @@ impl BrowserSessions {
         code
     }
 
-    /// Trade a pairing code for a cookie token paired under `root_token`.
+    /// Trade a pairing code for a cookie token and its proof, paired under `root_token`.
     pub(crate) fn exchange(
         &self,
         generation: u64,
         root_token: &str,
         code: &str,
         label: &str,
-    ) -> Result<String, PairingRefused> {
+    ) -> Result<Pairing, PairingRefused> {
         let (token, persist) = {
             let mut state = self
                 .state
@@ -332,7 +346,7 @@ impl BrowserSessions {
         root_token: &str,
         code: &str,
         label: &str,
-    ) -> Result<String, PairingRefused> {
+    ) -> Result<Pairing, PairingRefused> {
         if state.sessions.len() >= MAX_SESSIONS {
             return Err(PairingRefused::Full);
         }
@@ -346,11 +360,15 @@ impl BrowserSessions {
             return Err(PairingRefused::Rejected);
         }
         state.failures = 0;
-        let token = uuid::Uuid::new_v4().simple().to_string();
+        let pairing = Pairing {
+            cookie: uuid::Uuid::new_v4().simple().to_string(),
+            proof: uuid::Uuid::new_v4().simple().to_string(),
+        };
         let (active, _) = watch::channel(true);
         state.sessions.insert(
-            sha256_hex(&token),
+            sha256_hex(&pairing.cookie),
             Session {
+                proof: sha256_hex(&pairing.proof),
                 expires: Instant::now() + SESSION_TTL,
                 expires_ms: crate::clock::unix_ms()
                     + u64::try_from(SESSION_TTL.as_millis()).unwrap_or(u64::MAX),
@@ -368,10 +386,17 @@ impl BrowserSessions {
             },
         );
         state.revision += 1;
-        Ok(token)
+        Ok(pairing)
     }
 
-    pub(crate) fn resolve(&self, generation: u64, token: &str) -> Option<BrowserLease> {
+    /// The lease of the session holding `token`. `proof` is `Some` where the caller
+    /// requires the origin-bound proof, and must then match the one issued with the cookie.
+    pub(crate) fn resolve(
+        &self,
+        generation: u64,
+        token: &str,
+        proof: Option<&str>,
+    ) -> Option<BrowserLease> {
         let (lease, persist) = {
             let mut state = self.state.lock().ok()?;
             let before = state.revision;
@@ -379,6 +404,7 @@ impl BrowserSessions {
             let lease = state
                 .sessions
                 .get(&sha256_hex(token))
+                .filter(|session| proof.is_none_or(|proof| sha256_hex(proof) == session.proof))
                 .map(|session| BrowserLease {
                     expires: session.expires,
                     expires_ms: session.expires_ms,
