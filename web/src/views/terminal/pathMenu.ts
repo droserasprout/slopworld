@@ -17,7 +17,6 @@ import { isImage, isText } from "../files/fileTypes";
 
 const leaf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
-/** The newest Ctrl+click; an older one still reading the daemon shows nothing. */
 let latestRequest = 0;
 
 export async function openPathMenu(app: AppContext, request: TerminalPathRequest, x: number, y: number): Promise<void> {

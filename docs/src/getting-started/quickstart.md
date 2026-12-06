@@ -3,8 +3,7 @@
 Set up a project, have an agent write a file, then ask a worker to review it.
 
 First, set up the [daemon](../installation/linux.md) and
-[open the client](../installation/linux.md#open-the-client): open
-`http://127.0.0.1:7717` and pair the browser with the code from `slopctl web pair`.
+[pair a browser](../installation/linux.md#open-the-client).
 To run the daemon in a container, see [Sidecar mode](../installation/sidecar.md).
 
 ## Prepare your tools
@@ -69,7 +68,7 @@ access, see [Configuring projects](../workspace/configuring-projects.md).
    for this walkthrough.
 4. Visit **Sandbox** to enable sandbox presets suitable for your project.
 5. Open **Preview** to inspect the settings and project mounts, then save.
-6. Select the agent in the Agents tree at the top of the sidebar. If it is stopped, press **S** or choose
+6. Select the agent in the sidebar's Agents tree. If it is stopped, press **S** or choose
    **Start** from its context menu. Press **T** or choose **Terminal** to open
    its terminal.
 

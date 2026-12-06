@@ -225,13 +225,8 @@ fn link_present(target: &Path, source: &Path) -> Result<bool> {
     }
 }
 
-/// Managed sources live in daemon storage. An absolute destination nested in another
-/// (`/cache` and `/cache/sub`) would derive a source inside the outer cache, which agents
-/// write, and bwrap follows links at launch. `validate_mount_paths` refuses that nesting,
-/// which closes the race; this check stays as defence in depth against links anywhere
-/// in the cache tree. Require the source to resolve to its own spelling beneath the root.
-/// Before creation this checks the deepest existing ancestor, so `create_dir_all`
-/// cannot follow a planted link and create directories elsewhere on the host.
+/// `validate_mount_paths` refuses nested destinations; as defence in depth against links, the
+/// source (or its deepest existing ancestor) must resolve to its own spelling under the root.
 pub(crate) fn pin_managed(mount: &Mount, source: &Path) -> Result<()> {
     if !mount.from.trim().is_empty() {
         return Ok(());

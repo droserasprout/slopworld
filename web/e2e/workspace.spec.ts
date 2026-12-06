@@ -187,7 +187,6 @@ test("the gear brings a Settings tab hidden behind a terminal forward instead of
   await gear.click();
   await expect(topName).toHaveText("Settings");
   await expect(page.locator(".settings-view")).toBeVisible();
-  // Focused, the gear closes it.
   await gear.click();
   await expect(page.locator(".settings-view")).toHaveCount(0);
 });
@@ -267,7 +266,6 @@ test("Ctrl+click on a checkout path opens the file menu and views it at the line
     await input.press("Enter");
     await expectTerminalLine(page, "editable.txt:2");
 
-    // Find the painted row and Ctrl+click its first cell.
     const canvas = page.locator(".pane-host:not(.hidden) canvas.terminal-canvas");
     const y = await canvas.evaluate((element) => {
       const canvas = element as HTMLCanvasElement;

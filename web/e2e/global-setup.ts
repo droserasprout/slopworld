@@ -122,8 +122,7 @@ export default async function setup() {
 
   const control = createHttpServer(async (request, response) => {
     try {
-      // A daemon that failed to stop, or exited on its own, must not wedge every later
-      // `/start` into a 409 that fails specs far from the cause.
+      // A daemon that failed to stop or exited on its own must not wedge `/start` into a 409.
       const exited = daemon && (daemon.child.exitCode !== null || daemon.child.signalCode !== null);
       if (request.method === "POST" && request.url === "/stop") {
         try {
@@ -200,7 +199,6 @@ export default async function setup() {
         "",
         "![missing badge](https://example.com/missing.png)",
         "",
-        // Addresses past the preview's policy: none may load or navigate.
         '<svg width="300" height="40"><a xlink:href="https://example.com/svg-link"><text y="20">SVG link</text></a>' +
           '<image href="https://example.com/svg-image.png" width="1" height="1"/>' +
           '<filter id="f"><feImage href="https://example.com/fe.png"/></filter>' +

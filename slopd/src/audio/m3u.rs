@@ -1,8 +1,7 @@
 //! Remote m3u playlists used as station streams (the OST is one). The daemon fetches the
 //! playlist itself; the shared player walks its entries and relay listeners open one
 //! entry per request. Entries resolve against the playlist URL and must be HTTP(S): a
-//! remote playlist never names a file on this host. Callers open entries with the
-//! playlist station's reach, so a public playlist cannot point the daemon at a local address.
+//! remote playlist never names a file on this host. Entries keep the playlist's reach.
 
 use std::io::Read;
 use std::sync::Arc;

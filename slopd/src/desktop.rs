@@ -31,7 +31,6 @@ impl Environment {
         }
     }
 
-    /// The inherited environment with test values added or replaced.
     #[cfg(test)]
     pub(crate) fn inherited_with(vars: &[(&str, &str)]) -> Self {
         let mut environment = Self::inherited();

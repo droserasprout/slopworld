@@ -528,8 +528,7 @@ fn an_idle_http_body_reconnects_without_rebuilding_the_reader() {
     let address = listener.local_addr().unwrap();
     listener.set_nonblocking(true).unwrap();
 
-    // Fixture waits are bounds on the other side's progress, not part of the behavior:
-    // keep them generous so a loaded machine cannot fail the test.
+    // Generous fixture waits, so a loaded machine cannot fail the test.
     const FIXTURE_WAIT: Duration = Duration::from_secs(30);
     let (idle_tx, idle_rx) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
@@ -549,9 +548,7 @@ fn an_idle_http_body_reconnects_without_rebuilding_the_reader() {
         }
     });
 
-    // The short idle budget applies only to body reads. Opening a response (the first
-    // connect and the reconnect) waits for headers under the opening deadline, so a
-    // slow-to-schedule fixture server cannot fail the reconnect.
+    // Opening a response waits under the opening deadline, not the short idle budget.
     let title = TitleSink::new(None, 0);
     let mut connector = StreamConnector::new_with_body_timeout(
         &format!("http://{address}"),
@@ -570,8 +567,6 @@ fn an_idle_http_body_reconnects_without_rebuilding_the_reader() {
             .and_then(|error| error.downcast_ref::<ureq::Error>()),
         Some(ureq::Error::Timeout(_))
     ));
-    // A timeout (not a cancellation) well before the production idle budget: the
-    // connector's own short budget fired.
     assert!(started.elapsed() < super::STREAM_IDLE / 3);
     idle_tx.send(()).unwrap();
     let mut stream = Reconnect {

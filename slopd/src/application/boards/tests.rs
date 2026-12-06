@@ -588,8 +588,7 @@ async fn reads_proceed_while_another_connection_holds_the_write_lock() {
     let held = writer
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .unwrap();
-    // Every read finishes well inside the 5 s busy timeout that an immediate
-    // transaction would wait out before failing.
+    // Well inside the 5 s busy timeout an IMMEDIATE begin would wait out.
     let reads = async {
         let catalog = store.run(projects.clone(), None).await.unwrap();
         store
@@ -618,7 +617,6 @@ async fn a_read_that_must_archive_waits_for_a_concurrent_writer() {
         ensure_board(&tx, "gone", "Gone", "gone").unwrap();
         tx.commit().unwrap();
     }
-    // Another connection holds the write lock briefly, as a concurrent edit does.
     let (locked, wait_locked) = std::sync::mpsc::channel();
     let writer = std::thread::spawn({
         let path = path.clone();
@@ -633,7 +631,6 @@ async fn a_read_that_must_archive_waits_for_a_concurrent_writer() {
         }
     });
     wait_locked.recv().unwrap();
-    // The project of board `gone` no longer exists, so this read archives it.
     let catalog = store.run(Vec::new(), None).await;
     writer.join().unwrap();
     catalog.unwrap();

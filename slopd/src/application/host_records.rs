@@ -81,32 +81,19 @@ impl HostRecords {
         .await
     }
 
-    /// Saved host tabs named before `check_name` rejected tmux target sigils and
-    /// patterns (for example `~dotfiles-zsh` from project `~dotfiles`) would be skipped
-    /// by reconciliation. Before the first reconcile, give each such tab a safe name
-    /// derived from the old one and move its surviving tmux session along, so the
-    /// shell is adopted under the new name instead of lingering as an orphan.
-    ///
-    /// Stages: list tmux (an unreadable server defers the whole migration to the next
-    /// start), plan, move surviving sessions, then commit the records. Moving first keeps
-    /// every interruption recoverable: a failed move leaves that tab legacy for the next
-    /// start, and a failed commit moves the sessions back. Each moved session carries its
-    /// legacy name in a tmux option, so after a crash the next plan finds it under
-    /// whatever name it got (including `-N` suffixes) and keeps that name.
+    /// Rename host tabs that `check_name` rejects, moving their tmux sessions first. Each moved
+    /// session is stamped with its legacy name, so an interrupted run resumes.
     pub(crate) async fn migrate_legacy_names(&self, sessions: &Arc<SessionRuntime>) -> Result<()> {
         let cfg = self.authority.read_config().await.clone();
         if !cfg.host_terminals.iter().any(|tab| legacy_name(&tab.name)) {
             return Ok(());
         }
-        // Surviving sessions reserve names and hold the shells to move. Without a
-        // listing neither is known, so renaming now could orphan a shell for good.
+        // Without a listing, renaming could orphan a shell for good.
         let listed = sessions
             .tmux
             .list_checked()
             .await
             .context("listing tmux sessions for legacy host terminal names")?;
-        // Sessions an interrupted migration already moved, by the legacy name they
-        // carry. Each legacy tab claims at most one, and only an unsaved name.
         let mut moved_earlier: Vec<(String, String)> = Vec::new();
         for name in listed.iter().filter(|name| !name_saved(&cfg, name)) {
             let Some(old) = sessions.tmux.option(name, LEGACY_NAME_OPTION).await else {
@@ -121,13 +108,11 @@ impl HostRecords {
         }
         let plan = plan_legacy_renames(&cfg, &listed, &moved_earlier);
 
-        // Move surviving shells before the records name them.
         let mut moved = Vec::new();
         let mut renames = Vec::new();
         for rename in plan {
             if rename.move_session {
-                // Stamp before moving: the stamp survives the rename and names the
-                // record this session belongs to if the commit below never happens.
+                // Stamp before moving, so a crash before the commit can find this session.
                 let moved_session = match sessions
                     .tmux
                     .set_option(&rename.old, LEGACY_NAME_OPTION, &rename.old)
@@ -170,7 +155,6 @@ impl HostRecords {
             })
             .await;
         if let Err(error) = committed {
-            // Put the sessions back under the names the records still hold.
             for (old, new) in moved.into_iter().rev() {
                 if let Err(undo) = sessions.tmux.rename(&new, &old).await {
                     tracing::warn!(
@@ -222,7 +206,6 @@ impl HostRecords {
     }
 }
 
-/// tmux session option naming the legacy host tab whose shell the migration moved.
 const LEGACY_NAME_OPTION: &str = "@slopworld_legacy_host_name";
 
 fn legacy_name(name: &str) -> bool {
@@ -234,15 +217,13 @@ fn name_saved(cfg: &Config, name: &str) -> bool {
         || cfg.host_terminals.iter().any(|tab| tab.name == name)
 }
 
-/// One legacy host tab's new name, and whether its surviving session must move.
 struct LegacyRename {
     old: String,
     new: String,
     move_session: bool,
 }
 
-/// Assign each legacy tab a name unused by saved records, tmux, and earlier tabs in
-/// this plan. A tab whose shell an interrupted migration already moved keeps that name.
+/// A tab whose shell an interrupted run already moved keeps that name.
 fn plan_legacy_renames(
     cfg: &Config,
     listed: &[String],
@@ -275,7 +256,6 @@ fn plan_legacy_renames(
     renames
 }
 
-/// A `check_name`-safe name for a legacy host tab, unused by saved records and tmux.
 fn migrated_name(cfg: &Config, listed: &[String], old: &str) -> String {
     let base = crate::session::name_slug(old, "shell");
     let taken = |name: &str| name_saved(cfg, name) || listed.iter().any(|listed| listed == name);

@@ -3,10 +3,8 @@
 //! bar names the focused one. Drop a tree row on a group to stack it there, or near
 //! an edge to split beside it.
 //!
-//! Nodes are keyed by ID, so an edit that keeps a group under the same parent keeps
-//! its panes mounted, and hidden tabs stay mounted (terminals keep their subscription
-//! and scroll position). Splitting a group or collapsing its parent split gives the
-//! group a new parent, which remounts its panes and drops such per-view state.
+//! Nodes are keyed by ID and hidden tabs stay mounted; a group that gets a new parent
+//! (split or collapse) remounts its panes.
 
 import { Dynamic } from "@solidjs/web";
 import { type Accessor, createSignal, For, Show } from "solid-js";
@@ -54,8 +52,7 @@ function NodeView(props: { node: Accessor<LayoutNode> }) {
 function SplitView(props: { split: Accessor<Split> }) {
   const app = useApp();
   let container!: HTMLDivElement;
-  // Sizes shown while a handle is dragged; the layout takes them once, on release, so
-  // a drag does not republish and persist the layout on every pointer move.
+  // Sizes shown while a handle is dragged; the layout takes them on release only.
   const [preview, setPreview] = createSignal<readonly number[] | undefined>(undefined);
 
   const startDrag = (index: number, e: PointerEvent) => {

@@ -19,10 +19,9 @@ See [Remote connection](../installation/linux.md#remote-connection) for setup.
 
 For one command, use `slopctl --endpoint tank status`. The default
 `--endpoint local` can be omitted.
-`--sidecar` uses the catalog under `<CONFIG>/sidecar/`. `--endpoint`,
-`SLOPD_URL`, and `SLOPD_ENDPOINT` take precedence over its descriptor.
-Local commands (`logs`, `completions`, and `paths` other than `paths endpoint`)
-reject `--endpoint`.
+`--sidecar` uses the catalog under `<CONFIG>/sidecar/`; `--endpoint`,
+`SLOPD_URL`, and `SLOPD_ENDPOINT` override it. Local commands (`logs`,
+`completions`, and `paths` except `paths endpoint`) reject `--endpoint`.
 `slopctl peers` continues to list live daemon sessions.
 
 Use scoped credentials for agents; see [Agent collaboration](../agents/agent-collaboration.md)
@@ -52,9 +51,8 @@ take JSON, for example `slopctl config set daemon.usage_items.claude.poll true`.
 Paths use dots; escape dots in map keys as `~1` and tildes as `~0`.
 Use `--` before a literal value that looks like an option.
 
-Set `daemon.token` with `slopctl config set daemon.token -`. The CLI reads the new
-token without echo, or from stdin when it is piped, and refuses a token given on the
-command line, where shell history and other processes could read it.
+Set `daemon.token` with `slopctl config set daemon.token -`: the CLI reads it without
+echo or from piped stdin, and refuses a token on the command line.
 Changing `daemon.bind` requires a daemon restart. Changing `daemon.token` takes
 effect immediately and invalidates the old token; reconnect saved remote peers
 with `slopctl endpoint add NAME URL` and enter the new token. The daemon updates its
@@ -85,15 +83,12 @@ A task is terminal when its status is `done`, `failed`, or `canceled`.
 Use `slopctl task list` to find work.
 Use `slopctl task followup --id ID "message"` to send a follow-up to a
 running interactive worker. The parent must have follow-up permission. The worker receives the message
-verbatim. A follow-up to an unfinished task leaves its status and history unchanged.
-When the task's sender follows up on a finished (`done` or `failed`) task, the task
-reopens as `queued`, so the worker can `accept`, `progress` and `finish` it again and
-`task wait ID` blocks until the revised result. The message then ends with a short
-notice that asks the worker to `accept` the task, then `finish` or `fail` it. If
-delivery fails, the finished result is restored. If the worker stops or exits before it
-accepts or updates the reopened task, the daemon keeps the earlier result and adds a
-history entry that says the follow-up was not answered. A follow-up from another session with follow-up permission does not reopen
-the task. Delivery requires a running agent.
+verbatim. A follow-up to an unfinished task leaves it unchanged.
+A follow-up from the task's sender to a `done` or `failed` task reopens it as `queued`
+and appends a notice asking the worker to `accept`, then `finish` or `fail` it;
+`task wait ID` then waits for the new result. If delivery fails, or the worker stops
+before taking up the reopened task, the earlier result stays. Follow-ups from other
+sessions never reopen a task. Delivery requires a running agent.
 Use `slopctl task cancel ID` to cancel a task. Parents with task cancellation permission can cancel their unfinished
 worker tasks, including working tasks; ordinary recipients can cancel queued or
 accepted tasks. Cancellation does not stop the worker process.
@@ -112,14 +107,10 @@ For example, `slopctl task progress Reviewing the code`
 updates the injected task, while `slopctl task progress --id other-task Reviewing the code`
 updates `other-task`. Without either source of task identity, the update fails.
 `show` and `remove` take a positional ID, which may be omitted when
-`SLOPWORLD_TASK_ID` is set. `wait` and `cancel` always need the positional ID, the one
-returned by `task delegate` or `worker spawn`: a worker that waited on its own
-assignment would wait forever.
-The recipient cannot reopen a finished task (`done` or `failed`): `accept` and
-`progress` on it are refused, so a stray update after `finish` cannot undo the result.
-Only a follow-up reopens it. The recipient can still replace a finished result with
-`finish` or `fail`.
-`task cancel` exits unsuccessfully when the daemon has no task with that ID.
+`SLOPWORLD_TASK_ID` is set. `wait` and `cancel` always need the ID returned by
+`task delegate` or `worker spawn`; `cancel` fails for an unknown ID.
+On a `done` or `failed` task, the recipient's `accept` and `progress` are refused;
+`finish` and `fail` can still replace the result.
 
 Put options before task text or notes. Once text starts, all following words are
 literal, including `--json`, `--endpoint`, `--sidecar`, and `--help`.
@@ -134,15 +125,11 @@ slopctl task progress --id ID -- --help is now working
 `wait` blocks until `done`, `failed`, or `canceled`, then prints the final task.
 Stdout (including `--json`) contains only the final task result. `wait` exits 0
 for every terminal status; read the status from the result.
-Once the daemon has answered, the wait outlives daemon restarts and network
-interruptions: it retries with backoff and reports `daemon unreachable` on stderr until
-the daemon answers again, following the endpoint descriptor if the daemon moved. A
-daemon that cannot be reached at the first request (wrong URL, daemon not running)
-ends the wait at once. When the daemon rotates its token, the wait re-reads the
-endpoint descriptor, retrying for a few seconds until the rewrite lands. A refusal, such
-as a task removed during the wait, ends it with an error that names the last
-status seen. Each request has a connection and response time limit, so a silent
-daemon cannot stall `wait` or `status`.
+If the daemon cannot be reached at the first request, `wait` fails at once. After
+that it survives daemon restarts, token rotation and network loss: it retries,
+reports `daemon unreachable` on stderr, and re-reads the endpoint descriptor. A
+refusal, such as the task being removed, ends it with an error naming the last
+status seen. Requests time out, so a silent daemon cannot stall `wait` or `status`.
 
 ## Board
 

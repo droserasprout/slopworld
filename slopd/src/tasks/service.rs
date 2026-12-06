@@ -30,10 +30,9 @@ pub(crate) struct TaskStamp {
     incarnation: u64,
 }
 
-/// History note of a follow-up reopen. Worker-exit handling recognizes it.
+/// Worker-exit handling recognizes this note.
 const REOPEN_NOTE: &str = "Reopened by a follow-up.";
 
-/// A finished task reopened by a follow-up, kept to undo the reopen when delivery fails.
 pub(crate) struct Reopened {
     previous: Task,
     order: u64,
@@ -41,8 +40,7 @@ pub(crate) struct Reopened {
     history: usize,
 }
 
-/// The latest update is a follow-up reopen of a `done`/`failed` result, and no
-/// recipient update (not even `accept`) followed it.
+/// A follow-up reopened a finished result and no recipient update followed.
 fn untaken_reopen(task: &Task) -> bool {
     let [.., result, reopen] = task.history.as_slice() else {
         return false;
@@ -298,11 +296,8 @@ impl Tasks {
             entry.task.status != Status::Canceled,
             "Task is canceled. You cannot update it."
         );
-        // Terminal results are final for the recipient and for worker-exit handling: a
-        // stray progress after finish must not reopen the task, or a later worker exit
-        // would fail the finished result. Only a sender's follow-up reopens it
-        // (`reopen_for_followup`); the recipient may still replace a result with another
-        // terminal status.
+        // Terminal results are final: a stray progress would let a later worker exit fail the
+        // result. Only `reopen_for_followup` reopens; another terminal status may replace it.
         ensure!(
             !entry.task.status.is_terminal() || status.is_terminal(),
             "Task is finished. Report a revised result with finish or fail instead."
@@ -317,10 +312,8 @@ impl Tasks {
         self.persist(task, order)
     }
 
-    /// Explicit reopen by a follow-up from the task's sender side. A finished
-    /// (`done`/`failed`) task returns to `queued` so the recipient can accept, progress
-    /// and finish it again, and `task wait` blocks for the revised result. Open tasks
-    /// stay as they are. The caller owns authorization and the recipient check.
+    /// A finished task returns to `queued` so the recipient finishes it again and `task wait`
+    /// blocks; open tasks stay. The caller owns authorization.
     pub(crate) fn reopen_for_followup(
         &mut self,
         id: &str,
@@ -350,8 +343,7 @@ impl Tasks {
         }))
     }
 
-    /// Undo a follow-up reopen whose delivery failed, unless anything changed the
-    /// task since (a recipient update, removal, or replacement).
+    /// Undo a reopen whose delivery failed, unless the task changed since.
     pub(crate) fn restore_reopened(&mut self, reopened: Reopened) -> Result<bool> {
         let unchanged = self.by_id.get(&reopened.previous.id).is_some_and(|e| {
             e.incarnation == reopened.incarnation
@@ -439,11 +431,8 @@ impl Tasks {
         if task.status.is_terminal() {
             return Ok(Some(task));
         }
-        // A follow-up reopened a finished task and the worker never took it again:
-        // undo the reopen instead of failing the result the worker already gave.
+        // The worker never took the reopened task: keep its earlier result.
         if untaken_reopen(&task) {
-            // Keep the reopen in history and record why the earlier result stands, so
-            // the sender's wait and history do not read as a fresh answer.
             let result = task
                 .history
                 .iter()

@@ -156,7 +156,6 @@ async fn drive_socket_commands(
 async fn socket_audio_does_not_take_the_exclusive_session_boundary() {
     use crate::shared::wire::{self, client_message::Payload as C};
     let manager = crate::application::test_application(crate::config::Config::default());
-    // A shared operation in flight blocks every exclusive operation until it ends.
     let (release, released) = tokio::sync::oneshot::channel::<()>();
     let (held, holding) = tokio::sync::oneshot::channel();
     let sessions = manager.sessions.clone();
@@ -169,7 +168,6 @@ async fn socket_audio_does_not_take_the_exclusive_session_boundary() {
             .await;
     });
     holding.await.unwrap();
-    // Command intake must finish within its two-second bound while the read is held.
     drive_socket_commands(
         &manager,
         Cap::Root,
@@ -1301,7 +1299,6 @@ async fn control_events_beyond_the_outbox_close_socket_for_authoritative_catalog
     .await
     .unwrap();
     drop(writer);
-    // Whatever the writer finished first, the socket then closes.
     let closed = tokio::time::timeout(Duration::from_secs(2), async {
         while let Some(Ok(message)) = socket.client.next().await {
             if matches!(message, tokio_tungstenite::tungstenite::Message::Close(_)) {
@@ -1328,7 +1325,7 @@ async fn a_stalled_socket_drops_unwatched_frames_and_keeps_only_the_latest_watch
     subs.lock()
         .await
         .insert("watched".into(), manager.sessions.watching("watched"));
-    // A small ring: other panes' frames used to fill it while this peer's write waited.
+    // A small ring that other panes' frames would fill while this peer's write waits.
     let (events, rx) = broadcast::channel(16);
     let writer = socket.tx.lock().await;
     let pump = spawn_frame_pump(rx, socket.tx.clone(), subs.clone(), Cap::Root);
@@ -1355,7 +1352,6 @@ async fn a_stalled_socket_drops_unwatched_frames_and_keeps_only_the_latest_watch
     .await
     .unwrap();
     drop(writer);
-    // At most the frame the writer took before the stall, then the latest, then the list.
     let mut frames = Vec::new();
     loop {
         match receive(&mut socket.client).await {
@@ -1596,7 +1592,6 @@ async fn deleted_sessions_release_socket_subscriptions_without_unsubscribe() {
         auth_changes: manager.config_authority.auth_changes(),
         scrolls: ScrollReplies::new(),
     };
-    // Each pane opted into row deltas; its baseline must leave with its watch.
     for name in &names {
         intake.tx.set_row_delta(name, true);
     }
@@ -1726,8 +1721,6 @@ async fn root_commands_queued_behind_rotation_have_no_effect() {
     );
     let socket = socket_pair_for(&manager).await;
     let subs = WsSubs::default();
-    // Audio takes no session boundary, so only shared commands queue for admission
-    // (see socket_audio_does_not_take_the_exclusive_session_boundary).
     let mut transaction = Box::pin(
         manager
             .sessions
@@ -1846,7 +1839,6 @@ async fn root_revocation_cancels_dispatch_still_waiting_for_admission() {
             .session_operation(std::future::pending::<()>()),
     );
     assert!(futures::poll!(transaction.as_mut()).is_pending());
-    // Shared commands still queue behind an exclusive operation.
     let dispatch = handle_client_msg(
         ClientMsg::PastePrompt(crate::api::types::PastePromptReq {
             name: "target".into(),
@@ -2072,7 +2064,6 @@ async fn scroll_overload_drops_excess_requests_and_keeps_the_socket() {
         )
         .await;
     }
-    // Other panes keep their socket; the fifth request is simply unanswered.
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(!driving.is_finished());
     assert!(manager.sessions.watched_for_test("pager"));
@@ -2481,7 +2472,6 @@ async fn scroll_reply_cancelled_after_compression_still_arrives_once() {
         ready: None,
         sending: None,
     });
-    // Intake drops `send_next` whenever another select branch wins.
     tokio::time::timeout(
         Duration::from_millis(100),
         scrolls.send_next(&tx, &Cap::Root),
@@ -2506,7 +2496,6 @@ async fn scroll_reply_cancelled_after_compression_still_arrives_once() {
     assert!(scrolls.send_next(&tx, &Cap::Root).await);
     assert!(scrolls.pending.is_empty());
 
-    // The deflate stream is intact and the reply was not written twice.
     send(
         &tx,
         &Cap::Root,
@@ -2556,7 +2545,6 @@ async fn broadcast_lag_close_gives_up_on_a_stalled_peer() {
             .unwrap();
     }
     drop(parked);
-    // The peer stays connected and unread until the pump has finished.
     tokio::time::timeout(Duration::from_secs(3), pump)
         .await
         .expect("the lag close waited on a stalled peer")

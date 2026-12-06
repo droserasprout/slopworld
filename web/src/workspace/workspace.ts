@@ -211,7 +211,6 @@ export class Workspace {
 
   // ---- sidebar -----------------------------------------------------------------
 
-  /** Show a tab in the lower pane without toggling it closed: reveals and Find in Files. */
   revealSidebarTab(id: string): void {
     if (this.sidebarTab.get() === id && this.sidebarTabOpen.get() && this.sidebarVisible.get()) return;
     this.sidebarTab.set(id);

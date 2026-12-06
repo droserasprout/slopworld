@@ -48,11 +48,7 @@ export const resumableAgent = (s: SessionView) =>
   !s.runtime?.autoResumePending &&
   s.launch?.resumeSupported === true;
 
-/**
- * The daemon's session name rule (`session/validation.rs` `check_name`): names are tmux
- * targets, so no whitespace, control characters, `:` or `.`, no target sigil first,
- * no `* ? [` and no trailing `;`. Empty names are the caller's own message.
- */
+/** The daemon's `check_name` rule (`session/validation.rs`): names are tmux targets. */
 export function sessionNameError(name: string): string | null {
   if (!name) return null;
   if (/[\s\p{Cc}:.]/u.test(name)) return "Enter a session name without whitespace, colon, or period.";

@@ -1,12 +1,7 @@
-//! Whether the page is shown, and polling that pauses while it is not.
-//!
-//! A background browser tab keeps its timers and sockets. Work whose only reader is
-//! the screen (terminal frames, board and file polls) stops while the page is hidden
-//! and catches up once when it shows again.
+//! Page visibility, and polling that pauses while the page is hidden.
 
 export interface PageVisibility {
   hidden(): boolean;
-  /** Called with the new state on every change; returns the unsubscribe. */
   subscribe(listener: (hidden: boolean) => void): () => void;
 }
 
@@ -21,7 +16,6 @@ export const documentVisibility: PageVisibility = {
   },
 };
 
-/** Test and embedding helper: visibility set by hand. */
 export class ManualVisibility implements PageVisibility {
   #hidden: boolean;
   readonly #listeners = new Set<(hidden: boolean) => void>();
@@ -46,10 +40,7 @@ export class ManualVisibility implements PageVisibility {
   }
 }
 
-/**
- * Run `tick` every `intervalMs` while the page is shown. A hidden page skips its ticks,
- * and showing it again runs one at once instead of waiting for the next interval.
- */
+/** Tick every `intervalMs` while shown; showing the page again ticks at once. */
 export function visiblePoll(page: PageVisibility, intervalMs: number, tick: () => void): () => void {
   const timer = setInterval(() => {
     if (!page.hidden()) tick();

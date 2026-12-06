@@ -12,10 +12,7 @@ use std::{
     time::Duration,
 };
 
-/// The board database and the one connection every board operation shares.
-///
-/// The connection is opened, and the schema and migrations applied, on first use, so
-/// `prepare_cached` statements carry across calls. Clones share it.
+/// One shared connection, opened lazily so `prepare_cached` statements carry across calls.
 #[derive(Clone)]
 pub(crate) struct Store {
     path: PathBuf,
@@ -97,8 +94,6 @@ impl Store {
     ) -> Result<T> {
         let (path, db) = (self.path.clone(), Arc::clone(&self.db));
         tokio::task::spawn_blocking(move || {
-            // A panic mid-transaction rolled it back when the transaction dropped; open
-            // a fresh connection anyway rather than trust its state.
             let mut slot = db.lock().unwrap_or_else(|poisoned| {
                 let mut slot = poisoned.into_inner();
                 *slot = None;
@@ -108,10 +103,8 @@ impl Store {
                 Some(db) => db,
                 None => slot.insert(open(&path)?),
             };
-            // Reads take no lock up front, so they proceed beside a writer until its
-            // commit. A read that finds a board to archive restarts as a write: SQLite
-            // refuses a SHARED to RESERVED upgrade beside a writer at once, without the
-            // busy handler, while an IMMEDIATE begin waits for it.
+            // SQLite fails a SHARED to RESERVED upgrade beside a writer at once, so a read
+            // that must archive restarts as IMMEDIATE, which waits in the busy handler.
             let mut tx = db.transaction_with_behavior(match access {
                 Access::Read => TransactionBehavior::Deferred,
                 Access::Write => TransactionBehavior::Immediate,
@@ -129,7 +122,6 @@ impl Store {
     }
 }
 
-/// Create the database if needed, then apply the schema and migrations once.
 fn open(path: &Path) -> Result<Connection> {
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     let parent = path
@@ -160,13 +152,11 @@ enum Access {
     Write,
 }
 
-/// Apply `schema.sql` and the migrations. `schema.sql` gains tables without a version
-/// bump, so it runs whenever a store's connection opens (once per process).
+/// `schema.sql` gains tables without a version bump, so it runs on every open.
 fn prepare_schema(db: &mut Connection) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute_batch(include_str!("schema.sql"))?;
     if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 0 {
-        // Older stores accumulated aliases. Keep the last recorded non-current key.
         tx.execute_batch(
             "DELETE FROM card_key_aliases WHERE public_key IN (SELECT public_key FROM cards);
              DELETE FROM card_key_aliases WHERE rowid NOT IN
@@ -175,13 +165,11 @@ fn prepare_schema(db: &mut Connection) -> Result<()> {
         )?;
     }
     if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 1 {
-        // Keep used boards and their cards; hide empty automatic boards.
         tx.execute_batch("UPDATE boards SET archived=2 WHERE archived=0 AND NOT EXISTS
             (SELECT 1 FROM columns JOIN cards ON cards.col=columns.id WHERE columns.board=boards.id);
             PRAGMA user_version=2;")?;
     }
     if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 2 {
-        // Stores created before priority lack the column; new ones get it from schema.sql.
         let has_priority: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('cards') WHERE name='priority')",
             [],
@@ -199,7 +187,6 @@ fn prepare_schema(db: &mut Connection) -> Result<()> {
     Ok(())
 }
 
-/// Active boards whose project is gone; reading them takes no write lock.
 fn stale_boards(tx: &Transaction<'_>, projects: &[(String, String)]) -> Result<Vec<String>> {
     let mut active = tx.prepare("SELECT id FROM boards WHERE archived=0 OR (archived=2 AND EXISTS (SELECT 1 FROM columns JOIN cards ON cards.col=columns.id WHERE columns.board=boards.id))")?;
     let stale = active

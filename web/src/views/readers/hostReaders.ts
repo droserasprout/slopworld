@@ -326,12 +326,7 @@ function daemonReader(app: AppContext, name: string): boolean {
   return !!session?.runtime?.alive && session.host && OWNED.has(session.intent);
 }
 
-/**
- * Stop a pager or diff session once no pane shows it. The app restores the saved
- * layout before it starts watching (main.tsx), and a device overlay only reapplies the
- * same tree, so every change seen here is the user's. That includes an empty layout:
- * closing the last pane is the only thing that clears it.
- */
+/** Stop a reader once no pane shows it; the saved layout is restored before this watches. */
 export function watchReaderPanes(app: AppContext): () => void {
   let previous = ownedSessions(app.workspace.layout.get());
   const stopOrphans = app.workspace.layout.subscribe((layout) => {

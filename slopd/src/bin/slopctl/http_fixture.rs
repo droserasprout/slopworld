@@ -18,7 +18,6 @@ pub(crate) enum Response {
     Raw(String, Vec<u8>),
     Redirect(String),
     Truncated,
-    /// Read the request, then close the connection without answering.
     Close,
 }
 
@@ -42,7 +41,6 @@ pub(crate) fn serve_sequence(responses: Vec<(&str, String)>) -> (Endpoint, Serve
     start_sequence(responses)
 }
 
-/// Answer consecutive requests with mixed daemon, proxy, and dropped replies.
 pub(crate) fn serve_responses(responses: Vec<(&str, Response)>) -> (Endpoint, Server) {
     start_sequence(
         responses

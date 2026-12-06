@@ -375,7 +375,6 @@ async fn metadata_only_frame_updates_the_screen_and_emits_no_content_change() {
 
     manager.apply_frame("agent", frame(1, "old", false)).await;
     while events.try_recv().is_ok() {}
-    // The listed title moves too; a title alone pushes the list at most once a second.
     title_push_interval_passed(&manager);
     manager.apply_frame("agent", frame(4, "new", true)).await;
 
@@ -394,7 +393,6 @@ async fn metadata_only_frame_updates_the_screen_and_emits_no_content_change() {
     assert!(events.try_recv().is_err());
 }
 
-/// Pretend the last session list went out a full title-push interval ago.
 fn title_push_interval_passed(manager: &SessionRuntime) {
     let now = tokio::time::Instant::now();
     let interval = crate::session::title_pushes::TITLE_PUSH_INTERVAL;
@@ -443,8 +441,6 @@ async fn title_animation_announces_sessions_only_when_the_listed_title_changes()
         );
         assert_eq!(lists(&mut events) > 0, announced, "label {label:?}");
 
-        // Twenty more spinner steps within a second push no list; every frame still
-        // carries its title, and the last step is pushed once the interval passed.
         for step in 0..20 {
             let spinner = ["⠸ Working", "⠼ Working"][step % 2];
             manager.apply_frame("agent", frame(spinner)).await;
@@ -777,7 +773,6 @@ async fn resize_during_a_render_keeps_frame_rows_and_the_bell() {
     let release = Arc::new(tokio::sync::Notify::new());
     *manager.frame_commit_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
     emu.lock().unwrap().feed(b"output\x07");
-    // The render takes the bell from the emulator, then pauses before its commit.
     let capture = manager.render_and_broadcast("agent", &emu);
     tokio::pin!(capture);
     tokio::select! { () = reached.notified() => {}, () = capture.as_mut() => panic!("capture finished before resize") }

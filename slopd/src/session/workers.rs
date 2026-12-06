@@ -14,8 +14,7 @@ impl SessionRuntime {
         caller: &str,
         requested_name: &str,
     ) -> Result<()> {
-        // Surviving panes without a live row (failed adoption, leftover rollback) still
-        // own their names, as in ordinary creation; a worker must not reconcile into one.
+        // Surviving panes without a live row still own their names.
         let tmux = self.tmux.list_running().await?;
         session.name = if requested_name.is_empty() {
             let prefix = if caller == crate::tasks::HOST {

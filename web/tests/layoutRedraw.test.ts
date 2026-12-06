@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { watchLayoutRedraw } from "../src/app/layoutRedraw";
 import { fakeApp } from "./fake-app";
 
-/** Animation frames run only when the test says so. */
 class Frames {
   #id = 0;
   readonly pending = new Map<number, () => void>();
@@ -53,7 +52,6 @@ describe("layout redraw (Sidebar.LayoutChanged)", () => {
     frames.next();
     frames.next();
     expect(redraw).toHaveBeenCalledTimes(1);
-    // Disposed: later changes schedule nothing.
     device({ sidebarWidth: 320 });
     expect(frames.pending.size).toBe(0);
   });

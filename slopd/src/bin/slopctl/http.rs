@@ -1,5 +1,5 @@
 //! CLI endpoint credentials, bounded Protobuf transport, and connection status projection.
-//! Request failures carry a class so long waits in `commands::task` can retry transient ones.
+//! Failures carry a class so `task wait` can retry transient ones.
 use crate::shared::{http_wire, wire};
 use prost::Message;
 use serde::Deserialize;
@@ -15,24 +15,21 @@ const SESSION_HEADER: &str = crate::shared::protocol::SESSION_HEADER;
 pub(crate) struct Endpoint {
     pub(crate) url: String,
     pub(crate) token: String,
-    /// The descriptor this endpoint was read from; environment overrides have none.
     #[serde(skip)]
     pub(crate) source: Option<PathBuf>,
 }
 
 impl Endpoint {
-    /// Re-read the descriptor, for example after the daemon rotated its token.
-    /// Returns `None` when the endpoint came from the environment.
+    /// `None` for environment endpoints.
     pub(crate) fn reload(&self) -> Option<Result<Self, String>> {
         self.source.as_deref().map(read_descriptor)
     }
 }
 
-/// Bounds for one request. Without them a half-open connection blocks forever.
+/// Without timeouts a half-open connection blocks forever.
 #[derive(Clone, Copy)]
 pub(crate) struct Timeouts {
     pub(crate) connect: Duration,
-    /// Reads return quickly; mutations can create worktrees or upload attachments.
     pub(crate) read: Duration,
     pub(crate) write: Duration,
 }
@@ -43,16 +40,12 @@ pub(crate) const TIMEOUTS: Timeouts = Timeouts {
     write: Duration::from_secs(600),
 };
 
-/// Why a request failed, so callers that wait can tell a passing outage from a refusal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FailureKind {
     /// No usable reply: connection errors, timeouts, gateway pages, and daemon 5xx.
     Unavailable,
-    /// The daemon rejected the credential.
     Unauthorized,
-    /// The daemon refused the request with this HTTP status.
     Refused(u16),
-    /// The request or reply was malformed; repeating it cannot help.
     Invalid,
 }
 
@@ -60,9 +53,8 @@ pub(crate) enum FailureKind {
 pub(crate) struct RequestError {
     pub(crate) kind: FailureKind,
     pub(crate) message: String,
-    /// The reply shows a daemon at the URL, or a gateway in front of one: a Protobuf
-    /// reply, or a passing 5xx/408/429 status. Other pages (an SPA fallback, a captive
-    /// portal) do not, so a wrong URL still fails fast.
+    /// A Protobuf reply or a passing 5xx/408/429 shows a daemon or its gateway; other pages
+    /// (SPA fallback, captive portal) do not, so a wrong URL fails fast.
     pub(crate) answered: bool,
 }
 
@@ -208,7 +200,6 @@ pub(crate) fn send(
         return Err(RequestError::answered(Invalid, "response exceeds limit"));
     }
     let code = status.as_u16();
-    // Gateways and restarting daemons answer briefly with 5xx or rate limits.
     let passing = status.is_server_error() || matches!(code, 408 | 429);
     if content_type != http_wire::CONTENT_TYPE {
         // Proxies answer with plain pages; only a daemon reply carries Protobuf.
@@ -241,7 +232,6 @@ pub(crate) fn send(
         .map_err(|e| RequestError::answered(Invalid, format!("response {status}: {e}")))
 }
 
-/// Connection-level failures are passing; local configuration errors are not.
 fn transport_kind(error: &ureq::Error) -> FailureKind {
     match error {
         ureq::Error::Io(_)

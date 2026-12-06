@@ -1,11 +1,5 @@
-// The Playwright `test` every spec imports: it fails a test whose pages throw.
-//
-// A view can throw on a stale reply while the UI still shows the expected text, so an
-// uncaught page error or a console error fails the test in teardown. So does a Solid
-// STRICT_READ_UNTRACKED warning: a read that will not update. A spec can lower that to
-// `strict-read` report annotations with `test.use({ strictReads: "report" })` while it
-// is being fixed. This covers every page of the test's context and of any context the
-// test opens with `browser.newContext()`.
+// The Playwright `test` every spec imports: page errors, console errors and
+// STRICT_READ_UNTRACKED warnings fail the test (`strictReads: "report"` to annotate).
 
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import {
@@ -25,10 +19,7 @@ import {
 export type { APIRequestContext, Locator, Page } from "@playwright/test";
 export { expect };
 
-/**
- * Check a cleanup request: it must succeed, or find the thing already gone. A cleanup
- * that silently fails leaks state that breaks a later spec far from the cause.
- */
+/** A cleanup must succeed or find the thing already gone; a silent failure breaks later specs. */
 export async function cleaned(response: APIResponse, ...tolerated: number[]): Promise<void> {
   const status = response.status();
   const body = await response.text();
@@ -37,7 +28,6 @@ export async function cleaned(response: APIResponse, ...tolerated: number[]): Pr
   expect(response.ok() || gone || tolerated.includes(status), `${response.url()}: HTTP ${status} ${body}`).toBe(true);
 }
 
-/** Delete an agent template at its listed version, as the daemon requires; a missing one is fine. */
 export async function removeTemplate(request: APIRequestContext, name: string): Promise<void> {
   const base = process.env.SLOPWORLD_E2E_URL!;
   const listed = await request.get(`${base}/api/templates`);
@@ -48,10 +38,6 @@ export async function removeTemplate(request: APIRequestContext, name: string): 
   await cleaned(await request.delete(path, { headers: { "content-type": "application/x-protobuf" } }));
 }
 
-/**
- * Stop and delete a session. A running agent must stop before it can be deleted; one
- * that is not running, or already gone, is fine.
- */
 export async function removeSession(request: APIRequestContext, name: string): Promise<void> {
   const base = process.env.SLOPWORLD_E2E_URL!;
   const headers = { "content-type": "application/x-protobuf" };
@@ -60,15 +46,10 @@ export async function removeSession(request: APIRequestContext, name: string): P
 }
 
 export interface PageErrors {
-  /** Tolerate diagnostics matching `pattern` for the rest of this test. */
   allow(pattern: RegExp): void;
 }
 
-/**
- * Snapshot the daemon's shared preferences (theme, color mode...) that every device and
- * every later spec sees. `page` must have loaded the app. Call the returned function in
- * `finally` to put them back.
- */
+/** Snapshot shared preferences; call the result in `finally` to restore them. */
 export async function keepSharedPreferences(page: Page): Promise<() => Promise<void>> {
   const device = await page.evaluate(() =>
     JSON.parse(localStorage.getItem("slopworld.preferences.v1.device") ?? "null"),
@@ -93,10 +74,7 @@ export async function keepSharedPreferences(page: Page): Promise<() => Promise<v
   };
 }
 
-/**
- * The browser's own reports of HTTP and socket outcomes. Specs that care assert the
- * status themselves, and several deliberately provoke conflicts or a daemon restart.
- */
+// Specs assert HTTP and socket statuses themselves.
 const NETWORK = [/^Failed to load resource:/, /^WebSocket connection to .* failed/];
 
 export const test = base.extend<{ pageErrors: PageErrors; strictReads: "report" | "fail" }>({

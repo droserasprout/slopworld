@@ -52,9 +52,7 @@ pub(crate) async fn get_config(State(m): State<App>) -> ApiResult<wire::ConfigRe
     }))
 }
 
-/// The configuration as the wire read model. Storage omits `autostart = true` as its
-/// default, but a Protobuf `bool` reads an omitted field as false, so host terminals
-/// carry their resolved value explicitly.
+/// Host terminals send `autostart` explicitly: Protobuf reads storage's omitted `true` as false.
 fn config_wire_values(values: &crate::config::Config) -> Result<serde_json::Value, ApiError> {
     let mut json =
         serde_json::to_value(values).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;

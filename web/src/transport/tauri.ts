@@ -29,11 +29,7 @@ export class TauriTransport implements Transport {
   readonly kind = "tauri";
   #active: number | undefined;
   #attempt = 0;
-  /**
-   * Cancellable request IDs. The bridge outlives a page load and may still hold a
-   * cancel mark for an ID this page's predecessor used, so each page starts counting
-   * at a random point (52 bits; the count stays a safe integer).
-   */
+  /** Starts at a random 52-bit point: the bridge may hold cancel marks from the previous page. */
   #nextRequest = randomRequestBase();
 
   async http(

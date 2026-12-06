@@ -102,8 +102,7 @@ impl AdoptionIdentity {
         match self {
             Self::Worker { session, .. } => !saved.worker || session.state_id != saved.state_id,
             Self::InvalidWorker | Self::TemporaryAgent(_) | Self::Host(_) => true,
-            // A pane launched for another durable identity is not this agent, even
-            // under the same name (settings edited or restored while slopd was down).
+            // Another durable identity under the same name is not this agent.
             Self::Agent { state_id } => {
                 saved.worker || state_id.as_ref().is_some_and(|id| *id != saved.state_id)
             }

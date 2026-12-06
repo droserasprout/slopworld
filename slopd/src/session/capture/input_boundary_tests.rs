@@ -880,8 +880,7 @@ async fn wait_for_redraw(manager: &SessionRuntime) {
     .expect("redraw did not finish");
 }
 
-/// A durable agent whose next render flips its activity state, so a resize
-/// renders, commits a state change, and persists activity.
+/// A durable agent whose next render (the resize) flips its state and persists activity.
 async fn flipping_agent() -> Arc<SessionRuntime> {
     let manager = crate::session::test_manager_with_socket(
         Config::default(),
@@ -902,15 +901,12 @@ async fn flipping_agent() -> Arc<SessionRuntime> {
     row.rows = 24;
     row.capture.emu = Some(emu.clone());
     manager.live.write().await.insert("agent".into(), row);
-    // The first frame preserves adopted state. Unrendered output after it makes
-    // the next render (the resize) classify the pane Working.
     manager.render_and_broadcast("agent", &emu).await;
     assert_eq!(manager.live.read().await["agent"].state, State::Idle);
     emu.lock().unwrap().feed(b" and more");
     manager
 }
 
-/// Queue a terminal writer behind the current readers and wait until it blocks new readers.
 async fn queue_terminal_writer(
     manager: &SessionRuntime,
     name: &str,
@@ -946,7 +942,6 @@ async fn root_resize_persisting_activity_does_not_deadlock_behind_a_queued_termi
     };
     let manager = flipping_agent().await;
     let (reached, release) = pause_frame_commit(&manager);
-    // Root WebSocket input holds the terminal read for the whole command.
     let guard = manager.terminal_input_guard("agent").await.unwrap();
     let writer = {
         let resize = guard.scope(manager.resize("agent", 100, 30));
@@ -1002,7 +997,7 @@ async fn root_input_fallback_dispatch_does_not_deadlock_behind_a_queued_terminal
     };
     let guard = manager.terminal_input_guard("target").await.unwrap();
     let writer = queue_terminal_writer(&manager, "target").await;
-    // A failed channel send dispatches inline under the caller's terminal read.
+    // A closed channel forces inline dispatch.
     drop(rx);
     let sent = tokio::time::timeout(
         Duration::from_secs(2),

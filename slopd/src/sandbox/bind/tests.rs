@@ -502,8 +502,6 @@ fn worker_identity_is_exported_to_the_sandbox() {
         a.windows(3)
             .any(|w| { w[0] == "--setenv" && w[1] == "SLOPWORLD_TASK_ID" && w[2] == "task-7" })
     );
-    // build_argv resolves the launch secrets descriptor (see
-    // launch_argv_never_carries_the_agent_token for the real argv).
     assert!(
         a.windows(3)
             .any(|w| { w[0] == "--setenv" && w[1] == "SLOPD_TOKEN" && w[2] == "worker-secret" })
@@ -540,7 +538,6 @@ fn launch_argv_never_carries_the_agent_token() {
         dir: "/tmp".into(),
         ..Default::default()
     };
-    // Host values the gh and psql presets pass through, plus an inherited base one.
     let host = Environment::inherited_with(&[
         ("GH_TOKEN", "ghp_host_secret"),
         ("PGPASSWORD", "pg-host-secret"),
@@ -567,7 +564,6 @@ fn launch_argv_never_carries_the_agent_token() {
         );
         assert!(!plan.render_human().contains(secret));
     }
-    // No host or preset value reaches argv: only the fixed variables precede the descriptor.
     let setenv: Vec<&str> = argv
         .windows(2)
         .filter(|w| w[0] == "--setenv")
@@ -585,8 +581,6 @@ fn launch_argv_never_carries_the_agent_token() {
         ]
     );
 
-    // The launcher opens the secrets file on fd 3 directly before bwrap,
-    // and bwrap reads it after the fixed variables.
     let secrets = plan.secrets.as_ref().expect("launch secrets");
     let path = secrets.path.to_string_lossy().into_owned();
     let bwrap = at(&argv, "bwrap");
@@ -595,7 +589,6 @@ fn launch_argv_never_carries_the_agent_token() {
     let fixed = at(&argv, "LESSUTFCHARDEF");
     assert_eq!(&argv[fixed + 2..fixed + 4], ["--args", "3"]);
 
-    // Precedence is unchanged inside the descriptor: passthroughs, then the token last.
     let pairs: Vec<(&str, &str)> = secrets
         .args
         .chunks(3)
@@ -869,7 +862,6 @@ fn agent_shell_overrides_the_host_shell() {
         cfg.defaults.agent_shell = name.into();
         let expected = crate::sandbox::agent_shell_path(&cfg).expect("agent shell path");
         let a = build_argv(&cfg, &s, &p).expect("sandbox argv");
-        // Exactly one SHELL: the host's is not passed and then overridden.
         let shells = a
             .windows(3)
             .filter(|w| w[0] == "--setenv" && w[1] == "SHELL")
@@ -1207,7 +1199,6 @@ fn workspace_and_persistent_tmp_do_not_hide_debug_sockets() {
         "socket fixture",
     )
     .unwrap();
-    // The user's own tmux server shares the directory and must stay hidden.
     std::fs::write(socket_dir.join("default"), "personal socket fixture").unwrap();
     let cfg = Config::default();
     let session = SessionCfg {
@@ -1256,7 +1247,6 @@ fn workspace_and_persistent_tmp_do_not_hide_debug_sockets() {
             guest_socket.as_str()
         ))
     );
-    // Only the socket file is shared: the directory is the guest's own 0700 directory.
     assert!(
         plan.mounts
             .windows(4)
@@ -1592,8 +1582,7 @@ fn read_only_preset_paths_win_over_broader_writable_presets() {
 
 #[test]
 fn reapplied_read_only_paths_never_follow_links_planted_in_the_writable_parent() {
-    // An agent with rw on the parent replaced the read-only child with a relative link
-    // to a secret directory next to it.
+    // An agent replaced the read-only child with a link to a sibling secret directory.
     let fixture = crate::test_support::fixture("ro-under-rw-link");
     let parent = fixture.join("nuget");
     let secret = fixture.join("secret");
@@ -1642,7 +1631,6 @@ fn reapplied_read_only_paths_never_follow_links_planted_in_the_writable_parent()
             "{linked} must stay under the writable parent"
         );
     }
-    // A real directory below the writable parent is still reapplied read-only.
     assert_eq!(
         effective_mount(&argv, &deeper),
         Some(("--ro-bind", deeper.as_str(), deeper.as_str()))

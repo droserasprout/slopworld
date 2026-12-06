@@ -116,7 +116,6 @@ function GitTab() {
   onSettled(() => {
     // Opening the view reads every unfolded checkout again.
     for (const scope of unfolded()) void git.fetch(scope);
-    // Checkouts are checked again only while the page is shown.
     return visiblePoll(app.hub.page, 1000, () => {
       if (app.hub.connected) git.refreshIfDue(unfolded());
     });
@@ -232,7 +231,6 @@ function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number }) {
   const folds = useValue(git.nodes.collapsed);
   const key = () => `${props.repo.scope.key}\n${nodeKey(props.node)}`;
   const open = () => !folds().has(key());
-  // An untracked folder Git did not descend into is a directory row with nothing below.
   const expandable = () => props.node.section || (props.node.directory && props.node.kids.length > 0);
   const act = (action: RowAct) => runAct(app, props.repo, props.node, action);
   const tail = () => rowTail(props.repo, props.node);
@@ -458,7 +456,6 @@ function rowMenu(app: AppContext, repo: GitRepo, node: GitNode): MenuItem[] {
   if (canDiscard(node)) items.push({ label: "Discard", run: () => discard(app, repo, node) });
   if (!node.directory && node.status.present && target)
     items.push(...readerActions(app, target, { allowNonTextEdit: true }));
-  // An untracked folder Git did not descend into has no diff of its own.
   if (!node.directory || node.kids.length > 0) items.push({ label: "Diff", run: () => openNodeDiff(app, repo, node) });
   return items;
 }

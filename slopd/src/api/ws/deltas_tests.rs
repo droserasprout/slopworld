@@ -149,14 +149,12 @@ fn resubscribing_during_a_send_keeps_the_next_frame_complete() {
     deltas.enable("a");
     deltas.project(&frame("a", 1, &["1"]));
     deltas.commit();
-    // Frame 2 is staged and still sending when intake handles unsub and sub.
     assert!(deltas.project(&frame("a", 2, &["2"])).is_some());
     deltas.disable("a");
     deltas.enable("a");
     deltas.commit();
     assert!(deltas.project(&frame("a", 3, &["3"])).is_none());
 
-    // A restart without unsubscribing is the same race.
     deltas.commit();
     assert!(deltas.project(&frame("a", 4, &["4"])).is_some());
     deltas.enable("a");

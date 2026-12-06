@@ -17,7 +17,6 @@ pub(super) struct Records {
 
 pub(super) enum History {
     Read(BTreeMap<String, Occurrence>),
-    // The unreadable file was moved aside; scheduling continues from an empty map.
     Quarantined(String),
 }
 
@@ -30,8 +29,7 @@ impl Records {
         }
     }
 
-    /// Load for scheduling. Unparseable history would otherwise stop every timer, so it
-    /// is renamed aside and kept for inspection. Read errors still fail the pass.
+    /// Unparseable history is renamed aside so it cannot stop every timer.
     pub(super) async fn load_or_quarantine(&self) -> Result<History> {
         let text = match tokio::fs::read_to_string(&self.path).await {
             Ok(text) => text,

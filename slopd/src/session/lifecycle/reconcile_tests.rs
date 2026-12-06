@@ -140,7 +140,6 @@ async fn incompatible_identity_stays_attached_while_tmux_cannot_be_listed() {
     host.role = SessionRole::HostAction;
     manager.live.write().await.insert("shell".into(), host);
 
-    // A failed listing is no evidence that the host process ended.
     manager.tmux.fail_next_list_for_test();
     manager.prune_removed(&cfg).await;
     assert!(manager.live.read().await["shell"].role.is_host());

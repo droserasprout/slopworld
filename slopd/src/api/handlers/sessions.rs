@@ -199,8 +199,7 @@ fn stored_state_requester(
     }
 }
 
-/// A credential revoked while the deletion waited for the session boundary is a 401,
-/// like the same recheck in `bounded_request`; other failures are the request's.
+/// A credential revoked while waiting for the session boundary is a 401, as in `bounded_request`.
 fn stored_state_ack(result: anyhow::Result<()>) -> ApiResult<wire::Ack> {
     if let Err(error) = &result
         && error

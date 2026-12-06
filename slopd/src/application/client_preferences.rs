@@ -10,8 +10,7 @@ use super::{Event, EventPublisher};
 use crate::shared::wire;
 
 pub(crate) const DOCUMENT_LIMIT: usize = 256 * 1024;
-/// Device overlays kept. Every browser profile is a device, so past this the least
-/// recently written overlay goes rather than refusing the newest device's writes.
+/// Past this, the least recently written device overlay is evicted.
 const DEVICE_LIMIT: usize = 64;
 
 #[derive(Clone, Default, serde::Deserialize, serde::Serialize)]
@@ -19,8 +18,6 @@ struct Preferences {
     revision: u64,
     shared: serde_json::Map<String, serde_json::Value>,
     devices: BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
-    /// The revision that last wrote each device overlay; older files have none, which
-    /// ranks those overlays stalest.
     #[serde(default)]
     device_written: BTreeMap<String, u64>,
 }
@@ -137,7 +134,6 @@ fn next_revision(revision: u64) -> Result<u64, SaveError> {
 }
 
 impl Preferences {
-    /// Drop the least recently written overlays past `DEVICE_LIMIT`, never `keep`'s.
     fn evict_stale_devices(&mut self, keep: &str) {
         while self.devices.len() > DEVICE_LIMIT {
             let stalest = self

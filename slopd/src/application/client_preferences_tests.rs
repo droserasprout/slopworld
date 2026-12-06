@@ -80,7 +80,6 @@ fn a_new_device_past_the_limit_evicts_the_least_recently_written_overlay() {
     for index in 0..DEVICE_LIMIT {
         write(&format!("device-{index}"), index);
     }
-    // device-0 is the oldest write; touching it again leaves device-1 stalest.
     write("device-0", 100);
     write("newcomer", 1);
     write("another", 2);

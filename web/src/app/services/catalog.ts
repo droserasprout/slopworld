@@ -45,7 +45,6 @@ export function createLaunchCatalog(hub: Hub) {
       void templates.refresh();
     },
     presets,
-    /** Remove a user preset or override, then publish the catalog without it. */
     async removePreset(kind: "sandbox_presets" | "app_presets", name: string) {
       const generation = requireConnection(hub);
       try {

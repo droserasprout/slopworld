@@ -103,17 +103,13 @@ pub(crate) async fn followup_target(
         .map(|destination| destination.name)
 }
 
-/// Where a follow-up goes and whether it may reopen a finished task.
 pub(crate) struct FollowupDestination {
     pub(crate) name: String,
-    /// The recipient identity the task records.
     pub(crate) recipient: String,
-    /// Only the task's sender (or root) reopens a finished task. Other callers with
-    /// follow-up permission deliver the text and leave the task's status alone.
+    /// Only the sender (or root) reopens a finished task; others just deliver.
     pub(crate) may_reopen: bool,
 }
 
-/// Resolve the worker session, the recipient identity, and the caller's reopen right.
 pub(crate) async fn followup_destination(
     m: &Application,
     cap: &Cap,
@@ -126,8 +122,7 @@ pub(crate) async fn followup_destination(
         .task_any_async(id)
         .await
         .map_err(|e| err(Failure::Internal, e))?;
-    // A scoped caller gets one answer for unknown and unpermitted tasks, so it cannot
-    // probe which task IDs exist.
+    // One answer for unknown and unpermitted tasks, so IDs cannot be probed.
     let Some(task) = task else {
         return Err(if cap.may_create() {
             err(Failure::Missing, "Task is unavailable.")
@@ -208,17 +203,13 @@ pub(crate) async fn followup(
         .wait_followup(&target)
         .await
         .map_err(|e| err(Failure::Invalid, e))?;
-    // Revalidate before handing reopen and submission to an owned operation, so
-    // requester cancellation cannot leave a reopened task without its delivery.
+    // Revalidate first: cancellation must not leave a reopened task undelivered.
     Configuration::new(m)
         .session_request(async {
             validate_credentials()?;
             let sender = principal(cap, requested_caller.as_deref())?;
             let destination = followup_destination(m, cap, &sender, &id).await?;
             let (sessions, id, body) = (m.sessions.clone(), id.clone(), body.clone());
-            // A sender's follow-up is an explicit reopen: a finished task returns to
-            // `queued` before the text reaches the worker, so the worker's accept,
-            // progress and finish cycle and the sender's `task wait` see an open task.
             // Failed delivery undoes the reopen unless the task changed meanwhile.
             m.sessions
                 .owned_session_operation(async move {
@@ -233,8 +224,6 @@ pub(crate) async fn followup(
                     } else {
                         None
                     };
-                    // The worker prompt arrived once at spawn. Tell the worker that this
-                    // message reopened its task, so it reports a result again.
                     let body = match &reopened {
                         Some(_) => reopened_followup_text(&body, &id),
                         None => body,
@@ -261,8 +250,7 @@ pub(crate) async fn followup(
         .await
 }
 
-/// Follow-up text plus the fixed reopen notice. Plain text only: the delivery
-/// check that refused control characters ran on the caller's text.
+/// Plain text only: control characters were checked on the caller's text.
 pub(crate) fn reopened_followup_text(body: &str, id: &str) -> String {
     format!(
         "{body}\n\n(This follow-up reopened task {id}. Run `slopctl task accept --id {id}` \

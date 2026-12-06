@@ -7,7 +7,6 @@ import pytest
 
 from tools.host import check_reqs
 
-# Build tools plus the runtime dependencies the packages declare, and one agent CLI.
 DECLARED = {
     'uv',
     'just',

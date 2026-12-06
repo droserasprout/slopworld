@@ -5,10 +5,8 @@ use super::*;
 impl Tmux {
     /// `list-sessions` returns a nonzero exit code if the server is stopped or has no sessions.
     /// Only a stopped server produces the corresponding stderr message.
-    /// A missing tmux binary with no listening server socket runs no server, so nothing
-    /// can be running. A socket that accepts connections may still serve panes (tmux
-    /// replaced mid-upgrade, or off this daemon's PATH), so that case, like a tmux that
-    /// runs but cannot report, stays an error and destructive callers refuse.
+    /// A missing binary means no server unless the socket accepts connections; that
+    /// server may still serve panes, so it is an error and destructive callers refuse.
     pub(super) async fn server_running(&self) -> Result<bool> {
         let output = match Command::new("tmux")
             .args(self.socket_args())
@@ -44,7 +42,6 @@ impl Tmux {
         bail!("cannot check tmux server: {}", error.trim());
     }
 
-    /// Where tmux keeps this server's socket for `socket_args`.
     fn socket_file(&self) -> std::path::PathBuf {
         let socket = std::path::Path::new(&self.socket);
         if socket.is_absolute() {
@@ -53,9 +50,8 @@ impl Tmux {
         crate::sandbox::host_tmux_dir().join(socket)
     }
 
-    /// Whether a server may be listening on this daemon's socket. A missing file or a
-    /// refused connection (a stale socket left by a killed server) means no server;
-    /// anything else, including an unexpected probe error, may still be one.
+    /// Whether a server may be listening. A missing file or refused connection (stale
+    /// socket) means no; any other probe error may still be one.
     fn socket_accepts(&self) -> bool {
         match std::os::unix::net::UnixStream::connect(self.socket_file()) {
             Ok(_) => true,

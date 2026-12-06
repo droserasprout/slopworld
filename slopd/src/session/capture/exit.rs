@@ -134,8 +134,7 @@ impl SessionRuntime {
         // Attachment takes the terminal writer before sampling dimensions, so a
         // resize admitted after retirement completes before the new mirror is built.
         match self.spawn_reader(name).await {
-            // Output between the seeding capture and the new control client reaches
-            // neither; as after adoption, ask full-screen apps to repaint.
+            // Output since the seeding capture is lost; ask full-screen apps to repaint.
             Ok(true) => {
                 let manager = self.clone();
                 let name = name.to_owned();

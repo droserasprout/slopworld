@@ -11,7 +11,6 @@ fn wire_carries_the_declared_warning_level_and_round_trips_the_capability_floor(
             ..Default::default()
         };
         let json = sandbox_json(&preset, &table, &table);
-        // An editor saving this entry back must not turn the floor into a declaration.
         assert_eq!(json["warning_level"], "none");
         let mut wire: wire::SandboxPreset = serde_json::from_value(json).unwrap();
         wire.source = None;

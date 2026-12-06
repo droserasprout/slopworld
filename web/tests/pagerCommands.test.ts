@@ -101,10 +101,8 @@ describe("pager commands", () => {
     ]) {
       expect(() => fileActionCommand(template, "/p/x$(id)y"), template).toThrow(/another shell|command string/);
     }
-    // A positional argument reaches the inner shell as data, never as code.
     const command = fileActionCommand("sh -c 'cat \"$1\"' sh {{ absolute_path }}", "/p/x$(id)y");
     expect(words(command).map((word) => word.value)).toEqual(["sh", "-c", 'cat "$1"', "sh", "/p/x$(id)y"]);
-    // Single-level quoted words without command text stay allowed.
     for (const template of [
       'code "{{ absolute_path }}"',
       'code "--file={{ absolute_path }}"',
@@ -125,7 +123,6 @@ describe("pager commands", () => {
     ]) {
       expect(() => fileActionCommand(template, "/p/a"), template).toThrow();
     }
-    // Closed substitutions and quoted `$(` before the placeholder are fine.
     expect(fileActionCommand("cd $(pwd) && code {{ absolute_path }}", "/p/a")).toBe("cd $(pwd) && code '/p/a'");
     expect(fileActionCommand("echo '$(' {{ absolute_path }}", "/p/a")).toBe("echo '$(' '/p/a'");
   });

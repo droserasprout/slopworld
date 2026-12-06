@@ -86,15 +86,9 @@ pub(super) fn push_ro_binds(a: &mut Vec<String>, bind: &BindContext<'_>) {
     push_shadowed_ro(a, bind, |_| true);
 }
 
-/// Binds are emitted by kind, so a writable ancestor from one preset would hide a
-/// read-only descendant from another (`ro = ["~/.nuget/plugins"]` under `rw = ["~/.nuget"]`).
-/// Reapply those read-only paths so the narrower definition wins.
-///
-/// The source of a reapplied path lies inside a tree that agents can write, and bwrap
-/// follows links when it mounts. An agent could plant `plugins -> ../.ssh` there, and
-/// the next launch would mount the host target over the guest path the link resolves
-/// to. So a path is reapplied only while no component below its outermost writable
-/// ancestor is a link; otherwise it stays covered by the writable bind, as before.
+/// A writable ancestor's bind hides read-only descendants from other presets; reapply them.
+/// bwrap follows links agents could plant, so reapply only while no component below the
+/// outermost writable ancestor is a link.
 fn push_shadowed_ro(a: &mut Vec<String>, bind: &BindContext<'_>, keep: impl Fn(&str) -> bool) {
     for path in bind.ro.iter().filter(|path| keep(path)) {
         let outermost = bind
@@ -120,7 +114,6 @@ fn push_shadowed_ro(a: &mut Vec<String>, bind: &BindContext<'_>, keep: impl Fn(&
     }
 }
 
-/// Whether every component of `path` below `ancestor` exists and is not a link.
 fn plain_below(ancestor: &Path, path: &Path) -> bool {
     let Ok(rest) = path.strip_prefix(ancestor) else {
         return false;
@@ -236,7 +229,6 @@ fn push_mount(a: &mut Vec<String>, m: &ResolvedMount) {
     }
 }
 
-/// Push the fixed environment into `a` and return the descriptor's bwrap options.
 pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) -> Vec<String> {
     let EnvArgs {
         cfg,
@@ -263,10 +255,8 @@ pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) -> Vec<String> {
     push_args(a, &["--setenv", "COLORTERM", "truecolor"]);
     push_args(a, &["--setenv", "LESSUTFCHARDEF", &pane_less_utfchardef()]);
 
-    // Every value from here on can be secret: host and preset passthroughs (GH_TOKEN,
-    // ANTHROPIC_API_KEY, PGPASSWORD...), preset literals and the agent token. bwrap reads
-    // them from the launch secrets descriptor at this position, so the order below is
-    // still the precedence order; argv carries only the fixed values above.
+    // Every value from here on can be secret, so bwrap reads it from the launch secrets
+    // descriptor at this position; the order below is still the precedence order.
     push_args(a, &["--args", crate::sandbox::SECRET_ARGS_FD]);
     let mut d = Vec::new();
 

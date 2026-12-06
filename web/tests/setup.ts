@@ -1,7 +1,5 @@
-//! Vitest setup: an in-memory `localStorage`, emptied before every test.
-//!
-//! Node only provides one with `--localstorage-file`; without it every persistence
-//! path in the client would throw, be caught, and silently persist nothing.
+//! Vitest setup: an in-memory `localStorage`, emptied before every test. Without
+//! `--localstorage-file` Node has none and persistence would silently do nothing.
 
 import { beforeEach } from "vitest";
 

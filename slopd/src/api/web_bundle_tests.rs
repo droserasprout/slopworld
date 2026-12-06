@@ -71,7 +71,6 @@ fn hashed_assets_are_immutable_and_the_page_revalidates() {
     );
     assert_eq!(page.headers()[header::CACHE_CONTROL], "no-cache");
     assert!(page.headers().contains_key(header::ETAG));
-    // Only the page refuses framing; scripts need no such header.
     assert_eq!(page.headers()[header::X_FRAME_OPTIONS], "DENY");
     assert!(
         page.headers()[header::CONTENT_SECURITY_POLICY]

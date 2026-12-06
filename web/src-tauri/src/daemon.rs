@@ -85,10 +85,8 @@ async fn endpoint() -> Result<Endpoint> {
     Ok(Endpoint { base, token })
 }
 
-/// Only daemon API routes, relative to the endpoint base. The route is checked by
-/// segment and the query is kept as the typed client encoded it, so search text and
-/// file names may hold dots. URL parsing also resolves encoded dot segments, so the
-/// joined URL itself must stay under the mount's `api/`.
+/// Only daemon API routes. Segments are checked and the query kept as encoded; URL
+/// parsing resolves encoded dot segments, so the joined URL must stay under `api/`.
 fn api_route(base: &Url, path: &str) -> Result<Url> {
     let relative = path.strip_prefix('/').unwrap_or(path);
     let route = relative
@@ -124,12 +122,8 @@ pub struct Bridge {
     requests: Requests,
 }
 
-/// Cancellable HTTP requests by webview request ID. A cancel can reach the bridge
-/// before its request registers, so it leaves a mark the request finds. A cancel
-/// can also arrive after its request finished, and nothing consumes that mark, so a
-/// mark expires once its request would have timed out anyway. The bridge outlives
-/// page loads; each page starts its IDs at a random point (`transport/tauri.ts`) so
-/// a reload does not reuse a marked ID.
+/// Cancellable requests by webview ID. An early cancel leaves a mark that expires after
+/// the request timeout; pages start IDs at random so reloads avoid marked IDs.
 #[derive(Default)]
 struct Requests(Mutex<HashMap<u64, Cancel>>);
 
@@ -138,10 +132,8 @@ enum Cancel {
     Cancelled(Instant),
 }
 
-/// How long an unconsumed cancel mark waits for its request.
 const CANCEL_MARK_TTL: Duration = HTTP_TIMEOUT;
 
-/// Unregisters a cancellable request however it ends.
 struct Registered<'a> {
     requests: &'a Requests,
     id: u64,
@@ -183,8 +175,6 @@ impl Requests {
         expire_marks(&mut requests, now);
         match requests.remove(&id) {
             Some(Cancel::Running(cancel)) => drop(cancel.send(())),
-            // A request that has not started yet finds the mark; a finished one never
-            // comes back for it, so the mark expires.
             _ => {
                 requests.insert(id, Cancel::Cancelled(now));
             }
@@ -274,8 +264,7 @@ impl HttpFailure {
     }
 }
 
-/// Forward one Protobuf request. Raw body in, raw body out. With `x-request`, the
-/// webview can cancel it through `daemon_http_cancel`, which drops the daemon request.
+/// Forward one Protobuf request; with `x-request`, `daemon_http_cancel` can drop it.
 #[tauri::command]
 pub async fn daemon_http(
     request: Request<'_>,
@@ -348,8 +337,7 @@ async fn forward(request: &Request<'_>, bridge: &Bridge) -> Result<Response, Htt
         .request(method.clone(), url)
         .header("x-slop-token", endpoint.token)
         .header(reqwest::header::CONTENT_TYPE, PROTOBUF);
-    // The caller names a task identity; the daemon decides which routes read it and
-    // whether this credential may use it, as for browser requests.
+    // The daemon decides whether this credential may use the named task identity.
     if let Some(caller) = request.headers().get("x-slop-session") {
         outgoing = outgoing.header("x-slop-session", caller);
     }
@@ -560,7 +548,6 @@ mod tests {
         api_route(&base, "/ws").unwrap_err();
         api_route(&base, "/api/../secret").unwrap_err();
         api_route(&base, "http://evil/api/x").unwrap_err();
-        // URL parsing treats encoded dots as dot segments.
         for path in [
             "/api/%2e%2e/secret",
             "/api/.%2E/secret",
@@ -594,7 +581,6 @@ mod tests {
                 .path(),
             "/prefix/api/files/read"
         );
-        // A name that only contains dots is not a dot segment.
         api_route(&base, "/api/files/a..b").unwrap();
     }
 
@@ -609,7 +595,6 @@ mod tests {
 
         requests.cancel(2);
         assert!(requests.register(2).is_none());
-        // The mark is consumed: a later request with that ID runs.
         let (registered, _cancelled) = requests.register(2).unwrap();
         drop(registered);
         assert!(locked(&requests.0).is_empty());
@@ -621,7 +606,6 @@ mod tests {
         let start = Instant::now();
         let (registered, _cancelled) = requests.register_at(1, start).unwrap();
         drop(registered);
-        // The webview aborted before it saw the reply: the cancel finds nothing running.
         requests.cancel_at(1, start);
         assert!(
             requests.register_at(1, start).is_none(),
@@ -633,7 +617,6 @@ mod tests {
             .register_at(1, later)
             .expect("the late mark expired");
         drop(registered);
-        // Unconsumed marks do not pile up: any later call sweeps the expired ones.
         requests.cancel_at(2, start);
         requests.cancel_at(3, later);
         assert_eq!(locked(&requests.0).keys().copied().collect::<Vec<_>>(), [3]);

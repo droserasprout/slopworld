@@ -45,13 +45,12 @@ Project boards and archives share the SQLite database at `<DATA>/boards.sqlite3`
 | `<DATA>/worktrees/<id>.toml` | under `SLOPD_DATA` | Registered checkout records and phases. |
 | `<DATA>/tasks/<id>.toml` | under `SLOPD_DATA` | Complete task records; no runtime task journal. |
 | `<DATA>/credentials.toml` | under `SLOPD_DATA` | Agent identity credentials, mode `0600`. |
-| `<DATA>/browser-sessions.json` | under `SLOPD_DATA` | Paired browser sessions, mode `0600`. Holds token hashes, never tokens. |
+| `<DATA>/browser-sessions.json` | under `SLOPD_DATA` | Paired browser sessions as token hashes, mode `0600`. Deleting it signs every browser out. |
 | `<DATA>/workspace.save-journal` | under `SLOPD_DATA` | Pending transaction recovery; do not delete. |
 | `<DATA>/sessions/<state-id>/` | under `SLOPD_DATA` | Per-agent private state. The daemon assigns the opaque state ID at creation. |
 | `<DATA>/sessions/.trash/` | under `SLOPD_DATA` | Recoverable private-state trash. |
 | `<project_path>/.worktrees/<worktree-name>/` | `project.worktree_root` | Default managed checkout path. An explicit root uses `<root>/<project-name>/<worktree-name>/`. |
 | `<DATA>/jukebox.toml` | under `SLOPD_DATA` | Jukebox likes (`[[like]]` tables). |
-| `<DATA>/browser-sessions.json` | under `SLOPD_DATA` | Paired browser sessions. Deleting it signs every browser out. |
 
 See [Backup and recovery](../maintenance/backup-and-recovery.md) for backup scope.
 

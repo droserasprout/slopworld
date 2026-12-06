@@ -428,8 +428,7 @@ impl Workers {
         };
         session.worktree = worktree;
         let manager = self.clone();
-        // The checkout's fate follows the commit outcome inside the owned operation:
-        // a requester cancelled during commit must not remove a started worker's tree.
+        // Owned: a requester cancelled during commit must not remove a started worker's tree.
         self.sessions
             .owned_session_operation(Box::pin(async move {
                 let result = manager

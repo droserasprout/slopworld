@@ -217,8 +217,6 @@ test("a failed commit keeps the typed message, and the retry checks what the fie
     await expect(dialog.locator(".status-line.error")).toBeVisible();
     await expect(field).toHaveValue("First careful message");
 
-    // The retry checks exactly the text the field shows: an emptied field is refused,
-    // not committed with the earlier hidden message.
     await git("add", "prompt-draft.txt");
     await field.fill("");
     await dialog.getByRole("button", { name: "Commit" }).click();

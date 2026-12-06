@@ -28,9 +28,8 @@ impl Services {
     pub(crate) async fn set_usage(&self, snap: crate::usage::Snapshot) {
         {
             let mut cur = self.usage.write().await;
-            // Clients age rows from each provider's fetch time and have no other refresh,
-            // so a newer provider poll is published even when its figures are unchanged.
-            // The overall `fetched_ms` alone advances every loop and is not.
+            // Clients age rows from each provider's fetch time, so a newer poll is published even
+            // when its figures are unchanged.
             if cur.same_readout(&snap) && cur.source_fetched_ms == snap.source_fetched_ms {
                 *cur = snap;
                 return;

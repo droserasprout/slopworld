@@ -51,10 +51,7 @@ impl ScreenDeltas {
         self.panes.len()
     }
 
-    /// Subscriptions change outside the sink lock, so a send for this pane may still be
-    /// in flight. Its commit must not restore the old baseline over the restart; the
-    /// client keeps decoding against every frame it receives, so a complete frame next
-    /// is always safe.
+    /// A send may still be in flight; its commit must not restore the old baseline.
     fn unstage(&mut self, name: &str) {
         if self
             .pending
@@ -99,8 +96,7 @@ impl ScreenDeltas {
         Some(view)
     }
 
-    /// The staged frame reached the sink. A pane unsubscribed or restarted meanwhile
-    /// keeps that state.
+    /// The staged frame reached the sink; an unsubscribe or restart meanwhile wins.
     pub(super) fn commit(&mut self) {
         if let Some((name, baseline)) = self.pending.take()
             && let Some(slot) = self.panes.get_mut(&name)

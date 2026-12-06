@@ -199,9 +199,6 @@ pub(super) fn pause_removal() {
     }
 }
 
-/// Removing a large tree must not hold the exclusive session boundary: only the
-/// renames that detach it do. The detached entry is gone from inventory and restore
-/// while removal is still running.
 #[tokio::test]
 async fn deletion_removes_detached_trees_without_holding_the_session_boundary() {
     let Some(_) = crate::test_support::isolated() else {
@@ -324,7 +321,6 @@ async fn delete_archive(owner: &Application, empty_all: bool, key: &str) -> Resu
     }
 }
 
-/// The root bearer as `auth` admits it now.
 fn root(application: &Application) -> Requester {
     Requester {
         cap: Cap::Root,
@@ -332,9 +328,6 @@ fn root(application: &Application) -> Requester {
     }
 }
 
-/// A deletion admitted before a token rotation or a credential revocation, and queued
-/// behind a held session boundary meanwhile, must refuse once it gets the boundary and
-/// leave the entry where it was.
 #[tokio::test]
 async fn deletion_queued_behind_the_boundary_refuses_a_credential_revoked_meanwhile() {
     let Some(_) = crate::test_support::isolated() else {
@@ -374,8 +367,7 @@ async fn deletion_queued_behind_the_boundary_refuses_a_credential_revoked_meanwh
         let (request,) = application
             .sessions
             .session_operation(async {
-                // The spawned request does not inherit this scope, so it queues for
-                // the boundary until the scope ends.
+                // The spawned request does not inherit this scope, so it queues for the boundary.
                 let owner = application.clone();
                 let request = tokio::spawn(async move {
                     if empty_all {
@@ -394,7 +386,6 @@ async fn deletion_queued_behind_the_boundary_refuses_a_credential_revoked_meanwh
                 } else {
                     revoked.store(true, std::sync::atomic::Ordering::Release);
                 }
-                // Hand the queued request out before releasing the held boundary.
                 (request,)
             })
             .await;
@@ -476,7 +467,6 @@ async fn canceled_blocking_cleanup_excludes_restore_until_deletion_finishes() {
             .unwrap();
         assert!(result.is_err(), "restore must see the completed deletion");
         assert!(!archived.exists());
-        // Nobody awaits the detachment any more; dropping it still removes the tree.
         let detached = crate::sandbox::state_root().join(".deleting");
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
             while std::fs::read_dir(&detached).unwrap().count() > 0 {

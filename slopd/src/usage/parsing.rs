@@ -114,7 +114,6 @@ pub(super) fn parse(v: &Value, plan: String) -> Snapshot {
     parse_at(v, plan, unix_ms())
 }
 
-/// Parse a body fetched at `fetched_ms`, which may be a shared cache entry's fetch time.
 pub(super) fn parse_at(v: &Value, plan: String, fetched_ms: u64) -> Snapshot {
     let mut windows = Vec::new();
 

@@ -119,7 +119,6 @@ function FilesTab() {
     repos(), checkoutHeadings(scopes(), (scope) => app.services.git.branch(scope) ?? scope.branch)
   );
   onSettled(() => library.items.retain());
-  // Expanded folders list again only while the page is shown.
   onSettled(() =>
     visiblePoll(hub.page, POLL_MS, () => {
       if (hub.connected) files.refresh();

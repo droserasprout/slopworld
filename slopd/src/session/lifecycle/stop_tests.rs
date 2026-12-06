@@ -306,7 +306,6 @@ async fn stop_refuses_when_tmux_cannot_list_sessions_and_keeps_the_live_credenti
         .await
         .unwrap();
 
-    // A broken tmux binary must not read as "agent has stopped".
     manager.tmux.fail_next_list_for_test();
     manager.stop("agent").await.unwrap_err();
 

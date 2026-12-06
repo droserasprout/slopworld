@@ -21,8 +21,7 @@ pub(crate) fn normalize_path(path: &Path) -> PathBuf {
     out
 }
 
-/// Request paths name literal entries chosen in Files: `$`, `~` and whitespace are part
-/// of the filename, never configuration expressions.
+/// Request paths are literal filenames: `$`, `~` and whitespace never expand.
 pub(crate) fn absolute_path(raw: &str) -> Result<PathBuf> {
     if raw.trim().is_empty() {
         bail!("Enter a path for the file action.");

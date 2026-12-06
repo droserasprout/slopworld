@@ -140,9 +140,8 @@ export function promptText(options: TextPromptOptions): () => void {
 function TextForm(props: { options: TextPromptOptions; close: () => void }) {
   const [error, setError] = createSignal<string | null>(null);
   const submit = useSubmission();
-  // The field shows this draft: `disabled` shares the input's grouped binding, so a
-  // seed-only `initial` would be written back over the typed text while busy, and a
-  // failed submit would leave an empty field that still submits the hidden draft.
+  // The field binds this draft: a seed-only `initial` would overwrite typed text while
+  // busy (`disabled` shares the binding) and diverge from what submits.
   const [draft, setDraft] = createSignal(props.options.initial ?? "");
   const accept = () => {
     const text = draft();

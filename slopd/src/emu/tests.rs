@@ -253,7 +253,6 @@ fn scrolled_output_keeps_the_rows_that_only_moved() {
     let mut e = SessionEmu::new(20, 4);
     e.feed(b"one\r\ntwo\r\nthree\r\nfour");
     let first = e.render();
-    // A line of output at the bottom scrolls the screen, which damages it fully.
     e.feed(b"\r\nfive");
     let second = e.render();
     assert_eq!(second.scrolled, first.scrolled + 1);
@@ -264,7 +263,6 @@ fn scrolled_output_keeps_the_rows_that_only_moved() {
         );
     }
     assert_eq!(second.content_hash, benchmark_content_hash(&second.lines));
-    // Rows that changed in place are still read again.
     e.feed(b"\x1b[1;1HXX\r\nsix");
     let third = e.render();
     assert!(!Arc::ptr_eq(&second.lines[0], &third.lines[0]));
@@ -822,10 +820,8 @@ fn kitty_payloads_never_enter_osc_or_tmux_titles() {
 #[test]
 fn an_unterminated_control_string_ends_at_the_next_escape_like_tmux() {
     let mut e = SessionEmu::new(40, 3);
-    // A truncated Kitty query, then ordinary colored output: tmux shows the output.
     e.feed(b"\x1b_Gi=1;abc");
     e.feed(b"\x1b[31mvisible\x1b[0m");
-    // ESC X (SOS) opened by an ESC that ended a PM string is itself ended by ESC.
     e.feed(b"\r\n\x1b^pm\x1bXsos\x1b[1mnext");
     let frame = e.render();
     assert!(frame.lines.iter().any(|line| line.contains("visible")));
@@ -837,7 +833,6 @@ fn an_unterminated_control_string_ends_at_the_next_escape_like_tmux() {
             .all(|line| !line.contains("abc") && !line.contains("pm") && !line.contains("sos"))
     );
 
-    // Inside a tmux title, the interrupted string returns to the title body.
     e.feed(b"\x1bkbuild\x1b_Gjunk\x1bk ready\x1b\\after");
     let frame = e.render();
     assert!(frame.lines.iter().any(|line| line.contains("after")));

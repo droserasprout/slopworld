@@ -1,8 +1,5 @@
-//! Native Markdown reader. markdown-it builds the HTML and `sanitize.ts` keeps the
-//! display subset, with addresses only on HTML links and images. Checkout images load
-//! through the daemon as the reader scrolls to them; web and data images do not load.
-//! Links open checkout files in the reader, external pages in the browser, and
-//! `#section` scrolls within the document. No click in the document navigates the app.
+//! Native Markdown reader over `sanitize.ts`. Checkout images load lazily through the
+//! daemon; no click in the document navigates the app.
 
 import { createEffect, onSettled } from "solid-js";
 import { type AppContext, useApp } from "../../app/context";
@@ -39,8 +36,7 @@ export function MarkdownPreview(props: PreviewProps) {
 
   let stopImages: (() => void) | undefined;
   let stopCode: (() => void) | undefined;
-  // The newest highlighter, handed over by its effect's compute; `built` once a
-  // document exists to paint.
+  // Newest highlighter from its effect's compute; `built` once a document exists.
   let highlighter: CodeHighlighter | undefined;
   let built = false;
   const paintCode = () => {
@@ -65,12 +61,10 @@ export function MarkdownPreview(props: PreviewProps) {
     () => props.highlight,
     (highlight) => {
       highlighter = highlight;
-      // Before the first document, its effect paints with this highlighter.
       if (built) paintCode();
     },
   );
 
-  // Every click on a link stays in the app: the reader decides where it leads.
   function onClick(event: MouseEvent): void {
     const link = (event.target as Element | null)?.closest?.("a");
     if (!link || !root.contains(link)) return;
@@ -132,8 +126,7 @@ function drawTasks(root: HTMLElement): void {
 }
 
 /**
- * Load each checkout image as it nears the viewport, at most two at a time. Object URLs
- * and pending reads die with the document; any other image keeps its alt text.
+ * Load checkout images near the viewport, two at a time; URLs and reads die with the document.
  */
 function loadImages(app: AppContext, root: HTMLElement, target: FileTarget): () => void {
   const urls: string[] = [];

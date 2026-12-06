@@ -13,8 +13,7 @@ export function Terminal() {
   const c = controls();
   const layers = useValue(useApp().services.preferences.layers);
   const font = useValue(terminalFontPreference);
-  // The page's light or dark mode as `applyAppearance` decides it, tracked: the
-  // OS scheme flips the preview under "system" without a preference change.
+  // Tracked: under "system" the OS scheme flips the preview without a preference change.
   const systemLight = useValue(systemPrefersLight());
   const theme = () => terminalPalette(layers().shared, lightMode(layers().shared, systemLight())).theme;
   const cursor = () => c.read("shared", "terminalCursor");

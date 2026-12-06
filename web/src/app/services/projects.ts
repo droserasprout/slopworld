@@ -77,10 +77,8 @@ export class ProjectsService {
       this.projectFilter.set(next);
       this.#selectScopes();
     });
-    // The pushed list has no worktrees: a push still reads them, so the connect
-    // snapshot's push is the only read a connect needs. The daemon pushes `projects`
-    // after every change to its worktree records (create, remove, rename), so other
-    // clients' checkouts follow without a poll.
+    // The pushed list has no worktrees, so a push triggers a read. The daemon pushes
+    // `projects` after every worktree change, so no poll is needed.
     this.catalog = new Resource<ProjectEntry[]>(hub, {
       refreshOn: ["projects"],
       snapshot: true,
@@ -278,7 +276,6 @@ export class ProjectsService {
     const visible = catalog.filter(({ project }) => filter === null || (!!project.id && filter.includes(project.id)));
     if (!visible.length) return "No projects match the sidebar filter.";
     if (visible.some((entry) => entry.error)) return "Unable to load checkouts. Check the project filter for details.";
-    // The daemon's transient phases: a checkout being created or moved becomes ready.
     if (
       visible.some((entry) =>
         entry.worktrees.some((tree) => tree.phase === "allocating" || tree.phase === "relocating"),

@@ -68,11 +68,10 @@ host, outside the agent's sandbox. Commands can use `{{ absolute_path }}` and
 `{{ relative_path }}` for the selected path. Each placeholder becomes one quoted
 argument, even inside your own quotes, so a file name never runs as a command.
 
-That quoting holds for one shell only. A command string that another shell parses
-again would receive the path as code, so these templates are refused: a placeholder
-inside `sh -c '…'`, `bash -c "…"` or any quoted text with spaces, inside `$(…)` or
-backquotes, or after `ssh`, `eval` or `watch`. Pass the path to the inner shell as
-an argument instead, where it stays data:
+A second shell would parse the path as code, so commands are refused when a
+placeholder sits inside `sh -c '…'`, `bash -c "…"` or other quoted text with spaces,
+inside `$(…)` or backquotes, or after `ssh`, `eval` or `watch`. Pass the path to the
+inner shell as an argument instead:
 
 ```sh
 kitty -e sh -c 'nvim "$1"' sh {{ absolute_path }}
@@ -104,8 +103,8 @@ interval for work tied to daemon startup or timer activation.
 Durations accept `s`, `min`, `h`, and `d`, including combinations such as `1h 30min`.
 Use a duration between one second and 366 days. The first interval occurs after a
 full duration. Activation delays and intervals restart when you enable the Timer,
-change its trigger, schedule, or time zone, or restart the daemon. Editing its action,
-prompt, target, or project, or renaming what it references, keeps the schedule. A startup timer enabled after its startup deadline
+change its trigger, schedule, or time zone, or restart the daemon; other edits keep
+the schedule. A startup timer enabled after its startup deadline
 runs on the next scheduler check. One-shot timers remain enabled with status **Elapsed**
 after their attempt; disable and enable them to arm them again.
 
@@ -125,9 +124,8 @@ deadline unchanged. Check its details for the last attempt, outcome, and next oc
 The daemon schedules Timers independently of clients, checking at approximately
 one-second resolution. Calendar schedules use wall time; delays and intervals use
 elapsed monotonic time, unaffected by system clock corrections. Prompt actions skip
-busy, stopped, shell, and unready targets. A calendar time reached while a scheduler check
-is delayed still runs once if the check comes within five minutes. Missed calendar minutes
-are not replayed after downtime or longer gaps;
+busy, stopped, shell, and unready targets. A calendar time runs once if a delayed check
+reaches it within five minutes; longer gaps and downtime are not replayed;
 relative timers start fresh after daemon restart. A delayed interval check makes at
 most one attempt and preserves its original cadence. Multiple Timers due in one
 scheduler pass submit at most one prompt to the same agent.

@@ -52,9 +52,8 @@ fn trash_root() -> PathBuf {
     state_root().join(".trash")
 }
 
-/// Daemon-owned staging for deletions: entries are renamed here under the session
-/// boundary and removed after it. Same filesystem as the state they leave, so the
-/// rename is atomic; inventory, identities and restore never look inside.
+/// Staging for deletions: entries are renamed here under the session boundary and removed
+/// after it. Same filesystem, so the rename is atomic; inventory and restore never look inside.
 const DETACHED: &str = ".deleting";
 
 fn detached_root() -> PathBuf {
@@ -100,10 +99,8 @@ pub(crate) fn direct_child(root: &Path, key: &str) -> Result<PathBuf> {
     Ok(root.join(name))
 }
 
-/// Stored entries already detached from inventory and restore, waiting for removal.
-/// Removing them needs no session boundary: nothing else names this directory.
-/// Dropping it unremoved (a cancelled requester, a later rename that failed) still
-/// removes the tree, on its own thread when a runtime is running.
+/// Entries detached from inventory and restore, removed without the session boundary.
+/// Dropping it unremoved still removes the tree, on its own thread under a runtime.
 #[must_use = "detached state is removed on a background thread when dropped"]
 pub(crate) struct Detached {
     dir: Option<PathBuf>,
@@ -137,9 +134,8 @@ impl Drop for Detached {
     }
 }
 
-/// Remove detached entries on an unjoined OS thread, never the runtime's blocking pool:
-/// runtime shutdown waits for that pool, and a large tree must not hold up a daemon
-/// stop. Process exit abandons the removal; the next start sweeps what is left.
+/// Remove on an unjoined OS thread, not the blocking pool that runtime shutdown waits for.
+/// Process exit abandons the removal; the next start sweeps what is left.
 pub(crate) fn remove_in_background(detached: Vec<Detached>) {
     if detached.is_empty() {
         return;
@@ -171,8 +167,7 @@ fn spawn_removal(remove: impl FnOnce() + Send + 'static) {
 #[cfg(test)]
 static REMOVAL_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Remove one detached directory. What survives stays in `.deleting`, out of inventory,
-/// so the error names it and says when it is retried.
+/// Remove one detached directory; leftovers stay in `.deleting` for the startup sweep.
 fn remove_detached_dir(dir: &Path) -> Result<()> {
     remove_stored_path(dir).with_context(|| {
         format!(
@@ -182,7 +177,6 @@ fn remove_detached_dir(dir: &Path) -> Result<()> {
     })
 }
 
-/// A fresh, empty staging directory for one deletion.
 fn detach_into() -> Result<PathBuf> {
     let root = detached_root();
     std::fs::create_dir_all(&root).with_context(|| format!("making {}", root.display()))?;
@@ -213,8 +207,7 @@ fn detach(paths: impl IntoIterator<Item = PathBuf>) -> Result<Detached> {
     Ok(detached)
 }
 
-/// Deletions a previous run detached but did not finish. Listing them up front lets
-/// their removal run beside requests that detach new ones. Startup only.
+/// Deletions a previous run detached but did not finish. Startup only.
 pub(crate) fn leftover_detachments() -> Result<Vec<Detached>> {
     let root = detached_root();
     let entries = match std::fs::read_dir(&root) {
@@ -260,9 +253,8 @@ pub(crate) fn detach_stored_state(
     detach([path])
 }
 
-/// Remove a stored entry: a symlink itself, never its target, or a whole tree. Tools
-/// leave owner-read-only directories behind (Go's module cache, `chmod -R a-w`); like
-/// `go clean -modcache`, give the owner access to such directories and retry once.
+/// Remove a stored entry: a symlink itself, never its target, or a whole tree. Like
+/// `go clean -modcache`, give the owner access to read-only directories and retry once.
 fn remove_stored_path(path: &Path) -> Result<()> {
     let meta =
         std::fs::symlink_metadata(path).with_context(|| format!("reading {}", path.display()))?;
@@ -279,15 +271,13 @@ fn remove_stored_path(path: &Path) -> Result<()> {
     .with_context(|| format!("removing {}", path.display()))
 }
 
-/// Best effort: add owner rwx to every directory in the tree so its entries can be
-/// listed and unlinked. Whatever stays denied surfaces in the retried removal.
+/// Best effort: give the owner rwx on every directory; what stays denied fails the retry.
 fn grant_owner_access(dir: &Path) {
     grant_owner_access_at(None, dir);
 }
 
-/// Each directory is opened `O_NOFOLLOW` relative to its parent's descriptor and
-/// changed through that descriptor, so a symlink swapped in after the parent was
-/// listed is refused, never followed to a directory outside the tree.
+/// Each directory is opened `O_NOFOLLOW` relative to its parent and changed through that
+/// descriptor, so a symlink swapped in is refused, never followed.
 fn grant_owner_access_at<P: ?Sized + nix::NixPath>(parent: Option<std::os::fd::RawFd>, name: &P) {
     use nix::fcntl::{OFlag, openat};
     use nix::sys::stat::{Mode, fchmod, fstat};
@@ -304,9 +294,8 @@ fn grant_owner_access_at<P: ?Sized + nix::NixPath>(parent: Option<std::os::fd::R
     let mode = stat.st_mode & 0o7777;
     if mode & 0o700 != 0o700 {
         let granted = Mode::from_bits_truncate(mode | 0o700);
-        // An O_PATH descriptor cannot be fchmod'ed. A readable directory reopens
-        // through it; an unreadable one changes through its /proc link, which names
-        // this same inode rather than resolving the path again.
+        // O_PATH descriptors cannot be fchmod'ed: reopen a readable directory through it, else
+        // use its /proc link, which names the same inode.
         let readable = openat(
             Some(handle.as_raw_fd()),
             ".",
@@ -385,7 +374,6 @@ pub(crate) fn retained_state_identities() -> Result<std::collections::HashSet<St
     Ok(ids)
 }
 
-/// Detach every entry in the daemon's trash directory for removal.
 /// Keep the trash directory for subsequent resets.
 pub(crate) fn detach_trash() -> Result<Detached> {
     let root = trash_root();

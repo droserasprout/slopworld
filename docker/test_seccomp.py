@@ -36,7 +36,6 @@ def test_the_kernel_keyring_stays_blocked(name):
     ],
 )
 def test_privileged_syscalls_need_capabilities_the_container_drops(name, capability):
-    # compose.yaml drops every capability these rules would require.
     assert name not in unconditional_allows()
     compose = (Path(__file__).with_name('compose.yaml')).read_text()
     assert 'cap_drop: [ALL]' in compose

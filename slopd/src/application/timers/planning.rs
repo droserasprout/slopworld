@@ -10,9 +10,7 @@ pub(super) struct Plan {
     pub(super) action: TimerCfg,
 }
 
-/// A calendar occurrence stays eligible this long after its minute when scheduler
-/// checks are delayed (a long session operation, a brief suspend). Longer gaps count
-/// as downtime and are not replayed.
+/// Grace for delayed checks; longer gaps are downtime and are not replayed.
 pub(super) const CALENDAR_GRACE_SECS: u64 = 300;
 
 pub(super) fn scheduled(
@@ -26,8 +24,7 @@ pub(super) fn scheduled(
     let (due, scheduled_at) = if let Some(deadline) = active.next {
         (elapsed >= deadline, deadline)
     } else if let Some(checked) = previous_check.filter(|_| calendar) {
-        // At most one occurrence after the previous check, the activation, and the
-        // last claim; no downtime backlog. A check never sees a minute twice.
+        // At most one occurrence, after the last check, the activation, and the last claim.
         let after = checked
             .max(now.saturating_sub(CALENDAR_GRACE_SECS))
             .max(active.calendar_after)

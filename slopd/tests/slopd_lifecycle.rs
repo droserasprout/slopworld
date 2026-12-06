@@ -68,9 +68,7 @@ impl Daemon {
                 .env_remove("OPENROUTER_API_KEY")
                 .env("NO_PROXY", "*")
                 .env("no_proxy", "*")
-                // A startup error exits by printing an anyhow report. With a backtrace
-                // requested, that means symbolizing the ~370 MB debug binary first: 30x the
-                // exit time, and many seconds on a loaded machine.
+                // Symbolizing a debug-binary backtrace makes startup errors slow.
                 .env_remove("RUST_BACKTRACE")
                 .env_remove("RUST_LIB_BACKTRACE")
                 .stdin(Stdio::null())

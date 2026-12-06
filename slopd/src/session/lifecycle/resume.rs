@@ -31,8 +31,8 @@ pub(super) fn has_history(command: &str, session: &SessionCfg) -> bool {
     history_dir(&root, relative).is_some_and(|path| conversation_files(&path, 0, &mut 10_000))
 }
 
-/// The agent owns its private `home`: a link at any level (`home/.claude`) could point
-/// discovery at a host tree, so each component must be a real directory.
+/// The agent controls its `home`, so every component must be a real directory: a
+/// link could point discovery at a host tree.
 fn history_dir(root: &Path, relative: &str) -> Option<std::path::PathBuf> {
     let mut path = root.to_path_buf();
     for component in Path::new(relative).components() {

@@ -223,7 +223,6 @@ fn task_commands_use_the_worker_task_id_when_id_is_omitted() {
             id: "task-7".into()
         }))
     );
-    // A worker waiting on or canceling its own assignment would deadlock or abandon it.
     for command in ["task wait", "task cancel"] {
         let error = parse_command_with_task_id(&words(command), task_id).unwrap_err();
         assert!(
@@ -614,7 +613,6 @@ fn task_completion_treats_only_known_terminal_states_as_final() {
             .unwrap()
         );
     }
-    // A status added by a newer daemon keeps an older waiter waiting.
     assert!(!task_is_terminal(&json!({ "task": { "status": "stalled" } })).unwrap());
     assert_eq!(
         task_is_terminal(&json!({})).unwrap_err(),
@@ -1460,7 +1458,6 @@ fn wait_rereads_a_rotated_token_and_stops_on_an_unchanged_one() {
     let retried = requests.find("x-slop-token: rotated\r\n").unwrap();
     assert!(refused < retried, "{requests}");
 
-    // The descriptor already holds the refused token, so the refusal is final.
     let (mut endpoint, server) =
         http_fixture::serve("401 Unauthorized", r#"{"error":"bad token"}"#);
     std::fs::write(
@@ -1475,7 +1472,6 @@ fn wait_rereads_a_rotated_token_and_stops_on_an_unchanged_one() {
     );
     server.join().unwrap().unwrap();
 
-    // Environment credentials cannot be re-read.
     let (endpoint, server) = http_fixture::serve("401 Unauthorized", r#"{"error":"bad token"}"#);
     assert_eq!(
         wait_for_task(&endpoint, "caller", "t1", Duration::ZERO).unwrap_err(),
@@ -1503,7 +1499,6 @@ fn wait_reports_the_last_status_when_the_task_is_removed_mid_wait() {
         "{error}"
     );
 
-    // A task that never existed keeps the daemon's refusal.
     let (endpoint, server) = serve("404 Not Found", r#"{"error":"Task t1 was not found."}"#);
     let error = wait_for_task(&endpoint, "caller", "t1", Duration::ZERO).unwrap_err();
     server.join().unwrap().unwrap();
@@ -1613,8 +1608,7 @@ fn card_links_post_the_resolved_card_id_for_a_case_insensitive_key() {
 
 #[test]
 fn wait_waits_for_the_descriptor_rewrite_after_a_rotation_401() {
-    // The daemon publishes the rotated token before rewriting the descriptor, so the
-    // first re-read still holds the refused token.
+    // The first re-read still holds the refused token.
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("local.toml");
     let (mut endpoint, server) = http_fixture::serve_sequence(vec![

@@ -90,7 +90,6 @@ fn list(config: &Path) -> Result<String, String> {
         if validate_endpoint_name(name).is_err() {
             continue;
         }
-        // One unreadable descriptor must not hide the others.
         match load(&path).and_then(|peer| normalize_url(&peer.url)) {
             Ok(url) => output.push_str(&format!("{name}\t{url}\n")),
             Err(error) => eprintln!("skipping {name}: {error}"),

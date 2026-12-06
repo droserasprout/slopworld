@@ -115,8 +115,7 @@ function BoardView(props: ViewProps) {
       move.kind === "card"
         ? { kind: "card", card: move.id, column: move.column, before: move.before }
         : { kind: "column", column: move.id, before: move.before };
-    // One move saves at a time: a drop that lands while another saves would replace
-    // its optimistic view and then fail, so it is refused before it shows.
+    // One move saves at a time: a concurrent drop would clobber the optimistic view.
     if (unchanged(next) || service.busy.get()) return;
     setPending(next);
     const body: BoardChange =

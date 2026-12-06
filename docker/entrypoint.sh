@@ -12,8 +12,7 @@ fail() {
     exit 1
 }
 
-# True when the path and every parent below the home are real directories, so a
-# symlink left by an earlier run of this container is never followed as root.
+# Real directories up to the home, so root never follows a planted symlink.
 image_directory() {
     path=$1
     while [ "$path" != "$home" ]; do
@@ -33,9 +32,7 @@ if [ "$(/usr/bin/id -u)" -eq 0 ]; then
     case "$PGID" in
         ''|*[!0-9]*|0*) fail "PGID must be a non-root decimal GID" ;;
     esac
-    # A container engine socket would hand every agent control of the host.
-    # Matching the mount source and target names is best effort: a socket whose
-    # source and target are both renamed is not recognized.
+    # An engine socket hands agents the host. Best effort: matches by name only.
     if /usr/bin/grep -Eq ' [^ ]*/(docker|podman|containerd|crio)\.sock ' /proc/self/mountinfo; then
         fail "refusing to run with a Docker socket mounted"
     fi
@@ -47,9 +44,7 @@ if [ "$(/usr/bin/id -u)" -eq 0 ]; then
     /usr/sbin/usermod -o -u "$PUID" -g "$PGID" -d /nonexistent slop
     /usr/sbin/usermod -d /home/slop slop
     /usr/bin/chown "$PUID:$PGID" /home/slop
-    # The image creates these directories for the build UID. Credential files are
-    # mounted inside them, so a renumbered account must own them to write its
-    # sessions and settings beside the mount. Mount points keep host ownership.
+    # Credentials mount inside these; the renumbered account must own them.
     for dir in .cache .claude .codex .config .config/gh .config/opencode .config/slopworld \
         .local .local/bin .local/share .local/share/opencode .local/share/slopworld \
         .local/state .local/state/opencode .pi .pi/agent .ssh; do
@@ -61,9 +56,7 @@ if [ "$(/usr/bin/id -u)" -eq 0 ]; then
         --bounding-set=-all --inh-caps=-all --ambient-caps=-all -- "$0" "$@"
 fi
 
-# The image environment stays safe for root (Docker's default exec user), so
-# slop's home, tools and XDG directories are selected only for this account.
-# XDG directories an operator set (compose `environment:`) are kept.
+# For slop only, so the image environment stays root-safe; operator XDG values win.
 export HOME=/home/slop USER=slop LOGNAME=slop PATH="/home/slop/.local/bin:$PATH"
 : "${XDG_CACHE_HOME:=/home/slop/.cache}" "${XDG_CONFIG_HOME:=/home/slop/.config}"
 : "${XDG_DATA_HOME:=/home/slop/.local/share}" "${XDG_STATE_HOME:=/home/slop/.local/state}"
@@ -96,8 +89,6 @@ if [ ! -f "$config/config.toml" ]; then
         echo "slopd-entrypoint: created $config/config.toml with a random token"
     fi
 fi
-# TOML accepts basic and literal strings. A loopback bind is unreachable
-# through the published port.
 bind='^[[:space:]]*bind[[:space:]]*=[[:space:]]*'
 if grep -Eq "$bind" "$config/config.toml"; then
     if ! grep -Eq "$bind([\"][^\"]*|'[^']*):$port[\"']" "$config/config.toml"; then

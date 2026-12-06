@@ -31,10 +31,7 @@ export interface ResourceOptions<T, C extends EventCase = EventCase> {
    * read it): skip the HTTP read on connect unless no value arrives meanwhile.
    */
   snapshot?: boolean;
-  /**
-   * Refresh after every reconnect (the default). A value whose reads depend on another
-   * resource opts out and lets that owner refresh it once its own value is current.
-   */
+  /** Refresh after every reconnect (default); dependents opt out and let their owner refresh them. */
   connectRefresh?: boolean;
 }
 
@@ -97,7 +94,6 @@ export class Resource<T, C extends EventCase = EventCase> {
     return this.#settled(run);
   }
 
-  /** Wait for `run`, then for every newer read that superseded it meanwhile. */
   async #settled(run: Promise<void>): Promise<void> {
     let last = run;
     await last;
@@ -142,7 +138,6 @@ export class Resource<T, C extends EventCase = EventCase> {
           const direct = this.options.applyPush?.(kind, pushed);
           if (direct !== undefined) this.publish(direct);
           else {
-            // The push is the snapshot the connect waits for; its read is now running.
             this.#cancelSnapshotWait();
             void this.refresh();
           }

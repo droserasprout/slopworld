@@ -267,8 +267,7 @@ fn validate_preset_paths(
                         p.name
                     );
                 }
-                // A private copy mirrors the literal host spelling, so `..` has no copy and
-                // the launch could not overlay it. Seed, skip and shared paths normalize.
+                // Private copies mirror the literal spelling, so `..` cannot be overlaid.
                 if kind == "private"
                     && Path::new(&expanded)
                         .components()

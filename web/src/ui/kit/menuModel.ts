@@ -55,7 +55,6 @@ function findSelectable(items: readonly MenuItem[], start: number, step: 1 | -1)
   return -1;
 }
 
-/** The first selectable checked row; -1 when there is none. */
 function checkedRow(items: readonly MenuItem[]): number {
   return items.findIndex((item) => selectable(item) && isChecked(item) === true);
 }
@@ -171,8 +170,7 @@ export class MenuTree {
     const direction = delta < 0 ? -1 : 1;
     let steps = Math.abs(delta);
     if (!selectable(level.items[level.selected])) {
-      // With no selection, the first arrow moves off the checked row (a selector's
-      // current value, like a native select), else lands on the nearest end.
+      // With no selection, the first arrow moves off the checked row, like a native select.
       const current = checkedRow(level.items);
       if (current >= 0) level.selected = current;
       else {

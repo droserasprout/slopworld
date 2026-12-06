@@ -6,10 +6,8 @@
 //! - then one header per project, A to Z by ordinal name, including empty projects;
 //! - inside a group: workers whose parent is not shown, then shells and errands by
 //!   name, then agents by natural name, each followed by its nested workers.
-//! A worker nests under its parent only when that parent is shown and is a
-//! configured agent (not a worker, shell, errand or session without `launch.agent`);
-//! otherwise it belongs to its own project. Header counts take every saved project
-//! session that is not a host, errand or worker, with or without `launch.agent`.
+//! Workers nest only under a shown configured agent. Header counts take saved project
+//! sessions other than hosts, errands and workers.
 //!
 //! Open panes: every non-terminal pane in workspace order, in an Open section above
 //! the sessions (terminal panes are their session rows). File readers and diffs
@@ -42,7 +40,6 @@ export function isReaderSession(session: SessionView): boolean {
   return session.intent === "view" || session.intent === "edit" || session.intent === "diff" || !!session.reader?.path;
 }
 
-/** A configured agent: sorted after shells, and the only parent workers nest under. */
 function isConfiguredAgent(session: SessionView): boolean {
   return !session.host && !session.ephemeral && !session.worker?.enabled && !!session.launch?.agent;
 }
@@ -147,8 +144,7 @@ export function agentTree({
             .map((worker) => node(worker, depth + 1)),
   });
 
-  // Count saved sessions per project (no hosts, errands or workers) over the whole
-  // catalog, filtered or not.
+  // Count over the whole catalog, filtered or not.
   const active = new Map<string, number>();
   const total = new Map<string, number>();
   for (const session of rows) {

@@ -66,8 +66,6 @@ fn only_globally_routable_unicast_addresses_are_public() {
     }
 }
 
-/// ureq resolves the proxy with its own URI. A target on the proxy's host that only
-/// defaults to the proxy's port, or uses another scheme, is filtered like any other.
 #[test]
 fn only_the_proxy_uri_itself_skips_the_address_filter() {
     let config = ureq::Agent::config_builder()
@@ -104,7 +102,6 @@ fn only_a_catalog_url_that_names_a_local_host_reaches_local_addresses() {
     ] {
         assert_eq!(Reach::of_station(local), Reach::Local, "{local}");
     }
-    // The built-in OST and the stations the shipped docs and real catalogs use are public.
     for public in [
         "https://slopworld.space/ost/ost.m3u",
         "https://stream.radioparadise.com/mp3-192",
@@ -140,7 +137,6 @@ fn a_public_station_keeps_only_public_addresses_and_refuses_when_none_remain() {
     );
 }
 
-/// A public playlist names an entry on this host; opening it must never connect.
 #[test]
 fn a_public_playlist_entry_on_a_local_address_is_refused_before_connecting() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -155,7 +151,6 @@ fn a_public_playlist_entry_on_a_local_address_is_refused_before_connecting() {
     let reach = Reach::of_station(PLAYLIST);
     assert_eq!(reach, Reach::Public);
 
-    // The relay and recognition open an entry with the catalog URL's reach.
     for entry in &entries {
         let http = StationHttp::new(
             reach,
@@ -167,7 +162,6 @@ fn a_public_playlist_entry_on_a_local_address_is_refused_before_connecting() {
         };
         assert!(error.to_string().contains("refusing"), "{error}");
     }
-    // The shared player's playlist carries the same reach to every entry it opens.
     let mut playlist = crate::audio::station::Playlist::remote(entries, reach);
     let title = crate::audio::station::TitleSink::new(None, 0);
     assert!(playlist.open_next(None, &title).is_none());

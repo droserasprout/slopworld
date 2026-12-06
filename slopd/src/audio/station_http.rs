@@ -1,6 +1,5 @@
 //! Opens cancellable station responses and strips ICY blocks from the encoded stream.
-//! Callers own title publication, decoding (if any), and reconnect policy. `station_reach`
-//! owns which addresses a station may connect to.
+//! Callers own title publication, decoding and reconnects; `station_reach` owns addresses.
 
 use super::station_reach::{Reach, ReachResolver};
 use super::{CONNECT, OPEN};
@@ -10,8 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use ureq::unversioned::transport::Connector;
 
-/// Real stations redirect at most twice (a geo relay, then an edge). The relay must not be
-/// walked through an unbounded chain of upstream-chosen hosts.
+/// Real stations redirect at most twice (geo relay, then edge); upstream chains stay bounded.
 const MAX_REDIRECTS: u32 = 5;
 
 pub(super) type StreamBody = Box<dyn Read + Send>;
@@ -40,7 +38,6 @@ impl StationHttp {
                 opening_deadline: opening_deadline.clone(),
                 idle_timeout,
             });
-        // Every hop, redirects included, connects only to addresses `reach` allows.
         let agent = ureq::Agent::with_parts(config, connector, ReachResolver::new(reach));
         Self {
             agent,
@@ -172,8 +169,7 @@ impl ureq::unversioned::transport::Transport for CancelTransport {
         const POLL: std::time::Duration = std::time::Duration::from_millis(100);
         // Start a fresh idle budget only when the caller needs more input. Time spent
         // decoding or waiting for playback to drain is not network inactivity.
-        // While a response opens, the opening deadline (`is_cancelled`) bounds the wait
-        // instead: the idle budget is about body traffic, not connection setup.
+        // While a response opens, the opening deadline bounds the wait; idle is for body traffic.
         let opening = self.opening_deadline.load(Ordering::Acquire) != 0;
         let (budget, reason) = match timeout.not_zero() {
             Some(limit) if limit <= self.idle_timeout.into() => (limit, timeout.reason),

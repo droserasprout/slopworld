@@ -173,8 +173,7 @@ async fn highlighter_rejects_invalid_output_missing_program_and_timeout() {
 
 #[test]
 fn highlighter_input_stays_out_of_temporary_projects() {
-    // A temporary project named "highlight" lives at temp_dir("highlight") and is
-    // mounted read-write into its agents; previews from other projects must not land there.
+    // A temporary project mounted read-write into its agents lives at temp_dir("highlight").
     let temporary = PathBuf::from(crate::paths::temp_dir("highlight"));
     assert!(!scratch_dir().starts_with(crate::paths::TEMP_ROOT));
     assert!(!scratch_dir().starts_with(&temporary));
@@ -183,8 +182,6 @@ fn highlighter_input_stays_out_of_temporary_projects() {
 
 #[test]
 fn protecting_highlighter_input_leaves_the_cache_directory_bindable() {
-    // Agents share the daemon's uid, so every ancestor of the scratch directory is
-    // refused as a bind source; that must not take `~/.cache` away from presets.
     let cache = crate::paths::cache_root();
     for path in [cache.as_path(), cache.parent().unwrap(), &cache.join("pip")] {
         assert_eq!(
@@ -222,7 +219,6 @@ fn highlighter_refuses_a_shared_or_redirected_scratch_directory() {
     let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(&private), 0o700);
     assert_eq!(mode(&private.join("input.txt")), 0o600);
-    // An existing name, including a planted link, is never reused.
     std::os::unix::fs::symlink(&elsewhere, private.join("link.txt")).unwrap();
     write_scratch(&private.join("link.txt"), "secret").unwrap_err();
     write_scratch(&private.join("input.txt"), "other").unwrap_err();
@@ -248,7 +244,6 @@ async fn cancelled_highlight_removes_its_temporary_file() {
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
     let mut temporary = None;
     while tokio::time::Instant::now() < deadline {
-        // The task creates the private directory on its first highlight.
         let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             continue;

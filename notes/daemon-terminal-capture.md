@@ -84,13 +84,11 @@ Accepted live resizes publish immediately without waiting for output. Compare fr
 dimensions and reject captures from an older size. A stopped mirror resize must not
 activate the session.
 
-Trap: the per-name terminal boundary is a fair `tokio::sync::RwLock`. A second read
-in the same task queues behind any pending writer (stop, exit, rename), and that
-writer waits on the first read, which deadlocks. Root input, sidebar redraw resize,
-subscription and scroll therefore take `TerminalReadGuard` (`session/boundary.rs`)
-and run their work inside `guard.scope(...)`. Nested readers on the same name
-(activity persistence after a resize render, inline input dispatch) check
-`terminal_read_held` and reuse the held read.
+Trap: the per-name terminal boundary is a fair `tokio::sync::RwLock`, so a second
+read in the same task queues behind a pending writer (stop, exit, rename) that waits
+on the first read: deadlock. Root input, resize, subscription and scroll take
+`TerminalReadGuard` (`session/boundary.rs`) and run inside `guard.scope(...)`; nested
+readers on the same name check `terminal_read_held` and reuse the held read.
 
 A shared terminal takes its size from the connection whose input reached it last
 (`session/size_owner.rs`); resizes from other connections are ignored, so viewing

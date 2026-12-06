@@ -1,11 +1,5 @@
-//! Rate limit for session-list pushes whose only change is a terminal title.
-//!
-//! Agents animate their OSC title (spinners), and an unlabeled session lists that
-//! title, so every spinner step would push the whole session list to every client.
-//! `views` owns the list and calls `published` for every push; frame commits ask
-//! `admit` for title-only changes; maintenance (`retick`, about once a second) sends
-//! the deferred push with `take_due`. Watched panes still get every title in their
-//! frames; only the list lags, by at most about two intervals.
+//! Rate limit for session-list pushes whose only change is a terminal title (spinners).
+//! Frames still carry every title; only the list lags.
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -22,9 +16,7 @@ pub(super) struct TitlePushes {
 
 #[derive(Default)]
 struct TitlePushState {
-    /// When the last session list was published.
     last: Option<Instant>,
-    /// A title change waits for the next push.
     deferred: bool,
 }
 
@@ -36,7 +28,7 @@ impl TitlePushes {
         state.deferred = false;
     }
 
-    /// Whether a title-only change may push now. If not, it waits for `take_due`.
+    /// Whether a title-only change may push now; otherwise it waits for `take_due`.
     pub(super) fn admit(&self, now: Instant) -> bool {
         let mut state = self.lock();
         let due = state
@@ -48,7 +40,6 @@ impl TitlePushes {
         due
     }
 
-    /// Whether a deferred title change is due; the caller pushes the list.
     pub(super) fn take_due(&self, now: Instant) -> bool {
         let state = self.lock();
         state.deferred
@@ -58,7 +49,7 @@ impl TitlePushes {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, TitlePushState> {
-        // The state is two plain fields; a panic cannot leave it inconsistent.
+        // Two plain fields: a panic cannot leave them inconsistent.
         self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

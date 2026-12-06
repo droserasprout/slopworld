@@ -6,7 +6,6 @@ use crate::session::test_manager;
 #[tokio::test]
 async fn reload_inside_a_shared_socket_operation_defers_instead_of_panicking() {
     let manager = test_manager(Config::default());
-    // WebSocket shared admission takes the read boundary without an admitted request.
     let reloaded = tokio::time::timeout(
         std::time::Duration::from_secs(2),
         manager.session_read_operation(manager.configuration().reload_if_changed()),

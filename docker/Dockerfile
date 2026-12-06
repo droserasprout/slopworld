@@ -68,8 +68,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* /var/cache/debconf/*-old /var/lib/dpkg/*-old \
     && find /usr/lib/python3* -type d -name __pycache__ -prune -exec rm -rf '{}' +
 
-# Mount destinations are traversable for any selected UID. The entrypoint gives
-# these directories to a renumbered account; mounts retain their host permissions.
 RUN useradd --create-home --uid 1000 --shell /bin/bash slop \
     && install -d -o slop -g slop -m 0755 \
         /home/slop/.cache \
@@ -102,10 +100,7 @@ COPY --from=build /build/target/release/slopd /usr/local/bin/slopd
 COPY --from=build /build/target/release/slopctl /usr/local/bin/slopctl
 COPY LICENSE /usr/share/licenses/slopworld/LICENSE
 
-# Docker's default exec user is root, so the image environment never points
-# into slop's writable home. The entrypoint exports HOME, PATH and the XDG
-# directories for the unprivileged daemon; `docker exec -u slop` gets HOME
-# from the account.
+# Root-safe; the entrypoint sets HOME, PATH and XDG for slop.
 ENV SHELL=/bin/bash \
     PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin \
     SLOPD_RUNTIME=sidecar \

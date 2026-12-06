@@ -756,7 +756,6 @@ async fn queued_root_mutation_rechecks_rotation_after_acquiring_boundary() {
 #[path = "radio_relay_tests.rs"]
 mod radio_relay;
 
-/// The `Sec-Fetch-Mode` browsers send with each destination.
 fn fetch_mode(destination: &str) -> &'static str {
     match destination {
         "document" => "navigate",
@@ -765,8 +764,7 @@ fn fetch_mode(destination: &str) -> &'static str {
     }
 }
 
-/// A browser is root-equivalent: follow-ups need the root generation that `auth`
-/// attaches for every creating credential. Without it this is 401, not the root's 404.
+/// Follow-ups need the root generation `auth` attaches; without it this is 401, not 404.
 async fn assert_browser_followups_are_admitted_as_root(
     app: &axum::Router,
     address: std::net::SocketAddr,
@@ -840,7 +838,6 @@ async fn pairing_authenticates_http_and_same_origin_sockets_until_revoked() {
         app.clone().oneshot(health()).await.unwrap().status(),
         StatusCode::OK
     );
-    // A Markdown `<img>` or a clicked link carries the cookie but is not the client's fetch.
     for destination in ["image", "document"] {
         assert_eq!(
             app.clone()

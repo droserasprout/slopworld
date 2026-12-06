@@ -52,7 +52,6 @@ def startup(tmp_path):
     data = tmp_path / 'data'
     config.mkdir()
     data.mkdir()
-    # A partial image home: missing directories are skipped like absent ones.
     home = tmp_path / 'home'
     for directory in IMAGE_DIRECTORIES:
         (home / directory).mkdir(parents=True)
@@ -126,8 +125,6 @@ def test_startup_and_restart_drop_privileges_before_doctor(startup, settings):
 
 
 def test_a_renumbered_account_owns_the_image_directories_but_not_mounts(startup):
-    # Credential files are mounted inside these directories, so the account must
-    # own them to write beside the mount; the mounted directory keeps its owner.
     result, calls = startup(PUID='1001', TEST_MOUNTS=str(startup.home / '.local/bin'))
     assert result.returncode == 0, result.stderr
     assert home_chowns(startup, calls) == ['.codex', '.config', '.config/gh', '.local']
@@ -185,7 +182,6 @@ def test_operator_xdg_directories_survive_the_account_environment(startup):
 
 
 def test_the_health_check_keeps_the_daemon_location_variables(tmp_path):
-    # setpriv is replaced by a double that records its arguments.
     log = tmp_path / 'setpriv.log'
     setpriv = tmp_path / 'setpriv'
     setpriv.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$TEST_LOG"\n')

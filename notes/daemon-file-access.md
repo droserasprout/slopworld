@@ -13,10 +13,10 @@ A scoped preview cannot escape its root through a symlink or concurrent replacem
 `files/highlighting.rs` owns syntax previews and bounded highlighter execution.
 Parsed arguments retain their structure through styling/path substitution rather than
 being rebuilt as command text. The HTTP handler selects configured or request-local
-commands. Highlighter input is previewed text, possibly secret: it goes to an
-owner-only file in the daemon-private `<data>/highlight` (refused to sandboxes,
-with its ancestors; under `<cache>` that refusal took `~/.cache` from presets), never
-under `/tmp/slopworld`, where temporary projects live.
+commands. Highlighter input may be secret, so it goes to an owner-only file in
+`<data>/highlight`, which sandboxes are refused with its ancestors. Not `<cache>`:
+that refusal would hide `~/.cache` from presets. Not `/tmp/slopworld`: temporary
+projects live there.
 
 `process.rs` owns a separate process group for bounded host commands. Timeout,
 I/O failure, and request cancellation terminate that group, including child commands;

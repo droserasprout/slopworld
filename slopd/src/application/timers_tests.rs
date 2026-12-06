@@ -74,8 +74,6 @@ async fn calendar_restart_clock_rollback_and_missed_minutes_do_not_replay_claims
             .unwrap(),
         saved
     );
-    // A minute missed beyond the grace window is skipped; the next daily occurrence
-    // still runs.
     let late = planning::CALENDAR_GRACE_SECS + 60;
     reopened
         .tick_at(&app.sessions, &app, nine + 86400 + late, 86400)
@@ -519,7 +517,6 @@ async fn payload_only_edits_keep_activation_and_do_not_refire() {
     timers.tick_at(&app.sessions, &app, 1030, 30).await.unwrap();
     assert_eq!(timers.records.load().await.unwrap()["Timer"].at, 1030);
     let id = timers.runtime.lock().await.activations["Timer"].id.clone();
-    // A project rename or prompt edit rewrites only the action payload.
     let mut edited = cfg.clone();
     let timer = edited.library[0].timer.as_mut().unwrap();
     timer.prompt = "Other".into();
@@ -541,7 +538,6 @@ async fn payload_only_edits_keep_activation_and_do_not_refire() {
     timers.decorate(&mut items).await;
     assert_eq!(items[0].timer_status.as_ref().unwrap().state, "Elapsed");
 
-    // Interval anchors survive payload edits; schedule edits still re-arm.
     let mut runtime = Runtime::default();
     let mut cfg = timer_config("interval", "10s");
     runtime.reconcile(&cfg, 0, 0);
@@ -565,7 +561,6 @@ async fn late_calendar_check_claims_the_missed_minute_once() {
         .tick_at(&app.sessions, &app, nine - 30, 0)
         .await
         .unwrap();
-    // A long session operation delays the next check past the scheduled minute.
     timers
         .tick_at(&app.sessions, &app, nine + 70, 100)
         .await
@@ -601,7 +596,6 @@ async fn unreadable_history_is_quarantined_without_stopping_timers() {
         assert!(outcome(&items).starts_with("Timer history unreadable"));
         timers.tick_at(&app.sessions, &app, 1010, 10).await.unwrap();
         assert_eq!(timers.records.load().await.unwrap()["Timer"].at, 1010);
-        // The healthy history written by the claim clears the note for other timers.
         let mut other = cfg.library.clone();
         other[0].name = "Other".into();
         timers.decorate(&mut other).await;
@@ -647,7 +641,6 @@ async fn idle_ticks_do_not_wait_for_the_exclusive_session_boundary() {
     let timers = Timers::new(fixture.root.join("timers.json"));
     let app = crate::application::test_application(timer_config("interval", "1min"));
     timers.tick_at(&app.sessions, &app, 1000, 0).await.unwrap();
-    // A shared request in flight blocks every exclusive operation.
     let (release, released) = tokio::sync::oneshot::channel::<()>();
     let (held, holding) = tokio::sync::oneshot::channel();
     let sessions = app.sessions.clone();
@@ -660,7 +653,6 @@ async fn idle_ticks_do_not_wait_for_the_exclusive_session_boundary() {
             .await;
     });
     holding.await.unwrap();
-    // Nothing is due before the interval elapses, so the tick must not queue.
     tokio::time::timeout(
         std::time::Duration::from_secs(1),
         timers.tick_at(&app.sessions, &app, 1010, 10),
@@ -668,8 +660,6 @@ async fn idle_ticks_do_not_wait_for_the_exclusive_session_boundary() {
     .await
     .expect("an idle tick waited for the exclusive session boundary")
     .unwrap();
-    // A due occurrence still serializes claim and execution under the boundary,
-    // and the admitted pass samples the clock again after waiting.
     let clock = std::sync::atomic::AtomicU64::new(60);
     let due = timers.tick_with(&app.sessions, &app, || {
         let elapsed = clock.load(std::sync::atomic::Ordering::SeqCst);
@@ -726,7 +716,6 @@ async fn timer_anchors_move_only_for_an_unambiguous_rename() {
             runtime.activations["Timer"].id.clone(),
         )
     };
-    // `Timer` is disabled, not removed, while `Added` appears: not a rename.
     {
         let mut cfg = app.config_authority.write().await;
         cfg.library[0].timer.as_mut().unwrap().enabled = false;
@@ -741,7 +730,6 @@ async fn timer_anchors_move_only_for_an_unambiguous_rename() {
         assert!(!runtime.activations.contains_key("Timer"));
         assert!(runtime.activations["Added"].id != disabled);
     }
-    // Two timers gone and one added with the same schedule: no anchor to pick.
     {
         let mut cfg = app.config_authority.write().await;
         cfg.library.retain(|item| item.name == "Added");

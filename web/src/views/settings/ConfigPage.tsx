@@ -101,8 +101,7 @@ export class DaemonSettings {
     hub.endpointIdentity.subscribe(() => {
       for (const draft of this.drafts.values()) draft.reset();
     });
-    // Every accepted settings change, from any client or `slopctl`, ends in a `library`
-    // push (`finish_config_change`); refreshing on it lets open drafts see conflicts.
+    // Every accepted settings change ends in a `library` push; refreshing lets drafts see conflicts.
     this.config = new Resource(hub, { load: this.loadConfig, refreshOn: ["library"] });
   }
 
@@ -188,12 +187,7 @@ function fieldError(field: ConfigField, value: string): string | undefined {
   return field.validate?.(text);
 }
 
-/**
- * Rewrite edited whole numbers as the daemon stores them (" 040" saves as 40), so the
- * form shows the saved value and the accepted base matches the daemon's reread: a raw
- * base would mark the next edit of the field as a conflict. Text that is not a number
- * stays for validation to report.
- */
+/** Rewrite edited whole numbers as the daemon stores them, so its reread is no conflict. */
 export function normalizeNumberEdits(draft: Draft, fields: readonly ConfigField[]): void {
   for (const [path, value] of Object.entries(draft.changes())) {
     if (fields.find((field) => field.path === path)?.kind !== "number") continue;

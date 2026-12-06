@@ -177,7 +177,6 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
   const [version, setVersion] = createSignal(props.copy ? 0n : (props.template?.version ?? 0n));
   const save = useSubmission();
   const editing = props.source && props.mode === "edit";
-  // Agent names follow the daemon's tmux-target rule; checked here before a round trip.
   const nameError = () => (props.recipe || props.worker ? null : sessionNameError(draft().name?.trim() ?? ""));
   const canSave = () => !save.busy() && !nameError() && (!props.worker || !!props.source?.worker?.parentBound);
 

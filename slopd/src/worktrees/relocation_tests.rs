@@ -262,7 +262,6 @@ async fn cleanly_undone_failures_return_records_to_ready() {
         if let Some(failure) = failure {
             plan.repair_failure = Some(failure);
         } else {
-            // The second move fails its pre-move check after the first succeeded.
             plan.after_first_move = Some(Box::new({
                 let root = root.clone();
                 move || std::fs::create_dir(root.join("moved-second")).unwrap()

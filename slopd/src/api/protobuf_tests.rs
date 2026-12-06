@@ -92,7 +92,6 @@ async fn root_tool_routes_run_outside_the_exclusive_session_boundary() {
     let app = crate::api::router(manager.clone()).layer(Extension(crate::credentials::Cap::Root));
     let (release, wait) = tokio::sync::oneshot::channel::<()>();
     let (started, started_wait) = tokio::sync::oneshot::channel();
-    // Stands in for a slow root mutation, such as song recognition before this split.
     let mutation = manager.sessions.session_operation(async {
         started.send(()).unwrap();
         wait.await.unwrap();
@@ -200,7 +199,6 @@ async fn config_read_preserves_stored_host_identity_without_exposing_it_on_the_w
         autostart: false,
         ..Default::default()
     });
-    // Storage omits the default `autostart = true`; the wire must still say true.
     cfg.host_terminals.push(crate::config::HostTerminalCfg {
         id: "fedcba9876543210".into(),
         name: "autostarted".into(),

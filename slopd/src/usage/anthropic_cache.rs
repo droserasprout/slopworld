@@ -171,7 +171,6 @@ fn cached_response(path: &Path) -> Option<Result<(Value, u64), PollErr>> {
     cache.fresh_body().map(Ok)
 }
 
-/// The usage body and when it was fetched.
 pub(super) fn fetch(creds: &AnthropicCreds) -> Result<(Value, u64), PollErr> {
     let (cache_path, lock_path) = anthropic_cache_paths(creds);
     if let Some(answer) = cached_response(&cache_path) {

@@ -50,7 +50,6 @@ describe("reader pane watchers (watchReaderPanes)", () => {
     fake.stop();
   });
 
-  // Closing the last pane is the only thing that makes the layout null.
   it("closing the last pane, a pager, stops its session", async () => {
     const fake = await setup(readerSession("pager-1"));
     const pane = fake.workspace.open("terminal", pagerProps("pager-1"));
@@ -62,7 +61,6 @@ describe("reader pane watchers (watchReaderPanes)", () => {
   });
 
   it("restoring a layout stops no reader session", async () => {
-    // The cached layout holds a pager; the app restores it before watching (main.tsx).
     const before = fakeApp();
     before.workspace.restore();
     before.workspace.open("terminal", pagerProps("pager-1"));

@@ -17,8 +17,7 @@ pub(crate) struct Relocations {
     candidate: Store,
     moves: Vec<(usize, Worktree)>,
     completed: usize,
-    // Set when a failed move could not put its own checkout back; only manual repair
-    // may then clear the recorded intent.
+    // A failed move could not restore its checkout; only manual repair clears the intent.
     stranded: bool,
     #[cfg(test)]
     after_first_move: Option<Box<dyn FnOnce() + Send + Sync>>,
@@ -117,9 +116,8 @@ impl Relocations {
         &self.candidate
     }
 
-    /// Execute the moves; when they fail but every checkout can return to its source,
-    /// also roll the records back to `Ready` so the batch is not left `Relocating`.
-    /// Intent remains only when a checkout is stranded or its reverse move fails.
+    /// On failure, roll records back to `Ready` when every checkout can return; intent
+    /// remains only when a checkout is stranded.
     pub(crate) async fn execute_or_restore(
         &mut self,
         owner: &(impl Persistence + Sync + ?Sized),

@@ -743,7 +743,6 @@ fn finished_tasks_cannot_reopen_so_worker_exit_keeps_the_result() {
         f.tasks.get("host", &worker.id).unwrap().history,
         finished.history
     );
-    // Worker exit after a rejected reopen leaves the finished result in place.
     f.tasks
         .fail_worker(&worker.id, "worker", "exited".into())
         .unwrap();
@@ -754,7 +753,6 @@ fn finished_tasks_cannot_reopen_so_worker_exit_keeps_the_result() {
     assert_eq!(kept.status, Status::Done);
     assert_eq!(kept.note.as_deref(), Some("result"));
     assert_eq!(kept.history, finished.history);
-    // A follow-up may still produce a revised terminal result.
     let revised = f
         .tasks
         .update(
@@ -812,14 +810,12 @@ fn followup_reopens_a_finished_task_for_a_full_worker_cycle() {
             .update("worker", "worker", &task.id, status, note.map(Into::into))
             .unwrap();
     }
-    // The persisted record carries the revised result a waiter reads next.
     let revised = Tasks::load_records(&f.root)
         .unwrap()
         .get("host", &task.id)
         .unwrap();
     assert_eq!(revised.status, Status::Done);
     assert_eq!(revised.note.as_deref(), Some("second"));
-    // A stray progress after the second finish is refused again.
     let error = f
         .tasks
         .update("worker", "worker", &task.id, Status::Working, None)
@@ -847,13 +843,11 @@ fn worker_exit_after_an_untaken_followup_reopen_restores_the_result() {
         kept.note.as_deref(),
         Some("Follow-up not answered (worker session stopped). Kept the earlier result: first")
     );
-    // The reopen stays in history, followed by the daemon's account of the exit.
     assert_eq!(kept.history.len(), task.history.len() + 2);
     assert_eq!(kept.history[..reopened.history.len()], reopened.history[..]);
     let last = kept.history.last().unwrap();
     assert_eq!((last.sender.as_str(), last.status), ("slopd", Status::Done));
     assert!(kept.updated_ms >= reopened.updated_ms);
-    // Once the worker took the reopened task, an exit fails it as usual.
     f.tasks
         .reopen_for_followup(&task.id, "worker", "host")
         .unwrap();
@@ -882,7 +876,6 @@ fn followup_reopen_leaves_open_tasks_and_checks_the_recipient() {
         .reopen_for_followup(&task.id, "worker", "host")
         .unwrap();
     let before = f.tasks.get("host", &task.id).unwrap();
-    // A second follow-up while the task is open changes nothing.
     assert!(
         f.tasks
             .reopen_for_followup(&task.id, "worker", "host")
@@ -913,7 +906,6 @@ fn failed_followup_delivery_restores_the_result_unless_the_worker_moved_on() {
     assert_eq!(restored.note.as_deref(), Some("first"));
     assert_eq!(restored.history, task.history);
 
-    // Stale restore: the worker already accepted the reopened task.
     let reopened = f
         .tasks
         .reopen_for_followup(&task.id, "worker", "host")

@@ -149,8 +149,7 @@ impl Transactions {
             Some(store) => store,
             None => runtime.worktrees(),
         };
-        // Link reconciliation walks every checkout with blocking filesystem calls. Run it
-        // on the blocking pool; the owned operation keeps the persistence gate held.
+        // Blocking filesystem walk; the owned operation keeps the persistence gate held.
         let new = change.new.clone();
         let links =
             tokio::task::spawn_blocking(move || cache::reconcile_store_links(&store, &old, &new))

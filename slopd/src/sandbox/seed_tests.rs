@@ -329,12 +329,10 @@ fn seed_copies_only_the_opened_regular_file() {
     let fixture = crate::test_support::fixture("seed-leaf");
     let secret = fixture.join("secret");
     std::fs::write(&secret, "host secret").unwrap();
-    // A leaf swapped for a link after the lstat is opened without following it.
     let link = fixture.join("link");
     std::os::unix::fs::symlink(&secret, &link).unwrap();
     copy_regular(&link, &fixture.join("from-link")).unwrap_err();
     assert!(!fixture.join("from-link").exists());
-    // A FIFO neither blocks the launch nor counts as a file.
     nix::unistd::mkfifo(&fixture.join("fifo"), nix::sys::stat::Mode::S_IRWXU).unwrap();
     copy_regular(&fixture.join("fifo"), &fixture.join("from-fifo")).unwrap_err();
 

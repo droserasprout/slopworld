@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrowserTransport } from "../src/transport/browser";
 import { DEFLATE_PROTOCOL, PROTOCOL } from "../src/transport/socketDeflate";
 
-/** A browser `WebSocket` stand-in the test drives by hand. */
 class FakeSocket {
   static readonly OPEN = 1;
   static sockets: FakeSocket[] = [];
@@ -31,7 +30,6 @@ class FakeSocket {
     this.closes++;
     this.readyState = 3;
   }
-  // ---- server side -------------------------------------------------------------
   open(protocol: string): void {
     this.protocol = protocol;
     this.readyState = 1;
@@ -72,7 +70,6 @@ function stubBrowser(status = 200) {
   return { replace };
 }
 
-/** Start a connect and wait until its socket exists (after the health check). */
 async function connecting() {
   const handlers = { message: vi.fn(), closed: vi.fn() };
   const connected = new BrowserTransport().connect(handlers);
@@ -162,7 +159,6 @@ describe("browser transport", () => {
     expect(socket.closes).toBe(1);
     socket.closedByServer(1006, "timed out");
     await expect(connected).rejects.toThrow("timed out");
-    // An open that still lands after the give-up closes the socket and reports nothing.
     socket.open(PROTOCOL);
     expect(socket.closes).toBe(2);
     expect(handlers.closed).not.toHaveBeenCalled();
@@ -193,7 +189,6 @@ describe("browser transport", () => {
     socket.open(PROTOCOL);
     await connected;
     socket.deliver(Uint8Array.of(1, 2, 3));
-    // Text frames are not daemon events.
     socket.onmessage?.({ data: "text" });
     expect(handlers.message.mock.calls).toEqual([[Uint8Array.of(1, 2, 3)]]);
   });
@@ -217,7 +212,6 @@ describe("browser transport", () => {
     expect(handlers.closed).toHaveBeenCalledTimes(1);
     expect(handlers.closed.mock.calls[0]![0]).toMatch(/^compressed stream failed/);
     expect(socket.closes).toBe(1);
-    // The close event that follows, and anything still buffered, is not reported again.
     socket.closedByServer(1000, "bye");
     const [good] = await segments([Uint8Array.of(1)]);
     socket.deliver(good!);
@@ -235,7 +229,6 @@ describe("browser transport", () => {
     socket.deliver(Uint8Array.of(1));
     expect(handlers.closed.mock.calls).toEqual([["going away"]]);
     expect(handlers.message).not.toHaveBeenCalled();
-    // A send on a closed socket is dropped, not thrown.
     daemon.send(Uint8Array.of(2));
     expect(socket.sent).toEqual([]);
   });

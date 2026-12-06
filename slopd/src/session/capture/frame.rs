@@ -11,7 +11,6 @@ pub(super) struct FrameEffects {
     screen: Option<ScreenView>,
     activity: Option<ActivityRecord>,
     announce: bool,
-    /// Only the listed terminal title changed; its push is rate limited.
     title_moved: bool,
 }
 
@@ -234,8 +233,7 @@ impl SessionRuntime {
         };
         // A newer run or frame makes this capture obsolete.
         if !previous.owns(l) {
-            // The emulator handed its bell to this capture only. A resize or newer frame
-            // of the same mirror supersedes the rows, not the bell.
+            // The bell went to this capture only; a newer frame supersedes just the rows.
             if delta.bell && !l.bell && previous.same_mirror(l) {
                 l.bell = true;
                 return FrameCommit::Applied(FrameEffects {
@@ -284,7 +282,6 @@ impl SessionRuntime {
         if let Some(activity) = effects.activity {
             self.persist_activity(name, activity).await;
         }
-        // A spinner title would push the whole list every frame; it waits its turn.
         if effects.announce
             || (effects.title_moved && self.title_pushes.admit(tokio::time::Instant::now()))
         {

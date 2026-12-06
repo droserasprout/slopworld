@@ -96,10 +96,7 @@ export class PasteQueue {
     this.#revision++;
   }
 
-  /**
-   * Keystrokes following a paste wait behind it, with no delay on the normal input path.
-   * `discarded` runs instead of `run` when a reset dropped the queued input.
-   */
+  /** Keys after a paste wait behind it; `discarded` runs instead of `run` if a reset drops them. */
   perform(run: () => void, discarded?: () => void): void {
     if (!this.#tail) {
       run();

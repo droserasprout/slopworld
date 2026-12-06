@@ -66,7 +66,6 @@ export class Sessions {
           params: { name: template },
           body: { name, project: body.project, overrides: body },
         });
-        // The daemon names the created session.
         return this.#awaitSession(generation, reply.session || name);
       }
       await this.hub.call("sessionCreate", "POST", { body });

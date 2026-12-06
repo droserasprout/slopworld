@@ -44,8 +44,7 @@ export function mapKey(e: KeyChord, altScreen: boolean): string | null {
   // Shifted navigation belongs to alternate-screen applications.
   if (e.shiftKey && altScreen && !functionKey) mod += "S-";
 
-  // Alt sends ESC first, as xterm does: Alt+Enter is the newline chord of agent prompts.
-  // Ctrl has no Enter or Escape encoding of its own, so it stays plain.
+  // Alt prefixes ESC as xterm does; Ctrl has no Enter or Escape encoding.
   const alt = e.altKey && !e.ctrlKey ? "M-" : "";
   if (e.key === "Enter") return e.shiftKey ? "S-Enter" : `${alt}Enter`;
   if (e.key === "Escape") return `${alt}Escape`;

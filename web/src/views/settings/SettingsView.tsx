@@ -32,10 +32,7 @@ export function openSettings(app: AppContext, page?: PageId, newPreset = false):
   app.workspace.open("settings", {}, { reuseBy: [] });
 }
 
-/**
- * The top bar's gear: close Settings when it is the focused pane, else open it or
- * bring it forward. A Settings tab hidden behind a terminal is shown, not closed.
- */
+/** The gear: close Settings when focused, else open it or bring it forward. */
 export function toggleSettings(app: AppContext): void {
   const layout = app.workspace.layout.get();
   const settings = layout && findView(layout, "settings");

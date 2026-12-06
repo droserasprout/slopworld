@@ -53,8 +53,8 @@ daemon writes belong to you. Then edit `compose.yaml`:
 
 Never mount `/`, your whole home folder, the sidecar's own config and data
 directories, or a container engine socket. The container refuses to start when it
-recognizes a mounted Docker, Podman, containerd or CRI-O socket, because it would give
-every agent control of the host. It recognizes sockets by name only.
+sees a Docker, Podman, containerd or CRI-O socket by name, because it would give
+every agent control of the host.
 
 Start it:
 
@@ -122,13 +122,12 @@ then drops every capability before running the daemon. Nested sandboxes need the
 seccomp profile in `seccomp.json`, unconfined `/proc` and `/sys` paths, and
 `/dev/net/tun`; `compose.yaml` sets all three.
 
-Run shells and commands in the container as `slop` (`docker compose exec -u slop`).
-Root shells run with root's own home and search path, so they never execute files
-the agents can change, but they do not see slop's configuration either.
+Run shells in the container as `slop` (`docker compose exec -u slop`). Root shells
+use root's own home and `PATH`, so they never run files agents can change, but they
+do not see slop's configuration.
 
-Inside the container the daemon listens on all addresses, so other containers on the
-same Docker network can reach its pairing page. Every other route still needs a
-token. Run the sidecar on its own Compose network, as `compose.yaml` does, without
-other services attached. See
+Inside the container the daemon listens on all addresses, so other containers on its
+Docker network can reach the pairing page; other routes still need a token. Keep the
+sidecar on its own Compose network, as `compose.yaml` does. See
 [Paths and files](../reference/paths.md#sidecar-host-storage) for host layout and the
 fixed container mount targets.

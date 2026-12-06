@@ -141,16 +141,13 @@ pub(super) async fn dispatch_client_msg(
     };
     let operation = crate::latency::CURRENT.scope(trace, operation);
     let handled = if let Some(terminal) = &terminal_guard {
-        // Nested renders and inline input dispatch reuse this guard instead of
-        // queueing a second read behind a pending terminal writer.
+        // Reuse this guard rather than queue a second read behind a pending terminal writer.
         Box::pin(terminal.scope(operation)).await
     } else if shared {
         Box::pin(m.sessions.session_read_operation(operation)).await
     } else {
-        // Only Audio remains. Music serializes through its own transition FIFO, and the
-        // host launch/stop it may run acquire the session boundary themselves. Holding
-        // the daemon-wide exclusive boundary here would stall every session operation
-        // through ncspot startup and audio-worker barriers.
+        // Audio: music serializes through its own FIFO and host launch/stop takes the boundary
+        // itself. Holding the exclusive boundary would stall sessions through ncspot startup.
         Box::pin(operation).await
     };
     if let Some(audio) = audio_reply {

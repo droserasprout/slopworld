@@ -7,7 +7,6 @@ import { HealthSchema } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/types";
 import { EventSchema, fromBinaryClient, SessionsReplySchema } from "./support";
 
-/** Timers by handle: a cancelled timer never fires, so a missed cancellation shows. */
 class FakeClock implements HubClock {
   #id = 0;
   readonly timers = new Map<number, { callback: () => void; ms: number }>();
@@ -18,7 +17,6 @@ class FakeClock implements HubClock {
   clearTimeout(handle: unknown): void {
     this.timers.delete(handle as number);
   }
-  /** Delays of the live timers, in scheduling order. */
   get delays(): number[] {
     return [...this.timers.values()].map((timer) => timer.ms);
   }
@@ -419,15 +417,12 @@ describe("Hub terminal visibility", () => {
     const a = hub.openTerminal("a", true);
     const b = hub.openTerminal("b", false);
     expect(subscriptions(socket.sent)).toEqual(["sub:a"]);
-    // Switch tabs: the hidden pane stops costing frames, the shown one gets a fresh screen.
     a.show(false);
     b.show(true);
     expect(subscriptions(socket.sent)).toEqual(["sub:a", "unsub:a", "sub:b"]);
-    // Repeated reports change nothing.
     b.show(true);
     a.show(false);
     expect(subscriptions(socket.sent)).toEqual(["sub:a", "unsub:a", "sub:b"]);
-    // Closing a hidden pane sends nothing more; closing the shown one unsubscribes.
     a.release();
     b.release();
     expect(subscriptions(socket.sent)).toEqual(["sub:a", "unsub:a", "sub:b", "unsub:b"]);
@@ -462,7 +457,6 @@ describe("Hub terminal visibility", () => {
     page.set(true);
     expect(subscriptions(socket.sent)).toEqual(["sub:a", "sub:b", "unsub:a", "unsub:b"]);
     expect(feed.live.get()?.lines).toEqual(["x"]);
-    // A frame already in flight still decodes against the socket baseline.
     socket.handlers.message(screenEvent("a", 2n, ["y"], 1n));
     expect(socket.closed).toBe(false);
     page.set(false);
@@ -535,7 +529,6 @@ describe("Hub connection lifecycle", () => {
     const hub = new Hub(transport, clock);
     hub.start();
     await tick();
-    // The connection proved stable before the daemon started sending bad frames.
     clock.fire();
     const delays: number[] = [];
     for (let i = 0; i < 4; i++) {
@@ -627,7 +620,6 @@ describe("Hub connection lifecycle", () => {
     catalog("s", "t");
     expect(hub.lastFrame("s")).toBeDefined();
     catalog("t");
-    // A new session under the same name must not open on the ended one's screen.
     expect(hub.lastFrame("s")).toBeUndefined();
     hub.stop();
   });
@@ -645,7 +637,6 @@ describe("Hub held input", () => {
     transport.sockets[0]!.handlers.closed("gone");
     clock.fire();
     await tick();
-    // The pane still shows run 3 while the new socket waits for its catalog.
     feed.pasteImage(new Uint8Array([137, 80, 78, 71]));
     feed.keys(["y"], true);
     transport.sockets[1]!.handlers.message(runs("agent", 4n));
@@ -695,7 +686,6 @@ describe("Hub history budget", () => {
       });
     const names = ["a", "b", "c", "d", "e"];
     for (const name of names) hub.openTerminal(name);
-    // Every live pane warms one window; the fifth has to wait.
     for (const name of names) socket.handlers.message(live(name));
     expect(scrolls().map((s) => s.name)).toEqual(["a", "b", "c", "d"]);
     const first = scrolls()[0]!;
@@ -778,7 +768,6 @@ describe("Hub connection failures", () => {
     expect(hub.status.get().kind).toBe("connected");
     expect(hub.connected).toBe(true);
     expect(transport.sockets[1]!.closed).toBe(false);
-    // Only the "connection stayed up" timer is pending; no retry was scheduled.
     clock.fire();
     expect(transport.sockets).toHaveLength(2);
     expect(hub.status.get().kind).toBe("connected");
@@ -805,7 +794,6 @@ describe("Hub connection failures", () => {
     expect(delays).toEqual([500, 1000, 2000, 4000, 5000, 5000]);
     await tick();
     expect(hub.status.get().kind).toBe("connected");
-    // The attempt count resets once the connection has stayed up.
     clock.fire();
     transport.sockets[0]!.handlers.closed("gone");
     expect(hub.status.get()).toMatchObject({ kind: "offline", retryInMs: 500 });
@@ -829,7 +817,6 @@ describe("Hub connection failures", () => {
     reads[0]!.resolve(toBinary(HealthSchema, create(HealthSchema, { version: "stale" })));
     await tick();
     expect(hub.health.get()).toBeNull();
-    // Neither does its failure.
     transport.sockets[1]!.handlers.closed("gone");
     clock.fire();
     await tick();
@@ -864,15 +851,12 @@ describe("Hub connection failures", () => {
       release();
     };
 
-    // Same connection: the reading position comes back.
     readAndClose(0);
     const same = hub.openTerminal("agent");
     frame(0);
     expect(same.feed.historyOff).toBe(3);
-    // Closing it again saves that position once more, now on a connection about to go.
     same.release();
 
-    // A new connection: the saved position belongs to the old one.
     transport.sockets[0]!.handlers.closed("gone");
     clock.fire();
     await tick();

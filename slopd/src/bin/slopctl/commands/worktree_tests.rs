@@ -122,14 +122,12 @@ fn create_preserves_daemon_refusal_instead_of_printing_success() {
 
 #[test]
 fn mutation_rows_show_the_initial_branch_and_detached_checkouts_stay_blank() {
-    // The daemon's mutation projection leaves branch and head empty.
     let created = json!({"id": "tree", "name": "feature", "initial_branch": "feature",
         "path": "/tmp/tree", "managed": true});
     assert_eq!(
         render_worktrees(&created, false),
         "tree  feature  feature\n  /tmp/tree\n"
     );
-    // A listed checkout reports its current branch, which wins over the initial one.
     let moved = json!({"id": "tree", "name": "feature", "initial_branch": "feature",
         "branch": "topic", "head": "abc123", "path": "/tmp/tree"});
     assert_eq!(

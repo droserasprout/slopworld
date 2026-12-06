@@ -64,7 +64,6 @@ fn session_cookies_stay_below_the_configured_public_path() {
     let cookie = session_cookie("t", &proxied, Some(&public));
     assert!(cookie.contains("; Path=/slopworld/;"), "{cookie}");
     assert!(cookie.ends_with("; Secure"), "{cookie}");
-    // A loopback pairing beside the proxy is served from the root.
     let loopback = parse_origin("http://127.0.0.1:7717").unwrap();
     let cookie = session_cookie("t", &loopback, Some(&public));
     assert!(cookie.contains("; Path=/;"), "{cookie}");
@@ -79,7 +78,6 @@ fn fetch_headers(site: Option<&'static str>, dest: Option<&'static str>) -> Head
     }
     if let Some(dest) = dest {
         headers.insert(FETCH_DEST, HeaderValue::from_static(dest));
-        // What browsers send for each destination the client uses.
         let mode = match dest {
             "empty" | "font" => "cors",
             "document" => "navigate",
@@ -100,7 +98,6 @@ fn cookie_requests_must_come_from_the_clients_own_fetches() {
     for path in ["/api/health", "/api/highlight/themes", "/media/radio/title"] {
         assert!(get(&fetch, path), "{path}");
     }
-    // Markdown images, links and sibling ports carry the cookie but not this proof.
     for (site, dest) in [
         (Some("same-origin"), Some("image")),
         (Some("same-origin"), Some("document")),
@@ -174,7 +171,6 @@ fn legacy_headers(content_type: Option<&'static str>, referer: Option<&'static s
 
 #[test]
 fn browsers_without_fetch_metadata_prove_api_calls_with_the_client_content_type() {
-    // Safari before 16.4 and Firefox before 90 send no `Sec-Fetch-*` at all.
     let api = legacy_headers(Some("application/x-protobuf"), None);
     assert!(get(&api, "/api/health"));
     assert!(get(&api, "/api/fonts"));
@@ -183,7 +179,6 @@ fn browsers_without_fetch_metadata_prove_api_calls_with_the_client_content_type(
         &Method::POST,
         "/api/sessions/x/stop"
     ));
-    // Images, links, forms and pings cannot set that content type.
     for content_type in [
         None,
         Some("text/ping"),
@@ -198,7 +193,6 @@ fn browsers_without_fetch_metadata_prove_api_calls_with_the_client_content_type(
             "{content_type:?}"
         );
     }
-    // A request that carries Fetch Metadata never falls back to the content type.
     let mut sibling = fetch_headers(Some("same-site"), Some("empty"));
     sibling.insert(
         header::CONTENT_TYPE,
@@ -213,11 +207,9 @@ fn browsers_without_fetch_metadata_load_media_and_fonts_from_their_own_page() {
     assert!(get(&own, "/media/radio"));
     assert!(get(&own, "/api/fonts/abc"));
     assert!(fetched_by_client(&own, &Method::HEAD, "/media/radio"));
-    // The referer proof covers element routes only, and only their GETs.
     assert!(!get(&own, "/api/health"));
     assert!(!get(&own, "/api/fonts"));
     assert!(!fetched_by_client(&own, &Method::POST, "/media/radio"));
-    // Sibling ports, other sites and suppressed referers are refused.
     for referer in [
         None,
         Some("http://127.0.0.1:8080/"),

@@ -356,8 +356,7 @@ fn nested_managed_cache_destinations_are_refused_before_any_link_can_redirect_th
         mounts: vec![cache(&outer), cache(&inner), cache(&deeper)],
         ..Default::default()
     };
-    // A running agent with the outer cache can swap a nested source for a link
-    // between any check and bwrap's mount, so nesting itself is refused.
+    // An agent could swap a nested source for a link before bwrap mounts it.
     let outer_source = source(&p, &p.mounts[0]).unwrap();
     std::fs::create_dir_all(&outer_source).unwrap();
     std::os::unix::fs::symlink(&secrets, outer_source.join("link")).unwrap();
@@ -381,9 +380,7 @@ fn nested_managed_cache_destinations_are_refused_before_any_link_can_redirect_th
         let error = super::super::build_argv(&cfg, &s, &nested).unwrap_err();
         assert!(error.to_string().contains("cannot be nested"), "{error}");
     }
-    // Refused before preparation: nothing was created through the link.
     assert!(!secrets.join("deeper").exists());
-    // Sibling managed caches stay allowed.
     p.mounts = vec![cache(&outer), cache(&temp.join("other-cache"))];
     crate::config::validate_mount_paths(&p).unwrap();
     let cfg = Config {

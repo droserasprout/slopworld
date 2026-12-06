@@ -197,11 +197,8 @@ fn root_routes(m: App) -> Router<App> {
 }
 
 fn root_io_routes(m: App) -> Router<App> {
-    // Root mutations that only run host tools (a recording, a user command, a
-    // highlighter) for up to tens of seconds, or delete stored state. They never change
-    // session identity under the request, so they must not hold the exclusive session
-    // boundary that agents, lifecycle changes and other root edits wait on. State
-    // deletion takes that boundary itself, only to detach entries.
+    // Host-tool and state-deletion mutations never change session identity, so they skip
+    // the session boundary; state deletion takes it only to detach entries.
     Router::new()
         .route(routes::STATE_TRASH, delete(empty_trash))
         .route(routes::STATE_ITEM, delete(delete_stored_state))

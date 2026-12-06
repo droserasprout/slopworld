@@ -1167,7 +1167,6 @@ async fn followup_reopens_a_finished_worker_task_for_another_result() {
         .unwrap();
     assert_eq!(reopened.status, Status::Queued);
     assert_eq!(reopened.history.last().unwrap().sender, crate::tasks::HOST);
-    // The worker's injected accept → progress → finish cycle succeeds again.
     for (status, note) in [
         (Status::Accepted, None),
         (Status::Working, Some("fixing")),
@@ -1189,8 +1188,6 @@ async fn followup_reopens_a_finished_worker_task_for_another_result() {
     assert_eq!(revised.note.as_deref(), Some("second"));
 }
 
-/// Auto-resume, the initial prompt's fence and its readiness wait share one startup
-/// deadline, so held keyboard input is released by that deadline, not ~90 s later.
 #[tokio::test]
 async fn startup_hold_ends_at_the_resume_deadline_when_the_initial_prompt_never_gets_ready() {
     let (manager, mut rx) = delivery_fixture_config(Config {
@@ -1238,7 +1235,6 @@ async fn startup_hold_ends_at_the_resume_deadline_when_the_initial_prompt_never_
         };
         fences += 1;
         if fences < 3 {
-            // The picker opens, then the conversation comes back to a ready composer.
             let mut emu = crate::emu::SessionEmu::new(80, 24);
             emu.feed(if fences == 1 {
                 b"Resume session: saved conversation".as_slice()
@@ -1247,7 +1243,6 @@ async fn startup_hold_ends_at_the_resume_deadline_when_the_initial_prompt_never_
             });
             manager.apply_frame("worker", emu.render()).await;
         } else {
-            // The initial prompt's fence drains, but the composer never accepts paste again.
             manager.live.read().await["worker"]
                 .capture
                 .emu

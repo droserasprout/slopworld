@@ -71,12 +71,10 @@ fn patch(values: &Value, key: &str, text: &str) -> Result<Value, String> {
     Ok(json!({"values": selected, "paths": [key]}))
 }
 
-/// Settings whose values must not appear in argv, shell history, or terminal scrollback.
 fn is_secret(key: &str) -> bool {
     parts(key) == ["daemon", "token"]
 }
 
-/// Resolve a secret value from `-`, refusing one passed literally on the command line.
 fn secret_value(
     key: &str,
     value: String,
@@ -115,7 +113,6 @@ fn run_with(
     args: ConfigArgs,
     read_secret: impl FnOnce() -> Result<String, String>,
 ) -> Result<(), String> {
-    // Read a secret before contacting the daemon so a refusal costs no request.
     let args = match args {
         ConfigArgs::Set { key, value } => {
             let value = secret_value(&key, value, read_secret)?;

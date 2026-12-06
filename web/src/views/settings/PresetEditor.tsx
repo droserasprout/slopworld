@@ -40,12 +40,7 @@ export function lines(value: string): string[] {
     .filter(Boolean);
 }
 
-/**
- * Save a preset's edited fields. The PUT replaces the whole definition, so the edits
- * go onto the daemon's current preset rather than the one the form loaded: a field
- * another client or a hand edit changed since then survives. The Value is read
- * directly because a signal may still lag the refresh.
- */
+/** Edits go onto the daemon's current preset: the PUT replaces the whole definition. */
 export async function savePresetChanges<T extends Preset>(
   hub: Hub,
   presets: Resource<PresetsReply>,

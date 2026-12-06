@@ -186,9 +186,7 @@ async fn failed_existing_attachment_releases_capture_and_allows_retry() {
     let run = live.run_id;
     manager.live.write().await.insert("worker".into(), live);
 
-    // Run the daemon's own server first. `tmux -C attach` against a missing server
-    // forks a default one that exits once it finds no session; on a loaded machine the
-    // spawn below could find that dying server, skip startup, and lose its commands.
+    // Otherwise `tmux -C attach` forks a dying default server the spawn could hit.
     manager.tmux.ensure_server().await.unwrap();
     // No pane exists: the real tmux control handshake must fail, repeatedly,
     // without leaving an emulator that makes the next attempt skip attachment.
@@ -469,7 +467,6 @@ async fn confirmed_worker_exit_preserves_private_evidence_and_task_exit_status()
     );
 }
 
-/// A pane that dies before its launcher ran leaves launch secrets; exit cleanup removes them.
 #[tokio::test]
 async fn an_exited_agent_drops_unread_launch_secrets() {
     let Some(root) = crate::test_support::isolated() else {
@@ -519,7 +516,6 @@ async fn an_exited_agent_drops_unread_launch_secrets() {
     })
     .await
     .unwrap();
-    // The pane died before a launcher consumed its secrets; exit cleanup removes them.
     let launch_args = crate::sandbox::state_dir(&manager.live.read().await["agent"].cfg)
         .unwrap()
         .join("launch-args");
@@ -794,7 +790,6 @@ async fn a_vanished_pane_never_recovers_into_a_prefix_sibling() {
     };
     let socket = crate::test_support::TmuxSocket::new();
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
-    // tmux resolves a bare `host-tab` to `host-tab-2` once `host-tab` is gone.
     manager
         .tmux
         .spawn(

@@ -1,8 +1,5 @@
 import { expect, test } from "./fixtures";
 
-// The browser socket: the app offers the daemon's compressed protocol through the
-// proxy, negotiates it, and runs on it.
-
 declare global {
   interface Window {
     appSockets: { url: string; offered: string[]; protocol: string | null; messages: number }[];
@@ -10,7 +7,6 @@ declare global {
 }
 
 test("the browser negotiates the daemon's deflate protocol and stays connected on it", async ({ page }) => {
-  // Watch the app's own sockets, from before its first connect.
   await page.addInitScript(() => {
     const Native = window.WebSocket;
     window.appSockets = [];
@@ -43,7 +39,6 @@ test("the browser negotiates the daemon's deflate protocol and stays connected o
     protocol: "slopworld.protobuf.v2.deflate",
   });
 
-  // Session events and terminal frames arrive inflated on that socket.
   await expect(page.getByRole("tree", { name: "Agents" }).getByText("E2E-Shell", { exact: true })).toBeVisible();
   await page.evaluate((name) => {
     type Feed = { live: { get(): { lines: string[] } | null } };
@@ -56,7 +51,6 @@ test("the browser negotiates the daemon's deflate protocol and stays connected o
       return (window as unknown as { probe: Feed }).probe.live.get()?.lines.join("\n") ?? "";
     });
   await expect.poll(screen, { timeout: 15_000 }).toMatch(/fixture-ready|e2e>/);
-  // Still the one socket: nothing failed and reconnected along the way.
   const after = await sockets();
   expect(after).toHaveLength(1);
   expect(after[0]!.messages).toBeGreaterThan(socket!.messages);

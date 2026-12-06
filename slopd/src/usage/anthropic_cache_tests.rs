@@ -19,7 +19,6 @@ fn anthropic_fetch_reuses_cached_success_and_shared_backoff() {
     let asked = crate::clock::unix_ms();
     let second = fetch_cached().unwrap_or_else(|e| panic!("cache miss: {e}"));
     assert_eq!(second.0, body);
-    // A cached answer keeps its fetch time instead of looking fresh.
     assert!(second.1 < asked);
     let (cache, _) = anthropic_cache_paths(&credentials(&creds_path));
     #[cfg(unix)]

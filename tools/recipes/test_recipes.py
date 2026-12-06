@@ -137,7 +137,6 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
 
     def test_ci_runs_the_client_unit_checks(self) -> None:
         plan = self.run_recipe('--dry-run', 'ci').stderr
-        # The same commands the workflow's client job runs, besides tools and Rust.
         for command in ('npm ci', 'npm run --silent check', 'npm test', 'ruff check', 'cargo clippy'):
             self.assertIn(command, plan)
 
@@ -164,7 +163,6 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         self.assertEqual(call['args'][-1], '.')
         self.assertIn('docker/Dockerfile', call['args'])
         self.assertIn('slopd:test', call['args'])
-        # An empty version would reach the client build as an empty string.
         self.assertFalse(any(arg.startswith('SLOPWORLD_BUILD_VERSION') for arg in call['args']))
         self.log.unlink()
         self.run_recipe('VERSION=1.2.3', 'docker-image', 'slopd:test')

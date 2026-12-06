@@ -544,7 +544,6 @@ async fn new_errand_slots_skip_names_held_by_surviving_tmux_panes() {
     let socket = crate::test_support::TmuxSocket::new();
     let cfg = Config::default();
     let manager = crate::session::test_manager_with_socket(cfg.clone(), socket.path.clone());
-    // A pane without a live row, for example after a failed adoption.
     manager
         .tmux
         .spawn("run", "/tmp", 80, 24, &["cat".into()], false)

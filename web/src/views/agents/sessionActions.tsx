@@ -1,10 +1,4 @@
 //! Per-session actions shared by the sidebar menu, sidebar keys and the stopped pane.
-//!
-//! The set and its conditions:
-//! Terminal and Stop while alive, Start and Resume while stopped; hosts add Label
-//! only while alive; other sessions add Label, configured non-worker agents Edit,
-//! non-workers with a project Duplicate. Every session ends with Remove. Keys are
-//! rebindable and apply while the sidebar has focus.
 
 import type { AppContext } from "../../app/context";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
@@ -114,8 +108,7 @@ export function sessionCommands(app: AppContext, session: SessionView): SessionC
   if (session.host) {
     if (alive) commands.push(label);
   } else {
-    // `SessionGizmoEligibility.CanEdit`: a worker's identity belongs to its task, so
-    // only the menu and the palette edit workers.
+    // A worker's identity belongs to its task: only the menu and palette edit workers.
     if (savedAgent(session) && !session.worker?.enabled) {
       commands.push({
         id: "edit",
@@ -136,8 +129,6 @@ export function sessionCommands(app: AppContext, session: SessionView): SessionC
       });
     }
   }
-  // The mod's grid ends with Remove for every session, so stopped workers and errands
-  // can be removed from their pane and with Delete. The daemon refuses a running agent.
   commands.push({
     id: "remove",
     label: session.host ? "Remove shell" : "Remove",

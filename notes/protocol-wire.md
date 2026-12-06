@@ -24,14 +24,12 @@ after the sink accepts the message. Subscriptions change outside that lock, so a
 (re)subscribe or unsubscribe discards a staged frame of its pane. A delta carries `base_seq`, an upward `shift`, and the changed rows. The `shift` is only
 the cheapest encoding; how far the screen scrolled is `scrolled`. History
 replies, geometry changes, and the first frame after (re)subscribing stay complete.
-Deltas may still arrive after an unsubscribe or a new run, because commands and frames
-cross on the wire. Clients therefore keep one baseline per pane for the socket's
-lifetime and expand every live frame, shown or not, before dropping superseded
-frames. A base mismatch closes the socket. Clients subscribe a pane only while it is
-shown on a shown page: inactive group tabs and background browser tabs unsubscribe,
-keep their last screen, and subscribe again when shown, which returns a complete
-screen. A subscription keeps its reader at the watched (60 Hz) draw rate, so a hidden
-one would cost full rate for nothing. Unknown Protobuf
+Deltas may arrive after an unsubscribe or a new run, since commands and frames cross
+on the wire, so clients keep one baseline per pane for the socket's lifetime and
+expand every live frame before dropping superseded ones. A base mismatch closes the
+socket. Clients subscribe a pane only while it is visible: a subscription keeps its
+reader at the watched (60 Hz) draw rate. Hidden panes keep their last screen and
+resubscribe for a complete one. Unknown Protobuf
 fields remain readable; unexpected internal Serde keys fail conversion. Storage-only
 recovery fields must not leak into responses.
 
@@ -44,12 +42,12 @@ input or panel switching. The WebSocket connection owns both intake and outbound
 pumping. Writer completion stops new intake and cancels commands waiting for admission;
 admitted commands retain their guards through effects and cleanup before the socket and
 terminal subscriptions are released. Each socket drains the shared event broadcast
-into its own outbox (`api/ws/outbound.rs`) without waiting for its writer: frames of
-panes it does not watch are dropped on receipt, and watched panes keep only their
-latest frame between control events, so a slow peer is not pushed off the ring by
-other panes' output. Send timeout/failure, broadcast lag, and more than 256 control
-events waiting for one socket close it so reconnect restores catalogs as well as
-terminal state; every write, the lag close included, has the same deadline.
+into its own outbox (`api/ws/outbound.rs`) without waiting for its writer: unwatched
+panes' frames are dropped and watched panes keep only their latest frame between
+control events, so other panes' output cannot push a slow peer off the ring. Send
+timeout/failure, broadcast lag, and more than 256 queued control events close the
+socket so reconnect restores catalogs and terminal state; every write, the lag close
+included, has the same deadline.
 Deleting or renaming a session retires its watch generation and wakes socket intake to release
 the subscription. A reused name requires a fresh subscription; stopping a retained
 session preserves its subscriptions.
@@ -112,26 +110,22 @@ browser upgrades and closes live sockets when their session expires or is revoke
 Native clients continue to present the daemon token header. Browser session
 administration requires that root token header.
 
-A browser session is root-equivalent: it can rewrite configuration, including
-`daemon.token`, and run host commands. Revoking it does not undo access already used.
-Two traps follow from the cookie's reach:
+A browser session is root-equivalent: it can rewrite `daemon.token` and run host
+commands. Revoking it does not undo access already used. Two traps:
 
 - `SameSite=Strict` still sends the cookie on same-site subresources and same-origin
-  navigations: an `<img>` in agent-written Markdown, a page on another `localhost`
-  port, a clicked link. `browser_auth::cookie_lease` therefore admits a cookie request
-  only with `Sec-Fetch-Site: same-origin` and the client's own destination: `empty`
-  (fetch, in `cors` or `same-origin` mode, which refuses `<a ping>`), plus
-  `audio`/`video` on `/media/*` and `font` on `/api/fonts/:hash`. Engines without
-  Fetch Metadata (Safari before 16.4, Firefox before 90) send no `Sec-Fetch-Site` at
-  all; they prove a fetch with `content-type: application/x-protobuf`, which every
-  client fetch sends (font catalog and JSON routes included), and an element GET with
-  a same-origin `Referer`. A request that carries any other `Sec-Fetch-Site` is
-  refused. The WebSocket upgrade keeps its own Origin check. Any new route that the
-  browser loads as an element needs an entry there, and element URLs must be built
-  with `daemonPath` so the cookie's sub-path `Path` matches.
-- Cookies ignore ports. On a loopback host every other local server, including an
-  agent's dev server under `network = host`, receives the cookie when the browser
-  requests it, and can replay it with forged headers. Clients must not load
-  loopback URLs as Markdown images or other automatic subresources. Behind a proxy
-  path, the cookie's `Path` is the `SLOPD_WEB_URL` path, so other apps on that origin
-  do not receive it.
+  navigations (an `<img>` in agent Markdown, another `localhost` port, a clicked
+  link). `browser_auth::cookie_lease` admits a cookie only with
+  `Sec-Fetch-Site: same-origin` and an expected destination: `empty` (fetch in `cors`
+  or `same-origin` mode, which excludes `<a ping>`), `audio`/`video` on `/media/*`,
+  and `font` on `/api/fonts/:hash`. Without Fetch Metadata (Safari < 16.4,
+  Firefox < 90), a fetch must send `content-type: application/x-protobuf`, as every
+  client fetch does, and an element GET a same-origin `Referer`. Any other
+  `Sec-Fetch-Site` is refused. The WebSocket keeps its own Origin check. A new route
+  loaded as an element needs an entry there, and element URLs must use `daemonPath`
+  so the cookie's sub-path `Path` matches.
+- Cookies ignore ports: on loopback every local server, including an agent's dev
+  server under `network = host`, receives the cookie when the browser requests it and
+  can replay it. Clients must not load loopback URLs as Markdown images or other
+  automatic subresources. Behind a proxy path, the cookie's `Path` is the
+  `SLOPD_WEB_URL` path.

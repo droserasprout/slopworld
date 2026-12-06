@@ -109,7 +109,6 @@ impl<'a> Coordinator<'a> {
         removal.record_intent(self.runtime).await?;
         let result = remove_worktree_checkout(&removal.project, &removal.worktree).await;
         let finished = removal.finish(self.runtime, result).await;
-        // The record changed whatever the outcome; clients re-read checkouts on this push.
         self.runtime.publish_projects().await;
         finished
     }
@@ -158,7 +157,6 @@ impl<'a> Coordinator<'a> {
                 vec![(index, updated.clone())],
             )?;
             let moved = relocations.execute(self.runtime).await;
-            // A failed move can still leave its recorded intent behind.
             self.runtime.publish_projects().await;
             moved?;
         }
@@ -461,8 +459,7 @@ impl Worktrees {
         }
     }
 
-    /// Clients hold checkout lists per project and re-read them on a `projects` push,
-    /// so every saved change to the worktree records publishes one.
+    /// Clients re-read checkouts on a `projects` push.
     async fn publish_projects(&self) {
         crate::application::projects::publish(&self.config_authority, &self.services).await;
     }

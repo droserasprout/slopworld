@@ -14,11 +14,8 @@ tokio::task_local! {
     static TERMINAL_READER: (usize, String);
 }
 
-/// A held shared terminal boundary for one name. Tokio's `RwLock` is fair: a
-/// second read in the same task queues behind any pending writer, and that
-/// writer waits for the first read, so nested work must reuse this guard.
-/// Run it through [`TerminalReadGuard::scope`]; nested readers such as
-/// activity persistence and inline input dispatch then skip reacquisition.
+/// A held terminal read. Tokio's `RwLock` is fair, so a nested read would deadlock
+/// behind a pending writer; nested work runs in [`TerminalReadGuard::scope`] instead.
 pub(crate) struct TerminalReadGuard {
     owner: usize,
     name: String,
@@ -78,7 +75,6 @@ impl SessionRuntime {
         named_lock(&self.terminal_boundaries, name)
     }
 
-    /// Take the shared terminal boundary as a guard that nested readers can reuse.
     pub(crate) async fn terminal_read(&self, name: &str) -> TerminalReadGuard {
         TerminalReadGuard {
             owner: self as *const Self as usize,
@@ -87,7 +83,6 @@ impl SessionRuntime {
         }
     }
 
-    /// Whether this task runs inside a [`TerminalReadGuard::scope`] for `name`.
     pub(super) fn terminal_read_held(&self, name: &str) -> bool {
         TERMINAL_READER
             .try_with(|(owner, held)| *owner == self as *const Self as usize && held == name)
@@ -105,8 +100,7 @@ impl SessionRuntime {
             .unwrap_or(false)
     }
 
-    /// A shared operation cannot upgrade: an exclusive operation inside it panics.
-    /// Optional exclusive work, such as a configuration reload, checks this first.
+    /// A shared operation cannot upgrade; optional exclusive work checks this first.
     pub(crate) fn session_read_operation_active(&self) -> bool {
         !self.session_write_operation_active()
             && READ_OWNER
@@ -207,8 +201,7 @@ impl SessionRuntime {
     }
 
     /// Nested lifecycle calls share the boundary. Spawned tasks must acquire their own boundary.
-    /// Panics inside a shared operation of this runtime (it would deadlock otherwise);
-    /// optional exclusive work checks `session_read_operation_active` first.
+    /// Panics inside a shared operation of this runtime, which would deadlock.
     pub(crate) fn session_operation<'a, F: Future + 'a>(
         &'a self,
         operation: F,

@@ -50,7 +50,6 @@ describe("dev proxy admission", () => {
     expect(tailnet("/api/config", { "content-type": "application/x-protobuf" })).toBeUndefined();
     expect(tailnet("/media/radio?x=1", { referer: "http://100.64.0.1:1420/" })).toBeUndefined();
     expect(tailnet("/api/fonts/abc", { referer: "http://100.64.0.1:1420/" })).toBeUndefined();
-    // On loopback a header-less probe still passes, but a browser-like request does not.
     expect(refuseProxied(request("/api/health", {}), true)).toBeUndefined();
     expect(refuseProxied(request("/api/health", { referer: "http://localhost:3000/" }), true)).toBeDefined();
     expect(isLoopback("127.0.0.1") && isLoopback("localhost") && isLoopback("[::1]")).toBe(true);

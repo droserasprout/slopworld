@@ -63,7 +63,6 @@ fn inputs() -> (Config, SessionCfg, ProjectCfg) {
 }
 
 fn exported(plan: &crate::sandbox::LaunchPlan, name: &str) -> Option<String> {
-    // Passthroughs travel in the launch secrets descriptor, after the fixed values.
     let descriptor = plan
         .secrets
         .as_ref()
@@ -171,9 +170,8 @@ async fn late_desktop_login_refreshes_forwarding_and_mounts_without_restarting_d
     assert!(!next.mounts.iter().any(|arg| arg == auth.to_str().unwrap()));
 }
 
-/// A private root and the ordinary bind that covers it must name the same login's
-/// directory. Expanding the root with the daemon's older environment would leave the
-/// snapshot's copy of that state exposed through the bind with no private overlay.
+/// A private root and the bind covering it must name the same login's directory, or the
+/// snapshot's copy would be exposed through the bind with no overlay.
 #[tokio::test]
 async fn private_roots_expand_with_the_same_desktop_snapshot_as_ordinary_binds() {
     let Some(root) = isolated() else { return };

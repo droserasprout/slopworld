@@ -28,8 +28,7 @@ pub(crate) async fn highlight_themes(
         .highlighter
         .clone();
     let command = match q.command {
-        // A GET is easier to forge than a mutation, so a draft may only name a program
-        // looked up on PATH or the one the saved setting already runs.
+        // GETs are easier to forge: a draft may only run a PATH program or the saved one.
         Some(draft) => {
             if !service::draft_program_allowed(&draft, &saved) {
                 return Err(err(

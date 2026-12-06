@@ -175,8 +175,8 @@ export class PreferencesService {
           }
         } catch (error) {
           if (!current() || !(error instanceof DaemonHttpError && error.status === 400)) throw error;
-          // The daemon refuses this layer as it stands (a document over its size limit):
-          // resending it cannot succeed, so its edits go back and the user hears why.
+          // A layer refused as it stands (e.g. over the size limit) cannot succeed on
+          // resend: return its edits and tell the user.
           this.#settle(scope, sent);
           this.#publish();
           refused = `Could not save ${scope === "shared" ? "shared" : "this device's"} preferences. ${describeError(error)}`;

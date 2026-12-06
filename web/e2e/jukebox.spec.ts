@@ -74,7 +74,6 @@ test("History lists the daemon's likes, copies a field and edits the document", 
   const details = history.getByRole("region", { name: "Like details" });
   await expect(details).toContainText("E2E ARTIST - E2E SONG (radio edit)");
 
-  // Search filters the rows and closes the details of a like it hides.
   const search = history.getByRole("searchbox", { name: "Search liked songs" });
   await search.fill("no such song");
   await expect(history.getByText('No tracks match "no such song".')).toBeVisible();

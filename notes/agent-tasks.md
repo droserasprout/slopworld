@@ -3,8 +3,8 @@
 `tasks/service.rs` owns policy and participant authority; `tasks/io.rs` owns serialized
 persistence and accepted state. Session/API adapters resolve callers. Sandboxes use
 APIs, never task files. Arrival does not wake an agent, and reads do not consume tasks.
-Explicit follow-ups use [worker delivery](daemon-workers.md). They leave open tasks
-unchanged and reopen finished ones (see Cancellation below).
+Explicit follow-ups use [worker delivery](daemon-workers.md); a sender's follow-up
+reopens a finished task (see Cancellation).
 
 Authority follows stable session IDs: rename preserves it, replacement under the same
 name does not. It is separate from [terminal grants](agent-grants.md). Participants
@@ -32,12 +32,12 @@ separate task policy. See [workers](daemon-workers.md) for startup and failure,
 
 Project planning and informational assignments belong to [Board](project-boards.md).
 
-`slopctl task wait` polls by ID and is the orchestrator's completion signal. After the
-first answer it treats connection failures, timeouts, gateway pages, daemon 5xx, and
-unknown statuses as passing and keeps waiting, re-reading the descriptor in case the
-daemon moved; an unreachable first contact fails fast. On 401 it re-reads the file
-descriptor for a bounded window: the daemon publishes a rotated token before it
-rewrites the descriptor. Daemon refusals end it. `wait` and `cancel` never default to `SLOPWORLD_TASK_ID`.
+`slopctl task wait` polls by ID and is the orchestrator's completion signal. After
+the first answer, connection failures, timeouts, gateway pages, 5xx and unknown
+statuses are transient; it keeps waiting and re-reads the descriptor. On 401 it
+re-reads it for a bounded window, because the daemon publishes a rotated token before
+rewriting the descriptor. Refusals end it. `wait` and `cancel` never default to
+`SLOPWORLD_TASK_ID`, since a worker waiting on its own task would never finish.
 
 ## Cancellation
 
@@ -45,18 +45,14 @@ Supervised cancellation checks the caller's current cancel scope against each ta
 and carries that selection into the task store. It can cancel unfinished tasks,
 including ordinary working project tasks, without requiring sender participation.
 Recipients can cancel only queued or accepted tasks, including through generic task updates.
-A recipient's own update never returns a finished (`done`/`failed`) task to an
-unfinished status: a stray `progress` after `finish` would reopen it, and the later
-worker exit would fail the completed result. A recipient may replace a finished result
-with another terminal status. A follow-up is the sender's explicit reopen: the store
-moves a finished task to `queued` (history records the follow-up sender) inside the
-owned delivery operation, before submission, so the worker can accept, progress and
-finish it again and `task wait` blocks for the new result. Failed delivery restores
-the previous result unless the task changed meanwhile. Only the sender or root reopens;
-another caller's follow-up leaves the status alone. Worker exit or stop while the reopen
-is still the latest update (the worker never accepted it) keeps the previous status
-instead of failing it: slopd appends an entry with that status and a note that the
-follow-up was not answered and which result was kept. The reopen stays in history.
+A recipient's update never returns a `done`/`failed` task to an unfinished status:
+a stray `progress` after `finish` would let the later worker exit fail the result.
+It may replace the result with another terminal status. Only the sender's (or root's)
+follow-up reopens: inside the owned delivery operation, before submission, the store
+moves the task to `queued`. Failed delivery restores the previous result unless the
+task changed meanwhile. If the worker exits while the reopen is still the latest
+update, slopd appends the previous status with a note that the follow-up went
+unanswered, instead of failing the task.
 Cancellation preserves the latest result note and prevents subsequent recipient
 updates. It does not stop the process.
 

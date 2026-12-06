@@ -79,8 +79,7 @@ impl AgentTemplateStore {
         Ok(store)
     }
 
-    /// Callers serialize saves (the application's mutation gate): pruning assumes no
-    /// other generation is being staged.
+    /// Callers serialize saves; pruning assumes no other generation is staged.
     pub(crate) async fn save(&self, path: &Path) -> Result<()> {
         self.validate()?;
         tokio::fs::create_dir_all(path).await?;
@@ -128,8 +127,7 @@ impl AgentTemplateStore {
             drop(tokio::fs::remove_dir_all(&directory).await);
             return staged;
         }
-        // Keep the previous generation: a reader may have read its index just before
-        // this commit. Older ones have no reader left.
+        // Keep the previous generation: a reader may hold its index.
         prune_generations(
             path,
             &[committed.as_str(), previous.as_deref().unwrap_or("")],

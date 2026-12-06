@@ -19,7 +19,6 @@ async fn removal_rejects_running_agent_and_succeeds_after_stop() {
     let error = manager.edits().remove("old").await.unwrap_err();
     assert!(error.to_string().contains("Stop it before deleting"));
     assert!(manager.tmux.exists("old").await);
-    // A failed listing is no evidence that the agent stopped.
     manager.tmux.fail_next_list_for_test();
     manager.edits().remove("old").await.unwrap_err();
     assert!(manager.tmux.exists("old").await);
@@ -1166,7 +1165,6 @@ async fn project_rename_and_removal_wait_for_unsaved_agents_and_temp_names_stay_
         "{error}"
     );
     assert!(manager.config().await.project("foo").is_some());
-    // A Down row without a reader runs nothing and does not block.
     manager.live.write().await.get_mut("w").unwrap().state = State::Down;
     assert!(
         manager

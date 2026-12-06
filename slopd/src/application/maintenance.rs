@@ -14,8 +14,7 @@ impl Services {
         let configuration = Configuration::new(&app);
         tokio::spawn(async move {
             loop {
-                // Register for wakes before computing the delay: `notify_waiters` only
-                // reaches enabled waiters, so a wake during the computation would be lost.
+                // Register before computing the delay, or a `notify_waiters` wake is lost.
                 let wake = sessions.maintenance_wake();
                 let notified = wake.notified();
                 tokio::pin!(notified);
@@ -45,8 +44,7 @@ impl Services {
     }
 
     pub(crate) async fn reload_presets_if_changed(&self, sessions: &Arc<SessionRuntime>) -> bool {
-        // The stamp mutex is held across a directory scan and parse; keep that
-        // blocking work, and any second caller waiting on it, off runtime workers.
+        // The stamp mutex is held across blocking disk work; keep it off runtime workers.
         let catalogs = self.catalogs.clone();
         let reloaded = tokio::task::spawn_blocking(move || catalogs.reload_presets_if_changed())
             .await

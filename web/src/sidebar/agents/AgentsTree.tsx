@@ -175,12 +175,10 @@ export function AgentsTree() {
     focusedPane();
     return app.sidebar.focusedSession();
   };
-  /** Keyboard target: the moved cursor, else the focused pane's row. Every row reads it. */
   const target = createMemo((): FlatRow | undefined => {
     const focusedId = focusedPane();
     const focused = current() ? `session:${current()}` : focusedId ? `pane:${focusedId}` : undefined;
-    // A cursor whose row was removed or filtered out falls back to the focused pane,
-    // so session keys never act on an unrelated first row.
+    // A cursor whose row is gone falls back to the focused pane, never the first row.
     const find = (id: string | undefined) => (id === undefined ? undefined : rows().find(({ node }) => node.id === id));
     return find(cursor()) ?? find(focused) ?? rows()[0];
   });

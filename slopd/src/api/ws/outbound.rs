@@ -115,23 +115,16 @@ pub(super) async fn send_initial_snapshot(tx: &WsTx, m: &App, cap: &Cap) -> bool
     send(tx, cap, &ev).await.is_ok()
 }
 
-/// Longest wait for one socket write before the peer counts as stalled.
 const SEND_DEADLINE: Duration = Duration::from_secs(1);
 
 // Capture has a separate 16 ms rate limit; the shorter hold limits socket latency.
 const FRAME_COALESCE: Duration = Duration::from_millis(8);
 
-/// Control events a socket may have waiting for its writer, as many as the broadcast
-/// ring holds. A peer further behind reconnects for a fresh snapshot.
+/// As many as the broadcast ring holds; a peer further behind reconnects for a snapshot.
 pub(super) const QUEUED_CONTROL_EVENTS: usize = 256;
 
-/// Events filtered for this socket, waiting for its writer.
-///
-/// The receiver drains the shared broadcast without waiting for socket writes, so a
-/// slow peer cannot lag the ring behind other sockets' busy panes. Frames of panes
-/// this socket does not watch are dropped on receipt; the rest keep only the latest
-/// frame per pane between control events, so they are bounded by subscriptions.
-/// Control events keep their order and are bounded by `QUEUED_CONTROL_EVENTS`.
+/// Drained from the broadcast without waiting on writes, so a slow peer cannot lag the ring.
+/// Keeps the latest frame per watched pane between control events, which keep their order.
 #[derive(Default)]
 struct Outbox {
     queue: std::sync::Mutex<OutboxQueue>,
@@ -150,9 +143,7 @@ enum Outgoing {
     Frames(HashMap<String, Arc<EventMessage>>),
 }
 
-/// Why the receiver stopped.
 enum Received {
-    /// The daemon's publisher closed.
     Closed,
     /// Control events were lost or would be; the peer needs a fresh snapshot.
     Behind,
@@ -214,12 +205,10 @@ impl Outbox {
                 }
             };
             match coalescing {
-                // Clean connections have no recurring timer.
                 None => self.ready.notified().await,
                 Some(deadline) => {
                     tokio::select! {
                         () = sleep_until(deadline) => {}
-                        // A control event behind the frames sends them at once.
                         () = self.ready.notified() => {}
                     }
                 }
@@ -228,7 +217,6 @@ impl Outbox {
     }
 }
 
-/// Coalesce live screens per pane; control events keep their order behind them.
 pub(super) async fn run_frame_pump(
     events: broadcast::Receiver<Arc<EventMessage>>,
     tx: WsTx,
@@ -253,10 +241,7 @@ async fn pump_frames(
     };
     match received {
         Received::Closed => Ok(()),
-        // Catalog events have no periodic replacement. Reconnect for a complete
-        // authoritative snapshot instead of silently retaining stale control state.
-        // A peer that stopped reading is the usual cause, so the close gets the
-        // same deadline as every other write; the client reconnects either way.
+        // Catalog events have no periodic replacement: reconnect for a fresh snapshot.
         Received::Behind => {
             let close = async { tx.lock().await.send(Message::Close(None)).await };
             match tokio::time::timeout(SEND_DEADLINE, close).await {
@@ -267,7 +252,6 @@ async fn pump_frames(
     }
 }
 
-/// Filter every published event for this socket without waiting for its writer.
 async fn receive_events(
     mut events: broadcast::Receiver<Arc<EventMessage>>,
     tx: &WsTx,
@@ -281,8 +265,7 @@ async fn receive_events(
             Err(broadcast::error::RecvError::Lagged(_)) => return Received::Behind,
             Err(broadcast::error::RecvError::Closed) => return Received::Closed,
         };
-        // Subscriptions filter first: most frames belong to panes this socket does
-        // not watch, and scoping one costs session lookups.
+        // Subscriptions filter first: scoping a frame costs session lookups.
         let subscribed = match event.event() {
             Event::Screen { screen } => Some(screen.name.as_str()),
             Event::Clipboard { name, .. } => Some(name.as_str()),
@@ -309,7 +292,6 @@ async fn receive_events(
     }
 }
 
-/// Write the outbox in order, one message at a time.
 async fn write_events(tx: &WsTx, cap: &Cap, outbox: &Outbox) -> Result<(), axum::Error> {
     let mut last_frames = Instant::now() - FRAME_COALESCE;
     loop {

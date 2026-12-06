@@ -254,7 +254,6 @@ async fn missing_tmux_binary_reads_as_no_running_sessions() {
     let Some(root) = isolated_tmux() else {
         return;
     };
-    // PATH holds no tmux at all: nothing can be running, so stop and delete proceed.
     std::fs::create_dir_all(root.join("bin")).unwrap();
     let tmux = Tmux::new("missing");
     assert!(!tmux.server_running().await.unwrap());
@@ -267,7 +266,6 @@ async fn missing_tmux_binary_with_a_live_socket_refuses_to_read_as_stopped() {
     let Some(root) = isolated_tmux() else {
         return;
     };
-    // The server outlived its binary (for example mid-upgrade): panes may still run.
     std::fs::create_dir_all(root.join("bin")).unwrap();
     let sockets = root
         .join("sockets")
@@ -277,7 +275,7 @@ async fn missing_tmux_binary_with_a_live_socket_refuses_to_read_as_stopped() {
     let tmux = Tmux::new("upgrading");
     tmux.server_running().await.unwrap_err();
     tmux.running_checked("agent").await.unwrap_err();
-    // A socket file left by a killed server refuses connections: nothing runs.
+    // A stale socket file refuses connections.
     drop(listener);
     assert!(sockets.join("upgrading").exists());
     assert!(!tmux.server_running().await.unwrap());

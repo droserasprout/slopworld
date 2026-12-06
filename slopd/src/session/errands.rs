@@ -46,9 +46,7 @@ impl SessionRuntime {
                 SessionRole::Agent(AgentLifetime::Temporary)
             }
         };
-        // A surviving pane without a live row still owns its name: a new slot with that
-        // name would be bound to the foreign pane instead of starting its own. Best
-        // effort, like ordinary creation: an unreadable tmux fails the start instead.
+        // Surviving panes without a live row still own their names.
         let tmux = self.tmux.list().await;
         let live = self.live.read().await;
         // Serialized editor opens reuse the same running pane, including after adoption.

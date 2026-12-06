@@ -132,9 +132,8 @@ function section(files: readonly GitFile[], staged: boolean): GitNode {
     if (!file.path) continue;
     const status = new GitStatus(file.status);
     if (!(staged ? status.isStaged : status.needsStage)) continue;
-    // Git reports an untracked folder it does not descend into (a nested repository or
-    // worktree, or a wholly untracked directory) as one `dir/` entry: a folder row with
-    // the entry's status and no children, never a file with an empty name.
+    // An untracked folder Git does not descend into is one `dir/` entry: a childless
+    // folder row, never a file with an empty name.
     const folder = file.path.endsWith("/");
     const parts = file.path.replace(/\/+$/, "").split("/");
     let at = root;
@@ -306,7 +305,6 @@ export class GitService {
     return next;
   }
 
-  /** The read is the scope's newest, on the connection it started on, for the same root. */
   #current(scope: BrowseScope, generation: number, connection: number): boolean {
     const repo = this.repos.get().get(scope.key);
     return (
@@ -317,11 +315,7 @@ export class GitService {
     );
   }
 
-  /**
-   * A read dropped only because the connection changed under it: it stays the scope's
-   * newest, so nothing else clears its `loading`, and the poll skips loading repos.
-   * Clear it and make the checkout due, so the next poll reads on the new connection.
-   */
+  /** A read dropped by a reconnect stays newest: clear its `loading` and make the checkout due. */
   #abandon(scope: BrowseScope, generation: number): void {
     const repo = this.repos.get().get(scope.key);
     if (this.#generation.get(scope.key) !== generation || !repo || repo.scope.root !== scope.root) return;

@@ -172,8 +172,7 @@ async fn main() -> Result<()> {
         })
         .await;
 
-    // Withdraw the descriptor even when serving failed: it holds the root token and
-    // would otherwise advertise a daemon that has exited.
+    // Withdraw even on failure: the descriptor holds the root token and advertises the daemon.
     endpoint::remove();
 
     for running in loops {
@@ -182,9 +181,7 @@ async fn main() -> Result<()> {
     Ok(served?)
 }
 
-/// Start the background loops; each is watched for an early end.
-/// Usage polling runs even when disabled so it can be enabled without a restart.
-/// The music loop monitors the jukebox; the client selects what to play.
+/// Usage polling runs even when disabled, so enabling it needs no restart.
 fn spawn_loops(
     services: &Arc<application::Services>,
     m: &application::Application,
@@ -203,8 +200,7 @@ fn spawn_loops(
     .map(|(name, handle)| watch_loop(name, handle))
 }
 
-/// Report a background loop that ends early. These loops never return, so an exit
-/// before shutdown is a panic that would otherwise stop the service silently.
+/// Report a background loop that ends early: these never return, so that is a silent panic.
 fn watch_loop(name: &'static str, handle: tokio::task::JoinHandle<()>) -> tokio::task::AbortHandle {
     let abort = handle.abort_handle();
     tokio::spawn(async move {

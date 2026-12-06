@@ -56,8 +56,7 @@ pub(crate) fn sandbox_json(
         "skip": p.skip,
         "shared": p.shared,
         "escapes": p.escapes,
-        // The declared level, which editors load and save back. Clients derive the
-        // host-control floor from `tmux` and `daemon_config` themselves.
+        // The declared level; clients derive the host-control floor themselves.
         "warning_level": p.warning_level,
         "env": p.env,
         "setenv": p.setenv,

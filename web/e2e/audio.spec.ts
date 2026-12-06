@@ -13,7 +13,6 @@ test("the Audio page gates sources and radio output on what the daemon can play"
         window as unknown as { slopApp: { hub: { capabilities: { get(): unknown } } } }
       ).slopApp.hub.capabilities.get() != null,
   );
-  // What the daemon reports, independent of how the page labels it.
   const { playback, spotifyAvailable } = await page.evaluate(() => {
     const app = (
       window as unknown as {
@@ -26,7 +25,6 @@ test("the Audio page gates sources and radio output on what the daemon can play"
       }
     ).slopApp;
     const capabilities = app.hub.capabilities.get();
-    // The daemon host plays Spotify through ncspot, this device through librespot.
     const host = app.services.jukebox.output.get() === "host";
     return {
       playback: capabilities?.audioPlayback === true,

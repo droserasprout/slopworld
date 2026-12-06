@@ -33,9 +33,7 @@ pub(crate) async fn start_sessions(
         services,
         config_authority: authority,
     };
-    // Deletions a crash interrupted are invisible to reconciliation, inventory and
-    // restore, so removing them (possibly large trees) runs beside startup, off the
-    // runtime so a stop never waits for it.
+    // Remove crash-interrupted deletions off the runtime; a stop must not wait on them.
     match crate::sandbox::leftover_detachments() {
         Ok(leftovers) => crate::sandbox::remove_in_background(leftovers),
         Err(error) => tracing::warn!("could not list detached private state: {error:#}"),

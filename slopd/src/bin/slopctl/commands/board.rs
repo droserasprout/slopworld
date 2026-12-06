@@ -734,13 +734,10 @@ fn filter_cards(board: &mut ProjectBoard, assignee: Option<&str>, label: Option<
     }
 }
 
-/// A card the caller may edit, resolved before a linked task is created.
 pub(super) struct LinkTarget<'a> {
     board: String,
-    /// The resolved card ID. The daemon matches references exactly, while the CLI
-    /// accepts keys in any case, so the link must not repeat the user's spelling.
+    /// Resolved ID: the daemon matches exactly, the CLI case-insensitively.
     card: String,
-    /// The caller's reference, kept for the retry hint.
     reference: &'a str,
 }
 

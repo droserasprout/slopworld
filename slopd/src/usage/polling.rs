@@ -46,10 +46,8 @@ fn watch_anthropic_stamp(
         .and_then(|md| md.modified())
         .ok();
     if Some(stamp) != *anthropic_creds_stamp {
-        // End a retry delay early only after a failure and after the first file check,
-        // including a login that creates the file. Claude Code rewrites this file when
-        // it refreshes a token: do not let those writes control the polling rate when
-        // polls succeed, or shorten a rate limit the upstream asked for.
+        // Credential rewrites end a retry delay only after a failure: Claude Code rewrites the
+        // file on token refresh, which must not drive the poll rate or cut a rate limit short.
         let rate_limited = poller.rate_limited_until.is_some_and(|until| until > now);
         if anthropic_creds_stamp.is_some() && poller.fails > 0 && !rate_limited {
             poller.fails = 0;

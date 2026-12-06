@@ -122,8 +122,7 @@ fn response(
     );
     headers.insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
     if content_type.starts_with("text/html") {
-        // Cookies ignore ports, so a page on another loopback port is same-site and
-        // could frame the signed-in app for clickjacking. The pairing page does the same.
+        // Cookies ignore ports, so another loopback port is same-site and could clickjack the app.
         headers.insert(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static("frame-ancestors 'none'; object-src 'none'"),

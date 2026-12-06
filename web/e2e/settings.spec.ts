@@ -5,7 +5,6 @@ test("Settings changes reach a second device while the layout and sidebar stay l
   const second = await browser.newContext();
   await page.goto(url);
   await expect(page.locator(".status")).toHaveText("connected");
-  // The theme and color mode are shared with every later spec.
   const restore = await keepSharedPreferences(page);
   try {
     const other = await second.newPage();

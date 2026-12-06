@@ -1121,8 +1121,7 @@ async fn option_and_hook_targets_reach_only_the_named_session() {
     spawn_sleeper(&tmux, "zsh").await;
     spawn_sleeper(&tmux, "0").await;
     spawn_sleeper(&tmux, "proj-zsh").await;
-    // A pane can rename its own window (`ESC k`), and a second host tab gets the
-    // automatic window name `zsh`. The newest session is tmux's current one, where
+    // Panes can rename their window (`ESC k`). In the newest (current) session,
     // pane-typed commands look for a window called `zsh` (or index 0) first.
     tmux.run(&["rename-window", "-t", "=proj-zsh:", "zsh"])
         .await
@@ -1162,7 +1161,6 @@ async fn session_targets_never_fall_back_to_a_prefix_sibling() {
     spawn_sleeper(&tmux, "a-2").await;
     spawn_sleeper(&tmux, "a").await;
     let sibling = tmux.pane_pid("a-2").await.unwrap();
-    // The exact session disappears behind slopd's back.
     tmux.run(&["kill-session", "-t", "=a"]).await.unwrap();
 
     tmux.pane_exit("a").await.unwrap_err();

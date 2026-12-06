@@ -110,8 +110,7 @@ function registerFace(font: BrowserFont): FontFace {
       return first === last ? `U+${start}` : `U+${start}-${last.toString(16)}`;
     })
     .join(", ");
-  // Page-relative like every daemon route: under a proxy sub-path the session cookie
-  // is limited to that path.
+  // Page-relative: under a proxy sub-path the session cookie is limited to that path.
   const url = daemonPath(media.fontObject.replace(":hash", font.hash));
   // The alias keeps the emoji role visible to `terminalFontSpec`.
   const alias = isEmojiFamily(font.family ?? "") ? `slop-emoji-${font.hash}` : `slop-${font.hash}`;

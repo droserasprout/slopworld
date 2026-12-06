@@ -7,15 +7,13 @@ import { requireConnection } from "./connection";
 
 export class LibraryService {
   readonly items: Resource<LibraryItem[]>;
-  /** The daemon's temporary project root, named by the Run menu's last row. */
   readonly temporaryRoot: Resource<string>;
   readonly busy = new Value(false);
   #readers = 0;
   #poll: ReturnType<typeof setInterval> | undefined;
 
   constructor(readonly hub: Hub) {
-    // A push (the connect snapshot's too) carries the same timer-decorated list as a
-    // read (`Services::library`), so it applies directly.
+    // A push carries the same list as a read (`Services::library`), so it applies directly.
     this.items = new Resource<LibraryItem[]>(hub, {
       refreshOn: ["library"],
       applyPush: (_, pushed) => (pushed as LibraryReply).library,

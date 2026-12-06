@@ -31,9 +31,7 @@ fn backoff(base: u64, fails: u32, asked: Option<u64>) -> u64 {
     })
 }
 
-/// A deadline `seconds` from `now`. Intervals and Retry-After values come from settings
-/// files, API calls and upstream headers; clamping keeps `Instant` arithmetic from
-/// overflowing and ending the poll loop.
+/// Clamped so huge intervals cannot overflow `Instant` and end the poll loop.
 fn after(now: Instant, seconds: u64) -> Instant {
     let seconds = seconds.min(crate::config::MAX_USAGE_POLL_SECS);
     now.checked_add(Duration::from_secs(seconds)).unwrap_or(now)
@@ -58,8 +56,7 @@ pub(super) struct Poller {
     available: Option<HashSet<String>>,
     /// Absolute reset deadlines for retained rows, avoiding rounding drift between polls.
     reset_deadlines: HashMap<String, u64>,
-    /// Retry deadline of a failure the upstream rate-limited. A credential rewrite
-    /// changes no quota, so it must not end this delay early.
+    /// A credential rewrite changes no quota, so it must not end this delay early.
     pub(super) rate_limited_until: Option<Instant>,
 }
 

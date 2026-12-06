@@ -30,9 +30,8 @@ pub(crate) fn patch(old: &Config, text: &str, patch: toml::Value) -> Result<Prep
     merge(&mut document, previous);
     // Upgrade stored values only; the patch already uses current variant names.
     super::super::variant_migration::upgrade_settings(&mut document);
-    // Startup clamps oversized stored intervals in memory and leaves the file as
-    // is. Persist that clamp here so an unrelated edit is not refused for it; an
-    // oversized value in the patch itself still fails validation.
+    // Startup clamps oversized stored intervals only in memory; persist the clamp so an
+    // unrelated edit is not refused for it.
     clamp_stored_usage_intervals(&mut document);
     merge(&mut document, patch);
     prepare(old, document)

@@ -206,8 +206,6 @@
   visibility: hidden;
   background: var(--surface-2);
 }
-/* While the button shows, the row's text (a trailing project label or age) ends
-   before it instead of running underneath a translucent selection color. */
 .tree-row:hover:has(> .agent-more),
 .node-tree:focus-within .tree-row.cursor:has(> .agent-more),
 .tree-row:has(> .agent-more:focus-visible) {

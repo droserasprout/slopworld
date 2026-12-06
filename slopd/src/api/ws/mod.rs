@@ -123,8 +123,7 @@ impl std::ops::Deref for WsTx {
 type WsSubs = Arc<Mutex<HashMap<String, WatchGuard>>>;
 
 /// Fails closed after a compressed segment misses the sink: a cancelled sender
-/// leaves a gap the peer cannot decode past. Scroll replies write from their own
-/// task so intake never cancels one; revocation still can, and closes the socket.
+/// leaves a gap the peer cannot decode past; scroll replies write from their own task.
 struct SocketDeflate {
     deflater: MessageDeflater,
     unsent: bool,
@@ -164,9 +163,8 @@ const MAX_PENDING_SCROLLS: usize = 4;
 struct PendingScroll {
     capture: JoinHandle<Option<ScreenView>>,
     ready: Option<Arc<EventMessage>>,
-    /// The reply's write, once started. Intake drops `send_next` whenever another
-    /// branch wins its select; a dropped write would leave a compressed segment
-    /// unsent (closing a deflate socket) or resend a reply already buffered.
+    /// The reply's write, once started. Intake drops `send_next` when another select branch
+    /// wins; a dropped write would close a deflate socket or resend a buffered reply.
     sending: Option<JoinHandle<bool>>,
 }
 
@@ -454,9 +452,7 @@ impl CommandIntake {
                     };
 
                     if let ClientMsg::Scroll(req) = cm {
-                        // Overload drops the request unanswered, as a capture with no screen
-                        // is: the client times it out. Its own budget can only guess when
-                        // a slot frees, so closing would cost every pane its socket.
+                        // Drop the request unanswered; closing would cost every pane its socket.
                         if !self.scrolls.enqueue(req, m, cap, &self.tx) {
                             tracing::debug!("dropping a scroll request over the queue limit");
                         }
@@ -472,8 +468,7 @@ impl CommandIntake {
 }
 
 impl CommandIntake {
-    /// Drop subscriptions whose session was deleted or renamed, with their delta
-    /// baselines: a client that keeps such a pane open must not pin a screen of rows.
+    /// Drop subscriptions and delta baselines of deleted or renamed sessions.
     async fn retire_watches(&self) {
         self.subs.lock().await.retain(|name, guard| {
             let current = guard.is_current();

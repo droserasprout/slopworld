@@ -1,13 +1,8 @@
 //! One terminal subscription: live frames, a pinned history view, and ordered
 //! terminal input. The hub owns socket and session identity.
 //!
-//! History scrolling: the reading position is local
-//! and fractional, and the view is assembled from rows already received
-//! (`HistoryRows`), so a touchpad moves without waiting for the daemon. Up to three
-//! captures per terminal are in flight, within the hub's budget for the whole socket:
-//! first what the view lacks, then up to eight screens of lookahead in the direction
-//! of travel. A live pane warms the first window once so the first scroll is already
-//! local.
+//! History scrolls locally over received rows (`HistoryRows`), with up to three captures
+//! per terminal in flight within the hub's socket budget.
 
 import type { ClientPayload } from "../protocol/wire";
 import type { Frame } from "../terminal/frames";
@@ -37,7 +32,6 @@ const HISTORY_TIMEOUT_MS = 1500;
  */
 const HISTORY_IN_FLIGHT = 3;
 
-/** The socket's capture slots, shared by every feed (owned by the hub). */
 export interface ScrollBudget {
   acquire(): boolean;
   /** A capture ended. `freed` is false for one whose request never left. */
@@ -107,7 +101,6 @@ export class TerminalFeed {
   readonly #pending = new Map<bigint, { off: number; epoch: number; timer: unknown }>();
   #runId: bigint | undefined;
   #freshScreen = false;
-  /** A capture missed the live screen's size; the next live frame clears it. */
   #misfit = false;
   /** A saved reading position, applied to the first live frame. */
   #restore: HistoryAnchor | undefined;
@@ -195,9 +188,7 @@ export class TerminalFeed {
       return;
     }
     if (live.altScreen || frame.cols !== live.cols || frame.rows !== live.rows) {
-      // The capture no longer fits; ask again for what the view lacks, once. Captures
-      // that keep missing mean the daemon's size moved without a live frame yet:
-      // asking again at round-trip speed would only spend the scroll budget.
+      // Ask again once; repeated misses mean the size moved without a live frame yet.
       if (!this.#misfit) {
         this.#misfit = true;
         this.#pump();
@@ -401,7 +392,6 @@ export class TerminalFeed {
     });
   }
 
-  /** Ask for history again, e.g. after another feed freed a capture slot. */
   pumpHistory(): void {
     this.#pump();
   }
@@ -415,7 +405,6 @@ export class TerminalFeed {
     if (!this.#pos) {
       if (this.#pending.size || this.#warmed || live.appMouse || live.rows < 2) return;
       const offset = this.#rows.prefetchOffset(0, live.rows, true, max);
-      // A warm-up without a free slot waits for one.
       if (offset === undefined || this.#request(offset)) this.#warmed = true;
       return;
     }
@@ -451,7 +440,6 @@ export class TerminalFeed {
     return true;
   }
 
-  /** Forget one outstanding capture and return its slot to the socket budget. */
   #settle(requestId: bigint): boolean {
     if (!this.#pending.delete(requestId)) return false;
     this.scrolls.release(this, true);

@@ -319,7 +319,6 @@ async fn surviving_agent_pane_cannot_be_adopted_by_a_different_durable_identity(
             .session_operation(manager.adopt_orphans(&cfg))
             .await
             .unwrap();
-        // Panes launched before the marker existed keep their old adoption.
         assert_eq!(manager.tmux.exists("foo").await, adopted, "{launched:?}");
     }
 }

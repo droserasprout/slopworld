@@ -122,8 +122,7 @@ impl LibraryMutation {
         }
     }
 }
-// Timers reference Prompts and Shell scripts by name. A rename follows them, as a
-// project rename does; a removal leaves the reference to withhold the action.
+// A rename follows timer references; a removal leaves them to withhold the action.
 fn rename_timer_references(cfg: &mut Config, kind: LibraryItemKind, from: &str, to: &str) {
     for timer in cfg
         .library

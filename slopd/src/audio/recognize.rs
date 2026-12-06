@@ -93,7 +93,6 @@ fn record(
     rate_kbps: u32,
     cancelled: &Arc<AtomicBool>,
 ) -> Result<tempfile::NamedTempFile, RecognizeError> {
-    // Playlist entries come from the upstream: they keep the catalog URL's reach.
     let reach = Reach::of_station(url);
     let resolved = if super::m3u::is_playlist_url(url) {
         let entries = super::m3u::fetch(url, cancelled.clone())

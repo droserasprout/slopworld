@@ -137,7 +137,6 @@ function ProjectEditor(props: {
     void readBoard.run(
       async () => {
         requireConnection(hub, generation);
-        // The boards service owns the catalog; a fresh read here reaches every board view.
         await boards.catalog.refresh();
         requireConnection(hub, generation);
         const failure = boards.catalog.error.get();

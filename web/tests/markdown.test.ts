@@ -58,7 +58,6 @@ describe("Markdown references", () => {
     expect(resolveReference("a.md", "mailto:a@b.c")).toEqual({ kind: "external", url: "mailto:a@b.c" });
     expect(resolveReference("a.md", "#install")).toEqual({ kind: "anchor", id: "install" });
     expect(resolveReference("a.md", "javascript:alert(1)")).toEqual({ kind: "none" });
-    // A web image could be the daemon's own route riding the browser cookie.
     for (const source of [
       "https://example.com/x.png",
       "http://127.0.0.1:7717/api/highlight/themes?command=/p/bat",
@@ -67,7 +66,6 @@ describe("Markdown references", () => {
       "data:image/png;base64,AAAA",
     ])
       expect(resolveReference("a.md", source, true)).toEqual({ kind: "none" });
-    // A root-relative address is the checkout's root, never the daemon's.
     expect(resolveReference("docs/a.md", "/api/x.png", true)).toEqual({ kind: "local", path: "api/x.png" });
   });
 });

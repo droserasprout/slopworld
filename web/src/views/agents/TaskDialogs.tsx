@@ -82,7 +82,6 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
       (!newWorktree() || commit())
     );
 
-  // A chosen checkout that is gone or not ready falls back to none.
   createEffect(
     () => [(entries() ?? []).find((entry) => entry.project.name === project() && !entry.error), worktree()] as const,
     ([entry, id]) => {

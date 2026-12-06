@@ -74,7 +74,6 @@ describe("ended terminal panes", () => {
     const { hub, sessions, workspace, connect, shown } = setup([session("a"), session("b")]);
     workspace.open("terminal", { session: "a" });
     workspace.open("terminal", { session: "b" });
-    // The hub forgets the old daemon's catalog before the new one's first arrives.
     hub.sessionsKnown.set(false);
     sessions.set([]);
     expect(shown()).toEqual(["a", "b"]);

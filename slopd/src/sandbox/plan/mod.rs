@@ -60,22 +60,18 @@ pub(crate) struct PlanView {
     pub(crate) descriptor: Vec<String>,
 }
 
-/// The descriptor bwrap's `--args` reads launch secrets from.
 pub(crate) const SECRET_ARGS_FD: &str = "3";
 
 /// Opens the secrets file on the descriptor, deletes it, then runs bwrap. pasta
 /// closes inherited descriptors, so this runs after it and immediately before bwrap.
 const SECRET_LAUNCHER: &str = r#"exec 3<"$1" || exit 126; rm -f -- "$1"; shift; exec "$@""#;
 
-/// Launch secrets never enter argv: tmux reports a pane's argv as
-/// `pane_start_command`, and `/proc/PID/cmdline` is readable by every local user.
-/// bwrap reads these options from [`SECRET_ARGS_FD`] at the `--args` position
-/// in the environment section, so their precedence over preset values is unchanged.
+/// Launch secrets stay out of argv (`pane_start_command`, world-readable `/proc/PID/cmdline`);
+/// bwrap reads them from [`SECRET_ARGS_FD`] at `--args`, keeping their precedence.
 #[derive(Clone)]
 pub(crate) struct LaunchSecrets {
     /// Host-only file in the session's private state directory; the guest never mounts it.
     pub(crate) path: std::path::PathBuf,
-    /// bwrap options such as `--setenv SLOPD_TOKEN VALUE`.
     pub(crate) args: Vec<String>,
 }
 
@@ -114,20 +110,17 @@ impl LaunchSecrets {
             .with_context(|| format!("writing {}", self.path.display()))
     }
 
-    /// Remove a file the launcher never consumed, such as after a rejected launch.
     pub(crate) fn discard(&self) {
         discard_file(&self.path);
     }
 }
 
-/// The session's descriptor file, in its host-only private state directory.
 pub(crate) fn launch_args_path(session: &SessionCfg) -> Result<std::path::PathBuf> {
     Ok(super::state_dir(session)?.join("launch-args"))
 }
 
-/// Remove a descriptor file the launcher never consumed: pasta, systemd-run or the
-/// pane can die before the launcher opens it. Exit and stop cleanup call this, so a
-/// live credential does not stay at rest until the next start overwrites it.
+/// Remove a descriptor file the launcher never consumed (pasta, systemd-run or the pane
+/// died first), so a live credential does not stay at rest.
 pub(crate) fn discard_launch_args(session: &SessionCfg) {
     if let Ok(path) = launch_args_path(session) {
         discard_file(&path);

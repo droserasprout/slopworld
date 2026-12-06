@@ -42,8 +42,7 @@ pub(crate) enum WorktreeArgs {
     },
 }
 
-/// The daemon resolves paths against its own working directory, which may be on
-/// another host, so a relative path cannot be made absolute here.
+/// The daemon may run on another host, so relative paths cannot be resolved here.
 fn checkout_path(value: &str) -> Result<String, String> {
     if value.starts_with(['/', '~', '$']) {
         Ok(value.to_owned())
@@ -145,8 +144,7 @@ fn render_worktrees(value: &Value, removed: bool) -> String {
     out
 }
 
-/// List replies measure the current branch; mutation replies leave `branch` and `head`
-/// empty and carry `initial_branch`. A measured detached checkout has a head but no branch.
+/// Mutation replies leave `branch` empty and carry `initial_branch`.
 fn shown_branch(w: &Value) -> &str {
     let field = |name: &str| w.get(name).and_then(Value::as_str).unwrap_or("");
     match (field("branch"), field("head")) {

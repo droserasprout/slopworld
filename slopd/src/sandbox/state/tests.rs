@@ -2,8 +2,7 @@ use super::*;
 use std::fs;
 use std::time::{Duration, SystemTime};
 
-// Production detaches under the session boundary and removes later; these tests cover
-// both stages back to back.
+// These tests run both deletion stages back to back.
 fn delete_stored_state(kind: &str, key: &str, sessions: &[SessionCfg]) -> Result<()> {
     detach_stored_state(kind, key, sessions)?.remove().map(drop)
 }
@@ -327,9 +326,6 @@ fn inventory_and_deletion_do_not_follow_symlinks() {
     assert_eq!(tree_size(&root.join("missing")), 0);
 }
 
-/// Go's module cache and `chmod -R a-w` checkouts leave directories their owner cannot
-/// write. Deletion and the startup sweep still remove them, and the permission repair
-/// never follows a link out of the tree.
 #[cfg(unix)]
 #[test]
 fn removal_repairs_owner_read_only_directories_without_following_links() {
@@ -370,8 +366,6 @@ fn removal_repairs_owner_read_only_directories_without_following_links() {
     );
 }
 
-/// The repair changes each directory through its own `O_NOFOLLOW` descriptor: an
-/// unlistable one is still reached, and a link (even the starting path) is refused.
 #[cfg(unix)]
 #[test]
 fn owner_access_repair_reaches_unlistable_directories_and_refuses_links() {
@@ -399,8 +393,6 @@ fn owner_access_repair_reaches_unlistable_directories_and_refuses_links() {
     fs::set_permissions(&outside, fs::Permissions::from_mode(0o700)).unwrap();
 }
 
-/// A detachment nobody removes, because its requester went away or a later rename
-/// failed, is still deleted when it drops.
 #[test]
 fn dropped_detachments_are_removed() {
     let Some(_) = crate::test_support::isolated() else {
@@ -417,9 +409,6 @@ fn dropped_detachments_are_removed() {
     assert_eq!(fs::read_dir(detached_root()).unwrap().count(), 0);
 }
 
-/// Background removal (the startup sweep, dropped detachments) runs on its own thread,
-/// not the runtime's blocking pool, so the runtime shuts down without waiting for it
-/// and the removal still finishes.
 #[test]
 fn background_removal_outlives_runtime_shutdown() {
     let Some(_) = crate::test_support::isolated() else {
@@ -569,14 +558,12 @@ fn detached_entries_leave_inventory_at_once_and_startup_sweeps_leftovers() {
 
     let mut orphan_detached = detach_stored_state("orphan", &orphan.state_id, &[]).unwrap();
     let trash_detached = detach_trash().unwrap();
-    // Detaching is the whole visible deletion: no row, no restore, no orphan for `.deleting`.
     assert!(!orphan_path.exists() && !archive.exists());
     assert!(stored_states(&[], false).is_empty());
     restore_stored_state(&archive.file_name().unwrap().to_string_lossy(), &[]).unwrap_err();
     assert!(retained_state_identities().unwrap().is_empty());
 
-    // A crash between detaching and removal leaves the staging tree for startup.
-    // The process dies holding the detachment, so it is never removed.
+    // The process dies holding the detachment, so startup finds the staging tree.
     orphan_detached.dir = None;
     assert_eq!(trash_detached.remove().unwrap(), 1);
     assert_eq!(fs::read_dir(detached_root()).unwrap().count(), 1);

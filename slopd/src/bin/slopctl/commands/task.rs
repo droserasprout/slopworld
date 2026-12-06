@@ -104,19 +104,11 @@ pub(super) fn run_wait(
     Ok(())
 }
 
-/// Longest pause between polls while the daemon is unreachable.
 const WAIT_BACKOFF_LIMIT: Duration = Duration::from_secs(15);
-/// Interval for repeating an unchanged state on stderr.
 const WAIT_HEARTBEAT: Duration = Duration::from_secs(30);
 
-/// Poll until the task reaches a terminal status.
-///
-/// Tasks survive daemon restarts, so the wait outlives passing outages once the
-/// endpoint has answered: connection failures, timeouts, gateway errors and daemon 5xx
-/// back off and retry. Any HTTP reply counts as an answer, so a first poll that meets
-/// a restarting daemon's 503 or a gateway's 502 keeps waiting. An endpoint that never
-/// answered (wrong URL, daemon not running) fails at once. A rejected credential re-reads the endpoint descriptor, because the
-/// daemon rewrites it when the token rotates. Other daemon refusals end the wait.
+/// Once the endpoint has answered, outages back off and retry; one that never answered
+/// fails at once. A 401 re-reads the descriptor, which token rotation rewrites.
 pub(crate) fn wait_for_task(
     endpoint: &Endpoint,
     session: &str,
@@ -145,14 +137,12 @@ pub(crate) fn wait_for_task(
                 continue;
             }
             Err(error) if error.kind == FailureKind::Unavailable => {
-                // Before any answer this is a configuration problem, not an outage.
                 contacted |= error.answered;
                 if !contacted {
                     return Err(error.message);
                 }
                 failures = failures.saturating_add(1);
                 progress.report("daemon unreachable", Some(&error.message));
-                // A restarted daemon may listen elsewhere; follow its descriptor.
                 if let Some(Ok(reloaded)) = endpoint.reload()
                     && (reloaded.url != endpoint.url || reloaded.token != endpoint.token)
                 {
@@ -171,13 +161,10 @@ fn task_path(id: &str) -> String {
     routes::TASK.replace(":id", &encode_component(id))
 }
 
-/// Descriptor re-reads after a 401 before the refusal is final. The daemon publishes
-/// a rotated token before it rewrites the descriptor, so a poll can land in between.
+/// The daemon publishes a rotated token before rewriting the descriptor.
 const ROTATION_REREADS: u32 = 20;
 const ROTATION_PAUSE_LIMIT: Duration = Duration::from_millis(500);
 
-/// The endpoint from a re-read descriptor whose credential changed, or the refusal
-/// once the descriptor stayed unchanged for the bounded rotation window.
 fn rotated(endpoint: &Endpoint, refusal: &str, interval: Duration) -> Result<Endpoint, String> {
     for attempt in 0..ROTATION_REREADS {
         if attempt > 0 {
@@ -186,7 +173,6 @@ fn rotated(endpoint: &Endpoint, refusal: &str, interval: Duration) -> Result<End
         let Some(reloaded) = endpoint.reload() else {
             return Err(refusal.to_owned());
         };
-        // A descriptor caught mid-rewrite reads as unchanged until the next attempt.
         let Ok(reloaded) = reloaded else { continue };
         if reloaded.token != endpoint.token || reloaded.url != endpoint.url {
             eprintln!(
@@ -203,13 +189,11 @@ fn backoff(interval: Duration, failures: u32) -> Duration {
     doubled.min(WAIT_BACKOFF_LIMIT.max(interval))
 }
 
-/// Stderr reporting for one wait: changes immediately, unchanged states on a heartbeat.
 struct WaitProgress<'a> {
     id: &'a str,
     started: Instant,
     reported: String,
     reported_at: Instant,
-    /// The last task status the daemon returned.
     seen: Option<String>,
 }
 
@@ -225,7 +209,6 @@ impl<'a> WaitProgress<'a> {
         }
     }
 
-    /// Report a task status, or an outage when `detail` describes the failure.
     fn report(&mut self, state: &str, detail: Option<&str>) {
         if detail.is_none() {
             self.seen = Some(state.to_owned());
@@ -235,7 +218,6 @@ impl<'a> WaitProgress<'a> {
         }
         let id = self.id;
         let elapsed = self.started.elapsed().as_secs();
-        // Show progress during long waits without adding diagnostics to the final JSON.
         match detail {
             None => eprintln!(
                 "Waiting for task {id}: {state} ({elapsed} s elapsed). The wait is active. Do not poll status separately."
@@ -248,7 +230,6 @@ impl<'a> WaitProgress<'a> {
         self.reported_at = Instant::now();
     }
 
-    /// A missing task that was seen earlier was removed by a participant mid-wait.
     fn refused(&self, error: RequestError) -> String {
         match (&self.seen, error.kind) {
             (Some(status), FailureKind::Refused(404)) => format!(
@@ -268,7 +249,7 @@ fn task_status(v: &Value) -> Result<&str, String> {
         .ok_or_else(|| "response task is missing status".to_string())
 }
 
-/// Unknown statuses from a newer daemon count as unfinished, so waits keep going.
+/// Unknown statuses from a newer daemon count as unfinished.
 fn is_terminal(status: &str) -> bool {
     matches!(
         status,
@@ -332,7 +313,6 @@ pub(super) fn run_cancel(
     )?;
     emit(&value, json_output);
     batch_succeeded(&value)?;
-    // A single-ID cancel names one task, so an absent one is an error, not a no-op.
     let listed = |field: &str| {
         value
             .get(field)

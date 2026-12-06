@@ -219,10 +219,8 @@ pub(crate) fn validate_mount_paths(project: &ProjectCfg) -> Result<()> {
     refuse_nested_managed_caches(project)
 }
 
-/// A managed source mirrors its absolute destination below the project's cache
-/// directory, so `/cache/sub` would live inside `/cache`, which every running agent of
-/// the project writes. Any check before bwrap mounts by path would race a link swap
-/// there, so nesting is refused outright.
+/// Nested managed sources would live inside a cache every agent writes, and any check
+/// before bwrap mounts by path would race a link swap there.
 fn refuse_nested_managed_caches(project: &ProjectCfg) -> Result<()> {
     let managed: Vec<_> = project
         .mounts
@@ -255,9 +253,7 @@ fn refuse_nested_managed_caches(project: &ProjectCfg) -> Result<()> {
 #[path = "validation_mount_tests.rs"]
 mod mount_tests;
 
-/// Hand-edited settings may carry a usage interval above the scheduler's limit (a
-/// "never" value). Loading clamps it with a warning so the daemon still starts;
-/// `validate_config` keeps refusing such values in API writes.
+/// Clamp hand-edited oversized intervals so the daemon starts; API writes still refuse them.
 pub(crate) fn clamp_loaded_usage_intervals(cfg: &mut Config) {
     let max = crate::config::MAX_USAGE_POLL_SECS;
     let clamp = |field: &str, seconds: &mut u64| {

@@ -66,7 +66,6 @@ function fieldsOf(entry?: SandboxPreset) {
   };
 }
 
-/** How a sandbox preset maps to the form and back; `PresetEditor` owns the rest. */
 export const sandboxPresetForm = {
   entries: (catalog: PresetsReply) => catalog.presets,
   fieldsOf,

@@ -105,7 +105,6 @@ export class Tasks {
   retain(): () => void {
     const release = this.feed.retain();
     if (this.#readers++ === 0) {
-      // A background tab reads nothing; showing it again reads once.
       this.#stopPoll = visiblePoll(this.hub.page ?? documentVisibility, 10_000, () => {
         if (!this.feed.loading.get()) void this.feed.refresh();
       });

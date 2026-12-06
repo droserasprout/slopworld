@@ -275,8 +275,7 @@ impl SessionRuntime {
                 .ok_or_else(|| anyhow!("no such session: {name}"))?;
             l.cols = cols;
             l.rows = rows;
-            // Resize the mirror under the same lock: a render that snapshots the new
-            // dimensions must not render rows of the old size.
+            // Same lock, so a render never pairs new dimensions with old rows.
             if let Some(Ok(mut e)) = l.capture.emu.as_ref().map(|emu| emu.lock()) {
                 e.resize(cols, rows);
             }
@@ -350,7 +349,6 @@ impl SessionRuntime {
             let m = self.clone();
             async move {
                 if let Some((cols, rows)) = shape {
-                    // Resize renders and persists activity inline under this guard.
                     let terminal = m.terminal_read(&name).await;
                     let resized = terminal.scope(m.resize(&name, cols, rows)).await;
                     drop(terminal);

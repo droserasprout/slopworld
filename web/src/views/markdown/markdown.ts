@@ -92,8 +92,7 @@ export function resolveReference(documentPath: string, source: string, image = f
   if (source.startsWith("#")) return image ? { kind: "none" } : { kind: "anchor", id: decode(source.slice(1)) ?? "" };
   if (/^[a-z][a-z\d+.-]*:/i.test(source) || source.startsWith("//")) {
     // Images load only from the checkout: a web address could be the daemon's own
-    // `/api` route riding the browser cookie, or a tracker, and data images stay
-    // out as in the mod.
+    // `/api` route riding the browser cookie, or a tracker.
     const external = !image && /^(?:https?:|mailto:)/i.test(source);
     return external ? { kind: "external", url: source } : { kind: "none" };
   }

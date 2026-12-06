@@ -50,7 +50,6 @@ function TaskDetail(props: ViewProps) {
 
   onSettled(() => tasks.retain());
   const id = () => props.pane.props.id ?? "";
-  // Only the cards linked to this task, read with the daemon's filter while shown.
   createEffect(
     () => ({ visible: props.visible(), task: id() }),
     ({ visible, task }) => {

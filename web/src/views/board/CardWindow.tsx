@@ -77,8 +77,7 @@ export function CardWindow(props: {
   const [titleDraft, setTitleDraft] = createSignal<string | null>(null);
   const title = () => titleDraft() ?? props.card.title;
   const setTitle = (text: string | null) => setTitleDraft(text === props.card.title ? null : text);
-  // The field's own text, not `title()`: Escape restores the field and blurs at once,
-  // before the cleared draft is readable, so the signal would still hold the discarded text.
+  // The field's text, not `title()`: Escape blurs before the cleared draft is readable.
   const saveTitle = (field: string) => {
     // Another change is in flight: keep the draft for the next Enter or blur.
     if (props.busy) return;

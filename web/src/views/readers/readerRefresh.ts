@@ -96,7 +96,6 @@ export function watchReaderFiles(app: AppContext): () => void {
     const list = probes(app);
     const live = new Set(list.map(({ identity }) => identity));
     for (const identity of stamps.keys()) if (!live.has(identity)) stamps.delete(identity);
-    // A closed pane's revision has no reader left to reload.
     const layout = app.workspace.layout.get();
     const revisions = readerRevisions.get();
     const open = [...revisions.keys()].filter((paneId) => layout && findPane(layout, paneId));
@@ -108,7 +107,6 @@ export function watchReaderFiles(app: AppContext): () => void {
     }
   }
 
-  // A hidden page checks nothing; showing it again checks at once.
   return visiblePoll(app.hub.page, INTERVAL_MS, () => {
     if (checking || !app.hub.connected) return;
     checking = true;

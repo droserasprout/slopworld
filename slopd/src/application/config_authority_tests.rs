@@ -46,9 +46,6 @@ async fn settings_lock_excludes_rotation_until_credentials_and_epoch_can_publish
     ));
 }
 
-/// Pairing reads the root generation and token together. Read one after the other, a
-/// rotation landing between them pairs the old generation with the new token, and a
-/// browser session stored that way survives a restart under the rotated token.
 #[tokio::test]
 async fn root_identity_never_pairs_an_old_generation_with_a_new_token() {
     let config_authority = ConfigAuthority::new(
@@ -63,7 +60,6 @@ async fn root_identity_never_pairs_an_old_generation_with_a_new_token() {
     });
     tokio::pin!(publication);
     assert!(futures::poll!(&mut publication).is_pending());
-    // Queued behind the rotation: it must see both halves of it or neither.
     let identity = config_authority.root_identity();
     tokio::pin!(identity);
     assert!(futures::poll!(&mut identity).is_pending());
@@ -110,7 +106,6 @@ async fn credential_writes_do_not_stall_authentication_or_publish_before_persist
         .mint_launch_credential("first", "first-id")
         .await
         .unwrap();
-    // Hold the next write on its blocking thread, as a slow disk would.
     let (reached, release) = authority.pause_grants_persist();
     let minting = tokio::spawn({
         let authority = authority.clone();
@@ -140,7 +135,6 @@ async fn credential_writes_do_not_stall_authentication_or_publish_before_persist
     let reloaded = crate::credentials::CredentialStore::load_data(&root).unwrap();
     assert!(reloaded.resolve(Some(&second), "root").is_some());
 
-    // A failed write publishes the store's own rollback: no unpersisted token.
     let fault = crate::paths::fail_writes(&root.join("credentials.toml"));
     authority
         .mint_launch_credential("third", "third-id")

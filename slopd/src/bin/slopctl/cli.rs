@@ -345,7 +345,6 @@ pub(crate) fn parse_with_project(
             "--endpoint selects a peer for other commands, not endpoint add or list".into(),
         );
     }
-    // Local commands never contact a peer, so a selected one would be silently ignored.
     if cli.endpoint.is_some()
         && match &command {
             Command::Logs { .. } | Command::Completions { .. } => true,
@@ -459,8 +458,7 @@ impl TaskCommand {
                     body: args.note.join(" "),
                 }
             }
-            // Waiting on or canceling the caller's own assignment is never the intent:
-            // a worker would wait on itself forever. Require the delegated task's ID.
+            // A worker would wait on its own assignment forever; require an explicit ID.
             Self::Cancel { id: value } => RemoteCommand::Cancel {
                 id: explicit(value, "cancel")?,
             },

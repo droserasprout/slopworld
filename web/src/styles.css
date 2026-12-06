@@ -586,7 +586,6 @@ select {
   opacity: 0.5;
   cursor: default;
 }
-/* A file field's own button matches the kit buttons instead of the browser's. */
 .input[type="file"]::file-selector-button {
   margin-inline-end: var(--space-3);
   border: 1px solid var(--line);

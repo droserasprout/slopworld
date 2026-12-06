@@ -303,7 +303,6 @@ describe("clipboard", () => {
       () => log.push("dropped"),
     );
     queue.reset();
-    // The slow clipboard read finishes after the pane lost focus.
     release("late");
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(log).toEqual(["dropped"]);
@@ -345,9 +344,7 @@ describe("renderer and latency", () => {
       frame(lines, { seq, history: scrolled, cx: 0, cy: lines.length - 1 });
     renderer.paint(live(1n, 10, ["one", "two", "three", "four"]), true);
     ctx.fillText.mockClear();
-    // One line of output scrolled the screen up by one row.
     renderer.paint(live(2n, 11, ["two", "three", "four", "five"]), true);
-    // The new row, the row the cursor left (painted again without it), then the cursor.
     const painted = ctx.fillText.mock.calls.map((call) => call[0]).join("");
     expect(painted.startsWith("fourfive")).toBe(true);
     expect(painted).not.toMatch(/two|three/);

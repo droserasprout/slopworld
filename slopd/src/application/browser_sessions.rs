@@ -3,8 +3,7 @@
 //! tokens. Each session remembers the root token it was paired under, so rotating the
 //! root token revokes every browser, also when the rotation happens while the daemon
 //! is down. Cookie transport and origin policy belong to `api/browser_auth.rs`.
-//! The cookie check on every request never writes the file itself: changes it causes
-//! (expiry, rotation) are saved on a blocking thread.
+//! The per-request cookie check never writes the file; changes save on a blocking thread.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -32,8 +31,7 @@ const FILE_VERSION: u32 = 1;
 #[derive(Clone, Debug)]
 pub(crate) struct BrowserLease {
     expires: Instant,
-    /// The wall-clock expiry. The monotonic `expires` stops while the host sleeps, so
-    /// it alone would stretch a 30-day lease by every night of suspend.
+    /// Wall-clock expiry: the monotonic `expires` stops while the host sleeps.
     expires_ms: u64,
     active: watch::Receiver<bool>,
 }
@@ -92,21 +90,17 @@ struct StoredSession {
     expires_ms: u64,
 }
 
-/// Why a pairing code did not produce a session.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum PairingRefused {
-    /// The code is wrong, used, expired, or from an older root epoch.
     Rejected,
-    /// Every session slot is taken; the owner must revoke a browser first.
     Full,
 }
 
-/// The outcome of revoking a browser session.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Revocation {
     Revoked,
     Missing,
-    /// Revoked in memory, but the file still lists it, so a restart would restore it.
+    /// Revoked in memory only; a restart would restore it.
     Unsaved,
 }
 
@@ -123,7 +117,7 @@ pub(crate) struct BrowserSessions {
     writer: Option<Arc<Writer>>,
 }
 
-/// Owns the sessions file. Shared with detached writes, which may finish in any order.
+/// Owns the sessions file; detached writes may finish in any order.
 struct Writer {
     path: PathBuf,
     /// Serializes writers and holds the last revision written, so a slow writer
@@ -132,8 +126,7 @@ struct Writer {
 }
 
 impl Writer {
-    /// Write a snapshot taken under the state lock, unless a newer one is already out.
-    /// Returns whether the file now holds this snapshot or a newer one.
+    /// Skips a stale snapshot; returns whether the file holds this one or a newer one.
     fn write(&self, plan: &Persist) -> bool {
         let Ok(mut written) = self.written.lock() else {
             return false;
@@ -181,7 +174,6 @@ impl State {
         let now = Instant::now();
         let now_ms = crate::clock::unix_ms();
         self.codes.retain(|_, expiry| *expiry > now);
-        // Expired records stay in the file until the next write; `restore` drops them.
         self.sessions.retain(|_, session| {
             let alive = session.expires > now && session.expires_ms > now_ms;
             if !alive {
@@ -394,8 +386,7 @@ impl BrowserSessions {
                 });
             (lease, self.plan_if_changed(&state, before))
         };
-        // Every browser request comes through here: only expiry or a root rotation
-        // changes the file, and the request must not wait for that write.
+        // Every browser request comes through here, so it must not wait for the write.
         self.persist_detached(persist);
         lease
     }
@@ -465,8 +456,6 @@ impl BrowserSessions {
         })
     }
 
-    /// Write a snapshot taken under the state lock, unless a newer one is already out.
-    /// Returns whether the file now holds this snapshot or a newer one.
     fn persist(&self, plan: Option<Persist>) -> bool {
         match (plan, &self.writer) {
             (Some(plan), Some(writer)) => writer.write(&plan),
@@ -474,9 +463,7 @@ impl BrowserSessions {
         }
     }
 
-    /// `persist` on a blocking thread when called from the runtime. Revisions keep a
-    /// late write from replacing a newer snapshot; a failed write leaves the older file,
-    /// which `restore` filters by expiry and root token anyway.
+    /// Revisions keep a late write from replacing a newer snapshot.
     fn persist_detached(&self, plan: Option<Persist>) {
         let (Some(plan), Some(writer)) = (plan, &self.writer) else {
             return;

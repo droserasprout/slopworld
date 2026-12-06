@@ -19,19 +19,18 @@ preserves existing markers; unmarked panes use the automatic-renaming fallback
 until their next title update. Managed windows have one pane.
 
 Every name target is exact (`session_target`, `window_target`, `pane_target`). A bare
-name falls back to a unique prefix or pattern once the exact session is gone, so a
-vanished `claude` would resolve to `claude-2`. Option and hook commands are pane-typed:
-a bare name is first a window in tmux's current session, whose names panes can set
-(`ESC k`). So session commands use `=name`, window, option and hook commands `=name:`,
-and pane commands `=name:.0`. `=` does not disable `$N` ids; `check_name` rejects
-leading target sigils, patterns and a trailing `;`. Saved host tabs named before that
-check (`~proj-zsh`) are renamed at startup, before the first reconcile, to their
-`name_slug` form, and their surviving session moves along (`HostRecords::migrate_legacy_names`).
-Created-session cleanup uses the
-`$N` id itself. Clients pass `-u`: without a UTF-8 locale (the sidecar), tmux would
-replace non-ASCII output with `_` and break length-framed metadata.
+name falls back to a unique prefix once the exact session is gone (a vanished `claude`
+resolves to `claude-2`), and option and hook commands read it first as a window in
+the current session, whose name a pane can set (`ESC k`). So session commands use
+`=name`, window, option and hook commands `=name:`, and pane commands `=name:.0`.
+`=` does not disable `$N` ids; `check_name` rejects leading target sigils, patterns
+and a trailing `;`. Saved host shells with names that fail it (`~proj-zsh`) are
+renamed to their `name_slug` form at startup, before the first reconcile, along with
+their live session (`HostRecords::migrate_legacy_names`). Created-session cleanup uses
+the `$N` id. Clients pass `-u`: without a UTF-8 locale (the sidecar), tmux replaces
+non-ASCII output with `_` and breaks length-framed metadata.
 
 Stop, retirement and deletion guards list sessions strictly, but a stopped server or
-a missing tmux binary runs nothing (`list_running`); only a tmux that runs but cannot
-report blocks them. Surviving panes
-without a live row still reserve their names for workers and errands.
+missing tmux binary means nothing runs (`list_running`); only a tmux that runs but
+cannot report blocks them. Surviving panes without a live row still reserve their
+names for workers and errands.

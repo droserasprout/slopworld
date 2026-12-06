@@ -140,8 +140,7 @@ impl Configuration {
             .await
     }
     pub(crate) async fn reload_if_changed(&self) -> bool {
-        // A shared WebSocket operation is not an admitted request, but it still
-        // cannot take the exclusive boundary a reload needs; the next admission reloads.
+        // A shared WebSocket operation also blocks a reload; the next admission reloads.
         if self.sessions.session_request_active() || self.sessions.session_read_operation_active() {
             return false;
         }

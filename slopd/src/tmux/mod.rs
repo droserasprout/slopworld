@@ -134,23 +134,18 @@ pub struct MouseModes {
     pub sgr: bool,
 }
 
-/// Exact targets for a session name. A bare `-t name` lets tmux fall back to a unique
-/// prefix or fnmatch pattern once the exact session is gone, so a sibling such as
-/// `name-2` could be killed or typed into. Option and hook commands are pane-typed: a
-/// bare name is first tried as a window in the current session, whose names panes can
-/// change. `=` makes the session part exact; `:` makes it the session part at all.
-/// `check_name` rejects the `$` id sigil, which tmux still reads after `=`.
+/// Exact session target; a bare `-t name` falls back to siblings such as `name-2`.
+/// `check_name` rejects `$`, which tmux still reads as an id after `=`.
 fn session_target(name: &str) -> String {
     format!("={name}")
 }
 
-/// The session's current window, or its options and hooks when used with pane-typed
-/// commands such as `set-option` and `set-hook`.
+/// The session's current window. Pane-typed commands (`set-option`, `set-hook`) try a
+/// bare name as a window first, so `:` forces the session part.
 fn window_target(name: &str) -> String {
     format!("={name}:")
 }
 
-/// Pane zero of the session's current window, the managed terminal.
 fn pane_target(name: &str) -> String {
     format!("={name}:.0")
 }
@@ -177,9 +172,8 @@ impl Tmux {
         }
     }
 
-    /// `-u` keeps the client UTF-8 without a UTF-8 locale (the sidecar sets none):
-    /// otherwise tmux replaces non-ASCII output with `_`, which breaks the byte-length
-    /// framing of host metadata and loses restored titles.
+    /// `-u` keeps the client UTF-8 without a UTF-8 locale (the sidecar sets none);
+    /// otherwise tmux turns non-ASCII into `_` and breaks host metadata framing.
     fn socket_args(&self) -> [&str; 3] {
         // Test fixtures supply absolute socket paths instead of using the host's
         // default socket directory. Production keeps its named socket contract.
@@ -281,9 +275,8 @@ impl Tmux {
         Ok(self.list_checked().await?.iter().any(|s| s == name))
     }
 
-    /// Session names, where a stopped server runs none. Stop, retirement and name
-    /// reservation use it: they must not start a server, and an unreadable server
-    /// must not read as one without sessions.
+    /// Session names; a stopped server runs none. Never starts a server, and an
+    /// unreadable server is an error, not an empty list.
     pub(crate) async fn list_running(&self) -> Result<Vec<String>> {
         match self.list_checked().await {
             Ok(names) => Ok(names),
@@ -292,7 +285,6 @@ impl Tmux {
         }
     }
 
-    /// Whether `list_running` lists the session.
     pub(crate) async fn running_checked(&self, name: &str) -> Result<bool> {
         Ok(self.list_running().await?.iter().any(|s| s == name))
     }
@@ -359,8 +351,7 @@ impl Tmux {
             .strip_prefix('$')
             .is_some_and(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
         {
-            // The caller found the name free under its session boundary, so the exact
-            // name can only be the session this command just created.
+            // The caller reserved the name under its session boundary, so it is ours.
             let error = anyhow::anyhow!("tmux did not return the created session identity");
             if let Err(cleanup) = self.kill(name).await {
                 return Err(error.context(format!("rollback failed: {cleanup:#}")));
@@ -638,13 +629,11 @@ impl Tmux {
         }))
     }
 
-    /// The durable agent identity a pane was launched for, so adoption never credits it
-    /// to a different agent that reuses the name.
+    /// The durable agent identity a pane was launched for; adoption checks it.
     pub(crate) async fn set_agent_state_id(&self, name: &str, state_id: &str) -> Result<()> {
         self.set_option(name, AGENT_STATE, state_id).await
     }
 
-    /// Absent on panes launched before the marker existed.
     pub(crate) async fn agent_state_id(&self, name: &str) -> Result<Option<String>> {
         self.query_option(name, AGENT_STATE).await
     }
@@ -880,7 +869,6 @@ impl Tmux {
         self.kill_target(&session_target(name)).await
     }
 
-    /// Kill by an exact target: a `$N` id or a `session_target`.
     async fn kill_target(&self, target: &str) -> Result<()> {
         self.run(&["kill-session", "-t", target]).await?;
         Ok(())
@@ -1021,9 +1009,8 @@ impl Tmux {
         Ok((child, std::fs::File::from(pty.master)))
     }
 
-    /// Target the session's window exactly (see `session_target`). tmux checks window
-    /// names before session names, and sandboxed windows are all named `bwrap`: a bare
-    /// `b` could match another session's `bwrap` window and resize it.
+    /// Exact window target: tmux matches window names first, and every sandboxed
+    /// window is named `bwrap`.
     pub async fn resize(&self, name: &str, cols: u16, rows: u16) -> Result<()> {
         let target = window_target(name);
         let cols = cols.to_string();

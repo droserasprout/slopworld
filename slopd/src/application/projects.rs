@@ -38,9 +38,8 @@ pub(crate) trait ProjectRuntime: crate::worktrees::relocation::Persistence + Syn
     ) -> impl std::future::Future<Output = bool> + Send;
 }
 
-/// Running one-shot workers and temporary errands keep their project by name in live
-/// state only. A rename or removal would leave them on a stale name that a later
-/// project could take over, so both wait until those agents end.
+/// Running one-shot workers and errands hold their project by name in live state only,
+/// so renames and removals wait until they end.
 fn check_unsaved_users(name: &str, users: &[String]) -> Result<()> {
     if !users.is_empty() {
         bail!(
@@ -388,7 +387,6 @@ impl Projects {
             }
         }
         check_project(&p)?;
-        // A temporary errand destination reserves its name until the errand ends.
         if self.sessions.temporary_project_exists(&p.name).await {
             bail!("project {} already exists", p.name);
         }

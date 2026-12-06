@@ -154,10 +154,7 @@ function choose(entries: readonly Palette[], id: unknown): Palette | undefined {
   return entries.find((entry) => entry.id === id);
 }
 
-/**
- * The selected UI palette, which fixes the page's light or dark look; the color mode
- * then applies only to the plain SlopWorld scheme and the plain terminal colors.
- */
+/** The UI palette fixes light or dark; the color mode applies only to the plain scheme. */
 export function uiPalette(shared: PreferenceLayer): Palette | undefined {
   return choose(palettes(shared, "ui"), uiThemeId(shared));
 }
@@ -197,7 +194,6 @@ export function terminalPalette(shared: PreferenceLayer, deviceLight: boolean): 
 
 let systemScheme: Value<boolean> | undefined;
 
-/** Whether the OS asks for a light scheme, following its changes. */
 export function systemPrefersLight(): Value<boolean> {
   if (!systemScheme) {
     const query = matchMedia("(prefers-color-scheme: light)");
@@ -208,7 +204,6 @@ export function systemPrefersLight(): Value<boolean> {
   return systemScheme;
 }
 
-/** The page's light or dark mode: the color mode, with "system" following the OS. */
 export function lightMode(shared: PreferenceLayer, systemLight: boolean): boolean {
   return shared.colorMode === "light" || (shared.colorMode === "system" && systemLight);
 }

@@ -36,8 +36,7 @@ use std::time::Duration;
 const HOST: &str = shared::protocol::HOST_IDENTITY;
 const TASK_WAIT_INTERVAL: Duration = Duration::from_secs(1);
 
-/// A failed invocation. Usage errors exit 2, like Clap and `slopd`, so callers can
-/// tell a malformed command from a daemon refusal or an unreachable daemon.
+/// Usage errors exit 2, like Clap, to tell them from daemon refusals.
 enum Failure {
     Usage(StyledStr),
     Run(StyledStr),
@@ -53,7 +52,6 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(Failure::Usage(e)) => {
-            // Clap renders its own `error:` prefix and usage hint.
             if e.to_string().starts_with("error:") {
                 anstream::eprint!("{}", e.ansi());
             } else {

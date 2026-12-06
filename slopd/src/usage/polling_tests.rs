@@ -311,7 +311,6 @@ fn login_creating_credentials_ends_failure_delay_but_not_rate_limit() {
     watch_anthropic_stamp(&config, &mut poller, &mut stamp, now);
     assert_eq!((poller.due, poller.fails), (now, 0));
 
-    // A rate limit keeps its upstream deadline across a token refresh.
     poller.settle(failed(), Some(3600), 600, now);
     let limited = poller.due;
     assert!(limited >= now + Duration::from_secs(3600));

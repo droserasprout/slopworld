@@ -495,8 +495,7 @@ impl SessionRuntime {
             false
         };
         if restored {
-            // The initial prompt spends what is left of the startup deadline: input stays
-            // held until `finish_auto_resume`, so the hold never outlasts one timeout.
+            // Input stays held until `finish_auto_resume`, so share the startup deadline.
             self.deliver_initial(target, deadline).await;
         } else {
             // A stale/empty picker must not leave startup input locked forever.
@@ -537,8 +536,6 @@ impl SessionRuntime {
         }
     }
 
-    /// Deliver the session's initial Library Prompt, fence and readiness included, by
-    /// `deadline`, the startup deadline that also bounds the input hold.
     async fn deliver_initial(
         self: &Arc<Self>,
         target: &DeliveryTarget,
@@ -555,7 +552,6 @@ impl SessionRuntime {
             return;
         }
         if !self.delivery_fence(target, deadline).await {
-            // A resume can spend nearly all of the shared deadline before this point.
             tracing::warn!(session = %target.name, "initial Library Prompt withheld: queued input did not drain before the startup deadline, or the session went away");
             return;
         }

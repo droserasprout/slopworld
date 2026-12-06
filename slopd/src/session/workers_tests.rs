@@ -762,7 +762,6 @@ async fn worker_registration_failure_fails_task_and_rolls_back_new_checkout() {
 async fn automatic_worker_names_use_project_for_host_and_caller_for_agents() {
     let socket = crate::test_support::TmuxSocket::new();
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
-    // A surviving pane without a live row keeps its name.
     manager
         .tmux
         .spawn("reviewer-worker", "/tmp", 80, 24, &["cat".into()], false)
@@ -838,7 +837,6 @@ async fn custom_worker_names_are_exact_and_reject_every_occupied_namespace() {
                     .unwrap_err();
                 assert!(error.to_string().contains("already in use"), "{error}");
             }
-            // tmux would read these as another session's id, an exact name or a pattern.
             for name in [
                 "two words",
                 "with:colon",

@@ -163,7 +163,6 @@ impl SessionRuntime {
             }
         }
 
-        // A title change deferred by the title push limit goes out with this list.
         dirty_list |= self.title_pushes.take_due(activity_now);
         if dirty_list {
             self.announce_sessions().await;
@@ -211,8 +210,7 @@ impl SessionRuntime {
     pub(super) async fn persist_activity(&self, name: &str, record: ActivityRecord) {
         // Reader attachment renders inline during startup and rename. That caller
         // already excludes lifecycle changes and can own this terminal's writer.
-        // Root input and redraw resize render inline under their own terminal read;
-        // a second read here would queue behind a pending writer and deadlock.
+        // Root input and redraw resize already hold the terminal read; a second deadlocks.
         let _terminal = if self.session_write_operation_active() || self.terminal_read_held(name) {
             None
         } else {

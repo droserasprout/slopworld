@@ -108,8 +108,7 @@ export class FilesService {
       listing = {
         users: 0,
         resource: new Resource(this.hub, {
-          // A listing reads through the checkout catalog, which is current only after
-          // its own post-connect read; its new scopes refresh every listing then.
+          // Listings read through the checkout catalog, which refreshes them once current.
           connectRefresh: false,
           load: async (hub) => {
             const { path } = this.#path(target);

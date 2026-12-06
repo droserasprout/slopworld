@@ -43,7 +43,6 @@ fn calendar_plan_requires_prior_check_and_claims_each_occurrence_once() {
     let active = &runtime.activations["Timer"];
     assert!(scheduled(active, None, None, nine, 60).is_none());
     assert!(scheduled(active, None, Some(nine - 1), nine - 1, 59).is_none());
-    // A check that already covered the minute does not see it again.
     assert!(scheduled(active, None, Some(nine), nine + 60, 120).is_none());
     let plan = scheduled(active, None, Some(nine - 10), nine + 15, 75).unwrap();
     assert_eq!(plan.next_deadline, None);
@@ -51,7 +50,6 @@ fn calendar_plan_requires_prior_check_and_claims_each_occurrence_once() {
     assert_eq!(claim.calendar_at, nine);
     assert_eq!(claim.key, format!("{}:{nine}", active.id));
     assert!(scheduled(active, Some(&claim), Some(nine - 10), nine + 30, 90).is_none());
-    // A delayed check still claims within the grace window, but not after it.
     assert!(scheduled(active, None, Some(nine - 10), nine + 200, 260).is_some());
     let late = nine + CALENDAR_GRACE_SECS + 1;
     assert!(scheduled(active, None, Some(nine - 10), late, late - nine + 60).is_none());

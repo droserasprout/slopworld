@@ -23,10 +23,8 @@ interface CachedPicture {
   users: number;
 }
 
-/** How often shown boards read the catalog again. */
 const POLL_MS = 1500;
 
-/** Cards linked to one task, read with the daemon's `?task=` filter. */
 interface TaskCards {
   readonly resource: Resource<BoardCatalog>;
   readonly release: () => void;
@@ -56,7 +54,6 @@ export class BoardsService {
     hub.endpointIdentity?.subscribe(() => this.#dropPictures());
   }
 
-  /** Poll the catalog while any board view shows it; every view shares one poll. */
   watch(): () => void {
     const release = this.catalog.retain();
     this.#watchers++;
@@ -71,10 +68,6 @@ export class BoardsService {
     };
   }
 
-  /**
-   * Poll only the cards linked to `task` (a task reader needs no other board),
-   * sharing the catalog's poll. The value has the catalog's shape and access flags.
-   */
   watchTask(task: string): { readonly value: Value<BoardCatalog | null>; release(): void } {
     let entry = this.#tasks.get(task);
     if (!entry) {
@@ -103,7 +96,6 @@ export class BoardsService {
     };
   }
 
-  /** One poll for every shown board and task reader; a hidden page skips it. */
   #syncPoll(): void {
     const wanted = this.#watchers > 0 || this.#tasks.size > 0;
     if (wanted && !this.#stopPoll) {

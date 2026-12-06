@@ -101,7 +101,6 @@ fn assert_endpoint_case(case: &str) {
             let endpoint = load_endpoint(mode, None).unwrap();
             assert_eq!(endpoint.url, format!("http://{case}"));
             assert_eq!(endpoint.token, format!("{case}-token"));
-            // Descriptor endpoints can be re-read after a token rotation.
             let reloaded = endpoint.reload().unwrap().unwrap();
             assert_eq!(reloaded.token, endpoint.token);
         }
@@ -308,7 +307,6 @@ fn status_reports_transport_failure_without_exposing_the_token() {
 fn silent_servers_time_out_as_unavailable_instead_of_hanging() {
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    // Accept and hold the connection without answering, like a wedged daemon.
     let holder = std::thread::spawn(move || {
         let (socket, _) = listener.accept().unwrap();
         std::thread::sleep(Duration::from_secs(3));

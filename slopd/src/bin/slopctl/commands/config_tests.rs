@@ -175,7 +175,6 @@ fn token_values_are_refused_on_the_command_line_and_read_from_the_prompt() {
         "{requests}"
     );
 
-    // Other settings keep a literal dash.
     assert_eq!(
         secret_value("daemon.bind", "-".into(), || panic!("no prompt")).unwrap(),
         "-"

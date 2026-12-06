@@ -13,12 +13,10 @@ pub(super) struct Activation {
 pub(super) struct Runtime {
     pub(super) activations: BTreeMap<String, Activation>,
     pub(super) checked: Option<(u64, u64)>,
-    // Set when unreadable claim history was moved aside; status shows it for
-    // timers with no newer attempt.
+    // Shown for timers with no attempt since the history was quarantined.
     pub(super) history_note: Option<String>,
 }
 
-/// Activation identity: the fields that decide when a timer runs.
 pub(super) fn same_schedule(a: &TimerCfg, b: &TimerCfg) -> bool {
     a.enabled == b.enabled
         && a.trigger == b.trigger
@@ -30,13 +28,8 @@ impl Runtime {
     pub(super) fn reconcile(&mut self, cfg: &Config, now: u64, elapsed: u64) -> bool {
         let mut retained = HashSet::new();
         let mut changed = false;
-        // A Library rename of the timer itself shows up as one activation whose timer
-        // item is gone plus one new enabled timer with the same schedule. Library items
-        // have no other identity, so infer a rename only from that unambiguous swap.
-        // Deleting one timer and adding another with the same schedule in one snapshot
-        // reads the same and also keeps the anchor. A timer that is still listed
-        // (only disabled now) is never a rename source, and a timer whose trigger
-        // cannot parse never gets an activation, so it is not a new name either.
+        // Library items have no other identity: infer a rename only from one gone activation
+        // plus one new enabled timer with the same schedule.
         let gone: Vec<&String> = self
             .activations
             .keys()
@@ -71,8 +64,7 @@ impl Runtime {
                 continue;
             };
             retained.insert(item.name.clone());
-            // A renamed timer keeps its anchor, so an elapsed Startup timer does not
-            // fire again and an interval keeps its phase.
+            // A renamed timer keeps its anchor and phase.
             if rename.as_ref().is_some_and(|(old, new)| {
                 *new == item.name
                     && self
@@ -85,8 +77,7 @@ impl Runtime {
                 self.activations.insert(item.name.clone(), active);
                 changed = true;
             }
-            // Only schedule edits re-arm. Payload edits (prompt, target, project or
-            // Library renames) keep the anchor, so a one-shot cannot fire again.
+            // Only schedule edits re-arm, so a one-shot cannot fire again after a payload edit.
             if let Some(active) = self
                 .activations
                 .get_mut(&item.name)

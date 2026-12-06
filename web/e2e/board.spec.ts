@@ -103,7 +103,6 @@ test("the board adds, drags, searches and edits cards", async ({ page }) => {
   await title.fill("Renamed card");
   await title.press("Enter");
   await expect(card("Renamed card")).toBeVisible();
-  // Escape puts the title back and saves nothing.
   await title.fill("Discarded title");
   await title.press("Escape");
   await expect(title).toHaveValue("Renamed card");

@@ -6,7 +6,6 @@ pub(super) fn read_key() -> Result<String, String> {
     read_secret("Peer key")
 }
 
-/// Read one secret line from the terminal without echo, or from piped stdin.
 pub(crate) fn read_secret(label: &str) -> Result<String, String> {
     eprint!("{label}: ");
     io::stderr()

@@ -82,7 +82,6 @@ struct RenderCache {
     activity_hash: u64,
     display_offset: usize,
     alt_screen: Option<bool>,
-    /// `SessionEmu::scrolled` when the rows were read: where they moved by the next one.
     scrolled: u64,
     valid: bool,
 }
@@ -359,8 +358,7 @@ impl SessionEmu {
             {
                 title.map_or(TmuxTitleState::Ground, TmuxTitleState::Body)
             }
-            // Like tmux, any ESC ends an APC/PM/SOS string: the byte after it starts
-            // the next sequence instead of extending a string nothing will terminate.
+            // Like tmux, any ESC ends an APC/PM/SOS string and starts the next sequence.
             TmuxTitleState::ControlString {
                 title,
                 escape: true,
@@ -811,17 +809,13 @@ impl SessionEmu {
         (serialized_rows, cells_inspected)
     }
 
-    /// Read every visible row again. Any scroll fully damages the grid, so streaming
-    /// output lands here every frame: a row whose cells match a row of the previous
-    /// cache, where it moved by the scroll or in place, keeps that row's text, hashes
-    /// and `Arc` (so socket deltas match it by pointer) instead of serializing again.
-    /// Returns the rows serialized.
+    /// Rows matching their scrolled or unmoved predecessor keep its `Arc`, which socket
+    /// deltas compare by pointer. Returns the rows serialized.
     fn rebuild_render_cache(&mut self, display_offset: usize, alt_screen: bool) -> u64 {
         let grid = self.capture_visible_grid();
         let rows = self.rows as usize;
         let previous = std::mem::replace(&mut self.render_cache, RenderCache::new());
-        // An invalidated cache may hold cells its rows were not serialized from. Other
-        // geometry, a history view or the other screen start afresh.
+        // An invalidated cache may hold cells its rows were not serialized from.
         let reusable = previous.valid
             && previous.cols == self.cols
             && previous.rows == self.rows

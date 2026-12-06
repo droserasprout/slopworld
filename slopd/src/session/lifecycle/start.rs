@@ -444,7 +444,7 @@ impl SessionRuntime {
         run_id
     }
 
-    /// A failed start queues no delivery that would release its startup input hold.
+    /// A failed start queues no delivery, so nothing else releases its input hold.
     async fn release_start_hold(&self, name: &str, run_id: u64) {
         let released = {
             let mut live = self.live.write().await;

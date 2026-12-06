@@ -108,6 +108,5 @@ async fn oversized_usage_intervals_are_clamped_at_startup() {
         loaded.config.daemon.usage_poll_secs,
         crate::config::MAX_USAGE_POLL_SECS
     );
-    // Loading does not rewrite the hand-edited value.
     assert_eq!(std::fs::read_to_string(&f.binding.settings).unwrap(), text);
 }

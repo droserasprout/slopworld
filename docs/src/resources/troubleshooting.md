@@ -19,11 +19,8 @@ See [Sidecar mode](../installation/sidecar.md) for container lifecycle.
 ## The browser cannot pair
 
 Pairing codes last five minutes and work once; run `slopctl web pair` again for a
-new one. Browsers pair only through a loopback address, such as
-`http://127.0.0.1:7717`, or through the HTTPS address set in `SLOPD_WEB_URL`. A
-browser on another machine that opens the daemon's LAN address over plain HTTP is
-refused. Use an SSH tunnel or an HTTPS proxy, as
-[Browser access](../installation/linux.md#browser-access) describes.
+new one. Pairing over a LAN address with plain HTTP is refused; use an SSH tunnel or
+HTTPS proxy as in [Browser access](../installation/linux.md#browser-access).
 
 ## An agent cannot reach the network
 

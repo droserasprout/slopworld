@@ -9,7 +9,6 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-/** One five-second sweep, with every probe that resolves meanwhile. */
 const sweep = () => vi.advanceTimersByTimeAsync(5000);
 
 describe("reader file refresh (watchReaderFiles)", () => {
@@ -43,7 +42,6 @@ describe("reader file refresh (watchReaderFiles)", () => {
     const probe = deferred<{ isFile: boolean; stamp: string }>();
     stat.mockReturnValueOnce(probe.promise);
     await sweep();
-    // The pane now shows another file; the old file's verdict is not about it.
     workspace.replace(pane, "reader", { scope: "k", path: "b.md" });
     probe.resolve({ isFile: false, stamp: "" });
     await vi.advanceTimersByTimeAsync(0);

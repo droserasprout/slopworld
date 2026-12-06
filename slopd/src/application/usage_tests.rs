@@ -47,7 +47,6 @@ async fn provider_fetch_times_publish_but_loop_timestamps_do_not() {
         Err(tokio::sync::broadcast::error::TryRecvError::Empty)
     ));
 
-    // A new poll of unchanged figures must reach clients, or their rows turn stale.
     snapshot.source_fetched_ms.insert("test".into(), 300);
     services.set_usage(snapshot.clone()).await;
     let event = events.try_recv().expect("usage event");

@@ -157,13 +157,11 @@ fn leases_expire_by_wall_clock_even_when_monotonic_time_lags() {
     let code = store.mint(1).unwrap();
     let token = store.exchange(1, ROOT, &code, "laptop").unwrap();
     let lease = store.resolve(1, &token).unwrap();
-    // A suspended host stops the monotonic clock; only the wall clock saw the 30 days.
     let past = crate::clock::unix_ms() - 1;
     for session in store.state.lock().unwrap().sessions.values_mut() {
         session.expires_ms = past;
     }
     assert!(store.resolve(1, &token).is_none());
-    // Pruning the session also ends the live lease (its sockets close).
     assert!(!lease.is_valid());
 }
 
@@ -183,8 +181,6 @@ fn a_revocation_the_file_cannot_record_is_reported() {
     assert_eq!(store.revoke(0, &id), Revocation::Missing);
 }
 
-/// The cookie check runs on every browser request. When it prunes sessions (here a root
-/// rotation) the file must change, but the request must not wait for a slow write.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn resolving_a_cookie_never_waits_for_the_sessions_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -193,7 +189,7 @@ async fn resolving_a_cookie_never_waits_for_the_sessions_file() {
     let code = store.mint(0).unwrap();
     let token = store.exchange(0, ROOT, &code, "phone").unwrap();
     let writer = store.writer.clone().unwrap();
-    // A write in progress holds the writer; the next one queues behind it.
+    // Holding the writer's lock stalls the next write.
     let slow_write = writer.written.lock().unwrap();
 
     let (done, resolved) = std::sync::mpsc::channel();
@@ -211,7 +207,6 @@ async fn resolving_a_cookie_never_waits_for_the_sessions_file() {
     );
     drop(slow_write);
 
-    // The detached write still lands: a reload under the same root finds nothing.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
         let reloaded = BrowserSessions::new(path.clone());

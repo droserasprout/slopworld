@@ -14,8 +14,7 @@ import {
   SessionResultSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/types";
-// Imported statically: a cold dynamic import of a whole view inside a test ran into
-// the test timeout on a loaded machine.
+// Imported statically: a cold dynamic import of a whole view can exceed the test timeout.
 import { historyStatus, likeKey, likeMatches } from "../src/views/jukebox/JukeboxHistory";
 import { deviceLabel } from "../src/views/settings/pages/audio";
 import { fromBinaryClient } from "./support";
@@ -571,7 +570,6 @@ it("searches liked songs as the mod did: any shown field, ignoring case, with an
   expect(historyStatus(3, 1, "/likes.toml")).toBe("1 of 3 tracks");
   expect(historyStatus(0, 0, "/likes.toml")).toBe("No likes yet  -  /likes.toml");
 
-  // A reread builds new objects; the selection key still finds the same like.
   expect(likeKey(like("Aphex Twin", "Xtal"))).toBe(likeKey(likes[1]!));
   expect(likeKey(likes[0]!)).not.toBe(likeKey(likes[1]!));
 });

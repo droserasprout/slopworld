@@ -44,7 +44,6 @@
   --host-control: #ff9380;
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
   --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.35);
-  /* Dims the workspace behind a dialog, and more lightly behind the palette. */
   --backdrop: rgba(0, 0, 0, 0.35);
   --backdrop-faint: rgba(0, 0, 0, 0.25);
   --on-danger: #ffffff;

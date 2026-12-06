@@ -65,7 +65,6 @@ describe("workspace store", () => {
     const b = first.open("t", { n: "b" }, { side: "right" });
     first.focus(a);
 
-    // The device overlay wins over the browser cache.
     const synced = new Workspace(() => true, preferences({ workspace: { focused: b, active: {} } }));
     synced.restore();
     expect(synced.focused.get()).toBe(b);
@@ -75,7 +74,6 @@ describe("workspace store", () => {
     stale.restore();
     expect(stale.focused.get()).toBe(a);
 
-    // A remote overlay change moves focus without touching the panes.
     const remote = preferences({ workspace: { focused: a, active: {} } });
     const live = new Workspace(() => true, remote);
     live.restore();
@@ -85,7 +83,6 @@ describe("workspace store", () => {
   });
 });
 
-/** The device layer of daemon preferences, as the workspace reads and writes it. */
 function devicePreferences(device: Record<string, unknown> = {}) {
   const layers = new Value({ shared: {}, device });
   const set = vi.fn((_scope: string, key: string, value: unknown) => {
@@ -97,7 +94,6 @@ function devicePreferences(device: Record<string, unknown> = {}) {
 const views = (layout: LayoutNode | null) => (layout ? groups(layout).map((g) => g.panes.map((p) => p.view)) : []);
 const activeOf = (layout: LayoutNode | null) => (layout ? groups(layout).map((g) => g.active) : []);
 
-/** A cached layout of two groups: [editor, reader] beside [terminal]. */
 function cachedLayout() {
   const workspace = new Workspace(() => true);
   workspace.restore();
@@ -114,7 +110,6 @@ describe("workspace store persistence", () => {
     expect(activeOf(saved)).toEqual([reader, terminal]);
     const [left] = groups(saved);
 
-    // Another device picked the editor tab and focused it; the cache is this browser's.
     const { preferences } = devicePreferences({
       workspace: { active: { [left!.id]: editor }, focused: editor, sidebarTab: "git" },
     });
@@ -124,7 +119,6 @@ describe("workspace store persistence", () => {
     expect(activeOf(restored.layout.get())).toEqual([editor, terminal]);
     expect(restored.focused.get()).toBe(editor);
     expect(restored.sidebarTab.get()).toBe("git");
-    // Identity survives: the same pane IDs, not positions or labels.
     expect(findPane(restored.layout.get()!, reader)?.pane.props).toEqual({ path: "b.md" });
   });
 
@@ -151,7 +145,6 @@ describe("workspace store persistence", () => {
     expect(activeOf(workspace.layout.get())).toEqual([first]);
     expect(workspace.focused.get()).toBe(first);
     expect(findPane(workspace.layout.get()!, first)?.pane.props.line).toBe("9");
-    // Another path is another pane.
     expect(workspace.open("reader", { path: "c.md" }, { reuseBy: ["path"] })).not.toBe(first);
   });
 

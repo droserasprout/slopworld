@@ -1,5 +1,4 @@
-//! A small `AppContext` for watcher tests: a real `Hub` on a hand-driven transport and
-//! clock, a real `Workspace`, and only the services the watchers under test touch.
+//! A small `AppContext` for watcher tests: a real `Hub` and `Workspace` on a hand-driven transport.
 
 import { create, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import { vi } from "vitest";
@@ -11,7 +10,6 @@ import { EventSchema, type SessionViewSchema } from "../src/protocol/gen/slopwor
 import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
 import { Workspace } from "../src/workspace/workspace";
 
-/** Timers by handle: a cancelled timer never fires. */
 class ManualClock implements HubClock {
   #id = 0;
   readonly timers = new Map<number, () => void>();
@@ -85,7 +83,6 @@ export function fakeApp() {
         if (!hub.connected) throw new Error("not connected");
       });
     },
-    /** Lose the socket and reconnect on the clock's retry. */
     async reconnect() {
       transport.handlers!.closed("gone");
       clock.fire();
@@ -103,7 +100,6 @@ export function fakeApp() {
   };
 }
 
-/** A pager or diff session the daemon lists as a host reader. */
 export const readerSession = (name: string, intent = "view"): SessionInit => ({
   name,
   host: true,
@@ -111,7 +107,6 @@ export const readerSession = (name: string, intent = "view"): SessionInit => ({
   runtime: { alive: true, runId: 1n },
 });
 
-/** Props of a terminal pane showing a pager on `path`. */
 export const pagerProps = (session: string, path = "a.ts") => ({
   session,
   reader: "files",

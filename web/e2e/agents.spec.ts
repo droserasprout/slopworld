@@ -133,7 +133,6 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
     await pick.getByText(new RegExp(name)).click();
     await expect(page.getByRole("textbox", { name: `Terminal input for ${name}` })).toBeFocused();
     await lead.click({ button: "right" });
-    // Like the mod, Remove stays enabled in a running agent's row menu.
     await expect(menu.getByRole("menuitem", { name: "Remove" })).toBeEnabled();
     await menu.getByRole("menuitem", { name: "Stop" }).click();
     await expect(lead).toHaveClass(/\bdown\b/);
@@ -192,7 +191,6 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
   } finally {
     // Release this device's saved filter and folds. The settings import test shares
     // the daemon and exercises its first-run eligibility.
-    // A failed setup never loaded the app, so it saved nothing.
     const device = await page
       .evaluate(() => JSON.parse(localStorage.getItem("slopworld.preferences.v1.device") ?? "null"))
       .catch(() => null);

@@ -173,8 +173,6 @@ impl SessionRuntime {
     ) -> Result<()> {
         // Abort owned readers before any cancellation point.
         finish_reader(plan.reader);
-        // A process that died before its launcher ran (pasta or systemd-run failed)
-        // left its launch secrets on disk; the run is over either way.
         crate::sandbox::discard_launch_args(&plan.session);
         if plan.revoke_grants {
             // The session boundary prevents name reuse until cleanup finishes.
@@ -235,8 +233,7 @@ impl SessionRuntime {
 
     async fn stop_inner(self: &Arc<Self>, name: &str) -> Result<()> {
         let _terminal = self.terminal_boundary(name).write_owned().await;
-        // A failed listing is no evidence of exit: detaching would revoke the
-        // credentials of a process that keeps running.
+        // A failed listing is no evidence of exit; detaching would revoke live credentials.
         if self.tmux.running_checked(name).await? {
             self.tmux.kill(name).await?;
         }

@@ -23,8 +23,7 @@ pub(super) fn private_bind_paths(
             if host.is_empty() {
                 continue;
             }
-            // Skipping an overlay would leave the original visible through ordinary
-            // binds that cover it, so an unmappable private root fails the launch.
+            // A skipped overlay would expose the original through covering binds.
             let copy = private_path(&s.state_id, &host).map_err(|error| {
                 anyhow::anyhow!(
                     "cannot map private path {host} for session {:?}: {error:#}",
@@ -77,21 +76,17 @@ pub(super) fn shared_binds(
     out
 }
 
-/// Where the tmux capability places slopd's socket inside the sandbox.
 pub(super) struct TmuxSocketBind {
-    /// Host socket file of slopd's own tmux server.
     pub(super) source: String,
-    /// Guest socket directory. tmux refuses a directory that others can access, so the
-    /// launcher creates it with mode 0700 before binding the socket inside it.
+    /// tmux refuses a socket directory others can access, so the launcher makes it 0700.
     pub(super) guest_dir: String,
     pub(super) target: String,
 }
 
 /// The host tmux server uses the host UID in its socket directory path.
 /// A bwrap session preserves the daemon's UID in its user namespace.
-/// For debug presets, mount only slopd's socket file at the path that tmux expects inside
-/// the session. The directory also holds the user's other tmux servers, which stay hidden.
-/// Use a read-only mount. Clients still connect through the socket.
+/// For debug presets, mount only slopd's socket file, read-only, where tmux expects it.
+/// The user's other tmux servers in that directory stay hidden.
 pub(super) fn tmux_socket_bind(socket: &str) -> Option<TmuxSocketBind> {
     if socket.trim().is_empty() || socket.contains('/') {
         return None;

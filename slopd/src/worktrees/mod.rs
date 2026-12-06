@@ -190,8 +190,7 @@ enum RepairFailure {
     RestoreRegistration,
 }
 
-/// A failed checkout move. `restored` means the checkout and its Git registration are
-/// back at the source, exactly as before the attempt.
+/// `restored`: the checkout and its Git registration are back at the source.
 struct MoveFailure {
     error: anyhow::Error,
     restored: bool,
@@ -218,7 +217,6 @@ async fn relocate_tree_inner(
     #[cfg(test)] failure: Option<RepairFailure>,
 ) -> std::result::Result<(), MoveFailure> {
     let source = Path::new(&w.path);
-    // Checks before the rename leave everything in place.
     let (repo, destination_arg) = async {
         let destination_arg = destination.to_str().context("non-UTF-8 worktree path")?;
         if !std::fs::symlink_metadata(source)?.file_type().is_dir()

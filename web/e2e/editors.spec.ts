@@ -26,7 +26,6 @@ test.beforeEach(async ({ page }) => {
 
 // Leave the shared fixture as the later specs expect it: E2E-Checkout with only its shells.
 test.afterAll(async ({ request }) => {
-  // Every cleanup runs; the failures are reported together at the end.
   const failures: string[] = [];
   const call = async (method: "post" | "delete", path: string, ...tolerated: number[]) => {
     const response = await request[method](base() + path, { headers: { "content-type": "application/x-protobuf" } });
@@ -39,7 +38,6 @@ test.afterAll(async ({ request }) => {
     "editor-one-shot",
     "editor-submit",
   ]) {
-    // A session that is not running has nothing to stop.
     await call("post", `/api/sessions/${name}/stop`, 409);
     await call("delete", `/api/sessions/${name}`);
   }

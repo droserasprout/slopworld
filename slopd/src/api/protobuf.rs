@@ -46,9 +46,7 @@ impl<S: Send + Sync, T: Message + Default> FromRequest<S> for Proto<T> {
             .map_err(|e| super::err(StatusCode::BAD_REQUEST, e))
     }
 }
-/// A Protobuf body that may be omitted. Only an empty body counts as absent: a
-/// non-empty body still needs the Protobuf content type and must decode, because
-/// `Option<Proto<T>>` would turn those rejections into a silently defaulted request.
+/// Only an empty body is absent; `Option<Proto<T>>` would silently default a malformed one.
 #[derive(Debug)]
 pub(crate) struct OptionalProto<T>(pub Option<T>);
 #[async_trait]

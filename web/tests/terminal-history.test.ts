@@ -188,7 +188,6 @@ describe("history view (TerminalPanel.Scrolling)", () => {
     feed.scrollBy(10);
     const sent = scrolls().length;
     const request = scrolls()[1]!;
-    // A capture taken before a resize settles: its rows do not match the live screen.
     feed.receive(
       view(["x", "y", "z"], { rows: 3, off: request.off, requestId: request.requestId, history: 30, scrolled: 30n }),
     );
@@ -204,11 +203,9 @@ describe("history view (TerminalPanel.Scrolling)", () => {
         view(["x", "y", "z"], { rows: 3, off: request.off, requestId: request.requestId, history: 30, scrolled: 30n }),
       );
     const before = scrolls().length;
-    // Answer every capture at another size, as a daemon that resized without a live frame would.
     for (let answered = 1; answered < scrolls().length && answered < 50; answered++) misfit(scrolls()[answered]!);
     const asked = scrolls().length - before;
     expect(asked).toBeLessThanOrEqual(1);
-    // The next live frame shows the size the daemon settled on: reading resumes.
     output(0);
     expect(scrolls().length).toBeGreaterThan(before + asked);
   });
@@ -290,10 +287,8 @@ describe("history view (TerminalPanel.Scrolling)", () => {
     feed.scrollBy(10);
     const stale = scrolls()[1]!;
     expect(stale.off).toBe(10);
-    // The scrollback is cleared at the same size: the rows asked for no longer exist.
     feed.receive(view(["n0", "n1", "n2", "n3"], { history: 20, scrolled: 30n, rows: 4, seq: 9n, cy: 3 }));
     expect(feed.position).toBe(0);
-    // The old capture arrives in the same geometry; only its epoch marks it stale.
     reply(stale);
     const sent = scrolls().length;
     feed.scrollBy(10);

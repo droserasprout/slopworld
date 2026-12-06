@@ -2,11 +2,7 @@
 
 export type Listener<T> = (value: T) => void;
 
-/**
- * Where a throwing listener's error goes. A listener belongs to some view or service;
- * its failure must not stop the remaining listeners or the hub transition publishing
- * the value, so it is rethrown outside that call stack. Tests replace `report`.
- */
+/** Rethrown outside the publishing call stack so one listener cannot stop the rest. Tests replace `report`. */
 export const listenerErrors = {
   report(error: unknown): void {
     queueMicrotask(() => {
@@ -15,7 +11,6 @@ export const listenerErrors = {
   },
 };
 
-/** Call every listener with `value`, isolating each one's failure. */
 export function notify<T>(listeners: Iterable<Listener<T>>, value: T): void {
   for (const listener of [...listeners]) {
     try {

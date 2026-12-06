@@ -25,7 +25,6 @@ async function openDoc(page: Page, name: string) {
 const body = (page: Page) => page.locator(".pane-host:not(.hidden) .reader-body");
 
 test("Markdown renders GFM, keeps HTML safe, and loads only checkout images", async ({ page }) => {
-  // Nothing in the document may reach the web: not images, SVG resources, or links.
   const web: string[] = [];
   await page.route("https://example.com/**", (route) => {
     web.push(route.request().url());
@@ -44,7 +43,6 @@ test("Markdown renders GFM, keeps HTML safe, and loads only checkout images", as
   await expect(doc.locator("script")).toHaveCount(0);
   expect(await page.evaluate(() => (window as { __pwned?: number }).__pwned)).toBeUndefined();
   await expect(doc.locator(".markdown-image-missing")).toHaveText(["remote badge", "missing badge"]);
-  // Only HTML links keep an address; SVG links, image maps and SVG resources lose theirs.
   const addressed = await doc.evaluate((root) =>
     [...root.querySelectorAll("*")]
       .filter((node) => [...node.attributes].some((attribute) => /(^|:)href$|usemap/.test(attribute.name)))
@@ -138,7 +136,6 @@ test("an open reader follows its file: reloads on change and closes when it is g
       { timeout: 15_000 },
     );
   } finally {
-    // Repeated and reordered runs open the fixture again.
     await writeFile(file, "# Live\n");
   }
 });
@@ -170,7 +167,6 @@ test("a pager restarts on its changed file in the same pane", async ({ page }) =
   const [paneId, session] = (await pager()).split(" ");
   const editFile = process.env.SLOPWORLD_E2E_EDIT_FILE!;
   const original = await readFile(editFile);
-  // The daemon's pager setting, restored below for later specs.
   const configUrl = `${process.env.SLOPWORLD_E2E_URL!}/api/config`;
   const pagerSetting = async () =>
     fromBinary(ConfigResultSchema, await (await page.request.get(configUrl)).body()).values?.commands?.pager ?? "";
@@ -181,7 +177,6 @@ test("a pager restarts on its changed file in the same pane", async ({ page }) =
     await expect.poll(pager, { timeout: 15_000 }).not.toBe(`${paneId} ${session}`);
     expect((await pager()).split(" ")[0]).toBe(paneId);
 
-    // Saving reader settings offers to restart open pagers with them.
     const refreshed = await pager();
     await page.keyboard.press("Control+`");
     const palette = page.getByRole("dialog", { name: "Command palette" });

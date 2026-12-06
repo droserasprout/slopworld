@@ -1,7 +1,5 @@
-//! Stored private-state and cache administration. Sandbox owns filesystem policy.
-//! Deletion detaches entries under the same session lifecycle boundary as reset/restore
-//! (renames, kept through requester cancellation), then removes them without it, so a
-//! large tree never stalls agents or lifecycle changes. Inventory is read-only.
+//! Stored private-state and cache administration; sandbox owns filesystem policy.
+//! Deletion detaches entries under the session boundary, then removes them outside it.
 use super::{Application, Configuration};
 use crate::config::Config;
 use crate::credentials::Cap;
@@ -66,8 +64,7 @@ async fn cleanup<T: Send + 'static>(
     .map_err(|e| anyhow!("cleaning up private state: {e}"))?
 }
 
-/// Remove detached entries outside the session boundary. The blocking worker runs to
-/// completion even if the requester goes away; a failure is left for the startup sweep.
+/// Runs to completion even if the requester goes away; failures await the startup sweep.
 async fn remove_detached(detached: crate::sandbox::Detached) -> Result<()> {
     tokio::task::spawn_blocking(move || {
         #[cfg(test)]
@@ -79,16 +76,13 @@ async fn remove_detached(detached: crate::sandbox::Detached) -> Result<()> {
     Ok(())
 }
 
-/// The requester's credential as `auth` admitted it. Deletion may wait behind a long
-/// lifecycle operation for the session boundary, so it rechecks this once it holds the
-/// boundary and before it detaches anything, as `bounded_request` does for root edits.
+/// Rechecked once the session boundary is held, before anything is detached.
 pub(crate) struct Requester {
     pub(crate) cap: Cap,
     pub(crate) root_generation: Option<u64>,
 }
 
-/// The requester's credential was revoked, or the root token rotated, while the request
-/// waited for the session boundary. Nothing was detached.
+/// The credential lapsed while waiting for the session boundary; nothing was detached.
 #[derive(Debug)]
 pub(crate) struct CapabilityRevoked;
 

@@ -35,8 +35,7 @@ async fn exchange(
     Form(form): Form<PairingForm>,
 ) -> Result<impl IntoResponse, StatusCode> {
     let origin = browser_origin(&headers).ok_or(StatusCode::FORBIDDEN)?;
-    // A pairing racing a rotation must not record the new token's hash under the old
-    // generation: that session would survive a restart under the rotated token.
+    // Read generation and token together, or a racing rotation's session survives restart.
     let (generation, root_token) = app.config_authority.root_identity().await;
     let label = header_str(&headers, header::USER_AGENT).unwrap_or("Browser");
     let token = app
@@ -60,12 +59,7 @@ async fn exchange(
     ))
 }
 
-/// The session cookie for a pairing made from `origin`.
-///
-/// A proxy that serves the client below a path shares its origin with other apps, so
-/// the cookie is limited to the configured public path when pairing came through it.
-/// Cookies ignore ports, so on a loopback host every other local server still receives
-/// it; notes/protocol-wire.md records that trap.
+/// Scoped to the public path when pairing came through it; see notes/protocol-wire.md.
 fn session_cookie(token: &str, origin: &Url, public: Option<&Url>) -> String {
     let path = public
         .filter(|url| parse_origin(&url.origin().ascii_serialization()).as_ref() == Some(origin))
@@ -107,21 +101,11 @@ pub(crate) fn cookie_lease(
 const FETCH_SITE: &str = "sec-fetch-site";
 const FETCH_DEST: &str = "sec-fetch-dest";
 const FETCH_MODE: &str = "sec-fetch-mode";
-/// The content type the client's API fetches always send. It is not CORS-safelisted,
-/// so forms, `ping`, element loads and navigations cannot carry it, and a fetch from a
-/// sibling origin needs a preflight the daemon never answers.
+/// Sent by every client fetch; not CORS-safelisted, so forms, pings and elements cannot.
 const CLIENT_CONTENT_TYPE: &str = "application/x-protobuf";
 
-/// Whether a cookie request proves it came from the client's own requests.
-///
-/// The `SameSite=Strict` cookie still rides on same-site subresources and same-origin
-/// navigations: an `<img>` in agent-written Markdown, a page on a sibling `localhost`
-/// port, a clicked link or an `<a ping>`. Those must not reach root handlers, GETs
-/// included. Browsers send Fetch Metadata to every potentially trustworthy origin,
-/// which pairing already requires (https or loopback http), so when `Sec-Fetch-Site`
-/// is present it decides. Older engines (Safari before 16.4, Firefox before 90) send
-/// none; they fall back to `legacy_proof`. The WebSocket upgrade checks `Origin`
-/// itself (`ws_origin_allowed`).
+/// Whether a cookie request came from the client itself, not a Markdown image, link, ping
+/// or sibling port. `Sec-Fetch-Site` decides when present, else `legacy_proof`.
 fn fetched_by_client(headers: &HeaderMap, method: &Method, path: &str) -> bool {
     if path == crate::shared::protocol::WS_PATH {
         return true;
@@ -133,16 +117,12 @@ fn fetched_by_client(headers: &HeaderMap, method: &Method, path: &str) -> bool {
     }
 }
 
-/// Routes the client loads through elements, which cannot set request headers:
-/// `<audio>` for the media relay and `FontFace` for font objects.
+/// Routes loaded by elements, which cannot set headers: `<audio>` relay and `FontFace` fonts.
 fn element_route(path: &str) -> bool {
     path.starts_with("/media/") || path.starts_with("/api/fonts/")
 }
 
-/// A same-origin request must use a destination the client itself uses: `fetch`
-/// (empty, in `cors` or `same-origin` mode) for the API, plus `<audio>` for the media
-/// relay and `FontFace` for font objects. The mode check refuses `<a ping>`, whose
-/// destination is also empty but whose mode is `no-cors`.
+/// Client destinations; the mode check refuses `<a ping>` (empty destination, `no-cors`).
 fn fetch_metadata_allows(headers: &HeaderMap, path: &str) -> bool {
     let Some(destination) = header_str(headers, FETCH_DEST) else {
         return false;
@@ -163,10 +143,8 @@ fn fetch_metadata_allows(headers: &HeaderMap, path: &str) -> bool {
     elements.contains(&destination)
 }
 
-/// Proof for engines without Fetch Metadata. API fetches carry the client's content
-/// type. Element loads cannot, so a GET of an element route instead needs a `Referer`
-/// from the client's own origin, which sibling ports and other sites cannot send.
-/// Those routes only serve inert audio and immutable font bytes.
+/// Proof for engines without Fetch Metadata: the client's content type, or for element-route
+/// GETs a `Referer` from the client's origin. Those routes serve only inert audio and fonts.
 fn legacy_proof(headers: &HeaderMap, method: &Method, path: &str) -> bool {
     if header_str(headers, header::CONTENT_TYPE)
         .is_some_and(|value| value.eq_ignore_ascii_case(CLIENT_CONTENT_TYPE))
@@ -197,7 +175,6 @@ fn browser_origin(headers: &HeaderMap) -> Option<Url> {
     header_origin(headers).filter(|origin| trusted_origin(origin, headers))
 }
 
-/// The configured public origin, or a loopback http origin that matches `Host`.
 fn trusted_origin(origin: &Url, headers: &HeaderMap) -> bool {
     configured_origin().is_some_and(|configured| configured == *origin)
         || (origin.scheme() == "http" && is_loopback(origin) && matches_authority(origin, headers))

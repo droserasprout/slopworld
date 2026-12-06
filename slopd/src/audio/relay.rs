@@ -136,7 +136,6 @@ impl Listeners {
         let listener = registration.listener.clone();
         let opening = async move {
             tokio::task::spawn_blocking(move || {
-                // Playlist entries come from the upstream: they keep the catalog URL's reach.
                 let reach = Reach::of_station(&url);
                 let url = if super::m3u::is_playlist_url(&url) {
                     let entries = super::m3u::fetch(&url, listener.cancelled.clone())

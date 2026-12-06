@@ -86,10 +86,9 @@ Install a Linux binary package from the
 For a local daemon, install `slopd` and `slopctl` together. To run the daemon in
 Docker instead, see [sidecar mode](sidecar.md); `slopctl` is optional on that host.
 
-If you installed from source with `just install` before, run `just uninstall` in that
-checkout first. The source install's `~/.config/systemd/user/slopd.service` overrides
-the packaged unit, and the service puts `~/.local/bin`, where the source install keeps
-`slopctl`, first on agents' `PATH`.
+If you installed from source with `just install`, run `just uninstall` in that
+checkout first. Its `~/.config/systemd/user/slopd.service` overrides the packaged
+unit, and its `~/.local/bin/slopctl` comes first on agents' `PATH`.
 These examples require `wget` and use version {{#constant release_version}}.
 
 ### Arch Linux
@@ -222,13 +221,10 @@ routes to the daemon.
 
 ### Browser access
 
-The daemon also serves the web client, but browsers pair and sign in only through a
-loopback address or the HTTPS address set in `SLOPD_WEB_URL`. Opening
-`http://192.168.1.10:7717` works for viewing the page, but pairing there is refused.
-Use one of these:
+Browsers pair only through a loopback address or the HTTPS address in
+`SLOPD_WEB_URL`. Pairing at `http://192.168.1.10:7717` is refused. Use one of these:
 
-- **SSH tunnel.** Forward the daemon's port, then open `http://127.0.0.1:7717` on the
-  client:
+- **SSH tunnel.** Forward the daemon's port, then open `http://127.0.0.1:7717`:
 
   ```sh
   ssh -N -L 7717:192.168.1.10:7717 tank
@@ -239,10 +235,8 @@ Use one of these:
   under a path: it resolves `api/`, `ws`, `pair` and `media/` relative to its page, so
   strip the path prefix when forwarding to the daemon.
 
-Then pair once: run `slopctl --endpoint tank web pair` (or `slopctl web pair` on the
-server) and enter the six-digit code in the client within five minutes. With
-`SLOPD_WEB_URL` set, the printed link already points at the public address.
-`slopctl web list` shows paired browsers and `slopctl web revoke ID` signs one out.
+Then [pair](#open-the-client) with `slopctl --endpoint tank web pair`. With
+`SLOPD_WEB_URL` set, the printed link points at the public address.
 
 ### Standalone CLI
 

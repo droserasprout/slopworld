@@ -65,8 +65,7 @@ pub(crate) async fn prepare_launch(
     p: &ProjectCfg,
 ) -> Result<LaunchPlan> {
     let environment = crate::desktop::Environment::current().await;
-    // Seeding private roots copies whole host trees, and caches, links and mount
-    // sources are checked on disk. Keep that blocking work off the async workers.
+    // Seeding copies host trees and paths are checked on disk: keep it off async workers.
     let (cfg, s, p) = (cfg.clone(), s.clone(), p.clone());
     tokio::task::spawn_blocking(move || prepare_launch_blocking(&cfg, &s, &p, &environment))
         .await

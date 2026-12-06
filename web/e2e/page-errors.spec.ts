@@ -1,7 +1,5 @@
 import { test } from "./fixtures";
 
-// The shared fixture's self-check: an uncaught error in a page must fail its test.
-
 test("an uncaught page error fails the test", async ({ page }) => {
   test.fail();
   await page.setContent("<p>fixture check</p>");

@@ -18,10 +18,8 @@ pub(crate) enum AuthChange {
 /// One accepted settings lock, persisted credentials, and credential invalidation epochs.
 pub(crate) struct ConfigAuthority {
     config: Arc<RwLock<Config>>,
-    // Published credentials. Every authenticated request reads this; writers hold it
-    // only to swap in a store that has already been persisted.
+    // Writers hold this only to swap in an already persisted store.
     grants: Arc<RwLock<crate::credentials::CredentialStore>>,
-    // Serializes credential mutations and their synchronous disk writes.
     grants_persist: Arc<tokio::sync::Mutex<()>>,
     #[cfg(test)]
     grants_persist_pause: std::sync::Mutex<Option<GrantsPersistPause>>,
@@ -48,13 +46,8 @@ impl ConfigAuthority {
         }
     }
 
-    /// Apply one credential change to a copy of the published store, persist it on a
-    /// blocking thread, then publish the copy. Authentication keeps resolving the
-    /// previous store during the write. The copy is published whether or not the
-    /// change succeeded: the store's own rollback (a failed mint) or fail-closed
-    /// handling (a failed revoke) already left it in the state to publish. The owned
-    /// blocking task holds the persist gate through publication, so a cancelled
-    /// caller cannot let a later change start from a stale copy.
+    /// Persist a changed copy off the runtime, then publish it even on failure (the store rolled
+    /// itself back). The persist gate is held through publication, so cancellation is safe.
     async fn mutate_grants<T: Send + 'static>(
         &self,
         change: impl FnOnce(&mut crate::credentials::CredentialStore) -> T + Send + 'static,
@@ -133,9 +126,7 @@ impl ConfigAuthority {
         self.root_generation.load(Ordering::Acquire)
     }
 
-    /// Whether a credential that `auth` admitted still holds: it is not revoked and,
-    /// for a root credential, the root token has not rotated since `generation`.
-    /// Requests that wait for the session boundary recheck this once they hold it.
+    /// Whether an admitted credential is unrevoked and, for root, unrotated since `generation`.
     pub(crate) fn still_admits(
         &self,
         cap: &crate::credentials::Cap,
@@ -144,9 +135,7 @@ impl ConfigAuthority {
         cap.is_valid() && generation.is_none_or(|generation| generation == self.root_generation())
     }
 
-    /// The root generation together with the root token it belongs to. Publication bumps
-    /// the generation under the config write lock, so reading both under one read guard
-    /// can never pair an old generation with a new token.
+    /// Read under one guard so an old generation never pairs with a new token.
     pub(crate) async fn root_identity(&self) -> (u64, String) {
         let config = self.read_config().await;
         (self.root_generation(), config.daemon.token.clone())
@@ -208,7 +197,6 @@ impl ConfigAuthority {
             .await
     }
 
-    /// Revoke matching credentials and notify connected clients when any were removed.
     async fn revoke_grants_where(
         &self,
         revoke: impl FnOnce(&mut crate::credentials::CredentialStore) -> Result<bool> + Send + 'static,

@@ -93,18 +93,11 @@ const PLACEHOLDER = /^\{\{ (absolute_path|relative_path) \}\}/;
 
 /** Shells, whose `-c`/`--command` operand is parsed as shell code. A first plain word ends their options. */
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "yash", "fish", "csh", "tcsh"]);
-/** Tools that also run a `-c` operand through a shell but take plain words (a user) first. */
 const RUNNERS = new Set(["su", "runuser", "script"]);
-/** Tools that join their later arguments into a line another shell parses. */
 const ARGUMENT_REJOINERS = new Set(["ssh", "eval", "watch"]);
 const SENTINEL = "\u0000";
 
-/**
- * Refuse a placeholder that a second shell would parse: inside a quoted command string
- * (a quoted word that also holds spaces or command separators), as the operand of a
- * shell's `-c`, or after `ssh`, `eval` or `watch`. A positional argument after the
- * command string (`sh -c 'nvim "$1"' sh {{ absolute_path }}`) stays allowed.
- */
+/** Refuse a placeholder that a second shell would parse; positional arguments stay allowed. */
 function refuseNestedShells(template: string): void {
   const marked = template.replace(/\{\{ (?:absolute_path|relative_path) \}\}/g, SENTINEL);
   if (!marked.includes(SENTINEL)) return;
@@ -139,7 +132,6 @@ function refuseNestedShells(template: string): void {
   }
 }
 
-/** A shell context the scanner is inside: its closing text and its quote state. */
 interface ShellFrame {
   readonly close: string;
   quote: "" | "'" | '"';
@@ -150,17 +142,8 @@ interface ShellFrame {
  * File actions take the host path, the project-relative path, or (without either
  * placeholder) the absolute path appended. Inserted paths are never re-expanded.
  *
- * Users often write `"{{ absolute_path }}"`. A single-quoted path inside double quotes
- * would keep its own quotes literal and let `$(…)` in a file name run, so each
- * placeholder is closed out of its surrounding quotes first. A placeholder inside
- * `$(…)`, backquotes or `${…}` starts a new shell context that this cannot quote for,
- * so such templates are refused.
- *
- * Quoting is correct for one level of shell parsing only. A command string that
- * another shell parses again (`sh -c '…'`, `bash -c "…"`, `ssh host …`, `eval`,
- * `watch`) would receive the path as code, so `refuseNestedShells` refuses those
- * templates; they pass the path as a positional argument instead
- * (`sh -c 'nvim "$1"' sh {{ absolute_path }}`).
+ * Placeholders leave their surrounding quotes first; ones in `$(…)`, backquotes, `${…}`
+ * or a string another shell parses are refused.
  */
 export function fileActionCommand(template: string, path: string, relative?: string | null): string {
   const command = (template ?? "").trim();
@@ -178,7 +161,6 @@ export function fileActionCommand(template: string, path: string, relative?: str
         );
       }
       const value = quote(placeholder[1] === "absolute_path" ? path : (relative ?? "."));
-      // Close the surrounding quote, insert the quoted path, then reopen the quote.
       result += frame.quote ? frame.quote + value + frame.quote : value;
       substituted = true;
       at += placeholder[0].length;

@@ -93,13 +93,12 @@ just desktop-lint desktop-test  # shell's Rustfmt, Clippy and tests (needs web/d
 `~/.config/slopworld/endpoints/local.toml`.
 
 The proxy adds that endpoint's root token to every `/api`, `/media` and `/ws`
-request. Vite's CORS is off, and the proxy refuses browser requests that are
-cross-origin or are not the client's own fetches, `<audio>` or font loads, the same
-rule the daemon applies to its cookie. A client without a browser sends no such
-headers, so anything that reaches the port gets root: agents with `network = host`
-reach loopback, and every sandbox and tailnet peer reaches a non-loopback bind or a
-`tailscale serve` front. Serve the proxy only on loopback, and point it at a demo
-daemon when you share it.
+request. CORS is off, and the proxy applies the daemon's cookie rule: it refuses
+cross-origin requests and anything but the client's own fetches, `<audio>` and font
+loads. Non-browser clients send none of those headers, so anything that reaches the
+port gets root: host-network agents on loopback, sandboxes and tailnet peers on any
+other bind or a `tailscale serve` front. Serve it only on loopback, and point it at a
+demo daemon when you share it.
 
 ### Browser and desktop smoke checks
 

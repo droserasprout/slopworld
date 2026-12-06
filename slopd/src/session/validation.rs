@@ -2,14 +2,12 @@
 
 use super::*;
 
-/// Leading characters tmux reads as target syntax or argv options: session, window
-/// and pane ids (`$` still applies after the exact-match `=`), exact match, window
-/// shorthands, `{token}` targets and flags.
+/// Leading characters tmux reads as target syntax or options (`$` still applies
+/// after the exact-match `=`).
 const TARGET_SIGILS: &[char] = &['$', '@', '%', '=', '!', '~', '+', '-', '{'];
 
-/// Session names become tmux targets, so they must name exactly one session. tmux
-/// splits `:` and `.` into window and pane parts, treats `*?[` as patterns, and ends
-/// a command at an argument with a trailing `;`.
+/// Session names must be exact tmux targets: tmux splits `:` and `.`, treats `*?[`
+/// as patterns, and ends a command at a trailing `;`.
 pub(crate) fn check_name(name: &str) -> Result<()> {
     if name.is_empty()
         || name.contains(|c: char| c.is_whitespace() || c.is_control() || c == ':' || c == '.')
@@ -28,8 +26,7 @@ pub(super) fn slug(name: &str) -> String {
     name_slug(name, "library")
 }
 
-/// Normalize generated names into names `check_name` accepts; the caller owns the
-/// empty-name fallback.
+/// Normalize generated names into names `check_name` accepts.
 pub(crate) fn name_slug(name: &str, fallback: &str) -> String {
     let mut out = String::with_capacity(name.len());
     for ch in name.chars() {
@@ -55,7 +52,6 @@ pub(crate) fn name_slug(name: &str, fallback: &str) -> String {
     clippy::expect_used,
     reason = "finite session catalogs leave an unused increasing numeric suffix"
 )]
-/// `tmux` lists surviving sessions, which reserve their names without a live row.
 pub(super) fn free_name(
     live: &HashMap<String, Live>,
     cfg: &Config,

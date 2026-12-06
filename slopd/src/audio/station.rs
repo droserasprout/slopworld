@@ -282,7 +282,6 @@ impl StreamConnector {
         body_timeout: std::time::Duration,
     ) -> Self {
         Self {
-            // `url` is a catalog URL here; playlist entries go through `open_remote`.
             http: StationHttp::new(
                 Reach::of_station(url),
                 title.cancelled.clone(),

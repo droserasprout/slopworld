@@ -137,7 +137,6 @@ impl SessionEdits {
         }
         let _terminal = self.sessions.terminal_boundary(name).write_owned().await;
         let renamed = s.name != name;
-        // An unchanged name was accepted when it was saved.
         if renamed {
             check_agent_name(&s.name)?;
         }

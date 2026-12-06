@@ -30,7 +30,6 @@ export function Appearance() {
           options(["dark", "Dark"], ["light", "Light"], ["system", "System"]),
           "dark",
           () => {
-            // A palette such as the default SlopWorld Calm fixes the UI's look.
             const fixed = uiPalette(layers().shared);
             return fixed
               ? `${fixed.label} is always ${fixed.light ? "light" : "dark"}. Color mode changes the SlopWorld theme and the plain terminal colors.`

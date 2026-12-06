@@ -45,7 +45,6 @@ class Daemon implements Transport {
     return new Uint8Array();
   }
 
-  /** Another device saved: the daemon announces the new revision. */
   pushRevision(revision: bigint): void {
     this.handlers.message(
       toBinary(
@@ -135,7 +134,6 @@ describe("daemon preferences", () => {
     const shared = sent.find((update) => update.sharedJson !== undefined);
     expect(shared).toMatchObject({ expectedRevision: 1n, sharedJson: '{"uiTheme":"nord","colorMode":"light"}' });
     expect(shared?.deviceJson).toBeUndefined();
-    // The refused device edit goes back and is named, not resent forever.
     expect(preferences.layers.get().device).toEqual({});
     expect(preferences.error.get()).toContain("this device's preferences");
     const calls = daemon.savePreferences.mock.calls.length;
@@ -160,7 +158,6 @@ describe("daemon preferences", () => {
     preferences.set("shared", "uiTheme", "nord");
     await wait(200);
     expect(daemon.savePreferences).toHaveBeenCalledTimes(1);
-    // Typed during the save: a changed value of the key in flight and a new key.
     preferences.set("shared", "uiTheme", "dracula");
     preferences.set("shared", "colorMode", "light");
     save.resolve(preference(2n, { uiTheme: "nord" }));
@@ -195,13 +192,11 @@ describe("daemon preferences", () => {
     daemon.handlers.closed("gone");
     await wait(500);
     expect(daemon.reads).toBe(2);
-    // The unsaved edit is sent again on the new connection, against its revision.
     expect(daemon.savePreferences).toHaveBeenCalledTimes(2);
     expect(daemon.savePreferences.mock.calls[1]?.[0]).toMatchObject({
       expectedRevision: 5n,
       sharedJson: '{"colorMode":"dark","uiTheme":"nord"}',
     });
-    // The old connection's save lands late and must not overwrite the new read.
     save.resolve(preference(9n, { uiTheme: "stale" }));
     await wait();
     expect(preferences.revision.get()).toBe(5n);
@@ -235,7 +230,6 @@ describe("daemon preferences", () => {
     daemon.readPreferences = () => read.promise;
     const { preferences } = setup(daemon);
     await wait();
-    // The push overtakes the connect read already in flight.
     daemon.pushRevision(5n);
     read.resolve(preference(4n, { uiTheme: "stale" }));
     await wait();
@@ -261,7 +255,6 @@ describe("daemon preferences", () => {
     expect(preferences.error.get()).toContain("HTTP 500");
     await wait(2000);
     expect(daemon.savePreferences).toHaveBeenCalledTimes(1);
-    // The edit stays local and goes out with the next change.
     expect(preferences.layers.get().shared).toEqual({ uiTheme: "nord" });
     daemon.savePreferences.mockImplementationOnce(async () => preference(2n, { uiTheme: "nord", colorMode: "light" }));
     preferences.set("shared", "colorMode", "light");
@@ -328,9 +321,7 @@ it("loads legacy UI palettes with hex colors and rejects invalid theme IDs", () 
 });
 
 it("names the default UI palette as fixing the look, so Color mode applies only to the SlopWorld theme", () => {
-  // SlopWorld Calm is the default and always dark: Light cannot change it.
   expect(uiPalette({ colorMode: "light" })).toMatchObject({ id: "slopworld-calm", light: false });
   expect(lightMode({ colorMode: "light" }, false)).toBe(true);
-  // The plain SlopWorld scheme has no palette, so the color mode decides.
   expect(uiPalette({ uiTheme: "default", colorMode: "light" })).toBeUndefined();
 });

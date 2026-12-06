@@ -95,10 +95,7 @@ fn themed_command(command: &str, requested_engine: &str, theme: &str) -> Result<
     Ok(command)
 }
 
-/// Whether a draft (unsaved) command may run for theme discovery: its program must be a
-/// bare name resolved through `PATH`, or the program the saved setting already names.
-/// A path would let any request run a planted executable whose basename looks like a
-/// highlighter.
+/// Drafts may run only a bare `PATH` name or the saved program, never a planted path.
 pub(crate) fn draft_program_allowed(draft: &str, saved: &str) -> bool {
     let program = |command: &str| {
         crate::sandbox::shell_split(&crate::config::resolve_highlighter(command))
@@ -176,16 +173,12 @@ pub(crate) const HIGHLIGHT_TIMEOUT: Duration = Duration::from_secs(3);
 /// Own the temporary input even when the request future is cancelled during a write or process run.
 struct HighlightTempFile(PathBuf);
 
-/// Previewed text can be secret. Keep highlighter input in a daemon-private
-/// directory that no project, sandbox, or other local user can reach. Agents share the
-/// daemon's uid, so only refusing the directory's ancestors as bind sources keeps them
-/// out. It lives in the data root, whose ancestors are already refused for agent
-/// records, rather than the cache root, so `~/.cache` stays bindable.
+/// Highlighter input can be secret. Agents share the daemon's uid, so this directory's
+/// ancestors are refused as bind sources; the data root, not the cache, keeps `~/.cache` bindable.
 pub(crate) fn scratch_dir() -> PathBuf {
     crate::paths::data_root().join("highlight")
 }
 
-/// Create the input file exclusively, owner-only, inside a verified private directory.
 fn write_scratch(path: &std::path::Path, text: &str) -> Result<()> {
     use std::io::Write;
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};

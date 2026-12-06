@@ -1,17 +1,10 @@
-//! The Markdown preview's HTML policy. DOMPurify keeps the display subset (no scripts,
-//! forms, styles or page classes), and a URL policy on top lets exactly two attributes
-//! carry an address: `href` on an HTML `a`, which `MarkdownPreview` intercepts on click,
-//! and `src` on an HTML `img`, which moves aside so the preview decides what loads.
-//! Every other address-bearing attribute goes, on every element in every namespace:
-//! SVG `<a xlink:href>`, `<image href>`, `<feImage href>`, `<area href>`, `usemap`, and
-//! presentation attributes such as `fill="url(https://…)"`. The browser therefore never
-//! fetches or navigates on a document's behalf.
+//! Markdown HTML policy: DOMPurify's display subset, and only HTML `a href` and `img src`
+//! keep an address, so the browser never fetches or navigates for a document.
 
 import DOMPurify from "dompurify";
 
 const XHTML = "http://www.w3.org/1999/xhtml";
 
-/** Attributes whose value is an address a browser may fetch or navigate to. */
 const URL_ATTRIBUTES = new Set([
   "action",
   "archive",
@@ -36,7 +29,6 @@ const URL_ATTRIBUTES = new Set([
   "base",
 ]);
 
-/** A `url(...)` reference to anything but a fragment in this document. */
 const EXTERNAL_URL_REFERENCE = /url\s*\(\s*['"]?\s*(?!#)/i;
 
 /** What the preview's policy does with one attribute. `defer` moves an image source aside. */
@@ -86,8 +78,7 @@ let purifier: ReturnType<typeof DOMPurify> | undefined;
 function purify(): ReturnType<typeof DOMPurify> {
   if (purifier) return purifier;
   purifier = DOMPurify(window);
-  // Addresses are settled while the document is still inert, so the browser fetches
-  // nothing before the preview has decided what each image may load.
+  // Settle addresses while the document is inert, before the browser fetches anything.
   purifier.addHook("afterSanitizeAttributes", (node) => {
     for (const attribute of Array.from(node.attributes ?? [])) {
       const fate = attributeFate(node.namespaceURI, node.localName, attribute.name, attribute.value);
@@ -99,7 +90,6 @@ function purify(): ReturnType<typeof DOMPurify> {
   return purifier;
 }
 
-/** Rendered Markdown HTML as an inert fragment the preview may attach. */
 export function sanitizeMarkdown(html: string): DocumentFragment | string {
   return purify().sanitize(html, PURIFY_CONFIG) ?? "";
 }

@@ -60,8 +60,7 @@ fn walk(mut directory: File, relative: &Path, directory_only: bool) -> Result<Fi
     Ok(directory)
 }
 
-/// Read-open a located (`O_PATH`) file only after its descriptor proves it is a regular
-/// file, so previews never open devices, FIFOs or sockets for reading.
+/// Read-open only a descriptor proven regular: never a device, FIFO or socket.
 pub(super) fn reopen_regular(located: &File) -> Result<File> {
     use std::os::unix::fs::OpenOptionsExt;
     if !located.metadata()?.is_file() {

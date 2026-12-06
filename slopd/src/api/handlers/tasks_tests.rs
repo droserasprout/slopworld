@@ -1096,7 +1096,6 @@ async fn followup_destination_preserves_identity_and_missing_worker_errors() {
         worker_tasks::followup_target(&manager, &scoped("parent"), "parent", &task.id)
             .await
             .unwrap_err();
-    // An unknown ID looks the same to a scoped caller as a denied one.
     let unknown =
         worker_tasks::followup_target(&manager, &scoped("parent"), "parent", "no-such-task")
             .await
@@ -1173,7 +1172,6 @@ async fn only_the_sender_or_root_may_reopen_a_finished_task_with_a_followup() {
     let task = mailbox_task(&m, "alice", "bob", "project work")
         .await
         .unwrap();
-    // A same-project session may deliver the text but not reopen alice's task.
     let other = worker_tasks::followup_destination(&m, &scoped("carol"), "carol", &task.id)
         .await
         .unwrap();

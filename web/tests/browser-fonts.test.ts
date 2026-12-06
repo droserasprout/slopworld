@@ -38,7 +38,6 @@ it("registers the daemon's ordered coverage and eagerly loads only the primary f
   expect(chain).toEqual([alias(primary), alias(fallback)]);
   expect(load.mock.calls).toEqual([[alias(primary)]]);
   expect(add.mock.calls[1]?.[0]).toMatchObject({
-    // Page-relative, so a client served below a proxy sub-path keeps its cookie.
     source: `url("api/fonts/${fallback.hash}")`,
     descriptors: { unicodeRange: "U+1f600" },
   });

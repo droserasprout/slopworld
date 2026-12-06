@@ -23,9 +23,8 @@ use runtime::Runtime;
 pub(crate) struct Timers {
     records: Records,
     started: Instant,
-    // Protects activation and deadline updates. Release before file I/O and action
-    // execution: worker/launch commits can reconcile timers. The session operation
-    // boundary serializes claim -> execution -> outcome and is acquired before this gate.
+    // Release before file I/O and actions: worker/launch commits reconcile timers.
+    // Acquired after the session operation boundary.
     runtime: Mutex<Runtime>,
 }
 impl Timers {
@@ -85,11 +84,8 @@ impl Timers {
         app: &Application,
         clock: impl Fn() -> (u64, u64),
     ) -> Result<bool> {
-        // Maintenance ticks every second. Decide without the daemon-wide exclusive
-        // boundary whether any occurrence can be due; only then serialize claim ->
-        // execution -> outcome under it. Ignoring records over-approximates due-ness:
-        // a record only raises the calendar watermark or suppresses a repeat claim.
-        // The admitted pass reconciles and samples the clock again.
+        // Ticks every second: take the exclusive boundary only when something may be due.
+        // Ignoring records over-approximates due-ness.
         let reconciled = {
             let (now, elapsed) = clock();
             let cfg = Configuration::new(app).config().await;
@@ -109,8 +105,7 @@ impl Timers {
                 )
                 .is_some()
             });
-            // Activation changes still take the admitted path, which prunes the
-            // records of removed timers before a same-named timer can be planned.
+            // Activation changes take the admitted path, which prunes removed timers' records.
             if !maybe_due && !changed {
                 runtime.checked = Some((now, elapsed));
                 return Ok(false);
@@ -119,11 +114,9 @@ impl Timers {
         };
         sessions
             .session_operation(sessions.admitted_request(async {
-                // Sample the clocks once admitted: a pass that waited behind a long
-                // session operation must not evaluate the minute it started in.
+                // Resample: a pass that waited must not evaluate the minute it started in.
                 let (now, elapsed) = clock();
                 let cfg = Configuration::new(app).config().await;
-                // Reconcile again: configuration may have changed while unlocked.
                 let (changed, previous) = {
                     let mut runtime = self.runtime.lock().await;
                     (
@@ -146,7 +139,6 @@ impl Timers {
                     .cloned()
                     .collect();
                 for name in &names {
-                    // Plan under the gate, then persist the claim without holding it.
                     let (id, mut plan) = {
                         let runtime = self.runtime.lock().await;
                         let Some(active) = runtime.activations.get(name) else {
@@ -170,7 +162,6 @@ impl Timers {
                     }
                     // A failed claim leaves the deadline intact for retry. Once claimed, even
                     // a busy target consumes this occurrence. Intervals retain their anchor.
-                    // A re-armed activation keeps its own deadline.
                     if let Some(active) = self
                         .runtime
                         .lock()
@@ -193,9 +184,7 @@ impl Timers {
             .await
     }
 
-    // Claim history for a scheduling pass. Claims of timers no longer in the catalog
-    // are pruned so a later timer with the same name starts without their watermark
-    // or outcome.
+    // Prunes claims of removed timers so a same-named timer starts fresh.
     async fn scheduling_history(&self, cfg: &Config) -> Result<BTreeMap<String, Occurrence>> {
         let mut records = self.history().await?;
         let before = records.len();
@@ -241,7 +230,6 @@ impl Timers {
             .await
     }
 
-    // Unreadable history is moved aside rather than stopping every timer.
     async fn history(&self) -> Result<BTreeMap<String, Occurrence>> {
         Ok(match self.records.load_or_quarantine().await? {
             History::Read(records) => records,
@@ -260,7 +248,6 @@ impl Timers {
     ) -> Result<()> {
         records.insert(name.into(), claim);
         self.records.save(records).await?;
-        // A readable history exists again, so the quarantine note no longer applies.
         self.runtime.lock().await.history_note = None;
         Ok(())
     }

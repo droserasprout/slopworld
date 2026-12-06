@@ -1,7 +1,5 @@
-//! Which network addresses a station fetch may connect to. The catalog URL is root's choice,
-//! but redirects and remote playlist entries come from the upstream server, and the browser
-//! relay returns what they fetch. `StationHttp` owns the HTTP agent; this module owns the
-//! address policy and the resolver that enforces it after DNS resolution.
+//! Which addresses a station fetch may connect to. Root chose the catalog URL; redirects and
+//! playlist entries come from the upstream. `StationHttp` owns the HTTP agent.
 
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -14,16 +12,12 @@ use ureq::unversioned::transport::NextTimeout;
 /// Where a station's requests may connect, fixed by the catalog URL root configured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Reach {
-    /// Public addresses only, for every hop: redirects and playlist entries included.
     Public,
-    /// Root named a station on this host or the local network, so its hops may stay there.
     Local,
 }
 
 impl Reach {
-    /// The reach of a station whose catalog URL is `url`. Only the URL's own spelling counts:
-    /// a public name that resolves to a private address is still `Public`, because the
-    /// upstream's DNS, not root, chose that address.
+    /// By spelling only: a name resolving privately stays `Public`; the upstream's DNS chose it.
     pub(crate) fn of_station(url: &str) -> Self {
         let Ok(url) = url::Url::parse(url) else {
             return Self::Public;
@@ -38,8 +32,7 @@ impl Reach {
     }
 }
 
-/// Names that only a local resolver answers: `localhost`, single-label names (LAN and
-/// MagicDNS short names), and the special-use local suffixes.
+/// Names only a local resolver answers: `localhost`, single labels and local suffixes.
 fn is_local_name(name: &str) -> bool {
     let name = name.trim_end_matches('.').to_ascii_lowercase();
     !name.contains('.')
@@ -48,10 +41,7 @@ fn is_local_name(name: &str) -> bool {
             .any(|suffix| name.ends_with(suffix))
 }
 
-/// Whether `ip` is a globally routable unicast address. Loopback, unspecified, private,
-/// shared (CGNAT and tailnets), link-local, unique-local, local-use NAT64, benchmarking,
-/// protocol-assignment, multicast and reserved ranges are not, and IPv4 embedded in IPv6
-/// (mapped, compatible, translated, NAT64, 6to4) is judged as IPv4.
+/// Whether `ip` is globally routable unicast; IPv4 embedded in IPv6 is judged as IPv4.
 pub(crate) fn is_public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => is_public_v4(ip),
@@ -99,9 +89,8 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
         || site_local)
 }
 
-/// The IPv4 address a socket to `ip` would reach: IPv4-mapped (`::ffff:a.b.c.d`),
-/// deprecated IPv4-compatible (`::a.b.c.d`, except `::` and `::1`), SIIT-translated
-/// (`::ffff:0:a.b.c.d`), NAT64 (`64:ff9b::/96`) and 6to4 (`2002:a.b.c.d::/48`).
+/// The IPv4 a socket to `ip` would reach: mapped, compatible (not `::`/`::1`), SIIT,
+/// NAT64 (`64:ff9b::/96`) or 6to4 (`2002:a.b.c.d::/48`).
 fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
     if let Some(v4) = ip.to_ipv4_mapped() {
         return Some(v4);
@@ -119,13 +108,8 @@ fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
     (compatible || translated || nat64).then_some(low)
 }
 
-/// Resolves like ureq's default resolver, then drops the addresses `reach` forbids. ureq
-/// connects only to what the resolver returns and resolves again for each redirect hop,
-/// so the check holds at connect time for every hop and cannot be rebound in between.
-///
-/// With an HTTP(S) proxy from the daemon environment, ureq asks the proxy to resolve the
-/// target and never calls this for it. The proxy address itself is the daemon operator's
-/// choice and is not filtered.
+/// ureq's default resolution minus what `reach` forbids. ureq resolves per hop and connects
+/// only to this, so nothing rebinds. Proxied targets resolve at the operator's proxy.
 #[derive(Debug)]
 pub(super) struct ReachResolver {
     reach: Reach,
@@ -167,10 +151,8 @@ impl ReachResolver {
     }
 }
 
-/// ureq resolves the proxy through this resolver with the proxy's own URI. Exempt only
-/// a URI spelled with the same scheme, host and port, so a portless target on the
-/// proxy's host (`http://localhost/` beside `HTTP_PROXY=http://localhost:3128`) is
-/// still filtered.
+/// ureq resolves the proxy here with its own URI. Exempt only that exact scheme, host and
+/// port, so `http://localhost/` beside `HTTP_PROXY=http://localhost:3128` is still filtered.
 fn is_configured_proxy(uri: &Uri, config: &Config) -> bool {
     config.proxy().is_some_and(|proxy| {
         let proxy = proxy.uri();

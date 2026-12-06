@@ -20,7 +20,6 @@ pub(crate) enum JukeboxError {
     Storage(anyhow::Error),
 }
 
-/// Whether a save adds a new user station or replaces an existing one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SaveMode {
     Create,
@@ -225,8 +224,7 @@ impl Catalog {
 
 /// Save one user station definition. The audio protocol uses the stable station ID.
 /// Users can edit the display name without renaming the file.
-/// Creating an ID that a user file already defines, or updating one that none defines,
-/// is refused, so a new station never silently replaces an existing one.
+/// Creating a defined ID or updating an undefined one is refused: no silent replace.
 pub fn save_user(station: Station, mode: SaveMode) -> std::result::Result<(), JukeboxError> {
     save_user_in(&Catalog::dir(), station, mode)
 }

@@ -191,7 +191,6 @@ fn free_name_counts_up_past_config_live_and_host_tables() {
     });
     assert_eq!(free_name(&live, &cfg, &[], "review-diff"), "review-diff-4");
 
-    // A surviving tmux pane without a live row still owns its name.
     assert_eq!(
         free_name(&live, &cfg, &["review-diff-4".into()], "review-diff"),
         "review-diff-5"

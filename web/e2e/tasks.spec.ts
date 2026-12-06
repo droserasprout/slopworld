@@ -26,8 +26,7 @@ async function delegate(page: Page, to: string, body: string): Promise<string> {
 test("the Tasks tab lists, filters, opens, cancels and removes delegated tasks", async ({ page }) => {
   await page.goto(url());
   await expect(page.locator(".status")).toHaveText("connected");
-  // The second fixture shell receives host tasks; the first one's screen belongs to the
-  // terminal specs. Naming it keeps a session another spec left behind from being picked.
+  // The second fixture shell receives host tasks; the first belongs to the terminal specs.
   const other = process.env.SLOPWORLD_E2E_OTHER_SESSION!;
   const sessions = fromBinary(
     SessionsReplySchema,

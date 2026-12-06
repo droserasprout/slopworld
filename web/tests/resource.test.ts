@@ -7,7 +7,6 @@ import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/t
 
 const clock: HubClock = { setTimeout: () => 0, clearTimeout: () => {} };
 
-/** Timers by handle: a cancelled timer never fires. */
 class ManualClock implements HubClock {
   #id = 0;
   readonly timers = new Map<number, { callback: () => void; ms: number }>();
@@ -85,7 +84,6 @@ describe("Resource", () => {
     void resource.refresh();
     reads[0]!.resolve("a");
     await tick();
-    // A third read starts while the second, which superseded the first, is still out.
     void resource.refresh();
     reads[1]!.resolve("b");
     await tick();
@@ -116,14 +114,12 @@ describe("Resource", () => {
     });
     resource.retain();
     hub.reconnect("test");
-    // Fire the retry; the new connection starts the snapshot's grace period.
     for (const fire of timers.splice(0)) fire();
     await tick();
     loads = 0;
     transport.handlers!.message(
       toBinary(EventSchema, create(EventSchema, { payload: { case: "projects", value: {} } })),
     );
-    // The grace period ends while the push's read is still out.
     for (const fire of timers.splice(0)) fire();
     expect(loads).toBe(1);
     read.resolve("catalog");
@@ -247,7 +243,6 @@ describe("Resource", () => {
     await tick();
     expect(loads).toBe(1);
     first();
-    // Released twice by the same holder: still one holder left.
     first();
     transport.handlers!.message(
       toBinary(EventSchema, create(EventSchema, { payload: { case: "projects", value: {} } })),
@@ -264,7 +259,6 @@ describe("Resource", () => {
     await tick();
     expect(hub.status.get().kind).toBe("connected");
     expect(loads).toBe(2);
-    // The value stays cached.
     expect(resource.value.get()).toBe(2);
   });
 
@@ -294,7 +288,6 @@ describe("Resource", () => {
     manual.fire();
     await tick();
     expect(resource.value.get()).toBeNull();
-    // The reconnect read is on its way; the old endpoint's read settles first and loses.
     expect(reads.length).toBe(3);
     reads[1]!.resolve("first daemon again");
     await tick();
@@ -391,7 +384,6 @@ describe("Resource", () => {
       firstWait!();
       await tick();
       expect(loads()).toBe(0);
-      // The new connection's own wait still reads when its push never comes.
       for (const timer of timers.splice(0)) timer();
       await tick();
       expect(loads()).toBe(1);

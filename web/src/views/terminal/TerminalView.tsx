@@ -170,10 +170,9 @@ function TerminalView(props: ViewProps) {
     pasteQueue.perform(
       () => {
         if (feed !== target || run !== target.runId) return;
-        // The hub drops input while offline; count it for the banner.
         if (generation !== app.hub.generation || !target.keys(keys, literal)) drop();
       },
-      // Keys queued behind a paste that a blur or reset discarded never reached the pane.
+      // Keys queued behind a discarded paste never reached the pane.
       drop,
     );
   }
@@ -412,7 +411,6 @@ function TerminalView(props: ViewProps) {
 
   createEffect(name, (name) => {
     if (!name) return;
-    // Only a shown pane receives frames; the visibility effect below keeps this current.
     const handle = app.hub.openTerminal(name, untrack(props.visible));
     showFeed = handle.show;
     const target = handle.feed;

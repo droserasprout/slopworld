@@ -193,7 +193,6 @@ describe("session handoffs", () => {
 
   it("a launch that never appears rejects after the grace period and leaves no subscribers or timers", async () => {
     const { daemon, hub, sessions, clock } = await setup();
-    // The hub's own timers (the connection's backoff reset) are not the handoff's.
     const timers = clock.timers.size;
     const outcome = sessions.create({ name: "ghost" }).then(
       () => "opened",
@@ -201,11 +200,9 @@ describe("session handoffs", () => {
     );
     await nextTurn();
     expect(clock.timers.size).toBe(timers + 1);
-    // This also fires the hub's backoff reset, which schedules nothing new.
     clock.advance();
     expect(await outcome).toMatch(/ghost has not appeared in the catalog/);
     expect(clock.timers.size).toBe(0);
-    // A late listing finds nothing still waiting on it: no handoff reads the catalog.
     const reads = vi.spyOn(hub.sessions, "get");
     daemon.sessions = [agent("ghost", "late")];
     daemon.pushSessions();

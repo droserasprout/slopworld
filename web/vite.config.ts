@@ -4,9 +4,7 @@
 // the daemon token so it never reaches page code. The Tauri shell does not use the
 // proxy: its Rust side owns the credential and the daemon socket.
 //
-// The token is root. CORS stays off and `daemonProxyGuard` refuses cross-origin and
-// subresource requests, but any process that reaches the port without a browser
-// (a host-network agent, a tailnet peer) gets root: see README.md.
+// The token is root: any non-browser client that reaches the port gets root (README.md).
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { homedir } from "node:os";
@@ -34,15 +32,8 @@ function endpoint(): Endpoint | null {
   }
 }
 
-// Browser admission for the daemon proxy. The daemon cannot tell the client's own
-// fetches from anything else the browser sends here, because the proxy adds the token.
-// So this applies the daemon's cookie rule (`fetched_by_client` in
-// `slopd/src/api/browser_auth.rs`) before the token is added. Browsers send no Fetch
-// Metadata to a plain-http non-loopback origin (a tailnet IP), so a request without it
-// needs the client's own proof: the API content type, or a same-origin Referer on an
-// element load. Header-less non-browser requests (curl, the e2e readiness probe, an
-// agent on the host) pass only while the server is bound to loopback.
-// Vite's proxy matches these keys with `startsWith`, so the guard uses the same prefixes.
+// Browser admission: the daemon's cookie rule (`fetched_by_client`, browser_auth.rs) before the
+// token is added. Keys match Vite's `startsWith`; header-less clients pass only on loopback.
 const PROXIED = ["/api", "/media"];
 const HOST = process.env.SLOPWORLD_HOST ?? "127.0.0.1";
 const CLIENT_CONTENT_TYPE = "application/x-protobuf";
@@ -72,7 +63,6 @@ export function isLoopback(host: string): boolean {
   return name === "localhost" || name === "::1" || /^127\.\d+\.\d+\.\d+$/.test(name);
 }
 
-/** Why a proxied request must not receive the daemon token, or undefined to admit it. */
 export function refuseProxied(request: IncomingMessage, loopbackBind = isLoopback(HOST)): string | undefined {
   const path = (request.url ?? "/").split("?")[0] ?? "/";
   if (!PROXIED.some((prefix) => path.startsWith(prefix))) return undefined;

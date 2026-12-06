@@ -1,8 +1,5 @@
 #!/bin/sh
-# Docker runs the health check as root with the container environment. Drop to
-# `slop` with a clean environment, keeping only the variables that tell slopctl
-# where the daemon, its config and its endpoint live, so an operator who moved
-# them is not reported unhealthy.
+# Drop to slop, keeping only the variables that locate the daemon.
 set -eu
 
 set -- /usr/local/bin/slopctl status

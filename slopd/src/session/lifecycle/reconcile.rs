@@ -76,8 +76,7 @@ impl SessionRuntime {
         }
     }
 
-    /// End an incompatible identity's process. A failed listing keeps the row: it is
-    /// no evidence that the process exited.
+    /// End an incompatible identity's process. A failed listing keeps the row.
     async fn retire_incompatible(&self, name: &str) -> Result<()> {
         if self.tmux.running_checked(name).await? {
             self.tmux.kill(name).await?;

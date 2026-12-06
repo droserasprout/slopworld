@@ -31,9 +31,7 @@ impl SessionRuntime {
             live.cfg.label = saved;
             live.title.label_changed(live.role.is_host());
         }
-        // The label is already durable and live; the tmux copy only serves adoption
-        // after a redeploy. Reporting failure here would describe a rollback that
-        // did not happen, and skipping the announcement would hide the new label.
+        // The label is durable and live already; the tmux copy only serves adoption.
         if let Err(error) = self.persist_reader_metadata(name).await {
             tracing::warn!(session = %name, "could not store reader label in tmux: {error:#}");
         }
@@ -70,10 +68,8 @@ impl SessionRuntime {
         self.live.read().await.get(name).map(|l| l.cfg.clone())
     }
 
-    /// Running live rows outside the saved catalog (one-shot workers, temporary
-    /// errands) that name `project`. Project renames and removals rewrite only saved
-    /// records. Temporary rows are forgotten when they stop or exit, so a row that is
-    /// Down without a reader is a launch still inside its session operation.
+    /// Running unsaved rows that name `project`. A Down row with a reader is a launch
+    /// still inside its session operation.
     pub(crate) async fn unsaved_project_users(&self, cfg: &Config, project: &str) -> Vec<String> {
         let live = self.live.read().await;
         let mut users: Vec<String> = live
@@ -90,7 +86,6 @@ impl SessionRuntime {
         users
     }
 
-    /// Whether a live temporary errand destination already uses this project name.
     pub(crate) async fn temporary_project_exists(&self, name: &str) -> bool {
         self.temp.read().await.contains_key(name)
     }
@@ -182,8 +177,7 @@ impl SessionRuntime {
 
     pub async fn set_reader_pinned(self: &Arc<Self>, name: &str, pinned: bool) -> Result<()> {
         self.session_operation(async {
-            // tmux is the pin's only durable copy: commit it there first, so a failed
-            // write leaves the live row unchanged rather than pinned until a redeploy.
+            // tmux holds the only durable copy: write it first so a failure changes nothing.
             let metadata = {
                 let live = self.live.read().await;
                 let row = live
@@ -199,7 +193,6 @@ impl SessionRuntime {
             if let Some(metadata) = metadata {
                 self.tmux.set_reader_metadata(name, &metadata).await?;
             }
-            // The exclusive session operation keeps the row's identity since the read.
             if let Some(row) = self.live.write().await.get_mut(name) {
                 row.launch.reader.pinned = pinned;
             }

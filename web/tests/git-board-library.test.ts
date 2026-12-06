@@ -177,7 +177,6 @@ describe("Git changes", () => {
     old.resolve(toBinary(GitResultSchema, create(GitResultSchema, { repo: true, root: "/demo", branch: "stale" })));
     await read;
     expect(service.branch(scope)).not.toBe("stale");
-    // The dropped read must not leave the checkout loading: the poll skips loading repos.
     expect(service.get(scope).loading).toBe(false);
     service.refreshIfDue([scope]);
     await vi.waitFor(() => expect(service.branch(scope)).toBe("fresh"));
@@ -252,7 +251,6 @@ describe("Board polling", () => {
       const release = service.watch();
       await vi.advanceTimersByTimeAsync(0);
       const first = reads.length;
-      // A background tab reads nothing however long it stays hidden.
       await vi.advanceTimersByTimeAsync(15_000);
       expect(reads.length).toBe(first);
       page.set(false);
@@ -319,7 +317,6 @@ describe("Library", () => {
     await Promise.resolve();
     pending.resolve(toBinary(TimerPreviewSchema, create(TimerPreviewSchema, { nextAt: [10n] })));
     await expect(result).rejects.toThrow(/connection changed/i);
-    // The new socket's library push carries the list; only the first retain read.
     await new Promise((done) => setTimeout(done, 0));
     await Promise.resolve();
     expect(service.items.value.get()?.[0]?.name).toBe("pushed");

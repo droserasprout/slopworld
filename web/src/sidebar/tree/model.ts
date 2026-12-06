@@ -17,7 +17,6 @@ import { ViewHistory, type ViewLocation } from "./history";
 import { type FlatRow, flatten, OPEN_SECTION, sessionOrder, type ViewNode } from "./nodes";
 import { type AgentTreeInput, openViewNodes, workspaceTree } from "./policy";
 
-/** Props naming what a pane shows, for views whose other props are position or state. */
 const IDENTITY: Readonly<Record<string, readonly string[]>> = {
   terminal: ["session"],
   reader: ["scope", "path", "source"],
@@ -155,7 +154,6 @@ export class SidebarModel {
     this.#historyChanged();
   }
 
-  /** Focus a pane already showing the target; else show it, never over a pinned pane. */
   #reopen(view: string, props: Readonly<Record<string, string>>): void {
     const keys = IDENTITY[view] ?? Object.keys(props).filter((key) => key !== "pinned");
     const match = Object.fromEntries(keys.map((key) => [key, props[key] ?? ""]));
