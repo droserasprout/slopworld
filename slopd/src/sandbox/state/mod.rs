@@ -246,31 +246,71 @@ fn remove_stored_path(path: &Path) -> Result<()> {
 }
 
 /// Best effort: add owner rwx to every directory in the tree so its entries can be
-/// listed and unlinked. Never follows symlinks; whatever stays denied surfaces in
-/// the retried removal.
+/// listed and unlinked. Whatever stays denied surfaces in the retried removal.
 fn grant_owner_access(dir: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let Ok(meta) = std::fs::symlink_metadata(dir) else {
+    grant_owner_access_at(None, dir);
+}
+
+/// Each directory is opened `O_NOFOLLOW` relative to its parent's descriptor and
+/// changed through that descriptor, so a symlink swapped in after the parent was
+/// listed is refused, never followed to a directory outside the tree.
+fn grant_owner_access_at<P: ?Sized + nix::NixPath>(parent: Option<std::os::fd::RawFd>, name: &P) {
+    use nix::fcntl::{OFlag, openat};
+    use nix::sys::stat::{Mode, fchmod, fstat};
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let directory = OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+    let Ok(handle) = openat(parent, name, OFlag::O_PATH | directory, Mode::empty()) else {
         return;
     };
-    if !meta.is_dir() {
+    // SAFETY: openat returned a fresh descriptor that nothing else owns.
+    let handle = unsafe { OwnedFd::from_raw_fd(handle) };
+    let Ok(stat) = fstat(handle.as_raw_fd()) else {
         return;
-    }
-    let mode = meta.permissions().mode();
+    };
+    let mode = stat.st_mode & 0o7777;
     if mode & 0o700 != 0o700 {
-        drop(std::fs::set_permissions(
-            dir,
-            std::fs::Permissions::from_mode(mode | 0o700),
-        ));
+        let granted = Mode::from_bits_truncate(mode | 0o700);
+        // An O_PATH descriptor cannot be fchmod'ed. A readable directory reopens
+        // through it; an unreadable one changes through its /proc link, which names
+        // this same inode rather than resolving the path again.
+        let readable = openat(
+            Some(handle.as_raw_fd()),
+            ".",
+            OFlag::O_RDONLY | directory,
+            Mode::empty(),
+        )
+        // SAFETY: as above.
+        .map(|fd| unsafe { OwnedFd::from_raw_fd(fd) });
+        if !readable.is_ok_and(|fd| fchmod(fd.as_raw_fd(), granted).is_ok()) {
+            use std::os::unix::fs::PermissionsExt;
+            drop(std::fs::set_permissions(
+                format!("/proc/self/fd/{}", handle.as_raw_fd()),
+                std::fs::Permissions::from_mode(granted.bits()),
+            ));
+        }
     }
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(mut entries) = nix::dir::Dir::openat(
+        Some(handle.as_raw_fd()),
+        ".",
+        OFlag::O_RDONLY | directory,
+        Mode::empty(),
+    ) else {
         return;
     };
-    for entry in entries.flatten() {
-        // `DirEntry::file_type` does not follow symlinks.
-        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            grant_owner_access(&entry.path());
-        }
+    // Directory type comes from the entry itself, which never follows a link;
+    // the O_NOFOLLOW open rechecks it.
+    let children: Vec<std::ffi::CString> = entries
+        .iter()
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name().to_bytes();
+            name != b"." && name != b".."
+        })
+        .filter(|entry| matches!(entry.file_type(), Some(nix::dir::Type::Directory) | None))
+        .map(|entry| entry.file_name().to_owned())
+        .collect();
+    for child in children {
+        grant_owner_access_at(Some(entries.as_raw_fd()), child.as_c_str());
     }
 }
 

@@ -370,6 +370,35 @@ fn removal_repairs_owner_read_only_directories_without_following_links() {
     );
 }
 
+/// The repair changes each directory through its own `O_NOFOLLOW` descriptor: an
+/// unlistable one is still reached, and a link (even the starting path) is refused.
+#[cfg(unix)]
+#[test]
+fn owner_access_repair_reaches_unlistable_directories_and_refuses_links() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let mode = |path: &Path| fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777;
+    let outside = dir.path().join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o500)).unwrap();
+    let tree = dir.path().join("tree");
+    let sealed = tree.join("sealed");
+    fs::create_dir_all(sealed.join("inner")).unwrap();
+    std::os::unix::fs::symlink(&outside, tree.join("link")).unwrap();
+    fs::set_permissions(sealed.join("inner"), fs::Permissions::from_mode(0o500)).unwrap();
+    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o000)).unwrap();
+    fs::set_permissions(&tree, fs::Permissions::from_mode(0o500)).unwrap();
+
+    grant_owner_access(&tree.join("link"));
+    assert_eq!(mode(&outside), 0o500, "a starting link is not followed");
+    grant_owner_access(&tree);
+    assert_eq!(mode(&tree), 0o700);
+    assert_eq!(mode(&sealed), 0o700, "unreadable, changed through /proc");
+    assert_eq!(mode(&sealed.join("inner")), 0o700);
+    assert_eq!(mode(&outside), 0o500, "a nested link is not followed");
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
 /// A detachment nobody removes, because its requester went away or a later rename
 /// failed, is still deleted when it drops.
 #[test]
