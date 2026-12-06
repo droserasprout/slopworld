@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 import { BoardCardSchema, BoardColumnSchema, ProjectBoardSchema } from "../src/protocol/gen/slopworld_pb";
-import { type CardMenuContext, cardMenuItems } from "../src/views/board/cardMenu";
+import { type CardMenuContext, cardMenuItems, selectionMenuItems } from "../src/views/board/cardMenu";
 
 const card = create(BoardCardSchema, { id: "c1", key: "B-1", title: "Fix login", assignee: "bot", priority: "high" });
 const board = create(ProjectBoardSchema, {
@@ -107,5 +107,42 @@ describe("card menu", () => {
     const { items } = menu({ busy: true });
     const rows = items.filter((item) => !item.separator);
     expect(rows.filter((item) => !item.disabled).map((item) => item.label)).toEqual(["Open card"]);
+  });
+});
+
+describe("selection menu", () => {
+  const context = (admin: boolean) => ({
+    board,
+    cards: ["c1", "c2"],
+    admin,
+    busy: false,
+    assignees: [{ value: "bot", label: "Agent · bot" }],
+    saveAll: vi.fn(),
+    removeAll: vi.fn(),
+    clear: vi.fn(),
+  });
+
+  it("applies a list, assignee or priority to every selected card", () => {
+    const shown = context(true);
+    const items = selectionMenuItems(shown);
+    expect(items.filter((item) => !item.separator).map((item) => item.label)).toEqual([
+      "2 cards selected",
+      "Move to list",
+      "Assign to",
+      "Priority",
+      "Clear selection",
+      "Delete 2 cards…",
+    ]);
+    const row = (label: string) => items.find((item) => item.label === label)!;
+    (row("Move to list").children as () => { label: string; run?: () => void }[])().find(
+      (item) => item.label === "Done",
+    )!.run!();
+    expect(shown.saveAll).toHaveBeenCalledWith({ action: "move-card", column: "done" });
+    (row("Assign to").children as () => { label: string; run?: () => void }[])()[0]!.run!();
+    expect(shown.saveAll).toHaveBeenCalledWith({ action: "assign", text: "bot" });
+  });
+
+  it("offers deletion only to board admins", () => {
+    expect(selectionMenuItems(context(false)).some((item) => item.label.startsWith("Delete"))).toBe(false);
   });
 });

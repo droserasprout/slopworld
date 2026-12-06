@@ -8,7 +8,7 @@
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
 import { type AppContext, useApp } from "../../app/context";
 import type { BoardChange } from "../../app/services/boards";
-import type { BoardCard } from "../../protocol/gen/slopworld_pb";
+import type { BoardCard, ProjectBoard } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { Icon } from "../../ui/kit/Icon";
 import { confirmAction, openMenu } from "../../ui/kit/overlay";
@@ -29,7 +29,7 @@ import {
 } from "./boardModel";
 import { CardWindow } from "./CardWindow";
 import { boardProject, type CardTarget, delegateCard, deleteCard, namedProjects, spawnCardWorker } from "./cardActions";
-import { cardMenuItems } from "./cardMenu";
+import { cardMenuItems, selectionMenuItems } from "./cardMenu";
 import "./board.css";
 
 export function toggleBoard(app: AppContext): void {
@@ -51,6 +51,17 @@ function BoardView(props: ViewProps) {
   const [assignee, setAssignee] = createSignal<string | null>(null);
   const [pending, setPending] = createSignal<PendingMove | null>(null);
   const [prefixing, setPrefixing] = createSignal(false);
+  /** Cards picked with Ctrl-click, for the selection's right-click menu. */
+  const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set());
+  const toggleSelected = (id: string) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const clearSelection = () => {
+    if (selected().size) setSelected(new Set<string>());
+  };
   let lists: HTMLElement | undefined;
   let searchField: HTMLInputElement | undefined;
   let view!: HTMLElement;
@@ -83,6 +94,7 @@ function BoardView(props: ViewProps) {
   /** Switch boards (`PickBoard`): filters reset and any open card closes. */
   const pick = (id: string) => {
     drag.cancel();
+    clearSelection();
     setSearch("");
     if (searchField) searchField.value = "";
     setAssignee(null);
@@ -144,8 +156,14 @@ function BoardView(props: ViewProps) {
 
   const drag = new BoardDrag(
     () => lists,
-    (kind, id) => {
-      if (kind === "card" && !drag.suppressClick()) showCard(board()!.id, id);
+    (kind, id, toggle) => {
+      if (kind !== "card" || drag.suppressClick()) return;
+      if (toggle && writable()) {
+        toggleSelected(id);
+        return;
+      }
+      clearSelection();
+      showCard(board()!.id, id);
     },
     drop,
   );
@@ -163,6 +181,18 @@ function BoardView(props: ViewProps) {
             : current.columns.some((column) => column.cards.some((card) => card.id === id))),
       );
       if (lost) setError("Move canceled. The card, column, or insertion point changed.");
+    },
+  );
+  // Selected cards that leave the board, or a board that turns read-only, leave the selection.
+  createEffect(
+    () => [board(), writable(), selected()] as const,
+    ([current, canWrite, shown]) => {
+      if (!shown.size) return;
+      const present = new Set(
+        canWrite && current ? current.columns.flatMap((column) => column.cards.map((card) => card.id)) : [],
+      );
+      const kept = [...shown].filter((id) => present.has(id));
+      if (kept.length !== shown.size) setSelected(new Set(kept));
     },
   );
   // A card that disappears closes its window; one on another board takes the board along.
@@ -186,11 +216,24 @@ function BoardView(props: ViewProps) {
       const current = board();
       if (current) showCard(current.id, (event as CustomEvent<string>).detail);
     };
+    const select = (event: Event) => {
+      if (writable()) toggleSelected((event as CustomEvent<string>).detail);
+    };
+    // Escape drops the selection unless a menu, dialog or open card takes it first.
+    const dropSelection = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && selected().size && !props.pane.props.card) {
+        clearSelection();
+      }
+    };
     view.addEventListener("board-open-card", open);
+    view.addEventListener("board-select-card", select);
+    view.addEventListener("keydown", dropSelection);
     const releaseTouch = drag.holdTouch(view);
     return () => {
       releaseTouch();
       view.removeEventListener("board-open-card", open);
+      view.removeEventListener("board-select-card", select);
+      view.removeEventListener("keydown", dropSelection);
       drag.cancel();
     };
   });
@@ -202,6 +245,11 @@ function BoardView(props: ViewProps) {
     if (!current || drag.active) return;
     drag.cancel();
     event.preventDefault();
+    const picked = selected();
+    if (picked.size > 1 && picked.has(card.id) && writable()) {
+      selectionMenu(event, current, picked);
+      return;
+    }
     const save = (body: BoardChange) => edit({ board: current.id, card: card.id, ...body });
     const target: CardTarget = { app, card, save, onError: setError };
     const projects = app.services.projects.catalog.value.get();
@@ -222,6 +270,48 @@ function BoardView(props: ViewProps) {
         delegate: () => delegateCard(target),
         spawn: (project) => spawnCardWorker(target, project),
         remove: () => deleteCard(target),
+      }),
+    );
+  };
+
+  /** The menu on a card of the selection: each change saves card by card, in board order. */
+  const selectionMenu = (event: MouseEvent, current: ProjectBoard, picked: ReadonlySet<string>) => {
+    const cards = current.columns.flatMap((column) =>
+      column.cards.flatMap((card) => (picked.has(card.id) ? [card.id] : [])),
+    );
+    const generation = app.hub.generation;
+    const saveAll = async (body: BoardChange) => {
+      for (const id of cards) {
+        // A reconnect between saves stops the rest: the board may have changed meanwhile.
+        if (generation !== app.hub.generation) {
+          setError("Connection changed. Some selected cards were not changed.");
+          return;
+        }
+        await edit({ board: current.id, card: id, ...body });
+      }
+    };
+    openMenu(
+      event.clientX,
+      event.clientY,
+      selectionMenuItems({
+        board: current,
+        cards,
+        admin: admin(),
+        busy: service.busy.get(),
+        assignees: assigneeChoices(current, app.hub.sessions.get()),
+        saveAll: (body) => void saveAll(body).catch(() => {}),
+        removeAll: () =>
+          confirmAction(
+            "Delete cards",
+            `Delete ${cards.length} cards with their comments and links?`,
+            "Delete cards",
+            () =>
+              void saveAll({ action: "remove-card" })
+                .then(clearSelection)
+                .catch(() => {}),
+            true,
+          ),
+        clear: clearSelection,
       }),
     );
   };
@@ -371,6 +461,7 @@ function BoardView(props: ViewProps) {
               drag={drag}
               edit={edit}
               cardMenu={cardMenu}
+              selected={selected()}
               ref={(element) => {
                 lists = element;
               }}

@@ -28,6 +28,8 @@ export function BoardLists(props: {
   edit: (body: BoardChange) => Promise<void>;
   /** Open a card's right-click menu at the pointer. */
   cardMenu: (event: MouseEvent, card: BoardCard) => void;
+  /** Cards picked with Ctrl-click. */
+  selected: ReadonlySet<string>;
   ref: (element: HTMLElement) => void;
 }): JSX.Element {
   const drag = useValue(props.drag.state);
@@ -78,6 +80,7 @@ export function BoardLists(props: {
                 startRenaming={() => setRenaming(column().id)}
                 menu={(anchor) => columnMenu(anchor, column())}
                 cardMenu={props.cardMenu}
+                selected={props.selected}
                 save={save}
               />
             )}
@@ -122,6 +125,7 @@ function List(props: {
   stopRenaming: () => void;
   menu: (anchor: HTMLElement) => void;
   cardMenu: (event: MouseEvent, card: BoardCard) => void;
+  selected: ReadonlySet<string>;
   save: (body: BoardChange) => Promise<void>;
 }): JSX.Element {
   // The dragged card leaves its slot; a placeholder marks where it would land here.
@@ -200,6 +204,7 @@ function List(props: {
                   draggable={props.writable && !props.busy}
                   drag={props.drag}
                   menu={props.cardMenu}
+                  selected={props.selected.has(card().id)}
                 />
               )}
             </Show>
@@ -237,6 +242,7 @@ function CardTile(props: {
   draggable: boolean;
   drag?: BoardDrag;
   menu?: (event: MouseEvent, card: BoardCard) => void;
+  selected?: boolean;
   ghost?: boolean;
 }): JSX.Element {
   let element!: HTMLLIElement;
@@ -247,17 +253,20 @@ function CardTile(props: {
   return (
     <li
       ref={element}
-      class={["board-card", { ghost: props.ghost }]}
+      class={["board-card", { ghost: props.ghost, selected: props.selected }]}
       data-card={props.ghost ? undefined : props.card.id}
       tabindex={props.ghost ? undefined : 0}
       role={props.ghost ? undefined : "button"}
       aria-label={props.ghost ? undefined : `${props.card.key} ${props.card.title}`}
+      aria-pressed={props.ghost ? undefined : props.selected ? "true" : "false"}
       onPointerDown={(event) => props.drag?.press(event, "card", props.card.id, element, props.draggable)}
       onContextMenu={(event) => props.menu?.(event, props.card)}
       onKeyDown={(event) => {
         if (event.key !== "Enter" && event.key !== " ") return;
         event.preventDefault();
-        element.dispatchEvent(new CustomEvent("board-open-card", { bubbles: true, detail: props.card.id }));
+        // Ctrl+Enter or Ctrl+Space picks the card like Ctrl-click.
+        const name = event.ctrlKey || event.metaKey ? "board-select-card" : "board-open-card";
+        element.dispatchEvent(new CustomEvent(name, { bubbles: true, detail: props.card.id }));
       }}
     >
       <Show when={props.card.labels.length}>

@@ -59,7 +59,8 @@ export class BoardDrag {
 
   constructor(
     private readonly lists: () => HTMLElement | undefined,
-    private readonly onClick: (kind: DragKind, id: string) => void,
+    /** `toggle`: Ctrl (Cmd on macOS) was held, which adds or removes the card from the selection. */
+    private readonly onClick: (kind: DragKind, id: string, toggle: boolean) => void,
     private readonly onDrop: (drop: DragDrop) => void,
   ) {}
 
@@ -113,7 +114,7 @@ export class BoardDrag {
       const dragging = this.active;
       if (dragging) this.#finish(e.clientX, e.clientY);
       this.#release();
-      if (!dragging && !press.held) this.onClick(kind, id);
+      if (!dragging && !press.held) this.onClick(kind, id, e.ctrlKey || e.metaKey);
     };
     const cancel = (e: PointerEvent) => {
       if (e.pointerId === press.pointer) this.cancel();

@@ -1,6 +1,7 @@
 //! The rows of a card's right-click menu: the actions the board already has for a
 //! card (open it, the card window's list, assignee and priority selectors, and its
-//! Actions column). Pure: `BoardView` supplies the state and what each row runs.
+//! Actions column), and the menu on a Ctrl-click selection of several cards. Pure:
+//! `BoardView` supplies the state and what each row runs.
 
 import type { BoardChange } from "../../app/services/boards";
 import type { BoardCard, ProjectBoard } from "../../protocol/gen/slopworld_pb";
@@ -87,5 +88,64 @@ export function cardMenuItems(context: CardMenuContext): MenuItem[] {
         },
   ];
   if (context.admin) items.push(SEPARATOR, { label: "Delete card…", danger: true, disabled, tip, run: context.remove });
+  return items;
+}
+
+export interface SelectionMenuContext {
+  readonly board: ProjectBoard;
+  /** The selected card IDs, in board order. */
+  readonly cards: readonly string[];
+  readonly admin: boolean;
+  readonly busy: boolean;
+  readonly assignees: readonly Choice[];
+  /** Save one change to every selected card, one after another; the first failure stops. */
+  saveAll(body: BoardChange): void;
+  removeAll(): void;
+  clear(): void;
+}
+
+/** The right-click menu on a card of a Ctrl-click selection: the changes that apply to many. */
+export function selectionMenuItems(context: SelectionMenuContext): MenuItem[] {
+  const disabled = context.busy;
+  const tip = disabled ? "Wait for the current change to save." : undefined;
+  const count = context.cards.length;
+  const choose = (choices: readonly Choice[], change: (value: string) => BoardChange) =>
+    choices.map((choice): MenuItem => ({ label: choice.label, run: () => context.saveAll(change(choice.value)) }));
+  const items: MenuItem[] = [
+    { label: `${count} cards selected`, disabled: true },
+    SEPARATOR,
+    {
+      label: "Move to list",
+      disabled,
+      tip,
+      children: () =>
+        choose(
+          context.board.columns.map((each) => ({ value: each.id, label: each.name })),
+          (column) => ({ action: "move-card", column }),
+        ),
+    },
+    {
+      label: "Assign to",
+      disabled,
+      tip,
+      children: () => choose(context.assignees, (assignee) => ({ action: "assign", text: assignee })),
+    },
+    {
+      label: "Priority",
+      disabled,
+      tip,
+      children: () => choose(PRIORITIES, (priority) => ({ action: "priority", text: priority })),
+    },
+    SEPARATOR,
+    { label: "Clear selection", run: context.clear },
+  ];
+  if (context.admin)
+    items.push(SEPARATOR, {
+      label: `Delete ${count} cards…`,
+      danger: true,
+      disabled,
+      tip,
+      run: context.removeAll,
+    });
   return items;
 }

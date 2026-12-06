@@ -108,6 +108,62 @@ test("a right-click on a card offers the card window's actions", async ({ page }
   await expect(card("Menu card")).toHaveCount(0);
 });
 
+test("Ctrl-click selects cards for one change to all of them", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(url());
+  await expect(page.locator(".status")).toHaveText("connected");
+  await enableBoard(page);
+
+  await page.keyboard.press("F10");
+  const view = page.getByRole("region", { name: "Board", exact: true });
+  const list = (name: string) => view.getByRole("region", { name, exact: true });
+  const card = (title: string) => view.getByRole("button", { name: new RegExp(`^E2E-\\d+ ${title}$`) });
+  const window = page.getByRole("dialog", { name: /^Card E2E-\d+$/ });
+  const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
+
+  await list("Backlog").getByRole("button", { name: "Add a card" }).click();
+  const entry = list("Backlog").getByRole("textbox", { name: "Enter a title for this card…" });
+  for (const title of ["First pick", "Second pick", "Left alone"]) {
+    await entry.fill(title);
+    await entry.press("Enter");
+    // The board saves one change at a time.
+    await expect(card(title)).toBeVisible();
+  }
+  await entry.press("Escape");
+
+  // Ctrl-click picks without opening; a second Ctrl-click drops the card again.
+  await card("First pick").click({ modifiers: ["ControlOrMeta"] });
+  await card("Second pick").click({ modifiers: ["ControlOrMeta"] });
+  await card("Left alone").click({ modifiers: ["ControlOrMeta"] });
+  await card("Left alone").click({ modifiers: ["ControlOrMeta"] });
+  await expect(window).toBeHidden();
+  await expect(card("First pick")).toHaveAttribute("aria-pressed", "true");
+  await expect(card("Left alone")).toHaveAttribute("aria-pressed", "false");
+
+  // The right-click menu on a selected card changes every selected card.
+  await card("Second pick").click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "2 cards selected" })).toBeVisible();
+  await item("Move to list").click();
+  await item("Done").click();
+  await expect(list("Done").getByRole("button", { name: /First pick$/ })).toBeVisible();
+  await expect(list("Done").getByRole("button", { name: /Second pick$/ })).toBeVisible();
+  await expect(list("Backlog").getByRole("button", { name: /Left alone$/ })).toBeVisible();
+
+  // Escape drops the selection; a plain click opens the card as before.
+  await card("First pick").focus();
+  await page.keyboard.press("Escape");
+  await expect(card("First pick")).toHaveAttribute("aria-pressed", "false");
+  await card("First pick").click({ modifiers: ["ControlOrMeta"] });
+  await card("Second pick").click({ modifiers: ["ControlOrMeta"] });
+  await card("Second pick").click({ button: "right" });
+  await item("Delete 2 cards…").click();
+  await page.getByRole("dialog", { name: "Delete cards" }).getByRole("button", { name: "Delete cards" }).click();
+  await expect(card("First pick")).toHaveCount(0);
+  await expect(card("Second pick")).toHaveCount(0);
+  await card("Left alone").click();
+  await expect(window).toBeVisible();
+});
+
 test("the board adds, drags, searches and edits cards", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto(url());
