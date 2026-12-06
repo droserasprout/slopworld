@@ -89,6 +89,15 @@ just desktop-lint desktop-test  # shell's Rustfmt, Clippy and tests (needs web/d
 `client-dev` reads `$SLOPWORLD_ENDPOINT`, else
 `~/.config/slopworld/endpoints/local.toml`.
 
+The proxy adds that endpoint's root token to every `/api`, `/media` and `/ws`
+request. Vite's CORS is off, and the proxy refuses browser requests that are
+cross-origin or are not the client's own fetches, `<audio>` or font loads, the same
+rule the daemon applies to its cookie. A client without a browser sends no such
+headers, so anything that reaches the port gets root: agents with `network = host`
+reach loopback, and every sandbox and tailnet peer reaches a non-loopback bind or a
+`tailscale serve` front. Serve the proxy only on loopback, and point it at a demo
+daemon when you share it.
+
 ### Browser and desktop smoke checks
 
 Run `just client-e2e` with the daemon build dependencies and tmux installed.
