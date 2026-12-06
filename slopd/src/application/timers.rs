@@ -259,7 +259,10 @@ impl Timers {
         claim: Occurrence,
     ) -> Result<()> {
         records.insert(name.into(), claim);
-        self.records.save(records).await
+        self.records.save(records).await?;
+        // A readable history exists again, so the quarantine note no longer applies.
+        self.runtime.lock().await.history_note = None;
+        Ok(())
     }
 
     async fn execute(

@@ -601,6 +601,11 @@ async fn unreadable_history_is_quarantined_without_stopping_timers() {
         assert!(outcome(&items).starts_with("Timer history unreadable"));
         timers.tick_at(&app.sessions, &app, 1010, 10).await.unwrap();
         assert_eq!(timers.records.load().await.unwrap()["Timer"].at, 1010);
+        // The healthy history written by the claim clears the note for other timers.
+        let mut other = cfg.library.clone();
+        other[0].name = "Other".into();
+        timers.decorate(&mut other).await;
+        assert_eq!(outcome(&other), "No attempts yet");
         let kept = std::fs::read_dir(&fixture.root)
             .unwrap()
             .filter_map(Result::ok)
@@ -679,4 +684,107 @@ async fn idle_ticks_do_not_wait_for_the_exclusive_session_boundary() {
     assert!(due.await.unwrap());
     reader.await.unwrap();
     assert_eq!(timers.records.load().await.unwrap()["Timer"].at, 1075);
+}
+
+#[tokio::test]
+async fn renaming_a_timer_keeps_its_anchor_so_an_elapsed_startup_does_not_refire() {
+    let fixture = super::super::test_support::Fixture::new();
+    let timers = Timers::new(fixture.root.join("renamed"));
+    let app = crate::application::test_application(timer_config("startup", "60s"));
+    timers.tick_at(&app.sessions, &app, 1000, 60).await.unwrap();
+    assert!(timers.records.load().await.unwrap().contains_key("Timer"));
+    let id = timers.runtime.lock().await.activations["Timer"].id.clone();
+    app.config_authority.write().await.library[0].name = "Renamed".into();
+    timers
+        .tick_at(&app.sessions, &app, 4600, 3660)
+        .await
+        .unwrap();
+    let records = timers.records.load().await.unwrap();
+    assert!(
+        !records.contains_key("Renamed"),
+        "renamed timer fired again"
+    );
+    let runtime = timers.runtime.lock().await;
+    assert_eq!(runtime.activations["Renamed"].id, id);
+    assert!(!runtime.activations.contains_key("Timer"));
+}
+
+#[tokio::test]
+async fn timer_anchors_move_only_for_an_unambiguous_rename() {
+    let fixture = super::super::test_support::Fixture::new();
+    let timers = Timers::new(fixture.root.join("ambiguous"));
+    let mut cfg = timer_config("startup", "60s");
+    let mut second = cfg.library[0].clone();
+    second.name = "Other".into();
+    cfg.library.push(second.clone());
+    let app = crate::application::test_application(cfg);
+    timers.tick_at(&app.sessions, &app, 1000, 60).await.unwrap();
+    let (old, disabled) = {
+        let runtime = timers.runtime.lock().await;
+        (
+            runtime.activations["Other"].id.clone(),
+            runtime.activations["Timer"].id.clone(),
+        )
+    };
+    // `Timer` is disabled, not removed, while `Added` appears: not a rename.
+    {
+        let mut cfg = app.config_authority.write().await;
+        cfg.library[0].timer.as_mut().unwrap().enabled = false;
+        let mut added = second.clone();
+        added.name = "Added".into();
+        cfg.library.push(added);
+    }
+    timers.tick_at(&app.sessions, &app, 1010, 70).await.unwrap();
+    {
+        let runtime = timers.runtime.lock().await;
+        assert_eq!(runtime.activations["Other"].id, old);
+        assert!(!runtime.activations.contains_key("Timer"));
+        assert!(runtime.activations["Added"].id != disabled);
+    }
+    // Two timers gone and one added with the same schedule: no anchor to pick.
+    {
+        let mut cfg = app.config_authority.write().await;
+        cfg.library.retain(|item| item.name == "Added");
+        let mut fresh = second;
+        fresh.name = "Fresh".into();
+        cfg.library.push(fresh);
+        cfg.library.retain(|item| item.name == "Fresh");
+    }
+    let added = timers.runtime.lock().await.activations["Added"].id.clone();
+    timers.tick_at(&app.sessions, &app, 1020, 80).await.unwrap();
+    let runtime = timers.runtime.lock().await;
+    assert!(runtime.activations["Fresh"].id != added);
+    assert!(runtime.activations["Fresh"].id != old);
+}
+
+#[tokio::test]
+async fn an_invalid_timer_does_not_block_rename_inference() {
+    let fixture = super::super::test_support::Fixture::new();
+    let timers = Timers::new(fixture.root.join("invalid"));
+    let mut cfg = timer_config("startup", "60s");
+    let mut broken = cfg.library[0].clone();
+    broken.name = "Broken".into();
+    broken.timer.as_mut().unwrap().schedule = "not a duration".into();
+    cfg.library.push(broken);
+    let app = crate::application::test_application(cfg);
+    timers.tick_at(&app.sessions, &app, 1000, 60).await.unwrap();
+    assert!(
+        !timers
+            .runtime
+            .lock()
+            .await
+            .activations
+            .contains_key("Broken")
+    );
+    let id = timers.runtime.lock().await.activations["Timer"].id.clone();
+    app.config_authority.write().await.library[0].name = "Renamed".into();
+    timers
+        .tick_at(&app.sessions, &app, 4600, 3660)
+        .await
+        .unwrap();
+    assert!(
+        !timers.records.load().await.unwrap().contains_key("Renamed"),
+        "renamed timer fired again"
+    );
+    assert_eq!(timers.runtime.lock().await.activations["Renamed"].id, id);
 }
