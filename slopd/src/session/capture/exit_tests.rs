@@ -186,6 +186,10 @@ async fn failed_existing_attachment_releases_capture_and_allows_retry() {
     let run = live.run_id;
     manager.live.write().await.insert("worker".into(), live);
 
+    // Run the daemon's own server first. `tmux -C attach` against a missing server
+    // forks a default one that exits once it finds no session; on a loaded machine the
+    // spawn below could find that dying server, skip startup, and lose its commands.
+    manager.tmux.ensure_server().await.unwrap();
     // No pane exists: the real tmux control handshake must fail, repeatedly,
     // without leaving an emulator that makes the next attempt skip attachment.
     for _ in 0..2 {

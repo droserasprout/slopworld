@@ -172,8 +172,13 @@ impl ureq::unversioned::transport::Transport for CancelTransport {
         const POLL: std::time::Duration = std::time::Duration::from_millis(100);
         // Start a fresh idle budget only when the caller needs more input. Time spent
         // decoding or waiting for playback to drain is not network inactivity.
+        // While a response opens, the opening deadline (`is_cancelled`) bounds the wait
+        // instead: the idle budget is about body traffic, not connection setup.
+        let opening = self.opening_deadline.load(Ordering::Acquire) != 0;
         let (budget, reason) = match timeout.not_zero() {
             Some(limit) if limit <= self.idle_timeout.into() => (limit, timeout.reason),
+            Some(limit) if opening => (limit, timeout.reason),
+            None if opening => (OPEN.into(), timeout.reason),
             _ => (self.idle_timeout.into(), ureq::Timeout::RecvBody),
         };
         let started = Instant::now();
