@@ -10,7 +10,7 @@ pub(crate) mod records;
 
 use crate::config::Config;
 use crate::config::validate_config;
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 pub(crate) use mutation::ConfigMutation;
 use std::sync::{Arc, Mutex};
 
@@ -149,9 +149,21 @@ impl Transactions {
             Some(store) => store,
             None => runtime.worktrees(),
         };
-        let links = cache::reconcile_store_links(&store, &old, &change.new)?;
+        // Link reconciliation walks every checkout with blocking filesystem calls. Run it
+        // on the blocking pool; the owned operation keeps the persistence gate held.
+        let new = change.new.clone();
+        let links =
+            tokio::task::spawn_blocking(move || cache::reconcile_store_links(&store, &old, &new))
+                .await
+                .context("cache link reconciliation stopped")??;
         if let Err(error) = disk.commit(&_persist).await {
-            return Err(links.rollback_error(error));
+            return Err(
+                tokio::task::spawn_blocking(move || links.rollback_error(error))
+                    .await
+                    .unwrap_or_else(|join| {
+                        anyhow::anyhow!("restoring cache links stopped: {join}")
+                    }),
+            );
         }
         #[cfg(test)]
         {
