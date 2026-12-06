@@ -774,6 +774,13 @@ time.sleep(60)
         );
         assert!(!marker.exists(), "literal keys executed a host command");
         assert!(tmux.server_running().await.unwrap());
+        assert_eq!(
+            tmux.commands
+                .test
+                .fallbacks
+                .load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
     }
 }
 
