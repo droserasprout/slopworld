@@ -11,18 +11,28 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
 /// Expected request failures and filesystem failures from editing user stations.
-/// The API maps missing, invalid, and storage errors to 404, 400, and 500.
+/// The API maps missing, invalid, conflicting, and storage errors to 404, 400, 409, and 500.
 #[derive(Debug)]
 pub(crate) enum JukeboxError {
     Missing(String),
     Invalid(String),
+    Conflict(String),
     Storage(anyhow::Error),
+}
+
+/// Whether a save adds a new user station or replaces an existing one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SaveMode {
+    Create,
+    Update,
 }
 
 impl fmt::Display for JukeboxError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Missing(message) | Self::Invalid(message) => f.write_str(message),
+            Self::Missing(message) | Self::Invalid(message) | Self::Conflict(message) => {
+                f.write_str(message)
+            }
             Self::Storage(error) => write!(f, "{error:#}"),
         }
     }
@@ -215,17 +225,38 @@ impl Catalog {
 
 /// Save one user station definition. The audio protocol uses the stable station ID.
 /// Users can edit the display name without renaming the file.
-pub fn save_user(station: Station) -> std::result::Result<(), JukeboxError> {
-    save_user_in(&Catalog::dir(), station)
+/// Creating an ID that a user file already defines, or updating one that none defines,
+/// is refused, so a new station never silently replaces an existing one.
+pub fn save_user(station: Station, mode: SaveMode) -> std::result::Result<(), JukeboxError> {
+    save_user_in(&Catalog::dir(), station, mode)
 }
 
-fn save_user_in(dir: &Path, station: Station) -> std::result::Result<(), JukeboxError> {
+fn save_user_in(
+    dir: &Path,
+    station: Station,
+    mode: SaveMode,
+) -> std::result::Result<(), JukeboxError> {
     let station =
         normalize(station, None).map_err(|error| JukeboxError::Invalid(error.to_string()))?;
 
-    let path = match find_user_file(dir, &station.id).map_err(JukeboxError::Storage)? {
-        Some(path) => path,
-        None => {
+    let path = match (
+        find_user_file(dir, &station.id).map_err(JukeboxError::Storage)?,
+        mode,
+    ) {
+        (Some(_), SaveMode::Create) => {
+            return Err(JukeboxError::Conflict(format!(
+                "a jukebox station with ID {:?} already exists",
+                station.id
+            )));
+        }
+        (Some(path), SaveMode::Update) => path,
+        (None, SaveMode::Update) => {
+            return Err(JukeboxError::Missing(format!(
+                "unknown jukebox preset {:?}",
+                station.id
+            )));
+        }
+        (None, SaveMode::Create) => {
             let path = dir.join(format!("{}.toml", station.id));
             if path.exists() {
                 return Err(JukeboxError::Invalid(format!(

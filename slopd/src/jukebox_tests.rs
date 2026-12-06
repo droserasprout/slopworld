@@ -32,7 +32,7 @@ fn user_presets_write_edit_and_delete_as_toml() {
             },
         ],
     };
-    save_user_in(&dir, station).unwrap();
+    save_user_in(&dir, station, SaveMode::Create).unwrap();
 
     let loaded = Catalog::load_from(&dir);
     assert_eq!(loaded.stations[0].metadata.name, "Custom Radio");
@@ -48,7 +48,7 @@ fn user_presets_write_edit_and_delete_as_toml() {
 
     let mut edited = loaded.stations[0].clone();
     edited.metadata.name = "Edited Radio".into();
-    save_user_in(&dir, edited).unwrap();
+    save_user_in(&dir, edited, SaveMode::Update).unwrap();
     assert_eq!(
         Catalog::load_from(&dir).stations[0].metadata.name,
         "Edited Radio"
@@ -228,13 +228,37 @@ fn editing_and_deletion_remove_shadowed_definitions() {
     let mut station = Catalog::load_from(&dir).stations.remove(0);
     assert_eq!(station.id, "radio");
     station.metadata.name = "Edited".into();
-    save_user_in(&dir, station).unwrap();
+    save_user_in(&dir, station, SaveMode::Update).unwrap();
     let saved = std::fs::read_to_string(dir.join("radio.toml")).unwrap();
     std::fs::write(dir.join("z-shadow.toml"), saved).unwrap();
     assert_eq!(Catalog::load_from(&dir).stations.len(), 1);
     delete_user_in(&dir, "radio").unwrap();
     assert!(Catalog::load_from(&dir).stations.is_empty());
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn creating_an_existing_id_or_updating_a_missing_one_is_refused() {
+    let dir = temp_dir("intent");
+    let text = "[[stream]]\nrate = 96\nurl = 'https://example.org/radio'\n";
+    std::fs::write(dir.join("radio.toml"), text).unwrap();
+    let mut station = Catalog::load_from(&dir).stations.remove(0);
+    station.streams[0].url = "https://example.org/other".into();
+    assert!(matches!(
+        save_user_in(&dir, station.clone(), SaveMode::Create),
+        Err(JukeboxError::Conflict(_))
+    ));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("radio.toml")).unwrap(),
+        text
+    );
+    station.id = "nope".into();
+    assert!(matches!(
+        save_user_in(&dir, station, SaveMode::Update),
+        Err(JukeboxError::Missing(_))
+    ));
+    assert!(!dir.join("nope.toml").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -255,7 +279,7 @@ fn station_ids_follow_the_same_rules_on_load_and_save() {
     .unwrap();
     station.id = "Invalid ID".into();
     assert!(matches!(
-        save_user_in(&dir, station),
+        save_user_in(&dir, station, SaveMode::Create),
         Err(JukeboxError::Invalid(_))
     ));
     std::fs::remove_dir_all(dir).unwrap();

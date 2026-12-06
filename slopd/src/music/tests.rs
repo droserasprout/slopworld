@@ -59,16 +59,19 @@ fn station(id: &str, volume: Option<f32>) -> AudioReq {
 
 /// Save one single-stream user station into the isolated configuration root.
 fn save_station(id: &str, url: &str) {
-    crate::jukebox::save_user(crate::jukebox::Station {
-        id: id.into(),
-        default_rate: 128,
-        metadata: crate::jukebox::Metadata::default(),
-        streams: vec![crate::jukebox::Stream {
-            rate: 128,
-            key: "main".into(),
-            url: url.into(),
-        }],
-    })
+    crate::jukebox::save_user(
+        crate::jukebox::Station {
+            id: id.into(),
+            default_rate: 128,
+            metadata: crate::jukebox::Metadata::default(),
+            streams: vec![crate::jukebox::Stream {
+                rate: 128,
+                key: "main".into(),
+                url: url.into(),
+            }],
+        },
+        crate::jukebox::SaveMode::Create,
+    )
     .unwrap();
     crate::jukebox::reload().unwrap();
 }
@@ -434,20 +437,23 @@ fn station_selection_resolves_catalog_keys_before_playback() {
     }) else {
         return;
     };
-    crate::jukebox::save_user(crate::jukebox::Station {
-        id: "fixture".into(),
-        default_rate: 96,
-        metadata: crate::jukebox::Metadata {
-            name: "Fixture".into(),
-            donate: String::new(),
-            title_regex: String::new(),
+    crate::jukebox::save_user(
+        crate::jukebox::Station {
+            id: "fixture".into(),
+            default_rate: 96,
+            metadata: crate::jukebox::Metadata {
+                name: "Fixture".into(),
+                donate: String::new(),
+                title_regex: String::new(),
+            },
+            streams: vec![crate::jukebox::Stream {
+                rate: 96,
+                key: "high".into(),
+                url: "https://example.invalid/stream".into(),
+            }],
         },
-        streams: vec![crate::jukebox::Stream {
-            rate: 96,
-            key: "high".into(),
-            url: "https://example.invalid/stream".into(),
-        }],
-    })
+        crate::jukebox::SaveMode::Create,
+    )
     .unwrap();
     crate::jukebox::reload().unwrap();
     assert_eq!(
