@@ -136,3 +136,44 @@ async fn failed_removal_commit_retains_intent_for_recovery_and_retry() {
     assert_eq!(remaining.worktrees.len(), 1);
     assert_eq!(remaining.worktrees[0].id, SIBLING);
 }
+
+#[tokio::test]
+async fn removing_a_worktree_publishes_the_projects_catalog() {
+    let project = ProjectCfg {
+        name: "repo".into(),
+        id: PROJECT.into(),
+        dir: "/tmp".into(),
+        ..Default::default()
+    };
+    let manager = crate::session::test_manager(Config {
+        projects: vec![project.clone()],
+        ..Default::default()
+    });
+    let checkout = manager.cfg_path().parent().unwrap().join("external");
+    std::fs::create_dir(&checkout).unwrap();
+    manager
+        .save_worktrees(&Store {
+            worktrees: vec![Worktree {
+                id: TREE.into(),
+                name: "external".into(),
+                repository: "/tmp/.git".into(),
+                project_id: project.id,
+                path: checkout.to_string_lossy().into_owned(),
+                phase: crate::worktrees::WorktreePhase::Ready,
+                ..Default::default()
+            }],
+        })
+        .await
+        .unwrap();
+    let application = crate::application::Application::from_runtime(&manager);
+    let mut events = application.services.subscribe();
+    Worktrees::new(&application)
+        .remove_worktree("repo".into(), TREE.into())
+        .await
+        .unwrap();
+    let mut published = false;
+    while let Ok(event) = events.try_recv() {
+        published |= matches!(event.event(), crate::application::Event::Projects { .. });
+    }
+    assert!(published, "other clients keep the removed checkout");
+}
