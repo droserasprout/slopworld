@@ -282,7 +282,8 @@ def test_unknown_hosts_require_unambiguous_manager_and_query_tool(commands: list
     'keys,expected',
     [
         (['space', 'enter'], ['slopd', 'slopctl']),
-        (['up', 'space', 'enter'], ['slopctl']),
+        (['down', 'space', 'enter'], ['slopctl']),
+        (['up', 'space', 'enter'], ['slopworld']),
         (['down', 'space', 'space', 'enter'], []),
         (['space', 'escape'], None),
     ],

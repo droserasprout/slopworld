@@ -23,7 +23,8 @@ The **Release** workflow requires the tagged commit to belong to `origin/main`.
 It resolves one commit, runs the reusable test workflow against it, and then
 builds Arch, Debian, and Fedora packages for x86_64, and Debian and Fedora packages
 for ARM64 on a native ARM runner. The test workflow runs the Rust tests on both
-architectures. An assemble job combines the packages with the standalone
+architectures. Each architecture also builds the desktop app once on Debian 13 and
+packages it as `slopworld` for the same distributions. An assemble job combines the packages with the standalone
 `install.py` installer, release notes, `SHA256SUMS`, and `release.json`. A tagged release also
 publishes the multi-architecture container image `ghcr.io/droserasprout/slopworld`
 from `docker/Dockerfile`, tagged with the version and `latest`. Native

@@ -16,12 +16,13 @@ SlopWorld is now a standalone web application. The RimWorld mod is gone; 0.2.1 i
 - Web: Added serving the client below a path prefix with `SLOPD_WEB_URL`.
 - Boards: Added card priority, labels, checklists, and pictures.
 - Jukebox: Added Spotify playback on this device through librespot.
+- Desktop: Added a Linux desktop app, packaged as `slopworld` for Arch, Debian, and Fedora.
 - Packaging: Added Debian and Fedora packages for arm64.
 - Sidecar: Added a container image, `ghcr.io/droserasprout/slopworld`, with a compose file in `docker/`.
 
 ### Changed
 
-- Packaging: Releases now ship two packages, `slopd` (daemon and web client) and `slopctl` (CLI).
+- Packaging: Releases now ship three packages: `slopd` (daemon and web client), `slopctl` (CLI), and `slopworld` (desktop app).
 - CLI: `slopctl board` names boards, columns, and cards by name or key.
 - Tasks: A follow-up reopens a finished task for its sender.
 - Terminal: Faster live output, history scrolling, and input delivery.
@@ -30,7 +31,7 @@ SlopWorld is now a standalone web application. The RimWorld mod is gone; 0.2.1 i
 ### Removed
 
 - Game: Removed the RimWorld mod, the game launcher, and all game-only features.
-- Packaging: Removed the `slopworld`, `slopweb`, and `slopcar` packages. Uninstall them before installing 0.3.0.
+- Packaging: Removed the `slopweb` and `slopcar` packages; uninstall them before installing 0.3.0. The `slopworld` package is now the desktop app.
 - Agents: Removed built-in prompts and the 8 Ball.
 - UI: Removed the top bar clock.
 

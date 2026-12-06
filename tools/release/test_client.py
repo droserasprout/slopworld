@@ -1,5 +1,6 @@
 """Desktop package planning and the Arch wrapper around the Tauri payload."""
 
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -8,6 +9,7 @@ import pytest
 
 from tools.release.client import arch_bundle
 from tools.release.client import build_command
+from tools.release.client import release_name
 
 
 def test_arch_reuses_debian_payload_from_same_build() -> None:
@@ -16,6 +18,35 @@ def test_arch_reuses_debian_payload_from_same_build() -> None:
     all_formats = build_command('0.2.1', ('deb', 'rpm', 'arch'))
     assert all_formats[all_formats.index('--bundles') + 1] == 'deb,rpm'
     assert all_formats[-2:] == ['--', '--locked']
+
+
+def test_release_build_embeds_the_prebuilt_bundle_without_rebuilding_it(tmp_path: Path) -> None:
+    command = build_command('1.2.3', ('deb',), tmp_path)
+    config = json.loads(command[command.index('--config') + 1])
+    assert config == {'version': '1.2.3', 'build': {'frontendDist': str(tmp_path), 'beforeBuildCommand': ''}}
+    # A source build keeps Tauri's own bundle step.
+    plain = build_command('1.2.3', ('deb',))
+    assert json.loads(plain[plain.index('--config') + 1]) == {'version': '1.2.3'}
+
+
+@pytest.mark.parametrize(
+    'kind,machine,name',
+    [
+        ('deb', 'x86_64', 'slopworld-1.2.3-amd64.deb'),
+        ('deb', 'aarch64', 'slopworld-1.2.3-arm64.deb'),
+        ('rpm', 'aarch64', 'slopworld-1.2.3-aarch64.rpm'),
+        ('arch', 'x86_64', 'slopworld-1.2.3-x86_64.pkg.tar.zst'),
+    ],
+)
+def test_release_names_match_the_daemon_and_cli_assets(kind: str, machine: str, name: str) -> None:
+    assert release_name(kind, '1.2.3', machine) == name
+
+
+def test_release_names_reject_unshipped_targets() -> None:
+    with pytest.raises(ValueError, match='Unsupported desktop architecture'):
+        release_name('deb', '1.2.3', 'riscv64')
+    with pytest.raises(ValueError, match='Arch packages require amd64'):
+        release_name('arch', '1.2.3', 'aarch64')
 
 
 def test_version_rejects_metadata_injection() -> None:

@@ -32,15 +32,17 @@ def package_names(version: str, architecture: str) -> list[str]:
         container.archive_names(distribution, version, product, architecture)[1]
         for distribution in DISTRIBUTIONS[architecture]
         for product in staging.NATIVE_PRODUCTS
-    ]
+    ] + container.desktop_names(DISTRIBUTIONS[architecture], version, architecture)
 
 
 def build_packages(workspace: Path, revision: str, version: str, architecture: str) -> list[str]:
-    return [
+    native = [
         path.name
         for distribution in DISTRIBUTIONS[architecture]
         for path in container.package_native(distribution, workspace, revision, version, architecture)
     ]
+    desktop = container.package_desktop(DISTRIBUTIONS[architecture], workspace, version, architecture)
+    return [*native, *(path.name for path in desktop)]
 
 
 def finish(directory: Path, packages: list[str], notes: str) -> list[str]:

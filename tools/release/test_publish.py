@@ -11,6 +11,7 @@ from unittest.mock import patch
 import pytest
 
 from tools.release import changelog
+from tools.release import container
 from tools.release import gates
 from tools.release import publish
 from tools.release import staging
@@ -174,6 +175,12 @@ def test_native_packages_are_included_in_checksums_and_outputs(inputs: Path, tmp
                 for product in staging.NATIVE_PRODUCTS
             ],
         ),
+        patch(
+            'tools.release.container.package_desktop',
+            side_effect=lambda distributions, directory, version, architecture: [
+                native(name)(directory) for name in container.desktop_names(distributions, version, architecture)
+            ],
+        ),
     ):
         assets = publish.package(output, 'revision', '1.0.0', notes='Release notes\n')
     names = [path.name for path in assets]
@@ -182,11 +189,13 @@ def test_native_packages_are_included_in_checksums_and_outputs(inputs: Path, tmp
         for suffix in ('x86_64.pkg.tar.zst', 'amd64.deb', 'x86_64.rpm')
         for product in staging.NATIVE_PRODUCTS
     ]
+    # The desktop app follows the daemon and CLI: one package per distribution.
+    assert names[6:9] == [f'slopworld-1.0.0-{suffix}' for suffix in ('x86_64.pkg.tar.zst', 'amd64.deb', 'x86_64.rpm')]
     assert names[-2:] == ['install.py', 'SHA256SUMS']
     # Local releases package the build host's architecture; hosted releases add arm64.
     assert names == [*publish.package_names('1.0.0', 'amd64'), 'install.py', 'SHA256SUMS']
     assert (output / 'install.py').read_bytes() == (inputs / 'tools/host/release_installer.py').read_bytes()
-    assert len(assets[-1].read_text().splitlines()) == 7
+    assert len(assets[-1].read_text().splitlines()) == 10
     for line in assets[-1].read_text().splitlines():
         digest, name = line.split('  ')
         assert digest == hashlib.sha256((output / name).read_bytes()).hexdigest()
@@ -213,9 +222,13 @@ def test_native_package_failure_preserves_entire_previous_release(
             raise ValueError('native build failed')
         return [native(distribution + f'-{product}.archive')(directory) for product in staging.NATIVE_PRODUCTS]
 
+    def desktop_package(distributions: tuple[str, ...], directory: Path, *args: object) -> list[Path]:
+        return [native(f'{distribution}-desktop.archive')(directory) for distribution in distributions]
+
     with (
         patch('tools.release.staging.build_web_bundle'),
         patch('tools.release.container.package_native', side_effect=container_package),
+        patch('tools.release.container.package_desktop', side_effect=desktop_package),
     ):
         assets = publish.package(output, 'revision', '1.0.0', notes='Previous notes\n')
         previous = {path.name: path.read_bytes() for path in (*assets, output / 'release-notes.md')}

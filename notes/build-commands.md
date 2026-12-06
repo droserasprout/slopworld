@@ -51,9 +51,15 @@ See [IPC benchmarks](../bench/ipc/README.md) for benchmark scope. Saved reports 
 under `bench/results/`.
 
 `tools/release/staging.py` owns product payloads. Native distribution builds compile
-once and emit two packages: `slopd` owns the daemon and service and depends on
+once and emit two packages (the desktop app is a third, built separately): `slopd` owns the daemon and service and depends on
 `slopctl`; `slopctl` owns the independent CLI and its completions. The container image is
 separate ([sidecar](ops-sidecar.md)).
+`tools/release/client.py` owns the desktop app: one Tauri build on Debian 13 yields the
+deb and rpm, and the Arch package wraps the deb's payload. Releases run it in the
+`packaging/desktop` image (`container.package_desktop`) against the read-only checkout,
+embedding the same `dist/web` bundle as `slopd`; `tauri-build`'s generated schemas go to
+a cache mount over `web/src-tauri/gen`. The package is `slopworld`, published beside
+`slopd` and `slopctl` for the same distributions and architectures.
 Release `slopd` embeds the web client. Packaging builds it with `client-bundle` into an
 emptied `dist/web` and passes that path as `SLOPWORLD_DIST`; the build script fails when
 the named bundle has no `index.html`. Never package from `web/dist`: live deployments

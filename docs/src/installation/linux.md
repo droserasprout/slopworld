@@ -82,8 +82,10 @@ Install a Linux binary package from the
 | --- | --- | --- |
 | `slopd` | Daemon and user service; requires `slopctl` | Native agent server |
 | `slopctl` | CLI for local or remote daemons | Server, administration machine, or CI |
+| `slopworld` | Desktop app, an alternative to the browser client | Machine that runs the daemon |
 
-For a local daemon, install `slopd` and `slopctl` together. To run the daemon in
+For a local daemon, install `slopd` and `slopctl` together. Add `slopworld` for the
+[desktop app](#desktop-app). To run the daemon in
 Docker instead, see [sidecar mode](sidecar.md); `slopctl` is optional on that host.
 
 If you installed from source with `just install`, run `just uninstall` in that
@@ -102,6 +104,8 @@ done
 sudo pacman -U ./slopd-{{#constant release_version}}-x86_64.pkg.tar.zst ./slopctl-{{#constant release_version}}-x86_64.pkg.tar.zst
 ```
 
+The desktop app is `slopworld-{{#constant release_version}}-x86_64.pkg.tar.zst`.
+
 ### Ubuntu 26.10+
 
 Download and install the deb packages:
@@ -113,6 +117,8 @@ for package in slopd slopctl; do
 done
 sudo apt install "./slopd-{{#constant release_version}}-${arch}.deb" "./slopctl-{{#constant release_version}}-${arch}.deb"
 ```
+
+The desktop app is `slopworld-{{#constant release_version}}-${arch}.deb`.
 
 Older releases don't have tmux 3.7 in repositories or backports.
 
@@ -134,6 +140,8 @@ done
 sudo apt install "./slopd-{{#constant release_version}}-${arch}.deb" "./slopctl-{{#constant release_version}}-${arch}.deb"
 ```
 
+The desktop app is `slopworld-{{#constant release_version}}-${arch}.deb`.
+
 ### Fedora
 
 Download and install the Fedora packages:
@@ -146,7 +154,9 @@ done
 sudo dnf install "./slopd-{{#constant release_version}}-${arch}.rpm" "./slopctl-{{#constant release_version}}-${arch}.rpm"
 ```
 
-The RPM requires Fedora 43 library versions. To build for another Fedora release, see [Fedora packages](../development/releases.md#fedora-packages).
+The desktop app is `slopworld-{{#constant release_version}}-${arch}.rpm`.
+
+The daemon and CLI RPMs require Fedora 43 library versions. To build for another Fedora release, see [Fedora packages](../development/releases.md#fedora-packages).
 
 ## Optional integrations
 
@@ -195,6 +205,13 @@ slopctl web pair
 Open the printed link, or open the client and enter the six-digit code within five
 minutes. The browser keeps a session cookie; `slopctl web list` shows paired browsers
 and `slopctl web revoke ID` signs one out.
+
+### Desktop app
+
+The `slopworld` package adds a SlopWorld entry to the application menu. The app
+connects to the daemon on the same machine through its endpoint descriptor, as
+`slopctl` does, so it needs no pairing. To use another descriptor, start it with
+`SLOPWORLD_ENDPOINT` set to that file's path.
 
 ## Remote connection
 

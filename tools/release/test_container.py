@@ -139,3 +139,74 @@ def test_recipe_entry_point_runs_only_build_or_run(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr('sys.argv', ['container', 'push', 'image'])
     with pytest.raises(ValueError, match='build\\|run'):
         container.main()
+
+
+def desktop_run(root: Path, calls: list[list[str]], write: bytes | None = b'desktop package') -> Any:
+    def run(arguments: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(arguments)
+        if arguments[:2] == ['docker', 'run'] and write is not None:
+            mounts = [arguments[index + 1] for index, value in enumerate(arguments) if value == '--volume']
+            workspace = Path(next(mount.removesuffix(':/output') for mount in mounts if mount.endswith(':/output')))
+            for name in container.desktop_names(('arch', 'debian', 'fedora'), '1.0.0', 'amd64'):
+                (workspace / name).write_bytes(write)
+        return subprocess.CompletedProcess(arguments, 0, '')
+
+    return run
+
+
+def test_desktop_builds_once_from_the_read_only_checkout_and_the_release_bundle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / 'checkout'
+    (root / 'web/src-tauri').mkdir(parents=True)
+    monkeypatch.setattr(container, 'ROOT', root)
+    monkeypatch.setenv('CONTAINER', 'docker')
+    monkeypatch.setenv('CONTAINER_BUILD_ARGS', '')
+    monkeypatch.setenv('CONTAINER_RUN_ARGS', '')
+    calls: list[list[str]] = []
+    monkeypatch.setattr(container, 'run', desktop_run(root, calls))
+
+    archives = container.package_desktop(('arch', 'debian', 'fedora'), root / 'dist/output', '1.0.0')
+    assert [path.name for path in archives] == [
+        'slopworld-1.0.0-x86_64.pkg.tar.zst',
+        'slopworld-1.0.0-amd64.deb',
+        'slopworld-1.0.0-x86_64.rpm',
+    ]
+    assert sorted(path.name for path in (root / 'dist/output').iterdir()) == sorted(path.name for path in archives)
+    runs = [call for call in calls if call[:2] == ['docker', 'run']]
+    assert len(runs) == 1
+    mounts = [runs[0][index + 1] for index, value in enumerate(runs[0]) if value == '--volume']
+    assert f'{root}:{root}:ro' in mounts
+    # tauri-build's generated schemas land in a cache mount, not the checkout.
+    assert f'{root}/dist/desktop-build/gen:{root}/web/src-tauri/gen' in mounts
+    assert runs[0][-5:] == ['1.0.0', str(root / 'dist/web'), 'deb', 'rpm', 'arch']
+
+
+def test_arm64_desktop_skips_the_arch_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert container.desktop_names(('debian', 'fedora'), '1.0.0', 'arm64') == [
+        'slopworld-1.0.0-arm64.deb',
+        'slopworld-1.0.0-aarch64.rpm',
+    ]
+    with pytest.raises(ValueError, match='Arch packages require amd64'):
+        container.desktop_names(('arch',), '1.0.0', 'arm64')
+
+
+@pytest.mark.parametrize('write', [None, b''])
+def test_missing_or_empty_desktop_package_preserves_previous_artifacts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, write: bytes | None
+) -> None:
+    root = tmp_path / 'checkout'
+    (root / 'web/src-tauri').mkdir(parents=True)
+    output = root / 'dist/output'
+    output.mkdir(parents=True)
+    (output / 'slopworld-1.0.0-amd64.deb').write_bytes(b'previous release')
+    monkeypatch.setattr(container, 'ROOT', root)
+    monkeypatch.setenv('CONTAINER', 'docker')
+    monkeypatch.setenv('CONTAINER_BUILD_ARGS', '')
+    monkeypatch.setenv('CONTAINER_RUN_ARGS', '')
+    monkeypatch.setattr(container, 'run', desktop_run(root, [], write))
+    with pytest.raises(ValueError, match='Missing or empty container package'):
+        container.package_desktop(('arch', 'debian', 'fedora'), output, '1.0.0')
+    assert {path.name: path.read_bytes() for path in output.iterdir()} == {
+        'slopworld-1.0.0-amd64.deb': b'previous release'
+    }

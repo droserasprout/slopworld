@@ -1,6 +1,7 @@
 """Own release container execution and atomic artifact handoff.
 
 Native packagers own version conversion, payload staging, and archive formats.
+`tools.release.client` owns the desktop app's Tauri build and its Arch wrapper.
 """
 
 import os
@@ -17,6 +18,10 @@ from tools.release.fedora import rpm_version
 from tools.utils import command
 from tools.utils import run
 from tools.utils import run_main
+
+DESKTOP_PRODUCT = 'slopworld'
+# The desktop build's package formats, by the distribution that installs them.
+DESKTOP_FORMATS = {'deb': 'debian', 'rpm': 'fedora', 'arch': 'arch'}
 
 # Engine subcommands that take extra arguments from the environment.
 EXTRA_ARGUMENTS = {'build': 'CONTAINER_BUILD_ARGS', 'run': 'CONTAINER_RUN_ARGS'}
@@ -179,6 +184,95 @@ def compile_package(
             f'release-{distribution}',
             revision,
             version,
+        )
+    )
+
+
+def desktop_names(distributions: tuple[str, ...], version: str, architecture: str) -> list[str]:
+    return [archive_names(distribution, version, DESKTOP_PRODUCT, architecture)[1] for distribution in distributions]
+
+
+def package_desktop(
+    distributions: tuple[str, ...], output: Path, version: str, architecture: str = 'amd64'
+) -> list[Path]:
+    """Build the desktop app once on Debian 13 and publish one package per distribution."""
+    if architecture not in ('amd64', 'arm64'):
+        raise ValueError('Unsupported architecture')
+    names = desktop_names(distributions, version, architecture)
+    formats = [kind for kind, distribution in DESKTOP_FORMATS.items() if distribution in distributions]
+    output = output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.desktop-container-', dir=output) as temporary:
+        workspace = Path(temporary)
+        workspace.chmod(0o755)
+        compile_desktop(ROOT, workspace, version, formats, architecture)
+        # Validate the whole set before replacing any previous artifact.
+        for name in names:
+            generated = workspace / name
+            if not generated.is_file() or generated.stat().st_size == 0:
+                raise ValueError(f'Missing or empty container package: {name}')
+        archives = []
+        for name in names:
+            archive = output / name
+            (workspace / name).replace(archive)
+            archives.append(archive)
+    return archives
+
+
+def compile_desktop(root: Path, output: Path, version: str, formats: list[str], architecture: str = 'amd64') -> None:
+    suffix = '' if architecture == 'amd64' else '-arm64'
+    image = f'slopworld-desktop{suffix}-release'
+    run(
+        engine(
+            'build',
+            '--platform',
+            f'linux/{architecture}',
+            '-t',
+            image,
+            '-f',
+            str(root / 'packaging/desktop/Dockerfile'),
+            str(root / 'packaging/desktop'),
+        )
+    )
+    cache = root / f'dist/desktop{suffix}-build'
+    mounts = []
+    for name, destination in (
+        ('registry', '/usr/local/cargo/registry'),
+        ('git', '/usr/local/cargo/git'),
+        # tauri-build writes capability schemas beside the sources; the checkout is read-only.
+        ('gen', str(root / 'web/src-tauri/gen')),
+    ):
+        directory = cache / name
+        directory.mkdir(parents=True, exist_ok=True)
+        mounts.extend(['--volume', f'{directory}:{destination}'])
+    # The engine needs the ignored mount point to exist under the read-only checkout.
+    (root / 'web/src-tauri/gen').mkdir(exist_ok=True)
+    run(
+        engine(
+            'run',
+            '--platform',
+            f'linux/{architecture}',
+            '--rm',
+            '--security-opt',
+            'label=disable',
+            '--volume',
+            f'{root}:{root}:ro',
+            '--volume',
+            f'{output}:/output',
+            *mounts,
+            '--workdir',
+            str(root),
+            image,
+            'bash',
+            '-euc',
+            (
+                'python3 -m pytest tools/release/test_client.py -q -p no:cacheprovider; '
+                'python3 -m tools.release.client "${@:3}" --version "$1" --frontend "$2" --release-names --output /output'
+            ),
+            'release-desktop',
+            version,
+            str(root / staging.WEB_BUNDLE),
+            *formats,
         )
     )
 

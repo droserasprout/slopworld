@@ -1,4 +1,8 @@
-"""Build the Tauri desktop client once on Debian 13 and publish Linux packages."""
+"""Build the Tauri desktop client once on Debian 13 and publish Linux packages.
+
+Release packaging runs this inside the `packaging/desktop` image through
+`container.package_desktop`, which owns the mounts and the release file names.
+"""
 
 import argparse
 import json
@@ -12,6 +16,7 @@ import tomllib
 from pathlib import Path
 
 from tools import ROOT
+from tools.release import container
 from tools.release.arch import arch_version
 from tools.utils import log
 from tools.utils import run
@@ -19,12 +24,17 @@ from tools.utils import run_main
 
 CLIENT = ROOT / 'web'
 FORMATS = ('deb', 'rpm', 'arch')
+MACHINES = {'x86_64': 'amd64', 'aarch64': 'arm64'}
 ARCH_DEPENDENCIES = ('webkit2gtk-4.1', 'gtk3', 'fontconfig', 'xdg-utils')
 
 
-def build_command(version: str, formats: tuple[str, ...]) -> list[str]:
+def build_command(version: str, formats: tuple[str, ...], frontend: Path | None = None) -> list[str]:
     arch_version(version)
     bundles = [kind for kind in ('deb', 'rpm') if kind in formats or (kind == 'deb' and 'arch' in formats)]
+    config: dict[str, object] = {'version': version}
+    if frontend is not None:
+        # Embed the bundle the release already built; the checkout may be read-only.
+        config['build'] = {'frontendDist': str(frontend.resolve()), 'beforeBuildCommand': ''}
     return [
         'npm',
         'exec',
@@ -36,7 +46,7 @@ def build_command(version: str, formats: tuple[str, ...]) -> list[str]:
         '--bundles',
         ','.join(bundles),
         '--config',
-        json.dumps({'version': version}),
+        json.dumps(config),
         '--',
         '--locked',
     ]
@@ -95,8 +105,22 @@ def require_baseline() -> None:
     run(['pkg-config', '--exists', 'webkit2gtk-4.1', 'gtk+-3.0'], cwd=CLIENT)
 
 
-def package(output: Path, version: str, formats: tuple[str, ...]) -> list[Path]:
-    command = build_command(version, formats)
+def release_name(kind: str, version: str, machine: str) -> str:
+    """The published asset name, shared with the daemon and CLI packages."""
+    if machine not in MACHINES:
+        raise ValueError(f'Unsupported desktop architecture: {machine}')
+    return container.desktop_names((container.DESKTOP_FORMATS[kind],), version, MACHINES[machine])[0]
+
+
+def package(
+    output: Path,
+    version: str,
+    formats: tuple[str, ...],
+    *,
+    frontend: Path | None = None,
+    release_names: bool = False,
+) -> list[Path]:
+    command = build_command(version, formats, frontend)
     require_baseline()
     architecture = platform.machine()
     if 'arch' in formats and architecture not in ('x86_64', 'aarch64'):
@@ -125,7 +149,7 @@ def package(output: Path, version: str, formats: tuple[str, ...]) -> list[Path]:
         results = []
         for kind in formats:
             source = sources[kind]
-            destination = output / source.name
+            destination = output / (release_name(kind, version, architecture) if release_names else source.name)
             source.replace(destination)
             results.append(destination)
         return results
@@ -133,22 +157,24 @@ def package(output: Path, version: str, formats: tuple[str, ...]) -> list[Path]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('format', choices=('all', *FORMATS), default='all', nargs='?')
+    parser.add_argument('format', choices=('all', *FORMATS), default=['all'], nargs='*')
     parser.add_argument('--version', help='Release version (defaults to the daemon version in this checkout)')
     parser.add_argument('--output', type=Path, default=ROOT / 'dist/client')
+    parser.add_argument('--frontend', type=Path, help='Prebuilt client bundle to embed instead of building web/dist')
+    parser.add_argument('--release-names', action='store_true', help='Name packages like the other release assets')
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args()
     version = args.version or tomllib.loads((ROOT / 'slopd/Cargo.toml').read_text())['package']['version']
-    formats = FORMATS if args.format == 'all' else (args.format,)
+    formats = FORMATS if 'all' in args.format else tuple(kind for kind in FORMATS if kind in args.format)
     if args.dry_run:
         log(f'Debian 13 build in {CLIENT}')
-        log(shlex.join(build_command(version, formats)))
+        log(shlex.join(build_command(version, formats, args.frontend)))
         if 'arch' in formats:
             log('dpkg-deb --extract <Tauri .deb> <Arch payload>')
             log('bsdtar writes .MTREE and the Arch archive from the extracted payload')
         log(f'Publish {", ".join(formats)} under {args.output.resolve()}')
         return
-    for archive in package(args.output, version, formats):
+    for archive in package(args.output, version, formats, frontend=args.frontend, release_names=args.release_names):
         log(str(archive))
 
 

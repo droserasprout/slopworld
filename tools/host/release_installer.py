@@ -29,6 +29,7 @@ REPOSITORY = 'droserasprout/slopworld'
 COMPONENTS = {
     'slopd': 'Native agent daemon (requires slopctl)',
     'slopctl': 'Command-line client',
+    'slopworld': 'Desktop app',
 }
 MANAGERS = {'debian': 'apt', 'fedora': 'dnf', 'arch': 'pacman'}
 

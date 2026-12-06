@@ -56,6 +56,8 @@ To compile without installing, choose a target:
 | `just daemon-build` | Daemon and CLI |
 | `just client-build` | Client bundle in `web/dist` |
 | `just client-bundle DIR` | Client bundle in an emptied `DIR`, for `SLOPWORLD_DIST` |
+| `just client-tauri` | Desktop app binary and Tauri's own deb and rpm bundles |
+| `just client-package` | Desktop app packages in `dist/client` (run on Debian 13) |
 | `just docker-image` | Sidecar container image `slopworld:local` from `docker/Dockerfile` (uses `CONTAINER`, default `podman`) |
 
 Builds use Debug mode by default. Use `just BUILD=release build` for Release.

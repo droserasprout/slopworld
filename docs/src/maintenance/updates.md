@@ -40,4 +40,6 @@ sudo pacman -R slopd slopctl
 sudo dnf remove slopd slopctl
 ```
 
+Add `slopworld` to the package list if you installed the desktop app.
+
 Per-user configuration and sessions are preserved; see [Paths and files](../reference/paths.md).
