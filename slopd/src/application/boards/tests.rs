@@ -605,3 +605,43 @@ async fn reads_proceed_while_another_connection_holds_the_write_lock() {
     assert_eq!(catalog.boards.len(), 1);
     drop(held);
 }
+
+#[tokio::test]
+async fn a_read_that_must_archive_waits_for_a_concurrent_writer() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("boards.sqlite");
+    let store = Store::new(path.clone());
+    store.run(Vec::new(), None).await.unwrap();
+    {
+        let mut db = Connection::open(&path).unwrap();
+        let tx = db.transaction().unwrap();
+        ensure_board(&tx, "gone", "Gone", "gone").unwrap();
+        tx.commit().unwrap();
+    }
+    // Another connection holds the write lock briefly, as a concurrent edit does.
+    let (locked, wait_locked) = std::sync::mpsc::channel();
+    let writer = std::thread::spawn({
+        let path = path.clone();
+        move || {
+            let mut db = Connection::open(&path).unwrap();
+            let tx = db
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .unwrap();
+            locked.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+            tx.commit().unwrap();
+        }
+    });
+    wait_locked.recv().unwrap();
+    // The project of board `gone` no longer exists, so this read archives it.
+    let catalog = store.run(Vec::new(), None).await;
+    writer.join().unwrap();
+    catalog.unwrap();
+    let archived: i64 = Connection::open(&path)
+        .unwrap()
+        .query_row("SELECT archived FROM boards WHERE id='gone'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(archived, 1);
+}

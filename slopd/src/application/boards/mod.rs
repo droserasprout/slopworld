@@ -109,11 +109,17 @@ impl Store {
                 None => slot.insert(open(&path)?),
             };
             // Reads take no lock up front, so they proceed beside a writer until its
-            // commit; `reconcile` upgrades only when it has a board to archive.
-            let tx = db.transaction_with_behavior(match access {
+            // commit. A read that finds a board to archive restarts as a write: SQLite
+            // refuses a SHARED to RESERVED upgrade beside a writer at once, without the
+            // busy handler, while an IMMEDIATE begin waits for it.
+            let mut tx = db.transaction_with_behavior(match access {
                 Access::Read => TransactionBehavior::Deferred,
                 Access::Write => TransactionBehavior::Immediate,
             })?;
+            if matches!(access, Access::Read) && !stale_boards(&tx, &projects)?.is_empty() {
+                drop(tx);
+                tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            }
             reconcile(&tx, &projects)?;
             let result = operation(&tx)?;
             tx.commit()?;
@@ -193,15 +199,21 @@ fn prepare_schema(db: &mut Connection) -> Result<()> {
     Ok(())
 }
 
-fn reconcile(tx: &Transaction<'_>, projects: &[(String, String)]) -> Result<()> {
+/// Active boards whose project is gone; reading them takes no write lock.
+fn stale_boards(tx: &Transaction<'_>, projects: &[(String, String)]) -> Result<Vec<String>> {
     let mut active = tx.prepare("SELECT id FROM boards WHERE archived=0 OR (archived=2 AND EXISTS (SELECT 1 FROM columns JOIN cards ON cards.col=columns.id WHERE columns.board=boards.id))")?;
-    for id in active
+    let stale = active
         .query_map([], |r| r.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?
-    {
-        if !projects.iter().any(|(project, _)| *project == id) {
-            tx.execute("UPDATE boards SET archived=1 WHERE id=?", [id])?;
-        }
+        .into_iter()
+        .filter(|id| !projects.iter().any(|(project, _)| project == id))
+        .collect();
+    Ok(stale)
+}
+
+fn reconcile(tx: &Transaction<'_>, projects: &[(String, String)]) -> Result<()> {
+    for id in stale_boards(tx, projects)? {
+        tx.execute("UPDATE boards SET archived=1 WHERE id=?", [id])?;
     }
     Ok(())
 }
