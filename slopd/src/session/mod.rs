@@ -141,6 +141,8 @@ struct LiveCapture {
     // Serialize rendering through frame commit for this capture owner.
     render: Arc<tokio::sync::Mutex<()>>,
     emu: Option<Arc<Mutex<SessionEmu>>>,
+    // A resize published dimensions the mirror has not reached yet: renders and scrolls wait.
+    sizing: bool,
     reader: Option<JoinHandle<()>>,
     // Prevent a replaced reader from clearing its successor’s emulator.
     reader_token: Option<Arc<()>>,

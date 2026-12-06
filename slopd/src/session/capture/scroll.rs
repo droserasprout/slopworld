@@ -33,6 +33,10 @@ impl SessionRuntime {
         let (emu, run_id, seq, cols, rows) = {
             let live = self.live.read().await;
             let l = live.get(name)?;
+            // Mid-resize, like a dimension change during the capture below.
+            if l.capture.sizing {
+                return None;
+            }
             let emu = l.capture.emu.clone()?;
             if let Ok(cache) = self.scroll_cache.lock()
                 && let Some(cached) = cache.get(name)

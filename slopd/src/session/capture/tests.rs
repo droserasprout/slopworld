@@ -914,6 +914,108 @@ async fn resize_during_a_render_keeps_frame_rows_and_the_bell() {
     assert!(live["agent"].bell, "the superseded capture's bell was lost");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resize_publishes_dimensions_without_holding_the_live_lock_on_a_busy_emulator() {
+    let manager = crate::session::test_manager(Config::default());
+    let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
+    let mut row = Live::new(
+        SessionCfg {
+            name: "agent".into(),
+            ..Default::default()
+        },
+        TitleCapture::default(),
+    );
+    row.set_state(State::Working);
+    row.capture.emu = Some(emu.clone());
+    manager.live.write().await.insert("agent".into(), row);
+
+    // Another thread holds the emulator, as a reader feeding a large burst would.
+    let (held, holding) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let holder = {
+        let emu = emu.clone();
+        std::thread::spawn(move || {
+            let _busy = emu.lock().unwrap();
+            held.send(()).unwrap();
+            released.recv().unwrap();
+        })
+    };
+    holding.recv().unwrap();
+    let resize = {
+        let manager = manager.clone();
+        tokio::spawn(async move { manager.resize("agent", 100, 30).await })
+    };
+    // Probe synchronously: a worker blocked under the live lock can stall runtime timers.
+    let published = (0..500).any(|_| {
+        let seen = manager
+            .live
+            .try_read()
+            .is_ok_and(|live| live["agent"].rows == 30);
+        if !seen {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        seen
+    });
+    // Other sessions' writers are not blocked behind this emulator either.
+    let writable = published && manager.live.try_write().is_ok();
+    release.send(()).unwrap();
+    holder.join().unwrap();
+    assert!(
+        published && writable,
+        "the live lock stayed held while the resize waited on the emulator"
+    );
+
+    resize.await.unwrap().unwrap();
+    let screen = manager.screen("agent").await.unwrap();
+    assert_eq!((screen.cols, screen.rows), (100, 30));
+    assert_eq!(screen.lines.len(), 30);
+}
+
+#[tokio::test]
+async fn a_render_while_the_mirror_is_being_sized_waits_and_keeps_the_bell() {
+    let manager = crate::session::test_manager(Config::default());
+    let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
+    let mut row = Live::new(
+        SessionCfg {
+            name: "agent".into(),
+            ..Default::default()
+        },
+        TitleCapture::default(),
+    );
+    row.role = SessionRole::Agent(AgentLifetime::Temporary);
+    row.set_state(State::Working);
+    row.capture.emu = Some(emu.clone());
+    manager.live.write().await.insert("agent".into(), row);
+    emu.lock().unwrap().feed(b"output\x07");
+
+    // The window a resize leaves between publishing dimensions and sizing the mirror.
+    {
+        let mut live = manager.live.write().await;
+        let row = live.get_mut("agent").unwrap();
+        (row.cols, row.rows) = (100, 30);
+        row.capture.sizing = true;
+    }
+    manager.render_and_broadcast("agent", &emu).await;
+    assert!(
+        manager.screen("agent").await.is_none(),
+        "new dimensions paired with old rows"
+    );
+
+    emu.lock().unwrap().resize(100, 30);
+    {
+        let mut live = manager.live.write().await;
+        live.get_mut("agent").unwrap().capture.sizing = false;
+    }
+    manager.render_and_broadcast("agent", &emu).await;
+    let screen = manager.screen("agent").await.unwrap();
+    assert_eq!((screen.cols, screen.rows), (100, 30));
+    assert_eq!(screen.lines.len(), 30);
+    assert!(
+        manager.live.read().await["agent"].bell,
+        "the waiting render consumed the bell"
+    );
+}
+
 #[tokio::test]
 async fn capture_cannot_commit_to_a_replacement_with_matching_counters() {
     for replaced_emulator in [false, true] {

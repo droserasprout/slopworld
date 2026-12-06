@@ -83,6 +83,11 @@ impl SessionRuntime {
         {
             return;
         }
+        // The resize renders once the mirror matches; rendering now would pair the new
+        // dimensions with old rows. A snapshot taken before publication fails `owns`.
+        if previous.sizing {
+            return;
+        }
         // Release the emulator lock before classification or publication can await.
         let frame = match emu.lock() {
             Ok(mut e) => e.render(),

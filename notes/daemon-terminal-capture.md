@@ -83,8 +83,11 @@ also reads `bracket_paste_flag`, introduced in 3.7. Debian 13's stock 3.5a does
 not meet this contract, even though release binaries compile on Debian 13.
 
 Accepted live resizes publish immediately without waiting for output. Compare frame
-dimensions and reject captures from an older size. A stopped mirror resize must not
-activate the session.
+dimensions and reject captures from an older size. A resize publishes dimensions and
+sets `sizing` under the live lock, then sizes the mirror outside it in a task the
+caller cannot cancel; renders and scrolls skip while `sizing` is set, and the resize
+renders afterwards in the caller's task (which may hold the terminal scope). A
+stopped mirror resize must not activate the session.
 
 Trap: the per-name terminal boundary is a fair `tokio::sync::RwLock`, so a second
 read in the same task queues behind a pending writer (stop, exit, rename) that waits

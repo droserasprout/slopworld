@@ -49,6 +49,7 @@ struct FrameSnapshot {
     rows: u16,
     initial: bool,
     dimensions_changed: bool,
+    sizing: bool,
 }
 
 impl FrameSnapshot {
@@ -106,6 +107,7 @@ impl FrameSnapshot {
                 .screen
                 .as_ref()
                 .is_some_and(|s| (s.cols, s.rows) != (l.cols, l.rows)),
+            sizing: l.capture.sizing,
         }
     }
 }
