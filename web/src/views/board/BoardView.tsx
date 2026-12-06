@@ -115,7 +115,9 @@ function BoardView(props: ViewProps) {
       move.kind === "card"
         ? { kind: "card", card: move.id, column: move.column, before: move.before }
         : { kind: "column", column: move.id, before: move.before };
-    if (unchanged(next)) return;
+    // One move saves at a time: a drop that lands while another saves would replace
+    // its optimistic view and then fail, so it is refused before it shows.
+    if (unchanged(next) || service.busy.get()) return;
     setPending(next);
     const body: BoardChange =
       move.kind === "card"
@@ -123,7 +125,7 @@ function BoardView(props: ViewProps) {
         : { action: "move-column", board: current.id, column: move.id, before: move.before };
     void edit(body)
       .catch(() => {})
-      .finally(() => setPending(null));
+      .finally(() => setPending((shown) => (shown === next ? null : shown)));
   };
   /** A drop back where the item started changes nothing; the daemon would still log it. */
   const unchanged = (move: PendingMove): boolean => {
