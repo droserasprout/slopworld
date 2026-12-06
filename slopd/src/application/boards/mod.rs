@@ -7,6 +7,7 @@ use crate::shared::wire;
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::{
+    cell::Cell,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
@@ -40,22 +41,40 @@ impl Store {
         } else {
             Access::Read
         };
-        self.transaction(projects, access, move |tx| {
+        self.transaction(projects, access, move |tx, revision| {
             if let Some((edit, author)) = edit {
                 apply_board_edit(tx, edit, &author, live_project)?;
             }
-            Ok(snapshot::read(tx)?)
+            let revision = revision.current(tx)?;
+            Ok(wire::BoardCatalog {
+                revision,
+                ..snapshot::read(tx)?
+            })
         })
         .await
     }
 
-    pub(crate) async fn linked_cards(
+    /// A read, optionally of one task's linked cards. A `known` revision that is still
+    /// current answers `unchanged` without reading the boards.
+    pub(crate) async fn read(
         &self,
         projects: Vec<(String, String)>,
-        task: String,
+        task: Option<String>,
+        known: Option<String>,
     ) -> Result<wire::BoardCatalog> {
-        self.transaction(projects, Access::Read, move |tx| {
-            Ok(snapshot::read_filtered(tx, Some(&task))?)
+        self.transaction(projects, Access::Read, move |tx, revision| {
+            let revision = revision.current(tx)?;
+            if known.as_ref() == Some(&revision) {
+                return Ok(wire::BoardCatalog {
+                    revision,
+                    unchanged: true,
+                    ..Default::default()
+                });
+            }
+            Ok(wire::BoardCatalog {
+                revision,
+                ..snapshot::read_filtered(tx, task.as_deref())?
+            })
         })
         .await
     }
@@ -66,7 +85,7 @@ impl Store {
         projects: Vec<(String, String)>,
         id: String,
     ) -> Result<Option<(String, wire::BoardAttachmentData)>> {
-        self.transaction(projects, Access::Read, move |tx| {
+        self.transaction(projects, Access::Read, move |tx, _| {
             Ok(snapshot::attachment(tx, &id)?)
         })
         .await
@@ -77,7 +96,7 @@ impl Store {
         &self,
         projects: Vec<(String, String)>,
     ) -> Result<Vec<String>> {
-        self.transaction(projects, Access::Read, |tx| {
+        self.transaction(projects, Access::Read, |tx, _| {
             Ok(tx
                 .prepare("SELECT lower(prefix) FROM board_prefixes UNION SELECT owner FROM board_counters")?
                 .query_map([], |r| r.get(0))?
@@ -90,7 +109,7 @@ impl Store {
         &self,
         projects: Vec<(String, String)>,
         access: Access,
-        operation: impl FnOnce(&Transaction<'_>) -> Result<T> + Send + 'static,
+        operation: impl FnOnce(&Transaction<'_>, &Revision) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let (path, db) = (self.path.clone(), Arc::clone(&self.db));
         tokio::task::spawn_blocking(move || {
@@ -113,12 +132,47 @@ impl Store {
                 drop(tx);
                 tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             }
+            let revision = Revision::since(&tx);
             reconcile(&tx, &projects)?;
-            let result = operation(&tx)?;
+            let result = operation(&tx, &revision)?;
+            revision.settle(&tx)?;
             tx.commit()?;
             Ok(result)
         })
         .await?
+    }
+}
+
+/// The persisted store revision. Any row change in a transaction bumps it once before
+/// commit, so equal revisions mean equal snapshots, across restarts too. It counts this
+/// connection's changes only: the daemon is the board file's sole writer.
+struct Revision {
+    seen: Cell<u64>,
+}
+
+impl Revision {
+    fn since(tx: &Transaction<'_>) -> Self {
+        Self {
+            seen: Cell::new(tx.total_changes()),
+        }
+    }
+
+    fn settle(&self, tx: &Transaction<'_>) -> Result<()> {
+        if tx.total_changes() != self.seen.get() {
+            tx.execute("UPDATE board_revision SET counter=counter+1", [])?;
+            self.seen.set(tx.total_changes());
+        }
+        Ok(())
+    }
+
+    /// The revision including this transaction's changes so far.
+    fn current(&self, tx: &Transaction<'_>) -> Result<String> {
+        self.settle(tx)?;
+        Ok(tx.query_row(
+            "SELECT store || '-' || counter FROM board_revision",
+            [],
+            |r| r.get(0),
+        )?)
     }
 }
 

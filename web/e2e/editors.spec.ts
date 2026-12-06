@@ -24,7 +24,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator(".status")).toHaveText("connected");
 });
 
-// Leave the shared fixture as the later specs expect it: E2E-Checkout with only its shells.
+// Remove what the tests created; every cleanup must succeed or find the item gone.
 test.afterAll(async ({ request }) => {
   const failures: string[] = [];
   const call = async (method: "post" | "delete", path: string, ...tolerated: number[]) => {

@@ -4,7 +4,8 @@ Documentation=https://github.com/droserasprout/slopworld
 
 [Service]
 Type=simple
-# Preserve the service environment's PATH while preferring developer-installed tools.
+# Source installs put their binaries first on PATH; packages replace this line with
+# ExecStart=/usr/bin/slopd and keep the user manager's PATH.
 # ExecStart expands ${PATH}. Environment= does not expand variable references.
 ExecStart=/usr/bin/env "PATH=%h/.local/bin:${PATH}" %h/.local/bin/slopd
 Restart=on-failure

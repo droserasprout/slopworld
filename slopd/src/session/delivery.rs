@@ -7,6 +7,8 @@ use crate::session::input::ENTER_GAP;
 
 // Stop waiting for a startup prompt after this interval.
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
+// A slow resume may spend the shared startup deadline; the initial prompt still gets this long.
+const INITIAL_PROMPT_FLOOR: Duration = Duration::from_secs(1);
 // Require a stable, nonblank screen before delivering startup input.
 const SETTLE_TIME: Duration = Duration::from_millis(750);
 // Let bracketed paste update the agent interface before submitting it.
@@ -551,6 +553,7 @@ impl SessionRuntime {
         if session.initial_prompt.is_empty() || !target.requires_paste_mode {
             return;
         }
+        let deadline = deadline.max(tokio::time::Instant::now() + INITIAL_PROMPT_FLOOR);
         if !self.delivery_fence(target, deadline).await {
             tracing::warn!(session = %target.name, "initial Library Prompt withheld: queued input did not drain before the startup deadline, or the session went away");
             return;

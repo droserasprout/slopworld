@@ -2,7 +2,8 @@
 //!
 //! Framework-free; the UI adapts the values to signals. `layout.ts` owns tree
 //! operations; this store owns which tree is current, focus rules and saving.
-//! Pane structure is cached in this browser; the device overlay owns selection.
+//! Pane structure, active tabs and focus are cached in this browser only, since their
+//! IDs name panes of that cached layout; the device overlay owns the sidebar.
 
 import { object, type PreferencesService, readLocal, writeLocal } from "../app/services/preferences";
 import { Value } from "../hub/value";
@@ -35,9 +36,12 @@ export interface OpenOptions {
   side?: Side;
 }
 
-interface DeviceLayout {
+interface Selection {
   active: Record<string, string>;
   focused: string | null;
+}
+
+interface DeviceLayout {
   sidebarTab: string;
   sidebarVisible: boolean;
   sidebarTabOpen: boolean;
@@ -57,9 +61,8 @@ export class Workspace {
   /** The command palette is open; global chords other than its toggle are suspended. */
   readonly paletteOpen = new Value(false);
 
+  #selection: Selection = { active: {}, focused: null };
   #overlay: DeviceLayout = {
-    active: {},
-    focused: null,
     sidebarTab: "files",
     sidebarVisible: true,
     sidebarTabOpen: true,
@@ -73,12 +76,11 @@ export class Workspace {
   restore(): void {
     const saved = object(readLocal(STORAGE_KEY));
     const layout = parseLayout(saved.layout, this.knownView);
+    this.#selection = parseSelection(saved.overlay);
     this.#applyOverlay(this.preferences?.layers.get().device.workspace ?? saved.overlay);
     this.#applyLayout(layout);
     this.preferences?.layers.subscribe(({ device }) => {
-      if (device.workspace !== undefined && this.#applyOverlay(device.workspace)) {
-        this.#applyLayout(this.layout.get());
-      }
+      if (device.workspace !== undefined) this.#applyOverlay(device.workspace);
     });
   }
 
@@ -131,7 +133,7 @@ export class Workspace {
     if (this.focused.get() === paneId) {
       const sameGroup = next ? groups(next).find((g) => g.id === found.group.id) : undefined;
       this.focused.set(sameGroup?.active ?? (next ? groups(next)[0]!.active : null));
-      this.#persist();
+      this.#cache();
     }
   }
 
@@ -141,7 +143,7 @@ export class Workspace {
     this.#set(activate(root, paneId));
     this.focused.set(paneId);
     this.requestFocus();
-    this.#persist();
+    this.#cache();
   }
 
   requestFocus(): void {
@@ -263,52 +265,49 @@ export class Workspace {
     const focused = this.focused.get();
     if (!layout) this.focused.set(null);
     else if (!focused || !findPane(layout, focused)) this.focused.set(this.#firstPane());
-    this.#persist();
+    this.#cache();
   }
 
-  #applyOverlay(value: unknown): boolean {
+  #applyOverlay(value: unknown): void {
     const saved = object(value);
     const next = {
-      active: Object.fromEntries(
-        Object.entries(object(saved.active)).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
-      ),
-      focused: typeof saved.focused === "string" ? saved.focused : null,
       // The Agents tree is not a tab; older layouts named it here.
       sidebarTab: typeof saved.sidebarTab === "string" && saved.sidebarTab !== "agents" ? saved.sidebarTab : "files",
       sidebarVisible: typeof saved.sidebarVisible === "boolean" ? saved.sidebarVisible : true,
       sidebarTabOpen: typeof saved.sidebarTabOpen === "boolean" ? saved.sidebarTabOpen : saved.sidebarTab !== "agents",
     };
-    if (JSON.stringify(next) === JSON.stringify(this.#overlay)) return false;
     this.#overlay = next;
     this.sidebarTab.set(next.sidebarTab);
     this.sidebarVisible.set(next.sidebarVisible);
     this.sidebarTabOpen.set(next.sidebarTabOpen);
-    return true;
   }
 
   #applyLayout(layout: LayoutNode | null): void {
     let next = layout;
     if (next) {
       for (const group of groups(next)) {
-        const selected = this.#overlay.active[group.id];
+        const selected = this.#selection.active[group.id];
         if (selected && group.panes.some(({ id }) => id === selected)) next = activate(next, selected);
       }
     }
     this.layout.set(next);
-    const focused = this.#overlay.focused;
+    const focused = this.#selection.focused;
     this.focused.set(next && focused && findPane(next, focused) ? focused : this.#firstPane());
     this.#cache();
   }
 
+  /** Saves the layout and its selection in this browser; selection changes stop here. */
   #cache(): void {
-    writeLocal(STORAGE_KEY, { layout: this.layout.get(), overlay: this.#overlay });
+    const layout = this.layout.get();
+    this.#selection = {
+      active: Object.fromEntries(layout ? groups(layout).map((g) => [g.id, g.active]) : []),
+      focused: this.focused.get(),
+    };
+    writeLocal(STORAGE_KEY, { layout, overlay: { ...this.#overlay, ...this.#selection } });
   }
 
   #persist(): void {
-    const layout = this.layout.get();
     this.#overlay = {
-      active: Object.fromEntries(layout ? groups(layout).map((g) => [g.id, g.active]) : []),
-      focused: this.focused.get(),
       sidebarTab: this.sidebarTab.get(),
       sidebarVisible: this.sidebarVisible.get(),
       sidebarTabOpen: this.sidebarTabOpen.get(),
@@ -316,4 +315,14 @@ export class Workspace {
     this.preferences?.set("device", "workspace", this.#overlay);
     this.#cache();
   }
+}
+
+function parseSelection(value: unknown): Selection {
+  const saved = object(value);
+  return {
+    active: Object.fromEntries(
+      Object.entries(object(saved.active)).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+    ),
+    focused: typeof saved.focused === "string" ? saved.focused : null,
+  };
 }

@@ -251,9 +251,9 @@ impl SessionRuntime {
         self.queue_input(name, Input::Paste { bytes }).await;
     }
 
-    pub async fn resize(&self, name: &str, cols: u16, rows: u16) -> Result<()> {
+    pub async fn resize(self: &Arc<Self>, name: &str, cols: u16, rows: u16) -> Result<()> {
         // Serialize tmux acceptance with dimension publication across shared requests.
-        let _resize = self.terminal_resize(name).lock_owned().await;
+        let resize = self.terminal_resize(name).lock_owned().await;
         let (cols, rows) = clamp_terminal_size(cols, rows);
         {
             let live = self.live.read().await;
@@ -268,33 +268,66 @@ impl SessionRuntime {
         if self.tmux.exists(name).await {
             self.tmux.resize(name, cols, rows).await?;
         }
-        let emu = {
+        // Publish, then size the mirror outside the live lock; renders and scrolls
+        // wait for `sizing` to clear, so none pairs these dimensions with old rows.
+        let mirror = {
             let mut live = self.live.write().await;
             let l = live
                 .get_mut(name)
                 .ok_or_else(|| anyhow!("no such session: {name}"))?;
             l.cols = cols;
             l.rows = rows;
-            // Same lock, so a render never pairs new dimensions with old rows.
-            if let Some(Ok(mut e)) = l.capture.emu.as_ref().map(|emu| emu.lock()) {
-                e.resize(cols, rows);
-            }
+            l.capture.sizing = l.capture.emu.is_some();
             l.capture.emu.clone()
         };
+        // Sizing finishes even if the caller is dropped, so `sizing` always clears.
+        let runtime = self.clone();
+        let session = name.to_owned();
+        let (_resize, emu) = tokio::spawn(async move {
+            let emu = runtime.size_mirror(&session, cols, rows, mirror).await;
+            (resize, emu)
+        })
+        .await
+        .map_err(|error| anyhow!("resizing {name}: {error}"))?;
+        // Render in the caller's task, which may hold the terminal boundary scope.
+        // Quiet applications need no output to acknowledge accepted dimensions.
         if let Some(emu) = emu {
-            // Quiet applications need no output to acknowledge accepted dimensions.
-            // A retained stopped mirror must not become active merely from resizing.
-            if self
-                .live
-                .read()
-                .await
-                .get(name)
-                .is_some_and(|live| live.state != State::Down)
-            {
-                self.render_and_broadcast(name, &emu).await;
-            }
+            self.render_and_broadcast(name, &emu).await;
         }
         Ok(())
+    }
+
+    /// Size the published mirror and clear `sizing`, rechecking the reader: a mirror
+    /// attached meanwhile is sized too. Returns the mirror to render while running.
+    async fn size_mirror(
+        &self,
+        name: &str,
+        cols: u16,
+        rows: u16,
+        mut mirror: Option<Arc<Mutex<SessionEmu>>>,
+    ) -> Option<Arc<Mutex<SessionEmu>>> {
+        loop {
+            let emu = mirror.take()?;
+            if let Ok(mut e) = emu.lock() {
+                e.resize(cols, rows);
+            }
+            let mut live = self.live.write().await;
+            let l = live.get_mut(name)?;
+            match &l.capture.emu {
+                Some(current) if Arc::ptr_eq(current, &emu) => {
+                    l.capture.sizing = false;
+                    // A retained stopped mirror must not become active merely from resizing.
+                    return (l.state != State::Down).then_some(emu);
+                }
+                Some(current) if (l.cols, l.rows) == (cols, rows) => {
+                    mirror = Some(current.clone());
+                }
+                _ => {
+                    l.capture.sizing = false;
+                    return None;
+                }
+            }
+        }
     }
 }
 

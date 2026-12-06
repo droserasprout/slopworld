@@ -225,17 +225,31 @@ fn injected_project_preserves_spaces() {
 }
 
 #[test]
-fn local_commands_reject_an_ignored_endpoint_selection() {
+fn commands_reject_a_sidecar_or_endpoint_selection_they_would_ignore() {
     let args = |input: &str| input.split_whitespace().map(str::to_owned).collect();
-    for input in [
-        "--endpoint tank logs",
-        "--endpoint tank completions bash",
-        "--endpoint tank paths config",
-    ] {
+    for input in ["--endpoint tank logs", "--endpoint tank paths config"] {
         let error = parse(args(input), None).err().unwrap().to_string();
         assert!(error.contains("this command is local"), "{input}: {error}");
     }
-    for input in ["--endpoint tank paths endpoint", "--endpoint tank status"] {
+    for input in [
+        "--endpoint tank completions bash",
+        "--sidecar completions bash",
+    ] {
+        let error = parse(args(input), None).err().unwrap().to_string();
+        assert!(
+            error.contains("completions uses neither"),
+            "{input}: {error}"
+        );
+    }
+    for input in [
+        "--endpoint tank paths endpoint",
+        "--endpoint tank status",
+        "--sidecar status",
+        "--sidecar logs",
+        "--sidecar paths config",
+        "--sidecar endpoint list",
+        "completions bash",
+    ] {
         parse(args(input), None).unwrap();
     }
 }

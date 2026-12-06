@@ -20,12 +20,33 @@ struct WorkerCommitContext {
     prompt: Option<String>,
 }
 
+/// The first stage's outcome; holding it keeps the worker name reserved.
+struct SpawnPlan {
+    request: WorkerRequest,
+    name: crate::session::WorkerName,
+    session: SessionCfg,
+    caller: String,
+    body: String,
+    durable: bool,
+    checkout: Option<NewCheckout>,
+    context: WorkerCommitContext,
+}
+
+/// A new checkout to allocate outside the exclusive boundary.
+struct NewCheckout {
+    checkout: std::path::PathBuf,
+    revision: String,
+    request: WorktreeRequest,
+}
+
 /// Checkout selection is exclusive by construction; HTTP decodes its request flags.
+#[derive(Clone)]
 pub(crate) enum WorkerCheckout {
     Existing(String),
     New { base: String, name: String },
 }
 
+#[derive(Clone)]
 pub(crate) struct WorkerRequest {
     pub name: String,
     pub caller: String,
@@ -251,11 +272,10 @@ impl NewWorktree {
         worktrees: Worktrees,
         request: WorktreeRequest,
     ) -> anyhow::Result<(String, Self)> {
-        // Inherit the caller's boundary and reload context before spawning.
         // Keep allocation and its rollback owner together so cancellation drops the guard.
         manager
             .clone()
-            .owned_session_operation(Box::pin(async move {
+            .owned_staged_operation(Box::pin(async move {
                 let project = request.project.clone();
                 let created = Box::pin(worktrees.create_worktree(request)).await?;
                 Ok((
@@ -299,7 +319,7 @@ impl Drop for NewWorktree {
     }
 }
 
-/// Worker operations retain the runtime boundary across allocation and owned startup.
+/// Worker spawns take the runtime boundary per stage; owned commit outlives requester cancellation.
 #[derive(Clone)]
 pub(crate) struct Workers {
     sessions: Arc<SessionRuntime>,
@@ -348,13 +368,9 @@ impl Workers {
         .await
     }
 
-    /// Validate and allocate under one accepted configuration and identity boundary.
-    /// Abandoned allocation rolls back; once startup begins its owned operation finishes
-    /// commit or failure cleanup even if the requesting transport disappears.
+    #[cfg(test)]
     pub(crate) async fn create_worker(&self, request: WorkerRequest) -> Result<WorkerSpawn> {
-        self.configuration()
-            .session_request(self.create_worker_inner(request, None))
-            .await
+        self.spawn(request, None, || async { Ok(()) }).await
     }
 
     pub(crate) async fn create_prompt_worker(
@@ -362,19 +378,64 @@ impl Workers {
         request: WorkerRequest,
         prompt: String,
     ) -> Result<WorkerSpawn> {
-        self.configuration()
-            .session_request(self.create_worker_inner(request, Some(prompt)))
-            .await
+        self.spawn(request, Some(prompt), || async { Ok(()) }).await
     }
 
-    async fn create_worker_inner(
+    /// Plan under the exclusive boundary, allocate a new checkout outside it, then commit
+    /// under it again. `admit` rechecks the requester each time the boundary is taken.
+    pub(crate) async fn spawn<A, F>(
         &self,
         request: WorkerRequest,
         prompt: Option<String>,
-    ) -> Result<WorkerSpawn> {
-        let cfg = self.configuration().config().await;
-        let caller = request.caller.trim();
-        let context = self.sessions.worker_caller(caller).await;
+        admit: A,
+    ) -> Result<WorkerSpawn>
+    where
+        A: Fn() -> F,
+        F: std::future::Future<Output = Result<()>>,
+    {
+        let plan = self
+            .configuration()
+            .session_request(async {
+                admit().await?;
+                self.plan(request, prompt).await
+            })
+            .await?;
+        let (plan, mut allocated) = self.allocate(plan).await?;
+        let manager = self.clone();
+        self.configuration()
+            .session_request(async {
+                if let Err(error) = admit().await {
+                    if let Some(owned) = &mut allocated {
+                        owned.rollback().await;
+                    }
+                    return Err(error);
+                }
+                // Owned: a requester cancelled during commit must not remove a started worker's tree.
+                self.sessions
+                    .owned_session_operation(Box::pin(async move {
+                        let mut plan = plan;
+                        let result = match manager.revalidate(&mut plan).await {
+                            Ok(()) => manager.commit_worker(plan).await,
+                            Err(error) => Err(error),
+                        };
+                        if let Some(owned) = &mut allocated {
+                            if result.is_ok() {
+                                owned.keep();
+                            } else {
+                                owned.rollback().await;
+                            }
+                        }
+                        result
+                    }))
+                    .await
+            })
+            .await
+    }
+
+    /// Validate the request, reserve the worker name and settle what the checkout needs.
+    async fn plan(&self, request: WorkerRequest, prompt: Option<String>) -> Result<SpawnPlan> {
+        let config = self.configuration().config().await;
+        let context = self.sessions.worker_caller(request.caller.trim()).await;
         let templates = self.services.templates.list().await;
         let PreparedWorker {
             name,
@@ -383,12 +444,11 @@ impl Workers {
             body,
             durable,
             checkout,
-        } = prepare(&cfg, &context, &templates, request)?;
-        let project = session.project.clone();
-        let p = cfg
-            .project(&project)
+        } = prepare(&config, &context, &templates, request.clone())?;
+        let p = config
+            .project(&session.project)
             .context("prepared worker project disappeared")?;
-        let (worktree, mut allocated) = match checkout {
+        let checkout = match checkout {
             WorkerCheckout::Existing(selector) => {
                 let id = crate::worktrees::resolution::selected_id(
                     &self.sessions.worktree_records(),
@@ -396,82 +456,104 @@ impl Workers {
                     &selector,
                 )?;
                 self.sessions.resolve_worktree(p, &id).await?;
-                (id, None)
+                session.worktree = id;
+                None
             }
             WorkerCheckout::New { base, name } => {
-                let base = Worktrees::from_parts(
-                    self.sessions.clone(),
-                    self.workspace.clone(),
-                    self.config_authority.clone(),
-                    self.services.clone(),
-                )
-                .worktree_base(&caller, &project, &base)
-                .await?;
-                let (id, owned) = NewWorktree::allocate(
-                    self.sessions.clone(),
-                    Worktrees::from_parts(
-                        self.sessions.clone(),
-                        self.workspace.clone(),
-                        self.config_authority.clone(),
-                        self.services.clone(),
-                    ),
-                    WorktreeRequest {
-                        project,
+                let checkout = self
+                    .worktrees()
+                    .worktree_base_checkout(&caller, &session.project, &base)
+                    .await?;
+                Some(NewCheckout {
+                    checkout,
+                    revision: base,
+                    request: WorktreeRequest {
+                        project: session.project.clone(),
                         name,
-                        base,
+                        base: String::new(),
                         path: String::new(),
                     },
-                )
-                .await?;
-                (id, Some(owned))
+                })
             }
         };
-        session.worktree = worktree;
-        let manager = self.clone();
-        // Owned: a requester cancelled during commit must not remove a started worker's tree.
+        let name = self
+            .sessions
+            .reserve_worker_name(&session.project, &caller, &name)
+            .await?;
+        Ok(SpawnPlan {
+            request,
+            name,
+            session,
+            caller,
+            body,
+            durable,
+            checkout,
+            context: WorkerCommitContext { config, prompt },
+        })
+    }
+
+    /// Slow Git work runs without the exclusive boundary; the plan keeps the name reserved.
+    async fn allocate(&self, mut plan: SpawnPlan) -> Result<(SpawnPlan, Option<NewWorktree>)> {
+        let Some(NewCheckout {
+            checkout,
+            revision,
+            mut request,
+        }) = plan.checkout.take()
+        else {
+            return Ok((plan, None));
+        };
+        request.base = crate::worktrees::inspection::resolve_commit(&checkout, &revision).await?;
+        let (id, owned) =
+            NewWorktree::allocate(self.sessions.clone(), self.worktrees(), request).await?;
+        plan.session.worktree = id;
+        Ok((plan, Some(owned)))
+    }
+
+    /// The boundary was released: recheck policy, project and checkout against current state.
+    async fn revalidate(&self, plan: &mut SpawnPlan) -> Result<()> {
+        let config = self.configuration().config().await;
+        let context = self.sessions.worker_caller(&plan.caller).await;
+        let templates = self.services.templates.list().await;
+        let current = prepare(&config, &context, &templates, plan.request.clone())?;
+        anyhow::ensure!(
+            current.session.project == plan.session.project,
+            "Worker project changed."
+        );
+        let project = config
+            .project(&plan.session.project)
+            .context("Worker project disappeared.")?;
         self.sessions
-            .owned_session_operation(Box::pin(async move {
-                let result = manager
-                    .commit_worker(
-                        session,
-                        caller,
-                        name,
-                        body,
-                        durable,
-                        WorkerCommitContext {
-                            config: cfg,
-                            prompt,
-                        },
-                    )
-                    .await;
-                if let Some(owned) = &mut allocated {
-                    if result.is_ok() {
-                        owned.keep();
-                    } else {
-                        owned.rollback().await;
-                    }
-                }
-                result
-            }))
-            .await
+            .resolve_worktree(project, &plan.session.worktree)
+            .await?;
+        plan.context.config = config;
+        Ok(())
+    }
+
+    fn worktrees(&self) -> Worktrees {
+        Worktrees::from_parts(
+            self.sessions.clone(),
+            self.workspace.clone(),
+            self.config_authority.clone(),
+            self.services.clone(),
+        )
     }
 
     /// Persist the task before registering and starting the session. Keep failed durable
     /// sessions for diagnosis; their checkout reference prevents allocation rollback.
-    async fn commit_worker(
-        &self,
-        mut session: SessionCfg,
-        caller: String,
-        name: String,
-        body: String,
-        durable: bool,
-        context: WorkerCommitContext,
-    ) -> Result<WorkerSpawn> {
+    async fn commit_worker(&self, plan: SpawnPlan) -> Result<WorkerSpawn> {
+        let SpawnPlan {
+            request: _,
+            name,
+            mut session,
+            caller,
+            body,
+            durable,
+            checkout: _,
+            context,
+        } = plan;
         let sessions = &self.sessions;
         let _spawn = sessions.worker_registration_guard().await;
-        sessions
-            .allocate_worker_identity(&mut session, &caller, &name)
-            .await?;
+        sessions.claim_worker_identity(&mut session, &name).await?;
         let body = if let Some(prompt) = &context.prompt {
             let project = context
                 .config

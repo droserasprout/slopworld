@@ -77,6 +77,18 @@ impl TaskIo {
     pub(crate) async fn all_tasks_async(self) -> Result<Vec<Task>> {
         self.run(|tasks| Ok(tasks.all())).await
     }
+    /// The current revision, with every task unless it equals `known`.
+    pub(crate) async fn all_tasks_since_async(
+        self,
+        known: Option<String>,
+    ) -> Result<(String, Option<Vec<Task>>)> {
+        self.run(move |tasks| {
+            let revision = tasks.revision();
+            let changed = known.as_deref() != Some(revision.as_str());
+            Ok((revision, changed.then(|| tasks.all())))
+        })
+        .await
+    }
     pub(crate) async fn tasks_for_async(self, who: &str) -> Result<Vec<Task>> {
         let who = who.to_owned();
         self.run(move |tasks| Ok(tasks.visible(&who))).await

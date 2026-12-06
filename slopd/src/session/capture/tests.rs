@@ -183,6 +183,84 @@ async fn control_attach_wait_reports_tmux_error_detail() {
     assert_eq!(error.to_string(), "can't find session: missing");
 }
 
+async fn fenced(lines: &[&[u8]], pending: &[&[u8]]) -> (FencedSnapshot, ControlLineReceiver) {
+    let (tx, rx) = mpsc::channel(lines.len().max(1));
+    let mut rx = ControlLineReceiver::new(rx);
+    for line in lines {
+        tx.send([*line, b"\n"].concat()).await.unwrap();
+    }
+    drop(tx);
+    let pending = pending.iter().map(|line| line.to_vec()).collect();
+    (fence_snapshot(&mut rx, pending).await.unwrap(), rx)
+}
+
+#[tokio::test]
+async fn attach_snapshot_drops_output_it_contains_and_leaves_later_output_queued() {
+    let (snapshot, mut rx) = fenced(
+        &[
+            b"%output %0 covered",
+            b"capture-pane -p -e ; display-message -p",
+            b"%begin 1 7 1",
+            b"history",
+            b"%end 1 6 1",
+            b"",
+            b"%end 1 7 1",
+            b"%begin 1 8 1",
+            b"1 3 1 0 0 0 0 0 0 title",
+            b"%end 1 8 1",
+            b"%output %0 after",
+        ],
+        &[b"%begin 1 2 0", b"%output %0 handshake"],
+    )
+    .await;
+    let screen = snapshot.screen.expect("the rows reply seeds the mirror");
+    assert_eq!(screen.lines, ["history", "%end 1 6 1", ""]);
+    assert_eq!(
+        (screen.cx, screen.cy, screen.title.as_str()),
+        (3, 1, "title")
+    );
+    assert!(screen.bracketed_paste);
+    assert_eq!(
+        snapshot.pending,
+        [
+            b"%begin 1 2 0".to_vec(),
+            b"capture-pane -p -e ; display-message -p".to_vec()
+        ]
+    );
+    assert_eq!(rx.recv().await.unwrap(), b"%output %0 after");
+}
+
+#[tokio::test]
+async fn failed_attach_snapshot_replays_every_buffered_record() {
+    let (snapshot, _) = fenced(
+        &[
+            b"%output %0 before",
+            b"%begin 1 7 1",
+            b"can't find pane",
+            b"%error 1 7 1",
+            b"%begin 1 8 1",
+            b"%error 1 8 1",
+        ],
+        &[b"%output %0 handshake"],
+    )
+    .await;
+    assert!(snapshot.screen.is_none());
+    assert_eq!(
+        snapshot.pending,
+        [
+            b"%output %0 handshake".to_vec(),
+            b"%output %0 before".to_vec()
+        ]
+    );
+
+    let (snapshot, _) = fenced(&[b"%output %0 last", b"%exit"], &[]).await;
+    assert!(snapshot.screen.is_none());
+    assert_eq!(
+        snapshot.pending,
+        [b"%output %0 last".to_vec(), b"%exit".to_vec()]
+    );
+}
+
 #[tokio::test]
 async fn stale_reader_cannot_mark_a_replacement_down() {
     let manager = crate::session::test_manager(Config::default());
@@ -646,6 +724,44 @@ async fn capture_does_not_commit_after_run_replacement() {
 }
 
 #[tokio::test]
+async fn an_input_trace_rides_only_the_published_frame_not_the_retained_screen() {
+    let manager = crate::session::test_manager(Config::default());
+    let mut live = Live::new(
+        SessionCfg {
+            name: "agent".into(),
+            ..Default::default()
+        },
+        TitleCapture::default(),
+    );
+    let trace = Arc::new(crate::latency::InputTrace::new(
+        "0123456789abcdef0123456789abcdef",
+        crate::latency::now(),
+    ));
+    trace.dispatch();
+    live.input.traces.add(live.run_id, trace);
+    manager.live.write().await.insert("agent".into(), live);
+
+    let mut traced = Vec::new();
+    for (text, hash) in [("typed", 1), ("echoed", 2)] {
+        let frame = test_frame(text, hash);
+        let previous = manager.frame_snapshot("agent").await.unwrap();
+        let delta = manager.frame_delta(&previous, &frame);
+        let at = Some(crate::latency::now());
+        let frame::FrameCommit::Applied(effects) = manager
+            .commit_frame("agent", &previous, frame, delta, at)
+            .await
+        else {
+            panic!("frame was not applied")
+        };
+        traced.push(effects.screen().unwrap().input_timings.len());
+        // A later subscribe or scroll reads the retained screen.
+        let retained = manager.screen("agent").await.unwrap();
+        assert!(retained.input_timings.is_empty());
+    }
+    assert_eq!(traced, [1, 0]);
+}
+
+#[tokio::test]
 async fn capture_does_not_revive_a_stopped_session() {
     let manager = crate::session::test_manager(Config::default());
     manager.live.write().await.insert(
@@ -796,6 +912,108 @@ async fn resize_during_a_render_keeps_frame_rows_and_the_bell() {
     assert_eq!(screen.lines.len(), usize::from(screen.rows));
     assert_eq!((screen.cols, screen.rows), (100, 30));
     assert!(live["agent"].bell, "the superseded capture's bell was lost");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resize_publishes_dimensions_without_holding_the_live_lock_on_a_busy_emulator() {
+    let manager = crate::session::test_manager(Config::default());
+    let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
+    let mut row = Live::new(
+        SessionCfg {
+            name: "agent".into(),
+            ..Default::default()
+        },
+        TitleCapture::default(),
+    );
+    row.set_state(State::Working);
+    row.capture.emu = Some(emu.clone());
+    manager.live.write().await.insert("agent".into(), row);
+
+    // Another thread holds the emulator, as a reader feeding a large burst would.
+    let (held, holding) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let holder = {
+        let emu = emu.clone();
+        std::thread::spawn(move || {
+            let _busy = emu.lock().unwrap();
+            held.send(()).unwrap();
+            released.recv().unwrap();
+        })
+    };
+    holding.recv().unwrap();
+    let resize = {
+        let manager = manager.clone();
+        tokio::spawn(async move { manager.resize("agent", 100, 30).await })
+    };
+    // Probe synchronously: a worker blocked under the live lock can stall runtime timers.
+    let published = (0..500).any(|_| {
+        let seen = manager
+            .live
+            .try_read()
+            .is_ok_and(|live| live["agent"].rows == 30);
+        if !seen {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        seen
+    });
+    // Other sessions' writers are not blocked behind this emulator either.
+    let writable = published && manager.live.try_write().is_ok();
+    release.send(()).unwrap();
+    holder.join().unwrap();
+    assert!(
+        published && writable,
+        "the live lock stayed held while the resize waited on the emulator"
+    );
+
+    resize.await.unwrap().unwrap();
+    let screen = manager.screen("agent").await.unwrap();
+    assert_eq!((screen.cols, screen.rows), (100, 30));
+    assert_eq!(screen.lines.len(), 30);
+}
+
+#[tokio::test]
+async fn a_render_while_the_mirror_is_being_sized_waits_and_keeps_the_bell() {
+    let manager = crate::session::test_manager(Config::default());
+    let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
+    let mut row = Live::new(
+        SessionCfg {
+            name: "agent".into(),
+            ..Default::default()
+        },
+        TitleCapture::default(),
+    );
+    row.role = SessionRole::Agent(AgentLifetime::Temporary);
+    row.set_state(State::Working);
+    row.capture.emu = Some(emu.clone());
+    manager.live.write().await.insert("agent".into(), row);
+    emu.lock().unwrap().feed(b"output\x07");
+
+    // The window a resize leaves between publishing dimensions and sizing the mirror.
+    {
+        let mut live = manager.live.write().await;
+        let row = live.get_mut("agent").unwrap();
+        (row.cols, row.rows) = (100, 30);
+        row.capture.sizing = true;
+    }
+    manager.render_and_broadcast("agent", &emu).await;
+    assert!(
+        manager.screen("agent").await.is_none(),
+        "new dimensions paired with old rows"
+    );
+
+    emu.lock().unwrap().resize(100, 30);
+    {
+        let mut live = manager.live.write().await;
+        live.get_mut("agent").unwrap().capture.sizing = false;
+    }
+    manager.render_and_broadcast("agent", &emu).await;
+    let screen = manager.screen("agent").await.unwrap();
+    assert_eq!((screen.cols, screen.rows), (100, 30));
+    assert_eq!(screen.lines.len(), 30);
+    assert!(
+        manager.live.read().await["agent"].bell,
+        "the waiting render consumed the bell"
+    );
 }
 
 #[tokio::test]

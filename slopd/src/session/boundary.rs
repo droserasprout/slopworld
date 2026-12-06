@@ -200,6 +200,30 @@ impl SessionRuntime {
             .expect("owned session operation panicked")
     }
 
+    /// Owned work whose stages take the boundary themselves. A caller already holding it
+    /// lends it to every stage instead, since a nested acquisition would deadlock.
+    #[expect(
+        clippy::expect_used,
+        reason = "propagate a panic from the owned operation"
+    )]
+    pub(crate) async fn owned_staged_operation<F>(self: &Arc<Self>, operation: F) -> F::Output
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        let owner = Arc::as_ptr(self) as usize;
+        if self.session_write_operation_active()
+            || READ_OWNER
+                .try_with(|current| current.0 == owner)
+                .unwrap_or(false)
+        {
+            return self.owned_session_read_operation(operation).await;
+        }
+        tokio::spawn(operation)
+            .await
+            .expect("owned staged operation panicked")
+    }
+
     /// Nested lifecycle calls share the boundary. Spawned tasks must acquire their own boundary.
     /// Panics inside a shared operation of this runtime, which would deadlock.
     pub(crate) fn session_operation<'a, F: Future + 'a>(

@@ -53,6 +53,9 @@ pub(crate) struct ListTasksQuery {
     /// mailbox so agent and CLI inboxes do not learn about unrelated work.
     #[serde(default)]
     pub(crate) all: bool,
+    /// A revision from an earlier complete list; an equal one answers `unchanged`.
+    #[serde(default)]
+    pub(crate) since: Option<String>,
 }
 
 #[derive(Deserialize)]

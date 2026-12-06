@@ -2,46 +2,105 @@
 //! Application workers coordinates checkouts, tasks, startup and rollback.
 use super::*;
 use crate::application::workers;
+use std::collections::HashSet;
+
+/// A worker name held between spawn stages; dropping it releases the name.
+pub(crate) struct WorkerName {
+    name: String,
+    reserved: Arc<Mutex<HashSet<String>>>,
+}
+
+impl Drop for WorkerName {
+    fn drop(&mut self) {
+        self.reserved
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(&self.name);
+    }
+}
+
+fn name_taken(cfg: &Config, live: &HashMap<String, Live>, tmux: &[String], name: &str) -> bool {
+    live.contains_key(name)
+        || cfg.session(name).is_some()
+        || cfg.host_terminals.iter().any(|tab| tab.name == name)
+        || tmux.iter().any(|listed| listed == name)
+}
 
 impl SessionRuntime {
     pub(crate) async fn worker_registration_guard(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.worker_spawn.lock().await
     }
 
-    pub(crate) async fn allocate_worker_identity(
+    /// Reserve under the exclusive boundary; the name stays taken until the token drops.
+    pub(crate) async fn reserve_worker_name(
         &self,
-        session: &mut SessionCfg,
+        project: &str,
         caller: &str,
         requested_name: &str,
-    ) -> Result<()> {
+    ) -> Result<WorkerName> {
+        assert!(
+            self.session_write_operation_active(),
+            "worker name reservation requires session boundary"
+        );
         // Surviving panes without a live row still own their names.
         let tmux = self.tmux.list_running().await?;
-        session.name = if requested_name.is_empty() {
+        let cfg = self.config().await;
+        let live = self.live.read().await;
+        let mut reserved = self
+            .worker_names
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let taken = |name: &str| name_taken(&cfg, &live, &tmux, name) || reserved.contains(name);
+        let name = if requested_name.is_empty() {
             let prefix = if caller == crate::tasks::HOST {
-                super::validation::name_slug(&session.project, "project")
+                super::validation::name_slug(project, "project")
             } else {
                 caller.to_owned()
             };
-            self.fresh_worker_name(&prefix, &tmux).await
+            let base = format!("{prefix}-worker");
+            std::iter::once(base.clone())
+                .chain((2..).map(|n| format!("{base}-{n}")))
+                .find(|name| !taken(name))
+                .unwrap_or_else(|| format!("{base}-{}", uuid::Uuid::new_v4()))
         } else {
             check_name(requested_name)?;
-            let cfg = self.config().await;
-            let live = self.live.read().await;
-            if live.contains_key(requested_name)
-                || cfg.session(requested_name).is_some()
-                || cfg
-                    .host_terminals
-                    .iter()
-                    .any(|tab| tab.name == requested_name)
-                || tmux.iter().any(|name| name == requested_name)
-                || requested_name == crate::tasks::HOST
-            {
+            if taken(requested_name) || requested_name == crate::tasks::HOST {
                 bail!("Worker name {requested_name:?} is already in use. Choose another name.");
             }
             requested_name.to_owned()
         };
+        reserved.insert(name.clone());
+        Ok(WorkerName {
+            name,
+            reserved: self.worker_names.clone(),
+        })
+    }
+
+    /// Recheck the reservation against records that changed while the boundary was released,
+    /// then give the worker its name and a fresh private identity.
+    pub(crate) async fn claim_worker_identity(
+        &self,
+        session: &mut SessionCfg,
+        name: &WorkerName,
+    ) -> Result<()> {
+        let tmux = self.tmux.list_running().await?;
+        let cfg = self.config().await;
+        if name_taken(&cfg, &*self.live.read().await, &tmux, &name.name) {
+            bail!("Worker name {:?} became unavailable.", name.name);
+        }
+        session.name.clone_from(&name.name);
         session.state_id = self.allocate_agent_identity().await?;
         Ok(())
+    }
+
+    /// Names held by in-flight worker spawns.
+    pub(crate) fn reserved_worker_names(&self) -> Vec<String> {
+        self.worker_names
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .iter()
+            .cloned()
+            .collect()
     }
 
     /// Install a temporary worker while application retains the worker spawn guard.
@@ -62,25 +121,6 @@ impl SessionRuntime {
             live.cfg.workers = session.workers.clone();
         }
         Ok(())
-    }
-
-    async fn fresh_worker_name(&self, owner: &str, tmux: &[String]) -> String {
-        let base = format!("{owner}-worker");
-        let cfg = self.config().await;
-        let live = self.live.read().await;
-        let free = |name: &str| {
-            !live.contains_key(name)
-                && cfg.session(name).is_none()
-                && !cfg.host_terminals.iter().any(|tab| tab.name == name)
-                && !tmux.iter().any(|listed| listed == name)
-        };
-        if free(&base) {
-            return base;
-        }
-        (2..)
-            .map(|n| format!("{base}-{n}"))
-            .find(|name| free(name))
-            .unwrap_or_else(|| format!("{base}-{}", uuid::Uuid::new_v4()))
     }
 }
 

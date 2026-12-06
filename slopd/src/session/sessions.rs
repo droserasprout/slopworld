@@ -7,8 +7,10 @@ use super::*;
 use anyhow::anyhow;
 
 impl SessionRuntime {
+    /// Live rows and names reserved by in-flight worker spawns.
     pub(crate) async fn live_name_exists(&self, name: &str) -> bool {
         self.live.read().await.contains_key(name)
+            || self.reserved_worker_names().iter().any(|held| held == name)
     }
 
     /// Capture the original reader label before any persistence or live mutation.

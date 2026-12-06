@@ -15,11 +15,12 @@ import {
   ClientPreferencesUpdateSchema,
   TemplatesReplySchema,
 } from "../src/protocol/gen/slopworld_pb";
+import { startSpecDaemon } from "./daemon";
 
 export type { APIRequestContext, Locator, Page } from "@playwright/test";
 export { expect };
 
-/** A cleanup must succeed or find the thing already gone; a silent failure breaks later specs. */
+/** A cleanup must succeed or find the thing already gone; a silent failure hides a broken delete. */
 export async function cleaned(response: APIResponse, ...tolerated: number[]): Promise<void> {
   const status = response.status();
   const body = await response.text();
@@ -85,7 +86,20 @@ export async function keepSharedPreferences(page: Page): Promise<() => Promise<v
 // Specs assert HTTP and socket statuses themselves.
 const NETWORK = [/^Failed to load resource:/, /^WebSocket connection to .* failed/];
 
-export const test = base.extend<{ pageErrors: PageErrors; strictReads: "report" | "fail" }>({
+export const test = base.extend<{ pageErrors: PageErrors; strictReads: "report" | "fail" }, { specDaemon: undefined }>({
+  // Each spec file is its own project and so its own worker (playwright.config.ts): one daemon per file.
+  specDaemon: [
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright reads fixture dependencies from this pattern.
+    async ({}, use) => {
+      const cleanup = await startSpecDaemon();
+      try {
+        await use(undefined);
+      } finally {
+        await cleanup();
+      }
+    },
+    { scope: "worker", auto: true, timeout: 90_000 },
+  ],
   strictReads: ["fail", { option: true }],
   pageErrors: [
     async ({ context, browser, strictReads }, use, testInfo) => {

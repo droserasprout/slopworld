@@ -8,7 +8,7 @@ To run the daemon in a container, see [Sidecar mode](../installation/sidecar.md)
 
 ## Prepare your tools
 
-Install the optional CLI tools you want to use on the machine running the daemon. In sidecar mode, that means inside the container.
+Install the optional CLI tools you want to use on the machine running the daemon, in a directory on the [daemon's `PATH`](../installation/linux.md#start-the-daemon). In sidecar mode, that means inside the container.
 
 Common choices include the following tools.
 

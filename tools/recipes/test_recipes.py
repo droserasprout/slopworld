@@ -31,7 +31,7 @@ class RecipeTests(unittest.TestCase):
             + """
 import json, os, pathlib, sys
 tool = pathlib.Path(sys.argv[0]).name
-keys = ("BUILD", "CARGOFLAGS", "JUST_CMD", "RUSTC_WRAPPER", "SCCACHE_DIR", "LLVM_COV", "LLVM_PROFDATA")
+keys = ("BUILD", "CARGOFLAGS", "JUST_CMD", "RUSTC_WRAPPER", "SCCACHE_DIR", "LLVM_COV", "LLVM_PROFDATA", "SLOPWORLD_DIST")
 with open(os.environ["RECIPE_TEST_LOG"], "a") as log:
     log.write(json.dumps({"tool": tool, "args": sys.argv[1:], "cwd": os.getcwd(),
         "env": {key: os.environ.get(key) for key in keys}}) + "\\n")
@@ -154,7 +154,20 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         (call,) = self.calls('uv')
         self.assertEqual(call['args'][-6:], ['--suite', 'daemon', '--build', 'release', '--run', 'trial with spaces'])
 
+    def run_python_tools(self) -> None:
+        # Let `uv run --locked python ...` reach the real tool so the container stub sees its parsing.
+        uv = self.directory / 'uv'
+        uv.unlink()
+        uv.write_text(
+            f'#!{sys.executable}\n'
+            'import os, sys\n'
+            'assert sys.argv[1:4] == ["run", "--locked", "python"], sys.argv\n'
+            'os.execv(sys.executable, [sys.executable, *sys.argv[4:]])\n'
+        )
+        uv.chmod(0o755)
+
     def test_docker_image_builds_from_the_checkout_root(self) -> None:
+        self.run_python_tools()
         self.env['CONTAINER'] = 'container'
         self.run_recipe('docker-image', 'slopd:test')
         (call,) = self.calls('container')
@@ -169,13 +182,34 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         (call,) = self.calls('container')
         self.assertIn('SLOPWORLD_BUILD_VERSION=1.2.3', call['args'])
 
+    def test_container_settings_are_shell_words_in_every_container_recipe(self) -> None:
+        self.run_python_tools()
+        self.env.update(
+            CONTAINER=f'"{self.directory / "container"}" --remote',
+            CONTAINER_BUILD_ARGS="--build-arg 'NOTE=two words' $(false)",
+            CONTAINER_RUN_ARGS='--env "NOTE=two words"',
+        )
+        build = ['--remote', 'build', '--build-arg', 'NOTE=two words', '$(false)']
+        for recipe, prefix in (
+            (['docker-image'], build),
+            (['image-debian'], build),
+            (['package-test', 'debian'], ['--remote', 'run', '--env', 'NOTE=two words']),
+        ):
+            with self.subTest(recipe=recipe):
+                self.log.unlink(missing_ok=True)
+                self.run_recipe(*recipe)
+                (call,) = self.calls('container')
+                self.assertEqual(call['args'][: len(prefix)], prefix)
+
     def test_distribution_recipes_pass_the_distribution_to_their_tools(self) -> None:
         for distribution in ('arch', 'debian', 'fedora'):
             with self.subTest(distribution=distribution):
                 self.log.unlink(missing_ok=True)
-                self.run_recipe(f'CONTAINER={self.directory / "container"}', f'image-{distribution}')
-                (container,) = self.calls('container')
-                self.assertIn(f'packaging/{distribution}/Dockerfile', container['args'])
+                self.run_recipe(f'image-{distribution}')
+                (image,) = self.calls('uv')
+                self.assertEqual(image['args'][4:6], ['tools.release.container', 'build'])
+                self.assertIn(f'packaging/{distribution}/Dockerfile', image['args'])
+                self.log.unlink()
                 self.run_recipe(f'package-{distribution}')
                 (package,) = self.calls('uv')
                 self.assertEqual(package['args'][-2:], ['tools.release.native', distribution])
@@ -196,6 +230,31 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         self.assertEqual(call['args'], ['build', '--quiet', '--locked', '--release'])
         self.assertEqual(call['env']['BUILD'], 'release')
         self.assertEqual(call['cwd'], str(ROOT / 'slopd'))
+
+    def test_release_install_embeds_a_fresh_bundle_instead_of_web_dist(self) -> None:
+        self.env.pop('SLOPWORLD_DIST', None)
+        self.run_recipe('BUILD=release', '_daemon-install-build')
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        bundle = str(ROOT / 'target/release/web')
+        self.assertEqual([call['tool'] for call in calls], ['npm', 'cargo'])
+        self.assertEqual(calls[0]['args'][-3:], ['--outDir', bundle, '--emptyOutDir'])
+        self.assertEqual(calls[1]['env']['SLOPWORLD_DIST'], bundle)
+        self.assertEqual(calls[1]['args'], ['build', '--quiet', '--locked', '--release'])
+
+    def test_debug_or_named_bundle_installs_build_no_client(self) -> None:
+        for settings, bundle in ((['BUILD=debug'], None), (['BUILD=release'], '/packaged/web')):
+            with self.subTest(settings=settings):
+                self.log.unlink(missing_ok=True)
+                self.env['SLOPWORLD_DIST'] = bundle or ''
+                self.run_recipe(*settings, '_daemon-install-build')
+                (call,) = [json.loads(line) for line in self.log.read_text().splitlines()]
+                self.assertEqual(call['tool'], 'cargo')
+                self.assertEqual(call['env']['SLOPWORLD_DIST'], bundle or '')
+
+    def test_install_builds_through_the_bundle_aware_build_only(self) -> None:
+        result = self.run_recipe('--dry-run', 'BUILD=release', 'install')
+        self.assertEqual(result.stderr.count('cargo build'), 1)
+        self.assertIn('client-bundle', result.stderr)
 
     def test_build_overrides_preserve_frozen_flags(self) -> None:
         self.run_recipe('BUILD=release', 'CARGOFLAGS=--release --frozen', 'daemon-build')

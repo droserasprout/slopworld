@@ -169,6 +169,20 @@ systemctl --user daemon-reload
 systemctl --user enable --now slopd.service
 ```
 
+The packaged service uses the systemd user manager's `PATH`, which does not
+include `~/.local/bin`. Agents launch only CLIs the daemon can find there, so
+install agent CLIs system-wide, or add their directory to the user manager's
+environment:
+
+```sh
+mkdir -p ~/.config/environment.d
+echo 'PATH=$HOME/.local/bin:$PATH' > ~/.config/environment.d/50-local-bin.conf
+systemctl --user daemon-reload
+systemctl --user restart slopd.service
+```
+
+`systemctl --user show-environment` shows the `PATH` the service receives.
+
 ## Open the client
 
 The daemon serves the web client at `http://127.0.0.1:7717`. A browser pairs once

@@ -277,6 +277,16 @@ fn a_path_naming_a_variable_this_machine_lacks_is_nothing() {
 }
 
 #[test]
+fn home_expansion_covers_only_a_leading_tilde() {
+    let home = dirs::home_dir().expect("tests need a home directory");
+    assert_eq!(super::expand_home("~"), home.to_string_lossy());
+    assert_eq!(super::expand_home("~/x"), home.join("x").to_string_lossy());
+    for literal in ["~user/x", "~notes", "/tmp/~/x", "$HOME/x", "x~"] {
+        assert_eq!(super::expand_home(literal), literal);
+    }
+}
+
+#[test]
 fn library_become_sessions() {
     let mut cfg = Config {
         library: vec![

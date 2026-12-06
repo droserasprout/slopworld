@@ -97,6 +97,24 @@ impl Config {
     }
 }
 
+/// Expand a leading `~` or `~/` to the daemon user's home; everything else stays literal.
+/// Root file routes use this alone, so `$` in a request path is a filename character.
+pub(crate) fn expand_home(path: &str) -> String {
+    let rest = match path.strip_prefix('~') {
+        Some("") => "",
+        Some(rest) => match rest.strip_prefix('/') {
+            Some(rest) => rest,
+            None => return path.to_string(),
+        },
+        None => return path.to_string(),
+    };
+    match dirs::home_dir() {
+        Some(home) if rest.is_empty() => home.to_string_lossy().into_owned(),
+        Some(home) => home.join(rest).to_string_lossy().into_owned(),
+        None => path.to_string(),
+    }
+}
+
 /// Expand `~` and environment variables for bwrap. Unset variables give an empty path.
 /// This prevents `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY` from becoming `/` and mounting the entire filesystem.
 pub fn expand(path: &str) -> String {
@@ -105,14 +123,7 @@ pub fn expand(path: &str) -> String {
 
 /// Keep expansion rules identical when launch planning uses an owned environment snapshot.
 pub(crate) fn expand_with(path: &str, lookup: impl Fn(&str) -> Option<String>) -> String {
-    let path = if let Some(rest) = path.strip_prefix("~/") {
-        match dirs::home_dir() {
-            Some(home) => home.join(rest).to_string_lossy().into_owned(),
-            None => path.to_string(),
-        }
-    } else {
-        path.to_string()
-    };
+    let path = expand_home(path);
 
     if !path.contains('$') {
         return path;

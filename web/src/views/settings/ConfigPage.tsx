@@ -143,6 +143,7 @@ export function DaemonForm(props: {
   const loading = useValue(state.config.loading);
   const loadError = useValue(state.config.error);
   onSettled(() => state.config.retain());
+  // Intended reset from a source: each load rebases the shared draft's edits and conflicts.
   createEffect(
     () => {
       const reply = config();

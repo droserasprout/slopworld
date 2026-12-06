@@ -161,6 +161,10 @@ impl Outbox {
     fn frame(&self, name: String, event: Arc<EventMessage>) {
         let mut queue = self.queue();
         if let Some(Outgoing::Frames(frames)) = queue.items.back_mut() {
+            let event = match frames.remove(&name) {
+                Some(replaced) => carry_input_timings(&replaced, event),
+                None => event,
+            };
             frames.insert(name, event);
         } else {
             queue
@@ -215,6 +219,23 @@ impl Outbox {
             }
         }
     }
+}
+
+/// Input traces ride on one frame only, so a replaced frame hands its traces on.
+fn carry_input_timings(replaced: &EventMessage, event: Arc<EventMessage>) -> Arc<EventMessage> {
+    let (Event::Screen { screen: replaced }, Event::Screen { screen }) =
+        (replaced.event(), event.event())
+    else {
+        return event;
+    };
+    if replaced.input_timings.is_empty() {
+        return event;
+    }
+    let mut screen = screen.clone();
+    screen
+        .input_timings
+        .splice(0..0, replaced.input_timings.iter().cloned());
+    EventMessage::new(Event::Screen { screen })
 }
 
 pub(super) async fn run_frame_pump(

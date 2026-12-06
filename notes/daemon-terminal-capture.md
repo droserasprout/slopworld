@@ -42,8 +42,10 @@ before pane removal, falling back to the last frame if needed. Failed evidence w
 retain the dead pane for inspection. Inspection/attachment failures schedule bounded
 monotonic maintenance retries, independently of configuration reconciliation. Recheck
 pending identity under the session boundary; reset or success retires retries.
-A reattached reader seeds from a capture, then attaches: inline output written in
-between reaches neither, so the mirror can miss it. Recovery asks alternate-screen
+A reader attaches first, then captures through its own control client: tmux orders
+that reply among `%output` records, so output before it is in the snapshot and only
+later output is replayed. An out-of-band capture has no such cut point and would lose
+or repeat the output in between. Recovery asks alternate-screen
 apps to repaint, as adoption and rename do. A pane that tmux no longer lists by its
 exact name is gone, even when a sibling such as `name-2` exists.
 
@@ -81,8 +83,11 @@ also reads `bracket_paste_flag`, introduced in 3.7. Debian 13's stock 3.5a does
 not meet this contract, even though release binaries compile on Debian 13.
 
 Accepted live resizes publish immediately without waiting for output. Compare frame
-dimensions and reject captures from an older size. A stopped mirror resize must not
-activate the session.
+dimensions and reject captures from an older size. A resize publishes dimensions and
+sets `sizing` under the live lock, then sizes the mirror outside it in a task the
+caller cannot cancel; renders and scrolls skip while `sizing` is set, and the resize
+renders afterwards in the caller's task (which may hold the terminal scope). A
+stopped mirror resize must not activate the session.
 
 Trap: the per-name terminal boundary is a fair `tokio::sync::RwLock`, so a second
 read in the same task queues behind a pending writer (stop, exit, rename) that waits

@@ -14,6 +14,13 @@ pub(super) struct FrameEffects {
     title_moved: bool,
 }
 
+#[cfg(test)]
+impl FrameEffects {
+    pub(super) fn screen(&self) -> Option<&ScreenView> {
+        self.screen.as_ref()
+    }
+}
+
 pub(super) enum FrameCommit {
     Superseded,
     Reclassify(Frame),
@@ -74,6 +81,11 @@ impl SessionRuntime {
             .and_then(|live| live.capture.emu.as_ref())
             .is_some_and(|current| std::ptr::eq(current.as_ref(), emu))
         {
+            return;
+        }
+        // The resize renders once the mirror matches; rendering now would pair the new
+        // dimensions with old rows. A snapshot taken before publication fails `owns`.
+        if previous.sizing {
             return;
         }
         // Release the emulator lock before classification or publication can await.
@@ -363,10 +375,11 @@ fn commit_screen(
         },
         frame,
     );
+    // The retained screen omits traces: a later subscribe or scroll must not resend them.
+    live.screen = Some(view.clone());
     if let Some(at) = captured_at {
         // Associate input latency with the committed run and frame sequence.
         view.input_timings = live.input.traces.capture(live.run_id, live.seq, at);
     }
-    live.screen = Some(view.clone());
     view
 }

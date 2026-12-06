@@ -507,20 +507,35 @@ async fn timer_worker_task_renders_prompt_with_allocated_identity_before_startup
     let session =
         worker_session_from_template(&template("review"), "".into(), "repo", crate::tasks::HOST);
     // The accepted runtime lacks the project, forcing startup failure after task commit.
+    let sessions = app.sessions.clone();
     app.sessions
         .owned_session_operation(async move {
+            let name = sessions
+                .reserve_worker_name("repo", crate::tasks::HOST, "")
+                .await
+                .unwrap();
             workers
-                .commit_worker(
+                .commit_worker(SpawnPlan {
+                    request: WorkerRequest {
+                        name: String::new(),
+                        caller: crate::tasks::HOST.into(),
+                        project: "repo".into(),
+                        template: "review".into(),
+                        body: "unused".into(),
+                        durable: false,
+                        checkout: WorkerCheckout::Existing(String::new()),
+                    },
+                    name,
                     session,
-                    crate::tasks::HOST.into(),
-                    String::new(),
-                    "unused".into(),
-                    false,
-                    WorkerCommitContext {
+                    caller: crate::tasks::HOST.into(),
+                    body: "unused".into(),
+                    durable: false,
+                    checkout: None,
+                    context: WorkerCommitContext {
                         config,
                         prompt: Some("Review".into()),
                     },
-                )
+                })
                 .await
         })
         .await

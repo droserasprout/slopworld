@@ -82,6 +82,13 @@ pub(crate) fn load_endpoint(
     if name.is_none()
         && let Ok(url) = std::env::var("SLOPD_URL")
     {
+        // SLOPD_ENDPOINT may relocate the sidecar descriptor; SLOPD_URL would discard it.
+        if mode == crate::shared::application_paths::Mode::Sidecar {
+            return Err(
+                "--sidecar selects the sidecar's descriptor, but SLOPD_URL overrides it; unset SLOPD_URL or drop --sidecar"
+                    .into(),
+            );
+        }
         // Require paired overrides rather than accidentally discarding the descriptor's credential.
         let token = std::env::var("SLOPD_TOKEN").map_err(|_error| {
             "SLOPD_URL is set, but SLOPD_TOKEN is missing. Set it to a root or scoped token."

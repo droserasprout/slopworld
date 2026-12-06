@@ -149,6 +149,12 @@ host shell command attached to a project without `temp` creates a saved host tab
 Explicit host commands and file actions are temporary. See
 [Library items and errands](../workspace/library.md) for workflows.
 
+### Task lists
+
+`GET /api/tasks` returns the caller's mailbox; root may pass `?all=true` for every task.
+The complete list carries a `revision`. Send it back as `?since=REVISION` to get
+`unchanged` and no tasks while nothing changed. Revisions do not survive a daemon restart.
+
 ### Task batch operations
 
 Cancellation and removal validate the whole selection before changing it.
@@ -160,7 +166,7 @@ Storage requests may finish after the client disconnects.
 
 ### Project boards
 
-`GET /api/boards` returns a `BoardCatalog`. Use `?task=TASK_ID` to return only linked cards and their containing columns and boards. Array order is display order. Reads and mutation replies contain only the caller’s selected boards. The catalog reports effective write and admin capabilities. Off denies board requests, Read permits queries, and Write permits card and column edits and link changes. Admin is required to change prefixes or delete cards, columns, discussion entries, or archives. `POST /api/boards` accepts one `BoardEdit` and returns the committed catalog. Card references accept either an internal ID or the issued public key. Moves stay within one board. A move identifies its destination board, column and optional insertion anchor by ID. A stale destination fails the transaction.
+`GET /api/boards` returns a `BoardCatalog`. Use `?task=TASK_ID` to return only linked cards and their containing columns and boards. Host reads and edits carry the store's `revision`, which persists across restarts; `?since=REVISION` answers `unchanged` with no boards while it is current. Agent reads carry no revision. Array order is display order. Reads and mutation replies contain only the caller’s selected boards. The catalog reports effective write and admin capabilities. Off denies board requests, Read permits queries, and Write permits card and column edits and link changes. Admin is required to change prefixes or delete cards, columns, discussion entries, or archives. `POST /api/boards` accepts one `BoardEdit` and returns the committed catalog. Card references accept either an internal ID or the issued public key. Moves stay within one board. A move identifies its destination board, column and optional insertion anchor by ID. A stale destination fails the transaction.
 
 | Action | Fields in addition to `action` and `board` |
 | --- | --- |
@@ -191,6 +197,10 @@ Storage requests may finish after the client disconnects.
 Archived boards support browsing, moving a card out, and confirmed permanent deletion. Project removal archives the board. Moving to Done only changes the card’s position.
 
 ## Workspace and files
+
+Root file routes (browse, read, image, stat, search, Git status, file mutations, file
+actions, and open-with) expand a leading `~` or `~/` to the daemon user's home. Other
+characters, including `$`, are literal.
 
 ### Browse, read, search, and Git
 

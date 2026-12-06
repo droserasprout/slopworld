@@ -1,9 +1,14 @@
+import { readdirSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
+
+// One project per spec file: a project change starts a new worker, and the worker-scoped
+// fixture in e2e/fixtures.ts gives each worker its own daemon, so no file sees another's state.
+const specs = readdirSync(new URL("./e2e", import.meta.url)).filter((name) => name.endsWith(".spec.ts"));
 
 export default defineConfig({
   testDir: "./e2e",
   globalSetup: "./e2e/global-setup.ts",
-  workers: 1, // The restart spec stops the daemon shared by this run.
+  workers: 1, // The run's Vite proxy reaches one spec daemon at a time.
   // A committed `test.only` would run one test and report the whole suite green.
   forbidOnly: true,
   // Failure traces stay inspectable here; each run replaces the previous one.
@@ -12,4 +17,5 @@ export default defineConfig({
     browserName: "chromium",
     launchOptions: { executablePath: process.env.SLOPWORLD_E2E_CHROMIUM },
   },
+  projects: specs.map((name) => ({ name: name.replace(/\.spec\.ts$/, ""), testMatch: `**/${name}` })),
 });

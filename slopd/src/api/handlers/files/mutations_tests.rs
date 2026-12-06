@@ -225,6 +225,27 @@ async fn mutations_reject_empty_and_relative_paths() {
     }
 }
 
+#[tokio::test]
+async fn mutations_expand_a_leading_tilde_like_other_root_file_routes() {
+    let Some(home) = crate::test_support::isolated_with_env(|command, root| {
+        command.env("HOME", root);
+    }) else {
+        return;
+    };
+    let tilde = |path: &str| request(Path::new(path), "", "");
+    create_file(request(Path::new("~"), "note", "file"))
+        .await
+        .unwrap();
+    assert!(home.join("note").is_file());
+    rename_file(request(Path::new("~/note"), "renamed", ""))
+        .await
+        .unwrap();
+    assert!(home.join("renamed").is_file());
+    remove_file(tilde("~/renamed")).await.unwrap();
+    assert!(!home.join("renamed").exists());
+    rejected(remove_file(tilde("~notes")).await, "Use an absolute path.");
+}
+
 #[test]
 fn mutation_paths_reject_root_equivalent_parent_components() {
     for path in ["/tmp/..", "/tmp/../tmp/file", "/tmp/./file"] {

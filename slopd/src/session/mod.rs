@@ -49,6 +49,7 @@ mod views;
 mod worker_failures;
 pub(crate) use worker_failures::{WorkerFailure, WorkerFailureCause};
 mod workers;
+pub(crate) use workers::WorkerName;
 mod worktrees;
 
 use capture::CachedScroll;
@@ -141,6 +142,8 @@ struct LiveCapture {
     // Serialize rendering through frame commit for this capture owner.
     render: Arc<tokio::sync::Mutex<()>>,
     emu: Option<Arc<Mutex<SessionEmu>>>,
+    // A resize published dimensions the mirror has not reached yet: renders and scrolls wait.
+    sizing: bool,
     reader: Option<JoinHandle<()>>,
     // Prevent a replaced reader from clearing its successor’s emulator.
     reader_token: Option<Arc<()>>,

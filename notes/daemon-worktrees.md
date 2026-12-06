@@ -7,8 +7,11 @@ retain identity through relocation/reference updates. See [projects](daemon-proj
 and [configuration](daemon-config-stores.md).
 
 Acquire the session boundary, then `application/workspace.rs`'s worktree gate, then
-persistence. Creation uses the shared boundary; project edits/removal use exclusive
-access. Never upgrade while holding the gate. Retain guards through cancellation and
+persistence. Creation runs Git with neither held: it records an `Allocating` record
+under the shared boundary and gate, runs `git worktree add` unguarded, then publishes
+under them again. That record claims the ID and path; removal, rename and attachment
+refuse it, and a second creation of the path is refused. Project edits/removal use
+exclusive access. Never upgrade while holding the gate. Retain guards through cancellation and
 worker checkout rollback/handoff. Runtime reads use the accepted `WorktreeCatalog`,
 so failed saves and offline edits cannot change live decisions.
 

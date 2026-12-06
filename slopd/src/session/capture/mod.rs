@@ -49,6 +49,7 @@ struct FrameSnapshot {
     rows: u16,
     initial: bool,
     dimensions_changed: bool,
+    sizing: bool,
 }
 
 impl FrameSnapshot {
@@ -106,6 +107,7 @@ impl FrameSnapshot {
                 .screen
                 .as_ref()
                 .is_some_and(|s| (s.cols, s.rows) != (l.cols, l.rows)),
+            sizing: l.capture.sizing,
         }
     }
 }
@@ -240,6 +242,68 @@ async fn wait_for_control_attach(rx: &mut ControlLineReceiver) -> Result<Vec<Vec
         return Err(error.into());
     }
     Err(anyhow!("control client closed before attach completed"))
+}
+
+/// The attach snapshot and the transport lines to replay after seeding it.
+struct FencedSnapshot {
+    screen: Option<crate::tmux::Screen>,
+    pending: Vec<Vec<u8>>,
+}
+
+/// Read the replies to `Tmux::capture_command` sent through the attached client. tmux
+/// orders replies among `%output` records: output before the rows is already in them,
+/// so only later output is replayed. Without rows every buffered record is kept.
+async fn fence_snapshot(
+    rx: &mut ControlLineReceiver,
+    mut pending: Vec<Vec<u8>>,
+) -> Result<FencedSnapshot> {
+    async fn next(rx: &mut ControlLineReceiver) -> Result<Vec<u8>> {
+        match rx.recv().await {
+            Some(line) => Ok(line),
+            None => Err(rx.take_failure().map_or_else(
+                || anyhow!("control client closed during the attach snapshot"),
+                Into::into,
+            )),
+        }
+    }
+    let mut replies: Vec<Option<Vec<String>>> = Vec::with_capacity(2);
+    while replies.len() < 2 {
+        let line = next(rx).await?;
+        if let Some(tag) = line.strip_prefix(b"%begin") {
+            // Match the closing guard exactly: reply rows may start with `%end` text.
+            let tag = tag.to_vec();
+            let mut rows = Vec::new();
+            let reply = loop {
+                let line = next(rx).await?;
+                if line.strip_prefix(b"%end") == Some(tag.as_slice()) {
+                    break Some(rows);
+                }
+                if line.strip_prefix(b"%error") == Some(tag.as_slice()) {
+                    break None;
+                }
+                rows.push(String::from_utf8_lossy(&line).into_owned());
+            };
+            if replies.is_empty() && reply.is_some() {
+                pending.retain(|line| crate::tmux::control::parse_output(line).is_none());
+            }
+            replies.push(reply);
+        } else {
+            let exit = line.starts_with(b"%exit");
+            pending.push(line);
+            if exit {
+                // The reader loop handles exit; this snapshot can no longer be fenced.
+                return Ok(FencedSnapshot {
+                    screen: None,
+                    pending,
+                });
+            }
+        }
+    }
+    let mut replies = replies.into_iter();
+    let rows = replies.next().flatten();
+    let metadata = replies.next().flatten().unwrap_or_default().join("\n");
+    let screen = rows.map(|rows| crate::tmux::Screen::from_capture(rows, &metadata));
+    Ok(FencedSnapshot { screen, pending })
 }
 
 fn spawn_control_reader(master: std::fs::File) -> ControlLineReceiver {

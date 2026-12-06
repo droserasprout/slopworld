@@ -812,8 +812,12 @@ message TaskResult {
   Task task = 1;
 }
 
+// `GET /api/tasks?all=true` sets `revision`; `since=REVISION` answers `unchanged` with no tasks
+// while it is current. Revisions do not survive a daemon restart.
 message TasksReply {
   repeated Task tasks = 1;
+  string revision = 2;
+  bool unchanged = 3;
 }
 
 message Removed {
@@ -1205,10 +1209,14 @@ message AudioOutputs {
   map<string, string> auto_devices = 3;
 }
 
+// Unscoped reads and edits set `revision`; a GET with `since=REVISION` answers `unchanged`
+// with no boards while it is current. Revisions persist with the board store.
 message BoardCatalog {
   repeated ProjectBoard boards = 1;
   bool can_write = 2;
   bool can_admin = 3;
+  string revision = 4;
+  bool unchanged = 5;
 }
 message ProjectBoard {
   string id = 1;

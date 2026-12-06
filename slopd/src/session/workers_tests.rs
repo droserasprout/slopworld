@@ -165,24 +165,31 @@ async fn worker_names_are_explicitly_coined_without_name_inference() {
         }],
         ..Default::default()
     });
-    assert_eq!(
-        manager.fresh_worker_name("caller", &[]).await,
-        "caller-worker"
-    );
+    let fresh = |caller: &'static str| {
+        let manager = manager.clone();
+        async move {
+            manager
+                .session_operation(async {
+                    let name = manager.reserve_worker_name("repo", caller, "").await;
+                    let mut session = SessionCfg::default();
+                    manager
+                        .claim_worker_identity(&mut session, &name.unwrap())
+                        .await
+                        .unwrap();
+                    session.name
+                })
+                .await
+        }
+    };
+    assert_eq!(fresh("caller").await, "caller-worker");
     manager.live.write().await.insert(
         "caller-worker".into(),
         Live::new(SessionCfg::default(), TitleCapture::default()),
     );
-    assert_eq!(
-        manager.fresh_worker_name("caller", &[]).await,
-        "caller-worker-2"
-    );
+    assert_eq!(fresh("caller").await, "caller-worker-2");
 
     // Names are derived from the task caller, never from the selected template.
-    assert_eq!(
-        manager.fresh_worker_name("other", &[]).await,
-        "other-worker"
-    );
+    assert_eq!(fresh("other").await, "other-worker");
 }
 
 #[tokio::test]
@@ -336,10 +343,20 @@ async fn worker_name_allocation_skips_saved_agents_and_host_tabs() {
         }],
         ..Default::default()
     });
-    assert_eq!(
-        manager.fresh_worker_name("caller", &[]).await,
-        "caller-worker-3"
-    );
+    manager
+        .session_operation(async {
+            let name = manager
+                .reserve_worker_name("repo", "caller", "")
+                .await
+                .unwrap();
+            let mut session = SessionCfg::default();
+            manager
+                .claim_worker_identity(&mut session, &name)
+                .await
+                .unwrap();
+            assert_eq!(session.name, "caller-worker-3");
+        })
+        .await;
 }
 
 #[tokio::test]
@@ -769,27 +786,47 @@ async fn automatic_worker_names_use_project_for_host_and_caller_for_agents() {
         .unwrap();
     manager
         .session_operation(async {
-            let _spawn = manager.worker_registration_guard().await;
-            let mut session = SessionCfg {
-                project: "slopworld.dev tools".into(),
-                ..Default::default()
-            };
+            let project = "slopworld.dev tools";
+            let mut session = SessionCfg::default();
+            let first = manager
+                .reserve_worker_name(project, crate::tasks::HOST, "")
+                .await
+                .unwrap();
             manager
-                .allocate_worker_identity(&mut session, crate::tasks::HOST, "")
+                .claim_worker_identity(&mut session, &first)
                 .await
                 .unwrap();
             assert_eq!(session.name, "slopworld-dev-tools-worker");
-            manager.live.write().await.insert(
-                session.name.clone(),
-                Live::new(session.clone(), TitleCapture::default()),
-            );
+            assert!(!session.state_id.is_empty());
+            let held = manager
+                .reserve_worker_name(project, crate::tasks::HOST, "")
+                .await
+                .unwrap();
             manager
-                .allocate_worker_identity(&mut session, crate::tasks::HOST, "")
+                .claim_worker_identity(&mut session, &held)
                 .await
                 .unwrap();
             assert_eq!(session.name, "slopworld-dev-tools-worker-2");
+            manager.live.write().await.insert(
+                "slopworld-dev-tools-worker".into(),
+                Live::new(SessionCfg::default(), TitleCapture::default()),
+            );
+            drop(first);
+            let third = manager
+                .reserve_worker_name(project, crate::tasks::HOST, "")
+                .await
+                .unwrap();
             manager
-                .allocate_worker_identity(&mut session, "reviewer", "")
+                .claim_worker_identity(&mut session, &third)
+                .await
+                .unwrap();
+            assert_eq!(session.name, "slopworld-dev-tools-worker-3");
+            let agent = manager
+                .reserve_worker_name(project, "reviewer", "")
+                .await
+                .unwrap();
+            manager
+                .claim_worker_identity(&mut session, &agent)
                 .await
                 .unwrap();
             assert_eq!(session.name, "reviewer-worker-2");
@@ -825,18 +862,36 @@ async fn custom_worker_names_are_exact_and_reject_every_occupied_namespace() {
     );
     manager
         .session_operation(async {
-            let _spawn = manager.worker_registration_guard().await;
             let mut session = SessionCfg {
                 project: "repo".into(),
                 ..Default::default()
             };
-            for name in ["saved", "shell", "running", "orphan", crate::tasks::HOST] {
+            let held = manager
+                .reserve_worker_name("repo", crate::tasks::HOST, "pending")
+                .await
+                .unwrap();
+            for name in [
+                "saved",
+                "shell",
+                "running",
+                "orphan",
+                "pending",
+                crate::tasks::HOST,
+            ] {
                 let error = manager
-                    .allocate_worker_identity(&mut session, crate::tasks::HOST, name)
+                    .reserve_worker_name("repo", crate::tasks::HOST, name)
                     .await
-                    .unwrap_err();
+                    .err()
+                    .unwrap();
                 assert!(error.to_string().contains("already in use"), "{error}");
             }
+            drop(held);
+            drop(
+                manager
+                    .reserve_worker_name("repo", crate::tasks::HOST, "pending")
+                    .await
+                    .unwrap(),
+            );
             for name in [
                 "two words",
                 "with:colon",
@@ -848,13 +903,17 @@ async fn custom_worker_names_are_exact_and_reject_every_occupied_namespace() {
             ] {
                 assert!(
                     manager
-                        .allocate_worker_identity(&mut session, crate::tasks::HOST, name)
+                        .reserve_worker_name("repo", crate::tasks::HOST, name)
                         .await
                         .is_err()
                 );
             }
+            let name = manager
+                .reserve_worker_name("repo", crate::tasks::HOST, "build-review")
+                .await
+                .unwrap();
             manager
-                .allocate_worker_identity(&mut session, crate::tasks::HOST, "build-review")
+                .claim_worker_identity(&mut session, &name)
                 .await
                 .unwrap();
             assert_eq!(session.name, "build-review");
@@ -869,4 +928,247 @@ async fn custom_worker_names_are_exact_and_reject_every_occupied_namespace() {
             );
         })
         .await;
+}
+
+type Pause = Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>;
+
+/// Hold the next worktree creation at `slot` and return its release.
+async fn paused_at(
+    slot: &Pause,
+    start: impl std::future::Future<Output = ()>,
+) -> Arc<tokio::sync::Notify> {
+    let reached = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    *slot.lock().unwrap() = Some((reached.clone(), release.clone()));
+    start.await;
+    tokio::time::timeout(Duration::from_secs(10), reached.notified())
+        .await
+        .unwrap();
+    release
+}
+
+type Spawn = tokio::task::JoinHandle<anyhow::Result<crate::application::workers::WorkerSpawn>>;
+
+fn spawn_named(manager: &Arc<SessionRuntime>, name: &str, checkout: WorkerCheckout) -> Spawn {
+    let owner = manager.clone();
+    let request = WorkerRequest {
+        name: name.into(),
+        ..worker_request(true, checkout)
+    };
+    tokio::spawn(async move {
+        Workers::new(&crate::application::Application::from_runtime(&owner))
+            .create_worker(request)
+            .await
+    })
+}
+
+/// Start a spawn of `name` into a new checkout, held after its record and before `git worktree add`.
+async fn spawn_paused_in_git(
+    manager: &Arc<SessionRuntime>,
+    name: &str,
+) -> (Spawn, Arc<tokio::sync::Notify>) {
+    let mut operation = None;
+    let release = paused_at(&manager.worktree_allocation_pause, async {
+        operation = Some(spawn_named(manager, name, new_worker_checkout()));
+    })
+    .await;
+    (operation.unwrap(), release)
+}
+
+async fn joined<T>(handle: tokio::task::JoinHandle<T>) -> T {
+    tokio::time::timeout(Duration::from_secs(10), handle)
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+fn new_checkout_path(cfg: &Config) -> PathBuf {
+    crate::worktrees::project_root(&cfg.projects[0]).join("worker-checkout")
+}
+
+#[tokio::test]
+async fn spawn_holds_no_session_boundary_while_git_allocates() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root) = worker_runtime_fixture().await;
+    let (operation, release) = spawn_paused_in_git(&manager, "slow").await;
+    drop(manager.session_boundary.try_write().unwrap());
+    tokio::time::timeout(Duration::from_secs(10), manager.session_operation(async {}))
+        .await
+        .expect("an exclusive session operation must not wait for worker Git allocation");
+    assert_eq!(manager.reserved_worker_names(), ["slow"]);
+    assert!(
+        manager
+            .task_store()
+            .all_tasks_async()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    release.notify_one();
+    let spawned = joined(operation).await.unwrap();
+    assert_eq!(spawned.session, "slow");
+    assert!(manager.reserved_worker_names().is_empty());
+    manager.stop(&spawned.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn concurrent_spawns_of_one_name_admit_only_the_first() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root) = worker_runtime_fixture().await;
+    let (first, release) = spawn_paused_in_git(&manager, "twin").await;
+    let error = joined(spawn_named(
+        &manager,
+        "twin",
+        WorkerCheckout::Existing(String::new()),
+    ))
+    .await
+    .err()
+    .unwrap();
+    assert!(format!("{error:#}").contains("already in use"), "{error:#}");
+    release.notify_one();
+    assert_eq!(joined(first).await.unwrap().session, "twin");
+    assert_eq!(
+        manager.task_store().all_tasks_async().await.unwrap().len(),
+        1
+    );
+    manager.stop("twin").await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn failed_git_inspection_releases_the_name_and_leaves_no_worktree() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root) = worker_runtime_fixture().await;
+    let mut operation = None;
+    let release = paused_at(&manager.worktree_inspection_pause, async {
+        operation = Some(spawn_named(&manager, "doomed", new_worker_checkout()));
+    })
+    .await;
+    // The requested branch appears while the spawn waits, so worktree creation refuses it.
+    assert!(
+        crate::test_support::git()
+            .arg("-C")
+            .arg(root.join("repo"))
+            .args(["branch", "worker-checkout"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    release.notify_one();
+    let error = joined(operation.unwrap()).await.err().unwrap();
+    assert!(format!("{error:#}").contains("already exists"), "{error:#}");
+    assert!(manager.reserved_worker_names().is_empty());
+    assert!(manager.worktree_records().worktrees.is_empty());
+    assert!(!new_checkout_path(&manager.config().await).exists());
+    assert!(
+        manager
+            .task_store()
+            .all_tasks_async()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(manager.config().await.session("doomed").is_none());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn cancelled_spawn_during_git_releases_the_name_and_removes_its_worktree() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root) = worker_runtime_fixture().await;
+    let (operation, release) = spawn_paused_in_git(&manager, "abandoned").await;
+    operation.abort();
+    assert!(operation.await.unwrap_err().is_cancelled());
+    assert!(manager.reserved_worker_names().is_empty());
+    // Allocation is owned and finishes; its unclaimed checkout is then removed.
+    release.notify_one();
+    let checkout = new_checkout_path(&manager.config().await);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !manager.worktree_records().worktrees.is_empty() || checkout.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("abandoned spawn must remove its new worktree");
+    assert!(
+        manager
+            .task_store()
+            .all_tasks_async()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(manager.live.read().await.is_empty());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn second_creation_of_an_allocating_checkout_path_is_refused() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root) = worker_runtime_fixture().await;
+    let worktrees = Worktrees::new(&crate::application::Application::from_runtime(&manager));
+    let request = || WorktreeRequest {
+        project: "repo".into(),
+        name: "shared".into(),
+        ..Default::default()
+    };
+    let mut first = None;
+    let release = paused_at(&manager.worktree_allocation_pause, async {
+        let (worktrees, request) = (worktrees.clone(), request());
+        first = Some(tokio::spawn(async move {
+            worktrees.create_worktree(request).await
+        }));
+    })
+    .await;
+    let error = worktrees.create_worktree(request()).await.unwrap_err();
+    assert!(format!("{error:#}").contains("already"), "{error:#}");
+    release.notify_one();
+    let created = joined(first.unwrap()).await.unwrap();
+    let records = manager.worktree_records().worktrees;
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].id, created.id);
+    assert!(Path::new(&created.path).is_dir());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn remove_and_rename_refuse_a_checkout_that_a_spawn_is_allocating() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root) = worker_runtime_fixture().await;
+    let (operation, release) = spawn_paused_in_git(&manager, "builder").await;
+    let id = manager.worktree_records().worktrees[0].id.clone();
+    let worktrees = Worktrees::new(&crate::application::Application::from_runtime(&manager));
+    let removal = worktrees
+        .remove_worktree("repo".into(), id.clone())
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{removal:#}").contains("still being created"),
+        "{removal:#}"
+    );
+    let rename = worktrees
+        .rename_worktree("repo".into(), id.clone(), "renamed".into())
+        .await
+        .unwrap_err();
+    assert!(format!("{rename:#}").contains("only ready"), "{rename:#}");
+    release.notify_one();
+    let spawned = joined(operation).await.unwrap();
+    let session = manager.session_cfg(&spawned.session).await.unwrap();
+    assert_eq!(session.worktree, id);
+    assert!(new_checkout_path(&manager.config().await).is_dir());
+    manager.stop(&spawned.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
 }

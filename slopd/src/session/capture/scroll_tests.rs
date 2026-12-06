@@ -286,3 +286,16 @@ async fn capture_ahead_of_the_committed_screen_still_returns_history() {
     assert!(reply.history > committed.history);
     assert_eq!(reply.scrolled - committed.scrolled, 2);
 }
+
+#[tokio::test]
+async fn scroll_between_size_publication_and_mirror_resize_pairs_no_rows() {
+    let m = fixture(b"one\r\ntwo\r\nthree\r\nfour\r\nfive").await;
+    {
+        let mut live = m.live.write().await;
+        let row = live.get_mut("agent").unwrap();
+        (row.cols, row.rows) = (20, 5);
+        row.capture.sizing = true;
+    }
+    assert!(m.scroll_capture("agent", 1, 1).await.is_none());
+    assert!(m.scroll_cache.lock().unwrap().is_empty());
+}

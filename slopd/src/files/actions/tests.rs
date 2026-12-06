@@ -78,3 +78,20 @@ fn file_action_paths_keep_dollar_and_tilde_filenames_literal() {
         assert_eq!(project_action_path(&project, &raw).unwrap(), file, "{name}");
     }
 }
+
+#[test]
+fn file_action_paths_expand_a_leading_tilde_like_other_root_file_routes() {
+    let home = dirs::home_dir().expect("tests need a home directory");
+    assert_eq!(absolute_path("~").unwrap(), normalize_path(&home));
+    assert_eq!(
+        absolute_path("~/src/main.rs").unwrap(),
+        normalize_path(&home.join("src/main.rs"))
+    );
+    let project = ProjectCfg {
+        name: "home".into(),
+        dir: "~".into(),
+        ..Default::default()
+    };
+    let inside = project_action_path(&project, "~/slopd-action-tilde-missing").unwrap();
+    assert!(inside.ends_with("slopd-action-tilde-missing"));
+}

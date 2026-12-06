@@ -23,6 +23,7 @@ pub(crate) fn router(m: App) -> Router {
         .merge(root_routes(m.clone()))
         .merge(root_io_routes(m.clone()))
         .merge(followup_routes())
+        .merge(worker_routes())
         .with_state(m)
 }
 
@@ -49,8 +50,14 @@ fn scoped_routes(m: App) -> Router<App> {
         .route(routes::SESSION_READER_PINNED, put(set_reader_pinned))
         .route(routes::SESSION_STATE_RESET, post(reset_state))
         .route(routes::SPAWNABLE_TEMPLATES, get(list_spawnable_templates))
-        .route(routes::WORKERS, post(spawn_worker))
         .layer(middleware::from_fn_with_state(m, scoped_request))
+}
+
+// Worker spawns and worktree creation take the boundary per stage, never across Git.
+fn worker_routes() -> Router<App> {
+    Router::new()
+        .route(routes::WORKERS, post(spawn_worker))
+        .route(routes::WORKTREES, post(create_worktree))
 }
 
 fn snapshot_routes(m: App) -> Router<App> {
@@ -87,7 +94,7 @@ fn shared_routes(m: App) -> Router<App> {
             get(one_task).post(update_task).delete(remove_task),
         )
         .route(routes::WORKTREE_PREVIEW, post(preview_worktree))
-        .route(routes::WORKTREES, get(list_worktrees).post(create_worktree))
+        .route(routes::WORKTREES, get(list_worktrees))
         .layer(middleware::from_fn_with_state(m, shared_request))
 }
 

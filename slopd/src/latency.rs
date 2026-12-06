@@ -85,29 +85,28 @@ impl Pending {
                 ) < TTL_US
         });
     }
+    /// Each trace rides only on the first frame captured after its dispatch.
     pub(crate) fn capture(&mut self, run: u64, seq: u64, at: u64) -> Vec<InputTiming> {
         self.prune(run, at);
-        self.entries
-            .iter()
-            .filter_map(|(_, trace)| {
-                let mut t = trace
-                    .timing
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner());
-                // Do not correlate input dispatched while an older capture was being classified.
-                if t.tmux_us == 0 || t.tmux_us > at {
-                    return None;
-                }
-                if t.first_capture_us == 0 {
-                    t.first_capture_us = at;
-                    t.first_seq = seq;
-                }
-                let mut result = t.clone();
-                result.run_id = run;
-                result.capture_us = at;
-                Some(result)
-            })
-            .collect()
+        let mut captured = Vec::new();
+        self.entries.retain(|(_, trace)| {
+            let mut t = trace
+                .timing
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            // Do not correlate input dispatched while an older capture was being classified.
+            if t.tmux_us == 0 || t.tmux_us > at {
+                return true;
+            }
+            t.first_capture_us = at;
+            t.first_seq = seq;
+            let mut result = t.clone();
+            result.run_id = run;
+            result.capture_us = at;
+            captured.push(result);
+            false
+        });
+        captured
     }
 }
 

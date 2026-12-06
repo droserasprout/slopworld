@@ -100,10 +100,6 @@ impl<'a> Coordinator<'a> {
         Ok(result)
     }
 
-    async fn create(&self, request: &WorktreeRequest) -> Result<Worktree> {
-        let prepared = self.prepare_worktree(request).await?;
-        self.finish_worktree_creation(prepared).await
-    }
     async fn remove(&self, project: &str, id: &str) -> Result<()> {
         let mut removal = self.prepare_worktree_removal(project, id).await?;
         removal.record_intent(self.runtime).await?;
@@ -162,9 +158,8 @@ impl<'a> Coordinator<'a> {
         }
         Ok(updated)
     }
-    async fn prepare_worktree(&self, q: &WorktreeRequest) -> Result<PreparedWorktree> {
-        // Accepted projects already own a durable identity. Worktree creation
-        // only reads it while holding the shared session and worktree guards.
+    /// Git reads with no guard held; recording rechecks everything that can change meanwhile.
+    async fn inspect_worktree(&self, q: &WorktreeRequest) -> Result<PreparedWorktree> {
         let project = self
             .runtime
             .config()
@@ -233,21 +228,24 @@ impl<'a> Coordinator<'a> {
             },
         })
     }
-    async fn finish_worktree_creation(&self, prepared: PreparedWorktree) -> Result<Worktree> {
-        let PreparedWorktree {
-            root,
-            project,
-            branch,
-            base,
-            mut worktree,
-        } = prepared;
+
+    /// Under the catalog guard: the `Allocating` record claims the identity and path, and
+    /// keeps other worktree operations off the checkout while Git runs unguarded.
+    async fn record_allocation(&self, prepared: &mut PreparedWorktree) -> Result<()> {
+        let worktree = &mut prepared.worktree;
+        let cfg = self.runtime.config().await;
+        if cfg.projects.iter().all(|p| p.id != worktree.project_id) {
+            bail!("project {} changed", prepared.project.name);
+        }
         let mut directories = CreatedDirectories::default();
         let mut store = self.runtime.worktree_records();
-        if store
-            .worktrees
-            .iter()
-            .any(|registered| registered.path == worktree.path)
-        {
+        let registered = |store: &Store, w: &Worktree| {
+            store
+                .worktrees
+                .iter()
+                .any(|registered| registered.path == w.path || registered.id == w.id)
+        };
+        if registered(&store, worktree) {
             bail!("checkout already registered");
         }
         if worktree.managed {
@@ -258,26 +256,23 @@ impl<'a> Coordinator<'a> {
             )
             .await?;
             worktree.path = path.to_string_lossy().into_owned();
-            if store
-                .worktrees
-                .iter()
-                .any(|registered| registered.path == worktree.path)
-            {
+            if registered(&store, worktree) {
                 bail!("checkout already registered");
             }
         }
-        let path = Path::new(&worktree.path);
         store.worktrees.push(worktree.clone());
         self.runtime.save_worktree_records(&store).await?;
         // The allocating record now owns crash recovery for this directory.
         directories.commit();
+        Ok(())
+    }
 
-        let result = if worktree.managed {
-            crate::worktrees::allocate(&root, path, &branch, &base).await
-        } else {
-            Ok(())
-        }
-        .and_then(|()| crate::sandbox::cache::reconcile(&project, path));
+    /// Under the catalog guard: only this creation changes its `Allocating` record.
+    async fn publish_allocation(
+        &self,
+        mut worktree: Worktree,
+        result: Result<()>,
+    ) -> Result<Worktree> {
         worktree.phase = if result.is_ok() {
             WorktreePhase::Ready
         } else {
@@ -287,11 +282,13 @@ impl<'a> Coordinator<'a> {
             .err()
             .map(|error| format!("{error:#}"))
             .unwrap_or_default();
-        *store
+        let mut store = self.runtime.worktree_records();
+        let record = store
             .worktrees
-            .last_mut()
-            .ok_or_else(|| anyhow!("created worktree disappeared before publication"))? =
-            worktree.clone();
+            .iter_mut()
+            .find(|w| w.id == worktree.id && w.phase == WorktreePhase::Allocating)
+            .ok_or_else(|| anyhow!("created worktree disappeared before publication"))?;
+        *record = worktree.clone();
         self.runtime.save_worktree_records(&store).await?;
         self.runtime.publish_projects().await;
         if !worktree.error.is_empty() {
@@ -320,6 +317,9 @@ impl<'a> Coordinator<'a> {
             .get(index)
             .ok_or_else(|| anyhow!("no removable worktree {id}"))?
             .clone();
+        if worktree.phase == WorktreePhase::Allocating {
+            bail!("Worktree {id} is still being created.");
+        }
         if worktree.phase == WorktreePhase::Relocating {
             bail!(
                 "Repair the interrupted relocation before removing this worktree: {}",
@@ -485,6 +485,19 @@ impl Worktrees {
         project: &str,
         revision: &str,
     ) -> Result<String> {
+        let checkout = self
+            .worktree_base_checkout(caller, project, revision)
+            .await?;
+        crate::worktrees::inspection::resolve_commit(&checkout, revision).await
+    }
+
+    /// The checkout whose revision a new worktree starts from; resolving it is separate Git I/O.
+    pub(crate) async fn worktree_base_checkout(
+        &self,
+        caller: &str,
+        project: &str,
+        revision: &str,
+    ) -> Result<PathBuf> {
         let cfg = self.configuration().config().await;
         let project = cfg
             .project(project)
@@ -495,8 +508,7 @@ impl Worktrees {
             String::new()
         };
         let project = self.sessions.resolve_worktree(project, &selected).await?;
-        crate::worktrees::inspection::resolve_commit(Path::new(&expand(&project.dir)), revision)
-            .await
+        Ok(PathBuf::from(expand(&project.dir)))
     }
 
     pub(crate) async fn worktree_list(
@@ -507,11 +519,59 @@ impl Worktrees {
     }
 
     pub(crate) async fn create_worktree(&self, q: WorktreeRequest) -> Result<Worktree> {
+        self.create_admitted_worktree(q, || async { Ok(()) }).await
+    }
+
+    /// Inspect and allocate with no session boundary; record and publish briefly under the
+    /// shared boundary and catalog guard. `admit` rechecks the requester before recording.
+    /// Owned: once recorded, cancellation cannot strand an `Allocating` record.
+    pub(crate) async fn create_admitted_worktree<A, F>(
+        &self,
+        q: WorktreeRequest,
+        admit: A,
+    ) -> Result<Worktree>
+    where
+        A: Fn() -> F + Send + Sync + 'static,
+        F: std::future::Future<Output = Result<()>> + Send,
+    {
         self.configuration().reload_if_changed().await;
         let manager = self.clone();
-        Box::pin(self.sessions.owned_session_read_operation(async move {
-            let _lock = manager.workspace.worktrees.mutation.lock().await;
-            Coordinator::new(&manager).create(&q).await
+        Box::pin(self.sessions.owned_staged_operation(async move {
+            let coordinator = Coordinator::new(&manager);
+            #[cfg(test)]
+            test_pause(&manager.sessions.worktree_inspection_pause).await;
+            let mut prepared = coordinator.inspect_worktree(&q).await?;
+            manager
+                .sessions
+                .session_read_operation(async {
+                    admit().await?;
+                    let _lock = manager.workspace.worktrees.mutation.lock().await;
+                    coordinator.record_allocation(&mut prepared).await
+                })
+                .await?;
+            #[cfg(test)]
+            test_pause(&manager.sessions.worktree_allocation_pause).await;
+            let PreparedWorktree {
+                root,
+                project,
+                branch,
+                base,
+                worktree,
+            } = prepared;
+            let path = Path::new(&worktree.path);
+            let result = if worktree.managed {
+                crate::worktrees::allocate(&root, path, &branch, &base).await
+            } else {
+                Ok(())
+            }
+            .and_then(|()| crate::sandbox::cache::reconcile(&project, path));
+            manager
+                .sessions
+                .session_read_operation(async {
+                    let _lock = manager.workspace.worktrees.mutation.lock().await;
+                    coordinator.publish_allocation(worktree, result).await
+                })
+                .await
         }))
         .await
     }
@@ -552,5 +612,16 @@ impl crate::application::worktrees::Catalog for Worktrees {
     }
     fn worktree_records(&self) -> Store {
         self.workspace.configuration.records.worktrees()
+    }
+}
+
+#[cfg(test)]
+async fn test_pause(
+    slot: &std::sync::Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+) {
+    let pause = slot.lock().unwrap().take();
+    if let Some((reached, release)) = pause {
+        reached.notify_one();
+        release.notified().await;
     }
 }

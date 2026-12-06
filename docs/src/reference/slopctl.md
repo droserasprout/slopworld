@@ -19,9 +19,11 @@ See [Remote connection](../installation/linux.md#remote-connection) for setup.
 
 For one command, use `slopctl --endpoint tank status`. The default
 `--endpoint local` can be omitted.
-`--sidecar` uses the catalog under `<CONFIG>/sidecar/`; `--endpoint`,
-`SLOPD_URL`, and `SLOPD_ENDPOINT` override it. Local commands (`logs`,
-`completions`, and `paths` except `paths endpoint`) reject `--endpoint`.
+`--sidecar` selects the paths, descriptor and logs under `<CONFIG>/sidecar/`.
+`--endpoint NAME` still picks a saved peer, and `SLOPD_ENDPOINT` relocates the
+sidecar descriptor. `SLOPD_URL` with `--sidecar` is an error rather than a silent
+override. `completions` rejects both flags; `logs` and `paths` other than
+`paths endpoint` reject `--endpoint`.
 `slopctl peers` continues to list live daemon sessions.
 
 Use scoped credentials for agents; see [Agent collaboration](../agents/agent-collaboration.md)
@@ -90,8 +92,8 @@ and appends a notice asking the worker to `accept`, then `finish` or `fail` it;
 before taking up the reopened task, the earlier result stays. Follow-ups from other
 sessions never reopen a task. Delivery requires a running agent.
 Use `slopctl task cancel ID` to cancel a task. Parents with task cancellation permission can cancel their unfinished
-worker tasks, including working tasks; ordinary recipients can cancel queued or
-accepted tasks. Cancellation does not stop the worker process.
+worker tasks, including working tasks; root can cancel any unfinished task; ordinary
+recipients can cancel queued or accepted tasks. Cancellation does not stop the worker process.
 Use `slopctl task remove ID` to remove a terminal task.
 Use `slopctl task prune` to remove multiple terminal tasks. If a disk operation fails,
 completed removals remain committed. The result reports committed, failed, and

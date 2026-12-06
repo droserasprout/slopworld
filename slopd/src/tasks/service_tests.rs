@@ -180,6 +180,9 @@ fn canceled_retry_cannot_bypass_authority_or_status_prevalidation() {
         .update("agent", "agent", &b.id, Status::Working, None)
         .unwrap();
     f.tasks
+        .update("agent", "agent", &b.id, Status::Done, None)
+        .unwrap();
+    f.tasks
         .cancel_many("host", "host", &[a.id.clone(), b.id.clone()], true)
         .unwrap_err();
     assert_eq!(f.tasks.get("agent", &a.id).unwrap().status, Status::Queued);
@@ -189,6 +192,25 @@ fn canceled_retry_cannot_bypass_authority_or_status_prevalidation() {
     f.tasks
         .cancel_many("stranger", "stranger", &[a.id], false)
         .unwrap_err();
+}
+
+#[test]
+fn forced_cancel_covers_working_tasks_that_are_not_workers() {
+    let mut f = Fixture::new();
+    let task = f.create("working");
+    f.tasks
+        .update("agent", "agent", &task.id, Status::Working, None)
+        .unwrap();
+    f.tasks
+        .cancel_many("agent", "agent", std::slice::from_ref(&task.id), false)
+        .unwrap_err();
+    f.tasks
+        .cancel_many("host", "host", std::slice::from_ref(&task.id), true)
+        .unwrap();
+    assert_eq!(
+        f.tasks.get("agent", &task.id).unwrap().status,
+        Status::Canceled
+    );
 }
 
 #[test]
@@ -919,4 +941,27 @@ fn failed_followup_delivery_restores_the_result_unless_the_worker_moved_on() {
         f.tasks.get("host", &task.id).unwrap().status,
         Status::Accepted
     );
+}
+
+#[test]
+fn revision_moves_with_every_listed_change_and_never_repeats_after_a_reload() {
+    let mut f = Fixture::new();
+    let task = f.create("first");
+    let created = f.tasks.revision();
+    f.tasks.all();
+    f.tasks
+        .update("host", "host", &task.id, Status::Done, None)
+        .unwrap_err();
+    assert_eq!(f.tasks.revision(), created, "reads and rejections");
+    f.tasks
+        .update("agent", "agent", &task.id, Status::Done, None)
+        .unwrap();
+    let finished = f.tasks.revision();
+    assert_ne!(finished, created);
+    f.tasks.remove("host", &task.id, false).unwrap();
+    assert_ne!(f.tasks.revision(), finished);
+    f.create("second");
+    // Counters restart with the process, so a reload must not reuse a revision.
+    let reloaded = Tasks::load_records(&f.root).unwrap();
+    assert_ne!(reloaded.revision(), f.tasks.revision());
 }

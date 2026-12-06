@@ -38,6 +38,10 @@ The package leaves per-user configuration and sessions intact.
 A user unit under ~/.config/systemd/user takes precedence over the packaged
 unit; remove a previous source installation's unit before enabling this one.
 
+The daemon finds agent CLIs on the systemd user manager's PATH, which does
+not include ~/.local/bin. Install agent CLIs system-wide, or add their directory
+in ~/.config/environment.d (see the Linux installation page).
+
 Auto pages with bat through less and edits with micro, from the recommended bat,
 less, and micro packages. Without them, Auto pages with more and edits with
 nano, vim, or vi. The optional moor pager is an explicit choice. Explicit tools

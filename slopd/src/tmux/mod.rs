@@ -1,5 +1,6 @@
 //! tmux session transport and recovery metadata. `server` owns startup and readiness.
 
+mod commands;
 pub(crate) mod control;
 mod ncspot;
 mod server;
@@ -44,6 +45,8 @@ const WORKER_STATE: &str = "@slopworld_worker_state";
 const READER_METADATA: &str = "@slopworld_reader";
 const TEMPORARY_AGENT_CONFIG: &str = "@slopworld_temporary_agent_config";
 const AGENT_STATE: &str = "@slopworld_state_id";
+/// Larger pastes load through the process path's stdin instead of one control line.
+const CONTROL_PASTE_LIMIT: usize = 4096;
 // tmux otherwise counts newer emoji modifiers as separate wide characters (for example
 // 🤝🏻 occupies four cells and 🫱🏻‍🫲🏼 six). Its emoji grapheme handling collapses the
 // complete sequence to two cells when modifiers have zero width.
@@ -76,6 +79,7 @@ struct RenameTestControls {
 pub struct Tmux {
     socket: String,
     verbatim_paste: Arc<tokio::sync::OnceCell<bool>>,
+    commands: Arc<commands::CommandClient>,
     #[cfg(test)]
     rename_test: Arc<Mutex<RenameTestControls>>,
     #[cfg(test)]
@@ -124,6 +128,22 @@ pub struct Screen {
     pub alt_screen: bool,
 }
 
+impl Screen {
+    /// `lines` are the captured rows without the final newline; `metadata` answers `CAPTURE_FORMAT`.
+    pub(crate) fn from_capture(lines: Vec<String>, metadata: &str) -> Self {
+        let metadata = CaptureMetadata::parse(metadata);
+        Self {
+            bracketed_paste: metadata.bracketed_paste,
+            mouse: metadata.mouse,
+            lines,
+            cx: metadata.cx,
+            cy: metadata.cy,
+            title: metadata.title,
+            alt_screen: metadata.alt_screen,
+        }
+    }
+}
+
 /// Application mouse tracking and encoding retained by the surviving pane.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct MouseModes {
@@ -155,6 +175,7 @@ impl Tmux {
         Self {
             socket: socket.into(),
             verbatim_paste: Arc::default(),
+            commands: Arc::default(),
             #[cfg(test)]
             rename_test: Arc::default(),
             #[cfg(test)]
@@ -221,6 +242,31 @@ impl Tmux {
             );
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    /// Input runs on the persistent control client; a request it never started runs as
+    /// its own tmux process instead.
+    async fn run_input(&self, session: &str, args: &[&str]) -> Result<String> {
+        let command: Vec<&[u8]> = args.iter().map(|arg| arg.as_bytes()).collect();
+        match self
+            .commands
+            .run(&self.socket_args(), session, &[&command])
+            .await
+        {
+            commands::Delivery::Replied(result) => result,
+            commands::Delivery::NotSent => {
+                self.note_input_fallback();
+                self.run(args).await
+            }
+        }
+    }
+
+    fn note_input_fallback(&self) {
+        #[cfg(test)]
+        self.commands
+            .test
+            .fallbacks
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// tmux exits non-zero when the server isn't running yet, which is not an error.
@@ -933,20 +979,29 @@ impl Tmux {
             .await
             .unwrap_or_default();
 
-        let metadata = CaptureMetadata::parse(&pos);
-
         // Drop the trailing newline to avoid an extra row shifting content above the cursor.
         let body = body.strip_suffix('\n').unwrap_or(&body);
+        Ok(Screen::from_capture(
+            body.split('\n').map(str::to_string).collect(),
+            &pos,
+        ))
+    }
 
-        Ok(Screen {
-            bracketed_paste: metadata.bracketed_paste,
-            mouse: metadata.mouse,
-            lines: body.split('\n').map(str::to_string).collect(),
-            cx: metadata.cx,
-            cy: metadata.cy,
-            title: metadata.title,
-            alt_screen: metadata.alt_screen,
-        })
+    /// The same snapshot as `capture`, as one control-client command line. Its two reply
+    /// blocks (rows, then `display-message` metadata) feed `Screen::from_capture`.
+    pub(crate) fn capture_command(name: &str, history: u32) -> String {
+        // tmux parses single quotes like a shell; `'\''` keeps a quote in the name.
+        let quote = |text: &str| format!("'{}'", text.replace('\'', r"'\''"));
+        let target = quote(&pane_target(name));
+        let start = if history > 0 {
+            format!(" -S -{history}")
+        } else {
+            String::new()
+        };
+        format!(
+            "capture-pane -p -e -t {target}{start} ; display-message -p -t {target} {}\n",
+            quote(titles::CAPTURE_FORMAT)
+        )
     }
 
     /// Use a PTY so the control client's standard streams pass `isatty`.
@@ -1071,13 +1126,16 @@ impl Tmux {
             // Non-UTF-8 tmux clients sanitize embedded newlines to underscores.
             // Use a printable separator; the key mode cannot contain a colon.
             let mode = self
-                .run(&[
-                    "display-message",
-                    "-p",
-                    "-t",
-                    &target,
-                    "#{pane_key_mode}:#{pane_current_command}",
-                ])
+                .run_input(
+                    name,
+                    &[
+                        "display-message",
+                        "-p",
+                        "-t",
+                        &target,
+                        "#{pane_key_mode}:#{pane_current_command}",
+                    ],
+                )
                 .await?;
             let (mode, command) = mode
                 .trim_end_matches('\n')
@@ -1095,7 +1153,7 @@ impl Tmux {
                 key.as_str()
             }
         }));
-        self.run(&args).await?;
+        self.run_input(name, &args).await?;
         Ok(())
     }
 
@@ -1106,7 +1164,7 @@ impl Tmux {
         let hexes: Vec<String> = bytes.iter().map(|b| format!("{b:02x}")).collect();
         let mut args: Vec<&str> = vec!["send-keys", "-t", &target, "-H"];
         args.extend(hexes.iter().map(String::as_str));
-        self.run(&args).await?;
+        self.run_input(name, &args).await?;
         Ok(())
     }
 
@@ -1137,13 +1195,32 @@ impl Tmux {
             .await?;
         let buf = format!("slopworld-{name}");
         let target = pane_target(name);
+        let flags: &[&str] = match (*verbatim, bracketed) {
+            (true, true) => &["-S", "-p"],
+            (true, false) => &["-S"],
+            (false, true) => &["-p"],
+            (false, false) => &[],
+        };
+        let mut paste = vec!["paste-buffer", "-d", "-r", "-b", &buf, "-t", &target];
+        paste.extend(flags);
+        // Typed text is small; larger pastes stream through stdin below.
+        if !bytes.is_empty() && bytes.len() <= CONTROL_PASTE_LIMIT {
+            let set: &[&[u8]] = &[b"set-buffer", b"-b", buf.as_bytes(), b"--", bytes];
+            let paste: Vec<&[u8]> = paste.iter().map(|arg| arg.as_bytes()).collect();
+            match self
+                .commands
+                .run(&self.socket_args(), name, &[set, &paste])
+                .await
+            {
+                commands::Delivery::Replied(result) => return result.map(drop),
+                commands::Delivery::NotSent => self.note_input_fallback(),
+            }
+        }
         let mut child = Command::new("tmux")
             .args(self.socket_args())
             .args(["load-buffer", "-b", buf.as_str(), "-"])
             .arg(";")
-            .args(["paste-buffer", "-d", "-r", "-b", &buf, "-t", &target])
-            .args(if *verbatim { &["-S"][..] } else { &[] })
-            .args(if bracketed { &["-p"][..] } else { &[] })
+            .args(&paste)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())

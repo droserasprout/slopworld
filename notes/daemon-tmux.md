@@ -6,10 +6,19 @@ and their recovery format. [Daemon replacement](daemon-redeploy.md)
 keeps server lifetime separate from the daemon.
 
 Terminal input must stay data at the tmux boundary: `--` does not disable tmux's
-command-separator parsing. Literal keys travel through a buffer loaded from stdin,
+command-separator parsing. Literal keys travel through a paste buffer,
 without bracketed-paste markers; named-key batches reject trailing semicolons before
 dispatch. Byte input uses hexadecimal arguments. Application paste alone requests
 bracketed-paste wrapping according to the pane's current mode.
+
+Input commands (`send-keys`, literal text and pastes up to 4 KiB via `set-buffer`)
+run on one persistent `tmux -C` client per `Tmux` handle (`tmux/commands.rs`),
+attached to a target session with `ignore-size,no-output` (it counts as an attached
+client there) and restarted on demand. A client that exits without answering
+holds input on the process path for 2 s, doubling to 60 s, until a start succeeds.
+Every argument is octal-quoted, so the control parser sees data only. A request
+whose command never reached `%begin` falls back to a tmux process; one that began
+and lost its client fails instead, so keystrokes are never sent twice.
 
 The private server permits application window titles (`allow-rename`). Server hooks
 retain the latest title source in a window option, so recovery chooses between

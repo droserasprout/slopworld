@@ -1,4 +1,5 @@
 # Release settings, imported only by the root justfile.
+# CONTAINER and CONTAINER_*_ARGS are shell words; tools.release.container parses them.
 export CONTAINER_BUILD_ARGS := env("CONTAINER_BUILD_ARGS", '')
 export CONTAINER_RUN_ARGS := env("CONTAINER_RUN_ARGS", '')
 export CONTAINER := env("CONTAINER", 'podman')

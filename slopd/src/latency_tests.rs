@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn correlation_survives_coalescing_and_rejects_old_capture_and_run() {
+fn a_trace_rides_only_the_first_frame_captured_after_dispatch_in_its_run() {
     let trace = Arc::new(InputTrace::new("0123456789abcdef0123456789abcdef", now()));
     let start = trace.timing.lock().unwrap().received_us;
     trace.timing.lock().unwrap().tmux_us = start + 10;
@@ -9,13 +9,19 @@ fn correlation_survives_coalescing_and_rejects_old_capture_and_run() {
     pending.add(7, trace);
     assert!(pending.capture(7, 1, start + 9).is_empty());
     let first = pending.capture(7, 2, start + 20);
+    assert_eq!(first.len(), 1);
     assert_eq!(first[0].first_seq, 2);
-    let next = pending.capture(7, 4, start + 40);
-    assert_eq!(next[0].first_seq, 2);
-    assert_eq!(next[0].first_capture_us, start + 20);
-    assert_eq!(next[0].capture_us, start + 40);
-    assert_eq!(next[0].run_id, 7);
+    assert_eq!(first[0].first_capture_us, start + 20);
+    assert_eq!(first[0].capture_us, start + 20);
+    assert_eq!(first[0].run_id, 7);
+    assert!(pending.capture(7, 4, start + 40).is_empty());
+    assert!(pending.entries.is_empty());
+
+    let restarted = Arc::new(InputTrace::new("0123456789abcdef0123456789abcdef", now()));
+    restarted.timing.lock().unwrap().tmux_us = start + 10;
+    pending.add(7, restarted);
     assert!(pending.capture(8, 5, start + 50).is_empty());
+    assert!(pending.entries.is_empty());
 }
 
 #[test]

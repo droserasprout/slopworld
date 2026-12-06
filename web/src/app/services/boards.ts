@@ -37,6 +37,13 @@ export interface PictureHold {
   release(): void;
 }
 
+/** Read the boards, keeping the held catalog when the daemon reports its revision current. */
+async function conditionalRead(hub: Hub, resource: Resource<BoardCatalog>, task?: string): Promise<BoardCatalog> {
+  const held = resource.value.get();
+  const reply = await hub.call("boards", "GET", { query: { task, since: held?.revision || undefined } });
+  return reply.unchanged && held ? held : reply;
+}
+
 export class BoardsService {
   readonly catalog: Resource<BoardCatalog>;
   readonly busy = new Value(false);
@@ -48,7 +55,7 @@ export class BoardsService {
   constructor(readonly hub: Hub) {
     this.catalog = new Resource<BoardCatalog>(hub, {
       refreshOn: ["projects"],
-      load: () => hub.call("boards", "GET"),
+      load: () => conditionalRead(hub, this.catalog),
     });
     // Attachment IDs belong to one daemon: another endpoint's pictures are not cached.
     hub.endpointIdentity?.subscribe(() => this.#dropPictures());
@@ -71,9 +78,9 @@ export class BoardsService {
   watchTask(task: string): { readonly value: Value<BoardCatalog | null>; release(): void } {
     let entry = this.#tasks.get(task);
     if (!entry) {
-      const resource = new Resource<BoardCatalog>(this.hub, {
+      const resource: Resource<BoardCatalog> = new Resource<BoardCatalog>(this.hub, {
         refreshOn: ["projects"],
-        load: () => this.hub.call("boards", "GET", { query: { task } }),
+        load: () => conditionalRead(this.hub, resource, task),
       });
       entry = { resource, release: resource.retain(), users: 0 };
       this.#tasks.set(task, entry);

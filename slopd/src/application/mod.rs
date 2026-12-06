@@ -56,6 +56,7 @@ pub(crate) struct Services {
     pub(crate) radio_listeners: Arc<crate::audio::relay::Listeners>,
     pub(crate) music: crate::music::Music,
     usage: RwLock<crate::usage::Snapshot>,
+    usage_viewers: tokio::sync::watch::Sender<usize>,
     events: EventPublisher,
 }
 
@@ -111,6 +112,7 @@ impl Services {
             radio_listeners: Arc::default(),
             music: crate::music::Music::new(tmux),
             usage: RwLock::new(Default::default()),
+            usage_viewers: tokio::sync::watch::Sender::new(0),
         }
     }
 

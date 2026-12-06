@@ -921,3 +921,70 @@ async fn osc52_is_published_once_for_watched_current_readers_including_on_exit()
         "replaced readers cannot change the clipboard"
     );
 }
+
+#[tokio::test]
+async fn reattached_mirror_neither_loses_nor_repeats_output_around_its_snapshot() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
+    // A quote and tmux syntax in the name exercise the in-band command's quoting.
+    let name = "fence'#$x;y";
+    let rows = 60;
+    manager
+        .tmux
+        .spawn(
+            name,
+            "/tmp",
+            20,
+            rows,
+            &[
+                "bash".into(),
+                "-c".into(),
+                "i=0; while :; do echo $i; i=$((i+1)); sleep 0.002; done".into(),
+            ],
+            true,
+        )
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    // Output keeps arriving while the snapshot is taken; the seam must be continuous.
+    let AttachedControl {
+        mut child,
+        mut lines,
+        snapshot,
+        pending,
+    } = manager.attach_control(name, 20, rows).await.unwrap();
+    let mut emu = SessionEmu::new(20, rows);
+    seed_emulator(&mut emu, &snapshot.expect("tmux answers the capture"), rows);
+    let mut replayed = 0;
+    for line in pending.into_iter() {
+        replayed += usize::from(crate::tmux::control::parse_output(&line).is_some());
+        emu.feed(&crate::tmux::control::parse_output(&line).unwrap_or_default());
+    }
+    while replayed < 3 {
+        let line = tokio::time::timeout(Duration::from_secs(5), lines.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        if let Some(bytes) = crate::tmux::control::parse_output(&line) {
+            replayed += 1;
+            emu.feed(&bytes);
+        }
+    }
+    child.kill().await.unwrap();
+
+    let screen = emu.render().lines;
+    let mut numbers: Vec<u64> = screen
+        .iter()
+        // Rows carry SGR runs; the counter text has no `m`.
+        .filter_map(|line| line.rsplit('m').next().map(str::trim))
+        .filter(|line| !line.is_empty())
+        .map(|line| line.parse().unwrap_or_else(|_| panic!("{screen:?}")))
+        .collect();
+    // The newest line may still be partial.
+    numbers.pop();
+    assert!(numbers.len() > 10, "{numbers:?}");
+    for pair in numbers.windows(2) {
+        assert_eq!(pair[1], pair[0] + 1, "{numbers:?}");
+    }
+}

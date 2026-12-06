@@ -27,7 +27,7 @@ pub(crate) enum Command {
     styles = crate::cli_styles::styles(),
     about = "Delegate work and inspect SlopWorld diagnostics",
     version = env!("SLOPWORLD_VERSION"),
-    after_long_help = "Connection precedence: --endpoint, SLOPD_URL/SLOPD_TOKEN, SLOPD_ENDPOINT, local.\n--sidecar selects the sidecar's local descriptor and log sources; the sources above override its descriptor.\nSave peers with slopctl endpoint add NAME [URL]; list them with slopctl endpoint list.\nSLOPWORLD_SESSION identifies the caller (default: host; requires the root token).\nSLOPWORLD_PROJECT supplies the default for --project.\nSLOPWORLD_TASK_ID supplies the current task ID.\n\nKeep the task ID returned by task delegate or worker spawn, then run task wait ID.\nWait has no short timeout; do not poll task, inbox, or status while it waits."
+    after_long_help = "Connection precedence: --endpoint, SLOPD_URL/SLOPD_TOKEN, SLOPD_ENDPOINT, local.\n--sidecar selects the sidecar's paths, descriptor and logs; SLOPD_ENDPOINT relocates that descriptor, and SLOPD_URL is refused with it.\ncompletions takes neither flag; logs and paths other than paths endpoint refuse --endpoint.\nSave peers with slopctl endpoint add NAME [URL]; list them with slopctl endpoint list.\nSLOPWORLD_SESSION identifies the caller (default: host; requires the root token).\nSLOPWORLD_PROJECT supplies the default for --project.\nSLOPWORLD_TASK_ID supplies the current task ID.\n\nKeep the task ID returned by task delegate or worker spawn, then run task wait ID.\nWait has no short timeout; do not poll task, inbox, or status while it waits."
 )]
 struct Cli {
     /// Print JSON instead of human-readable output
@@ -337,6 +337,12 @@ pub(crate) fn parse_with_project(
         Mode::Native
     };
     let command = cli.command.resolve(task_id, mode)?;
+    if (cli.sidecar || cli.endpoint.is_some()) && matches!(command, Command::Completions { .. }) {
+        return Err(
+            "--sidecar and --endpoint select a daemon or its files; completions uses neither"
+                .into(),
+        );
+    }
     // Registration names its peer itself; listing reads every saved one.
     if cli.endpoint.is_some()
         && matches!(command, Command::EndpointAdd { .. } | Command::EndpointList)
@@ -347,7 +353,7 @@ pub(crate) fn parse_with_project(
     }
     if cli.endpoint.is_some()
         && match &command {
-            Command::Logs { .. } | Command::Completions { .. } => true,
+            Command::Logs { .. } => true,
             Command::Paths { name } => name != "endpoint",
             _ => false,
         }

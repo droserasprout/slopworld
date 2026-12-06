@@ -58,6 +58,8 @@ Release `slopd` embeds the web client. Packaging builds it with `client-bundle` 
 emptied `dist/web` and passes that path as `SLOPWORLD_DIST`; the build script fails when
 the named bundle has no `index.html`. Never package from `web/dist`: live deployments
 rebuild it in place (`SLOPWORLD_KEEP_DIST`) and it accumulates old hashed assets.
+Release `daemon-install` does the same into `target/release/web`; only direct cargo
+builds fall back to `web/dist`, with a warning.
 Packages have disjoint file ownership and retain coordinated versions. Each
 native product carries the SlopWorld `LICENSE` under its own documentation/license
 path; third-party [attribution](core-attribution.md) lives on the About page.
@@ -75,7 +77,8 @@ installer, checksums, notes and manifest. Local releases package amd64 only. The
 installer's asset names must match `publish.package_names`. The container image is
 multi-architecture and built
 by `.github/workflows/image.yml` (`just docker-image` locally).
-Packages leave user-service lifecycle to the user.
+Packages leave user-service lifecycle to the user. The packaged unit runs `/usr/bin/slopd`
+with the user manager's `PATH`; only the source-installed unit prepends its `BIN`.
 
 `bench/runner.py` owns build/run subprocesses.
 

@@ -44,6 +44,7 @@ rewriting the descriptor. Refusals end it. `wait` and `cancel` never default to
 Supervised cancellation checks the caller's current cancel scope against each target
 and carries that selection into the task store. It can cancel unfinished tasks,
 including ordinary working project tasks, without requiring sender participation.
+Root's forced cancel covers any unfinished task in the same way.
 Recipients can cancel only queued or accepted tasks, including through generic task updates.
 A recipient's update never returns a `done`/`failed` task to an unfinished status:
 a stray `progress` after `finish` would let the later worker exit fail the result.

@@ -285,6 +285,50 @@ describe("Board polling", () => {
       vi.useRealTimers();
     }
   });
+
+  it("keeps the held catalog while its revision is current and replaces it once it changes", async () => {
+    const daemon = { revision: "s-1", name: "First" };
+    const reads: string[] = [];
+    const hub = await connect((_method, url) => {
+      reads.push(url);
+      const since = new URL(url, "http://daemon").searchParams.get("since");
+      const reply =
+        since === daemon.revision
+          ? { revision: daemon.revision, unchanged: true }
+          : { revision: daemon.revision, boards: [{ id: "b", name: daemon.name }] };
+      return toBinary(BoardCatalogSchema, create(BoardCatalogSchema, reply));
+    });
+    const service = new BoardsService(hub);
+    const release = service.watch();
+    await service.catalog.refresh();
+    const held = service.catalog.value.get();
+    expect(reads.at(-1)).toBe("/api/boards");
+    expect(held?.boards[0]?.name).toBe("First");
+
+    await service.catalog.refresh();
+    expect(reads.at(-1)).toBe("/api/boards?since=s-1");
+    expect(service.catalog.value.get()).toBe(held);
+
+    // A restarted daemon keeps the stored revision, so the held catalog stays current.
+    hub.stop();
+    hub.start();
+    await Promise.resolve();
+    await service.catalog.refresh();
+    expect(reads.at(-1)).toBe("/api/boards?since=s-1");
+    expect(service.catalog.value.get()).toBe(held);
+
+    Object.assign(daemon, { revision: "s-2", name: "Second" });
+    await service.catalog.refresh();
+    expect(service.catalog.value.get()?.boards[0]?.name).toBe("Second");
+    expect(service.catalog.value.get()?.revision).toBe("s-2");
+
+    const watched = service.watchTask("t-1");
+    await vi.waitFor(() => expect(watched.value.get()?.revision).toBe("s-2"));
+    expect(reads.at(-1)).toBe("/api/boards?task=t-1");
+    watched.release();
+    release();
+    hub.stop();
+  });
 });
 
 describe("Library", () => {

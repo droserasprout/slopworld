@@ -5,7 +5,15 @@ const PROJECT: &str = "2222222222222222";
 const SIBLING: &str = "3333333333333333";
 #[tokio::test]
 async fn allocation_record_failure_removes_only_newly_created_directories() {
-    let manager = crate::session::test_manager(Config::default());
+    let manager = crate::session::test_manager(Config {
+        projects: vec![ProjectCfg {
+            id: PROJECT.into(),
+            name: "repo".into(),
+            dir: "/tmp".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
     let parent = manager.cfg_path().parent().unwrap().join("checkouts");
     let _fault = crate::paths::fail_writes(
         &manager
@@ -14,7 +22,7 @@ async fn allocation_record_failure_removes_only_newly_created_directories() {
             .unwrap()
             .join(format!("data/worktrees/{TREE}.toml")),
     );
-    let prepared = PreparedWorktree {
+    let mut prepared = PreparedWorktree {
         root: PathBuf::from("/tmp"),
         project: ProjectCfg::default(),
         branch: "new".into(),
@@ -32,7 +40,7 @@ async fn allocation_record_failure_removes_only_newly_created_directories() {
     };
     let worktrees = Worktrees::new(&crate::application::Application::from_runtime(&manager));
     Coordinator::new(&worktrees)
-        .finish_worktree_creation(prepared)
+        .record_allocation(&mut prepared)
         .await
         .unwrap_err();
     assert!(!parent.exists());

@@ -46,26 +46,50 @@ pub(crate) async fn list_worktrees(
     }))
 }
 
+/// Admission takes the shared boundary briefly; Git runs with no session boundary held.
 pub(crate) async fn create_worktree(
     State(m): State<App>,
     Extension(cap): Extension<Cap>,
+    generation: Option<Extension<crate::api::RootGeneration>>,
     headers: HeaderMap,
     Proto(q): Proto<wire::CreateWorktreeReq>,
 ) -> ApiResult<wire::Worktree> {
-    require_manage(&m, &cap).await?;
+    let generation = generation.map(|g| g.0.0);
     let mut q: crate::application::worktrees::WorktreeRequest = domain(q)?;
-    if !q.path.is_empty() && !cap.may_create() {
-        return Err(err(
-            StatusCode::FORBIDDEN,
-            "Only the root token can register an external checkout.",
-        ));
-    }
     let caller = worktree_principal(&cap, &headers)?;
-    q.project = Workers::new(&m)
-        .worker_project(&caller, &q.project)
-        .await
-        .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
-    let worktree = Box::pin(Worktrees::new(&m).create_worktree(q))
+    q.project = crate::application::Configuration::new(&m)
+        .session_read_request(async {
+            if !m.config_authority.still_admits(&cap, generation) {
+                return Err(err(StatusCode::UNAUTHORIZED, "capability revoked"));
+            }
+            require_manage(&m, &cap).await?;
+            if !q.path.is_empty() && !cap.may_create() {
+                return Err(err(
+                    StatusCode::FORBIDDEN,
+                    "Only the root token can register an external checkout.",
+                ));
+            }
+            Workers::new(&m)
+                .worker_project(&caller, &q.project)
+                .await
+                .map_err(|e| err(StatusCode::BAD_REQUEST, e))
+        })
+        .await?;
+    let admit = {
+        let (m, cap) = (m.clone(), cap.clone());
+        move || {
+            let (m, cap) = (m.clone(), cap.clone());
+            async move {
+                anyhow::ensure!(
+                    m.config_authority.still_admits(&cap, generation)
+                        && m.sessions.manage_worktrees_ok(&cap).await,
+                    "Worktree management is denied."
+                );
+                Ok(())
+            }
+        }
+    };
+    let worktree = Box::pin(Worktrees::new(&m).create_admitted_worktree(q, admit))
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     Ok(Proto(worktree_reply(worktree)))

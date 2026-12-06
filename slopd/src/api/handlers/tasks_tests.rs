@@ -18,6 +18,7 @@ async fn missing_template_worker_requests_are_rejected_before_task_creation() {
     let result = Box::pin(spawn_worker(
         axum::extract::State(manager.clone()),
         Extension(Cap::Root),
+        None,
         headers,
         Proto(wire::SpawnWorkerReq {
             body: Some("missing template".into()),
@@ -199,6 +200,7 @@ async fn completed_assignment_is_read_through_its_card_link_and_reverse_lookup()
         Extension(Cap::Root),
         Query(BoardFilter {
             task: Some(task.id.clone()),
+            since: None,
         }),
     )
     .await
@@ -226,7 +228,10 @@ async fn mailbox_visibility_and_global_operations_respect_principal() {
         State(m.clone()),
         Extension(scoped("alice")),
         caller("carol"),
-        Query(ListTasksQuery { all: false }),
+        Query(ListTasksQuery {
+            all: false,
+            since: None,
+        }),
     )
     .await
     .unwrap();
@@ -258,7 +263,10 @@ async fn mailbox_visibility_and_global_operations_respect_principal() {
             State(m.clone()),
             Extension(scoped("alice")),
             HeaderMap::new(),
-            Query(ListTasksQuery { all: true })
+            Query(ListTasksQuery {
+                all: true,
+                since: None
+            })
         )
         .await
         .unwrap_err()
@@ -281,11 +289,48 @@ async fn mailbox_visibility_and_global_operations_respect_principal() {
         State(m),
         Extension(Cap::Root),
         caller("host"),
-        Query(ListTasksQuery { all: true }),
+        Query(ListTasksQuery {
+            all: true,
+            since: None,
+        }),
     )
     .await
     .unwrap();
     assert_eq!(reply.tasks.len(), 2);
+}
+
+#[tokio::test]
+async fn complete_list_answers_unchanged_for_its_current_revision_only() {
+    let m = mailbox_manager();
+    mailbox_task(&m, "alice", "bob", "first").await.unwrap();
+    let list = |all: bool, since: Option<String>| {
+        let m = m.clone();
+        async move {
+            list_tasks(
+                State(m),
+                Extension(Cap::Root),
+                caller("host"),
+                Query(ListTasksQuery { all, since }),
+            )
+            .await
+            .unwrap()
+            .0
+        }
+    };
+    let first = list(true, None).await;
+    assert!(!first.unchanged && first.tasks.len() == 1);
+    let same = list(true, Some(first.revision.clone())).await;
+    assert!(same.unchanged && same.tasks.is_empty());
+    assert_eq!(same.revision, first.revision);
+
+    mailbox_task(&m, "carol", "dave", "second").await.unwrap();
+    let changed = list(true, Some(first.revision.clone())).await;
+    assert!(!changed.unchanged);
+    assert_eq!(changed.tasks.len(), 2);
+    assert_ne!(changed.revision, first.revision);
+    // A mailbox depends on the caller, so it is never conditional.
+    let mailbox = list(false, Some(changed.revision)).await;
+    assert!(!mailbox.unchanged && mailbox.revision.is_empty());
 }
 
 #[tokio::test]
@@ -707,6 +752,7 @@ async fn worker_checkout_options_are_rejected_without_creating_tasks() {
         let result = spawn_worker(
             State(manager.clone()),
             Extension(Cap::Root),
+            None,
             caller(crate::tasks::HOST),
             Proto(wire::SpawnWorkerReq {
                 template: Some("review".into()),
@@ -767,6 +813,7 @@ async fn worker_api_maps_checkouts_and_returns_committed_identity() {
             let Proto(reply) = spawn_worker(
                 State(manager.clone()),
                 Extension(Cap::Root),
+                None,
                 caller(crate::tasks::HOST),
                 Proto(wire::SpawnWorkerReq {
                     template: Some("review".into()),

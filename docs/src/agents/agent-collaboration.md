@@ -99,7 +99,7 @@ commands, statuses, and lifecycle.
 
 Tasks are shared by sender and recipient. Only the recipient can update an
 uncanceled task. Recipients can cancel queued or accepted tasks. The root token
-can cancel those and unfinished worker assignments through task details, the API, or
+can cancel any unfinished task through task details, the API, or
 `slopctl task cancel ID`. Agents with **Cancel tasks** permission can cancel
 unfinished tasks addressed to recipients within that scope, including ordinary
 working tasks without being a participant. Cancellation does not stop the process.

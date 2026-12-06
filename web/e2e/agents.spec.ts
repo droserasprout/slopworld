@@ -1,4 +1,4 @@
-// The entire fixture runs on global-setup's private daemon and tmux socket.
+// The entire fixture runs on this file's private daemon and tmux socket.
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import {
   ClientPreferencesSchema,

@@ -14,4 +14,4 @@ image-fedora: (_image-build 'fedora')
 [positional-arguments]
 [group('image')]
 _image-build what:
-    exec "$CONTAINER" build $CONTAINER_BUILD_ARGS -t "slopworld-$1-release" -f "packaging/$1/Dockerfile" "packaging/$1"
+    exec uv run --locked python -m tools.release.container build -t "slopworld-$1-release" -f "packaging/$1/Dockerfile" "packaging/$1"

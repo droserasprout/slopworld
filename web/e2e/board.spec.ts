@@ -32,7 +32,7 @@ async function setBoard(request: APIRequestContext, action: "enable-board" | "di
 
 const enableBoard = (page: Page) => setBoard(page.request, "enable-board");
 
-// Later specs see the shared project without a board; disabling keeps its cards.
+// Each test starts without a board; disabling keeps its cards.
 test.afterEach(({ request }) => setBoard(request, "disable-board"));
 
 /** Drag with real pointer moves, in steps, as a person would. */
