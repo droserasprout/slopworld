@@ -49,8 +49,8 @@ def run_ipc() -> None:
         )
 
 
-def build(suite: str = 'gamefree') -> None:
-    if suite in ('gamefree', 'daemon'):
+def build(suite: str = 'all') -> None:
+    if suite in ('all', 'daemon'):
         run(
             [
                 'cargo',
@@ -62,21 +62,21 @@ def build(suite: str = 'gamefree') -> None:
             ],
             cwd=ROOT / 'slopd',
         )
-    if suite in ('gamefree', 'ipc'):
+    if suite in ('all', 'ipc'):
         build_ipc()
 
 
 def run_suite(suite: str) -> None:
-    if suite in ('gamefree', 'daemon'):
+    if suite in ('all', 'daemon'):
         run([str(rust_binary(ROOT / 'slopd', 'slopd')), '--perf-bench'], cwd=ROOT / 'slopd')
-    if suite in ('gamefree', 'ipc'):
+    if suite in ('all', 'ipc'):
         run_ipc()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('build', 'run'))
-    parser.add_argument('suite', choices=('gamefree', 'daemon', 'ipc'), nargs='?', default='gamefree')
+    parser.add_argument('suite', choices=('all', 'daemon', 'ipc'), nargs='?', default='all')
     args = parser.parse_args()
     if args.action == 'build':
         build(args.suite)

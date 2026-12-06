@@ -97,9 +97,9 @@ def combined_run(directory, fallback):
     return records, sources
 
 
-def gamefree_environment(directory):
+def run_environment(directory):
     return {row["key"]: row["value"] for row in read(directory / "run.csv")
-            if row["suite"] == "gamefree" and row["phase"] == ""}
+            if row["suite"] == "all" and row["phase"] == ""}
 
 
 def metric_display(item, suite, metric, stat, unit):
@@ -144,8 +144,8 @@ def render(directory, baseline=None, mode="absolute", latest=False, fallback=Non
         raise ValueError("relative report needs a baseline run")
     if baseline and not old:
         raise ValueError(f"no metrics.csv measurements in baseline {baseline}")
-    current_environment = gamefree_environment(directory)
-    old_environment = gamefree_environment(baseline) if baseline else {}
+    current_environment = run_environment(directory)
+    old_environment = run_environment(baseline) if baseline else {}
     lines = ["# Latest benchmark report" if latest else "# Benchmark report"]
     if not latest:
         lines += ["", f"Run: `{directory.name}`."]

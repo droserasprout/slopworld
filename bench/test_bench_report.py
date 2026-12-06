@@ -58,7 +58,7 @@ class BenchReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             new, old = Path(directory) / "new", Path(directory) / "old"
             for target, values in ((old, (10, 12, 11)), (new, (8, 9, 10))):
-                report.data.add_metadata(target, "gamefree", "", {
+                report.data.add_metadata(target, "all", "", {
                     "build": "release", "system": "Linux", "machine": "x86_64",
                     "cpu_count": 16, "host": "same-host"})
                 for index, value in enumerate(values, 1):
@@ -73,13 +73,13 @@ class BenchReportTests(unittest.TestCase):
     def test_latest_report_has_stable_name_and_no_capture_dates(self):
         with tempfile.TemporaryDirectory() as directory:
             run_dir = Path(directory) / "full-20260924T230211Z"
-            report.data.add_metadata(run_dir, "gamefree", "", {
+            report.data.add_metadata(run_dir, "all", "", {
                 "started": "2026-09-24T23:02:11Z", "build": "release"})
             report.data.add_metric(run_dir, "daemon", "", "render", "duration", "p50", "us", 1, 10)
             latest = report.data.render(run_dir, latest=True)
             self.assertIn("# Latest benchmark report", latest)
             self.assertIn("daemon / render / duration", latest)
-            self.assertIn("| gamefree | build | release |", latest)
+            self.assertIn("| all | build | release |", latest)
             self.assertNotIn("2026", latest)
             self.assertNotIn("20260924", latest)
             self.assertNotIn("| started |", latest)
@@ -123,18 +123,18 @@ class BenchReportTests(unittest.TestCase):
             self.assertIn("| daemon / render | runner_revision | 48b87622 |", shown)
             self.assertEqual(report.data.read(run / "run.csv")[0]["value"], "60.00008285899821")
 
-    def test_gamefree_comparison_requires_matching_build_and_host(self):
+    def test_full_run_comparison_requires_matching_build_and_host(self):
         with tempfile.TemporaryDirectory() as directory:
             new, old = Path(directory) / "new", Path(directory) / "old"
             for target, build, host in ((old, "debug", "old-host"), (new, "release", "new-host")):
-                report.data.add_metadata(target, "gamefree", "", {
+                report.data.add_metadata(target, "all", "", {
                     "build": build, "system": "Linux", "machine": "x86_64",
                     "cpu_count": 16, "host": host})
                 report.data.add_metric(target, "daemon", "", "render", "duration", "p50", "us", 1, 10)
             self.assertIn("incompatible workload", report.data.render(new, old, "relative"))
-            report.data.add_metadata(new, "gamefree", "", {"build": "debug"})
+            report.data.add_metadata(new, "all", "", {"build": "debug"})
             self.assertIn("incompatible workload", report.data.render(new, old, "relative"))
-            report.data.add_metadata(new, "gamefree", "", {"host": "old-host"})
+            report.data.add_metadata(new, "all", "", {"host": "old-host"})
             self.assertIn("+0.00%", report.data.render(new, old, "relative"))
 
     def test_failed_benchmark_keeps_its_output_log(self):
@@ -150,7 +150,7 @@ class BenchReportTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "exit status 7"):
                     report.run_bench("release", 1, raw, "daemon")
             self.assertEqual("benchmark failed after setup\n",
-                             (raw / "repeat-1" / "gamefree.log").read_text())
+                             (raw / "repeat-1" / "bench.log").read_text())
 
     def test_comparison_shows_baseline_only_metrics(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -191,7 +191,7 @@ class BenchReportTests(unittest.TestCase):
                     patch.object(report, "run_bench", side_effect=lambda b, n, p, s: events.append(n) or run(n, n + 1)):
                 self.assertEqual(0, report.main())
             self.assertEqual(["build", 1, 2, 3], events)
-            self.assertEqual(["bench.runner", "build", "gamefree"], build.call_args.args[0][-3:])
+            self.assertEqual(["bench.runner", "build", "all"], build.call_args.args[0][-3:])
             self.assertEqual("release", build.call_args.kwargs["env"]["BUILD"])
             self.assertIn("2.000 ± 1.000", output.read_text())
             self.assertTrue((Path(directory) / "results" / "trial" / "metrics.csv").exists())

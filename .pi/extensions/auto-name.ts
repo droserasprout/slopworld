@@ -108,7 +108,7 @@ async function nameFromPrompt(
 
 		if (title) {
 			// Persist the summary in pi's session state so it survives
-			// across daemon/game restarts.  pi.setSessionName() fires
+			// across daemon restarts.  pi.setSessionName() fires
 			// session_info_changed which triggers updateTerminalTitle()
 			// setting the title to "π - summary - project". The
 			// ctx.ui.setTitle() call below overrides it to just the

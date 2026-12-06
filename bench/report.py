@@ -55,7 +55,7 @@ def parse_samples(output: str) -> OrderedDict[str, Sample]:
     return samples
 
 
-def run_bench(build: str, run_number: int, raw_path: Path, suite="gamefree") -> OrderedDict[str, Sample]:
+def run_bench(build: str, run_number: int, raw_path: Path, suite="all") -> OrderedDict[str, Sample]:
     command = [sys.executable, "-m", "bench.runner", "run", suite]
     print(f"\n=== performance run {run_number}: {' '.join(command)} ===", flush=True)
     repeat_path = raw_path / f"repeat-{run_number}"
@@ -64,7 +64,7 @@ def run_bench(build: str, run_number: int, raw_path: Path, suite="gamefree") -> 
     # The Rust storage probes use std::env::temp_dir(). Keep their scratch
     # files inside this run, and retain them only if a benchmark fails.
     output: list[str] = []
-    log_path = repeat_path / "gamefree.log"
+    log_path = repeat_path / "bench.log"
     with log_path.open("x", encoding="utf-8") as log:
         process = spawn(
             command,
@@ -89,7 +89,7 @@ def run_bench(build: str, run_number: int, raw_path: Path, suite="gamefree") -> 
     samples = parse_samples("".join(output))
     if not samples and suite != "ipc":
         raise RuntimeError(f"benchmark run {run_number} produced no daemon measurements")
-    if suite not in ("gamefree", "ipc"):
+    if suite not in ("all", "ipc"):
         shutil.rmtree(temporary)
         return samples
     # The IPC lane writes CSV beside the run log instead of printing samples.
@@ -160,7 +160,7 @@ def commit_hash() -> str:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("run", "report"))
-    parser.add_argument("--suite", choices=("gamefree", "daemon", "ipc"), default="gamefree")
+    parser.add_argument("--suite", choices=("all", "daemon", "ipc"), default="all")
     parser.add_argument("--run", help="directory name under bench/results (default: UTC timestamp for run)")
     parser.add_argument("--baseline", help="run name for a comparison report")
     parser.add_argument("--mode", choices=("absolute", "relative"), default="absolute")
@@ -195,7 +195,7 @@ def main() -> int:
         if args.action == "run":
             if (directory / "raw" / "repeat-1").exists() or data.read(directory / "metrics.csv"):
                 raise ValueError(f"run already has measurements: {directory}")
-            repeats = args.repeats or (RUNS if args.suite == "gamefree" else 1)
+            repeats = args.repeats or (RUNS if args.suite == "all" else 1)
             if repeats < 1:
                 raise ValueError("repeats must be positive")
             build_env = {**os.environ, "BUILD": args.build}
@@ -204,7 +204,7 @@ def main() -> int:
             run([sys.executable, "-m", "bench.runner", "build", args.suite],
                 cwd=ROOT, env=build_env, check=True)
             directory.mkdir(parents=True, exist_ok=True)
-            data.add_metadata(directory, "gamefree", "", {"revision": commit_hash(), "build": args.build,
+            data.add_metadata(directory, "all", "", {"revision": commit_hash(), "build": args.build,
                 "started": dt.datetime.now(dt.timezone.utc).isoformat(), "suite": args.suite,
                 "repeats": repeats, "system": platform.system(), "machine": platform.machine(),
                 "host": platform.node(),

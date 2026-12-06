@@ -1,4 +1,4 @@
-# Build the daemon, CLI and launcher
+# Build the daemon and CLI
 [group('daemon')]
 daemon-build:
     cd slopd && env ${VERSION:+SLOPWORLD_BUILD_VERSION="$VERSION"} cargo build --quiet --locked $CARGOFLAGS

@@ -1,7 +1,7 @@
 # IPC codec benchmark
 
 Run `just BUILD=release bench-run ipc --run <name>` for one focused run.
-`just BUILD=release bench-run gamefree --run <name>` includes IPC and daemon benchmarks
+`just BUILD=release bench-run all --run <name>` includes IPC and daemon benchmarks
 in one three-run result. `just bench-report --run <name>` renders saved CSVs;
 `just bench-report --run <name> --baseline <older> --mode relative` compares them. Raw IPC CSVs and the
 normalized metrics live under ignored `bench/results/<name>/`. The benchmark

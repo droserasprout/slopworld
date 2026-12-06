@@ -1,5 +1,5 @@
 name: Set up pinned build tools
-description: Cache and install pinned Linux tools for game-free CI checks
+description: Cache and install pinned Linux tools for CI checks
 inputs:
   coverage:
     description: Include cargo-llvm-cov

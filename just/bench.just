@@ -1,7 +1,7 @@
-# Run daemon, ipc or gamefree benchmarks; pass report CLI options
+# Run daemon, ipc or all benchmarks; pass report CLI options
 [positional-arguments]
 [group('bench')]
-bench-run what='gamefree' *args:
+bench-run what='all' *args:
     shift; uv run --locked python -m bench.report run --suite {{ quote(what) }} --build "$BUILD" "$@"
 
 # Render saved measurements; pass report CLI options
