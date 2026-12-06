@@ -79,13 +79,20 @@ function indicators(session: SessionView): string {
 const stateNames = { down: "down", idle: "idle", working: "working" } as const;
 
 // One shared minute clock keeps every age label current without per-row timers.
+// It runs while at least one tree is mounted.
 const [now, setNow] = createSignal(Date.now());
-let clockStarted = false;
+let clockUsers = 0;
+let clockTimer: ReturnType<typeof setInterval> | undefined;
 function useMinuteClock(): () => number {
-  if (!clockStarted) {
-    clockStarted = true;
-    setInterval(() => setNow(Date.now()), 30_000);
-  }
+  onSettled(() => {
+    if (clockUsers++ === 0) {
+      setNow(Date.now());
+      clockTimer = setInterval(() => setNow(Date.now()), 30_000);
+    }
+    return () => {
+      if (--clockUsers === 0) clearInterval(clockTimer);
+    };
+  });
   return now;
 }
 
@@ -171,8 +178,11 @@ export function AgentsTree() {
   /** Keyboard target: the moved cursor, else the focused pane's row. */
   const target = (): FlatRow | undefined => {
     const focusedId = focusedPane();
-    const id = cursor() ?? (current() ? `session:${current()}` : focusedId ? `pane:${focusedId}` : undefined);
-    return rows().find(({ node }) => node.id === id) ?? rows()[0];
+    const focused = current() ? `session:${current()}` : focusedId ? `pane:${focusedId}` : undefined;
+    // A cursor whose row was removed or filtered out falls back to the focused pane,
+    // so session keys never act on an unrelated first row.
+    const find = (id: string | undefined) => (id === undefined ? undefined : rows().find(({ node }) => node.id === id));
+    return find(cursor()) ?? find(focused) ?? rows()[0];
   };
 
   const toggleFold = (node: ProjectNode | SessionNode | SectionNode) =>

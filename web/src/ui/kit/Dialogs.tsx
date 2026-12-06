@@ -5,7 +5,7 @@
 //! returned to whatever held it before the dialog opened. Every dialog moves by its
 //! title (`UiWindow.draggable`); those opened `resizable` also get a corner grip.
 
-import { createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import { useValue } from "../reactive";
 import { DEFAULT_MIN_SIZE, moveRect, type Rect, resizeRect, type Size } from "./dialogGeometry";
@@ -104,8 +104,10 @@ function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
     const sized = props.overlay.resizable ? resizeRect(placed, 0, 0, minSize, viewport()) : placed;
     setRect(moveRect(sized, 0, 0, viewport(), titleHeight));
   };
-  window.addEventListener("resize", refit);
-  onCleanup(() => window.removeEventListener("resize", refit));
+  onSettled(() => {
+    window.addEventListener("resize", refit);
+    return () => window.removeEventListener("resize", refit);
+  });
   onSettled(() => {
     const min = props.overlay.minSize;
     if (min === "initial") {

@@ -3,7 +3,7 @@
 //! task, Ctrl+click toggles it, Shift+click selects a range, right-click acts on the
 //! selection.
 
-import { createMemo, For, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, For, onSettled, Show } from "solid-js";
 import { type AppContext, useApp } from "../../app/context";
 import { compactAge, type TaskStatus, taskDirection, taskStatus, taskSummary } from "../../app/services/tasks";
 import { Value } from "../../hub/value";
@@ -179,10 +179,10 @@ function TasksTab() {
   const all = () => feed() ?? [];
   const rows = createMemo(() => {
     tick();
-    const list = all();
-    selection.prune(list);
-    return taskRows(list, filters);
+    return taskRows(all(), filters);
   });
+  // Selection is pruned against every task, never the filter.
+  createEffect(all, (list) => selection.prune(list));
 
   const click = (event: MouseEvent, task: Task) => {
     if (event.shiftKey) selection.range(task, rows().visible, event.ctrlKey);
