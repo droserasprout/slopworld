@@ -462,7 +462,7 @@ select {
 .palette-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--backdrop-faint);
   display: flex;
   justify-content: center;
   align-items: flex-start;
@@ -587,7 +587,7 @@ select {
 .btn.danger {
   background: var(--danger);
   border-color: var(--danger);
-  color: #fff;
+  color: var(--on-danger);
 }
 /* Filled buttons keep their fill on hover; the generic hover rule outranks them. */
 .btn.primary:hover:not(:disabled) {
@@ -734,7 +734,7 @@ select {
   position: fixed;
   inset: 0;
   z-index: 55;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--backdrop);
   display: grid;
   place-items: center;
   padding: 16px;
@@ -1275,7 +1275,7 @@ select {
   border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
   border-radius: var(--radius, 4px);
-  box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
+  box-shadow: var(--shadow-sm);
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
