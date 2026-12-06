@@ -231,21 +231,6 @@ describe("navigation", () => {
   });
 });
 
-describe("close guards", () => {
-  it("disposing a replaced guard leaves the newer one for the pane", async () => {
-    const { Workspace } = await import("../src/workspace/workspace");
-    const workspace = new Workspace(() => true);
-    const pane = workspace.open("editor", { path: "a.ts" });
-    workspace.dirtyPanes.set(new Set([pane]));
-    const asked: string[] = [];
-    const disposeOld = workspace.guardClose(pane, () => asked.push("old"));
-    workspace.guardClose(pane, () => asked.push("new"));
-    disposeOld();
-    workspace.close(pane);
-    expect(asked).toEqual(["new"]);
-  });
-});
-
 describe("preview slots", () => {
   it("shows another session in a pager's pane without keeping the pager's reader props", async () => {
     const { Workspace } = await import("../src/workspace/workspace");

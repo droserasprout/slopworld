@@ -263,7 +263,7 @@ export function fileMenu(
 /** Reveal a path in the Files tab. */
 export function focusInFiles(app: AppContext, target: FileTarget): void {
   app.services.files.reveal(target);
-  app.workspace.openSidebarTab("files");
+  app.workspace.revealSidebarTab("files");
 }
 
 /** An open-file row: the file menu plus Focus in Files and Diff (`FilesActions.ReaderMenu`). */

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { FilterSelection } from "../src/sidebar/filterSelection";
 import { fileNameError } from "../src/ui/kit/fileNames";
-import { FilterSelection, MenuTree, placeRoot, placeSubmenu } from "../src/ui/kit/menuModel";
+import { MenuTree, placeRoot, placeSubmenu } from "../src/ui/kit/menuModel";
 import type { MenuItem } from "../src/ui/kit/overlay";
 
 function tree(items: readonly MenuItem[] | (() => readonly MenuItem[])) {
