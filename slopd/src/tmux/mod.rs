@@ -82,6 +82,8 @@ pub struct Tmux {
     #[cfg(test)]
     fail_kill: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(test)]
+    fail_list: Arc<std::sync::atomic::AtomicBool>,
+    #[cfg(test)]
     stalled_attach: Arc<Mutex<Option<tokio::sync::oneshot::Sender<u32>>>>,
     #[cfg(test)]
     fail_attach: Arc<std::sync::atomic::AtomicBool>,
@@ -143,6 +145,8 @@ impl Tmux {
             #[cfg(test)]
             fail_kill: Arc::default(),
             #[cfg(test)]
+            fail_list: Arc::default(),
+            #[cfg(test)]
             stalled_attach: Arc::default(),
             #[cfg(test)]
             fail_attach: Arc::default(),
@@ -159,6 +163,13 @@ impl Tmux {
             return ["-S", &self.socket];
         }
         ["-L", &self.socket]
+    }
+
+    /// Make the next session listing fail as if tmux could not be run.
+    #[cfg(test)]
+    pub(crate) fn fail_next_list_for_test(&self) {
+        self.fail_list
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     #[cfg(test)]
@@ -199,13 +210,25 @@ impl Tmux {
     }
 
     pub(crate) async fn list_checked(&self) -> Result<Vec<String>> {
+        self.list_sessions("#{session_name}").await
+    }
+
+    /// One formatted line per session. A running server with no sessions confirms that
+    /// a departed pane is absent; other failures, such as no server or no tmux binary,
+    /// must not be used as evidence of exit.
+    async fn list_sessions(&self, format: &str) -> Result<Vec<String>> {
+        #[cfg(test)]
+        if self
+            .fail_list
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
+            bail!("injected tmux listing failure");
+        }
         let output = Command::new("tmux")
             .args(self.socket_args())
-            .args(["list-sessions", "-F", "#{session_name}"])
+            .args(["list-sessions", "-F", format])
             .output()
             .await?;
-        // A running server with no sessions confirms that a departed host pane
-        // is absent. Other failures must not be used as evidence of process exit.
         if !output.status.success() {
             let error = String::from_utf8_lossy(&output.stderr);
             if error.trim() == "no sessions" {
@@ -222,10 +245,33 @@ impl Tmux {
             .collect())
     }
 
+    /// Best effort: a failed listing reads as absent. Decisions that would replace or
+    /// revoke a running session use `exists_checked` instead.
     pub async fn exists(&self, name: &str) -> bool {
         self.list().await.iter().any(|s| s == name)
     }
 
+    /// Whether the session is listed; an error when tmux cannot be inspected.
+    pub(crate) async fn exists_checked(&self, name: &str) -> Result<bool> {
+        Ok(self.list_checked().await?.iter().any(|s| s == name))
+    }
+
+    /// Kill a session this daemon created, by the identity `spawn` returned. A session
+    /// that has since exited is already gone; a reused name is never touched.
+    pub(crate) async fn kill_created(&self, id: &str) -> Result<()> {
+        if !self
+            .list_sessions("#{session_id}")
+            .await?
+            .iter()
+            .any(|line| line == id)
+        {
+            return Ok(());
+        }
+        self.kill(id).await
+    }
+
+    /// Create a detached session and return its tmux identity (`$N`), which names this
+    /// session even after another one reuses its name. A failure leaves nothing behind.
     pub async fn spawn(
         &self,
         name: &str,
@@ -234,7 +280,7 @@ impl Tmux {
         rows: u16,
         argv: &[String],
         host: bool,
-    ) -> Result<()> {
+    ) -> Result<String> {
         // Never let `new-session` be the command that forks the server: it would land in
         // slopd's own cgroup.
         self.ensure_server().await?;
@@ -304,7 +350,7 @@ impl Tmux {
             }
             return Err(error);
         }
-        Ok(())
+        Ok(created.to_owned())
     }
 
     /// Replace the silent startup process only after the control reader is ready. The pane

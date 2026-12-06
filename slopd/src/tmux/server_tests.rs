@@ -153,11 +153,9 @@ esac
 "#,
     );
     let tmux = Tmux::new("test");
-    assert!(
-        tmux.spawn("name", "/tmp", 80, 24, &["true".into()], false)
-            .await
-            .is_err()
-    );
+    tmux.spawn("name", "/tmp", 80, 24, &["true".into()], false)
+        .await
+        .unwrap_err();
     let commands = std::fs::read_to_string(root.join("commands")).unwrap();
     assert!(commands.contains("start-server"));
     assert!(!commands.contains("new-session"));
@@ -203,11 +201,9 @@ esac
 "#,
     );
     let tmux = Tmux::new("test");
-    assert!(
-        tmux.spawn("reused-name", "/tmp", 80, 24, &["true".into()], true)
-            .await
-            .is_err()
-    );
+    tmux.spawn("reused-name", "/tmp", 80, 24, &["true".into()], true)
+        .await
+        .unwrap_err();
     let commands = std::fs::read_to_string(root.join("commands")).unwrap();
     assert!(commands.contains("kill-session -t $42"));
     assert!(!commands.contains("kill-session -t reused-name"));

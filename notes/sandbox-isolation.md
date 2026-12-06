@@ -9,6 +9,10 @@ live reconciliation.
 [Presets](daemon-presets.md) select access; [grants](agent-grants.md) separately select
 API authority. Every non-host launch receives self-scoped daemon credentials after
 preset environment values, so presets cannot override that injected authority.
+Minting a launch credential revokes the name's earlier one, so a start must first see the
+session absent from a running tmux server: a failed listing (tmux missing or broken)
+refuses the start. Failed-start cleanup kills only the tmux session it created, by its
+`$id`, never a session that merely shares the name.
 Network policy still controls reachability; disconnected ordinary agents may launch.
 User guidance belongs to the [security model](../docs/src/sandbox/security.md).
 

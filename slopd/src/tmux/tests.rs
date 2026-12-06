@@ -1081,3 +1081,21 @@ async fn identified_worker_with_missing_relationship_cannot_fall_back_to_another
         assert!(tmux.exists("worker").await);
     }
 }
+
+#[tokio::test]
+async fn checked_existence_answers_only_from_a_running_server() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let tmux = super::Tmux::new(socket.path.clone());
+    // No server yet: tmux cannot confirm that the session is absent.
+    tmux.exists_checked("agent").await.unwrap_err();
+    tmux.ensure_server().await.unwrap();
+    assert!(!tmux.exists_checked("agent").await.unwrap());
+    tmux.spawn("agent", "/tmp", 80, 24, &["cat".into()], false)
+        .await
+        .unwrap();
+    assert!(tmux.exists_checked("agent").await.unwrap());
+    // A listing that fails is not evidence of absence.
+    tmux.fail_next_list_for_test();
+    tmux.exists_checked("agent").await.unwrap_err();
+    assert!(tmux.exists_checked("agent").await.unwrap());
+}
