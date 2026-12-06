@@ -41,7 +41,6 @@ prepare() {
     --exclude=./web/node_modules
     --exclude=./coverage
     --exclude=./slopd/target
-    --exclude=./bench/ipc/rust/target
     '--exclude=./packaging/arch/*.pkg.tar.*'
   )
   local _d

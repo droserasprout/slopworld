@@ -1,5 +1,5 @@
 [workspace]
-members = ["slopd", "bench/ipc/rust"]
+members = ["slopd"]
 resolver = "3"
 
 [profile.release]

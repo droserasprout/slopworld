@@ -27,6 +27,7 @@ mod perf;
 mod presets;
 mod process;
 mod prompt;
+mod request_timing;
 mod runtime;
 mod sandbox;
 mod session;
@@ -154,9 +155,11 @@ async fn main() -> Result<()> {
     let loops = spawn_loops(&services, &m);
 
     // Publish discovery information only after the listener is bound.
+    // Timing is outermost so authentication and error normalization count toward the total.
     let app = api::router(m.clone())
         .layer(middleware::from_fn_with_state(m.clone(), auth))
         .layer(middleware::from_fn(api::protobuf::normalize_errors))
+        .layer(middleware::from_fn(request_timing::track))
         .merge(api::browser_auth::public_routes(m.clone()))
         .merge(api::web_bundle::router());
 

@@ -54,6 +54,11 @@ fn carry_request_context<F: Future>(owner: usize, operation: F) -> impl Future<O
     }
 }
 
+/// Attribute a wait for the global session boundary to the current HTTP request, if any.
+async fn lock_wait<F: Future>(acquire: F) -> F::Output {
+    crate::request_timing::measure(crate::request_timing::Phase::Lock, acquire).await
+}
+
 /// Reuse live per-name locks and discard expired names as temporary terminals disappear.
 fn named_lock<T: Default>(locks: &Mutex<HashMap<String, Weak<T>>>, name: &str) -> Arc<T> {
     let mut locks = locks.lock().unwrap_or_else(|error| error.into_inner());
@@ -134,7 +139,7 @@ impl SessionRuntime {
         {
             return operation.await;
         }
-        let guard = Arc::new(self.session_boundary.clone().read_owned().await);
+        let guard = Arc::new(lock_wait(self.session_boundary.clone().read_owned()).await);
         READ_OWNER.scope((owner, guard), operation).await
     }
 
@@ -159,7 +164,7 @@ impl SessionRuntime {
             .flatten();
         let guard = match inherited {
             Some(guard) => guard,
-            None => Arc::new(self.session_boundary.clone().read_owned().await),
+            None => Arc::new(lock_wait(self.session_boundary.clone().read_owned()).await),
         };
         tokio::spawn(READ_OWNER.scope((owner, guard), carry_request_context(owner, operation)))
             .await
@@ -192,7 +197,7 @@ impl SessionRuntime {
                         .unwrap_or(false),
                     "exclusive session operation inside a shared boundary"
                 );
-                Arc::new(self.session_boundary.clone().write_owned().await)
+                Arc::new(lock_wait(self.session_boundary.clone().write_owned()).await)
             }
         };
         tokio::spawn(OWNER.scope((owner, guard), carry_request_context(owner, operation)))
@@ -245,7 +250,7 @@ impl SessionRuntime {
                     .unwrap_or(false),
                 "exclusive session operation inside a shared boundary"
             );
-            let guard = Arc::new(self.session_boundary.clone().write_owned().await);
+            let guard = Arc::new(lock_wait(self.session_boundary.clone().write_owned()).await);
             OWNER.scope((owner, guard), operation).await
         }
     }

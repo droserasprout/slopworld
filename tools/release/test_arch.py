@@ -17,12 +17,11 @@ def test_local_source_snapshot_excludes_build_output_and_keeps_sources(tmp_path:
     staging.copy_file(Path(__file__).parents[2] / 'packaging/arch/packages.sh', start / 'packages.sh')
     excluded = (
         'slopd/target',
-        'bench/ipc/rust/target',
         'coverage',
         'web/dist',
         'web/node_modules',
     )
-    kept = ('slopd/src/bin/slopctl.rs', 'web/src/main.ts', 'bench/ipc/rust/src/main.rs')
+    kept = ('slopd/src/bin/slopctl.rs', 'web/src/main.ts', 'bench/runner.py')
     for name in (*[f'{directory}/cached-output' for directory in excluded], *kept):
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)

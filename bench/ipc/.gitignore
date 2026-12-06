@@ -1,6 +1,0 @@
-# Build output and generated Protobuf fixtures.
-/rust/target/
-/fixtures/*.pb
-
-# Local benchmark results.
-/results/

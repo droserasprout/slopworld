@@ -145,28 +145,28 @@ impl Configuration {
             return false;
         }
         let manager = self.clone();
-        self.sessions
-            .owned_session_operation(async move {
-                if !manager
-                    .workspace
-                    .configuration
-                    .reload(&manager.runtime())
-                    .await
-                {
-                    return false;
-                }
-                manager
-                    .services
-                    .timers
-                    .reconcile(&manager.config().await)
-                    .await;
-                manager
-                    .services
-                    .announce_library(manager.config().await)
-                    .await;
-                true
-            })
-            .await
+        // A request waiting for this reload sees it as its `reload` phase.
+        let reload = self.sessions.owned_session_operation(async move {
+            if !manager
+                .workspace
+                .configuration
+                .reload(&manager.runtime())
+                .await
+            {
+                return false;
+            }
+            manager
+                .services
+                .timers
+                .reconcile(&manager.config().await)
+                .await;
+            manager
+                .services
+                .announce_library(manager.config().await)
+                .await;
+            true
+        });
+        crate::request_timing::measure(crate::request_timing::Phase::Reload, reload).await
     }
     pub(crate) async fn reload_if_stale(&self) {
         if !self.workspace.configuration.library_is_current() {

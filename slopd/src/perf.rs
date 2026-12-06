@@ -54,6 +54,13 @@ pub(crate) fn count(name: &'static str, work: u64) {
     }
 }
 
+/// Record one externally timed operation, such as a whole HTTP request.
+pub(crate) fn observe(name: &'static str, duration: Duration) {
+    if enabled() {
+        observe_duration(name, duration, 1, 0);
+    }
+}
+
 fn observe_duration(name: &'static str, duration: Duration, work: u64, backlog: u64) {
     record(name, Some(duration), work, backlog);
 }

@@ -46,11 +46,11 @@ uninstall: daemon-uninstall cli-uninstall
 
 # Format Python, Rust and TypeScript sources
 [group('Check and fix')]
-format: bench-format tools-format daemon-format client-format desktop-format
+format: tools-format daemon-format client-format desktop-format
 
 # Check sources without rewriting them
 [group('Check and fix')]
-lint: bench-lint tools-lint daemon-lint client-lint
+lint: tools-lint daemon-lint client-lint
 
 # Run regular tests
 [group('Check and fix')]

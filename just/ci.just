@@ -4,9 +4,9 @@
 [group('Check and fix')]
 ci: ci-tools ci-rust ci-client
 
-# Check daemon and IPC benchmark Rust, collecting daemon coverage
+# Check daemon Rust, collecting daemon coverage
 [group('CI')]
-ci-rust: bench-lint daemon-lint daemon-coverage
+ci-rust: daemon-lint daemon-coverage
 
 # Check generated files and Python, pager, container entrypoint and benchmark tooling
 [group('CI')]

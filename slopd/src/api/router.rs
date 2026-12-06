@@ -254,7 +254,11 @@ async fn bounded_request(m: App, req: Request, next: Next, shared: bool) -> Resp
     // Read uploads before taking the session boundary: a stalled client must not block
     // lifecycle changes or revocation. Use the extractor to preserve Axum's body limit.
     let (parts, body) = req.into_parts();
-    let bytes = match Bytes::from_request(Request::from_parts(parts.clone(), body), &m).await {
+    let buffered = crate::request_timing::measure(
+        crate::request_timing::Phase::Body,
+        Bytes::from_request(Request::from_parts(parts.clone(), body), &m),
+    );
+    let bytes = match buffered.await {
         Ok(bytes) => bytes,
         Err(rejection) => return rejection.into_response(),
     };

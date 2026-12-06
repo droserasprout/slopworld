@@ -1,0 +1,122 @@
+use super::*;
+
+use axum::Router;
+use axum::body::Body;
+use axum::middleware;
+use axum::routing::get;
+use tower::ServiceExt;
+
+const STEP: Duration = Duration::from_millis(20);
+
+fn header_ms(header: &str, name: &str) -> f64 {
+    header
+        .split(", ")
+        .find_map(|metric| metric.strip_prefix(&format!("{name};dur=")))
+        .and_then(|value| value.parse().ok())
+        .unwrap_or_else(|| panic!("{name} missing from {header}"))
+}
+
+#[tokio::test]
+async fn measuring_outside_a_request_only_awaits() {
+    assert_eq!(measure(Phase::Lock, async { 7 }).await, 7);
+    assert!(CURRENT.try_with(|_| ()).is_err());
+}
+
+#[tokio::test]
+async fn nested_phases_are_not_counted_twice() {
+    let phases = Arc::new(Phases::default());
+    CURRENT
+        .scope(phases.clone(), async {
+            measure(Phase::Reload, async {
+                measure(Phase::Lock, tokio::time::sleep(STEP)).await;
+                tokio::time::sleep(STEP).await;
+            })
+            .await;
+        })
+        .await;
+    let lock = phases.lock_us.load(Ordering::Relaxed);
+    let reload = phases.reload_us.load(Ordering::Relaxed);
+    let step = crate::clock::duration_us(STEP);
+    assert!(lock >= step, "lock {lock}");
+    assert!(reload >= step, "reload {reload}");
+    // Without subtraction, reload would include the nested lock wait as well.
+    assert!(reload < lock + step, "reload {reload} lock {lock}");
+}
+
+#[test]
+fn header_reports_milliseconds_and_saturates_the_remainder() {
+    let breakdown = Breakdown {
+        total_us: 1_500,
+        lock_us: 1_000,
+        reload_us: 250,
+        body_us: 2_000,
+    };
+    assert_eq!(breakdown.app_us(), 0);
+    assert_eq!(
+        breakdown.header(),
+        "lock;dur=1.000, reload;dur=0.250, body;dur=2.000, app;dur=0.000, total;dur=1.500"
+    );
+}
+
+#[tokio::test]
+async fn layer_names_the_route_and_splits_lock_wait_from_handler_time() {
+    async fn handler() -> &'static str {
+        measure(Phase::Lock, tokio::time::sleep(STEP)).await;
+        tokio::time::sleep(STEP).await;
+        "ok"
+    }
+    let app = Router::new()
+        .route("/api/items/:id", get(handler))
+        .layer(middleware::from_fn(track));
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/items/7")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let header = response
+        .headers()
+        .get("server-timing")
+        .and_then(|value| value.to_str().ok())
+        .unwrap()
+        .to_string();
+    let step = STEP.as_secs_f64() * 1000.0;
+    assert!(header_ms(&header, "lock") >= step, "{header}");
+    assert!(header_ms(&header, "app") >= step, "{header}");
+    assert!(
+        header_ms(&header, "total")
+            >= header_ms(&header, "lock") + header_ms(&header, "app") - 0.01,
+        "{header}"
+    );
+    assert_eq!(header_ms(&header, "body"), 0.0);
+}
+
+#[tokio::test]
+async fn unmatched_requests_still_carry_timing() {
+    let app = Router::<()>::new()
+        .route("/api/known", get(|| async { "ok" }))
+        .layer(middleware::from_fn(track));
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/other")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    // Router::layer also wraps the fallback; such requests are logged as `unmatched`.
+    assert_eq!(response.status(), axum::http::StatusCode::NOT_FOUND);
+    assert!(response.headers().get("server-timing").is_some());
+}
+
+#[test]
+fn interned_names_are_stable() {
+    let first = intern("http", "GET /api/git");
+    let second = intern("http", "GET /api/git");
+    assert!(std::ptr::eq(first, second));
+    assert_eq!(first, "http GET /api/git");
+}
