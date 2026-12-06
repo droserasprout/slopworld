@@ -82,6 +82,8 @@ struct RenderCache {
     activity_hash: u64,
     display_offset: usize,
     alt_screen: Option<bool>,
+    /// `SessionEmu::scrolled` when the rows were read: where they moved by the next one.
+    scrolled: u64,
     valid: bool,
 }
 
@@ -98,6 +100,7 @@ impl RenderCache {
             activity_hash: 0,
             display_offset: 0,
             alt_screen: None,
+            scrolled: 0,
             valid: false,
         }
     }
@@ -803,20 +806,60 @@ impl SessionEmu {
                 self.render_cache.content_hash = hash_rows(&self.render_cache.row_hashes);
                 self.render_cache.activity_hash = hash_rows(&self.render_cache.activity_row_hashes);
             }
+            self.render_cache.scrolled = self.scrolled.0;
         }
         (serialized_rows, cells_inspected)
     }
 
+    /// Read every visible row again. Any scroll fully damages the grid, so streaming
+    /// output lands here every frame: a row whose cells match a row of the previous
+    /// cache, where it moved by the scroll or in place, keeps that row's text, hashes
+    /// and `Arc` (so socket deltas match it by pointer) instead of serializing again.
+    /// Returns the rows serialized.
     fn rebuild_render_cache(&mut self, display_offset: usize, alt_screen: bool) -> u64 {
         let grid = self.capture_visible_grid();
-        let mut lines = Vec::with_capacity(self.rows as usize);
-        let mut row_hashes = Vec::with_capacity(self.rows as usize);
-        for row in &grid {
-            let line: Arc<str> = Arc::from(serialize_row(row));
+        let rows = self.rows as usize;
+        let previous = std::mem::replace(&mut self.render_cache, RenderCache::new());
+        // An invalidated cache may hold cells its rows were not serialized from. Other
+        // geometry, a history view or the other screen start afresh.
+        let reusable = previous.valid
+            && previous.cols == self.cols
+            && previous.rows == self.rows
+            && previous.display_offset == display_offset
+            && previous.alt_screen == Some(alt_screen);
+        let moved = usize::try_from(self.scrolled.0.saturating_sub(previous.scrolled))
+            .unwrap_or(usize::MAX);
+        let mut lines = Vec::with_capacity(rows);
+        let mut row_hashes = Vec::with_capacity(rows);
+        let mut activity_row_hashes = Vec::with_capacity(rows);
+        let mut serialized = 0;
+        for (row, cells) in grid.iter().enumerate() {
+            let kept = reusable
+                .then(|| {
+                    [row.checked_add(moved), Some(row)]
+                        .into_iter()
+                        .flatten()
+                        .find(|&old| previous.cells.get(old) == Some(cells))
+                })
+                .flatten();
+            if let Some(old) = kept
+                && let (Some(line), Some(&row_hash), Some(&activity)) = (
+                    previous.lines.get(old),
+                    previous.row_hashes.get(old),
+                    previous.activity_row_hashes.get(old),
+                )
+            {
+                lines.push(Arc::clone(line));
+                row_hashes.push(row_hash);
+                activity_row_hashes.push(activity);
+                continue;
+            }
+            let line: Arc<str> = Arc::from(serialize_row(cells));
             row_hashes.push(hash_row(&line));
+            activity_row_hashes.push(activity_row_hash(cells));
             lines.push(line);
+            serialized += 1;
         }
-        let activity_row_hashes: Vec<_> = grid.iter().map(|row| activity_row_hash(row)).collect();
         self.render_cache = RenderCache {
             cols: self.cols,
             rows: self.rows,
@@ -828,9 +871,10 @@ impl SessionEmu {
             row_hashes,
             display_offset,
             alt_screen: Some(alt_screen),
+            scrolled: self.scrolled.0,
             valid: true,
         };
-        self.rows as u64
+        serialized
     }
 }
 

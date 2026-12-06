@@ -249,6 +249,29 @@ fn repeated_renders_reuse_cached_rows() {
 }
 
 #[test]
+fn scrolled_output_keeps_the_rows_that_only_moved() {
+    let mut e = SessionEmu::new(20, 4);
+    e.feed(b"one\r\ntwo\r\nthree\r\nfour");
+    let first = e.render();
+    // A line of output at the bottom scrolls the screen, which damages it fully.
+    e.feed(b"\r\nfive");
+    let second = e.render();
+    assert_eq!(second.scrolled, first.scrolled + 1);
+    for row in 0..3 {
+        assert!(
+            Arc::ptr_eq(&first.lines[row + 1], &second.lines[row]),
+            "row {row} was serialized again"
+        );
+    }
+    assert_eq!(second.content_hash, benchmark_content_hash(&second.lines));
+    // Rows that changed in place are still read again.
+    e.feed(b"\x1b[1;1HXX\r\nsix");
+    let third = e.render();
+    assert!(!Arc::ptr_eq(&second.lines[0], &third.lines[0]));
+    assert_eq!(third.content_hash, benchmark_content_hash(&third.lines));
+}
+
+#[test]
 fn activity_keeps_real_braille_text_and_background_changes() {
     let mut emu = SessionEmu::new(80, 24);
     emu.feed(b"\x1b[48;2;30;30;30m ");

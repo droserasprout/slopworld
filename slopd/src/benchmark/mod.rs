@@ -82,6 +82,13 @@ fn benchmark_render_cases() {
         |emu, sample| emu.feed(&full_redraw(sample % 2 == 0)),
         |emu| emu.render(),
     );
+    // Streaming output: each line at the bottom scrolls, which fully damages the grid.
+    benchmark_render(
+        "feed-and-render scroll-1-line",
+        seeded(),
+        |emu, sample| emu.feed(format!("\r\nscrolled line {sample}").as_bytes()),
+        |emu| emu.render(),
+    );
 }
 
 fn benchmark_plain_feed() {
