@@ -35,7 +35,7 @@ pub(super) fn expand_bind_paths(
 }
 
 /// The host user's tmux socket directory, shared by slopd's server and the user's own.
-pub(super) fn host_tmux_dir() -> PathBuf {
+pub(crate) fn host_tmux_dir() -> PathBuf {
     std::env::var_os("TMUX_TMPDIR")
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)

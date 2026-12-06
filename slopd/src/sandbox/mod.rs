@@ -27,6 +27,7 @@ pub use host::{host_argv, host_session_name, is_shell_command, shell_split};
 use host::{host_command, host_shell, session_name_for};
 pub(crate) use network::{dns_servers, private_resolver_path};
 pub(crate) use observe::inspect_session;
+pub(crate) use paths::host_tmux_dir;
 pub use paths::{refused, validate_preset, validate_preset_name};
 pub(crate) use plan::{LaunchPlan, PlanView};
 pub(crate) use plan::{sanitize_diagnostic, sanitize_process_argv};
