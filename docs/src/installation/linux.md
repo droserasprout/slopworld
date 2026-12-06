@@ -85,6 +85,11 @@ Install a Linux binary package from the
 
 For a local daemon, install `slopd` and `slopctl` together. To run the daemon in
 Docker instead, see [sidecar mode](sidecar.md); `slopctl` is optional on that host.
+
+If you installed from source with `just install` before, run `just uninstall` in that
+checkout first. The source install's `~/.config/systemd/user/slopd.service` overrides
+the packaged unit, and the service puts `~/.local/bin`, where the source install keeps
+`slopctl`, first on agents' `PATH`.
 These examples require `wget` and use version {{#constant release_version}}.
 
 ### Arch Linux
@@ -165,6 +170,19 @@ systemctl --user daemon-reload
 systemctl --user enable --now slopd.service
 ```
 
+## Open the client
+
+The daemon serves the web client at `http://127.0.0.1:7717`. A browser pairs once
+before it can connect:
+
+```sh
+slopctl web pair
+```
+
+Open the printed link, or open the client and enter the six-digit code within five
+minutes. The browser keeps a session cookie; `slopctl web list` shows paired browsers
+and `slopctl web revoke ID` signs one out.
+
 ## Remote connection
 
 Install `slopd` and `slopctl` on the server, and `slopctl` on the client. The
@@ -204,15 +222,27 @@ routes to the daemon.
 
 ### Browser access
 
-The daemon also serves the web client. A browser pairs once: run `slopctl web pair`
-on the server, then open the printed link, or open the client and enter the
-six-digit code within five minutes. The browser keeps a session cookie;
-`slopctl web list` shows paired browsers and `slopctl web revoke ID` signs one out.
+The daemon also serves the web client, but browsers pair and sign in only through a
+loopback address or the HTTPS address set in `SLOPD_WEB_URL`. Opening
+`http://192.168.1.10:7717` works for viewing the page, but pairing there is refused.
+Use one of these:
 
-Behind an HTTPS reverse proxy, set `SLOPD_WEB_URL` in the daemon's environment to the
-public address, for example `https://example.org/slopworld/`. The client may live under
-a path: it resolves `api/`, `ws`, `pair` and `media/` relative to its page, so strip
-the path prefix when forwarding to the daemon.
+- **SSH tunnel.** Forward the daemon's port, then open `http://127.0.0.1:7717` on the
+  client:
+
+  ```sh
+  ssh -N -L 7717:192.168.1.10:7717 tank
+  ```
+
+- **HTTPS reverse proxy.** Set `SLOPD_WEB_URL` in the daemon's environment to the
+  public address, for example `https://example.org/slopworld/`. The client may live
+  under a path: it resolves `api/`, `ws`, `pair` and `media/` relative to its page, so
+  strip the path prefix when forwarding to the daemon.
+
+Then pair once: run `slopctl --endpoint tank web pair` (or `slopctl web pair` on the
+server) and enter the six-digit code in the client within five minutes. With
+`SLOPD_WEB_URL` set, the printed link already points at the public address.
+`slopctl web list` shows paired browsers and `slopctl web revoke ID` signs one out.
 
 ### Standalone CLI
 
