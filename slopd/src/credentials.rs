@@ -120,7 +120,9 @@ struct StoredCredential {
 
 /// Private persisted process credentials, indexed by bearer token.
 /// The default store supports capability tests that do not need disk persistence.
-#[derive(Default)]
+/// Clones share each grant's revocation flag, so revoking in a clone revokes
+/// every resolved copy before the clone is published.
+#[derive(Default, Clone)]
 pub struct CredentialStore {
     path: Option<PathBuf>,
     by_token: HashMap<String, Entry>,

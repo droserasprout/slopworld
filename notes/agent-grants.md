@@ -30,6 +30,11 @@ No old tokens are restored. Launch, adoption, stop/exit, and identity invalidati
 credential lifetime. Credentials never enter saved agent records or tmux snapshots.
 Both credential stores are excluded from sandbox mounts. Store writes remain private,
 and revocation propagates to previously resolved credentials.
+`ConfigAuthority` mutates a copy of the store under a separate persist gate, writes
+it on a blocking thread, and only then swaps it in. Authentication keeps resolving the
+previous store during the write, so a slow disk cannot stall auth. New tokens are
+usable only after they are persisted; revocation flags are shared with the copy, so
+revoked credentials stop authorizing before the write finishes.
 
 See [workers](daemon-workers.md), [tasks](agent-tasks.md), and
 [Agent collaboration](../docs/src/agents/agent-collaboration.md).

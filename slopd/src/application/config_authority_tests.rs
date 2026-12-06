@@ -72,3 +72,54 @@ async fn unchanged_credentials_preserve_epochs_and_settings_reader_outlives_owne
     drop(config_authority);
     assert_eq!(settings.snapshot().await.usage_poll_secs, expected);
 }
+
+#[tokio::test]
+async fn credential_writes_do_not_stall_authentication_or_publish_before_persisting() {
+    let root = crate::test_support::fixture("credential-write-admission");
+    let authority = Arc::new(ConfigAuthority::new(
+        config("root"),
+        crate::credentials::CredentialStore::load_data(&root).unwrap(),
+    ));
+    let first = authority
+        .mint_launch_credential("first", "first-id")
+        .await
+        .unwrap();
+    // Hold the next write on its blocking thread, as a slow disk would.
+    let (reached, release) = authority.pause_grants_persist();
+    let minting = tokio::spawn({
+        let authority = authority.clone();
+        async move {
+            authority
+                .mint_launch_credential("second", "second-id")
+                .await
+        }
+    });
+    reached.notified().await;
+    let resolved = tokio::time::timeout(
+        std::time::Duration::from_millis(500),
+        authority.resolve_cap(Some("root")),
+    )
+    .await
+    .expect("authentication waited for a credential write");
+    assert!(matches!(resolved, Some(crate::credentials::Cap::Root)));
+    assert!(authority.resolve_cap(Some(&first)).await.is_some());
+    assert_eq!(
+        authority.grant_count().await,
+        1,
+        "published before persisting"
+    );
+    release.send(()).unwrap();
+    let second = minting.await.unwrap().unwrap();
+    assert!(authority.resolve_cap(Some(&second)).await.is_some());
+    let reloaded = crate::credentials::CredentialStore::load_data(&root).unwrap();
+    assert!(reloaded.resolve(Some(&second), "root").is_some());
+
+    // A failed write publishes the store's own rollback: no unpersisted token.
+    let fault = crate::paths::fail_writes(&root.join("credentials.toml"));
+    authority
+        .mint_launch_credential("third", "third-id")
+        .await
+        .unwrap_err();
+    drop(fault);
+    assert_eq!(authority.grant_count().await, 2);
+}
