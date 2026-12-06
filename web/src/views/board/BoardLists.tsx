@@ -388,6 +388,8 @@ export function InlineEntry(props: {
   const [text, setText] = createSignal(props.initial ?? "");
   const [busy, setBusy] = createSignal(false);
   let field!: HTMLInputElement | HTMLTextAreaElement;
+  // Escape discards: Chromium blurs the field as Escape's close removes it, which must not save.
+  let closing = false;
   // The field stays live while a save runs, so the next title or Escape is never lost.
   const commit = async () => {
     const typed = text();
@@ -415,6 +417,7 @@ export function InlineEntry(props: {
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
+      closing = true;
       props.close();
     } else if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -430,7 +433,7 @@ export function InlineEntry(props: {
   };
   // Without a submit button the field saves when it loses focus, like a title in place.
   const blur = () => {
-    if (!props.submit && !busy()) void commit();
+    if (!props.submit && !busy() && !closing) void commit();
   };
   return (
     <div class={["board-entry", { compact: props.compact }]}>
