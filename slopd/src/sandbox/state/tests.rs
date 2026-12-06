@@ -327,6 +327,67 @@ fn inventory_and_deletion_do_not_follow_symlinks() {
     assert_eq!(tree_size(&root.join("missing")), 0);
 }
 
+/// Go's module cache and `chmod -R a-w` checkouts leave directories their owner cannot
+/// write. Deletion and the startup sweep still remove them, and the permission repair
+/// never follows a link out of the tree.
+#[cfg(unix)]
+#[test]
+fn removal_repairs_owner_read_only_directories_without_following_links() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(root) = crate::test_support::isolated() else {
+        return;
+    };
+    let outside = root.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o555)).unwrap();
+    let make_read_only = |base: &Path| {
+        let module = base.join("pkg/mod/example.com@v1.0.0");
+        fs::create_dir_all(&module).unwrap();
+        fs::write(module.join("go.mod"), "module example.com").unwrap();
+        std::os::unix::fs::symlink(&outside, module.join("outside")).unwrap();
+        for dir in [module, base.join("pkg/mod"), base.join("pkg")] {
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+        }
+    };
+    let s = session("gopher");
+    let live = seed(&s);
+    make_read_only(&live.join("home"));
+    let trashed = trash_state(&s, "reset").unwrap().unwrap();
+    delete_stored_state("trash", key(&trashed), &[]).unwrap();
+    assert!(!trashed.exists());
+
+    // A tree a crashed run left in `.deleting`.
+    let leftover = detached_root().join("leftover");
+    fs::create_dir_all(&leftover).unwrap();
+    make_read_only(&leftover);
+    for leftover in leftover_detachments().unwrap() {
+        leftover.remove().unwrap();
+    }
+    assert_eq!(fs::read_dir(detached_root()).unwrap().count(), 0);
+    assert_eq!(
+        fs::metadata(&outside).unwrap().permissions().mode() & 0o777,
+        0o555
+    );
+}
+
+/// A detachment nobody removes, because its requester went away or a later rename
+/// failed, is still deleted when it drops.
+#[test]
+fn dropped_detachments_are_removed() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    let s = session("abandoned");
+    seed(&s);
+    let trashed = trash_state(&s, "reset").unwrap().unwrap();
+    let detached = detach_trash().unwrap();
+    assert!(!trashed.exists());
+    assert_eq!(fs::read_dir(detached_root()).unwrap().count(), 1);
+    // No runtime here, so the removal runs inline.
+    drop(detached);
+    assert_eq!(fs::read_dir(detached_root()).unwrap().count(), 0);
+}
+
 #[test]
 fn missing_and_ephemeral_state_cleanup_is_idempotent() {
     let Some(_) = crate::test_support::isolated() else {
@@ -436,7 +497,7 @@ fn detached_entries_leave_inventory_at_once_and_startup_sweeps_leftovers() {
     seed(&trashed);
     let archive = trash_state(&trashed, "reset").unwrap().unwrap();
 
-    let orphan_detached = detach_stored_state("orphan", &orphan.state_id, &[]).unwrap();
+    let mut orphan_detached = detach_stored_state("orphan", &orphan.state_id, &[]).unwrap();
     let trash_detached = detach_trash().unwrap();
     // Detaching is the whole visible deletion: no row, no restore, no orphan for `.deleting`.
     assert!(!orphan_path.exists() && !archive.exists());
@@ -445,11 +506,15 @@ fn detached_entries_leave_inventory_at_once_and_startup_sweeps_leftovers() {
     assert!(retained_state_identities().unwrap().is_empty());
 
     // A crash between detaching and removal leaves the staging tree for startup.
-    drop(orphan_detached);
+    // The process dies holding the detachment, so it is never removed.
+    orphan_detached.dir = None;
     assert_eq!(trash_detached.remove().unwrap(), 1);
-    assert!(detached_root().is_dir());
-    sweep_detached().unwrap();
-    assert!(!detached_root().exists());
-    sweep_detached().unwrap();
+    assert_eq!(fs::read_dir(detached_root()).unwrap().count(), 1);
+    for _ in 0..2 {
+        for leftover in leftover_detachments().unwrap() {
+            leftover.remove().unwrap();
+        }
+        assert_eq!(fs::read_dir(detached_root()).unwrap().count(), 0);
+    }
     assert!(stored_states(&[], false).is_empty());
 }

@@ -102,18 +102,50 @@ pub(crate) fn direct_child(root: &Path, key: &str) -> Result<PathBuf> {
 
 /// Stored entries already detached from inventory and restore, waiting for removal.
 /// Removing them needs no session boundary: nothing else names this directory.
-#[must_use = "detached state stays on disk until removed or swept at startup"]
+/// Dropping it unremoved (a cancelled requester, a later rename that failed) still
+/// removes the tree, on a blocking worker when a runtime is available.
+#[must_use = "detached state is removed on a background worker when dropped"]
 pub(crate) struct Detached {
-    dir: PathBuf,
+    dir: Option<PathBuf>,
     entries: usize,
 }
 
 impl Detached {
     /// Delete the detached entries. A failure leaves them for the startup sweep.
-    pub(crate) fn remove(self) -> Result<usize> {
-        remove_stored_path(&self.dir)?;
+    pub(crate) fn remove(mut self) -> Result<usize> {
+        if let Some(dir) = self.dir.take() {
+            remove_detached_dir(&dir)?;
+        }
         Ok(self.entries)
     }
+}
+
+impl Drop for Detached {
+    fn drop(&mut self) {
+        let Some(dir) = self.dir.take() else {
+            return;
+        };
+        let remove = move || {
+            if let Err(error) = remove_detached_dir(&dir) {
+                tracing::error!("{error:#}");
+            }
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => drop(runtime.spawn_blocking(remove)),
+            Err(_) => remove(),
+        }
+    }
+}
+
+/// Remove one detached directory. What survives stays in `.deleting`, out of inventory,
+/// so the error names it and says when it is retried.
+fn remove_detached_dir(dir: &Path) -> Result<()> {
+    remove_stored_path(dir).with_context(|| {
+        format!(
+            "deleted private state could not be removed completely and stays in {} until the next daemon start",
+            dir.display()
+        )
+    })
 }
 
 /// A fresh, empty staging directory for one deletion.
@@ -127,25 +159,44 @@ fn detach_into() -> Result<PathBuf> {
 
 fn detach(paths: impl IntoIterator<Item = PathBuf>) -> Result<Detached> {
     let dir = detach_into()?;
-    let mut entries = 0;
+    let mut detached = Detached {
+        dir: Some(dir.clone()),
+        entries: 0,
+    };
     for path in paths {
         let name = path.file_name().context("stored entry has no name")?;
-        // `rename` moves a symlink itself, never its target.
-        std::fs::rename(&path, dir.join(name))
-            .with_context(|| format!("detaching {}", path.display()))?;
-        entries += 1;
+        // `rename` moves a symlink itself, never its target. On failure the entries
+        // already moved are removed as `detached` drops; the rest stay in place.
+        std::fs::rename(&path, dir.join(name)).with_context(|| {
+            format!(
+                "detaching {} after {} other entries, which are being deleted",
+                path.display(),
+                detached.entries
+            )
+        })?;
+        detached.entries += 1;
     }
-    Ok(Detached { dir, entries })
+    Ok(detached)
 }
 
-/// Remove deletions a previous run detached but did not finish. Startup only.
-pub(crate) fn sweep_detached() -> Result<()> {
+/// Deletions a previous run detached but did not finish. Listing them up front lets
+/// their removal run beside requests that detach new ones. Startup only.
+pub(crate) fn leftover_detachments() -> Result<Vec<Detached>> {
     let root = detached_root();
-    match std::fs::symlink_metadata(&root) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error).with_context(|| format!("reading {}", root.display())),
-        Ok(_) => remove_stored_path(&root),
-    }
+    let entries = match std::fs::read_dir(&root) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error).with_context(|| format!("reading {}", root.display())),
+        Ok(entries) => entries,
+    };
+    entries
+        .map(|entry| {
+            let entry = entry.with_context(|| format!("reading {}", root.display()))?;
+            Ok(Detached {
+                dir: Some(entry.path()),
+                entries: 0,
+            })
+        })
+        .collect()
 }
 
 /// Detach one orphaned state directory or trash entry. The caller holds the session
@@ -175,15 +226,52 @@ pub(crate) fn detach_stored_state(
     detach([path])
 }
 
+/// Remove a stored entry: a symlink itself, never its target, or a whole tree. Tools
+/// leave owner-read-only directories behind (Go's module cache, `chmod -R a-w`); like
+/// `go clean -modcache`, give the owner access to such directories and retry once.
 fn remove_stored_path(path: &Path) -> Result<()> {
     let meta =
         std::fs::symlink_metadata(path).with_context(|| format!("reading {}", path.display()))?;
-    if meta.is_dir() {
-        std::fs::remove_dir_all(path)
-    } else {
-        std::fs::remove_file(path)
+    if !meta.is_dir() {
+        return std::fs::remove_file(path).with_context(|| format!("removing {}", path.display()));
+    }
+    match std::fs::remove_dir_all(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            grant_owner_access(path);
+            std::fs::remove_dir_all(path)
+        }
+        result => result,
     }
     .with_context(|| format!("removing {}", path.display()))
+}
+
+/// Best effort: add owner rwx to every directory in the tree so its entries can be
+/// listed and unlinked. Never follows symlinks; whatever stays denied surfaces in
+/// the retried removal.
+fn grant_owner_access(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let Ok(meta) = std::fs::symlink_metadata(dir) else {
+        return;
+    };
+    if !meta.is_dir() {
+        return;
+    }
+    let mode = meta.permissions().mode();
+    if mode & 0o700 != 0o700 {
+        drop(std::fs::set_permissions(
+            dir,
+            std::fs::Permissions::from_mode(mode | 0o700),
+        ));
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        // `DirEntry::file_type` does not follow symlinks.
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            grant_owner_access(&entry.path());
+        }
+    }
 }
 
 /// Reserve identities in current or retained private state during creation only.

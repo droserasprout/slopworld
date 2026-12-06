@@ -476,6 +476,15 @@ async fn canceled_blocking_cleanup_excludes_restore_until_deletion_finishes() {
             .unwrap();
         assert!(result.is_err(), "restore must see the completed deletion");
         assert!(!archived.exists());
+        // Nobody awaits the detachment any more; dropping it still removes the tree.
+        let detached = crate::sandbox::state_root().join(".deleting");
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while std::fs::read_dir(&detached).unwrap().count() > 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("a cancelled deletion must still remove its detached tree");
         assert!(
             !private.exists(),
             "cleanup must not race a rename into active state"

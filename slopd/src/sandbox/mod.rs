@@ -36,10 +36,10 @@ pub use state::StoredState;
 #[cfg(test)]
 use state::direct_child;
 pub(crate) use state::{
-    Detached, detach_stored_state, detach_trash, finish_restored_state, measure_stored_entry,
-    persistent_tmp_path, private_path, purge_trash, remove_ephemeral_state, restore_stored_state,
-    restore_trashed_state, retained_state_identities, rollback_restored_state, state_dir,
-    state_root, stored_states, sweep_detached, trash_state, trashed_session,
+    Detached, detach_stored_state, detach_trash, finish_restored_state, leftover_detachments,
+    measure_stored_entry, persistent_tmp_path, private_path, purge_trash, remove_ephemeral_state,
+    restore_stored_state, restore_trashed_state, retained_state_identities,
+    rollback_restored_state, state_dir, state_root, stored_states, trash_state, trashed_session,
 };
 
 const PANE_TERM: &str = "tmux-256color";

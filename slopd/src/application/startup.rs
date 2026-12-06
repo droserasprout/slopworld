@@ -33,10 +33,22 @@ pub(crate) async fn start_sessions(
         services,
         config_authority: authority,
     };
-    // Filesystem recovery must finish before configured sessions are reconciled.
-    if let Err(error) = crate::sandbox::sweep_detached() {
-        tracing::warn!("could not remove detached private state: {error:#}");
+    // Deletions a crash interrupted are invisible to reconciliation, inventory and
+    // restore, so removing them (possibly large trees) runs beside startup.
+    match crate::sandbox::leftover_detachments() {
+        Ok(leftovers) if !leftovers.is_empty() => {
+            drop(tokio::task::spawn_blocking(move || {
+                for leftover in leftovers {
+                    if let Err(error) = leftover.remove() {
+                        tracing::error!("{error:#}");
+                    }
+                }
+            }));
+        }
+        Ok(_) => {}
+        Err(error) => tracing::warn!("could not list detached private state: {error:#}"),
     }
+    // The rest of filesystem recovery finishes before configured sessions are reconciled.
     match crate::sandbox::purge_trash() {
         Ok(n) if n > 0 => tracing::info!("purged {n} expired private-state trash entries"),
         Ok(_) => {}
