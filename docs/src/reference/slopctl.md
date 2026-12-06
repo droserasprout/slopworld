@@ -19,9 +19,11 @@ See [Remote connection](../installation/linux.md#remote-connection) for setup.
 
 For one command, use `slopctl --endpoint tank status`. The default
 `--endpoint local` can be omitted.
-`--sidecar` uses the catalog under `<CONFIG>/sidecar/`; `--endpoint`,
-`SLOPD_URL`, and `SLOPD_ENDPOINT` override it. Local commands (`logs`,
-`completions`, and `paths` except `paths endpoint`) reject `--endpoint`.
+`--sidecar` selects the paths, descriptor and logs under `<CONFIG>/sidecar/`.
+`--endpoint NAME` still picks a saved peer, and `SLOPD_ENDPOINT` relocates the
+sidecar descriptor. `SLOPD_URL` with `--sidecar` is an error rather than a silent
+override. `completions` rejects both flags; `logs` and `paths` other than
+`paths endpoint` reject `--endpoint`.
 `slopctl peers` continues to list live daemon sessions.
 
 Use scoped credentials for agents; see [Agent collaboration](../agents/agent-collaboration.md)

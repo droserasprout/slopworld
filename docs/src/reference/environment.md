@@ -39,7 +39,7 @@ options take precedence where available. Build recipe settings belong to
     named endpoints without changing the default `local` endpoint. `--endpoint NAME` overrides environment
     connection settings for one client invocation. Otherwise, `SLOPD_URL` and
     `SLOPD_TOKEN` override the CLI connection together; they do not configure the
-    daemon listener. Workers receive a scoped URL/token pair automatically.
+    daemon listener, and `slopctl --sidecar` refuses them. Workers receive a scoped URL/token pair automatically.
     See [Agent collaboration](../agents/agent-collaboration.md).
 
 `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, and `XDG_CACHE_HOME` supply directory defaults.

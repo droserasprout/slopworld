@@ -30,8 +30,16 @@ fn endpoint_credentials_follow_overrides_and_report_descriptor_failures() {
     )
     .unwrap();
     let outcomes = [
-        "paired", "unpaired", "native", "sidecar", "explicit", "named", "missing", "invalid",
+        "paired",
+        "unpaired",
+        "native",
+        "sidecar",
+        "explicit",
+        "named",
+        "missing",
+        "invalid",
         "selected",
+        "sidecar-url",
     ]
     .map(|case| {
         let mut command = std::process::Command::new(std::env::current_exe().unwrap());
@@ -52,9 +60,9 @@ fn endpoint_credentials_follow_overrides_and_report_descriptor_failures() {
                 command.env("SLOPD_URL", "http://ignored");
                 // An explicit selection does not inherit environment credentials.
             }
-            "paired" | "unpaired" => {
+            "paired" | "unpaired" | "sidecar-url" => {
                 command.env("SLOPD_URL", "http://override");
-                if case == "paired" {
+                if case != "unpaired" {
                     command.env("SLOPD_TOKEN", "override-token");
                 }
             }
@@ -120,7 +128,18 @@ fn assert_endpoint_case(case: &str) {
             assert_eq!(endpoint.url, "http://tank");
             assert_eq!(endpoint.token, "tank-token");
         }
+        "sidecar-url" => {
+            // Credentials would otherwise replace the sidecar selection without a word.
+            let error = load_endpoint(Mode::Sidecar, None).err().unwrap();
+            assert!(
+                error.contains("--sidecar") && error.contains("SLOPD_URL"),
+                "{error}"
+            );
+            let named = load_endpoint(Mode::Sidecar, Some("local")).unwrap();
+            assert_eq!(named.url, "http://sidecar");
+        }
         "explicit" => {
+            // SLOPD_ENDPOINT is how a moved sidecar descriptor is found.
             let endpoint = load_endpoint(Mode::Sidecar, None).unwrap();
             assert_eq!(endpoint.url, "http://native");
             assert_eq!(endpoint.token, "native-token");
