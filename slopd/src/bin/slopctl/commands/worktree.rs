@@ -22,7 +22,8 @@ pub(crate) enum WorktreeArgs {
         name: Option<String>,
         #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         base: Option<String>,
-        #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        /// Existing checkout to register; absolute, or starting with ~ or $VAR
+        #[arg(long, value_parser = checkout_path)]
         path: Option<String>,
     },
     /// Rename a registered worktree (requires worktree management permission)
@@ -39,6 +40,16 @@ pub(crate) enum WorktreeArgs {
         project: String,
         id: String,
     },
+}
+
+/// The daemon resolves paths against its own working directory, which may be on
+/// another host, so a relative path cannot be made absolute here.
+fn checkout_path(value: &str) -> Result<String, String> {
+    if value.starts_with(['/', '~', '$']) {
+        Ok(value.to_owned())
+    } else {
+        Err("use an absolute path; the daemon cannot resolve paths relative to this shell".into())
+    }
 }
 
 pub(super) fn run(
@@ -102,7 +113,7 @@ fn render_worktrees(value: &Value, removed: bool) -> String {
                 "{}  {}  {}\n  {}",
                 w.get("id").and_then(Value::as_str).unwrap_or(""),
                 w.get("name").and_then(Value::as_str).unwrap_or(""),
-                w.get("branch").and_then(Value::as_str).unwrap_or(""),
+                shown_branch(w),
                 w.get("path").and_then(Value::as_str).unwrap_or("")
             )
             .expect("writing to a String cannot fail");
@@ -132,6 +143,16 @@ fn render_worktrees(value: &Value, removed: bool) -> String {
         }
     }
     out
+}
+
+/// List replies measure the current branch; mutation replies leave `branch` and `head`
+/// empty and carry `initial_branch`. A measured detached checkout has a head but no branch.
+fn shown_branch(w: &Value) -> &str {
+    let field = |name: &str| w.get(name).and_then(Value::as_str).unwrap_or("");
+    match (field("branch"), field("head")) {
+        ("", "") => field("initial_branch"),
+        (branch, _) => branch,
+    }
 }
 
 #[cfg(test)]
