@@ -275,6 +275,13 @@ impl Tasks {
             entry.task.status != Status::Canceled,
             "Task is canceled. You cannot update it."
         );
+        // Terminal results are final for readers and for worker-exit handling. After a
+        // follow-up, a recipient may replace the result with another terminal status,
+        // but must not reopen it: a later worker exit would then fail the finished task.
+        ensure!(
+            !entry.task.status.is_terminal() || status.is_terminal(),
+            "Task is finished. Report a revised result with finish or fail instead."
+        );
         if status == Status::Canceled {
             let plan = CancellationPlan::prepare(entry, who, false, false)?;
             return self.cancel(plan, sender.into(), note);

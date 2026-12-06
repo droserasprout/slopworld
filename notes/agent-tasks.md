@@ -37,6 +37,9 @@ Supervised cancellation checks the caller's current cancel scope against each ta
 and carries that selection into the task store. It can cancel unfinished tasks,
 including ordinary working project tasks, without requiring sender participation.
 Recipients can cancel only queued or accepted tasks, including through generic task updates.
+Finished (`done`/`failed`) tasks never return to an unfinished status: worker-exit
+handling would otherwise fail a completed result. A recipient may replace a finished
+result with another terminal status after a follow-up.
 Cancellation preserves the latest result note and prevents subsequent recipient
 updates. It does not stop the process.
 

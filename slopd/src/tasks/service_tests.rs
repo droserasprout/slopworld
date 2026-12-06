@@ -708,3 +708,63 @@ fn recipient_single_and_bulk_cancellation_agree_for_every_status() {
         );
     }
 }
+
+#[test]
+fn finished_tasks_cannot_reopen_so_worker_exit_keeps_the_result() {
+    let mut f = Fixture::new();
+    let worker = f
+        .tasks
+        .create_worker(
+            "host".into(),
+            "worker".into(),
+            "work".into(),
+            "host".into(),
+            false,
+        )
+        .unwrap();
+    f.tasks
+        .update(
+            "worker",
+            "worker",
+            &worker.id,
+            Status::Done,
+            Some("result".into()),
+        )
+        .unwrap();
+    let finished = f.tasks.get("host", &worker.id).unwrap();
+    for status in [Status::Queued, Status::Accepted, Status::Working] {
+        let error = f
+            .tasks
+            .update("worker", "worker", &worker.id, status, Some("late".into()))
+            .unwrap_err();
+        assert!(error.to_string().contains("Task is finished"), "{error}");
+    }
+    assert_eq!(
+        f.tasks.get("host", &worker.id).unwrap().history,
+        finished.history
+    );
+    // Worker exit after a rejected reopen leaves the finished result in place.
+    f.tasks
+        .fail_worker(&worker.id, "worker", "exited".into())
+        .unwrap();
+    let kept = Tasks::load_records(&f.root)
+        .unwrap()
+        .get("host", &worker.id)
+        .unwrap();
+    assert_eq!(kept.status, Status::Done);
+    assert_eq!(kept.note.as_deref(), Some("result"));
+    assert_eq!(kept.history, finished.history);
+    // A follow-up may still produce a revised terminal result.
+    let revised = f
+        .tasks
+        .update(
+            "worker",
+            "worker",
+            &worker.id,
+            Status::Failed,
+            Some("revised".into()),
+        )
+        .unwrap();
+    assert_eq!(revised.status, Status::Failed);
+    assert_eq!(revised.note.as_deref(), Some("revised"));
+}
