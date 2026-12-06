@@ -36,7 +36,7 @@ complete -c slopctl -n "__fish_slopctl_needs_command" -f -a "project" -d 'Inspec
 complete -c slopctl -n "__fish_slopctl_needs_command" -f -a "board" -d 'Collaborate on project boards and archives'
 complete -c slopctl -n "__fish_slopctl_needs_command" -f -a "template" -d 'Discover and inspect agent templates'
 complete -c slopctl -n "__fish_slopctl_needs_command" -f -a "worktree" -d 'Manage project worktrees; mutations require worktree management permission'
-complete -c slopctl -n "__fish_slopctl_needs_command" -f -a "task" -d 'Manage delegated tasks; omit IDs when SLOPWORLD_TASK_ID is set'
+complete -c slopctl -n "__fish_slopctl_needs_command" -f -a "task" -d 'Manage delegated tasks; show, remove and updates default to SLOPWORLD_TASK_ID'
 complete -c slopctl -n "__fish_slopctl_needs_command" -f -a "peers" -d 'List sessions visible to the caller, including host'
 complete -c slopctl -n "__fish_slopctl_needs_command" -f -a "status" -d 'Show caller, endpoint, daemon reachability, and pending task counts'
 complete -c slopctl -n "__fish_slopctl_needs_command" -f -a "sandbox" -d 'Inspect sanitized sandbox launch plans and live process trees'
@@ -386,7 +386,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_see
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from create" -l project -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from create" -l name -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from create" -l base -r
-complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from create" -l path -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from create" -l path -d 'Existing checkout to register; absolute, or starting with ~ or $VAR' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from create" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from create" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from create" -l sidecar -d 'Select the sidecar endpoint and log sources'
@@ -419,8 +419,8 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_see
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "progress" -d 'Set an accepted task to working, with an optional note'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "finish" -d 'Mark a task done, with an optional result'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "fail" -d 'Mark a task failed, with an optional reason'
-complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "followup" -d 'Send a follow-up prompt to the current worker run (requires follow-up permission)'
-complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "cancel" -d 'Cancel a task without stopping its worker'
+complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "followup" -d 'Send a follow-up prompt to the current worker run (requires follow-up permission); the words are the required message'
+complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "cancel" -d 'Cancel a task without stopping its worker; ID is required'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "remove" -d 'Remove one terminal task'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "prune" -d 'Remove terminal tasks sent or received by the caller'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
@@ -429,7 +429,12 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_su
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from delegate" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from delegate" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from delegate" -s h -l help -d 'Print help'
-complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from list" -l status -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from list" -l status -r -f -a "queued\t''
+accepted\t''
+working\t''
+done\t''
+failed\t''
+canceled\t''"
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from list" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from list" -l all
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from list" -l sent
@@ -491,8 +496,8 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_su
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "progress" -d 'Set an accepted task to working, with an optional note'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "finish" -d 'Mark a task done, with an optional result'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "fail" -d 'Mark a task failed, with an optional reason'
-complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "followup" -d 'Send a follow-up prompt to the current worker run (requires follow-up permission)'
-complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "cancel" -d 'Cancel a task without stopping its worker'
+complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "followup" -d 'Send a follow-up prompt to the current worker run (requires follow-up permission); the words are the required message'
+complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "cancel" -d 'Cancel a task without stopping its worker; ID is required'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "remove" -d 'Remove one terminal task'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "prune" -d 'Remove terminal tasks sent or received by the caller'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
@@ -521,7 +526,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand config; and not __fish_s
 complete -c slopctl -n "__fish_slopctl_using_subcommand config; and not __fish_seen_subcommand_from get set help" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand config; and not __fish_seen_subcommand_from get set help" -s h -l help -d 'Print help'
 complete -c slopctl -n "__fish_slopctl_using_subcommand config; and not __fish_seen_subcommand_from get set help" -f -a "get" -d 'Read one setting'
-complete -c slopctl -n "__fish_slopctl_using_subcommand config; and not __fish_seen_subcommand_from get set help" -f -a "set" -d 'Persist one setting'
+complete -c slopctl -n "__fish_slopctl_using_subcommand config; and not __fish_seen_subcommand_from get set help" -f -a "set" -d 'Persist one setting; pass - for daemon.token to enter it without echo or from stdin'
 complete -c slopctl -n "__fish_slopctl_using_subcommand config; and not __fish_seen_subcommand_from get set help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c slopctl -n "__fish_slopctl_using_subcommand config; and __fish_seen_subcommand_from get" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand config; and __fish_seen_subcommand_from get" -l json -d 'Print JSON instead of human-readable output'
@@ -532,7 +537,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand config; and __fish_seen_
 complete -c slopctl -n "__fish_slopctl_using_subcommand config; and __fish_seen_subcommand_from set" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand config; and __fish_seen_subcommand_from set" -s h -l help -d 'Print help'
 complete -c slopctl -n "__fish_slopctl_using_subcommand config; and __fish_seen_subcommand_from help" -f -a "get" -d 'Read one setting'
-complete -c slopctl -n "__fish_slopctl_using_subcommand config; and __fish_seen_subcommand_from help" -f -a "set" -d 'Persist one setting'
+complete -c slopctl -n "__fish_slopctl_using_subcommand config; and __fish_seen_subcommand_from help" -f -a "set" -d 'Persist one setting; pass - for daemon.token to enter it without echo or from stdin'
 complete -c slopctl -n "__fish_slopctl_using_subcommand config; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c slopctl -n "__fish_slopctl_using_subcommand web; and not __fish_seen_subcommand_from pair list revoke help" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand web; and not __fish_seen_subcommand_from pair list revoke help" -l json -d 'Print JSON instead of human-readable output'
@@ -593,7 +598,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand help; and not __fish_see
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and not __fish_seen_subcommand_from completions worker agent project board template worktree task peers status sandbox config web logs endpoint paths help" -f -a "board" -d 'Collaborate on project boards and archives'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and not __fish_seen_subcommand_from completions worker agent project board template worktree task peers status sandbox config web logs endpoint paths help" -f -a "template" -d 'Discover and inspect agent templates'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and not __fish_seen_subcommand_from completions worker agent project board template worktree task peers status sandbox config web logs endpoint paths help" -f -a "worktree" -d 'Manage project worktrees; mutations require worktree management permission'
-complete -c slopctl -n "__fish_slopctl_using_subcommand help; and not __fish_seen_subcommand_from completions worker agent project board template worktree task peers status sandbox config web logs endpoint paths help" -f -a "task" -d 'Manage delegated tasks; omit IDs when SLOPWORLD_TASK_ID is set'
+complete -c slopctl -n "__fish_slopctl_using_subcommand help; and not __fish_seen_subcommand_from completions worker agent project board template worktree task peers status sandbox config web logs endpoint paths help" -f -a "task" -d 'Manage delegated tasks; show, remove and updates default to SLOPWORLD_TASK_ID'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and not __fish_seen_subcommand_from completions worker agent project board template worktree task peers status sandbox config web logs endpoint paths help" -f -a "peers" -d 'List sessions visible to the caller, including host'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and not __fish_seen_subcommand_from completions worker agent project board template worktree task peers status sandbox config web logs endpoint paths help" -f -a "status" -d 'Show caller, endpoint, daemon reachability, and pending task counts'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and not __fish_seen_subcommand_from completions worker agent project board template worktree task peers status sandbox config web logs endpoint paths help" -f -a "sandbox" -d 'Inspect sanitized sandbox launch plans and live process trees'
@@ -659,13 +664,13 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_su
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "progress" -d 'Set an accepted task to working, with an optional note'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "finish" -d 'Mark a task done, with an optional result'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "fail" -d 'Mark a task failed, with an optional reason'
-complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "followup" -d 'Send a follow-up prompt to the current worker run (requires follow-up permission)'
-complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "cancel" -d 'Cancel a task without stopping its worker'
+complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "followup" -d 'Send a follow-up prompt to the current worker run (requires follow-up permission); the words are the required message'
+complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "cancel" -d 'Cancel a task without stopping its worker; ID is required'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "remove" -d 'Remove one terminal task'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "prune" -d 'Remove terminal tasks sent or received by the caller'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from sandbox" -f -a "inspect" -d 'Show the saved sanitized plan and live process tree, when available'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from config" -f -a "get" -d 'Read one setting'
-complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from config" -f -a "set" -d 'Persist one setting'
+complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from config" -f -a "set" -d 'Persist one setting; pass - for daemon.token to enter it without echo or from stdin'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from web" -f -a "pair" -d 'Generate a five-minute, one-time pairing code and URL'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from web" -f -a "list" -d 'List live browser sessions'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from web" -f -a "revoke" -d 'Revoke a live session and disconnect its sockets'

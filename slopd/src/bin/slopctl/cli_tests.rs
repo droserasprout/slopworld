@@ -223,3 +223,30 @@ fn injected_project_preserves_spaces() {
         }))
     );
 }
+
+#[test]
+fn local_commands_reject_an_ignored_endpoint_selection() {
+    let args = |input: &str| input.split_whitespace().map(str::to_owned).collect();
+    for input in [
+        "--endpoint tank logs",
+        "--endpoint tank completions bash",
+        "--endpoint tank paths config",
+    ] {
+        let error = parse(args(input), None).err().unwrap().to_string();
+        assert!(error.contains("this command is local"), "{input}: {error}");
+    }
+    for input in ["--endpoint tank paths endpoint", "--endpoint tank status"] {
+        parse(args(input), None).unwrap();
+    }
+}
+
+#[test]
+fn followup_requires_a_message() {
+    let args = |input: &str| input.split_whitespace().map(str::to_owned).collect();
+    let error = parse(args("task followup --id t1"), None)
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(error.contains("needs a message"), "{error}");
+    parse(args("task followup --id t1 check the tests"), None).unwrap();
+}

@@ -19,7 +19,10 @@ See [Remote connection](../installation/linux.md#remote-connection) for setup.
 
 For one command, use `slopctl --endpoint tank status`. The default
 `--endpoint local` can be omitted.
-`--sidecar` uses the catalog under `<CONFIG>/sidecar/`.
+`--sidecar` uses the catalog under `<CONFIG>/sidecar/`. `--endpoint`,
+`SLOPD_URL`, and `SLOPD_ENDPOINT` take precedence over its descriptor.
+Local commands (`logs`, `completions`, and `paths` other than `paths endpoint`)
+reject `--endpoint`.
 `slopctl peers` continues to list live daemon sessions.
 
 Use scoped credentials for agents; see [Agent collaboration](../agents/agent-collaboration.md)
@@ -49,6 +52,9 @@ take JSON, for example `slopctl config set daemon.usage_items.claude.poll true`.
 Paths use dots; escape dots in map keys as `~1` and tildes as `~0`.
 Use `--` before a literal value that looks like an option.
 
+Set `daemon.token` with `slopctl config set daemon.token -`. The CLI reads the new
+token without echo, or from stdin when it is piped, and refuses a token given on the
+command line, where shell history and other processes could read it.
 Changing `daemon.bind` requires a daemon restart. Changing `daemon.token` takes
 effect immediately and invalidates the old token; reconnect saved remote peers
 with `slopctl endpoint add NAME URL` and enter the new token. The daemon updates its
@@ -97,8 +103,13 @@ let `SLOPWORLD_TASK_ID` supply it. Positional words always become the note.
 For example, `slopctl task progress Reviewing the code`
 updates the injected task, while `slopctl task progress --id other-task Reviewing the code`
 updates `other-task`. Without either source of task identity, the update fails.
-Read, wait, cancel, and remove commands take a positional ID, which may be omitted when
-`SLOPWORLD_TASK_ID` is set.
+`show` and `remove` take a positional ID, which may be omitted when
+`SLOPWORLD_TASK_ID` is set. `wait` and `cancel` always need the positional ID, the one
+returned by `task delegate` or `worker spawn`: a worker that waited on its own
+assignment would wait forever.
+A finished task (`done` or `failed`) cannot be reopened. After a follow-up, the
+recipient can report a revised result with `finish` or `fail`.
+`task cancel` exits unsuccessfully when the daemon has no task with that ID.
 
 Put options before task text or notes. Once text starts, all following words are
 literal, including `--json`, `--endpoint`, `--sidecar`, and `--help`.
@@ -111,7 +122,17 @@ slopctl task progress --id ID -- --help is now working
 
 `slopctl task list` shows unfinished tasks that you sent or received, newest first.
 `wait` blocks until `done`, `failed`, or `canceled`, then prints the final task.
-Stdout (including `--json`) contains only the final task result.
+Stdout (including `--json`) contains only the final task result. `wait` exits 0
+for every terminal status; read the status from the result.
+Once the daemon has answered, the wait outlives daemon restarts and network
+interruptions: it retries with backoff and reports `daemon unreachable` on stderr until
+the daemon answers again, following the endpoint descriptor if the daemon moved. A
+daemon that cannot be reached at the first request (wrong URL, daemon not running)
+ends the wait at once. When the daemon rotates its token, the wait re-reads the
+endpoint descriptor, retrying for a few seconds until the rewrite lands. A refusal, such
+as a task removed during the wait, ends it with an error that names the last
+status seen. Each request has a connection and response time limit, so a silent
+daemon cannot stall `wait` or `status`.
 
 ## Board
 
@@ -210,6 +231,8 @@ Use `--json` for a JSON result document, such as a task list or status object.
 Ordinary results are pretty-printed and may span several lines; log output emits
 one compact JSON object per log line. The result shape varies by command.
 Help and shell completion scripts remain text.
+Usage errors exit with status 2. Daemon refusals and connection failures exit with
+status 1.
 
 ## Shell completions
 

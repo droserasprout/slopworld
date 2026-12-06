@@ -31,6 +31,13 @@ separate task policy. See [workers](daemon-workers.md) for startup and failure,
 
 Project planning and informational assignments belong to [Board](project-boards.md).
 
+`slopctl task wait` polls by ID and is the orchestrator's completion signal. After the
+first answer it treats connection failures, timeouts, gateway pages, daemon 5xx, and
+unknown statuses as passing and keeps waiting, re-reading the descriptor in case the
+daemon moved; an unreachable first contact fails fast. On 401 it re-reads the file
+descriptor for a bounded window: the daemon publishes a rotated token before it
+rewrites the descriptor. Daemon refusals end it. `wait` and `cancel` never default to `SLOPWORLD_TASK_ID`.
+
 ## Cancellation
 
 Supervised cancellation checks the caller's current cancel scope against each target
