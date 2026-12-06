@@ -195,6 +195,24 @@ describe("history view (TerminalPanel.Scrolling)", () => {
     expect(scrolls().length).toBe(sent + 1);
   });
 
+  it("re-asks once for captures that keep missing the screen, then waits for a live frame", () => {
+    const { feed, scrolls, reply, output } = setup();
+    reply();
+    feed.scrollBy(10);
+    const misfit = (request: { off: number; requestId: bigint }) =>
+      feed.receive(
+        view(["x", "y", "z"], { rows: 3, off: request.off, requestId: request.requestId, history: 30, scrolled: 30n }),
+      );
+    const before = scrolls().length;
+    // Answer every capture at another size, as a daemon that resized without a live frame would.
+    for (let answered = 1; answered < scrolls().length && answered < 50; answered++) misfit(scrolls()[answered]!);
+    const asked = scrolls().length - before;
+    expect(asked).toBeLessThanOrEqual(1);
+    // The next live frame shows the size the daemon settled on: reading resumes.
+    output(0);
+    expect(scrolls().length).toBeGreaterThan(before + asked);
+  });
+
   it("keeps rows through repaints at a full scrollback and follows real scrolls", () => {
     const { feed, reply, repaint, output, scrolls } = setup(100, 4, 100);
     reply();

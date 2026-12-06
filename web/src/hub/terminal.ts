@@ -107,6 +107,8 @@ export class TerminalFeed {
   readonly #pending = new Map<bigint, { off: number; epoch: number; timer: unknown }>();
   #runId: bigint | undefined;
   #freshScreen = false;
+  /** A capture missed the live screen's size; the next live frame clears it. */
+  #misfit = false;
   /** A saved reading position, applied to the first live frame. */
   #restore: HistoryAnchor | undefined;
 
@@ -169,6 +171,7 @@ export class TerminalFeed {
     this.#cancelScroll();
     this.#forgetRows();
     this.#freshScreen = false;
+    this.#misfit = false;
     terminalLatency.reset(this.name);
     this.#sentSize = null;
     this.#pos = 0;
@@ -192,10 +195,16 @@ export class TerminalFeed {
       return;
     }
     if (live.altScreen || frame.cols !== live.cols || frame.rows !== live.rows) {
-      // The capture no longer fits; ask again for what the view lacks.
-      this.#pump();
+      // The capture no longer fits; ask again for what the view lacks, once. Captures
+      // that keep missing mean the daemon's size moved without a live frame yet:
+      // asking again at round-trip speed would only spend the scroll budget.
+      if (!this.#misfit) {
+        this.#misfit = true;
+        this.#pump();
+      }
       return;
     }
+    this.#misfit = false;
     if (!frame.off) {
       // The daemon has no history here (cleared or too short): back to live.
       this.followLive();
@@ -214,6 +223,7 @@ export class TerminalFeed {
   }
 
   #receiveLive(frame: Frame): void {
+    this.#misfit = false;
     const previous = this.live.get();
     const shift = liveShift(previous, frame);
     const kept = this.#rows.updateLive(frame, previous, shift);
