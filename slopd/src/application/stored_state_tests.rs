@@ -136,12 +136,17 @@ async fn administration_protects_configured_state_and_repeated_cleanup_preserves
     std::fs::create_dir_all(&private).unwrap();
     std::fs::write(private.join("memory"), "retained").unwrap();
     assert!(
-        delete_stored_state(&application, "orphan", &session.state_id)
-            .await
-            .is_err()
+        delete_stored_state(
+            &application,
+            root(&application),
+            "orphan",
+            &session.state_id
+        )
+        .await
+        .is_err()
     );
     assert!(
-        delete_stored_state(&application, "trash", "../escape")
+        delete_stored_state(&application, root(&application), "trash", "../escape")
             .await
             .is_err()
     );
@@ -151,7 +156,7 @@ async fn administration_protects_configured_state_and_repeated_cleanup_preserves
     std::fs::create_dir_all(&private).unwrap();
     std::fs::write(private.join("memory"), "current").unwrap();
     for _ in 0..2 {
-        empty_trash(&application).await.unwrap();
+        empty_trash(&application, root(&application)).await.unwrap();
         assert!(!archived.exists());
         assert_eq!(
             std::fs::read_to_string(private.join("memory")).unwrap(),
@@ -159,7 +164,7 @@ async fn administration_protects_configured_state_and_repeated_cleanup_preserves
         );
     }
     let unowned = crate::application::test_application(Config::default());
-    delete_stored_state(&unowned, "orphan", &session.state_id)
+    delete_stored_state(&unowned, root(&unowned), "orphan", &session.state_id)
         .await
         .unwrap();
     assert!(!private.exists());
@@ -313,9 +318,100 @@ async fn inventory_during_trash_metadata_publication_preserves_old_state() {
 
 async fn delete_archive(owner: &Application, empty_all: bool, key: &str) -> Result<()> {
     if empty_all {
-        empty_trash(owner).await
+        empty_trash(owner, root(owner)).await
     } else {
-        delete_stored_state(owner, "trash", key).await
+        delete_stored_state(owner, root(owner), "trash", key).await
+    }
+}
+
+/// The root bearer as `auth` admits it now.
+fn root(application: &Application) -> Requester {
+    Requester {
+        cap: Cap::Root,
+        root_generation: Some(application.config_authority.root_generation()),
+    }
+}
+
+/// A deletion admitted before a token rotation or a credential revocation, and queued
+/// behind a held session boundary meanwhile, must refuse once it gets the boundary and
+/// leave the entry where it was.
+#[tokio::test]
+async fn deletion_queued_behind_the_boundary_refuses_a_credential_revoked_meanwhile() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    let session = crate::config::SessionCfg {
+        name: "agent".into(),
+        state_id: "0123456789abcdef".into(),
+        ..Default::default()
+    };
+    let application = crate::application::test_application(Config {
+        sessions: vec![session.clone()],
+        ..Default::default()
+    });
+    let private = crate::sandbox::state_dir(&session).unwrap();
+    for (rotate, empty_all) in [(true, false), (true, true), (false, false), (false, true)] {
+        std::fs::create_dir_all(&private).unwrap();
+        std::fs::write(private.join("memory"), "keep me").unwrap();
+        let archived = crate::sandbox::trash_state(&session, "reset")
+            .unwrap()
+            .unwrap();
+        let key = archived.file_name().unwrap().to_str().unwrap().to_owned();
+        let revoked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let requester = if rotate {
+            root(&application)
+        } else {
+            Requester {
+                cap: Cap::Scoped(crate::credentials::AgentCredential {
+                    grantor: "agent".into(),
+                    sessions: Default::default(),
+                    level: crate::credentials::Level::Rw,
+                    revoked: revoked.clone(),
+                }),
+                root_generation: None,
+            }
+        };
+        let (request,) = application
+            .sessions
+            .session_operation(async {
+                // The spawned request does not inherit this scope, so it queues for
+                // the boundary until the scope ends.
+                let owner = application.clone();
+                let request = tokio::spawn(async move {
+                    if empty_all {
+                        empty_trash(&owner, requester).await
+                    } else {
+                        delete_stored_state(&owner, requester, "trash", &key).await
+                    }
+                });
+                if rotate {
+                    Configuration::new(&application)
+                        .patch_config(
+                            serde_json::json!({"daemon":{"token":format!("rotated-{empty_all}")}}),
+                        )
+                        .await
+                        .unwrap();
+                } else {
+                    revoked.store(true, std::sync::atomic::Ordering::Release);
+                }
+                // Hand the queued request out before releasing the held boundary.
+                (request,)
+            })
+            .await;
+        let error = tokio::time::timeout(std::time::Duration::from_secs(5), request)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap_err();
+        assert!(
+            error.downcast_ref::<CapabilityRevoked>().is_some(),
+            "{error:#}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(archived.join("memory")).unwrap(),
+            "keep me"
+        );
+        std::fs::remove_dir_all(&archived).unwrap();
     }
 }
 

@@ -168,15 +168,48 @@ pub(crate) async fn stored_states(
     .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?
 }
 
-pub(crate) async fn empty_trash(State(m): State<App>) -> ApiResult<wire::Ack> {
-    super::ack_result(crate::application::stored_state::empty_trash(&m).await)
+pub(crate) async fn empty_trash(
+    State(m): State<App>,
+    Extension(cap): Extension<Cap>,
+    generation: Option<Extension<crate::api::RootGeneration>>,
+) -> ApiResult<wire::Ack> {
+    let requester = stored_state_requester(cap, generation);
+    stored_state_ack(crate::application::stored_state::empty_trash(&m, requester).await)
 }
 
 pub(crate) async fn delete_stored_state(
     State(m): State<App>,
+    Extension(cap): Extension<Cap>,
+    generation: Option<Extension<crate::api::RootGeneration>>,
     Path((kind, key)): Path<(String, String)>,
 ) -> ApiResult<wire::Ack> {
-    super::ack_result(crate::application::stored_state::delete_stored_state(&m, &kind, &key).await)
+    let requester = stored_state_requester(cap, generation);
+    stored_state_ack(
+        crate::application::stored_state::delete_stored_state(&m, requester, &kind, &key).await,
+    )
+}
+
+fn stored_state_requester(
+    cap: Cap,
+    generation: Option<Extension<crate::api::RootGeneration>>,
+) -> crate::application::stored_state::Requester {
+    crate::application::stored_state::Requester {
+        cap,
+        root_generation: generation.map(|Extension(generation)| generation.0),
+    }
+}
+
+/// A credential revoked while the deletion waited for the session boundary is a 401,
+/// like the same recheck in `bounded_request`; other failures are the request's.
+fn stored_state_ack(result: anyhow::Result<()>) -> ApiResult<wire::Ack> {
+    if let Err(error) = &result
+        && error
+            .downcast_ref::<crate::application::stored_state::CapabilityRevoked>()
+            .is_some()
+    {
+        return Err(err(StatusCode::UNAUTHORIZED, "capability revoked"));
+    }
+    super::ack_result(result)
 }
 
 pub(crate) async fn restore_stored_state(

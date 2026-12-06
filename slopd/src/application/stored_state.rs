@@ -4,6 +4,7 @@
 //! large tree never stalls agents or lifecycle changes. Inventory is read-only.
 use super::{Application, Configuration};
 use crate::config::Config;
+use crate::credentials::Cap;
 use anyhow::{Result, anyhow};
 use futures::{StreamExt, TryStreamExt, stream};
 
@@ -78,25 +79,66 @@ async fn remove_detached(detached: crate::sandbox::Detached) -> Result<()> {
     Ok(())
 }
 
-pub(crate) async fn empty_trash(application: &Application) -> Result<()> {
+/// The requester's credential as `auth` admitted it. Deletion may wait behind a long
+/// lifecycle operation for the session boundary, so it rechecks this once it holds the
+/// boundary and before it detaches anything, as `bounded_request` does for root edits.
+pub(crate) struct Requester {
+    pub(crate) cap: Cap,
+    pub(crate) root_generation: Option<u64>,
+}
+
+/// The requester's credential was revoked, or the root token rotated, while the request
+/// waited for the session boundary. Nothing was detached.
+#[derive(Debug)]
+pub(crate) struct CapabilityRevoked;
+
+impl std::fmt::Display for CapabilityRevoked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("capability revoked")
+    }
+}
+
+impl std::error::Error for CapabilityRevoked {}
+
+impl Requester {
+    fn revalidate(&self, application: &Application) -> Result<()> {
+        if application
+            .config_authority
+            .still_admits(&self.cap, self.root_generation)
+        {
+            Ok(())
+        } else {
+            Err(CapabilityRevoked.into())
+        }
+    }
+}
+
+pub(crate) async fn empty_trash(application: &Application, requester: Requester) -> Result<()> {
+    let owner = application.clone();
     let detached = application
         .sessions
-        .owned_session_operation(cleanup(crate::sandbox::detach_trash))
+        .owned_session_operation(async move {
+            requester.revalidate(&owner)?;
+            cleanup(crate::sandbox::detach_trash).await
+        })
         .await?;
     remove_detached(detached).await
 }
 
 pub(crate) async fn delete_stored_state(
     application: &Application,
+    requester: Requester,
     kind: &str,
     key: &str,
 ) -> Result<()> {
+    let owner = application.clone();
     let configuration = Configuration::new(application);
     let kind = kind.to_string();
     let key = key.to_string();
     let detached = application
         .sessions
         .owned_session_operation(async move {
+            requester.revalidate(&owner)?;
             configuration.reload_if_changed().await;
             // Snapshot ownership after acquiring the lifecycle boundary: a queued
             // deletion must observe any agent creation that preceded its admission.

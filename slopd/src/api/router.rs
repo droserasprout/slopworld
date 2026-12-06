@@ -225,14 +225,17 @@ async fn require_root_io(
         )
         .into_response();
     }
-    if req
-        .extensions()
-        .get::<super::RootGeneration>()
-        .is_some_and(|generation| generation.0 != m.config_authority.root_generation())
-    {
+    // State deletion rechecks this again once it holds the session boundary.
+    if !m.config_authority.still_admits(&cap, root_generation(&req)) {
         return err(StatusCode::UNAUTHORIZED, "capability revoked").into_response();
     }
     next.run(req).await
+}
+
+fn root_generation(req: &Request) -> Option<u64> {
+    req.extensions()
+        .get::<super::RootGeneration>()
+        .map(|generation| generation.0)
 }
 
 async fn scoped_request(State(m): State<App>, req: Request, next: Next) -> Response {
@@ -256,11 +259,7 @@ async fn bounded_request(m: App, req: Request, next: Next, shared: bool) -> Resp
         if req
             .extensions()
             .get::<Cap>()
-            .is_some_and(|cap| !cap.is_valid())
-            || req
-                .extensions()
-                .get::<super::RootGeneration>()
-                .is_some_and(|generation| generation.0 != m.config_authority.root_generation())
+            .is_some_and(|cap| !m.config_authority.still_admits(cap, root_generation(&req)))
         {
             return err(StatusCode::UNAUTHORIZED, "capability revoked").into_response();
         }

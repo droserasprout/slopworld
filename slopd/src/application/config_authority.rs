@@ -133,6 +133,17 @@ impl ConfigAuthority {
         self.root_generation.load(Ordering::Acquire)
     }
 
+    /// Whether a credential that `auth` admitted still holds: it is not revoked and,
+    /// for a root credential, the root token has not rotated since `generation`.
+    /// Requests that wait for the session boundary recheck this once they hold it.
+    pub(crate) fn still_admits(
+        &self,
+        cap: &crate::credentials::Cap,
+        generation: Option<u64>,
+    ) -> bool {
+        cap.is_valid() && generation.is_none_or(|generation| generation == self.root_generation())
+    }
+
     /// The root generation together with the root token it belongs to. Publication bumps
     /// the generation under the config write lock, so reading both under one read guard
     /// can never pair an old generation with a new token.
