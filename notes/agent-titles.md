@@ -20,7 +20,8 @@ travels in screen events alone.
 
 The terminal mirror and tmux capture remove control strings before publishing a
 title. The mirror consumes APC payloads across read boundaries, including inside
-OSC and private tmux titles.
+OSC and private tmux titles. Like tmux, it ends an APC/PM/SOS string at any ESC, so an
+unterminated payload cannot swallow the output that follows it.
 
 The daemon reads the provider key. This does not isolate the key from agents: the Pi
 preset can also forward `OPENROUTER_API_KEY`. Settings and key handling belong to

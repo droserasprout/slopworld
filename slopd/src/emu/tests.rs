@@ -797,6 +797,31 @@ fn kitty_payloads_never_enter_osc_or_tmux_titles() {
 }
 
 #[test]
+fn an_unterminated_control_string_ends_at_the_next_escape_like_tmux() {
+    let mut e = SessionEmu::new(40, 3);
+    // A truncated Kitty query, then ordinary colored output: tmux shows the output.
+    e.feed(b"\x1b_Gi=1;abc");
+    e.feed(b"\x1b[31mvisible\x1b[0m");
+    // ESC X (SOS) opened by an ESC that ended a PM string is itself ended by ESC.
+    e.feed(b"\r\n\x1b^pm\x1bXsos\x1b[1mnext");
+    let frame = e.render();
+    assert!(frame.lines.iter().any(|line| line.contains("visible")));
+    assert!(frame.lines.iter().any(|line| line.contains("next")));
+    assert!(
+        frame
+            .lines
+            .iter()
+            .all(|line| !line.contains("abc") && !line.contains("pm") && !line.contains("sos"))
+    );
+
+    // Inside a tmux title, the interrupted string returns to the title body.
+    e.feed(b"\x1bkbuild\x1b_Gjunk\x1bk ready\x1b\\after");
+    let frame = e.render();
+    assert!(frame.lines.iter().any(|line| line.contains("after")));
+    assert!(frame.lines.iter().all(|line| !line.contains("junk")));
+}
+
+#[test]
 fn takes_tmux_titles_without_printing_them() {
     let mut e = SessionEmu::new(40, 2);
     e.feed(b"\x1bkec");

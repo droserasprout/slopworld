@@ -275,85 +275,101 @@ impl SessionEmu {
         let mut plain = Vec::with_capacity(bytes.len());
         for &byte in bytes {
             let state = std::mem::replace(&mut self.tmux_title, TmuxTitleState::Ground);
-            self.tmux_title = match state {
-                TmuxTitleState::Ground if byte == 0x1b => TmuxTitleState::Escape,
-                TmuxTitleState::Ground => {
-                    plain.push(byte);
-                    TmuxTitleState::Ground
-                }
-                TmuxTitleState::Escape if byte == b'k' => {
-                    self.feed_plain(&plain);
-                    plain.clear();
-                    TmuxTitleState::Body(Vec::new())
-                }
-                TmuxTitleState::Escape if matches!(byte, b'_' | b'^' | b'X') => {
-                    TmuxTitleState::ControlString {
-                        title: None,
-                        escape: false,
-                    }
-                }
-                TmuxTitleState::Escape if byte == 0x1b => {
-                    plain.push(0x1b);
-                    TmuxTitleState::Escape
-                }
-                TmuxTitleState::Escape => {
-                    plain.extend_from_slice(&[0x1b, byte]);
-                    TmuxTitleState::Ground
-                }
-                TmuxTitleState::Body(title) if byte == 0x1b => TmuxTitleState::BodyEscape(title),
-                TmuxTitleState::Body(_) if matches!(byte, 0x18 | 0x1a) => TmuxTitleState::Ground,
-                TmuxTitleState::Body(mut title) => {
-                    if title.len() < TMUX_TITLE_MAX {
-                        title.push(byte);
-                        TmuxTitleState::Body(title)
-                    } else {
-                        recover_tmux_title(&mut plain, &title, &[byte]);
-                        TmuxTitleState::Ground
-                    }
-                }
-                TmuxTitleState::BodyEscape(title) if byte == b'\\' => {
-                    self.finish_tmux_title(&title);
-                    TmuxTitleState::Ground
-                }
-                TmuxTitleState::BodyEscape(title) if matches!(byte, b'_' | b'^' | b'X' | b'P') => {
-                    TmuxTitleState::ControlString {
-                        title: Some(title),
-                        escape: false,
-                    }
-                }
-                TmuxTitleState::BodyEscape(_) if matches!(byte, 0x18 | 0x1a) => {
-                    TmuxTitleState::Ground
-                }
-                TmuxTitleState::BodyEscape(mut title) if byte == 0x1b => {
-                    if title.len() < TMUX_TITLE_MAX {
-                        title.push(0x1b);
-                        TmuxTitleState::BodyEscape(title)
-                    } else {
-                        recover_tmux_title(&mut plain, &title, &[0x1b, 0x1b]);
-                        TmuxTitleState::Ground
-                    }
-                }
-                TmuxTitleState::BodyEscape(mut title) => {
-                    if title.len().saturating_add(2) <= TMUX_TITLE_MAX {
-                        title.extend_from_slice(&[0x1b, byte]);
-                        TmuxTitleState::Body(title)
-                    } else {
-                        recover_tmux_title(&mut plain, &title, &[0x1b, byte]);
-                        TmuxTitleState::Ground
-                    }
-                }
-                TmuxTitleState::ControlString { title, escape }
-                    if (escape && byte == b'\\') || matches!(byte, 0x18 | 0x1a) =>
-                {
-                    title.map_or(TmuxTitleState::Ground, TmuxTitleState::Body)
-                }
-                TmuxTitleState::ControlString { title, .. } => TmuxTitleState::ControlString {
-                    title,
-                    escape: byte == 0x1b,
-                },
-            };
+            self.tmux_title = self.step_tmux_title(state, byte, &mut plain);
         }
         self.feed_plain(&plain);
+    }
+
+    fn step_tmux_title(
+        &mut self,
+        state: TmuxTitleState,
+        byte: u8,
+        plain: &mut Vec<u8>,
+    ) -> TmuxTitleState {
+        match state {
+            TmuxTitleState::Ground if byte == 0x1b => TmuxTitleState::Escape,
+            TmuxTitleState::Ground => {
+                plain.push(byte);
+                TmuxTitleState::Ground
+            }
+            TmuxTitleState::Escape if byte == b'k' => {
+                self.feed_plain(plain);
+                plain.clear();
+                TmuxTitleState::Body(Vec::new())
+            }
+            TmuxTitleState::Escape if matches!(byte, b'_' | b'^' | b'X') => {
+                TmuxTitleState::ControlString {
+                    title: None,
+                    escape: false,
+                }
+            }
+            TmuxTitleState::Escape if byte == 0x1b => {
+                plain.push(0x1b);
+                TmuxTitleState::Escape
+            }
+            TmuxTitleState::Escape => {
+                plain.extend_from_slice(&[0x1b, byte]);
+                TmuxTitleState::Ground
+            }
+            TmuxTitleState::Body(title) if byte == 0x1b => TmuxTitleState::BodyEscape(title),
+            TmuxTitleState::Body(_) if matches!(byte, 0x18 | 0x1a) => TmuxTitleState::Ground,
+            TmuxTitleState::Body(mut title) => {
+                if title.len() < TMUX_TITLE_MAX {
+                    title.push(byte);
+                    TmuxTitleState::Body(title)
+                } else {
+                    recover_tmux_title(plain, &title, &[byte]);
+                    TmuxTitleState::Ground
+                }
+            }
+            TmuxTitleState::BodyEscape(title) if byte == b'\\' => {
+                self.finish_tmux_title(&title);
+                TmuxTitleState::Ground
+            }
+            TmuxTitleState::BodyEscape(title) if matches!(byte, b'_' | b'^' | b'X' | b'P') => {
+                TmuxTitleState::ControlString {
+                    title: Some(title),
+                    escape: false,
+                }
+            }
+            TmuxTitleState::BodyEscape(_) if matches!(byte, 0x18 | 0x1a) => TmuxTitleState::Ground,
+            TmuxTitleState::BodyEscape(mut title) if byte == 0x1b => {
+                if title.len() < TMUX_TITLE_MAX {
+                    title.push(0x1b);
+                    TmuxTitleState::BodyEscape(title)
+                } else {
+                    recover_tmux_title(plain, &title, &[0x1b, 0x1b]);
+                    TmuxTitleState::Ground
+                }
+            }
+            TmuxTitleState::BodyEscape(mut title) => {
+                if title.len().saturating_add(2) <= TMUX_TITLE_MAX {
+                    title.extend_from_slice(&[0x1b, byte]);
+                    TmuxTitleState::Body(title)
+                } else {
+                    recover_tmux_title(plain, &title, &[0x1b, byte]);
+                    TmuxTitleState::Ground
+                }
+            }
+            TmuxTitleState::ControlString { title, escape }
+                if (escape && byte == b'\\') || matches!(byte, 0x18 | 0x1a) =>
+            {
+                title.map_or(TmuxTitleState::Ground, TmuxTitleState::Body)
+            }
+            // Like tmux, any ESC ends an APC/PM/SOS string: the byte after it starts
+            // the next sequence instead of extending a string nothing will terminate.
+            TmuxTitleState::ControlString {
+                title,
+                escape: true,
+            } => {
+                let resumed = title.map_or(TmuxTitleState::Escape, TmuxTitleState::BodyEscape);
+                self.step_tmux_title(resumed, byte, plain)
+            }
+            TmuxTitleState::ControlString { title, .. } => TmuxTitleState::ControlString {
+                title,
+                escape: byte == 0x1b,
+            },
+        }
     }
 
     /// A pager can clear the viewport before tmux has delivered its replacement rows.
