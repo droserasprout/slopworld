@@ -236,6 +236,10 @@ fn flag<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     }
 }
 
+fn optional_flag<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+    flag(d).map(Some)
+}
+
 #[derive(Deserialize)]
 pub(crate) struct BrowseReq {
     /// Case-sensitive name substring, applied before the response limit.
@@ -312,6 +316,8 @@ pub(crate) struct SearchReq {
 pub(crate) struct GitReq {
     #[serde(default)]
     pub(crate) path: String,
+    /// Absent means counts are wanted.
+    #[serde(default, deserialize_with = "optional_flag")]
     pub(crate) counts: Option<bool>,
 }
 
