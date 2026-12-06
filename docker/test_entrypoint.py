@@ -12,9 +12,10 @@ PRIVILEGED = {
     'groupmod': '/usr/sbin/groupmod',
     'usermod': '/usr/sbin/usermod',
     'chown': '/usr/bin/chown',
-    'grep': '/usr/bin/grep',
+    'mountpoint': '/usr/bin/mountpoint',
     'setpriv': '/usr/bin/setpriv',
 }
+IMAGE_DIRECTORIES = ('.codex', '.config/gh', '.local/bin')
 
 
 @pytest.fixture
@@ -28,8 +29,8 @@ def startup(tmp_path):
         'if name == "id":\n'
         '    print(os.environ.get("TEST_UID", "0"))\n'
         '    sys.exit(0)\n'
-        'if name == "grep":\n'
-        '    sys.exit(0 if os.environ.get("TEST_SOCKET") else 1)\n'
+        'if name == "mountpoint":\n'
+        '    sys.exit(0 if sys.argv[-1] in os.environ.get("TEST_MOUNTS", "").split(":") else 1)\n'
         'with open(os.environ["TEST_LOG"], "a") as stream:\n'
         '    stream.write(json.dumps([name, *sys.argv[1:]]) + "\\n")\n'
         'if name == os.environ.get("TEST_FAIL"):\n'
@@ -51,6 +52,12 @@ def startup(tmp_path):
     data = tmp_path / 'data'
     config.mkdir()
     data.mkdir()
+    # A partial image home: missing directories are skipped like absent ones.
+    home = tmp_path / 'home'
+    for directory in IMAGE_DIRECTORIES:
+        (home / directory).mkdir(parents=True)
+    mountinfo = tmp_path / 'mountinfo'
+    mountinfo.write_text('22 1 0:21 / / rw - overlay overlay rw\n')
     # Replace only absolute tool and state paths with isolated test doubles.
     script = tmp_path / 'entrypoint.sh'
     source = Path(__file__).with_name('entrypoint.sh').read_text()
@@ -59,11 +66,17 @@ def startup(tmp_path):
     source = source.replace('/usr/local/bin/slopd-doctor', str(tmp_path / 'slopd-doctor'))
     source = source.replace('/home/slop/.config/slopworld', str(config))
     source = source.replace('/home/slop/.local/share/slopworld', str(data))
+    source = source.replace('home=/home/slop\n', f'home={home}\n')
+    source = source.replace('/proc/self/mountinfo', str(mountinfo))
     script.write_text(source)
     log = tmp_path / 'calls'
 
     def run(*command, **settings):
-        env = {key: value for key, value in os.environ.items() if key not in ('PUID', 'PGID', 'SLOPD_PORT')}
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if key not in ('PUID', 'PGID', 'SLOPD_PORT') and not key.startswith(('XDG_', 'SLOPD_'))
+        }
         env.update(PATH=f'{tmp_path}:{env["PATH"]}', TEST_LOG=str(log), **settings)
         log.write_text('')
         result = subprocess.run(
@@ -76,10 +89,17 @@ def startup(tmp_path):
         return result, [json.loads(line) for line in log.read_text().splitlines()]
 
     run.config = config
+    run.home = home
+    run.mountinfo = mountinfo
     return run
 
 
-@pytest.mark.parametrize('settings', [{}, {'PUID': '1001', 'PGID': '1002'}, {'PUID': '12345', 'PGID': '0'}])
+def home_chowns(startup, calls):
+    prefix = f'{startup.home}/'
+    return [call[-1].removeprefix(prefix) for call in calls if call[0] == 'chown' and call[-1].startswith(prefix)]
+
+
+@pytest.mark.parametrize('settings', [{}, {'PUID': '1001', 'PGID': '1002'}, {'PUID': '12345', 'PGID': '54321'}])
 def test_startup_and_restart_drop_privileges_before_doctor(startup, settings):
     uid, gid = settings.get('PUID', '1000'), settings.get('PGID', '1000')
     for _ in range(2):
@@ -91,7 +111,8 @@ def test_startup_and_restart_drop_privileges_before_doctor(startup, settings):
             ['usermod', '-d', '/home/slop', 'slop'],
             ['chown', f'{uid}:{gid}', '/home/slop'],
         ]
-        assert calls[4][0] == 'setpriv'
+        setpriv = next(index for index, call in enumerate(calls) if call[0] == 'setpriv')
+        assert all(call[:2] == ['chown', f'{uid}:{gid}'] for call in calls[4:setpriv])
         for flag in (
             '--reuid=slop',
             '--regid=slop',
@@ -100,18 +121,107 @@ def test_startup_and_restart_drop_privileges_before_doctor(startup, settings):
             '--inh-caps=-all',
             '--ambient-caps=-all',
         ):
-            assert flag in calls[4]
-        assert calls[5:] == [['slopd-doctor', 'argument with spaces']]
+            assert flag in calls[setpriv]
+        assert calls[setpriv + 1 :] == [['slopd-doctor', 'argument with spaces']]
 
 
-def test_a_mounted_docker_socket_stops_startup(startup):
-    result, calls = startup(TEST_SOCKET='1')
+def test_a_renumbered_account_owns_the_image_directories_but_not_mounts(startup):
+    # Credential files are mounted inside these directories, so the account must
+    # own them to write beside the mount; the mounted directory keeps its owner.
+    result, calls = startup(PUID='1001', TEST_MOUNTS=str(startup.home / '.local/bin'))
+    assert result.returncode == 0, result.stderr
+    assert home_chowns(startup, calls) == ['.codex', '.config', '.config/gh', '.local']
+
+
+def test_startup_never_follows_a_symlinked_home_directory(startup, tmp_path):
+    outside = tmp_path / 'outside'
+    (outside / 'gh').mkdir(parents=True)
+    (startup.home / '.config/gh').rmdir()
+    (startup.home / '.config').rmdir()
+    (startup.home / '.config').symlink_to(outside)
+    result, calls = startup(PUID='1001')
+    assert result.returncode == 0, result.stderr
+    assert home_chowns(startup, calls) == ['.codex', '.local', '.local/bin']
+
+
+@pytest.mark.parametrize(
+    'mount',
+    [
+        '/ /var/run/docker.sock rw',
+        '/ /run/podman/podman.sock rw',
+        '/containerd.sock /run/engine.sock rw',
+        '/crio.sock /run/crio/crio.sock rw',
+    ],
+)
+def test_a_mounted_engine_socket_stops_startup(startup, mount):
+    startup.mountinfo.write_text(f'22 1 0:21 / / rw - overlay overlay rw\n40 22 0:5 {mount} - tmpfs tmpfs rw\n')
+    result, calls = startup()
     assert result.returncode != 0
     assert 'Docker socket' in result.stderr
     assert calls == []
 
 
-@pytest.mark.parametrize('settings', [{'PUID': '0'}, {'PUID': '000'}, {'PUID': '-1'}, {'PGID': 'bad'}])
+def test_an_ssh_agent_socket_mount_is_allowed(startup):
+    startup.mountinfo.write_text('40 22 0:5 /agent.sock /run/ssh-agent.sock rw - tmpfs tmpfs rw\n')
+    result, _ = startup()
+    assert result.returncode == 0, result.stderr
+
+
+def test_the_account_environment_is_exported_only_after_dropping_root(startup):
+    result, _ = startup('sh', '-c', 'printf "%s\\n" "$HOME" "$PATH" "$XDG_CONFIG_HOME"')
+    assert result.returncode == 0, result.stderr
+    home, path, config = result.stdout.splitlines()[-3:]
+    assert home == '/home/slop'
+    assert path.startswith('/home/slop/.local/bin:')
+    assert config == '/home/slop/.config'
+
+
+def test_operator_xdg_directories_survive_the_account_environment(startup):
+    result, _ = startup(
+        'sh', '-c', 'printf "%s\\n" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"', XDG_CACHE_HOME='/x'
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[-3:] == ['/x', '/home/slop/.config', '/home/slop/.local/share']
+
+
+def test_the_health_check_keeps_the_daemon_location_variables(tmp_path):
+    # setpriv is replaced by a double that records its arguments.
+    log = tmp_path / 'setpriv.log'
+    setpriv = tmp_path / 'setpriv'
+    setpriv.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$TEST_LOG"\n')
+    setpriv.chmod(0o755)
+    script = tmp_path / 'healthcheck.sh'
+    source = Path(__file__).with_name('healthcheck.sh').read_text()
+    script.write_text(source.replace('/usr/bin/setpriv', str(setpriv)))
+    env = {key: value for key, value in os.environ.items() if not key.startswith(('XDG_', 'SLOPD_'))}
+    env.update(
+        TEST_LOG=str(log),
+        SLOPD_ENDPOINT='/srv/slop endpoint.toml',
+        XDG_CONFIG_HOME='/srv/config',
+        SLOPD_LOG='debug',
+    )
+    result = subprocess.run(['sh', str(script)], env=env, text=True, capture_output=True, check=False)
+    assert result.returncode == 0, result.stderr
+    args = log.read_text().splitlines()
+    assert args[:6] == [
+        '--reuid=slop',
+        '--regid=slop',
+        '--clear-groups',
+        '--bounding-set=-all',
+        '--reset-env',
+        '/usr/bin/env',
+    ]
+    assert args[-2:] == ['/usr/local/bin/slopctl', 'status']
+    passed = args[6:-2]
+    assert 'SLOPD_ENDPOINT=/srv/slop endpoint.toml' in passed
+    assert 'XDG_CONFIG_HOME=/srv/config' in passed
+    assert not any(arg.startswith('SLOPD_LOG=') for arg in passed)
+
+
+@pytest.mark.parametrize(
+    'settings',
+    [{'PUID': '0'}, {'PUID': '000'}, {'PUID': '-1'}, {'PGID': 'bad'}, {'PGID': '0'}, {'PGID': '00'}],
+)
 def test_invalid_identity_stops_before_account_changes(startup, settings):
     result, calls = startup(**settings)
     assert result.returncode != 0
@@ -141,11 +251,37 @@ def test_first_start_seeds_config_then_checks_the_runtime_before_the_daemon(star
     assert (startup.config / 'config.toml').read_text() == text
 
 
-def test_a_config_for_another_port_stops_startup(startup):
-    (startup.config / 'config.toml').write_text('[daemon]\nbind = "0.0.0.0:7718"\ntoken = "t"\n')
+@pytest.mark.parametrize('bind', ['"0.0.0.0:7718"', "'0.0.0.0:7718'"])
+def test_a_config_for_another_port_stops_startup(startup, bind):
+    (startup.config / 'config.toml').write_text(f'[daemon]\nbind = {bind}\ntoken = "t"\n')
     result, calls = startup('slopd', SLOPD_PORT='7719')
     assert result.returncode != 0
     assert 'another port' in result.stderr
+    assert not any(call[0] == 'slopd' for call in calls)
+
+
+@pytest.mark.parametrize('bind', ["'0.0.0.0:7719'", '"[::]:7719"'])
+def test_a_literal_or_ipv6_bind_for_the_port_starts(startup, bind):
+    (startup.config / 'config.toml').write_text(f'[daemon]\nbind = {bind}\ntoken = "t"\n')
+    result, calls = startup('slopd', SLOPD_PORT='7719')
+    assert result.returncode == 0, result.stderr
+    assert calls[-1][0] == 'slopd'
+
+
+@pytest.mark.parametrize('bind', ['"127.0.0.1:7719"', "'localhost:7719'", '"[::1]:7719"'])
+def test_a_loopback_bind_stops_startup(startup, bind):
+    (startup.config / 'config.toml').write_text(f'[daemon]\nbind = {bind}\ntoken = "t"\n')
+    result, calls = startup('slopd', SLOPD_PORT='7719')
+    assert result.returncode != 0
+    assert 'loopback' in result.stderr
+    assert not any(call[0] == 'slopd' for call in calls)
+
+
+@pytest.mark.parametrize('port', ['0', '70000', '123456', 'x'])
+def test_an_invalid_port_stops_startup(startup, port):
+    result, calls = startup('slopd', SLOPD_PORT=port)
+    assert result.returncode != 0
+    assert 'SLOPD_PORT' in result.stderr
     assert not any(call[0] == 'slopd' for call in calls)
 
 
