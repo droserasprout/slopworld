@@ -14,12 +14,31 @@ export interface TerminalFontPreference {
   readonly size: number;
 }
 
-export const DEFAULT_TERMINAL_FONT: TerminalFontPreference = { family: "", size: 14 };
+/**
+ * Three quarters of the browser's default text size: 12 px at the usual 16 px, larger
+ * where the user raised it. 12 when there is no document to ask.
+ */
+export function defaultTerminalSize(medium = browserMediumSize()): number {
+  return medium > 0 ? Math.min(40, Math.max(8, Math.round(medium * 0.75))) : 12;
+}
+
+/** The user's default font size: `medium` ignores any size the page sets on the root. */
+function browserMediumSize(): number {
+  if (typeof document === "undefined" || !document.body) return 0;
+  const probe = document.createElement("span");
+  probe.style.cssText = "position:absolute;visibility:hidden;font-size:medium";
+  document.body.append(probe);
+  const size = Number.parseFloat(getComputedStyle(probe).fontSize);
+  probe.remove();
+  return Number.isFinite(size) ? size : 0;
+}
+
+export const DEFAULT_TERMINAL_FONT: TerminalFontPreference = { family: "", size: defaultTerminalSize() };
 
 function normalize(value: Partial<TerminalFontPreference>): TerminalFontPreference {
   return {
     family: typeof value.family === "string" ? value.family.trim() : "",
-    size: Number.isFinite(value.size) ? Math.min(40, Math.max(8, Math.round(value.size!))) : 14,
+    size: Number.isFinite(value.size) ? Math.min(40, Math.max(8, Math.round(value.size!))) : DEFAULT_TERMINAL_FONT.size,
   };
 }
 

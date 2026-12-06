@@ -1,5 +1,5 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { browserFontFallbacks, terminalFontSpec } from "../src/platform/fonts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { browserFontFallbacks, defaultTerminalSize, terminalFontSpec } from "../src/platform/fonts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -71,4 +71,13 @@ it("drops a stale catalog and retries an unavailable catalog after reconnect", a
   expect(await browserFontFallbacks("New family", 3)).toEqual([]);
   expect(get).toHaveBeenCalledTimes(3);
   expect(add).not.toHaveBeenCalled();
+});
+
+describe("default terminal size", () => {
+  it("is three quarters of the browser's default size, 12 when unknown", () => {
+    expect(defaultTerminalSize(16)).toBe(12);
+    expect(defaultTerminalSize(20)).toBe(15);
+    expect(defaultTerminalSize(0)).toBe(12);
+    expect(defaultTerminalSize(100)).toBe(40);
+  });
 });
