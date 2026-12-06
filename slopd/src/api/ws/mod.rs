@@ -429,7 +429,7 @@ impl CommandIntake {
     async fn run(&mut self, m: &App, cap: &Cap, closing: &mut tokio::sync::watch::Receiver<bool>) {
         let mut watch_changes = m.sessions.watch_changes();
         // Include removals that happened before this receiver was installed.
-        self.subs.lock().await.retain(|_, guard| guard.is_current());
+        self.retire_watches().await;
         loop {
             tokio::select! {
                 biased;
@@ -439,7 +439,7 @@ impl CommandIntake {
                 }
                 changed = watch_changes.changed() => {
                     if changed.is_err() { break; }
-                    self.subs.lock().await.retain(|_, guard| guard.is_current());
+                    self.retire_watches().await;
                 }
                 sent = self.scrolls.send_next(&self.tx, cap), if self.scrolls.has_pending() => {
                     if !sent { break; }
@@ -468,6 +468,20 @@ impl CommandIntake {
                 }
             }
         }
+    }
+}
+
+impl CommandIntake {
+    /// Drop subscriptions whose session was deleted or renamed, with their delta
+    /// baselines: a client that keeps such a pane open must not pin a screen of rows.
+    async fn retire_watches(&self) {
+        self.subs.lock().await.retain(|name, guard| {
+            let current = guard.is_current();
+            if !current {
+                self.tx.set_row_delta(name, false);
+            }
+            current
+        });
     }
 }
 

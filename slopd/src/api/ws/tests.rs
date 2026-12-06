@@ -1281,49 +1281,98 @@ async fn panel_switch_and_unsubscribe_overtake_an_unfinished_history_capture() {
 }
 
 #[tokio::test]
-async fn broadcast_lag_closes_socket_for_authoritative_catalog_recovery() {
+async fn control_events_beyond_the_outbox_close_socket_for_authoritative_catalog_recovery() {
     let mut socket = socket_pair().await;
-    let (events, rx) = broadcast::channel(256);
+    // A ring larger than the outbox: the socket's own backlog decides, not the ring.
+    let (events, rx) = broadcast::channel(1024);
     let writer = socket.tx.lock().await;
     let pump = spawn_frame_pump(rx, socket.tx.clone(), WsSubs::default(), Cap::Root);
-    events
-        .send(message(Event::Sessions { sessions: vec![] }))
-        .ok()
-        .unwrap();
-    // The event leaves the ring before its send waits for the held writer.
+    for _ in 0..=super::outbound::QUEUED_CONTROL_EVENTS + 1 {
+        events
+            .send(message(Event::Projects { projects: vec![] }))
+            .ok()
+            .unwrap();
+    }
     tokio::time::timeout(Duration::from_secs(2), async {
         while !events.is_empty() {
             tokio::task::yield_now().await;
         }
     })
     .await
-    .ok()
     .unwrap();
-    events
-        .send(message(Event::Projects { projects: vec![] }))
-        .ok()
-        .unwrap();
-    for seq in 0..257 {
-        events
-            .send(message(Event::Screen {
-                screen: screen("unsubscribed", seq),
-            }))
-            .ok()
-            .unwrap();
-    }
     drop(writer);
-    receive(&mut socket.client).await;
-    let next = tokio::time::timeout(Duration::from_secs(2), socket.client.next())
-        .await
-        .unwrap();
-    assert!(matches!(
-        next,
-        Some(Ok(tokio_tungstenite::tungstenite::Message::Close(_)))
-    ));
+    // Whatever the writer finished first, the socket then closes.
+    let closed = tokio::time::timeout(Duration::from_secs(2), async {
+        while let Some(Ok(message)) = socket.client.next().await {
+            if matches!(message, tokio_tungstenite::tungstenite::Message::Close(_)) {
+                return true;
+            }
+        }
+        false
+    })
+    .await
+    .unwrap();
+    assert!(closed);
     tokio::time::timeout(Duration::from_secs(2), pump)
         .await
         .unwrap()
         .unwrap();
+}
+
+#[tokio::test]
+async fn a_stalled_socket_drops_unwatched_frames_and_keeps_only_the_latest_watched_one() {
+    use crate::shared::wire::event::Payload as P;
+    let manager = crate::application::test_application(crate::config::Config::default());
+    let mut socket = socket_pair_for(&manager).await;
+    let subs = WsSubs::default();
+    subs.lock()
+        .await
+        .insert("watched".into(), manager.sessions.watching("watched"));
+    // A small ring: other panes' frames used to fill it while this peer's write waited.
+    let (events, rx) = broadcast::channel(16);
+    let writer = socket.tx.lock().await;
+    let pump = spawn_frame_pump(rx, socket.tx.clone(), subs.clone(), Cap::Root);
+    for seq in 0..300 {
+        for name in ["busy", "watched"] {
+            events
+                .send(message(Event::Screen {
+                    screen: screen(name, seq),
+                }))
+                .ok()
+                .unwrap();
+        }
+        tokio::task::yield_now().await;
+    }
+    events
+        .send(message(Event::Sessions { sessions: vec![] }))
+        .ok()
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !events.is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    drop(writer);
+    // At most the frame the writer took before the stall, then the latest, then the list.
+    let mut frames = Vec::new();
+    loop {
+        match receive(&mut socket.client).await {
+            P::Screen(s) => {
+                assert_eq!(s.name, "watched");
+                frames.push(s.seq);
+            }
+            P::Sessions(_) => break,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    assert_eq!(frames.last(), Some(&299));
+    assert!(frames.len() <= 2, "frames were not coalesced: {frames:?}");
+    assert!(!pump.is_finished());
+    pump.abort();
+    subs.lock().await.clear();
+    std::fs::remove_dir_all(manager.sessions.cfg_path().parent().unwrap()).unwrap();
 }
 
 #[tokio::test]
@@ -1547,6 +1596,11 @@ async fn deleted_sessions_release_socket_subscriptions_without_unsubscribe() {
         auth_changes: manager.config_authority.auth_changes(),
         scrolls: ScrollReplies::new(),
     };
+    // Each pane opted into row deltas; its baseline must leave with its watch.
+    for name in &names {
+        intake.tx.set_row_delta(name, true);
+    }
+    let deltas = Arc::clone(&intake.tx.deltas);
     let running_manager = manager.clone();
     let driving = tokio::spawn(async move {
         let (_closed, mut closing) = tokio::sync::watch::channel(false);
@@ -1574,6 +1628,7 @@ async fn deleted_sessions_release_socket_subscriptions_without_unsubscribe() {
     assert_eq!(subscriptions.len(), 1);
     assert!(subscriptions.contains_key("retained"));
     drop(subscriptions);
+    assert_eq!(deltas.lock().unwrap().pane_count(), 0);
     client.close(None).await.unwrap();
     tokio::time::timeout(Duration::from_secs(2), driving)
         .await

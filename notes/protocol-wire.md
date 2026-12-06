@@ -43,9 +43,13 @@ screen, and the client budgets its requests across panes. History capture must n
 input or panel switching. The WebSocket connection owns both intake and outbound
 pumping. Writer completion stops new intake and cancels commands waiting for admission;
 admitted commands retain their guards through effects and cleanup before the socket and
-terminal subscriptions are released. Send
-timeout/failure and broadcast lag close the socket so reconnect restores catalogs
-as well as terminal state; every write, the lag close included, has the same deadline.
+terminal subscriptions are released. Each socket drains the shared event broadcast
+into its own outbox (`api/ws/outbound.rs`) without waiting for its writer: frames of
+panes it does not watch are dropped on receipt, and watched panes keep only their
+latest frame between control events, so a slow peer is not pushed off the ring by
+other panes' output. Send timeout/failure, broadcast lag, and more than 256 control
+events waiting for one socket close it so reconnect restores catalogs as well as
+terminal state; every write, the lag close included, has the same deadline.
 Deleting or renaming a session retires its watch generation and wakes socket intake to release
 the subscription. A reused name requires a fresh subscription; stopping a retained
 session preserves its subscriptions.

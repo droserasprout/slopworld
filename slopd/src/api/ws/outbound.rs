@@ -1,9 +1,10 @@
-//! Capability-filtered snapshots, live frame coalescing, and serialized socket writes.
+//! Capability-filtered snapshots, the per-socket outbox (frame coalescing, control
+//! order), and serialized socket writes.
 //! EventMessage owns shared encoding; per-send latency stamps stay local to this socket.
 
 use crate::application::library::Library;
 use crate::application::projects::Projects;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -120,59 +121,114 @@ const SEND_DEADLINE: Duration = Duration::from_secs(1);
 // Capture has a separate 16 ms rate limit; the shorter hold limits socket latency.
 const FRAME_COALESCE: Duration = Duration::from_millis(8);
 
-/// Latest authorized frame per pane and the last completed socket draw.
-struct PendingFrames {
-    frames: HashMap<String, Arc<EventMessage>>,
-    last_sent: Instant,
+/// Control events a socket may have waiting for its writer, as many as the broadcast
+/// ring holds. A peer further behind reconnects for a fresh snapshot.
+pub(super) const QUEUED_CONTROL_EVENTS: usize = 256;
+
+/// Events filtered for this socket, waiting for its writer.
+///
+/// The receiver drains the shared broadcast without waiting for socket writes, so a
+/// slow peer cannot lag the ring behind other sockets' busy panes. Frames of panes
+/// this socket does not watch are dropped on receipt; the rest keep only the latest
+/// frame per pane between control events, so they are bounded by subscriptions.
+/// Control events keep their order and are bounded by `QUEUED_CONTROL_EVENTS`.
+#[derive(Default)]
+struct Outbox {
+    queue: std::sync::Mutex<OutboxQueue>,
+    ready: tokio::sync::Notify,
 }
 
-impl PendingFrames {
-    fn new() -> Self {
-        Self {
-            frames: HashMap::new(),
-            last_sent: Instant::now() - FRAME_COALESCE,
-        }
+#[derive(Default)]
+struct OutboxQueue {
+    items: VecDeque<Outgoing>,
+    controls: usize,
+}
+
+enum Outgoing {
+    Control(Arc<EventMessage>),
+    /// The latest frame per pane received since the control event before it.
+    Frames(HashMap<String, Arc<EventMessage>>),
+}
+
+/// Why the receiver stopped.
+enum Received {
+    /// The daemon's publisher closed.
+    Closed,
+    /// Control events were lost or would be; the peer needs a fresh snapshot.
+    Behind,
+}
+
+impl Outbox {
+    fn queue(&self) -> std::sync::MutexGuard<'_, OutboxQueue> {
+        // Plain queue operations cannot panic midway.
+        self.queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    async fn ready(&self) {
-        if self.frames.is_empty() {
-            // Clean connections have no recurring timer.
-            std::future::pending::<()>().await;
+    /// Replace the pane's waiting frame, unless a control event queued after it.
+    fn frame(&self, name: String, event: Arc<EventMessage>) {
+        let mut queue = self.queue();
+        if let Some(Outgoing::Frames(frames)) = queue.items.back_mut() {
+            frames.insert(name, event);
         } else {
-            sleep_until(self.last_sent + FRAME_COALESCE).await;
+            queue
+                .items
+                .push_back(Outgoing::Frames(HashMap::from([(name, event)])));
         }
+        drop(queue);
+        self.ready.notify_one();
     }
 
-    async fn screen(
-        &mut self,
-        tx: &WsTx,
-        cap: &Cap,
-        event: Arc<EventMessage>,
-        name: String,
-    ) -> Result<(), axum::Error> {
-        if Instant::now().saturating_duration_since(self.last_sent) < FRAME_COALESCE {
-            self.frames.insert(name, event);
-        } else {
-            // A held older frame must never follow this immediate send.
-            self.frames.remove(&name);
-            send(tx, cap, &event).await?;
-            self.last_sent = Instant::now();
+    /// Queue a control event; false once the writer is too far behind.
+    fn control(&self, event: Arc<EventMessage>) -> bool {
+        let mut queue = self.queue();
+        if queue.controls >= QUEUED_CONTROL_EVENTS {
+            return false;
         }
-        Ok(())
+        queue.controls += 1;
+        queue.items.push_back(Outgoing::Control(event));
+        drop(queue);
+        self.ready.notify_one();
+        true
     }
 
-    async fn flush(&mut self, tx: &WsTx, cap: &Cap) -> Result<(), axum::Error> {
-        if !self.frames.is_empty() {
-            for event in std::mem::take(&mut self.frames).into_values() {
-                send(tx, cap, &event).await?;
+    /// The next item to write. Frames wait out the coalescing window unless a control
+    /// event is queued behind them, so new frames of the same panes can replace them.
+    async fn next(&self, last_frames: Instant) -> Outgoing {
+        loop {
+            let coalescing = {
+                let mut queue = self.queue();
+                let due = last_frames + FRAME_COALESCE;
+                let lone_frames = queue.items.len() == 1
+                    && matches!(queue.items.front(), Some(Outgoing::Frames(_)));
+                if lone_frames && Instant::now() < due {
+                    Some(due)
+                } else if let Some(item) = queue.items.pop_front() {
+                    if matches!(item, Outgoing::Control(_)) {
+                        queue.controls -= 1;
+                    }
+                    return item;
+                } else {
+                    None
+                }
+            };
+            match coalescing {
+                // Clean connections have no recurring timer.
+                None => self.ready.notified().await,
+                Some(deadline) => {
+                    tokio::select! {
+                        () = sleep_until(deadline) => {}
+                        // A control event behind the frames sends them at once.
+                        () = self.ready.notified() => {}
+                    }
+                }
             }
-            self.last_sent = Instant::now();
         }
-        Ok(())
     }
 }
 
-/// Coalesce live screens per pane; flush them before forwarding each control event.
+/// Coalesce live screens per pane; control events keep their order behind them.
 pub(super) async fn run_frame_pump(
     events: broadcast::Receiver<Arc<EventMessage>>,
     tx: WsTx,
@@ -185,48 +241,86 @@ pub(super) async fn run_frame_pump(
 }
 
 async fn pump_frames(
-    mut events: broadcast::Receiver<Arc<EventMessage>>,
+    events: broadcast::Receiver<Arc<EventMessage>>,
     tx: &WsTx,
     subs: &WsSubs,
     cap: &Cap,
 ) -> Result<(), axum::Error> {
-    let mut pending = PendingFrames::new();
+    let outbox = Outbox::default();
+    let received = tokio::select! {
+        received = receive_events(events, tx, subs, cap, &outbox) => received,
+        written = write_events(tx, cap, &outbox) => return written,
+    };
+    match received {
+        Received::Closed => Ok(()),
+        // Catalog events have no periodic replacement. Reconnect for a complete
+        // authoritative snapshot instead of silently retaining stale control state.
+        // A peer that stopped reading is the usual cause, so the close gets the
+        // same deadline as every other write; the client reconnects either way.
+        Received::Behind => {
+            let close = async { tx.lock().await.send(Message::Close(None)).await };
+            match tokio::time::timeout(SEND_DEADLINE, close).await {
+                Ok(result) => result,
+                Err(_elapsed) => Ok(()),
+            }
+        }
+    }
+}
+
+/// Filter every published event for this socket without waiting for its writer.
+async fn receive_events(
+    mut events: broadcast::Receiver<Arc<EventMessage>>,
+    tx: &WsTx,
+    subs: &WsSubs,
+    cap: &Cap,
+    outbox: &Outbox,
+) -> Received {
     loop {
-        tokio::select! {
-            event = events.recv() => match event {
-                Ok(event) => {
-                    // Filter before retaining payloads in this connection's pending frames.
-                    let Some(event) = scope_live_event(&tx.sessions, cap, event).await else { continue };
-                    if let Event::Screen { screen } = event.event() {
-                        let name = screen.name.clone();
-                        if !subs.lock().await.get(&name).is_some_and(WatchGuard::is_current) {
-                            continue;
-                        }
-                        pending.screen(tx, cap, event, name).await?;
-                    } else {
-                        if let Event::Clipboard { name, .. } = event.event()
-                            && !subs.lock().await.get(name).is_some_and(WatchGuard::is_current)
-                        {
-                            continue;
-                        }
-                        pending.flush(tx, cap).await?;
-                        send(tx, cap, &event).await?;
-                    }
+        let event = match events.recv().await {
+            Ok(event) => event,
+            Err(broadcast::error::RecvError::Lagged(_)) => return Received::Behind,
+            Err(broadcast::error::RecvError::Closed) => return Received::Closed,
+        };
+        // Subscriptions filter first: most frames belong to panes this socket does
+        // not watch, and scoping one costs session lookups.
+        let subscribed = match event.event() {
+            Event::Screen { screen } => Some(screen.name.as_str()),
+            Event::Clipboard { name, .. } => Some(name.as_str()),
+            _ => None,
+        };
+        if let Some(name) = subscribed
+            && !subs
+                .lock()
+                .await
+                .get(name)
+                .is_some_and(WatchGuard::is_current)
+        {
+            continue;
+        }
+        let Some(event) = scope_live_event(&tx.sessions, cap, event).await else {
+            continue;
+        };
+        if let Event::Screen { screen } = event.event() {
+            let name = screen.name.clone();
+            outbox.frame(name, event);
+        } else if !outbox.control(event) {
+            return Received::Behind;
+        }
+    }
+}
+
+/// Write the outbox in order, one message at a time.
+async fn write_events(tx: &WsTx, cap: &Cap, outbox: &Outbox) -> Result<(), axum::Error> {
+    let mut last_frames = Instant::now() - FRAME_COALESCE;
+    loop {
+        match outbox.next(last_frames).await {
+            Outgoing::Control(event) => send(tx, cap, &event).await?,
+            Outgoing::Frames(frames) => {
+                for event in frames.into_values() {
+                    send(tx, cap, &event).await?;
                 }
-                // Catalog events have no periodic replacement. Reconnect for a complete
-                // authoritative snapshot instead of silently retaining stale control state.
-                // A peer that stopped reading is the usual cause, so the close gets the
-                // same deadline as every other write; the client reconnects either way.
-                Err(broadcast::error::RecvError::Lagged(_)) => {
-                    let close = async { tx.lock().await.send(Message::Close(None)).await };
-                    return match tokio::time::timeout(SEND_DEADLINE, close).await {
-                        Ok(result) => result,
-                        Err(_elapsed) => Ok(()),
-                    };
-                },
-                Err(broadcast::error::RecvError::Closed) => return Ok(()),
-            },
-            () = pending.ready() => pending.flush(tx, cap).await?,
+                last_frames = Instant::now();
+            }
         }
     }
 }
