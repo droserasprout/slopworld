@@ -249,3 +249,28 @@ fn normalized_skip_and_shared_paths_exclude_top_level_credentials() {
     assert!(copy.join("selected").is_dir());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn seed_copies_only_the_opened_regular_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = crate::test_support::fixture("seed-leaf");
+    let secret = fixture.join("secret");
+    std::fs::write(&secret, "host secret").unwrap();
+    // A leaf swapped for a link after the lstat is opened without following it.
+    let link = fixture.join("link");
+    std::os::unix::fs::symlink(&secret, &link).unwrap();
+    copy_regular(&link, &fixture.join("from-link")).unwrap_err();
+    assert!(!fixture.join("from-link").exists());
+    // A FIFO neither blocks the launch nor counts as a file.
+    nix::unistd::mkfifo(&fixture.join("fifo"), nix::sys::stat::Mode::S_IRWXU).unwrap();
+    copy_regular(&fixture.join("fifo"), &fixture.join("from-fifo")).unwrap_err();
+
+    std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o640)).unwrap();
+    copy_regular(&secret, &fixture.join("copy")).unwrap();
+    let copy = fixture.join("copy");
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), "host secret");
+    assert_eq!(
+        std::fs::metadata(&copy).unwrap().permissions().mode() & 0o777,
+        0o640
+    );
+}

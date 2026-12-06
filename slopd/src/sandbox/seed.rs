@@ -124,7 +124,7 @@ fn seed(from: &Path, to: &Path, skip: &[PathBuf], depth: usize) -> Result<()> {
         if let Some(parent) = to.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::copy(from, to)?;
+        copy_regular(from, to)?;
     } else if meta.is_dir() {
         std::fs::create_dir_all(to)?;
         for entry in std::fs::read_dir(from)? {
@@ -134,6 +134,28 @@ fn seed(from: &Path, to: &Path, skip: &[PathBuf], depth: usize) -> Result<()> {
     } else {
         anyhow::bail!("seed {} is not a regular file or directory", from.display());
     }
+    Ok(())
+}
+
+/// A writable sandbox could swap the leaf for a symlink (or FIFO) after the lstat
+/// above. Open without following, check the opened file, and copy from that descriptor.
+fn copy_regular(from: &Path, to: &Path) -> Result<()> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let mut source = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+        .open(from)?;
+    let meta = source.metadata()?;
+    anyhow::ensure!(
+        meta.is_file(),
+        "seed {} changed while copying",
+        from.display()
+    );
+    let mut target = std::fs::File::create(to)?;
+    std::io::copy(&mut source, &mut target)?;
+    target.set_permissions(std::fs::Permissions::from_mode(
+        meta.permissions().mode() & 0o7777,
+    ))?;
     Ok(())
 }
 
