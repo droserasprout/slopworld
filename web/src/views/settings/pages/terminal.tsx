@@ -1,11 +1,11 @@
 //! Appearance › Terminal: terminal scheme, font and cursor.
 
-import { createSignal, For, onSettled } from "solid-js";
+import { For } from "solid-js";
 import { useApp } from "../../../app/context";
 import { terminalFontPreference, terminalFontSpec } from "../../../platform/fonts";
 import { css } from "../../../terminal/theme";
 import { useValue } from "../../../ui/reactive";
-import { DEFAULT_THEME, palettes, terminalPalette } from "../../../ui/themes/themes";
+import { DEFAULT_THEME, lightMode, palettes, systemPrefersLight, terminalPalette } from "../../../ui/themes/themes";
 import { FontPicker, Preview, ThemeImport } from "../AppearanceControls";
 import { controls, Group, options } from "../controls";
 
@@ -15,18 +15,8 @@ export function Terminal() {
   const font = useValue(terminalFontPreference);
   // The page's light or dark mode as `applyAppearance` decides it, tracked: the
   // OS scheme flips the preview under "system" without a preference change.
-  const scheme = matchMedia("(prefers-color-scheme: light)");
-  const [systemLight, setSystemLight] = createSignal(scheme.matches);
-  onSettled(() => {
-    const follow = () => setSystemLight(scheme.matches);
-    scheme.addEventListener("change", follow);
-    return () => scheme.removeEventListener("change", follow);
-  });
-  const light = () => {
-    const mode = layers().shared.colorMode;
-    return mode === "light" || (mode === "system" && systemLight());
-  };
-  const theme = () => terminalPalette(layers().shared, light()).theme;
+  const systemLight = useValue(systemPrefersLight());
+  const theme = () => terminalPalette(layers().shared, lightMode(layers().shared, systemLight())).theme;
   const cursor = () => c.read("shared", "terminalCursor");
   return (
     <>
