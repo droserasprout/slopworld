@@ -1,6 +1,7 @@
 """Own distribution product lists, common system payloads, notices, and file permissions."""
 
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -49,7 +50,7 @@ def stage_system(payload: Path, binary_dir: Path, product: str) -> None:
     if product == 'slopd':
         unit = payload / 'usr/lib/systemd/user/slopd.service'
         copy_file(ROOT / 'slopd/slopd.service', unit)
-        unit.write_text(unit.read_text().replace('%h/.local/bin/slopd', '/usr/bin/slopd'))
+        unit.write_text(re.sub(r'^ExecStart=.*$', 'ExecStart=/usr/bin/slopd', unit.read_text(), flags=re.MULTILINE))
 
 
 def stage_notices(payload: Path, copyright_path: str) -> None:

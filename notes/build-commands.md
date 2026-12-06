@@ -75,7 +75,8 @@ installer, checksums, notes and manifest. Local releases package amd64 only. The
 installer's asset names must match `publish.package_names`. The container image is
 multi-architecture and built
 by `.github/workflows/image.yml` (`just docker-image` locally).
-Packages leave user-service lifecycle to the user.
+Packages leave user-service lifecycle to the user. The packaged unit runs `/usr/bin/slopd`
+with the user manager's `PATH`; only the source-installed unit prepends its `BIN`.
 
 `bench/runner.py` owns build/run subprocesses.
 

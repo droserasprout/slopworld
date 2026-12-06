@@ -1,5 +1,6 @@
 """Protect independently installable products and complete native release sets."""
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -64,8 +65,7 @@ def test_native_packages_have_disjoint_files_and_role_dependencies(
         unit = payload / 'usr/lib/systemd/user/slopd.service'
         assert unit.exists() == (product == 'slopd')
         if product == 'slopd':
-            assert '/usr/bin/slopd' in unit.read_text()
-            assert '%h/.local/bin/slopd' not in unit.read_text()
+            assert_packaged_unit(unit.read_text())
         assert (payload / 'usr/share/bash-completion/completions/slopctl').exists() == (product == 'slopctl')
         owned[product] = {str(path.relative_to(payload)) for path in (payload / 'usr').rglob('*') if path.is_file()}
         assert any(product in path and path.endswith(('LICENSE', 'copyright')) for path in owned[product])
@@ -152,3 +152,24 @@ def test_arch_source_metadata_exposes_each_products_dependencies(tmp_path: Path,
     assert 'depends = slopctl' + suffix in sections['slopd' + suffix]
     assert 'depends = tmux>=3.7' in sections['slopd' + suffix]
     assert 'depends = slopd' not in sections['slopctl' + suffix]
+
+
+def assert_packaged_unit(contents: str) -> None:
+    # The packaged unit keeps the user manager's PATH, so ~/.local/bin cannot shadow slopctl.
+    assert [line for line in contents.splitlines() if line.startswith('ExecStart=')] == ['ExecStart=/usr/bin/slopd']
+    assert not [line for line in contents.splitlines() if '.local/bin' in line and not line.startswith('#')]
+
+
+def test_arch_source_packages_install_the_packaged_unit(tmp_path: Path) -> None:
+    source = tmp_path / 'src/slopworld'
+    for name in ('slopd/slopd.service', 'README.md', 'LICENSE'):
+        staging.copy_file(ROOT / name, source / name)
+    binary = source / 'target/release/slopd'
+    binary.parent.mkdir(parents=True)
+    binary.write_text('binary')
+    subprocess.run(
+        ['bash', '-euc', 'source "$1"; _package_native slopd', 'package', str(ROOT / 'packaging/arch/packages.sh')],
+        env={**os.environ, 'srcdir': str(tmp_path / 'src'), 'pkgbase': 'slopworld', 'pkgdir': str(tmp_path / 'pkg')},
+        check=True,
+    )
+    assert_packaged_unit((tmp_path / 'pkg/usr/lib/systemd/user/slopd.service').read_text())
