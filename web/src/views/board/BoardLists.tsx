@@ -26,6 +26,8 @@ export function BoardLists(props: {
   busy: boolean;
   drag: BoardDrag;
   edit: (body: BoardChange) => Promise<void>;
+  /** Open a card's right-click menu at the pointer. */
+  cardMenu: (event: MouseEvent, card: BoardCard) => void;
   ref: (element: HTMLElement) => void;
 }): JSX.Element {
   const drag = useValue(props.drag.state);
@@ -75,6 +77,7 @@ export function BoardLists(props: {
                 stopRenaming={() => setRenaming(null)}
                 startRenaming={() => setRenaming(column().id)}
                 menu={(anchor) => columnMenu(anchor, column())}
+                cardMenu={props.cardMenu}
                 save={save}
               />
             )}
@@ -118,6 +121,7 @@ function List(props: {
   startRenaming: () => void;
   stopRenaming: () => void;
   menu: (anchor: HTMLElement) => void;
+  cardMenu: (event: MouseEvent, card: BoardCard) => void;
   save: (body: BoardChange) => Promise<void>;
 }): JSX.Element {
   // The dragged card leaves its slot; a placeholder marks where it would land here.
@@ -190,7 +194,14 @@ function List(props: {
               when={item()}
               fallback={<li class="board-card-placeholder" style={{ height: `${props.state?.height ?? 40}px` }} />}
             >
-              {(card) => <CardTile card={card()} draggable={props.writable && !props.busy} drag={props.drag} />}
+              {(card) => (
+                <CardTile
+                  card={card()}
+                  draggable={props.writable && !props.busy}
+                  drag={props.drag}
+                  menu={props.cardMenu}
+                />
+              )}
             </Show>
           )}
         </For>
@@ -221,7 +232,13 @@ function List(props: {
 }
 
 /** A card on its list: key, title, and badges for comments, links and the assignee. */
-function CardTile(props: { card: BoardCard; draggable: boolean; drag?: BoardDrag; ghost?: boolean }): JSX.Element {
+function CardTile(props: {
+  card: BoardCard;
+  draggable: boolean;
+  drag?: BoardDrag;
+  menu?: (event: MouseEvent, card: BoardCard) => void;
+  ghost?: boolean;
+}): JSX.Element {
   let element!: HTMLLIElement;
   const comments = () => props.card.comments.length;
   const links = () => props.card.links.length;
@@ -236,6 +253,7 @@ function CardTile(props: { card: BoardCard; draggable: boolean; drag?: BoardDrag
       role={props.ghost ? undefined : "button"}
       aria-label={props.ghost ? undefined : `${props.card.key} ${props.card.title}`}
       onPointerDown={(event) => props.drag?.press(event, "card", props.card.id, element, props.draggable)}
+      onContextMenu={(event) => props.menu?.(event, props.card)}
       onKeyDown={(event) => {
         if (event.key !== "Enter" && event.key !== " ") return;
         event.preventDefault();

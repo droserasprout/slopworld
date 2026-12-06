@@ -1,0 +1,111 @@
+import { create } from "@bufbuild/protobuf";
+import { describe, expect, it, vi } from "vitest";
+import { BoardCardSchema, BoardColumnSchema, ProjectBoardSchema } from "../src/protocol/gen/slopworld_pb";
+import { type CardMenuContext, cardMenuItems } from "../src/views/board/cardMenu";
+
+const card = create(BoardCardSchema, { id: "c1", key: "B-1", title: "Fix login", assignee: "bot", priority: "high" });
+const board = create(ProjectBoardSchema, {
+  id: "b",
+  name: "b",
+  prefix: "B",
+  columns: [
+    create(BoardColumnSchema, { id: "todo", name: "Todo", cards: [card] }),
+    create(BoardColumnSchema, { id: "done", name: "Done", cards: [] }),
+  ],
+});
+
+function menu(fields: Partial<CardMenuContext> = {}) {
+  const context = {
+    board,
+    card,
+    writable: true,
+    admin: true,
+    busy: false,
+    assignees: [
+      { value: "", label: "Unassigned" },
+      { value: "bot", label: "Agent · bot" },
+    ],
+    project: "slopworld",
+    projects: ["slopworld", "other"],
+    open: vi.fn(),
+    save: vi.fn(),
+    delegate: vi.fn(),
+    spawn: vi.fn(),
+    remove: vi.fn(),
+    ...fields,
+  } satisfies CardMenuContext;
+  const items = cardMenuItems(context);
+  const row = (label: string) => items.find((item) => item.label === label)!;
+  const labels = items.filter((item) => !item.separator).map((item) => item.label);
+  return { context, items, row, labels };
+}
+
+describe("card menu", () => {
+  it("offers the card window's actions on a writable board", () => {
+    expect(menu().labels).toEqual([
+      "Open card",
+      "Move to list",
+      "Assign to",
+      "Priority",
+      "Delegate to agent",
+      "Spawn worker",
+      "Delete card…",
+    ]);
+  });
+
+  it("only opens the card on a read-only or archived board", () => {
+    const { labels, row, context } = menu({ writable: false });
+    expect(labels).toEqual(["Open card"]);
+    row("Open card").run!();
+    expect(context.open).toHaveBeenCalledOnce();
+  });
+
+  it("keeps Delete card for board admins", () => {
+    expect(menu({ admin: false }).labels).not.toContain("Delete card…");
+    expect(menu().row("Delete card…").danger).toBe(true);
+  });
+
+  it("ticks the current list, assignee and priority, and saves only a different pick", () => {
+    const { row, context } = menu();
+    const lists = row("Move to list").children!();
+    expect(lists.map((item) => [item.label, item.checked])).toEqual([
+      ["Todo", true],
+      ["Done", false],
+    ]);
+    lists[0]!.run!();
+    expect(context.save).not.toHaveBeenCalled();
+    lists[1]!.run!();
+    expect(context.save).toHaveBeenLastCalledWith({ action: "move-card", column: "done" });
+
+    const assignees = row("Assign to").children!();
+    expect(assignees.find((item) => item.checked)?.label).toBe("Agent · bot");
+    assignees[0]!.run!();
+    expect(context.save).toHaveBeenLastCalledWith({ action: "assign", text: "" });
+
+    const priorities = row("Priority").children!();
+    expect(priorities.find((item) => item.checked)?.label).toBe("High");
+    priorities.find((item) => item.label === "No priority")!.run!();
+    expect(context.save).toHaveBeenLastCalledWith({ action: "priority", text: "" });
+    expect(context.save).toHaveBeenCalledTimes(3);
+  });
+
+  it("spawns in the board's project, or asks which when the board has none", () => {
+    const own = menu();
+    expect(own.row("Spawn worker").children).toBeUndefined();
+    own.row("Spawn worker").run!();
+    expect(own.context.spawn).toHaveBeenCalledWith("slopworld");
+
+    const loose = menu({ project: undefined });
+    expect(loose.row("Spawn worker").run).toBeUndefined();
+    const projects = loose.row("Spawn worker").children!();
+    expect(projects.map((item) => item.label)).toEqual(["slopworld", "other"]);
+    projects[1]!.run!();
+    expect(loose.context.spawn).toHaveBeenCalledWith("other");
+  });
+
+  it("disables every change while another one is saving, but still opens the card", () => {
+    const { items } = menu({ busy: true });
+    const rows = items.filter((item) => !item.separator);
+    expect(rows.filter((item) => !item.disabled).map((item) => item.label)).toEqual(["Open card"]);
+  });
+});

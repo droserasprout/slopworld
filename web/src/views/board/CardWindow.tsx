@@ -9,12 +9,10 @@ import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import type { BoardChange } from "../../app/services/boards";
 import type { BoardCard, BoardLink, ProjectBoard } from "../../protocol/gen/slopworld_pb";
-import { describeError } from "../../protocol/wire";
 import { Icon } from "../../ui/kit/Icon";
-import { confirmAction, openMenuUnder } from "../../ui/kit/overlay";
+import { openMenuUnder } from "../../ui/kit/overlay";
 import { Selector } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
-import { openAssignmentDialog, openWorkerDialog } from "../agents/TaskDialogs";
 import { CardFeed } from "../tasks/CardFeed";
 import { openTask } from "../tasks/taskActions";
 import {
@@ -34,6 +32,15 @@ import {
   type WorktreeTarget,
 } from "./boardModel";
 import { attachPictures, CardChecklist, CardLabels, CardPictures, pictureFiles } from "./CardMetadata";
+import {
+  boardProject,
+  type CardTarget,
+  cardBrief,
+  delegateCard,
+  deleteCard,
+  namedProjects,
+  spawnCardWorker,
+} from "./cardActions";
 
 export function CardWindow(props: {
   boards: readonly ProjectBoard[];
@@ -59,7 +66,7 @@ export function CardWindow(props: {
   const save = (body: BoardChange) => props.edit({ ...ids(), ...body });
   const quiet = (body: BoardChange) => void save(body).catch(() => {});
   const column = () => props.board.columns.find((each) => each.cards.some((card) => card.id === props.card.id));
-  const projectName = () => (projects() ?? []).find(({ project }) => project.id === props.board.id)?.project.name;
+  const projectName = () => boardProject(projects(), props.board);
   const context = createMemo<LinkContext>(() => ({
     boards: props.boards,
     board: props.board,
@@ -91,39 +98,21 @@ export function CardWindow(props: {
   const setDescription = (text: string | null) => setDescriptionDraft(text);
   const [describing, setDescribing] = createSignal(false);
 
-  const attach = (task: string) => {
-    void save({ action: "link", kind: "task", text: task }).catch((failure) =>
-      props.onError(`Could not attach task ${task}. ${describeError(failure)}`),
-    );
-  };
+  const target = (): CardTarget => ({ app, card: props.card, save, onError: props.onError });
   /** A task prefilled from the card: its title, then the description as currently edited. */
-  const brief = () => [props.card.title, description().trim()].filter(Boolean).join("\n\n");
-  const delegate = () => openAssignmentDialog(props.card.assignee, { body: brief(), created: attach });
+  const brief = () => cardBrief(props.card, description());
+  const delegate = () => delegateCard(target(), brief());
   const spawn = (anchor: HTMLElement) => {
     const name = projectName();
-    const open = (project: string) => openWorkerDialog(project, undefined, { body: brief(), created: attach });
+    const open = (project: string) => spawnCardWorker(target(), project, brief());
     if (name) open(name);
     else
       openMenuUnder(
         anchor,
-        (projects() ?? [])
-          .filter(({ project }) => project.name)
-          .map(({ project }) => ({ label: project.name!, run: () => open(project.name!) })),
+        namedProjects(projects()).map((project) => ({ label: project, run: () => open(project) })),
       );
   };
-  const remove = () => {
-    const generation = app.hub.generation;
-    confirmAction(
-      "Delete card",
-      "Delete this card with its comments and links?",
-      "Delete card",
-      () => {
-        if (generation === app.hub.generation) quiet({ action: "remove-card" });
-        else props.onError("Connection changed. Reopen the card before deleting it.");
-      },
-      true,
-    );
-  };
+  const remove = () => deleteCard(target());
 
   const activate = (link: BoardLink) => {
     if (link.kind === "card") {

@@ -14,6 +14,8 @@ Select a task under **Links** to open the feed fullscreen with task actions. Bac
 
 Edit the title or description and use **Save** beside the changed field. **Assigned to** applies your choice of user, agent, worker, or **Unassigned**. To attach another resource, click **+** under **Links**, choose a kind, then type a value or select a suggestion. Press Enter or **✓** to attach it. Worktree suggestions show registered checkouts by name, including idle ones. Selecting a name attaches its checkout path. Choose **card** to search visible cards by key or title. Click a saved card link to open its destination. Use **×** beside a link to detach it. The column dropdown moves the card within its board. Moving a card to Done leaves the linked assignments under their workers’ control. Close the popup with **×** or Escape to return to the same board position.
 
+Right-click a card on the board to act on it without opening it: move it to another list, change its assignee or priority, delegate it, spawn a worker, or delete it. Read-only boards and archives offer only **Open card**.
+
 ## Work with an agent
 
 A human can add a Review column and create a card. The agent can then run the following commands. Cards are named by key, and columns by name.

@@ -8,9 +8,10 @@
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
 import { type AppContext, useApp } from "../../app/context";
 import type { BoardChange } from "../../app/services/boards";
+import type { BoardCard } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { Icon } from "../../ui/kit/Icon";
-import { confirmAction } from "../../ui/kit/overlay";
+import { confirmAction, openMenu } from "../../ui/kit/overlay";
 import { Selector } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
 import { findView } from "../../workspace/layout";
@@ -27,6 +28,8 @@ import {
   shownBoard,
 } from "./boardModel";
 import { CardWindow } from "./CardWindow";
+import { boardProject, type CardTarget, delegateCard, deleteCard, namedProjects, spawnCardWorker } from "./cardActions";
+import { cardMenuItems } from "./cardMenu";
 import "./board.css";
 
 export function toggleBoard(app: AppContext): void {
@@ -192,6 +195,37 @@ function BoardView(props: ViewProps) {
     };
   });
 
+  /** A card's right-click menu: the card window's actions without opening it. */
+  const cardMenu = (event: MouseEvent, card: BoardCard) => {
+    const current = board();
+    // A press that began a click or a drag (Ctrl-click on macOS) ends here.
+    if (!current || drag.active) return;
+    drag.cancel();
+    event.preventDefault();
+    const save = (body: BoardChange) => edit({ board: current.id, card: card.id, ...body });
+    const target: CardTarget = { app, card, save, onError: setError };
+    const projects = app.services.projects.catalog.value.get();
+    openMenu(
+      event.clientX,
+      event.clientY,
+      cardMenuItems({
+        board: current,
+        card,
+        writable: writable(),
+        admin: admin(),
+        busy: service.busy.get(),
+        assignees: assigneeChoices(current, app.hub.sessions.get()),
+        project: boardProject(projects, current),
+        projects: namedProjects(projects),
+        open: () => showCard(current.id, card.id),
+        save: (body) => void save(body).catch(() => {}),
+        delegate: () => delegateCard(target),
+        spawn: (project) => spawnCardWorker(target, project),
+        remove: () => deleteCard(target),
+      }),
+    );
+  };
+
   const deleteArchive = () => {
     const current = board()!;
     const cards = current.columns.reduce((sum, column) => sum + column.cards.length, 0);
@@ -336,6 +370,7 @@ function BoardView(props: ViewProps) {
               busy={busy()}
               drag={drag}
               edit={edit}
+              cardMenu={cardMenu}
               ref={(element) => {
                 lists = element;
               }}

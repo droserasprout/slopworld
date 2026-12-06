@@ -46,6 +46,68 @@ async function drag(page: Page, from: Locator, to: Locator, where: "top" | "cent
   await page.mouse.up();
 }
 
+test("a right-click on a card offers the card window's actions", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(url());
+  await expect(page.locator(".status")).toHaveText("connected");
+  await enableBoard(page);
+
+  await page.keyboard.press("F10");
+  const view = page.getByRole("region", { name: "Board", exact: true });
+  const list = (name: string) => view.getByRole("region", { name, exact: true });
+  const card = (title: string) => view.getByRole("button", { name: new RegExp(`^E2E-\\d+ ${title}$`) });
+  const window = page.getByRole("dialog", { name: /^Card E2E-\d+$/ });
+  const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
+  const choice = (name: string) => page.getByRole("menuitemcheckbox", { name, exact: true });
+
+  await list("Backlog").getByRole("button", { name: "Add a card" }).click();
+  const entry = list("Backlog").getByRole("textbox", { name: "Enter a title for this card…" });
+  await entry.fill("Menu card");
+  await entry.press("Enter");
+  await entry.press("Escape");
+  await expect(card("Menu card")).toBeVisible();
+
+  // The menu opens without opening the card, and Escape leaves the card as it was.
+  await card("Menu card").click({ button: "right" });
+  await expect(item("Open card")).toBeVisible();
+  await expect(item("Delegate to agent")).toBeVisible();
+  await expect(item("Spawn worker")).toBeVisible();
+  await expect(window).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(item("Open card")).toBeHidden();
+
+  // Move to list ticks the current list and moves the card to the picked one.
+  await card("Menu card").click({ button: "right" });
+  await item("Move to list").click();
+  await expect(choice("Backlog")).toHaveAttribute("aria-checked", "true");
+  await choice("Done").click();
+  await expect(list("Done").getByRole("button", { name: /Menu card$/ })).toBeVisible();
+  await expect(list("Backlog").getByRole("button", { name: /Menu card$/ })).toBeHidden();
+
+  // Assignee and priority show on the tile.
+  await card("Menu card").click({ button: "right" });
+  await item("Assign to").click();
+  await choice("You").click();
+  await expect(card("Menu card").getByTitle("Assigned to You")).toBeVisible();
+  await card("Menu card").click({ button: "right" });
+  await item("Priority").click();
+  await choice("Urgent").click();
+  await expect(card("Menu card").getByTitle("Urgent priority")).toBeVisible();
+
+  // Open card is the same as a click.
+  await card("Menu card").click({ button: "right" });
+  await item("Open card").click();
+  await expect(window).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(window).toBeHidden();
+
+  // Delete card asks first.
+  await card("Menu card").click({ button: "right" });
+  await item("Delete card…").click();
+  await page.getByRole("dialog", { name: "Delete card" }).getByRole("button", { name: "Delete card" }).click();
+  await expect(card("Menu card")).toHaveCount(0);
+});
+
 test("the board adds, drags, searches and edits cards", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto(url());
