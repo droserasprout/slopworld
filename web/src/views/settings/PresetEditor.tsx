@@ -2,6 +2,9 @@
 
 import { createEffect, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
+import { requireConnection } from "../../app/services/connection";
+import type { Hub } from "../../hub/hub";
+import type { Resource } from "../../hub/resource";
 import { Value } from "../../hub/value";
 import type { CommandPreset, PresetsReply, SandboxPreset } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
@@ -35,6 +38,42 @@ export function lines(value: string): string[] {
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
+}
+
+/**
+ * Save a preset's edited fields. The PUT replaces the whole definition, so the edits
+ * go onto the daemon's current preset rather than the one the form loaded: a field
+ * another client or a hand edit changed since then survives. The Value is read
+ * directly because a signal may still lag the refresh.
+ */
+export async function savePresetChanges<T extends Preset>(
+  hub: Hub,
+  presets: Resource<PresetsReply>,
+  editor: {
+    kind: "sandbox_presets" | "app_presets";
+    entries: (catalog: PresetsReply) => readonly T[];
+    fieldsOf: (entry: T | undefined) => Fields;
+    definition: (entry: T | undefined, fields: Fields) => Definition;
+  },
+  name: string,
+  changes: Fields,
+): Promise<void> {
+  const current = () => {
+    const reply = presets.value.get();
+    return reply ? editor.entries(reply).find((entry) => entry.name === name) : undefined;
+  };
+  const generation = requireConnection(hub);
+  const existed = !!current();
+  await presets.refresh();
+  requireConnection(hub, generation);
+  const failure = presets.error.get();
+  if (failure) throw new Error(failure);
+  const entry = current();
+  if (existed && !entry) throw new Error("This preset was removed on the daemon. Reload to see the current list.");
+  await hub.call("preset", "PUT", {
+    params: { kind: editor.kind, name },
+    body: { definition: editor.definition(entry, { ...editor.fieldsOf(entry), ...changes }) },
+  });
 }
 
 export function PresetEditor<T extends Preset>(props: {
@@ -345,12 +384,7 @@ export function PresetEditor<T extends Preset>(props: {
                         setNewNames((names) => names.filter((entry) => entry !== name));
                       }
                     }}
-                    save={() =>
-                      hub.call("preset", "PUT", {
-                        params: { kind: props.kind, name },
-                        body: { definition: props.definition(find(name), draft.values.get()) },
-                      })
-                    }
+                    save={(changes) => savePresetChanges(hub, presets, props, name, changes)}
                   />
                 }
               >

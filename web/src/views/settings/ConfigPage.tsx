@@ -94,14 +94,16 @@ export function configPatch(changes: Fields, descriptors: readonly ConfigField[]
 }
 
 export class DaemonSettings {
-  readonly config: Resource<Awaited<ReturnType<typeof this.loadConfig>>>;
+  readonly config: Resource<Awaited<ReturnType<typeof this.loadConfig>>, "library">;
   readonly drafts = new Map<string, Draft>();
 
   constructor(readonly hub: Hub) {
     hub.endpointIdentity.subscribe(() => {
       for (const draft of this.drafts.values()) draft.reset();
     });
-    this.config = new Resource(hub, { load: this.loadConfig });
+    // Every accepted settings change, from any client or `slopctl`, ends in a `library`
+    // push (`finish_config_change`); refreshing on it lets open drafts see conflicts.
+    this.config = new Resource(hub, { load: this.loadConfig, refreshOn: ["library"] });
   }
 
   private loadConfig(hub: Hub) {
