@@ -179,6 +179,7 @@ pub(crate) async fn relocate_tree(w: &Worktree, destination: &Path) -> Result<()
         None,
     )
     .await
+    .map_err(|failure| failure.error)
 }
 
 #[cfg(test)]
@@ -189,30 +190,59 @@ enum RepairFailure {
     RestoreRegistration,
 }
 
+/// A failed checkout move. `restored` means the checkout and its Git registration are
+/// back at the source, exactly as before the attempt.
+struct MoveFailure {
+    error: anyhow::Error,
+    restored: bool,
+}
+
+impl MoveFailure {
+    fn restored(error: impl Into<anyhow::Error>) -> Self {
+        Self {
+            error: error.into(),
+            restored: true,
+        }
+    }
+    fn stranded(error: impl Into<anyhow::Error>) -> Self {
+        Self {
+            error: error.into(),
+            restored: false,
+        }
+    }
+}
+
 async fn relocate_tree_inner(
     w: &Worktree,
     destination: &Path,
     #[cfg(test)] failure: Option<RepairFailure>,
-) -> Result<()> {
+) -> std::result::Result<(), MoveFailure> {
     let source = Path::new(&w.path);
-    let destination_arg = destination.to_str().context("non-UTF-8 worktree path")?;
-    if !std::fs::symlink_metadata(source)?.file_type().is_dir() || source.canonicalize()? != source
-    {
-        bail!("worktree source path changed");
+    // Checks before the rename leave everything in place.
+    let (repo, destination_arg) = async {
+        let destination_arg = destination.to_str().context("non-UTF-8 worktree path")?;
+        if !std::fs::symlink_metadata(source)?.file_type().is_dir()
+            || source.canonicalize()? != source
+        {
+            bail!("worktree source path changed");
+        }
+        if std::fs::symlink_metadata(destination).is_ok() {
+            bail!("destination {} already exists", destination.display());
+        }
+        let repo = Path::new(&w.repository).canonicalize()?;
+        let common = git(
+            source,
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )
+        .await?;
+        if Path::new(&common).canonicalize()? != repo {
+            bail!("worktree repository identity changed");
+        }
+        Ok((repo, destination_arg))
     }
-    if std::fs::symlink_metadata(destination).is_ok() {
-        bail!("destination {} already exists", destination.display());
-    }
-    let repo = Path::new(&w.repository).canonicalize()?;
-    let common = git(
-        source,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    )
-    .await?;
-    if Path::new(&common).canonicalize()? != repo {
-        bail!("worktree repository identity changed");
-    }
-    std::fs::rename(source, destination)?;
+    .await
+    .map_err(MoveFailure::restored)?;
+    std::fs::rename(source, destination).map_err(MoveFailure::restored)?;
     let repair = git_command(
         &repo,
         &["worktree", "repair", destination_arg],
@@ -222,10 +252,11 @@ async fn relocate_tree_inner(
     // Inject after real repair so rollback must undo partially committed Git metadata.
     #[cfg(test)]
     let repair = if let Some(failure) = failure {
-        repair?;
+        repair.map_err(MoveFailure::stranded)?;
         if matches!(failure, RepairFailure::RestoreDirectory) {
-            std::fs::create_dir(source)?;
-            std::fs::write(source.join("sentinel"), "do not overwrite")?;
+            std::fs::create_dir(source).map_err(MoveFailure::stranded)?;
+            std::fs::write(source.join("sentinel"), "do not overwrite")
+                .map_err(MoveFailure::stranded)?;
         }
         Err(anyhow::anyhow!("injected repair failure after move"))
     } else {
@@ -233,7 +264,8 @@ async fn relocate_tree_inner(
     };
     if let Err(error) = repair {
         std::fs::rename(destination, source)
-            .context("restoring checkout after failed Git repair")?;
+            .context("restoring checkout after failed Git repair")
+            .map_err(MoveFailure::stranded)?;
         let restore = async {
             #[cfg(test)]
             if matches!(failure, Some(RepairFailure::RestoreRegistration)) {
@@ -243,8 +275,9 @@ async fn relocate_tree_inner(
         };
         restore
             .await
-            .context("repairing original Git worktree after failed move")?;
-        return Err(error);
+            .context("repairing original Git worktree after failed move")
+            .map_err(MoveFailure::stranded)?;
+        return Err(MoveFailure::restored(error));
     }
     Ok(())
 }

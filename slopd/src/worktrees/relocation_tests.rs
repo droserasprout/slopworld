@@ -243,3 +243,49 @@ async fn failed_repair(failure: super::super::RepairFailure) {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn cleanly_undone_failures_return_records_to_ready() {
+    use super::super::RepairFailure;
+    for (failure, stranded) in [
+        (None, false),
+        (Some(RepairFailure::AfterMove), false),
+        (Some(RepairFailure::RestoreDirectory), true),
+    ] {
+        let root = super::super::tests::repo();
+        let manager = crate::session::test_manager(Config::default());
+        let app = Application::from_runtime(&manager);
+        let owner = Worktrees::new(&app);
+        let (original, moves) = checkouts(&root).await;
+        manager.save_worktrees(&original).await.unwrap();
+        let mut plan = Relocations::new(original, moves).unwrap();
+        if let Some(failure) = failure {
+            plan.repair_failure = Some(failure);
+        } else {
+            // The second move fails its pre-move check after the first succeeded.
+            plan.after_first_move = Some(Box::new({
+                let root = root.clone();
+                move || std::fs::create_dir(root.join("moved-second")).unwrap()
+            }));
+        }
+        plan.execute_or_restore(&owner).await.unwrap_err();
+        let records =
+            workspace::Store::<Worktree>::load(&manager.workspace.configuration.records.binding)
+                .await
+                .unwrap()
+                .ordered();
+        for tree in records {
+            if stranded {
+                assert_eq!(tree.phase, WorktreePhase::Relocating);
+            } else {
+                assert_eq!(tree.phase, WorktreePhase::Ready);
+                assert!(tree.relocation.is_none() && tree.error.is_empty());
+                assert_eq!(tree.path, root.join(&tree.name).to_string_lossy());
+            }
+        }
+        if !stranded {
+            assert_registration(&root, "first").await;
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
