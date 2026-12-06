@@ -89,9 +89,10 @@ verbatim. A follow-up to an unfinished task leaves its status and history unchan
 When the task's sender follows up on a finished (`done` or `failed`) task, the task
 reopens as `queued`, so the worker can `accept`, `progress` and `finish` it again and
 `task wait ID` blocks until the revised result. The message then ends with a short
-notice that names the task and the `finish` and `fail` commands. If delivery fails, or
-the worker stops or exits before it updates the reopened task, the finished result is
-restored. A follow-up from another session with follow-up permission does not reopen
+notice that asks the worker to `accept` the task, then `finish` or `fail` it. If
+delivery fails, the finished result is restored. If the worker stops or exits before it
+accepts or updates the reopened task, the daemon keeps the earlier result and adds a
+history entry that says the follow-up was not answered. A follow-up from another session with follow-up permission does not reopen
 the task. Delivery requires a running agent.
 Use `slopctl task cancel ID` to cancel a task. Parents with task cancellation permission can cancel their unfinished
 worker tasks, including working tasks; ordinary recipients can cancel queued or

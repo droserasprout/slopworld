@@ -54,8 +54,9 @@ owned delivery operation, before submission, so the worker can accept, progress 
 finish it again and `task wait` blocks for the new result. Failed delivery restores
 the previous result unless the task changed meanwhile. Only the sender or root reopens;
 another caller's follow-up leaves the status alone. Worker exit or stop while the reopen
-is still the latest update (the worker never took it) restores the previous result
-instead of failing it.
+is still the latest update (the worker never accepted it) keeps the previous status
+instead of failing it: slopd appends an entry with that status and a note that the
+follow-up was not answered and which result was kept. The reopen stays in history.
 Cancellation preserves the latest result note and prevents subsequent recipient
 updates. It does not stop the process.
 

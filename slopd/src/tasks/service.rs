@@ -42,7 +42,7 @@ pub(crate) struct Reopened {
 }
 
 /// The latest update is a follow-up reopen of a `done`/`failed` result, and no
-/// recipient update followed it.
+/// recipient update (not even `accept`) followed it.
 fn untaken_reopen(task: &Task) -> bool {
     let [.., result, reopen] = task.history.as_slice() else {
         return false;
@@ -442,15 +442,22 @@ impl Tasks {
         // A follow-up reopened a finished task and the worker never took it again:
         // undo the reopen instead of failing the result the worker already gave.
         if untaken_reopen(&task) {
-            task.history.pop();
+            // Keep the reopen in history and record why the earlier result stands, so
+            // the sender's wait and history do not read as a fresh answer.
             let result = task
                 .history
-                .last()
+                .iter()
+                .rev()
+                .nth(1)
                 .cloned()
                 .context("missing reopened result")?;
-            task.status = result.status;
-            task.note = result.note;
-            task.updated_ms = result.timestamp_ms;
+            let kept = match result.note {
+                Some(previous) => {
+                    format!("Follow-up not answered ({note}). Kept the earlier result: {previous}")
+                }
+                None => format!("Follow-up not answered ({note}). Kept the earlier result."),
+            };
+            task.record_update("slopd".into(), result.status, Some(kept));
             return self.persist(task, order).map(Some);
         }
         task.record_update("slopd".into(), Status::Failed, Some(note));

@@ -834,6 +834,7 @@ fn worker_exit_after_an_untaken_followup_reopen_restores_the_result() {
     f.tasks
         .reopen_for_followup(&task.id, "worker", "host")
         .unwrap();
+    let reopened = f.tasks.get("host", &task.id).unwrap();
     f.tasks
         .fail_worker(&task.id, "worker", "worker session stopped".into())
         .unwrap();
@@ -842,8 +843,16 @@ fn worker_exit_after_an_untaken_followup_reopen_restores_the_result() {
         .get("host", &task.id)
         .unwrap();
     assert_eq!(kept.status, Status::Done);
-    assert_eq!(kept.note.as_deref(), Some("first"));
-    assert_eq!(kept.history, task.history);
+    assert_eq!(
+        kept.note.as_deref(),
+        Some("Follow-up not answered (worker session stopped). Kept the earlier result: first")
+    );
+    // The reopen stays in history, followed by the daemon's account of the exit.
+    assert_eq!(kept.history.len(), task.history.len() + 2);
+    assert_eq!(kept.history[..reopened.history.len()], reopened.history[..]);
+    let last = kept.history.last().unwrap();
+    assert_eq!((last.sender.as_str(), last.status), ("slopd", Status::Done));
+    assert!(kept.updated_ms >= reopened.updated_ms);
     // Once the worker took the reopened task, an exit fails it as usual.
     f.tasks
         .reopen_for_followup(&task.id, "worker", "host")
