@@ -132,7 +132,11 @@ function section(files: readonly GitFile[], staged: boolean): GitNode {
     if (!file.path) continue;
     const status = new GitStatus(file.status);
     if (!(staged ? status.isStaged : status.needsStage)) continue;
-    const parts = file.path.split("/");
+    // Git reports an untracked folder it does not descend into (a nested repository or
+    // worktree, or a wholly untracked directory) as one `dir/` entry: a folder row with
+    // the entry's status and no children, never a file with an empty name.
+    const folder = file.path.endsWith("/");
+    const parts = file.path.replace(/\/+$/, "").split("/");
     let at = root;
     for (let i = 0; i < parts.length - 1; i++) {
       // Paths are sorted, so only the last child can still grow.
@@ -156,15 +160,15 @@ function section(files: readonly GitFile[], staged: boolean): GitNode {
     }
     at.kids.push({
       name: parts[parts.length - 1]!,
-      rel: file.path,
+      rel: parts.join("/"),
       staged,
       section: false,
-      directory: false,
+      directory: folder,
       depth: at.depth + 1,
       status,
       source: file.source,
-      added: file.added === undefined ? -1 : Number(file.added),
-      deleted: file.deleted === undefined ? -1 : Number(file.deleted),
+      added: folder || file.added === undefined ? -1 : Number(file.added),
+      deleted: folder || file.deleted === undefined ? -1 : Number(file.deleted),
       kids: [],
     });
   }

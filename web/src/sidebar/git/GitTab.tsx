@@ -231,7 +231,8 @@ function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number }) {
   const folds = useValue(git.nodes.collapsed);
   const key = () => `${props.repo.scope.key}\n${nodeKey(props.node)}`;
   const open = () => !folds().has(key());
-  const expandable = () => props.node.section || props.node.directory;
+  // An untracked folder Git did not descend into is a directory row with nothing below.
+  const expandable = () => props.node.section || (props.node.directory && props.node.kids.length > 0);
   const act = (action: RowAct) => runAct(app, props.repo, props.node, action);
   const tail = () => rowTail(props.repo, props.node);
   return (
@@ -244,13 +245,16 @@ function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number }) {
         title={
           props.node.section
             ? "Click to fold or expand."
-            : props.node.directory
+            : props.node.directory && props.node.status.unknown
               ? undefined
               : `${props.node.rel}\n\n${describeStatus(props.node.status)}`
         }
-        onClick={() => (expandable() ? git.nodes.toggle(key()) : openNodeDiff(app, props.repo, props.node))}
+        onClick={() => {
+          if (expandable()) git.nodes.toggle(key());
+          else if (!props.node.directory) openNodeDiff(app, props.repo, props.node);
+        }}
         onDblClick={() => {
-          if (!expandable()) openNodeDiff(app, props.repo, props.node, true);
+          if (!expandable() && !props.node.directory) openNodeDiff(app, props.repo, props.node, true);
         }}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -291,8 +295,10 @@ const markTone = (status: GitStatus): "faint" | "bad" | "yes" | "warn" =>
 
 /** Status mark and line counts. */
 function rowTail(repo: GitRepo, node: GitNode): JSX.Element | undefined {
-  if (node.directory || node.section) return;
+  if (node.section) return;
   const status = node.status;
+  // Folders carry a status only when Git reports the folder itself, with no line counts.
+  if (node.directory) return status.unknown ? undefined : <Figure tone={markTone(status)}>{status.mark}</Figure>;
   // A file staged and changed again shows only its side's letter.
   if (status.needsStage && status.isStaged) {
     return <Figure tone={node.staged ? "yes" : "warn"}>{node.staged ? status.staged : status.worktree}</Figure>;
@@ -451,6 +457,7 @@ function rowMenu(app: AppContext, repo: GitRepo, node: GitNode): MenuItem[] {
   if (canDiscard(node)) items.push({ label: "Discard", run: () => discard(app, repo, node) });
   if (!node.directory && node.status.present && target)
     items.push(...readerActions(app, target, { allowNonTextEdit: true }));
-  items.push({ label: "Diff", run: () => openNodeDiff(app, repo, node) });
+  // An untracked folder Git did not descend into has no diff of its own.
+  if (!node.directory || node.kids.length > 0) items.push({ label: "Diff", run: () => openNodeDiff(app, repo, node) });
   return items;
 }

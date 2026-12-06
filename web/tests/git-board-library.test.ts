@@ -93,6 +93,21 @@ describe("Git changes", () => {
     expect(unstaged!.kids[1]!.kids.map(({ rel }) => rel)).toEqual(["b/c", "b/z.txt"]);
   });
 
+  it("shows an untracked folder Git collapses to 'dir/' as one named folder row with its status", () => {
+    const files = [
+      create(GitFileSchema, { path: ".claude/worktrees/agent-x/", status: "??" }),
+      create(GitFileSchema, { path: "a.txt", status: " M", added: 1n, deleted: 0n }),
+    ];
+    const [unstaged] = changeTree(files);
+    const claude = unstaged!.kids[0]!;
+    const worktrees = claude.kids[0]!;
+    expect(worktrees.kids).toHaveLength(1);
+    const nested = worktrees.kids[0]!;
+    expect(nested).toMatchObject({ name: "agent-x", rel: ".claude/worktrees/agent-x", directory: true, kids: [] });
+    expect(nested.status.mark).toBe("?");
+    expect(nested.added).toBe(-1);
+  });
+
   it("includes literal rename sources only for the selected rename side", () => {
     const repo = {
       changes: new Map([[" a[1]*", create(GitFileSchema, { path: "a[1]*", status: "RM", source: "old/name" })]]),
