@@ -5,28 +5,74 @@ use crate::config::ProjectCfg;
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 
+/// What a removal may discard beyond the catalog record. The defaults keep every
+/// branch and never touch an external checkout's files.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RemovalOptions {
+    /// Delete an external checkout's files and Git registration. Managed checkouts
+    /// always lose theirs.
+    pub delete_files: bool,
+    /// Delete the branch the checkout has checked out, after its files are gone.
+    pub delete_branch: bool,
+    /// Discard local files, a worktree lock, and commits no other local branch retains.
+    pub force: bool,
+}
+
+/// The branch a removal deletes, pinned to the tip that was judged before any deletion.
+struct CheckedOutBranch {
+    reference: String,
+    tip: String,
+}
+
+/// Every refusal precedes the first deletion. Stages: select the branch, check that
+/// its commits stay reachable, delete the files, retire the registration, delete the branch.
 pub(crate) async fn remove_worktree_checkout(
     project: &ProjectCfg,
     worktree: &Worktree,
+    options: RemovalOptions,
 ) -> Result<()> {
-    // Unregister external checkouts without touching their files or Git registration.
-    if !worktree.managed {
+    if !worktree.managed && !options.delete_files {
+        // Unregister external checkouts without touching their files or Git registration.
+        anyhow::ensure!(
+            !options.delete_branch,
+            "The external checkout keeps its branch checked out. Delete its files to delete its branch."
+        );
         return Ok(());
     }
+    let branch = if options.delete_branch {
+        let branch = checked_out_branch(worktree).await?;
+        if !options.force {
+            ensure_retained(
+                Path::new(&worktree.repository),
+                &branch.tip,
+                Some(&branch.reference),
+            )
+            .await?;
+        }
+        Some(branch)
+    } else {
+        None
+    };
     let path = Path::new(&worktree.path);
-    if !path.exists() {
-        return forget_missing_worktree(worktree).await;
+    if path.exists() {
+        validate_removal_repository(worktree).await?;
+        // Cache contents outlive checkouts. Remove only their unchanged links before
+        // cleanliness inspection, and restore those links if validation or deletion fails.
+        let links = crate::sandbox::cache::remove_links(project, path)?;
+        let result = remove_checkout_files(worktree, options, branch.is_some()).await;
+        if result.is_err() && path.is_dir() {
+            crate::sandbox::cache::restore_links(&links)?;
+        }
+        result?;
+    } else {
+        forget_missing_worktree(worktree, options.force).await?;
     }
-    validate_removal_repository(worktree).await?;
-
-    // Cache contents outlive checkouts. Remove only their unchanged links before
-    // cleanliness inspection, and restore those links if validation or deletion fails.
-    let links = crate::sandbox::cache::remove_links(project, path)?;
-    let result = remove_clean_worktree(worktree).await;
-    if result.is_err() && path.is_dir() {
-        crate::sandbox::cache::restore_links(&links)?;
+    if let Some(branch) = branch {
+        delete_branch(worktree, &branch)
+            .await
+            .context("The checkout was removed, but its branch was not deleted")?;
     }
-    result
+    Ok(())
 }
 
 async fn validate_removal_repository(worktree: &Worktree) -> Result<()> {
@@ -45,31 +91,97 @@ async fn validate_removal_repository(worktree: &Worktree) -> Result<()> {
     Ok(())
 }
 
-async fn remove_clean_worktree(worktree: &Worktree) -> Result<()> {
+/// `branch_checked`: the checked-out branch's reachability was already settled, so
+/// HEAD needs no second answer.
+async fn remove_checkout_files(
+    worktree: &Worktree,
+    options: RemovalOptions,
+    branch_checked: bool,
+) -> Result<()> {
     let path = Path::new(&worktree.path);
-    anyhow::ensure!(
-        !super::inspection::has_local_files(path).await?,
-        "The worktree has tracked changes, untracked files, or ignored files. Resolve them before removal."
-    );
-    let head = git(path, &["rev-parse", "--verify", "HEAD"]).await?;
-    let retained_branches = git(
-        path,
+    if !options.force {
+        anyhow::ensure!(
+            !super::inspection::has_local_files(path).await?,
+            "The worktree has tracked changes, untracked files, or ignored files. Resolve them before removal, or force it."
+        );
+        if !branch_checked {
+            let head = git(path, &["rev-parse", "--verify", "HEAD"]).await?;
+            ensure_retained(path, &head, None).await?;
+        }
+    }
+    crate::worktrees::remove_tree(worktree, options.force).await
+}
+
+/// Refuse unless a local branch other than `deleted` still contains `commit`.
+async fn ensure_retained(repository: &Path, commit: &str, deleted: Option<&str>) -> Result<()> {
+    let branches = git(
+        repository,
         &[
             "for-each-ref",
             "--format=%(refname)",
-            &format!("--contains={head}"),
+            &format!("--contains={commit}"),
             "refs/heads/",
         ],
     )
     .await?;
-    anyhow::ensure!(
-        !retained_branches.is_empty(),
-        "HEAD has no retained local branch. Create one before you remove the worktree."
-    );
-    crate::worktrees::remove_tree(worktree).await
+    if branches.lines().any(|branch| Some(branch) != deleted) {
+        return Ok(());
+    }
+    match deleted {
+        Some(_) => bail!(
+            "No other local branch contains this branch's commits. Merge it before you delete it, or force the removal."
+        ),
+        None => bail!(
+            "HEAD has no retained local branch. Create one before you remove the worktree, or force the removal."
+        ),
+    }
 }
 
-async fn forget_missing_worktree(worktree: &Worktree) -> Result<()> {
+/// Read Git's registration rather than the checkout, which may already be missing.
+async fn checked_out_branch(worktree: &Worktree) -> Result<CheckedOutBranch> {
+    let listing = git(
+        Path::new(&worktree.repository),
+        &["worktree", "list", "--porcelain", "-z"],
+    )
+    .await?;
+    let registration = format!("worktree {}", worktree.path);
+    let mut fields = listing
+        .split('\0')
+        .skip_while(|line| *line != registration)
+        .skip(1)
+        .take_while(|line| !line.is_empty());
+    let (mut tip, mut reference) = (None, None);
+    for field in &mut fields {
+        if let Some(value) = field.strip_prefix("HEAD ") {
+            tip = Some(value);
+        } else if let Some(value) = field.strip_prefix("branch ") {
+            reference = Some(value);
+        }
+    }
+    match (reference, tip) {
+        (Some(reference), Some(tip)) if reference.starts_with("refs/heads/") => {
+            Ok(CheckedOutBranch {
+                reference: reference.to_owned(),
+                tip: tip.to_owned(),
+            })
+        }
+        _ => bail!("The checkout has no branch checked out, so there is no branch to delete."),
+    }
+}
+
+/// The expected tip makes Git refuse a branch that moved after it was judged.
+async fn delete_branch(worktree: &Worktree, branch: &CheckedOutBranch) -> Result<()> {
+    let repository = Path::new(&worktree.repository);
+    super::git_command(
+        repository,
+        &["update-ref", "-d", &branch.reference, &branch.tip],
+        &[repository],
+    )
+    .await?;
+    Ok(())
+}
+
+async fn forget_missing_worktree(worktree: &Worktree, force: bool) -> Result<()> {
     // Git can delete the checkout before its record is saved. Retire only this
     // registration; never prune unrelated worktrees or delete a recreated checkout.
     let listing = git(
@@ -79,7 +191,7 @@ async fn forget_missing_worktree(worktree: &Worktree) -> Result<()> {
     .await?;
     let registration = format!("worktree {}", worktree.path);
     if listing.split('\0').any(|line| line == registration) {
-        crate::worktrees::forget_missing(worktree).await?;
+        crate::worktrees::forget_missing(worktree, force).await?;
     }
     Ok(())
 }

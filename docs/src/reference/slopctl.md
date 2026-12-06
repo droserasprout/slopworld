@@ -184,6 +184,9 @@ slopctl worker spawn --project repo --template review --worktree ID "Review the 
 
 `worktree create` owns checkout creation options. `worker spawn --worktree ID`
 selects an existing checkout; omitting it uses the project's main checkout.
+`worktree remove NAME|ID... [--delete-files] [--delete-branch] [--force]` removes
+checkouts by name, ID, or quoted name glob; see
+[Removal](../workspace/project-worktrees.md#remove-a-worktree).
 
 The worker receives its exact task ID in `SLOPWORLD_TASK_ID`, and `slopctl` uses it when a lifecycle
 command omits `ID`. Workers are persistent by default.

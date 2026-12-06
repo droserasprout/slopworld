@@ -34,12 +34,32 @@ pub(crate) enum WorktreeArgs {
         #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         name: String,
     },
-    /// Remove a managed worktree or unregister an external checkout, keeping its files
+    /// Remove worktrees by ID, name or name glob; branches and external files stay unless asked
+    #[command(
+        after_help = "A managed worktree always loses its checkout; an external checkout is only unregistered unless --delete-files is given.\nQuote globs such as 'agent-*'; they match worktree names in the project, never main.\nEvery target is attempted; the command fails if any removal is refused.\n--delete-files and --force require the root token."
+    )]
     Remove {
         #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         project: String,
-        id: String,
+        /// Worktree IDs, names, or name globs
+        #[arg(required = true, num_args = 1.., value_name = "NAME|ID", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        targets: Vec<String>,
+        #[command(flatten)]
+        options: RemoveOptions,
     },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::Args)]
+pub(crate) struct RemoveOptions {
+    /// Also delete an external checkout's files and Git registration
+    #[arg(long)]
+    pub delete_files: bool,
+    /// Also delete the branch each checkout has checked out
+    #[arg(long)]
+    pub delete_branch: bool,
+    /// Discard local files, worktree locks, and commits no other local branch contains
+    #[arg(long)]
+    pub force: bool,
 }
 
 /// The daemon may run on another host, so relative paths cannot be resolved here.
@@ -57,20 +77,20 @@ pub(super) fn run(
     json_output: bool,
     args: WorktreeArgs,
 ) -> Result<(), String> {
-    let removed = matches!(&args, WorktreeArgs::Remove { .. });
-    let (project, id) = match &args {
-        WorktreeArgs::List { project } | WorktreeArgs::Create { project, .. } => (project, None),
-        WorktreeArgs::Rename { project, id, .. } | WorktreeArgs::Remove { project, id } => {
-            (project, Some(id))
-        }
+    let collection = |project: &str| {
+        format!(
+            "{}?project={}",
+            routes::WORKTREES,
+            encode_component(project)
+        )
     };
-    let resource = match id {
-        Some(id) => format!("{}/{}", routes::WORKTREES, encode_component(id)),
-        None => routes::WORKTREES.to_string(),
-    };
-    let url = format!("{resource}?project={}", encode_component(project));
-    let (method, body) = match args {
-        WorktreeArgs::List { .. } => ("GET", None),
+    let (method, url, body) = match args {
+        WorktreeArgs::Remove {
+            project,
+            targets,
+            options,
+        } => return remove(endpoint, session, json_output, &project, &targets, options),
+        WorktreeArgs::List { project } => ("GET", collection(&project), None),
         WorktreeArgs::Create {
             project,
             name,
@@ -78,67 +98,227 @@ pub(super) fn run(
             path,
         } => (
             "POST",
+            collection(&project),
             Some(
                 json!({"project":project,"name":name.unwrap_or_default(),"base":base.unwrap_or_default(),"path":path.unwrap_or_default()}),
             ),
         ),
-        WorktreeArgs::Remove { .. } => ("DELETE", None),
-        WorktreeArgs::Rename { name, .. } => ("PUT", Some(json!({"name":name}))),
+        WorktreeArgs::Rename { project, id, name } => (
+            "PUT",
+            format!(
+                "{}/{}?project={}",
+                routes::WORKTREES,
+                encode_component(&id),
+                encode_component(&project)
+            ),
+            Some(json!({"name":name})),
+        ),
     };
     let value = request(endpoint, session, method, &url, body)?;
     if json_output {
         print_json(&value);
     } else {
-        print!("{}", render_worktrees(&value, removed));
+        print!("{}", render_worktrees(&value));
     }
     Ok(())
 }
 
-#[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]
-fn render_worktrees(value: &Value, removed: bool) -> String {
-    let mut out = String::new();
-    if removed {
-        writeln!(out, "Worktree removed. Branches retained.")
-            .expect("writing to a String cannot fail");
+/// One worktree selected for removal: what the daemon resolves, and what the user reads.
+struct RemovalTarget {
+    selector: String,
+    label: String,
+}
+
+/// Remove every target, reporting each outcome; any refusal fails the command.
+fn remove(
+    endpoint: &Endpoint,
+    session: &str,
+    json_output: bool,
+    project: &str,
+    targets: &[String],
+    options: RemoveOptions,
+) -> Result<(), String> {
+    let targets = removal_targets(endpoint, session, project, targets)?;
+    let mut query = format!("?project={}", encode_component(project));
+    for (flag, set) in [
+        ("delete_files", options.delete_files),
+        ("delete_branch", options.delete_branch),
+        ("force", options.force),
+    ] {
+        if set {
+            query.push_str(&format!("&{flag}=true"));
+        }
+    }
+    let (mut removed, mut failed) = (Vec::new(), Vec::new());
+    for target in &targets {
+        let url = format!(
+            "{}/{}{query}",
+            routes::WORKTREES,
+            encode_component(&target.selector)
+        );
+        match request(endpoint, session, "DELETE", &url, None) {
+            Ok(_) => removed.push(target.label.as_str()),
+            Err(error) => failed.push((target.label.as_str(), error)),
+        }
+    }
+    if json_output {
+        let failed: Vec<Value> = failed
+            .iter()
+            .map(|(name, error)| json!({"name": name, "error": error}))
+            .collect();
+        print_json(&json!({"removed": removed, "failed": failed}));
     } else {
-        let rows: Vec<&Value> = value
-            .get("worktrees")
+        print!("{}", render_removed(&removed, options));
+    }
+    match failed.as_slice() {
+        [] => Ok(()),
+        // A lone target keeps the daemon's refusal as the whole message.
+        [(_, error)] if targets.len() == 1 => Err(error.clone()),
+        failed => Err(failed.iter().fold(
+            format!(
+                "{} of {} worktrees were not removed:",
+                failed.len(),
+                targets.len()
+            ),
+            |message, (name, error)| format!("{message}\n  {name}: {error}"),
+        )),
+    }
+}
+
+/// Literal targets go to the daemon, which resolves IDs and names. Globs expand here
+/// against the project's worktree names, and must each match before anything is removed.
+fn removal_targets(
+    endpoint: &Endpoint,
+    session: &str,
+    project: &str,
+    targets: &[String],
+) -> Result<Vec<RemovalTarget>, String> {
+    let mut listed: Option<Vec<RemovalTarget>> = None;
+    let mut selected: Vec<RemovalTarget> = Vec::new();
+    for target in targets {
+        if !target.contains(['*', '?', '[']) {
+            if selected.iter().all(|known| known.selector != *target) {
+                selected.push(RemovalTarget {
+                    selector: target.clone(),
+                    label: target.clone(),
+                });
+            }
+            continue;
+        }
+        let matcher = globset::Glob::new(target)
+            .map_err(|error| error.to_string())?
+            .compile_matcher();
+        if listed.is_none() {
+            listed = Some(listed_worktrees(endpoint, session, project)?);
+        }
+        let mut matched = false;
+        for row in listed.iter().flatten() {
+            if !matcher.is_match(&row.label) {
+                continue;
+            }
+            matched = true;
+            if selected.iter().all(|known| known.selector != row.selector) {
+                selected.push(RemovalTarget {
+                    selector: row.selector.clone(),
+                    label: row.label.clone(),
+                });
+            }
+        }
+        if !matched {
+            return Err(format!("no worktree in project {project} matches {target}"));
+        }
+    }
+    Ok(selected)
+}
+
+/// The project's removable worktrees; the main checkout is never one.
+fn listed_worktrees(
+    endpoint: &Endpoint,
+    session: &str,
+    project: &str,
+) -> Result<Vec<RemovalTarget>, String> {
+    let url = format!(
+        "{}?project={}",
+        routes::WORKTREES,
+        encode_component(project)
+    );
+    let value = request(endpoint, session, "GET", &url, None)?;
+    let field = |row: &Value, name: &str| {
+        row.get(name)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    Ok(value
+        .get("worktrees")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|row| RemovalTarget {
+            selector: field(row, "id"),
+            label: field(row, "name"),
+        })
+        .filter(|row| !row.selector.is_empty() && row.selector != "main")
+        .collect())
+}
+
+#[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]
+fn render_removed(removed: &[&str], options: RemoveOptions) -> String {
+    let mut out = String::new();
+    for name in removed {
+        writeln!(out, "Removed {name}.").expect("writing to a String cannot fail");
+    }
+    if !removed.is_empty() {
+        let kept = match (options.delete_branch, options.delete_files) {
+            (false, false) => "Branches and external checkout files retained.",
+            (false, true) => "Branches retained.",
+            (true, _) => return out,
+        };
+        writeln!(out, "{kept}").expect("writing to a String cannot fail");
+    }
+    out
+}
+
+#[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]
+fn render_worktrees(value: &Value) -> String {
+    let mut out = String::new();
+    let rows: Vec<&Value> = value
+        .get("worktrees")
+        .and_then(Value::as_array)
+        .map(|v| v.iter().collect())
+        .unwrap_or_else(|| vec![value]);
+    for w in rows {
+        writeln!(
+            out,
+            "{}  {}  {}\n  {}",
+            w.get("id").and_then(Value::as_str).unwrap_or(""),
+            w.get("name").and_then(Value::as_str).unwrap_or(""),
+            shown_branch(w),
+            w.get("path").and_then(Value::as_str).unwrap_or("")
+        )
+        .expect("writing to a String cannot fail");
+        if let Some(error) = w
+            .get("error")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            writeln!(out, "  {error}").expect("writing to a String cannot fail");
+        }
+        if let Some(attachments) = w
+            .get("attachments")
             .and_then(Value::as_array)
-            .map(|v| v.iter().collect())
-            .unwrap_or_else(|| vec![value]);
-        for w in rows {
+            .filter(|v| !v.is_empty())
+        {
             writeln!(
                 out,
-                "{}  {}  {}\n  {}",
-                w.get("id").and_then(Value::as_str).unwrap_or(""),
-                w.get("name").and_then(Value::as_str).unwrap_or(""),
-                shown_branch(w),
-                w.get("path").and_then(Value::as_str).unwrap_or("")
+                "  attached: {}",
+                attachments
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
             )
             .expect("writing to a String cannot fail");
-            if let Some(error) = w
-                .get("error")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-            {
-                writeln!(out, "  {error}").expect("writing to a String cannot fail");
-            }
-            if let Some(attachments) = w
-                .get("attachments")
-                .and_then(Value::as_array)
-                .filter(|v| !v.is_empty())
-            {
-                writeln!(
-                    out,
-                    "  attached: {}",
-                    attachments
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )
-                .expect("writing to a String cannot fail");
-            }
         }
     }
     out

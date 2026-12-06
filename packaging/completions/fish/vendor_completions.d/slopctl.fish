@@ -376,7 +376,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and not __fish
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and not __fish_seen_subcommand_from list create rename remove help" -f -a "list" -d 'List registered worktrees'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and not __fish_seen_subcommand_from list create rename remove help" -f -a "create" -d 'Allocate a worktree or register an existing checkout'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and not __fish_seen_subcommand_from list create rename remove help" -f -a "rename" -d 'Rename a registered worktree (requires worktree management permission)'
-complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and not __fish_seen_subcommand_from list create rename remove help" -f -a "remove" -d 'Remove a managed worktree or unregister an external checkout, keeping its files'
+complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and not __fish_seen_subcommand_from list create rename remove help" -f -a "remove" -d 'Remove worktrees by ID, name or name glob; branches and external files stay unless asked'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and not __fish_seen_subcommand_from list create rename remove help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from list" -l project -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from list" -l endpoint -d 'Select endpoints/NAME.toml' -r
@@ -399,13 +399,16 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_see
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from rename" -s h -l help -d 'Print help'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from remove" -l project -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from remove" -l endpoint -d 'Select endpoints/NAME.toml' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from remove" -l delete-files -d 'Also delete an external checkout\'s files and Git registration'
+complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from remove" -l delete-branch -d 'Also delete the branch each checkout has checked out'
+complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from remove" -l force -d 'Discard local files, worktree locks, and commits no other local branch contains'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from remove" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from remove" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from remove" -s h -l help -d 'Print help'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from help" -f -a "list" -d 'List registered worktrees'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from help" -f -a "create" -d 'Allocate a worktree or register an existing checkout'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from help" -f -a "rename" -d 'Rename a registered worktree (requires worktree management permission)'
-complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from help" -f -a "remove" -d 'Remove a managed worktree or unregister an external checkout, keeping its files'
+complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from help" -f -a "remove" -d 'Remove worktrees by ID, name or name glob; branches and external files stay unless asked'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -l json -d 'Print JSON instead of human-readable output'
@@ -655,7 +658,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_su
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from worktree" -f -a "list" -d 'List registered worktrees'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from worktree" -f -a "create" -d 'Allocate a worktree or register an existing checkout'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from worktree" -f -a "rename" -d 'Rename a registered worktree (requires worktree management permission)'
-complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from worktree" -f -a "remove" -d 'Remove a managed worktree or unregister an external checkout, keeping its files'
+complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from worktree" -f -a "remove" -d 'Remove worktrees by ID, name or name glob; branches and external files stay unless asked'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "delegate" -d 'Send TASK to AGENT'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "list" -d 'List newest tasks first; terminal tasks are hidden unless --all or --status is used'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "show" -d 'Show one task by its exact ID'

@@ -364,12 +364,14 @@ mod tests;
 /// Remove only the selected checkout in the daemon, then retire its Git registration.
 /// Cleanliness and retained HEAD are checked by checkout before this filesystem stage.
 /// Git never receives write access to the checkout parent, which contains other sessions.
-pub(crate) async fn remove_tree(w: &Worktree) -> Result<()> {
+/// `force` overrides a worktree lock; submodule storage always needs manual resolution.
+pub(crate) async fn remove_tree(w: &Worktree, force: bool) -> Result<()> {
     let checkout = Path::new(&w.path);
     let parent = checkout
         .parent()
         .context("missing worktree project directory")?;
-    if checkout.file_name().and_then(|s| s.to_str()) != Some(&w.name) {
+    // External checkouts keep the directory name they were registered with.
+    if w.managed && checkout.file_name().and_then(|s| s.to_str()) != Some(&w.name) {
         bail!("worktree path does not match its recorded name");
     }
     if parent.canonicalize()? != parent || checkout.canonicalize()? != checkout {
@@ -382,8 +384,8 @@ pub(crate) async fn remove_tree(w: &Worktree) -> Result<()> {
     // Preserve Git's refusal to delete locked worktrees or submodule storage. These
     // checks happen before deleting files, rather than while retiring registration.
     anyhow::ensure!(
-        !gitdir.join("locked").try_exists()?,
-        "cannot remove a locked worktree"
+        force || !gitdir.join("locked").try_exists()?,
+        "cannot remove a locked worktree; unlock it or force the removal"
     );
     anyhow::ensure!(
         !gitdir.join("modules").try_exists()? && !inspection::contains_submodules(checkout).await?,
@@ -405,14 +407,20 @@ pub(crate) async fn remove_tree(w: &Worktree) -> Result<()> {
     .context("joining worktree file deletion")??;
     // A failure leaves a missing checkout with its record intact; the normal retry
     // path retires only that registration. No unrelated worktree is pruned.
-    forget_missing(w).await
+    forget_missing(w, force).await
 }
 
 /// Retry an authorized removal after the checkout no longer exists.
 /// Restrict this command's writes to Git metadata.
 /// If another process recreates the checkout, Git cannot delete its files.
-pub(crate) async fn forget_missing(w: &Worktree) -> Result<()> {
+/// Git needs `--force` twice to retire a locked registration.
+pub(crate) async fn forget_missing(w: &Worktree, force: bool) -> Result<()> {
     let repo = Path::new(&w.repository);
-    git_command(repo, &["worktree", "remove", &w.path], &[repo]).await?;
+    let mut args = vec!["worktree", "remove"];
+    if force {
+        args.extend(["--force", "--force"]);
+    }
+    args.push(&w.path);
+    git_command(repo, &args, &[repo]).await?;
     Ok(())
 }

@@ -57,7 +57,7 @@ async fn restricted_worktree_creation() {
         repository: root.join(".git").to_string_lossy().into_owned(),
         ..Default::default()
     };
-    remove_tree(&w).await.unwrap();
+    remove_tree(&w, false).await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -76,7 +76,7 @@ async fn removal_preserves_locked_worktrees_and_submodule_storage_before_deletin
     let gitdir = metadata_paths(&path).unwrap().remove(0);
     std::fs::write(gitdir.join("locked"), "keep").unwrap();
     assert!(
-        remove_tree(&w)
+        remove_tree(&w, false)
             .await
             .unwrap_err()
             .to_string()
@@ -91,7 +91,7 @@ async fn removal_preserves_locked_worktrees_and_submodule_storage_before_deletin
     std::fs::create_dir(gitdir.join("modules")).unwrap();
     std::fs::write(gitdir.join("modules/retained"), "keep").unwrap();
     assert!(
-        remove_tree(&w)
+        remove_tree(&w, false)
             .await
             .unwrap_err()
             .to_string()
@@ -120,7 +120,7 @@ async fn removal_preserves_locked_worktrees_and_submodule_storage_before_deletin
     .await
     .unwrap();
     assert!(
-        remove_tree(&w)
+        remove_tree(&w, false)
             .await
             .unwrap_err()
             .to_string()
@@ -133,7 +133,7 @@ async fn removal_preserves_locked_worktrees_and_submodule_storage_before_deletin
     git(&path, &["update-index", "--force-remove", "submodule"])
         .await
         .unwrap();
-    remove_tree(&w).await.unwrap();
+    remove_tree(&w, false).await.unwrap();
     assert!(!path.exists());
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -236,7 +236,7 @@ async fn removal_streams_large_clean_indexes_and_still_refuses_late_submodules()
     .await
     .unwrap();
     assert!(
-        remove_tree(&w)
+        remove_tree(&w, false)
             .await
             .unwrap_err()
             .to_string()
@@ -249,7 +249,7 @@ async fn removal_streams_large_clean_indexes_and_still_refuses_late_submodules()
     )
     .await
     .unwrap();
-    remove_tree(&w).await.unwrap();
+    remove_tree(&w, false).await.unwrap();
     assert!(!path.exists());
     assert_eq!(
         std::fs::read_to_string(sibling.join("file")).unwrap(),

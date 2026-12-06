@@ -990,10 +990,24 @@ fn worktree_options_preserve_selection_and_reject_ambiguous_requests() {
         Ok(Command::Remote(RemoteCommand::Worktree(
             crate::commands::WorktreeArgs::Remove {
                 project: "repo".into(),
-                id: "abc".into(),
+                targets: vec!["abc".into()],
+                options: Default::default(),
             }
         )))
     );
+    let Ok(Command::Remote(RemoteCommand::Worktree(crate::commands::WorktreeArgs::Remove {
+        targets,
+        options,
+        ..
+    }))) = parse_command(&words(
+        "worktree remove agent-* abc --project repo --delete-files --delete-branch --force",
+    ))
+    else {
+        panic!("removal options did not parse");
+    };
+    assert_eq!(targets, ["agent-*", "abc"]);
+    assert!(options.delete_files && options.delete_branch && options.force);
+    parse_command(&words("worktree remove --project repo")).unwrap_err();
     assert_eq!(
         parse_command(&words("worktree rename abc --project repo --name feature")),
         Ok(Command::Remote(RemoteCommand::Worktree(

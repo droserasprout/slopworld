@@ -22,7 +22,8 @@ cannot own [workers](daemon-workers.md).
 Project/worktree IDs are durable; branch and HEAD are state, not identity. Empty or
 `main` selects the original checkout. Task completion, exit, and detachment never
 commit or delete checkouts. Project removal cannot discard worktree records. External
-registration captures that checkout's HEAD; removal deletes only its record.
+registration captures that checkout's HEAD; removal deletes only its record unless the
+request asks for its files.
 
 Primary checkouts require a real `.git` directory or no Git metadata. Linked
 checkouts must be registered as worktrees. Resolution carries the recorded repository
@@ -43,6 +44,14 @@ report local files rather than an output-limit error. Git registration cleanup
 has writable authority only for the recorded metadata, never the checkout parent or
 sibling checkouts. Locked worktrees and submodules require manual resolution. A
 failure after file deletion retains the record for missing-checkout recovery.
+
+`checkout::RemovalOptions` widens one removal: external files, the checked-out branch,
+and `force` (local files, a lock, commits no other local branch contains; never
+submodules). Every refusal precedes the first deletion. The branch comes from Git's
+registration, so a missing checkout still yields it, and is deleted against the tip
+that was judged. The handler admits `force` and `delete_files` for root only.
+Selectors resolve as worker spawn's do: an ID, then a unique name. Globs and
+several targets are `slopctl` conveniences over single-worktree requests.
 
 Persist relocation intent before Git effects. Publish project/reference and checkout
 changes together or reverse movement. A failed move whose checkouts all return to

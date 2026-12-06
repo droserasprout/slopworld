@@ -5,6 +5,7 @@ use crate::application::workers::Workers;
 use crate::application::worktrees::Worktrees;
 use crate::credentials::Cap;
 use crate::shared::wire;
+use crate::worktrees::checkout::RemovalOptions;
 use axum::{
     Extension,
     extract::{Path, Query, State},
@@ -16,6 +17,19 @@ use serde::Deserialize;
 pub(crate) struct WorktreeQuery {
     #[serde(default)]
     project: String,
+}
+
+/// Removal options are query flags, so a bodiless `DELETE` keeps its earlier meaning.
+#[derive(Deserialize)]
+pub(crate) struct RemoveWorktreeQuery {
+    #[serde(default)]
+    project: String,
+    #[serde(default)]
+    delete_files: bool,
+    #[serde(default)]
+    delete_branch: bool,
+    #[serde(default)]
+    force: bool,
 }
 
 pub(crate) async fn list_worktrees(
@@ -99,17 +113,34 @@ pub(crate) async fn remove_worktree(
     State(m): State<App>,
     Extension(cap): Extension<Cap>,
     headers: HeaderMap,
-    Path(id): Path<String>,
-    Query(q): Query<WorktreeQuery>,
+    Path(selector): Path<String>,
+    Query(q): Query<RemoveWorktreeQuery>,
 ) -> ApiResult {
     require_manage(&m, &cap).await?;
+    // Registration of external checkouts is root-only; so is deleting their files,
+    // and discarding uncommitted or unmerged work anywhere.
+    if (q.delete_files || q.force) && !cap.may_create() {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "Only the root token can delete external checkout files or force a removal.",
+        ));
+    }
+    let options = RemovalOptions {
+        delete_files: q.delete_files,
+        delete_branch: q.delete_branch,
+        force: q.force,
+    };
     let caller = worktree_principal(&cap, &headers)?;
     let project = Workers::new(&m)
         .worker_project(&caller, &q.project)
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
 
-    super::ack_result(Worktrees::new(&m).remove_worktree(project, id).await)
+    super::ack_result(
+        Worktrees::new(&m)
+            .remove_selected_worktree(project, selector, options)
+            .await,
+    )
 }
 
 pub(crate) async fn rename_worktree(

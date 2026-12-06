@@ -4,8 +4,8 @@
 use crate::config::{Config, ProjectCfg, expand};
 use crate::session::SessionRuntime;
 use crate::worktrees::checkout::{
-    checked_worktree_destination, create_managed_worktree_path, remove_worktree_checkout,
-    validate_external_worktree,
+    RemovalOptions, checked_worktree_destination, create_managed_worktree_path,
+    remove_worktree_checkout, validate_external_worktree,
 };
 use crate::worktrees::directories::CreatedDirectories;
 use crate::worktrees::relocation::Persistence;
@@ -100,10 +100,10 @@ impl<'a> Coordinator<'a> {
         Ok(result)
     }
 
-    async fn remove(&self, project: &str, id: &str) -> Result<()> {
-        let mut removal = self.prepare_worktree_removal(project, id).await?;
+    async fn remove(&self, project: &str, selector: &str, options: RemovalOptions) -> Result<()> {
+        let mut removal = self.prepare_worktree_removal(project, selector).await?;
         removal.record_intent(self.runtime).await?;
-        let result = remove_worktree_checkout(&removal.project, &removal.worktree).await;
+        let result = remove_worktree_checkout(&removal.project, &removal.worktree, options).await;
         let finished = removal.finish(self.runtime, result).await;
         self.runtime.publish_projects().await;
         finished
@@ -300,13 +300,20 @@ impl<'a> Coordinator<'a> {
         }
         Ok(worktree)
     }
-    async fn prepare_worktree_removal(&self, project: &str, id: &str) -> Result<WorktreeRemoval> {
+    /// `selector` is a worktree ID or, when no ID matches, the one worktree with that name.
+    async fn prepare_worktree_removal(
+        &self,
+        project: &str,
+        selector: &str,
+    ) -> Result<WorktreeRemoval> {
         let cfg = self.runtime.config().await;
         let project = cfg
             .project(project)
             .ok_or_else(|| anyhow!("no project {project}"))?
             .clone();
         let store = self.runtime.worktree_records();
+        let id = crate::worktrees::resolution::selected_id(&store, &project, selector)?;
+        let id = id.as_str();
         let index = store
             .worktrees
             .iter()
@@ -576,18 +583,39 @@ impl Worktrees {
         .await
     }
 
+    /// Remove by ID, keeping branches and external checkout files.
     pub(crate) async fn remove_worktree(&self, project: String, id: String) -> Result<()> {
+        self.remove_selected_worktree(project, id, RemovalOptions::default())
+            .await
+    }
+
+    /// `selector` is an ID or a name unique in the project; `options` widen what is deleted.
+    pub(crate) async fn remove_selected_worktree(
+        &self,
+        project: String,
+        selector: String,
+        options: RemovalOptions,
+    ) -> Result<()> {
         let manager = self.clone();
         self.sessions
             .owned_session_operation(Box::pin(async move {
-                manager.remove_worktree_inner(&project, &id).await
+                manager
+                    .remove_worktree_inner(&project, &selector, options)
+                    .await
             }))
             .await
     }
 
-    async fn remove_worktree_inner(&self, project: &str, id: &str) -> Result<()> {
+    async fn remove_worktree_inner(
+        &self,
+        project: &str,
+        selector: &str,
+        options: RemovalOptions,
+    ) -> Result<()> {
         let _mutation = self.workspace.worktrees.mutation.lock().await;
-        Coordinator::new(self).remove(project, id).await
+        Coordinator::new(self)
+            .remove(project, selector, options)
+            .await
     }
 
     pub(crate) async fn recover_worktrees(&self) -> Result<()> {

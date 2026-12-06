@@ -4901,7 +4901,7 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__worktree__subcmd__remove)
-            opts="-h --project --json --sidecar --endpoint --help"
+            opts="-h --project --delete-files --delete-branch --force --json --sidecar --endpoint --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

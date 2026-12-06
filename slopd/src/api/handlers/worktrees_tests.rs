@@ -268,3 +268,62 @@ async fn scoped_worktree_requests_cannot_cross_projects_or_register_host_paths()
     assert_eq!(result.unwrap_err().0, StatusCode::FORBIDDEN);
     assert!(manager.sessions.worktree_records().worktrees.is_empty());
 }
+
+#[tokio::test]
+async fn only_root_may_delete_external_files_or_force_a_removal() {
+    use crate::config::{AgentPermissions, Config, ProjectCfg, SessionCfg};
+    let manager = crate::application::test_application(Config {
+        projects: vec![ProjectCfg {
+            name: "own".into(),
+            dir: "/tmp".into(),
+            ..Default::default()
+        }],
+        sessions: vec![SessionCfg {
+            name: "caller".into(),
+            project: "own".into(),
+            permissions: AgentPermissions {
+                worktrees: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    manager.sessions.sync_from_config().await;
+    let cap = || {
+        Cap::Scoped(crate::credentials::AgentCredential {
+            grantor: "caller".into(),
+            sessions: Default::default(),
+            level: crate::credentials::Level::Rw,
+            revoked: Default::default(),
+        })
+    };
+    let remove = |cap: Cap, delete_files: bool, delete_branch: bool, force: bool| {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            crate::shared::protocol::SESSION_HEADER,
+            "caller".parse().unwrap(),
+        );
+        remove_worktree(
+            State(manager.clone()),
+            Extension(cap),
+            headers,
+            Path("missing".into()),
+            Query(RemoveWorktreeQuery {
+                project: "own".into(),
+                delete_files,
+                delete_branch,
+                force,
+            }),
+        )
+    };
+    for (delete_files, force) in [(true, false), (false, true)] {
+        let refusal = remove(cap(), delete_files, false, force).await.unwrap_err();
+        assert_eq!(refusal.0, StatusCode::FORBIDDEN);
+    }
+    // Admitted requests reach the catalog, which has no such worktree.
+    for (cap, delete_files, force) in [(cap(), false, false), (Cap::Root, true, true)] {
+        let refusal = remove(cap, delete_files, true, force).await.unwrap_err();
+        assert_eq!(refusal.0, StatusCode::BAD_REQUEST);
+    }
+}

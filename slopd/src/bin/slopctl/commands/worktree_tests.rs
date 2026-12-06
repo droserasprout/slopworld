@@ -47,19 +47,14 @@ fn human_rows_include_checkout_errors_and_attached_sessions() {
         "error": "checkout missing", "attachments": ["coder", false, "reviewer"]});
     let expected =
         "tree  feature  topic\n  /tmp/tree\n  checkout missing\n  attached: coder, reviewer\n";
-    assert_eq!(render_worktrees(&row, false), expected);
+    assert_eq!(render_worktrees(&row), expected);
     assert_eq!(
         render_worktrees(
             &json!({"worktrees": [row, {"id": "bare", "error": "", "attachments": []}]}),
-            false
         ),
         format!("{expected}bare    \n  \n")
     );
-    assert_eq!(render_worktrees(&json!({"worktrees": []}), false), "");
-    assert_eq!(
-        render_worktrees(&json!({}), true),
-        "Worktree removed. Branches retained.\n"
-    );
+    assert_eq!(render_worktrees(&json!({"worktrees": []})), "");
 }
 
 #[test]
@@ -76,7 +71,8 @@ fn list_and_remove_use_project_scoped_routes_without_request_bodies() {
         let args = if removed {
             WorktreeArgs::Remove {
                 project: "my/repo".into(),
-                id: "tree/one".into(),
+                targets: vec!["tree/one".into()],
+                options: RemoveOptions::default(),
             }
         } else {
             WorktreeArgs::List {
@@ -125,19 +121,19 @@ fn mutation_rows_show_the_initial_branch_and_detached_checkouts_stay_blank() {
     let created = json!({"id": "tree", "name": "feature", "initial_branch": "feature",
         "path": "/tmp/tree", "managed": true});
     assert_eq!(
-        render_worktrees(&created, false),
+        render_worktrees(&created),
         "tree  feature  feature\n  /tmp/tree\n"
     );
     let moved = json!({"id": "tree", "name": "feature", "initial_branch": "feature",
         "branch": "topic", "head": "abc123", "path": "/tmp/tree"});
     assert_eq!(
-        render_worktrees(&moved, false),
+        render_worktrees(&moved),
         "tree  feature  topic\n  /tmp/tree\n"
     );
     let detached = json!({"id": "tree", "name": "feature", "initial_branch": "feature",
         "head": "abc123", "path": "/tmp/tree"});
     assert_eq!(
-        render_worktrees(&detached, false),
+        render_worktrees(&detached),
         "tree  feature  \n  /tmp/tree\n"
     );
 }
@@ -162,4 +158,117 @@ fn create_rejects_relative_checkout_paths() {
     for path in ["/srv/checkout", "~/checkout", "$HOME/checkout"] {
         parse(path).unwrap();
     }
+}
+
+#[test]
+fn removal_summary_names_what_was_kept() {
+    let all = RemoveOptions {
+        delete_files: true,
+        delete_branch: true,
+        force: false,
+    };
+    assert_eq!(
+        render_removed(&["one", "two"], RemoveOptions::default()),
+        "Removed one.\nRemoved two.\nBranches and external checkout files retained.\n"
+    );
+    assert_eq!(
+        render_removed(
+            &["one"],
+            RemoveOptions {
+                delete_branch: false,
+                ..all
+            }
+        ),
+        "Removed one.\nBranches retained.\n"
+    );
+    assert_eq!(render_removed(&["one"], all), "Removed one.\n");
+    assert_eq!(render_removed(&[], RemoveOptions::default()), "");
+}
+
+#[test]
+fn remove_sends_names_and_requested_options_to_the_daemon() {
+    let (endpoint, server) = serve("200 OK", r#"{"ok":true}"#);
+    let result = run(
+        &endpoint,
+        "host",
+        false,
+        WorktreeArgs::Remove {
+            project: "repo".into(),
+            targets: vec!["feature name".into()],
+            options: RemoveOptions {
+                delete_files: true,
+                delete_branch: true,
+                force: true,
+            },
+        },
+    );
+    let request = server.join().unwrap().unwrap();
+    result.unwrap();
+    assert!(
+        request.starts_with(
+            "DELETE /api/worktrees/feature%20name?project=repo&delete_files=true&delete_branch=true&force=true HTTP/1.1\r\n"
+        ),
+        "{request}"
+    );
+}
+
+#[test]
+fn globs_expand_to_matching_names_and_every_target_is_attempted() {
+    use crate::tests::http_fixture::serve_sequence;
+    let listing = r#"{"worktrees":[{"id":"main","name":"main"},
+        {"id":"a1","name":"agent-one"},{"id":"a2","name":"agent-two"},{"id":"k1","name":"keep"}]}"#;
+    let (endpoint, server) = serve_sequence(vec![
+        ("200 OK", listing.into()),
+        ("400 Bad Request", r#"{"error":"dirty"}"#.into()),
+        ("200 OK", r#"{"ok":true}"#.into()),
+        (
+            "400 Bad Request",
+            r#"{"error":"no removable worktree gone"}"#.into(),
+        ),
+    ]);
+    let error = run(
+        &endpoint,
+        "host",
+        false,
+        WorktreeArgs::Remove {
+            project: "repo".into(),
+            // The literal repeats a glob match by ID; it is removed once.
+            targets: vec!["agent-*".into(), "a2".into(), "gone".into()],
+            options: RemoveOptions::default(),
+        },
+    )
+    .unwrap_err();
+    let requests = server.join().unwrap().unwrap();
+    for route in [
+        "GET /api/worktrees?project=repo ",
+        "DELETE /api/worktrees/a1?project=repo ",
+        "DELETE /api/worktrees/a2?project=repo ",
+        "DELETE /api/worktrees/gone?project=repo ",
+    ] {
+        assert_eq!(requests.matches(route).count(), 1, "{route}: {requests}");
+    }
+    assert!(!requests.contains("/api/worktrees/k1"), "{requests}");
+    assert!(!requests.contains("/api/worktrees/main"), "{requests}");
+    assert_eq!(
+        error,
+        "2 of 3 worktrees were not removed:\n  agent-one: dirty\n  gone: no removable worktree gone"
+    );
+}
+
+#[test]
+fn a_glob_without_matches_removes_nothing() {
+    let (endpoint, server) = serve("200 OK", r#"{"worktrees":[{"id":"main","name":"main"}]}"#);
+    let error = run(
+        &endpoint,
+        "host",
+        false,
+        WorktreeArgs::Remove {
+            project: "repo".into(),
+            targets: vec!["*".into()],
+            options: RemoveOptions::default(),
+        },
+    )
+    .unwrap_err();
+    server.join().unwrap().unwrap();
+    assert_eq!(error, "no worktree in project repo matches *");
 }

@@ -44,6 +44,26 @@ For an external checkout, removal only unregisters it from SlopWorld; its files
 and Git registration stay in place. Remove registered worktrees before removing
 the project.
 
+`slopctl worktree remove` can tear a checkout down in one step. It takes
+worktree names, IDs, or quoted name globs:
+
+```sh
+slopctl worktree remove review --project repo --delete-branch
+slopctl worktree remove 'agent-*' --project repo --delete-files --delete-branch
+```
+
+- `--delete-files` also deletes an external checkout's files and its Git
+  registration.
+- `--delete-branch` also deletes the branch the checkout has checked out. Another
+  local branch must contain its commits. An external checkout needs
+  `--delete-files` too.
+- `--force` discards uncommitted and extra files, a Git worktree lock, and
+  commits that no other local branch contains.
+
+`--delete-files` and `--force` require the root token.
+Attached sessions and submodules still block removal. Each matching worktree is
+attempted; the command reports the ones it could not remove and exits with an error.
+
 <a id="browse-several-checkouts"></a>
 
 ## Browsing
