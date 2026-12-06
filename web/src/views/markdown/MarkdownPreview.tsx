@@ -39,30 +39,34 @@ export function MarkdownPreview(props: PreviewProps) {
 
   let stopImages: (() => void) | undefined;
   let stopCode: (() => void) | undefined;
+  // The newest highlighter, handed over by its effect's compute; `built` once a
+  // document exists to paint.
+  let highlighter: CodeHighlighter | undefined;
+  let built = false;
   const paintCode = () => {
     stopCode?.();
-    stopCode = props.highlight ? highlightCode(root, props.highlight) : undefined;
+    stopCode = highlighter ? highlightCode(root, highlighter) : undefined;
   };
   // The document is rebuilt only when its text or place changes: a rebuild drops the
   // reader's selection and scroll, so a new highlighter only recolours the fences.
   createEffect(
-    () => [props.text, props.target.scope.key, props.target.path] as const,
-    ([text]) => {
+    () => [props.text, props.target, props.target.scope.key, props.target.path] as const,
+    ([text, target]) => {
       stopImages?.();
       stopCode?.();
       root.replaceChildren(sanitizeMarkdown(renderMarkdown(text)));
       drawTasks(root);
-      stopImages = loadImages(app, root, props.target);
+      stopImages = loadImages(app, root, target);
       paintCode();
+      built = true;
     },
   );
-  let painted = false;
   createEffect(
     () => props.highlight,
-    () => {
-      // The document effect painted the first highlighter itself.
-      if (painted) paintCode();
-      painted = true;
+    (highlight) => {
+      highlighter = highlight;
+      // Before the first document, its effect paints with this highlighter.
+      if (built) paintCode();
     },
   );
 

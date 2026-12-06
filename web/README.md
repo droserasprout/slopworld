@@ -65,7 +65,10 @@ plain browsers.
   Traps: two-argument `createEffect(compute, apply)`; no signal writes in component
   bodies; `onSettled` for setup/teardown; don't destructure props; `<For>` items are
   plain values by default and accessors with `keyed={fn}` or `keyed={false}`;
-  `JSX` types come from `@solidjs/web`.
+  `JSX` types come from `@solidjs/web`. Read signals in an effect's compute, not its
+  apply (`untrack` only for a deliberate one-time snapshot); pass dialog props as
+  attributes, since a spread (`{...{ a, b }}`) makes every prop a reactive read. The
+  e2e fixture fails a test on any `STRICT_READ_UNTRACKED` warning.
 - Style only with `theme.css` tokens. Put feature CSS in a `.css` file next to the
   feature, imported by it.
 - Shared registries (`views/index.ts`, `sidebar/index.ts`, `app/services.ts`,

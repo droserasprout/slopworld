@@ -18,9 +18,6 @@ const worker = "parity-worker";
 const template = "parity-shell";
 const row = (page: Page, session: string) => page.locator(`.node-tree [data-session="${session}"]`);
 
-// The Agents view was clean of Solid strict-read warnings; keep it that way.
-test.use({ strictReads: "fail" });
-
 async function post(page: Page, path: string, bytes: Uint8Array, caller?: string) {
   const response = await page.request.post(base() + "/api/" + path, {
     headers: { "content-type": "application/x-protobuf", ...(caller ? { "x-slop-session": caller } : {}) },

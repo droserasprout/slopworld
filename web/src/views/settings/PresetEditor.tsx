@@ -1,6 +1,6 @@
 //! Catalog selection and daemon draft lifecycle for sandbox and app presets.
 
-import { createEffect, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 import { useApp } from "../../app/context";
 import { requireConnection } from "../../app/services/connection";
 import type { Hub } from "../../hub/hub";
@@ -228,7 +228,8 @@ export function PresetEditor<T extends Preset>(props: {
     (ready) => {
       if (!ready) return;
       props.newPreset.set(false);
-      startNew();
+      // An action, like a click: it reads the names taken right now, once.
+      untrack(startNew);
     },
   );
   const system = () => find(selected())?.source === "system";

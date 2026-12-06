@@ -5,7 +5,7 @@
 //! the last one. `BoardDrag` owns the gesture; this component renders it.
 
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 import { useApp } from "../../app/context";
 import type { BoardChange } from "../../app/services/boards";
 import { HOST } from "../../app/services/tasks";
@@ -385,7 +385,8 @@ export function InlineEntry(props: {
   save: (text: string) => Promise<void>;
   close: () => void;
 }): JSX.Element {
-  const [text, setText] = createSignal(props.initial ?? "");
+  // The text starts from `initial` once: a rename elsewhere must not replace what is typed.
+  const [text, setText] = createSignal(untrack(() => props.initial) ?? "");
   const [busy, setBusy] = createSignal(false);
   let field!: HTMLInputElement | HTMLTextAreaElement;
   // Escape discards: Chromium blurs the field as Escape's close removes it, which must not save.

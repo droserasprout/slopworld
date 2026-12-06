@@ -335,6 +335,7 @@ export function DraftEditor(props: {
               <SettingRow label={entry().label} reset={reset()} error={validation(entry()) ?? conflict(entry())}>
                 <Show
                   when={entry().control}
+                  keyed
                   fallback={
                     <Show
                       when={entry().kind === "boolean"}
@@ -382,7 +383,7 @@ export function DraftEditor(props: {
                     </Show>
                   }
                 >
-                  {(draw) => draw()(value, edit)}
+                  {(draw) => draw(value, edit)}
                 </Show>
               </SettingRow>
             );

@@ -1,11 +1,11 @@
 // The Playwright `test` every spec imports: it fails a test whose pages throw.
 //
 // A view can throw on a stale reply while the UI still shows the expected text, so an
-// uncaught page error or a console error fails the test in teardown. Solid's
-// STRICT_READ_UNTRACKED warnings are attached to the report as `strict-read`
-// annotations; a spec that is clean of them opts in to failing on them with
-// `test.use({ strictReads: "fail" })`. This covers every page of the test's context
-// and of any context the test opens with `browser.newContext()`.
+// uncaught page error or a console error fails the test in teardown. So does a Solid
+// STRICT_READ_UNTRACKED warning: a read that will not update. A spec can lower that to
+// `strict-read` report annotations with `test.use({ strictReads: "report" })` while it
+// is being fixed. This covers every page of the test's context and of any context the
+// test opens with `browser.newContext()`.
 
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import {
@@ -100,7 +100,7 @@ export async function keepSharedPreferences(page: Page): Promise<() => Promise<v
 const NETWORK = [/^Failed to load resource:/, /^WebSocket connection to .* failed/];
 
 export const test = base.extend<{ pageErrors: PageErrors; strictReads: "report" | "fail" }>({
-  strictReads: ["report", { option: true }],
+  strictReads: ["fail", { option: true }],
   pageErrors: [
     async ({ context, browser, strictReads }, use, testInfo) => {
       const found: { kind: string; text: string }[] = [];

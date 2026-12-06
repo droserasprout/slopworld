@@ -37,7 +37,17 @@ export function editLibraryItem(
   const name = copy ? copyName(item?.name ?? "", taken, "library") : item?.name;
   openDialog(
     copy ? `Copy of '${item?.name}'` : item ? `Edit '${item.name}'` : `New ${noun}`,
-    (close) => <LibraryEditor {...{ item, copy, close, renamed, kind, name, prefill }} />,
+    (close) => (
+      <LibraryEditor
+        item={item}
+        copy={copy}
+        close={close}
+        renamed={renamed}
+        kind={kind}
+        name={name}
+        prefill={prefill}
+      />
+    ),
     { resizable: true, minSize: "initial" },
   );
 }
@@ -78,15 +88,14 @@ function LibraryEditor(props: {
       ? zone
       : Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   };
-  const [timer, setTimer] = createSignal<TimerDraft>(
-    existing?.timer ?? {
-      action: "prompt",
-      trigger: "interval",
-      schedule: "15min",
-      timezone: preferredZone(),
-    },
-  );
-  const [calendar, setCalendar] = createSignal(calendarFields(timer()));
+  const initialTimer: TimerDraft = existing?.timer ?? {
+    action: "prompt",
+    trigger: "interval",
+    schedule: "15min",
+    timezone: preferredZone(),
+  };
+  const [timer, setTimer] = createSignal<TimerDraft>(initialTimer);
+  const [calendar, setCalendar] = createSignal(calendarFields(initialTimer));
   const saving = useSubmission();
   const [preview, setPreview] = createSignal<bigint[]>([]);
   const [previewError, setPreviewError] = createSignal<string | null>(null);

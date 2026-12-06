@@ -42,10 +42,14 @@ export function editProject(
       .services.projects.catalog.value.get()
       ?.map(({ project }) => project.name ?? "") ?? [];
   const name = copy ? copyName(project?.name ?? "", taken, "project") : (project?.name ?? "");
-  openDialog(title, (close) => <ProjectEditor initial={project} {...{ name, tab, copy, close, onSaved }} />, {
-    wide: true,
-    resizable: true,
-  });
+  openDialog(
+    title,
+    (close) => <ProjectEditor initial={project} name={name} tab={tab} copy={copy} close={close} onSaved={onSaved} />,
+    {
+      wide: true,
+      resizable: true,
+    },
+  );
 }
 
 function ProjectEditor(props: {

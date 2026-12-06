@@ -165,16 +165,16 @@ function BoardView(props: ViewProps) {
   );
   // A card that disappears closes its window; one on another board takes the board along.
   createEffect(
-    () => [catalog(), props.pane.props.card ?? "", board()?.id] as const,
-    ([value, id, shown]) => {
+    () => [catalog(), props.pane.props.card ?? "", board()?.id, props.pane.id] as const,
+    ([value, id, shown, pane]) => {
       if (!value || !id) return;
       const found = allCards(value.boards).find(({ card }) => card.id === id);
       if (!found) {
         setError("The open card was removed.");
-        closeCard();
+        app.workspace.setProps(pane, { card: "" });
       } else if (found.board.id !== shown) {
         remember(found.board.id);
-        app.workspace.setProps(props.pane.id, { board: found.board.id });
+        app.workspace.setProps(pane, { board: found.board.id });
       }
     },
   );
