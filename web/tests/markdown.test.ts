@@ -101,4 +101,10 @@ describe("Markdown address policy", () => {
     expect(attributeFate(SVG, "rect", "fill", "url(#gradient)")).toBe("keep");
     expect(attributeFate(SVG, "rect", "fill", "red")).toBe("keep");
   });
+
+  it("keeps text that only mentions url(), as alt text, titles and labels never load it", () => {
+    expect(attributeFate(HTML, "img", "alt", "see url(https://t.example)")).toBe("keep");
+    expect(attributeFate(HTML, "abbr", "title", "url(x)")).toBe("keep");
+    expect(attributeFate(SVG, "svg", "aria-label", "url(x)")).toBe("keep");
+  });
 });

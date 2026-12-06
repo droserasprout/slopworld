@@ -53,6 +53,8 @@ export function attributeFate(namespace: string | null, tag: string, name: strin
     if (html && element === "img" && lower === "src") return "defer";
     return "drop";
   }
+  // Text the browser only shows or reads aloud never loads a `url(...)` it mentions.
+  if (local === "alt" || local === "title" || local.startsWith("aria-")) return "keep";
   return EXTERNAL_URL_REFERENCE.test(value) ? "drop" : "keep";
 }
 
