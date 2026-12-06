@@ -178,8 +178,14 @@ test("dragging the divider moves the tree by the pointer distance below the filt
   const y = box.y + box.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.down();
+  const saved = () => page.evaluate(() => localStorage.getItem("slopworld.preferences.v1"));
+  const before = await saved();
   await page.mouse.move(x, y + 12);
+  // The drag previews locally: a preference write per pointer move republishes every layer.
+  await expect.poll(async () => Math.abs((await divider.boundingBox())!.y - box.y - 12)).toBeLessThan(2);
+  expect(await saved()).toBe(before);
   await page.mouse.up();
+  await expect.poll(saved).not.toBe(before);
   await expect.poll(async () => Math.abs((await divider.boundingBox())!.y - box.y - 12)).toBeLessThan(2);
 });
 

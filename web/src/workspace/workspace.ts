@@ -58,6 +58,8 @@ export class Workspace {
   readonly sidebarTabOpen = new Value(true);
   /** Bumped when keyboard focus should move into the focused pane's content. */
   readonly focusRequest = new Value(0);
+  /** True while a pointer drags the sidebar width. Terminal panes keep their grid until it ends. */
+  readonly layoutDragging = new Value(false);
   /** The command palette is open; global chords other than its toggle are suspended. */
   readonly paletteOpen = new Value(false);
 

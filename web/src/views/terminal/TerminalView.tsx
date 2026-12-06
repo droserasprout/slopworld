@@ -361,7 +361,13 @@ function TerminalView(props: ViewProps) {
       host.style.setProperty("--terminal-background", canvas.style.backgroundColor);
       schedule();
     };
-    const observer = new ResizeObserver(fit);
+    // A sidebar width drag resizes the pane on every pointer move; fit once when it ends.
+    const observer = new ResizeObserver(() => {
+      if (!app.workspace.layoutDragging.get()) fit();
+    });
+    const offDrag = app.workspace.layoutDragging.subscribe((dragging) => {
+      if (!dragging) fit();
+    });
     observer.observe(host);
     const themeObserver = new MutationObserver(updateTheme);
     themeObserver.observe(document.documentElement, { attributes: true });
@@ -391,6 +397,7 @@ function TerminalView(props: ViewProps) {
       fontRevision++;
       window.clearTimeout(compositionTimer);
       offFocus();
+      offDrag();
       offDpr();
       offFont();
       offPreferences();

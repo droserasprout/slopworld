@@ -23,8 +23,11 @@ export function Sidebar() {
   const tab = useValue(app.workspace.sidebarTab);
   const tabOpen = useValue(app.workspace.sidebarTabOpen);
   const layers = useValue(app.services.preferences.layers);
-  const fraction = createMemo(() => treeFraction(layers().device));
-  const [dragging, setDragging] = createSignal(false);
+  // Both drags preview locally and save once on release: a preference write republishes
+  // every layer to the whole app, and a width change resizes every terminal pane.
+  const [previewFraction, setPreviewFraction] = createSignal<number>();
+  const fraction = createMemo(() => previewFraction() ?? treeFraction(layers().device));
+  const dragging = () => previewFraction() !== undefined;
   let column!: HTMLElement;
   const [previewWidth, setPreviewWidth] = createSignal<number>();
   const onRight = () => layers().device.sidebarSide === "right";
@@ -38,6 +41,7 @@ export function Sidebar() {
     event.currentTarget.setPointerCapture(event.pointerId);
     resize = { id: event.pointerId, x: event.clientX, width: width(), direction: onRight() ? -1 : 1 };
     setPreviewWidth(width());
+    app.workspace.layoutDragging.set(true);
   };
   const widthAt = (x: number) => sidebarWidth(resize!.width + (x - resize!.x) * resize!.direction);
   const stopResize = (event: PointerEvent, commit: boolean) => {
@@ -46,6 +50,7 @@ export function Sidebar() {
     if (commit && next !== resize.width) saveWidth(next);
     resize = undefined;
     setPreviewWidth(undefined);
+    app.workspace.layoutDragging.set(false);
   };
   const resizeByKey = (event: KeyboardEvent) => {
     const sign = onRight() ? -1 : 1;
@@ -70,14 +75,17 @@ export function Sidebar() {
     event.preventDefault();
     const handle = event.currentTarget as HTMLElement;
     handle.setPointerCapture(event.pointerId);
-    setDragging(true);
     const height = Math.max(1, column.getBoundingClientRect().height);
     const startFraction = fraction();
     const startY = event.clientY;
+    setPreviewFraction(startFraction);
     const onMove = (move: PointerEvent) =>
-      setTreeFraction(app.services.preferences, clampFraction(startFraction + (move.clientY - startY) / height));
-    const onUp = () => {
-      setDragging(false);
+      setPreviewFraction(clampFraction(startFraction + (move.clientY - startY) / height));
+    const onUp = (up: PointerEvent) => {
+      const next = previewFraction();
+      if (up.type === "pointerup" && next !== undefined && next !== startFraction)
+        setTreeFraction(app.services.preferences, next);
+      setPreviewFraction(undefined);
       handle.removeEventListener("pointermove", onMove);
       handle.removeEventListener("pointerup", onUp);
       handle.removeEventListener("pointercancel", onUp);
