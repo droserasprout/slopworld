@@ -154,6 +154,14 @@ function choose(entries: readonly Palette[], id: unknown): Palette | undefined {
   return entries.find((entry) => entry.id === id);
 }
 
+/**
+ * The selected UI palette, which fixes the page's light or dark look; the color mode
+ * then applies only to the plain SlopWorld scheme and the plain terminal colors.
+ */
+export function uiPalette(shared: PreferenceLayer): Palette | undefined {
+  return choose(palettes(shared, "ui"), uiThemeId(shared));
+}
+
 const lightTerminal: Theme = {
   ...defaultTheme,
   bg: rgb("#f7f4fa"),
@@ -213,7 +221,7 @@ export function applyAppearance(preferences: PreferencesService): void {
   const update = () => {
     const { shared, device } = preferences.layers.get();
     const light = lightMode(shared, system.get());
-    const selected = choose(palettes(shared, "ui"), uiThemeId(shared));
+    const selected = uiPalette(shared);
     root.dataset.theme = (selected?.light ?? light) ? "light" : "dark";
     root.dataset.appearance = light ? "light" : "dark";
     root.dataset.sidebarSide = device.sidebarSide === "right" ? "right" : "left";

@@ -9,7 +9,7 @@ import {
   EventSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import { DaemonHttpError, type HttpMethod, type SocketHandlers, type Transport } from "../src/transport/types";
-import { parseTheme } from "../src/ui/themes/themes";
+import { lightMode, parseTheme, uiPalette } from "../src/ui/themes/themes";
 import { Draft } from "../src/views/settings/draft";
 
 const preference = (revision: bigint, shared: object = {}, device: object = {}) =>
@@ -325,4 +325,12 @@ it("loads legacy UI palettes with hex colors and rejects invalid theme IDs", () 
   ].join("\n");
   expect(parseTheme(text)).toMatchObject({ id: "example", label: "Example #1", ui: { "--bg": "#223344" } });
   expect(() => parseTheme(text.replace("example", "../example"))).toThrow("stable ID");
+});
+
+it("names the default UI palette as fixing the look, so Color mode applies only to the SlopWorld theme", () => {
+  // SlopWorld Calm is the default and always dark: Light cannot change it.
+  expect(uiPalette({ colorMode: "light" })).toMatchObject({ id: "slopworld-calm", light: false });
+  expect(lightMode({ colorMode: "light" }, false)).toBe(true);
+  // The plain SlopWorld scheme has no palette, so the color mode decides.
+  expect(uiPalette({ uiTheme: "default", colorMode: "light" })).toBeUndefined();
 });

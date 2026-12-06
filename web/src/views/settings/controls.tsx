@@ -97,13 +97,14 @@ export function controls() {
       label: string,
       options: Accessor<readonly SelectorOption<string>[]>,
       fallback: string,
+      hint?: Accessor<string | undefined>,
     ) => {
       const value = () => {
         const current = read(scope, key);
         return typeof current === "string" ? current : fallback;
       };
       return (
-        <SettingRow label={label} reset={resetFor(scope, key, value(), fallback)}>
+        <SettingRow label={label} hint={hint?.()} reset={resetFor(scope, key, value(), fallback)}>
           <Selector label={label} options={options} value={value} onChange={(value) => set(scope, key, value)} />
         </SettingRow>
       );
