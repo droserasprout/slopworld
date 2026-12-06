@@ -77,13 +77,15 @@ async fn main() -> Result<()> {
         )
         .init();
 
+    // Reject a misconfigured environment before journal recovery can write to stores.
+    runtime::validate_runtime_name()?;
+
     // Load and validate configuration before starting services.
     let cfg_path = Config::path_in_use();
     let binding = storage::target::StorageBinding::resolved(&cfg_path)?;
     let reservations = storage::startup::reserve(&binding).await?;
     let loaded = storage::layout::load(&binding).await?;
     let cfg = &loaded.config;
-    runtime::validate_runtime_name()?;
     tracing::info!("config: {}", cfg_path.display());
     tracing::info!(
         "runtime: {}",
@@ -168,20 +170,22 @@ async fn main() -> Result<()> {
     tracing::info!("listening on http://{bind}");
     endpoint::write(&bind, &m.config_authority.snapshot().await.daemon.token).await?;
 
-    axum::serve(listener, app)
+    let served = axum::serve(listener, app)
         .with_graceful_shutdown(async move {
             shutdown().await;
             services.radio_listeners.shutdown();
             tracing::info!("shutting down (tmux sessions keep running)");
         })
-        .await?;
+        .await;
 
+    // Withdraw the descriptor even when serving failed: it holds the root token and
+    // would otherwise advertise a daemon that has exited.
     endpoint::remove();
 
     poller.abort();
     usage.abort();
     audio.abort();
-    Ok(())
+    Ok(served?)
 }
 
 /// Wait for Ctrl+C or SIGTERM to begin graceful HTTP shutdown.
