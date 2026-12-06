@@ -6,6 +6,13 @@ import { expect, test } from "./fixtures";
 test("the Audio page gates sources and radio output on what the daemon can play", async ({ page }) => {
   await page.goto(process.env.SLOPWORLD_E2E_URL!);
   await expect(page.locator(".status")).toHaveText("connected");
+  // Capabilities may arrive after the status turns connected; read them once they have.
+  await page.waitForFunction(
+    () =>
+      (
+        window as unknown as { slopApp: { hub: { capabilities: { get(): unknown } } } }
+      ).slopApp.hub.capabilities.get() != null,
+  );
   // What the daemon reports, independent of how the page labels it.
   const { playback, spotifyAvailable } = await page.evaluate(() => {
     const app = (
