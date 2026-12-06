@@ -1,7 +1,15 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 import { BoardsService } from "../src/app/services/boards";
-import { changeTree, committedPaths, committedTree, diffPaths, type GitRepo, GitService, nodeKey } from "../src/app/services/git";
+import {
+  changeTree,
+  committedPaths,
+  committedTree,
+  diffPaths,
+  type GitRepo,
+  GitService,
+  nodeKey,
+} from "../src/app/services/git";
 import { LibraryService } from "../src/app/services/library";
 import type { BrowseScope, ProjectsService } from "../src/app/services/projects";
 import { Hub } from "../src/hub/hub";

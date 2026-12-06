@@ -308,9 +308,7 @@ function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number }) {
         <Show when={!props.node.section}>
           <img class="browse-file-icon" src={fileIcon(props.node.name, props.node.directory)} alt="" />
         </Show>
-        <span
-          class={["browse-label", props.node.section ? sectionClass(props.node) : undefined]}
-        >
+        <span class={["browse-label", props.node.section ? sectionClass(props.node) : undefined]}>
           {props.node.name}
         </span>
         <Show when={tail()}>
@@ -331,7 +329,8 @@ function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number }) {
   );
 }
 
-const sectionClass = (node: GitNode) => (node.committed ? "git-committed" : node.staged ? "git-staged" : "git-unstaged");
+const sectionClass = (node: GitNode) =>
+  node.committed ? "git-committed" : node.staged ? "git-staged" : "git-unstaged";
 
 const markTone = (status: GitStatus): "faint" | "bad" | "yes" | "warn" =>
   status.unknown || status.untracked ? "faint" : status.unmerged ? "bad" : status.isStaged ? "yes" : "warn";
@@ -363,7 +362,9 @@ function rowTail(repo: GitRepo, node: GitNode): JSX.Element | undefined {
   return (
     <>
       <Figure tone={markTone(status)}>{status.mark}</Figure>
-      <Show when={node.added < 0 && (node.committed ? repo.parent?.countsComplete : repo.countsComplete && !repo.truncated)}>
+      <Show
+        when={node.added < 0 && (node.committed ? repo.parent?.countsComplete : repo.countsComplete && !repo.truncated)}
+      >
         <Figure tone="faint">bin</Figure>
       </Show>
       <Show when={node.added > 0}>
