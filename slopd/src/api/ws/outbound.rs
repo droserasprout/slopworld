@@ -114,6 +114,9 @@ pub(super) async fn send_initial_snapshot(tx: &WsTx, m: &App, cap: &Cap) -> bool
     send(tx, cap, &ev).await.is_ok()
 }
 
+/// Longest wait for one socket write before the peer counts as stalled.
+const SEND_DEADLINE: Duration = Duration::from_secs(1);
+
 // Capture has a separate 16 ms rate limit; the shorter hold limits socket latency.
 const FRAME_COALESCE: Duration = Duration::from_millis(8);
 
@@ -212,9 +215,14 @@ async fn pump_frames(
                 }
                 // Catalog events have no periodic replacement. Reconnect for a complete
                 // authoritative snapshot instead of silently retaining stale control state.
+                // A peer that stopped reading is the usual cause, so the close gets the
+                // same deadline as every other write; the client reconnects either way.
                 Err(broadcast::error::RecvError::Lagged(_)) => {
-                    tx.lock().await.send(Message::Close(None)).await?;
-                    return Ok(());
+                    let close = async { tx.lock().await.send(Message::Close(None)).await };
+                    return match tokio::time::timeout(SEND_DEADLINE, close).await {
+                        Ok(result) => result,
+                        Err(_elapsed) => Ok(()),
+                    };
                 },
                 Err(broadcast::error::RecvError::Closed) => return Ok(()),
             },
@@ -271,15 +279,14 @@ pub(super) async fn send_authorized(
         crate::perf::count("websocket-bytes", bytes.len() as u64);
         // Preserve authorization through publication, but evict a stalled peer
         // before its backpressure can indefinitely prevent lifecycle or revocation.
-        let result =
-            tokio::time::timeout(Duration::from_secs(1), writer.send(Message::Binary(bytes)))
-                .await
-                .map_err(|_elapsed| {
-                    axum::Error::new(std::io::Error::new(
-                        std::io::ErrorKind::TimedOut,
-                        "websocket send timed out",
-                    ))
-                })?;
+        let result = tokio::time::timeout(SEND_DEADLINE, writer.send(Message::Binary(bytes)))
+            .await
+            .map_err(|_elapsed| {
+                axum::Error::new(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "websocket send timed out",
+                ))
+            })?;
         if result.is_ok() {
             tx.segment_sent();
         }

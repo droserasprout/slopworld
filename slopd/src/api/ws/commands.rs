@@ -64,8 +64,7 @@ pub(super) async fn dispatch_client_msg(
         return false;
     }
     if let ClientMsg::Sub { name, row_delta } = cm {
-        tx.set_row_delta(&name, row_delta);
-        return handle_sub(name, m, cap, tx, subs, admitted).await;
+        return handle_sub(name, row_delta, m, cap, tx, subs, admitted).await;
     }
     // These commands only update connection state or schedule background work.
     // They must not block intake behind an unrelated lifecycle transaction.
@@ -180,6 +179,7 @@ fn handle_redraw(m: &App, cap: &Cap, shape: Option<(u16, u16)>) {
 
 async fn handle_sub(
     name: String,
+    row_delta: bool,
     m: &App,
     cap: &Cap,
     tx: &WsTx,
@@ -191,6 +191,9 @@ async fn handle_sub(
             return None;
         }
         admitted.store(true, Ordering::Relaxed);
+        // Delta state is per pane and lives as long as the socket, so only an
+        // authorized subscription may create it. Restart it before the snapshot below.
+        tx.set_row_delta(&name, row_delta);
         subs.lock()
             .await
             .insert(name.clone(), m.sessions.watching(&name));

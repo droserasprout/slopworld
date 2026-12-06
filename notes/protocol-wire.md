@@ -17,26 +17,31 @@ socket (`shared/socket_deflate.rs`). The daemon compresses under the writer lock
 wire order. A lost segment or decode error desynchronizes the stream and closes the
 socket. tungstenite 0.24 rejects offer lists that contain spaces.
 
-A subscription with `row_delta` opts that pane into live row deltas on this socket.
-`api/ws/deltas.rs` keeps the last delivered live frame per pane and stages each
-projection under the writer lock, committing it only after the sink accepts the
-message. A delta carries `base_seq`, an upward `shift`, and the changed rows. The `shift` is only
+A subscription with `row_delta` opts that pane into live row deltas on this socket,
+once the subscription is authorized. `api/ws/deltas.rs` keeps the last delivered live
+frame per pane and stages each projection under the writer lock, committing it only
+after the sink accepts the message. Subscriptions change outside that lock, so a
+(re)subscribe or unsubscribe discards a staged frame of its pane. A delta carries `base_seq`, an upward `shift`, and the changed rows. The `shift` is only
 the cheapest encoding; how far the screen scrolled is `scrolled`. History
-replies, geometry changes, and the first frame after (re)subscribing stay complete. Clients must apply
-deltas in arrival order before dropping superseded frames, and a base mismatch closes
-the socket. Unknown Protobuf
+replies, geometry changes, and the first frame after (re)subscribing stay complete.
+Deltas may still arrive after an unsubscribe or a new run, because commands and frames
+cross on the wire. Clients therefore keep one baseline per pane for the socket's
+lifetime and expand every live frame, shown or not, before dropping superseded
+frames. A base mismatch closes the socket. Unknown Protobuf
 fields remain readable; unexpected internal Serde keys fail conversion. Storage-only
 recovery fields must not leak into responses.
 
 `application/events.rs` owns payloads and the encoding cache; `api/events.rs` converts
 to Protobuf. Application services do not own transport or lifecycle policy. Live screens
-may coalesce; replies/control events retain ordering. History capture must not block
+may coalesce; replies/control events retain ordering. A connection queues four
+history captures; a request beyond them is dropped unanswered, like a capture with no
+screen, and the client budgets its requests across panes. History capture must not block
 input or panel switching. The WebSocket connection owns both intake and outbound
 pumping. Writer completion stops new intake and cancels commands waiting for admission;
 admitted commands retain their guards through effects and cleanup before the socket and
 terminal subscriptions are released. Send
 timeout/failure and broadcast lag close the socket so reconnect restores catalogs
-as well as terminal state.
+as well as terminal state; every write, the lag close included, has the same deadline.
 Deleting or renaming a session retires its watch generation and wakes socket intake to release
 the subscription. A reused name requires a fresh subscription; stopping a retained
 session preserves its subscriptions.

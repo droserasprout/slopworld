@@ -123,7 +123,8 @@ impl std::ops::Deref for WsTx {
 type WsSubs = Arc<Mutex<HashMap<String, WatchGuard>>>;
 
 /// Fails closed after a compressed segment misses the sink: a cancelled sender
-/// (scroll replies race socket intake) leaves a gap the peer cannot decode past.
+/// leaves a gap the peer cannot decode past. Scroll replies write from their own
+/// task so intake never cancels one; revocation still can, and closes the socket.
 struct SocketDeflate {
     deflater: MessageDeflater,
     unsent: bool,
@@ -163,6 +164,10 @@ const MAX_PENDING_SCROLLS: usize = 4;
 struct PendingScroll {
     capture: JoinHandle<Option<ScreenView>>,
     ready: Option<Arc<EventMessage>>,
+    /// The reply's write, once started. Intake drops `send_next` whenever another
+    /// branch wins its select; a dropped write would leave a compressed segment
+    /// unsent (closing a deflate socket) or resend a reply already buffered.
+    sending: Option<JoinHandle<bool>>,
 }
 
 impl ScrollReplies {
@@ -204,6 +209,7 @@ impl ScrollReplies {
         self.pending.push_back(PendingScroll {
             capture,
             ready: None,
+            sending: None,
         });
         true
     }
@@ -232,12 +238,17 @@ impl ScrollReplies {
                 }
             }
         }
-        #[expect(
-            clippy::expect_used,
-            reason = "capture success installs the ready event; all other outcomes return before publication"
-        )]
-        let event = pending.ready.as_ref().expect("capture returned a screen");
-        if send(tx, cap, event).await.is_err() {
+        let sending = pending.sending.get_or_insert_with(|| {
+            #[expect(
+                clippy::expect_used,
+                reason = "capture success installs the ready event; all other outcomes return before publication"
+            )]
+            let event = Arc::clone(pending.ready.as_ref().expect("capture returned a screen"));
+            let (tx, cap) = (tx.clone(), cap.clone());
+            tokio::spawn(async move { send(&tx, &cap, &event).await.is_ok() })
+        });
+        // Awaiting the handle is cancel-safe: the write itself runs to completion.
+        if !matches!(sending.await, Ok(true)) {
             return false;
         }
         self.pending.pop_front();
@@ -249,6 +260,10 @@ impl Drop for ScrollReplies {
     fn drop(&mut self) {
         for pending in &self.pending {
             pending.capture.abort();
+            // Teardown: the socket closes with intake, so an unfinished write has no reader.
+            if let Some(sending) = &pending.sending {
+                sending.abort();
+            }
         }
     }
 }
@@ -439,10 +454,11 @@ impl CommandIntake {
                     };
 
                     if let ClientMsg::Scroll(req) = cm {
-                        // Overload closes the connection; no request disappears without a reply.
+                        // Overload drops the request unanswered, as a capture with no screen
+                        // is: the client times it out. Its own budget can only guess when
+                        // a slot frees, so closing would cost every pane its socket.
                         if !self.scrolls.enqueue(req, m, cap, &self.tx) {
-                            tracing::debug!("closing WebSocket after scroll queue overload");
-                            break;
+                            tracing::debug!("dropping a scroll request over the queue limit");
                         }
                         continue;
                     }
