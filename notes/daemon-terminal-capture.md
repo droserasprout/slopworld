@@ -42,8 +42,10 @@ before pane removal, falling back to the last frame if needed. Failed evidence w
 retain the dead pane for inspection. Inspection/attachment failures schedule bounded
 monotonic maintenance retries, independently of configuration reconciliation. Recheck
 pending identity under the session boundary; reset or success retires retries.
-A reattached reader seeds from a capture, then attaches: inline output written in
-between reaches neither, so the mirror can miss it. Recovery asks alternate-screen
+A reader attaches first, then captures through its own control client: tmux orders
+that reply among `%output` records, so output before it is in the snapshot and only
+later output is replayed. An out-of-band capture has no such cut point and would lose
+or repeat the output in between. Recovery asks alternate-screen
 apps to repaint, as adoption and rename do. A pane that tmux no longer lists by its
 exact name is gone, even when a sibling such as `name-2` exists.
 

@@ -183,6 +183,84 @@ async fn control_attach_wait_reports_tmux_error_detail() {
     assert_eq!(error.to_string(), "can't find session: missing");
 }
 
+async fn fenced(lines: &[&[u8]], pending: &[&[u8]]) -> (FencedSnapshot, ControlLineReceiver) {
+    let (tx, rx) = mpsc::channel(lines.len().max(1));
+    let mut rx = ControlLineReceiver::new(rx);
+    for line in lines {
+        tx.send([*line, b"\n"].concat()).await.unwrap();
+    }
+    drop(tx);
+    let pending = pending.iter().map(|line| line.to_vec()).collect();
+    (fence_snapshot(&mut rx, pending).await.unwrap(), rx)
+}
+
+#[tokio::test]
+async fn attach_snapshot_drops_output_it_contains_and_leaves_later_output_queued() {
+    let (snapshot, mut rx) = fenced(
+        &[
+            b"%output %0 covered",
+            b"capture-pane -p -e ; display-message -p",
+            b"%begin 1 7 1",
+            b"history",
+            b"%end 1 6 1",
+            b"",
+            b"%end 1 7 1",
+            b"%begin 1 8 1",
+            b"1 3 1 0 0 0 0 0 0 title",
+            b"%end 1 8 1",
+            b"%output %0 after",
+        ],
+        &[b"%begin 1 2 0", b"%output %0 handshake"],
+    )
+    .await;
+    let screen = snapshot.screen.expect("the rows reply seeds the mirror");
+    assert_eq!(screen.lines, ["history", "%end 1 6 1", ""]);
+    assert_eq!(
+        (screen.cx, screen.cy, screen.title.as_str()),
+        (3, 1, "title")
+    );
+    assert!(screen.bracketed_paste);
+    assert_eq!(
+        snapshot.pending,
+        [
+            b"%begin 1 2 0".to_vec(),
+            b"capture-pane -p -e ; display-message -p".to_vec()
+        ]
+    );
+    assert_eq!(rx.recv().await.unwrap(), b"%output %0 after");
+}
+
+#[tokio::test]
+async fn failed_attach_snapshot_replays_every_buffered_record() {
+    let (snapshot, _) = fenced(
+        &[
+            b"%output %0 before",
+            b"%begin 1 7 1",
+            b"can't find pane",
+            b"%error 1 7 1",
+            b"%begin 1 8 1",
+            b"%error 1 8 1",
+        ],
+        &[b"%output %0 handshake"],
+    )
+    .await;
+    assert!(snapshot.screen.is_none());
+    assert_eq!(
+        snapshot.pending,
+        [
+            b"%output %0 handshake".to_vec(),
+            b"%output %0 before".to_vec()
+        ]
+    );
+
+    let (snapshot, _) = fenced(&[b"%output %0 last", b"%exit"], &[]).await;
+    assert!(snapshot.screen.is_none());
+    assert_eq!(
+        snapshot.pending,
+        [b"%output %0 last".to_vec(), b"%exit".to_vec()]
+    );
+}
+
 #[tokio::test]
 async fn stale_reader_cannot_mark_a_replacement_down() {
     let manager = crate::session::test_manager(Config::default());

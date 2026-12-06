@@ -124,6 +124,22 @@ pub struct Screen {
     pub alt_screen: bool,
 }
 
+impl Screen {
+    /// `lines` are the captured rows without the final newline; `metadata` answers `CAPTURE_FORMAT`.
+    pub(crate) fn from_capture(lines: Vec<String>, metadata: &str) -> Self {
+        let metadata = CaptureMetadata::parse(metadata);
+        Self {
+            bracketed_paste: metadata.bracketed_paste,
+            mouse: metadata.mouse,
+            lines,
+            cx: metadata.cx,
+            cy: metadata.cy,
+            title: metadata.title,
+            alt_screen: metadata.alt_screen,
+        }
+    }
+}
+
 /// Application mouse tracking and encoding retained by the surviving pane.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct MouseModes {
@@ -933,20 +949,29 @@ impl Tmux {
             .await
             .unwrap_or_default();
 
-        let metadata = CaptureMetadata::parse(&pos);
-
         // Drop the trailing newline to avoid an extra row shifting content above the cursor.
         let body = body.strip_suffix('\n').unwrap_or(&body);
+        Ok(Screen::from_capture(
+            body.split('\n').map(str::to_string).collect(),
+            &pos,
+        ))
+    }
 
-        Ok(Screen {
-            bracketed_paste: metadata.bracketed_paste,
-            mouse: metadata.mouse,
-            lines: body.split('\n').map(str::to_string).collect(),
-            cx: metadata.cx,
-            cy: metadata.cy,
-            title: metadata.title,
-            alt_screen: metadata.alt_screen,
-        })
+    /// The same snapshot as `capture`, as one control-client command line. Its two reply
+    /// blocks (rows, then `display-message` metadata) feed `Screen::from_capture`.
+    pub(crate) fn capture_command(name: &str, history: u32) -> String {
+        // tmux parses single quotes like a shell; `'\''` keeps a quote in the name.
+        let quote = |text: &str| format!("'{}'", text.replace('\'', r"'\''"));
+        let target = quote(&pane_target(name));
+        let start = if history > 0 {
+            format!(" -S -{history}")
+        } else {
+            String::new()
+        };
+        format!(
+            "capture-pane -p -e -t {target}{start} ; display-message -p -t {target} {}\n",
+            quote(titles::CAPTURE_FORMAT)
+        )
     }
 
     /// Use a PTY so the control client's standard streams pass `isatty`.

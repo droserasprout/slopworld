@@ -87,10 +87,11 @@ impl Drop for PendingAttachment {
     }
 }
 
-/// Successful handshake transfers the child and all buffered output together.
+/// Successful handshake transfers the child, its fenced snapshot and the output after it together.
 struct AttachedControl {
     child: tokio::process::Child,
     lines: ControlLineReceiver,
+    snapshot: Option<crate::tmux::Screen>,
     pending: Vec<Vec<u8>>,
 }
 
@@ -409,11 +410,8 @@ impl SessionRuntime {
             }
         }
 
-        let mut e = SessionEmu::new(cols, rows);
-        if let Ok(cap) = self.tmux.capture(name, crate::tmux::SCROLLBACK_LINES).await {
-            seed_emulator(&mut e, &cap, rows);
-        }
-        let emu = Arc::new(Mutex::new(e));
+        // The transport seeds this mirror from a snapshot fenced against its output.
+        let emu = Arc::new(Mutex::new(SessionEmu::new(cols, rows)));
         let Some(mut pending) = self.install_reader(name, emu.clone(), attachment).await else {
             return Ok(false);
         };
@@ -528,20 +526,30 @@ impl SessionRuntime {
             .tmux
             .control_attach(name, cols, rows)
             .map_err(diagnostic)?;
+        let writer = master.try_clone();
         let mut lines = spawn_control_reader(master);
-        let handshake =
-            match tokio::time::timeout(CONTROL_ATTACH_TIMEOUT, wait_for_control_attach(&mut lines))
-                .await
-            {
-                Ok(result) => result.map_err(diagnostic),
-                Err(_) => Err(format!(
-                    "control attach {name} did not become ready within {CONTROL_ATTACH_TIMEOUT:?}"
-                )),
-            };
+        let handshake = async {
+            let pending = wait_for_control_attach(&mut lines).await?;
+            let command = crate::tmux::Tmux::capture_command(name, crate::tmux::SCROLLBACK_LINES);
+            let mut writer = writer?;
+            tokio::task::spawn_blocking(move || {
+                use std::io::Write;
+                writer.write_all(command.as_bytes())
+            })
+            .await??;
+            fence_snapshot(&mut lines, pending).await
+        };
+        let handshake = match tokio::time::timeout(CONTROL_ATTACH_TIMEOUT, handshake).await {
+            Ok(result) => result.map_err(diagnostic),
+            Err(_) => Err(format!(
+                "control attach {name} did not become ready within {CONTROL_ATTACH_TIMEOUT:?}"
+            )),
+        };
         match handshake {
-            Ok(pending) => Ok(AttachedControl {
+            Ok(FencedSnapshot { screen, pending }) => Ok(AttachedControl {
                 child,
                 lines,
+                snapshot: screen,
                 pending,
             }),
             Err(error) => {
@@ -571,6 +579,7 @@ impl SessionRuntime {
         let AttachedControl {
             mut child,
             lines,
+            snapshot,
             pending,
         } = match attached {
             Ok(control) => control,
@@ -580,6 +589,12 @@ impl SessionRuntime {
                 return;
             }
         };
+        // Seed before readiness: the attaching caller publishes the first frame.
+        if let (Some(screen), Some((_, rows))) = (&snapshot, dimensions)
+            && let Ok(mut e) = emu.lock()
+        {
+            seed_emulator(&mut e, screen, rows);
+        }
 
         drop(ready_tx.send(Ok(())));
         // A pane can die while slopd is offline or between status inspection and
