@@ -22,6 +22,19 @@ fn appended_likes_read_back_newest_first() {
 }
 
 #[test]
+fn append_after_a_document_without_a_final_newline_starts_a_new_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("jukebox.toml");
+    let edited = format(&like("One"));
+    std::fs::write(&path, edited.trim_end()).unwrap();
+    append_in(&path, &like("Two")).unwrap();
+    assert_eq!(
+        parse(&read_in(&path).unwrap()),
+        vec![like("Two"), like("One")]
+    );
+}
+
+#[test]
 fn a_malformed_table_is_skipped_and_the_rest_still_reads() {
     let text = format!(
         "# liked songs\n{}[[like]]\ntitle = \"unterminated\n\n{}",

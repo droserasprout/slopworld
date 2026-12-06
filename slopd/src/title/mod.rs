@@ -246,6 +246,11 @@ fn message_content(body: &Value) -> Option<String> {
 }
 
 fn clean(raw: &str) -> Option<String> {
+    // Titles reach terminals and logs: control characters (escapes, newlines) become spaces.
+    let raw: String = raw
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
     let trimmed = raw.trim().trim_matches(|c: char| {
         c.is_whitespace() || matches!(c, '"' | '\'' | '“' | '”' | '.' | '!' | '?')
     });

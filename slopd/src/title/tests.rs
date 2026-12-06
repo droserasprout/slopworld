@@ -51,6 +51,8 @@ fn cleans_model_decoration_and_caps_length() {
     assert_eq!(clean("\"Title\".").as_deref(), Some("Title"));
     assert_eq!(clean("   "), None);
     assert_eq!(clean(&"x".repeat(80)).unwrap().chars().count(), 60);
+    let title = clean("Fix\x1b]0;pwn\x07 build\nnow").unwrap();
+    assert!(!title.chars().any(char::is_control), "{title:?}");
 }
 
 #[test]
