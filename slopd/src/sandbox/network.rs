@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 
-use crate::config::{Config, DnsConfig, NetworkMode, ProjectCfg, SessionCfg, expand};
+use crate::config::{Config, DnsConfig, NetworkMode, ProjectCfg, SessionCfg};
 
 use super::seed::seed_into;
 use super::{PRIVATE_RESOLVER, persistent_tmp_path, private_path, state_root};
@@ -18,6 +18,7 @@ pub(super) fn prepare(
     s: &SessionCfg,
     p: &ProjectCfg,
     presets: &[&crate::presets::SandboxPreset],
+    environment: &crate::desktop::Environment,
 ) -> Result<()> {
     super::images::prepare(s)?;
     if s.persistent_tmp {
@@ -44,7 +45,7 @@ pub(super) fn prepare(
     // Different tables can leave a session without either the initial copy or the shared mount.
     for pr in presets {
         for path in &pr.private {
-            let host = expand(path);
+            let host = environment.expand(path);
             if host.is_empty() {
                 continue;
             }
@@ -55,7 +56,7 @@ pub(super) fn prepare(
             match std::fs::symlink_metadata(&host) {
                 Ok(_) => {
                     tracing::info!("session {:?} gets its own {host}", s.name);
-                    seed_into(pr, &host, &copy)?;
+                    seed_into(pr, &host, &copy, environment)?;
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                     // Nothing to seed from, but the path is still private: mount an empty

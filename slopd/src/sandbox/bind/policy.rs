@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use crate::config::{Config, SessionCfg, expand};
+use crate::config::{Config, SessionCfg};
 use crate::presets::SandboxPreset;
 
 use crate::sandbox::{private_path, refused};
@@ -14,11 +14,12 @@ use crate::sandbox::{private_path, refused};
 pub(super) fn private_bind_paths(
     s: &SessionCfg,
     presets: &[&SandboxPreset],
+    environment: &crate::desktop::Environment,
 ) -> anyhow::Result<Vec<(String, String)>> {
     let mut out: Vec<(String, String)> = Vec::new();
     for pr in presets {
         for path in &pr.private {
-            let host = expand(path);
+            let host = environment.expand(path);
             if host.is_empty() {
                 continue;
             }
@@ -48,11 +49,14 @@ pub(super) fn private_bind_paths(
 /// Returns existing regular files that presets may share read-write into private state.
 /// Refused paths and directories are excluded so shared state cannot grant execution or reach
 /// another session's secrets.
-pub(super) fn shared_binds(presets: &[&SandboxPreset]) -> Vec<String> {
+pub(super) fn shared_binds(
+    presets: &[&SandboxPreset],
+    environment: &crate::desktop::Environment,
+) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for pr in presets {
         for path in &pr.shared {
-            let host = expand(path);
+            let host = environment.expand(path);
             if host.is_empty() || out.contains(&host) {
                 continue;
             }
@@ -181,11 +185,12 @@ pub(super) fn paths(
 pub(super) fn validate_private_sources<'a>(
     presets: &[&crate::presets::SandboxPreset],
     sources: impl Iterator<Item = &'a String>,
+    environment: &crate::desktop::Environment,
 ) -> anyhow::Result<()> {
     let private: Vec<_> = presets
         .iter()
         .flat_map(|preset| &preset.private)
-        .map(|path| expand(path))
+        .map(|path| environment.expand(path))
         .filter(|path| !path.is_empty())
         .collect();
     for source in sources {

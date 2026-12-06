@@ -83,7 +83,11 @@ fn preview_does_not_create_cache_and_launch_preparation_is_repeatable() {
         cache: vec![cache.to_string_lossy().into_owned()],
         ..Default::default()
     };
-    let resolved = paths(&[&preset, &preset]).unwrap();
+    let resolved = paths(
+        &[&preset, &preset],
+        &crate::desktop::Environment::inherited(),
+    )
+    .unwrap();
     assert_eq!(resolved.len(), 1);
     assert!(!cache.exists());
     prepare(&resolved).unwrap();
@@ -113,5 +117,5 @@ fn relative_cache_path_is_rejected_before_creation() {
         cache: vec!["relative/cache".into()],
         ..Default::default()
     };
-    paths(&[&preset]).unwrap_err();
+    paths(&[&preset], &crate::desktop::Environment::inherited()).unwrap_err();
 }

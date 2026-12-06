@@ -702,7 +702,10 @@ fn only_a_file_is_ever_shared() {
         ..Default::default()
     };
     assert_eq!(
-        shared_binds(&presets_for(&Config::default(), &s, &p, &t).unwrap()),
+        shared_binds(
+            &presets_for(&Config::default(), &s, &p, &t).unwrap(),
+            &crate::desktop::Environment::inherited()
+        ),
         vec![file],
         "the valid shared file did not get through"
     );
@@ -1021,7 +1024,14 @@ fn persistent_tmp_preserves_preset_sockets_and_private_overlays() {
     let cfg = Config::default();
     let table = session.preset_table();
     let presets = presets_for(&cfg, &session, &project, &table).unwrap();
-    crate::sandbox::network::prepare(&cfg, &session, &project, &presets).unwrap();
+    crate::sandbox::network::prepare(
+        &cfg,
+        &session,
+        &project,
+        &presets,
+        &crate::desktop::Environment::inherited(),
+    )
+    .unwrap();
     let plan = crate::sandbox::build_plan(
         &cfg,
         &session,

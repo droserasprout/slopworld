@@ -46,6 +46,8 @@ struct BindContext<'a> {
     resolv: Option<&'a (String, String)>,
     tmux: bool,
     daemon_config: bool,
+    /// The launch's desktop snapshot: every preset path expands with it.
+    environment: &'a crate::desktop::Environment,
 }
 
 pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
@@ -66,10 +68,10 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
     // bwrap then receives the most specific definition for each path last.
     let ro = policy::paths(presets, |pr| &pr.ro, host_environment);
     let mut rw = policy::paths(presets, |pr| &pr.rw, host_environment);
-    let cache_dirs = super::preset_cache::paths(presets)?;
+    let cache_dirs = super::preset_cache::paths(presets, host_environment)?;
     rw.extend(cache_dirs.iter().cloned());
     let dev = policy::paths(presets, |pr| &pr.dev, host_environment);
-    policy::validate_private_sources(presets, ro.iter().chain(&rw).chain(&dev))?;
+    policy::validate_private_sources(presets, ro.iter().chain(&rw).chain(&dev), host_environment)?;
     let tmux = presets.iter().any(|pr| pr.tmux);
     // A worker can use a broad preset such as slopworld-debug.
     // Its task credential must remain its only daemon access.
@@ -87,6 +89,7 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
         resolv: resolv.as_ref(),
         tmux,
         daemon_config,
+        environment: host_environment,
     };
 
     let mut bwrap = Vec::new();

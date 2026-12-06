@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::paths::normalize as safety_path;
 use anyhow::Result;
 
-use crate::config::{Config, expand};
+use crate::config::Config;
 use crate::presets::{SandboxPreset, Table};
 
 use super::state_root;
@@ -125,9 +125,12 @@ pub(super) fn overlaps(left: &str, right: &str) -> bool {
 
 /// Nested roots share private storage ancestors. Preparing either first can make
 /// the other look initialized, so reject this ambiguity before creating copies.
-pub(super) fn validate_private_roots<'a>(roots: impl Iterator<Item = &'a String>) -> Result<()> {
+pub(super) fn validate_private_roots<'a>(
+    roots: impl Iterator<Item = &'a String>,
+    environment: &crate::desktop::Environment,
+) -> Result<()> {
     let roots = roots
-        .map(|raw| expand(raw))
+        .map(|raw| environment.expand(raw))
         .filter(|path| !path.is_empty())
         .map(|path| {
             let literal = PathBuf::from(path);
@@ -227,7 +230,7 @@ fn validate_preset_paths(
     p: &SandboxPreset,
     environment: &crate::desktop::Environment,
 ) -> Result<()> {
-    validate_private_roots(p.private.iter())?;
+    validate_private_roots(p.private.iter(), environment)?;
     if p.name.trim().is_empty() {
         anyhow::bail!("Enter a sandbox preset name.");
     }
@@ -250,7 +253,7 @@ fn validate_preset_paths(
             let expanded_paths = if ordinary_bind {
                 expand_bind_paths(raw, environment)
             } else {
-                vec![expand(raw)]
+                vec![environment.expand(raw)]
             };
             for expanded in expanded_paths {
                 if expanded.is_empty() {
@@ -290,14 +293,14 @@ fn validate_preset_paths(
         .private
         .iter()
         .filter_map(|raw| {
-            let expanded = expand(raw);
+            let expanded = environment.expand(raw);
             (!expanded.is_empty()).then(|| safety_path(Path::new(&expanded)))
         })
         .collect::<Result<_>>()?;
 
     for (kind, paths) in [("seed", p.seed.as_slice()), ("skip", p.skip.as_slice())] {
         for raw in paths {
-            let expanded = expand(raw);
+            let expanded = environment.expand(raw);
             if expanded.is_empty() {
                 continue;
             }
@@ -312,7 +315,7 @@ fn validate_preset_paths(
     }
 
     for raw in &p.shared {
-        let expanded = expand(raw);
+        let expanded = environment.expand(raw);
         if expanded.is_empty() {
             anyhow::bail!(
                 "Sandbox preset {:?} shared path {raw:?} contains an unset variable.",

@@ -201,13 +201,13 @@ pub(super) fn push_private_binds(
 ) -> anyhow::Result<()> {
     // Mount private copies after preset and project mounts.
     // Each copy hides earlier mounts at the same target and blocks access to the original.
-    for (copy, host) in private_bind_paths(bind.s, bind.presets)? {
+    for (copy, host) in private_bind_paths(bind.s, bind.presets, bind.environment)? {
         push_args(a, &["--bind", &copy, &host]);
     }
 
     // Mount shared files inside private copies.
     // Bubblewrap creates the mount point without copying the host file first.
-    for path in shared_binds(bind.presets) {
+    for path in shared_binds(bind.presets, bind.environment) {
         push_args(a, &["--bind", &path, &path]);
     }
 

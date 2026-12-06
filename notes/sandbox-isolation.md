@@ -39,8 +39,10 @@ closes a swap race by an agent running concurrently with write access to that pa
 Persistent `/tmp` reapplies preset descendant binds before capabilities and private
 overlays so host display and agent sockets remain reachable.
 At each launch, `desktop.rs` refreshes desktop variables from the systemd user
-manager. Preset validation, ordinary bind expansion, and forwarded variables share
-that snapshot; presets still select access and explicit `setenv` values win.
+manager. Preset validation, every preset path (ordinary binds, caches, private roots,
+seed, skip and shared entries), and forwarded variables share that snapshot, so a
+private overlay always names the directory its covering bind exposes. Presets still
+select access and explicit `setenv` values win.
 The launch coordinator resolves and validates presets once, then shares the selection
 with resource preparation and bind planning.
 This avoids retaining a pre-login daemon environment without requiring graphical login

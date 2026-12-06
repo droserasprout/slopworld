@@ -3,13 +3,15 @@ use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
 
-use crate::config::expand;
 use crate::presets::SandboxPreset;
 
-pub(super) fn paths(presets: &[&SandboxPreset]) -> Result<Vec<String>> {
+pub(super) fn paths(
+    presets: &[&SandboxPreset],
+    environment: &crate::desktop::Environment,
+) -> Result<Vec<String>> {
     let mut paths = Vec::new();
     for raw in presets.iter().flat_map(|preset| &preset.cache) {
-        let path = expand(raw);
+        let path = environment.expand(raw);
         if path.is_empty() || paths.contains(&path) {
             continue;
         }

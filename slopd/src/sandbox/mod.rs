@@ -81,10 +81,10 @@ fn prepare_launch_blocking(
 ) -> Result<LaunchPlan> {
     let table = s.preset_table();
     let presets = presets_with_environment(cfg, s, p, &table, environment)?;
-    network::prepare(cfg, s, p, &presets)?;
+    network::prepare(cfg, s, p, &presets, environment)?;
     // Before planning: read-write binds skip sources that do not exist yet.
     if let Some(home) = dirs::home_dir() {
-        claude::prepare_state_file(&presets, &home)?;
+        claude::prepare_state_file(&presets, &home, environment)?;
     }
     let plan = build_plan(cfg, s, p, &presets, environment)?;
     prepare_preset_caches(&plan.cache_dirs)?;
@@ -118,7 +118,7 @@ pub(crate) fn build_plan(
     let home = dirs::home_dir()
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|| "/root".into());
-    let mounts = resolve_mounts(cfg, p, &dir, presets)?;
+    let mounts = resolve_mounts(cfg, p, &dir, presets, environment)?;
 
     bind::assemble_plan(bind::BuildArgs {
         cfg,
@@ -140,11 +140,12 @@ fn resolve_mounts(
     p: &ProjectCfg,
     dir: &str,
     presets: &[&SandboxPreset],
+    environment: &crate::desktop::Environment,
 ) -> Result<Vec<ResolvedMount>> {
     // Private overlays protect a containing project at its original path.
     // An alias or a project inside private state could expose the original files at another path.
     for private in presets.iter().flat_map(|preset| &preset.private) {
-        let private = expand(private);
+        let private = environment.expand(private);
         if !private.is_empty()
             && paths::overlaps(dir, &private)
             && !Path::new(&private).starts_with(Path::new(dir))
@@ -170,7 +171,7 @@ fn resolve_mounts(
     )? {
         let metadata = metadata.to_string_lossy().into_owned();
         for private in presets.iter().flat_map(|preset| &preset.private) {
-            let private = expand(private);
+            let private = environment.expand(private);
             if !private.is_empty() && paths::overlaps(&metadata, &private) {
                 bail!("Git metadata exposes private preset state {private}");
             }
@@ -196,7 +197,7 @@ fn resolve_mounts(
         };
         let target = mount_target(p, &m.to);
         for private in presets.iter().flat_map(|preset| &preset.private) {
-            let private = expand(private);
+            let private = environment.expand(private);
             if Path::new(&target) != Path::new(&dir)
                 && !private.is_empty()
                 && paths::overlaps(&source, &private)
@@ -351,7 +352,10 @@ pub(crate) fn presets_with_environment<'a>(
         })?;
         resolved.push(preset);
     }
-    paths::validate_private_roots(resolved.iter().flat_map(|preset| &preset.private))?;
+    paths::validate_private_roots(
+        resolved.iter().flat_map(|preset| &preset.private),
+        environment,
+    )?;
     Ok(resolved)
 }
 

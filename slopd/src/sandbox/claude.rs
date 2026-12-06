@@ -6,7 +6,6 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
-use crate::config::expand;
 use crate::presets::SandboxPreset;
 
 /// Claude Code keeps first-run setup (theme, onboarding, folder trust) in
@@ -17,12 +16,16 @@ use crate::presets::SandboxPreset;
 /// configuration; an empty file makes Claude Code warn that it was reset.
 ///
 /// Launch only: preview must not create host files.
-pub(super) fn prepare_state_file(presets: &[&SandboxPreset], home: &Path) -> Result<()> {
+pub(super) fn prepare_state_file(
+    presets: &[&SandboxPreset],
+    home: &Path,
+    environment: &crate::desktop::Environment,
+) -> Result<()> {
     let state = home.join(".claude.json");
     let shared = presets
         .iter()
         .flat_map(|preset| &preset.rw)
-        .any(|raw| Path::new(&expand(raw)) == state);
+        .any(|raw| Path::new(&environment.expand(raw)) == state);
     if !shared {
         return Ok(());
     }
