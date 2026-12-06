@@ -31,7 +31,7 @@ class RecipeTests(unittest.TestCase):
             + """
 import json, os, pathlib, sys
 tool = pathlib.Path(sys.argv[0]).name
-keys = ("BUILD", "CARGOFLAGS", "JUST_CMD", "RUSTC_WRAPPER", "SCCACHE_DIR", "LLVM_COV", "LLVM_PROFDATA")
+keys = ("BUILD", "CARGOFLAGS", "JUST_CMD", "RUSTC_WRAPPER", "SCCACHE_DIR", "LLVM_COV", "LLVM_PROFDATA", "SLOPWORLD_DIST")
 with open(os.environ["RECIPE_TEST_LOG"], "a") as log:
     log.write(json.dumps({"tool": tool, "args": sys.argv[1:], "cwd": os.getcwd(),
         "env": {key: os.environ.get(key) for key in keys}}) + "\\n")
@@ -230,6 +230,31 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         self.assertEqual(call['args'], ['build', '--quiet', '--locked', '--release'])
         self.assertEqual(call['env']['BUILD'], 'release')
         self.assertEqual(call['cwd'], str(ROOT / 'slopd'))
+
+    def test_release_install_embeds_a_fresh_bundle_instead_of_web_dist(self) -> None:
+        self.env.pop('SLOPWORLD_DIST', None)
+        self.run_recipe('BUILD=release', '_daemon-install-build')
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        bundle = str(ROOT / 'target/release/web')
+        self.assertEqual([call['tool'] for call in calls], ['npm', 'cargo'])
+        self.assertEqual(calls[0]['args'][-3:], ['--outDir', bundle, '--emptyOutDir'])
+        self.assertEqual(calls[1]['env']['SLOPWORLD_DIST'], bundle)
+        self.assertEqual(calls[1]['args'], ['build', '--quiet', '--locked', '--release'])
+
+    def test_debug_or_named_bundle_installs_build_no_client(self) -> None:
+        for settings, bundle in ((['BUILD=debug'], None), (['BUILD=release'], '/packaged/web')):
+            with self.subTest(settings=settings):
+                self.log.unlink(missing_ok=True)
+                self.env['SLOPWORLD_DIST'] = bundle or ''
+                self.run_recipe(*settings, '_daemon-install-build')
+                (call,) = [json.loads(line) for line in self.log.read_text().splitlines()]
+                self.assertEqual(call['tool'], 'cargo')
+                self.assertEqual(call['env']['SLOPWORLD_DIST'], bundle or '')
+
+    def test_install_builds_through_the_bundle_aware_build_only(self) -> None:
+        result = self.run_recipe('--dry-run', 'BUILD=release', 'install')
+        self.assertEqual(result.stderr.count('cargo build'), 1)
+        self.assertIn('client-bundle', result.stderr)
 
     def test_build_overrides_preserve_frozen_flags(self) -> None:
         self.run_recipe('BUILD=release', 'CARGOFLAGS=--release --frozen', 'daemon-build')

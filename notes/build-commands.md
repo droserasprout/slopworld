@@ -58,6 +58,8 @@ Release `slopd` embeds the web client. Packaging builds it with `client-bundle` 
 emptied `dist/web` and passes that path as `SLOPWORLD_DIST`; the build script fails when
 the named bundle has no `index.html`. Never package from `web/dist`: live deployments
 rebuild it in place (`SLOPWORLD_KEEP_DIST`) and it accumulates old hashed assets.
+Release `daemon-install` does the same into `target/release/web`; only direct cargo
+builds fall back to `web/dist`, with a warning.
 Packages have disjoint file ownership and retain coordinated versions. Each
 native product carries the SlopWorld `LICENSE` under its own documentation/license
 path; third-party [attribution](core-attribution.md) lives on the About page.
