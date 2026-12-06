@@ -147,14 +147,28 @@ pub(crate) async fn create_task(
     }))
 }
 
+/// A spawn admission refusal carries its own status through the worker orchestration.
+#[derive(Debug)]
+struct SpawnRefused(StatusCode, &'static str);
+
+impl std::fmt::Display for SpawnRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.1)
+    }
+}
+
+impl std::error::Error for SpawnRefused {}
+
 /// Create the task and child session as one operation.
 /// The daemon saves the task before it starts the worker.
 /// A failed start leaves a failed, queryable task and, when requested, a stopped session.
 /// Root callers can choose any project. Scoped agents can use only their own project.
 /// The daemon checks that the selected template is allowed before it creates the worker.
+/// Takes the session boundary per stage, so credentials are rechecked at each admission.
 pub(crate) async fn spawn_worker(
     State(m): State<App>,
     Extension(cap): Extension<Cap>,
+    generation: Option<Extension<crate::api::RootGeneration>>,
     headers: HeaderMap,
     Proto(value): Proto<wire::SpawnWorkerReq>,
 ) -> ApiResult<wire::WorkerResult> {
@@ -173,9 +187,19 @@ pub(crate) async fn spawn_worker(
         ],
     )?;
     let from = task_principal(&cap, &headers)?;
-    if q.new_worktree && !m.sessions.manage_worktrees_ok(&cap).await {
-        return Err(err(StatusCode::FORBIDDEN, "Worktree management is denied."));
-    }
+    let generation = generation.map(|g| g.0.0);
+    let new_worktree = q.new_worktree;
+    let admit = || async {
+        if !m.config_authority.still_admits(&cap, generation) {
+            return Err(SpawnRefused(StatusCode::UNAUTHORIZED, "capability revoked").into());
+        }
+        if new_worktree && !m.sessions.manage_worktrees_ok(&cap).await {
+            return Err(
+                SpawnRefused(StatusCode::FORBIDDEN, "Worktree management is denied.").into(),
+            );
+        }
+        Ok(())
+    };
     let checkout = if q.new_worktree {
         if !q.worktree.is_empty() {
             return Err(err(
@@ -197,17 +221,24 @@ pub(crate) async fn spawn_worker(
         crate::application::workers::WorkerCheckout::Existing(q.worktree)
     };
     let worker = Workers::new(&m)
-        .create_worker(crate::application::workers::WorkerRequest {
-            caller: from.clone(),
-            name: q.name,
-            project: q.project,
-            template: q.template,
-            body: q.body,
-            durable: q.durable,
-            checkout,
-        })
+        .spawn(
+            crate::application::workers::WorkerRequest {
+                caller: from.clone(),
+                name: q.name,
+                project: q.project,
+                template: q.template,
+                body: q.body,
+                durable: q.durable,
+                checkout,
+            },
+            None,
+            admit,
+        )
         .await
-        .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+        .map_err(|e| match e.downcast_ref::<SpawnRefused>() {
+            Some(SpawnRefused(status, message)) => err(*status, message),
+            None => err(StatusCode::BAD_REQUEST, e),
+        })?;
     Ok(Proto(wire::WorkerResult {
         task: Some(task_view(worker.task)),
         worker: Some(wire::WorkerIdentity {

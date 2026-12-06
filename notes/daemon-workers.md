@@ -3,8 +3,11 @@
 `application/workers.rs` owns project/template policy, checkout allocation/rollback,
 and task/startup coordination. `session/workers.rs` supplies caller identity,
 reservations, and live registration. Application commits durable records before
-reconciliation. Registration and spawn guards remain held through task creation,
-startup, and cleanup, including after requester cancellation.
+reconciliation. Spawn plans and reserves the name under the exclusive session boundary,
+allocates a new checkout with no session boundary held, then rechecks policy, checkout
+and name before an owned commit under the exclusive boundary. Registration guards remain held through task creation,
+startup, and cleanup, including after requester cancellation; a failed or abandoned
+spawn releases its name and removes its new checkout.
 
 Templates supply configuration copies and snapshots. Workers receive fresh private
 identities and identity credentials; callers supply parent and task ownership. Root may use
@@ -35,8 +38,8 @@ Listing failures during adoption or recovery, and task persistence failures, abo
 startup for retry. Ordinary configuration reconciliation must not run task recovery
 while a worker is being registered.
 
-Worker names are reserved across live sessions, saved agents, and host tabs under the
-registration guard, before task creation. Names confer neither project membership nor
+Worker names are reserved across live sessions, saved agents, host tabs, and other
+in-flight spawns until commit, before task creation. Names confer neither project membership nor
 parent authority. Naming options belong to [slopctl](../docs/src/reference/slopctl.md).
 
 Workers are durable by default; one-shot workers disappear on exit. Neither autostarts

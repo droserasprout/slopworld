@@ -49,6 +49,7 @@ mod views;
 mod worker_failures;
 pub(crate) use worker_failures::{WorkerFailure, WorkerFailureCause};
 mod workers;
+pub(crate) use workers::WorkerName;
 mod worktrees;
 
 use capture::CachedScroll;

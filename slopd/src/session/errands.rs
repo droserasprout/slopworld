@@ -46,8 +46,9 @@ impl SessionRuntime {
                 SessionRole::Agent(AgentLifetime::Temporary)
             }
         };
-        // Surviving panes without a live row still own their names.
-        let tmux = self.tmux.list().await;
+        // Surviving panes without a live row and in-flight worker spawns still own their names.
+        let mut tmux = self.tmux.list().await;
+        tmux.extend(self.reserved_worker_names());
         let live = self.live.read().await;
         // Serialized editor opens reuse the same running pane, including after adoption.
         if role == SessionRole::HostAction

@@ -40,6 +40,10 @@ impl SessionRuntime {
             #[cfg(test)]
             reader_attach_pause: Mutex::new(None),
             #[cfg(test)]
+            worktree_allocation_pause: Mutex::new(None),
+            #[cfg(test)]
+            worktree_inspection_pause: Mutex::new(None),
+            #[cfg(test)]
             input_sink: Mutex::new(None),
             #[cfg(test)]
             _test_directory: None,
@@ -68,6 +72,7 @@ impl SessionRuntime {
             terminal_resizes: Mutex::new(HashMap::new()),
             size_owners: Default::default(),
             worker_spawn: tokio::sync::Mutex::new(()),
+            worker_names: Arc::default(),
             title_pushes: Default::default(),
         });
 

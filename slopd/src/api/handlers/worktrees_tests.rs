@@ -256,6 +256,7 @@ async fn scoped_worktree_requests_cannot_cross_projects_or_register_host_paths()
     let result = Box::pin(create_worktree(
         State(manager.clone()),
         Extension(cap()),
+        None,
         HeaderMap::new(),
         Proto(wire::CreateWorktreeReq {
             project: "own".into(),

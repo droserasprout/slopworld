@@ -56,6 +56,8 @@ pub struct SessionRuntime {
     pub(super) size_owners: super::size_owner::SizeOwners,
     // Prevent child-name collisions and interleaved task/session writes.
     pub(super) worker_spawn: tokio::sync::Mutex<()>,
+    // Worker names held between spawn stages, outside the session boundary.
+    pub(super) worker_names: Arc<Mutex<std::collections::HashSet<String>>>,
     pub(super) title_pushes: super::title_pushes::TitlePushes,
     #[cfg(test)]
     pub(super) frame_commit_pause:
@@ -65,6 +67,12 @@ pub struct SessionRuntime {
         Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
     #[cfg(test)]
     pub(super) reader_attach_pause:
+        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    #[cfg(test)]
+    pub(crate) worktree_inspection_pause:
+        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    #[cfg(test)]
+    pub(crate) worktree_allocation_pause:
         Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
     #[cfg(test)]
     pub(super) input_sink: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Input>>>,

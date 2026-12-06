@@ -63,6 +63,8 @@ pub(crate) fn test_manager_with_socket(
         frame_commit_pause: Mutex::new(None),
         scroll_capture_pause: Mutex::new(None),
         reader_attach_pause: Mutex::new(None),
+        worktree_allocation_pause: Mutex::new(None),
+        worktree_inspection_pause: Mutex::new(None),
         input_sink: Mutex::new(None),
         _test_directory: Some(TestDirectory(directory)),
         tmux,
@@ -91,6 +93,7 @@ pub(crate) fn test_manager_with_socket(
         terminal_resizes: Mutex::new(HashMap::new()),
         size_owners: Default::default(),
         worker_spawn: tokio::sync::Mutex::new(()),
+        worker_names: Arc::default(),
         title_pushes: Default::default(),
     })
 }

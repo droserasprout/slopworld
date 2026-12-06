@@ -18,6 +18,7 @@ async fn missing_template_worker_requests_are_rejected_before_task_creation() {
     let result = Box::pin(spawn_worker(
         axum::extract::State(manager.clone()),
         Extension(Cap::Root),
+        None,
         headers,
         Proto(wire::SpawnWorkerReq {
             body: Some("missing template".into()),
@@ -707,6 +708,7 @@ async fn worker_checkout_options_are_rejected_without_creating_tasks() {
         let result = spawn_worker(
             State(manager.clone()),
             Extension(Cap::Root),
+            None,
             caller(crate::tasks::HOST),
             Proto(wire::SpawnWorkerReq {
                 template: Some("review".into()),
@@ -767,6 +769,7 @@ async fn worker_api_maps_checkouts_and_returns_committed_identity() {
             let Proto(reply) = spawn_worker(
                 State(manager.clone()),
                 Extension(Cap::Root),
+                None,
                 caller(crate::tasks::HOST),
                 Proto(wire::SpawnWorkerReq {
                     template: Some("review".into()),
