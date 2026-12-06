@@ -95,6 +95,23 @@ fn themed_command(command: &str, requested_engine: &str, theme: &str) -> Result<
     Ok(command)
 }
 
+/// Whether a draft (unsaved) command may run for theme discovery: its program must be a
+/// bare name resolved through `PATH`, or the program the saved setting already names.
+/// A path would let any request run a planted executable whose basename looks like a
+/// highlighter.
+pub(crate) fn draft_program_allowed(draft: &str, saved: &str) -> bool {
+    let program = |command: &str| {
+        crate::sandbox::shell_split(&crate::config::resolve_highlighter(command))
+            .ok()
+            .and_then(|argv| argv.into_iter().next())
+    };
+    match program(draft) {
+        None => true,
+        Some(name) if !name.contains('/') => true,
+        Some(path) => program(saved).is_some_and(|saved| saved == path),
+    }
+}
+
 pub(crate) async fn themes(command: &str) -> Result<ThemeCatalog> {
     let command = crate::config::resolve_highlighter(command);
     let argv = crate::sandbox::shell_split(&command)?;
