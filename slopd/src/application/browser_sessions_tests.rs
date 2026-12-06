@@ -182,3 +182,47 @@ fn a_revocation_the_file_cannot_record_is_reported() {
     assert_eq!(store.revoke(0, &id), Revocation::Unsaved);
     assert_eq!(store.revoke(0, &id), Revocation::Missing);
 }
+
+/// The cookie check runs on every browser request. When it prunes sessions (here a root
+/// rotation) the file must change, but the request must not wait for a slow write.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resolving_a_cookie_never_waits_for_the_sessions_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("browser-sessions.json");
+    let store = std::sync::Arc::new(BrowserSessions::new(path.clone()));
+    let code = store.mint(0).unwrap();
+    let token = store.exchange(0, ROOT, &code, "phone").unwrap();
+    let writer = store.writer.clone().unwrap();
+    // A write in progress holds the writer; the next one queues behind it.
+    let slow_write = writer.written.lock().unwrap();
+
+    let (done, resolved) = std::sync::mpsc::channel();
+    let runtime = tokio::runtime::Handle::current();
+    let resolver = store.clone();
+    std::thread::spawn(move || {
+        let _runtime = runtime.enter();
+        done.send(resolver.resolve(1, &token).is_none()).unwrap();
+    });
+    assert!(
+        resolved
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("resolve waited for the sessions file"),
+        "a rotated root token resolves no session"
+    );
+    drop(slow_write);
+
+    // The detached write still lands: a reload under the same root finds nothing.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let reloaded = BrowserSessions::new(path.clone());
+        reloaded.restore(ROOT);
+        if reloaded.list(0).unwrap().is_empty() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the pruned file was never written"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}

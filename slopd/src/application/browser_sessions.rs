@@ -3,10 +3,12 @@
 //! tokens. Each session remembers the root token it was paired under, so rotating the
 //! root token revokes every browser, also when the rotation happens while the daemon
 //! is down. Cookie transport and origin policy belong to `api/browser_auth.rs`.
+//! The cookie check on every request never writes the file itself: changes it causes
+//! (expiry, rotation) are saved on a blocking thread.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rand::Rng;
@@ -118,10 +120,38 @@ struct Persist {
 pub(crate) struct BrowserSessions {
     state: Mutex<State>,
     /// The sessions file, or none for a store that lives in memory (tests).
-    path: Option<PathBuf>,
+    writer: Option<Arc<Writer>>,
+}
+
+/// Owns the sessions file. Shared with detached writes, which may finish in any order.
+struct Writer {
+    path: PathBuf,
     /// Serializes writers and holds the last revision written, so a slow writer
     /// never replaces a newer snapshot with an older one.
     written: Mutex<u64>,
+}
+
+impl Writer {
+    /// Write a snapshot taken under the state lock, unless a newer one is already out.
+    /// Returns whether the file now holds this snapshot or a newer one.
+    fn write(&self, plan: &Persist) -> bool {
+        let Ok(mut written) = self.written.lock() else {
+            return false;
+        };
+        if plan.revision <= *written {
+            return true;
+        }
+        match crate::paths::write_atomic(&self.path, &plan.text, Some(0o600)) {
+            Ok(()) => {
+                *written = plan.revision;
+                true
+            }
+            Err(error) => {
+                tracing::warn!(path = %self.path.display(), %error, "cannot save browser sessions");
+                false
+            }
+        }
+    }
 }
 
 fn sha256_hex(text: &str) -> String {
@@ -200,7 +230,10 @@ impl State {
 impl BrowserSessions {
     pub(crate) fn new(path: PathBuf) -> Self {
         Self {
-            path: Some(path),
+            writer: Some(Arc::new(Writer {
+                path,
+                written: Mutex::new(0),
+            })),
             ..Self::default()
         }
     }
@@ -208,7 +241,9 @@ impl BrowserSessions {
     /// Load the saved sessions at startup. Sessions paired under another root token
     /// and expired ones are dropped, and the file is rewritten without them.
     pub(crate) fn restore(&self, root_token: &str) {
-        let Some(path) = &self.path else { return };
+        let Some(path) = self.writer.as_ref().map(|writer| &writer.path) else {
+            return;
+        };
         let stored = match std::fs::read_to_string(path) {
             Ok(text) => match serde_json::from_str::<StoredSessions>(&text) {
                 Ok(stored) if stored.version == FILE_VERSION => stored,
@@ -359,7 +394,9 @@ impl BrowserSessions {
                 });
             (lease, self.plan_if_changed(&state, before))
         };
-        self.persist(persist);
+        // Every browser request comes through here: only expiry or a root rotation
+        // changes the file, and the request must not wait for that write.
+        self.persist_detached(persist);
         lease
     }
 
@@ -420,7 +457,7 @@ impl BrowserSessions {
     }
 
     fn plan(&self, state: &State) -> Option<Persist> {
-        self.path.as_ref()?;
+        self.writer.as_ref()?;
         let text = serde_json::to_string_pretty(&state.snapshot()).ok()?;
         Some(Persist {
             revision: state.revision,
@@ -431,23 +468,26 @@ impl BrowserSessions {
     /// Write a snapshot taken under the state lock, unless a newer one is already out.
     /// Returns whether the file now holds this snapshot or a newer one.
     fn persist(&self, plan: Option<Persist>) -> bool {
-        let (Some(plan), Some(path)) = (plan, &self.path) else {
-            return true;
-        };
-        let Ok(mut written) = self.written.lock() else {
-            return false;
-        };
-        if plan.revision <= *written {
-            return true;
+        match (plan, &self.writer) {
+            (Some(plan), Some(writer)) => writer.write(&plan),
+            _ => true,
         }
-        match crate::paths::write_atomic(path, &plan.text, Some(0o600)) {
-            Ok(()) => {
-                *written = plan.revision;
-                true
+    }
+
+    /// `persist` on a blocking thread when called from the runtime. Revisions keep a
+    /// late write from replacing a newer snapshot; a failed write leaves the older file,
+    /// which `restore` filters by expiry and root token anyway.
+    fn persist_detached(&self, plan: Option<Persist>) {
+        let (Some(plan), Some(writer)) = (plan, &self.writer) else {
+            return;
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => {
+                let writer = writer.clone();
+                drop(runtime.spawn_blocking(move || writer.write(&plan)));
             }
-            Err(error) => {
-                tracing::warn!(path = %path.display(), %error, "cannot save browser sessions");
-                false
+            Err(_) => {
+                writer.write(&plan);
             }
         }
     }
