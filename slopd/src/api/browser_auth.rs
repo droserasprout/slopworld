@@ -35,14 +35,9 @@ async fn exchange(
     Form(form): Form<PairingForm>,
 ) -> Result<impl IntoResponse, StatusCode> {
     let origin = browser_origin(&headers).ok_or(StatusCode::FORBIDDEN)?;
-    let generation = app.config_authority.root_generation();
-    let root_token = app
-        .config_authority
-        .read_config()
-        .await
-        .daemon
-        .token
-        .clone();
+    // A pairing racing a rotation must not record the new token's hash under the old
+    // generation: that session would survive a restart under the rotated token.
+    let (generation, root_token) = app.config_authority.root_identity().await;
     let label = header_str(&headers, header::USER_AGENT).unwrap_or("Browser");
     let token = app
         .services

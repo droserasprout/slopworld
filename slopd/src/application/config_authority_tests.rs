@@ -46,6 +46,32 @@ async fn settings_lock_excludes_rotation_until_credentials_and_epoch_can_publish
     ));
 }
 
+/// Pairing reads the root generation and token together. Read one after the other, a
+/// rotation landing between them pairs the old generation with the new token, and a
+/// browser session stored that way survives a restart under the rotated token.
+#[tokio::test]
+async fn root_identity_never_pairs_an_old_generation_with_a_new_token() {
+    let config_authority = ConfigAuthority::new(
+        config("old"),
+        crate::credentials::CredentialStore::default(),
+    );
+    assert_eq!(config_authority.root_identity().await, (0, "old".into()));
+    let read = config_authority.read_config().await;
+    let publication = config_authority.publish_config(ConfigChange {
+        new: config("new"),
+        root_token_changed: true,
+    });
+    tokio::pin!(publication);
+    assert!(futures::poll!(&mut publication).is_pending());
+    // Queued behind the rotation: it must see both halves of it or neither.
+    let identity = config_authority.root_identity();
+    tokio::pin!(identity);
+    assert!(futures::poll!(&mut identity).is_pending());
+    drop(read);
+    publication.await;
+    assert_eq!(identity.await, (1, "new".into()));
+}
+
 #[tokio::test]
 async fn unchanged_credentials_preserve_epochs_and_settings_reader_outlives_owner() {
     let config_authority = ConfigAuthority::new(

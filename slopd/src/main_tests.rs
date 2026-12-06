@@ -765,6 +765,37 @@ fn fetch_mode(destination: &str) -> &'static str {
     }
 }
 
+/// A browser is root-equivalent: follow-ups need the root generation that `auth`
+/// attaches for every creating credential. Without it this is 401, not the root's 404.
+async fn assert_browser_followups_are_admitted_as_root(
+    app: &axum::Router,
+    address: std::net::SocketAddr,
+    origin: &str,
+    cookie: &str,
+) {
+    use axum::http::header;
+    let followup = Request::post("/api/tasks/missing/followup")
+        .header(header::COOKIE, cookie)
+        .header(header::HOST, address.to_string())
+        .header(header::ORIGIN, origin)
+        .header("sec-fetch-site", "same-origin")
+        .header("sec-fetch-dest", "empty")
+        .header("sec-fetch-mode", fetch_mode("empty"))
+        .header(crate::shared::protocol::SESSION_HEADER, crate::tasks::HOST)
+        .header(header::CONTENT_TYPE, "application/x-protobuf")
+        .body(Body::from(
+            wire::WorkerFollowupReq {
+                body: "hello".into(),
+            }
+            .encode_to_vec(),
+        ))
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(followup).await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
 #[tokio::test]
 async fn pairing_authenticates_http_and_same_origin_sockets_until_revoked() {
     use axum::http::header;
@@ -845,6 +876,8 @@ async fn pairing_authenticates_http_and_same_origin_sockets_until_revoked() {
         .await
         .unwrap();
     assert!(socket.next().await.unwrap().unwrap().is_binary());
+
+    assert_browser_followups_are_admitted_as_root(&app, address, &origin, &cookie).await;
 
     let sessions = browsers.list(generation).unwrap();
     assert_eq!(

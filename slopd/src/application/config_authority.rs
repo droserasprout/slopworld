@@ -133,6 +133,14 @@ impl ConfigAuthority {
         self.root_generation.load(Ordering::Acquire)
     }
 
+    /// The root generation together with the root token it belongs to. Publication bumps
+    /// the generation under the config write lock, so reading both under one read guard
+    /// can never pair an old generation with a new token.
+    pub(crate) async fn root_identity(&self) -> (u64, String) {
+        let config = self.read_config().await;
+        (self.root_generation(), config.daemon.token.clone())
+    }
+
     pub(crate) fn auth_generation(&self) -> u64 {
         self.auth_generation.load(Ordering::Acquire)
     }
