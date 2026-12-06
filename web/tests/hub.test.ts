@@ -607,6 +607,30 @@ describe("Hub connection lifecycle", () => {
     await tick();
     expect(hub.lastFrame("s")).toBeUndefined();
   });
+
+  it("forgets the last screen of a session the catalog no longer lists (TerminalSessionCaches.Prune)", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock());
+    hub.start();
+    await tick();
+    const catalog = (...names: string[]) =>
+      transport.sockets[0]!.handlers.message(
+        toBinary(
+          EventSchema,
+          create(EventSchema, { payload: { case: "sessions", value: { sessions: names.map((name) => ({ name })) } } }),
+        ),
+      );
+    catalog("s");
+    const terminal = hub.openTerminal("s");
+    transport.sockets[0]!.handlers.message(screenEvent("s", 1n, ["old screen"]));
+    terminal.release();
+    catalog("s", "t");
+    expect(hub.lastFrame("s")).toBeDefined();
+    catalog("t");
+    // A new session under the same name must not open on the ended one's screen.
+    expect(hub.lastFrame("s")).toBeUndefined();
+    hub.stop();
+  });
 });
 
 describe("Hub held input", () => {

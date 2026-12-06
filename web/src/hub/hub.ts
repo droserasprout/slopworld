@@ -410,6 +410,10 @@ export class Hub {
         feed.flushSize();
       }
     }
+    // Kept screens and reading positions belong to listed sessions only
+    // (`TerminalSessionCaches.Prune`): a new session under an ended one's name opens blank.
+    for (const name of [...this.#lastFrames.keys()]) if (!runs.has(name)) this.#lastFrames.delete(name);
+    for (const name of [...this.#anchors.keys()]) if (!runs.has(name)) this.#anchors.delete(name);
     this.sessions.set(sessions);
     this.sessionsKnown.set(true);
   }
