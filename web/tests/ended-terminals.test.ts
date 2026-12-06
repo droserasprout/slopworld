@@ -14,6 +14,7 @@ function setup(initial: SessionView[] = []) {
   const connectedListeners = new Set<() => void>();
   const hub = {
     sessions,
+    sessionsKnown: new Value(true),
     connected: true,
     onConnected: (listener: () => void) => {
       connectedListeners.add(listener);
@@ -66,6 +67,20 @@ describe("ended terminal panes", () => {
     workspace.open("terminal", { session: "a" });
     hub.connected = false;
     sessions.set([]);
+    expect(shown()).toEqual(["a"]);
+  });
+
+  it("keeps panes through an endpoint switch while the new daemon still lists their sessions", () => {
+    const { hub, sessions, workspace, connect, shown } = setup([session("a"), session("b")]);
+    workspace.open("terminal", { session: "a" });
+    workspace.open("terminal", { session: "b" });
+    // The hub forgets the old daemon's catalog before the new one's first arrives.
+    hub.sessionsKnown.set(false);
+    sessions.set([]);
+    expect(shown()).toEqual(["a", "b"]);
+    connect();
+    sessions.set([session("a")]);
+    hub.sessionsKnown.set(true);
     expect(shown()).toEqual(["a"]);
   });
 

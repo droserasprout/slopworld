@@ -29,6 +29,12 @@ export function closeEndedTerminals(app: AppContext): () => void {
     // A disconnect empties the catalog; that is not the daemon removing sessions.
     if (!app.hub.connected) return;
     const next = ids(sessions);
+    // Switching daemons forgets the old catalog before the new one's first arrives:
+    // not a removal either. That first catalog (`snapshot`) closes what it lacks.
+    if (!app.hub.sessionsKnown.get() && !snapshot) {
+      listed = next;
+      return;
+    }
     const stillListed = new Set(next.values());
     const previous = listed;
     const reconcile = snapshot;
