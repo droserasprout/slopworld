@@ -856,7 +856,7 @@ select {
   min-width: 32px;
   padding: 3px 0;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: inherit;
   font: inherit;

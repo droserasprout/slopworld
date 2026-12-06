@@ -9,9 +9,9 @@
   --text-sm: calc(12px * var(--ui-scale, 1) * var(--ui-font-scale, 1));
   --text-md: calc(13px * var(--ui-scale, 1) * var(--ui-font-scale, 1));
   --text-lg: calc(15px * var(--ui-scale, 1) * var(--ui-font-scale, 1));
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 7px;
   --space-1: calc(2px * var(--ui-scale, 1));
   --space-2: calc(4px * var(--ui-scale, 1));
   --space-3: calc(8px * var(--ui-scale, 1));
