@@ -1096,7 +1096,14 @@ async fn followup_destination_preserves_identity_and_missing_worker_errors() {
         worker_tasks::followup_target(&manager, &scoped("parent"), "parent", &task.id)
             .await
             .unwrap_err();
+    // An unknown ID looks the same to a scoped caller as a denied one.
+    let unknown =
+        worker_tasks::followup_target(&manager, &scoped("parent"), "parent", "no-such-task")
+            .await
+            .unwrap_err();
+    assert_eq!(unknown.message, scoped_error.message);
     assert_eq!(operation_error(scoped_error).0, StatusCode::FORBIDDEN);
+    assert_eq!(operation_error(unknown).0, StatusCode::FORBIDDEN);
     let root_error = worker_tasks::followup_target(&manager, &Cap::Root, "parent", &task.id)
         .await
         .unwrap_err();

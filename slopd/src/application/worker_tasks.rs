@@ -88,6 +88,10 @@ async fn require_cancel_permission(
     Ok(true)
 }
 
+fn followup_denied() -> OperationError {
+    err(Failure::Forbidden, "Follow-ups to this agent are denied.")
+}
+
 pub(crate) async fn followup_target(
     m: &Application,
     cap: &Cap,
@@ -99,8 +103,16 @@ pub(crate) async fn followup_target(
         .task_store()
         .task_any_async(id)
         .await
-        .map_err(|e| err(Failure::Internal, e))?
-        .ok_or_else(|| err(Failure::Missing, "Task is unavailable."))?;
+        .map_err(|e| err(Failure::Internal, e))?;
+    // A scoped caller gets one answer for unknown and unpermitted tasks, so it cannot
+    // probe which task IDs exist.
+    let Some(task) = task else {
+        return Err(if cap.may_create() {
+            err(Failure::Missing, "Task is unavailable.")
+        } else {
+            followup_denied()
+        });
+    };
     let target = m
         .sessions
         .views()
@@ -113,10 +125,7 @@ pub(crate) async fn followup_target(
             None => None,
         };
         if !access.is_some_and(|access| access.followup) {
-            return Err(err(
-                Failure::Forbidden,
-                "Follow-ups to this agent are denied.",
-            ));
+            return Err(followup_denied());
         }
     }
     if task.status == crate::tasks::Status::Canceled {
