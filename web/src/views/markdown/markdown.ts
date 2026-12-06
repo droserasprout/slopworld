@@ -79,7 +79,6 @@ export type Reference =
   | { kind: "anchor"; id: string }
   | { kind: "external"; url: string }
   | { kind: "local"; path: string; line?: number }
-  | { kind: "data"; url: string }
   | { kind: "none" };
 
 /**
@@ -91,10 +90,11 @@ export function resolveReference(documentPath: string, source: string, image = f
   source = source.trim();
   if (!source) return { kind: "none" };
   if (source.startsWith("#")) return image ? { kind: "none" } : { kind: "anchor", id: decode(source.slice(1)) ?? "" };
-  if (/^data:image\/(?:png|jpeg|gif|webp|bmp|avif|svg\+xml)[;,]/i.test(source))
-    return image ? { kind: "data", url: source } : { kind: "none" };
   if (/^[a-z][a-z\d+.-]*:/i.test(source) || source.startsWith("//")) {
-    const external = image ? /^https?:/i.test(source) : /^(?:https?:|mailto:)/i.test(source);
+    // Images load only from the checkout: a web address could be the daemon's own
+    // `/api` route riding the browser cookie, or a tracker, and data images stay
+    // out as in the mod.
+    const external = !image && /^(?:https?:|mailto:)/i.test(source);
     return external ? { kind: "external", url: source } : { kind: "none" };
   }
   const end = source.search(/[?#]/);

@@ -23,18 +23,13 @@ async function openDoc(page: Page, name: string) {
 
 const body = (page: Page) => page.locator(".pane-host:not(.hidden) .reader-body");
 
-test("Markdown renders GFM, keeps HTML safe, and loads checkout and web images", async ({ page }) => {
-  // The web image is served here; one that fails keeps its alt text.
-  await page.route("https://example.com/remote.png", (route) =>
-    route.fulfill({
-      contentType: "image/png",
-      body: Buffer.from(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-        "base64",
-      ),
-    }),
-  );
-  await page.route("https://example.com/missing.png", (route) => route.fulfill({ status: 404 }));
+test("Markdown renders GFM, keeps HTML safe, and loads only checkout images", async ({ page }) => {
+  // Nothing in the document may reach the web: not images, SVG resources, or links.
+  const web: string[] = [];
+  await page.route("https://example.com/**", (route) => {
+    web.push(route.request().url());
+    return route.fulfill({ status: 404 });
+  });
   await openDoc(page, "guide.md");
   const doc = body(page).locator(".markdown-reader");
   await expect(doc.getByRole("heading", { name: "Guide", level: 1 })).toHaveAttribute("id", "user-content-guide");
@@ -47,12 +42,21 @@ test("Markdown renders GFM, keeps HTML safe, and loads checkout and web images",
   await expect(doc.locator("details summary")).toHaveText("More");
   await expect(doc.locator("script")).toHaveCount(0);
   expect(await page.evaluate(() => (window as { __pwned?: number }).__pwned)).toBeUndefined();
-  const remote = doc.getByRole("img", { name: "remote badge" });
-  await expect
-    .poll(() => remote.evaluate((image: HTMLImageElement) => (image.complete ? image.naturalWidth : 0)))
-    .toBe(1);
-  expect(await remote.getAttribute("referrerpolicy")).toBe("no-referrer");
-  await expect(doc.locator(".markdown-image-missing")).toHaveText("missing badge");
+  await expect(doc.locator(".markdown-image-missing")).toHaveText(["remote badge", "missing badge"]);
+  // Only HTML links keep an address; SVG links, image maps and SVG resources lose theirs.
+  const addressed = await doc.evaluate((root) =>
+    [...root.querySelectorAll("*")]
+      .filter((node) => [...node.attributes].some((attribute) => /(^|:)href$|usemap/.test(attribute.name)))
+      .map((node) => node.localName),
+  );
+  expect(addressed.every((name) => name === "a")).toBe(true);
+  await expect(doc.locator("map, area, image, feImage, [fill], img[src]:not([src^='blob:'])")).toHaveCount(0);
+  const before = page.url();
+  await doc.getByText("SVG link").click();
+  await doc.getByRole("img", { name: "mapped" }).click();
+  await page.waitForTimeout(300);
+  expect(page.url()).toBe(before);
+  expect(web).toEqual([]);
   await expect(doc.locator("pre[data-lang=ts] code")).toHaveText("const x = 1;");
   const pixel = doc.getByRole("img", { name: "pixel" });
   await expect

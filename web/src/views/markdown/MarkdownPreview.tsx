@@ -1,11 +1,10 @@
-//! Native Markdown reader. markdown-it builds the HTML and
-//! DOMPurify keeps the display subset: no scripts, forms, styles or page classes.
-//! Checkout images load through the daemon as the reader scrolls to them, data
-//! images show as they are, and web images load lazily without a referrer. Links open checkout files in the reader, external pages
-//! in the browser, and `#section` scrolls within the document.
+//! Native Markdown reader. markdown-it builds the HTML and `sanitize.ts` keeps the
+//! display subset, with addresses only on HTML links and images. Checkout images load
+//! through the daemon as the reader scrolls to them; web and data images do not load.
+//! Links open checkout files in the reader, external pages in the browser, and
+//! `#section` scrolls within the document. No click in the document navigates the app.
 
-import DOMPurify from "dompurify";
-import { createEffect, onCleanup } from "solid-js";
+import { createEffect, onSettled } from "solid-js";
 import { type AppContext, useApp } from "../../app/context";
 import { type FileTarget, isImage } from "../../app/services/files";
 import { describeError } from "../../protocol/wire";
@@ -17,45 +16,13 @@ import { canView } from "../files/fileTypes";
 import { imageUrl } from "../readers/ReaderImage";
 import { openReader } from "../readers/targets";
 import { renderMarkdown, resolveReference } from "./markdown";
+import { sanitizeMarkdown } from "./sanitize";
 import "./markdown.css";
 
 /** Ids get this prefix so a heading named "body" cannot shadow a page global. */
 const ID_PREFIX = "user-content-";
 /** Checkout images loading at once. */
 const IMAGE_CONCURRENCY = 2;
-
-let purifier: ReturnType<typeof DOMPurify> | undefined;
-function purify(): ReturnType<typeof DOMPurify> {
-  if (purifier) return purifier;
-  purifier = DOMPurify(window);
-  // Sources move aside while the document is still inert, so the browser fetches
-  // nothing before the preview has decided what each image may load.
-  purifier.addHook("afterSanitizeAttributes", (node) => {
-    if (node.nodeName !== "IMG") return;
-    const source = node.getAttribute("src");
-    node.removeAttribute("src");
-    if (source) node.setAttribute("data-source", source);
-  });
-  return purifier;
-}
-const PURIFY_CONFIG = {
-  RETURN_DOM_FRAGMENT: true as const,
-  SANITIZE_NAMED_PROPS: true,
-  FORBID_TAGS: [
-    "style",
-    "form",
-    "input",
-    "button",
-    "select",
-    "textarea",
-    "video",
-    "audio",
-    "source",
-    "picture",
-    "track",
-  ],
-  FORBID_ATTR: ["style", "class", "srcset", "background", "poster", "action", "formaction"],
-};
 
 export type CodeHighlighter = (code: string, language: string) => Promise<string | undefined>;
 
@@ -83,7 +50,7 @@ export function MarkdownPreview(props: PreviewProps) {
     ([text]) => {
       stopImages?.();
       stopCode?.();
-      root.replaceChildren(purify().sanitize(renderMarkdown(text), PURIFY_CONFIG) ?? "");
+      root.replaceChildren(sanitizeMarkdown(renderMarkdown(text)));
       drawTasks(root);
       stopImages = loadImages(app, root, props.target);
       paintCode();
@@ -99,10 +66,13 @@ export function MarkdownPreview(props: PreviewProps) {
     },
   );
 
+  // Every click on a link stays in the app: the reader decides where it leads.
   function onClick(event: MouseEvent): void {
-    const link = (event.target as Element | null)?.closest?.("a[href]");
-    if (!link || !root.contains(link) || event.button !== 0) return;
+    const link = (event.target as Element | null)?.closest?.("a");
+    if (!link || !root.contains(link)) return;
     event.preventDefault();
+    // Primary clicks follow; middle clicks (auxclick) only lose the browser's new tab.
+    if (event.type !== "click" || event.button !== 0) return;
     const reference = resolveReference(props.target.path, link.getAttribute("href") ?? "");
     if (reference.kind === "anchor") {
       const id = reference.id.startsWith(ID_PREFIX) ? reference.id : ID_PREFIX + reference.id;
@@ -135,12 +105,14 @@ export function MarkdownPreview(props: PreviewProps) {
     if (tip) link.setAttribute("title", tip);
   }
 
-  onCleanup(() => {
+  onSettled(() => () => {
     stopImages?.();
     stopCode?.();
     root?.replaceChildren();
   });
-  return <article class="markdown-reader" ref={root} onClick={onClick} onPointerOver={onPointerOver} />;
+  return (
+    <article class="markdown-reader" ref={root} onClick={onClick} onAuxClick={onClick} onPointerOver={onPointerOver} />
+  );
 }
 
 /** `[ ]` / `[x]` markers from the parser become read-only checkboxes. */
@@ -156,8 +128,8 @@ function drawTasks(root: HTMLElement): void {
 }
 
 /**
- * Load each image as it nears the viewport, at most two at a time. Object URLs and
- * pending reads die with the document; a remote image keeps its alt text.
+ * Load each checkout image as it nears the viewport, at most two at a time. Object URLs
+ * and pending reads die with the document; any other image keeps its alt text.
  */
 function loadImages(app: AppContext, root: HTMLElement, target: FileTarget): () => void {
   const urls: string[] = [];
@@ -213,17 +185,10 @@ function loadImages(app: AppContext, root: HTMLElement, target: FileTarget): () 
   for (const image of root.querySelectorAll<HTMLImageElement>("img[data-source]")) {
     const source = image.dataset.source ?? "";
     const reference = resolveReference(target.path, source, true);
-    if (reference.kind === "data") image.src = reference.url;
-    else if (reference.kind === "local" && isImage(reference.path)) {
+    if (reference.kind === "local" && isImage(reference.path)) {
       image.classList.add("markdown-image-pending");
       image.addEventListener("load", () => image.classList.remove("markdown-image-pending"), { once: true });
       observer.observe(image);
-    } else if (reference.kind === "external") {
-      // Web images load as the browser's own lazy images, without telling the host which page asked.
-      image.loading = "lazy";
-      image.referrerPolicy = "no-referrer";
-      image.onerror = () => unavailable(image, `Could not load ${source}`);
-      image.src = reference.url;
     } else unavailable(image, `Not an image in this checkout: ${source}`);
   }
   return () => {

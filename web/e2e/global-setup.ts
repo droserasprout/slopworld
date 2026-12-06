@@ -194,6 +194,15 @@ export default async function setup() {
         "",
         "![missing badge](https://example.com/missing.png)",
         "",
+        // Addresses past the preview's policy: none may load or navigate.
+        '<svg width="300" height="40"><a xlink:href="https://example.com/svg-link"><text y="20">SVG link</text></a>' +
+          '<image href="https://example.com/svg-image.png" width="1" height="1"/>' +
+          '<filter id="f"><feImage href="https://example.com/fe.png"/></filter>' +
+          '<rect width="1" height="1" fill="url(https://example.com/paint.svg#p)"/></svg>',
+        "",
+        '<img src="pixel.png" alt="mapped" usemap="#m"><map name="m">' +
+          '<area shape="rect" coords="0,0,300,300" href="https://example.com/area" alt="area link"></map>',
+        "",
         "![pixel](pixel.png) [Notes](../notes.md) [Top](#guide)",
         "",
         "```ts",

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { headingSlug, renderMarkdown, resolveReference } from "../src/views/markdown/markdown";
+import { attributeFate } from "../src/views/markdown/sanitize";
 
 describe("Markdown rendering", () => {
   it("keeps fenced code whitespace and names the language in a data attribute", () => {
@@ -52,19 +53,52 @@ describe("Markdown references", () => {
     expect(resolveReference("a.md", "../../etc/passwd")).toEqual({ kind: "none" });
   });
 
-  it("opens web and mail links outside, scrolls anchors, and loads web images", () => {
+  it("opens web and mail links outside and scrolls anchors, but loads images only from the checkout", () => {
     expect(resolveReference("a.md", "https://example.com")).toEqual({ kind: "external", url: "https://example.com" });
     expect(resolveReference("a.md", "mailto:a@b.c")).toEqual({ kind: "external", url: "mailto:a@b.c" });
     expect(resolveReference("a.md", "#install")).toEqual({ kind: "anchor", id: "install" });
-    expect(resolveReference("a.md", "https://example.com/x.png", true)).toEqual({
-      kind: "external",
-      url: "https://example.com/x.png",
-    });
-    expect(resolveReference("a.md", "mailto:a@b.c", true)).toEqual({ kind: "none" });
     expect(resolveReference("a.md", "javascript:alert(1)")).toEqual({ kind: "none" });
-    expect(resolveReference("a.md", "data:image/png;base64,AAAA", true)).toEqual({
-      kind: "data",
-      url: "data:image/png;base64,AAAA",
-    });
+    // A web image could be the daemon's own route riding the browser cookie.
+    for (const source of [
+      "https://example.com/x.png",
+      "http://127.0.0.1:7717/api/highlight/themes?command=/p/bat",
+      "//example.com/x.png",
+      "mailto:a@b.c",
+      "data:image/png;base64,AAAA",
+    ])
+      expect(resolveReference("a.md", source, true)).toEqual({ kind: "none" });
+    // A root-relative address is the checkout's root, never the daemon's.
+    expect(resolveReference("docs/a.md", "/api/x.png", true)).toEqual({ kind: "local", path: "api/x.png" });
+  });
+});
+
+describe("Markdown address policy", () => {
+  const HTML = "http://www.w3.org/1999/xhtml";
+  const SVG = "http://www.w3.org/2000/svg";
+
+  it("keeps addresses only on HTML links, and moves HTML image sources aside", () => {
+    expect(attributeFate(HTML, "a", "href", "https://example.com")).toBe("keep");
+    expect(attributeFate(HTML, "img", "src", "x.png")).toBe("defer");
+    expect(attributeFate(HTML, "img", "alt", "badge")).toBe("keep");
+    expect(attributeFate(HTML, "th", "align", "left")).toBe("keep");
+  });
+
+  it("drops SVG links, SVG resources, image maps and every other address", () => {
+    expect(attributeFate(SVG, "a", "xlink:href", "https://evil.example")).toBe("drop");
+    expect(attributeFate(SVG, "a", "href", "https://evil.example")).toBe("drop");
+    expect(attributeFate(SVG, "image", "href", "/api/highlight/themes")).toBe("drop");
+    expect(attributeFate(SVG, "feImage", "xlink:href", "https://t.example/p.gif")).toBe("drop");
+    expect(attributeFate(HTML, "area", "href", "https://evil.example")).toBe("drop");
+    expect(attributeFate(HTML, "img", "usemap", "#m")).toBe("drop");
+    expect(attributeFate(HTML, "blockquote", "cite", "https://t.example")).toBe("drop");
+    expect(attributeFate(HTML, "a", "ping", "https://t.example")).toBe("drop");
+    expect(attributeFate(HTML, "img", "srcset", "x.png 2x")).toBe("drop");
+  });
+
+  it("drops url() references outside the document but keeps fragment ones", () => {
+    expect(attributeFate(SVG, "rect", "fill", "url(https://t.example/p.svg#a)")).toBe("drop");
+    expect(attributeFate(SVG, "rect", "filter", "url( '/api/x.svg#f' )")).toBe("drop");
+    expect(attributeFate(SVG, "rect", "fill", "url(#gradient)")).toBe("keep");
+    expect(attributeFate(SVG, "rect", "fill", "red")).toBe("keep");
   });
 });
