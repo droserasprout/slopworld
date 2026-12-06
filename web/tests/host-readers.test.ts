@@ -50,10 +50,8 @@ describe("reader pane watchers (watchReaderPanes)", () => {
     fake.stop();
   });
 
-  // CONFIRMED product bug (review S17, C10-tests): `watchReaderPanes` skips a null layout
-  // as "restored or cleared", but closing the last pane is the only thing that makes the
-  // layout null, so closing a pager that is the only pane leaves its session running.
-  it.skip("closing the last pane, a pager, stops its session", async () => {
+  // Closing the last pane is the only thing that makes the layout null.
+  it("closing the last pane, a pager, stops its session", async () => {
     const fake = await setup(readerSession("pager-1"));
     const pane = fake.workspace.open("terminal", pagerProps("pager-1"));
     fake.workspace.close(pane);
