@@ -31,7 +31,7 @@ pub(crate) mod library;
 mod music;
 pub(crate) mod projects;
 pub(crate) mod stored_state;
-pub(crate) use library::{LibraryCatalog, LibraryMutation, LibraryRuntime};
+pub(crate) use library::{LibraryMutation, LibraryRuntime};
 pub(crate) mod boards;
 mod maintenance;
 pub(crate) mod startup;
@@ -50,7 +50,6 @@ pub(crate) struct Services {
     pub(crate) timers: timers::Timers,
     pub(crate) title_cache: Arc<crate::title::SummaryCache>,
     pub(crate) catalogs: catalogs::CatalogState,
-    pub(crate) library: LibraryCatalog,
     pub(crate) templates: AgentTemplates,
     pub(crate) client_preferences: client_preferences::Store,
     pub(crate) browser_sessions: browser_sessions::BrowserSessions,
@@ -100,7 +99,6 @@ impl Services {
             boards: boards::Store::new(data.join("boards.sqlite3")),
             timers: timers::Timers::new(data.join("timer-state.json")),
             catalogs: catalogs::CatalogState::new(None, None),
-            library: LibraryCatalog::default(),
             templates,
             browser_sessions: browser_sessions::BrowserSessions::new(
                 data.join("browser-sessions.json"),

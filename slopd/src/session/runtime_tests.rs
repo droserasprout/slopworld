@@ -33,7 +33,6 @@ pub(crate) fn test_manager_with_socket(
         crate::config::catalog::revision(&cfg_path).ok(),
     );
     let tmux = Tmux::new(socket);
-    let library_snapshot = config.library.clone();
     let workspace = Arc::new(crate::application::Workspace::from_transactions(
         configuration,
         cfg_path.with_extension("endpoint.toml"),
@@ -60,7 +59,7 @@ pub(crate) fn test_manager_with_socket(
     let application = Arc::new(application);
     let services = application.session_services();
     let storage = workspace.session_storage();
-    let manager = Arc::new(SessionRuntime {
+    Arc::new(SessionRuntime {
         frame_commit_pause: Mutex::new(None),
         scroll_capture_pause: Mutex::new(None),
         reader_attach_pause: Mutex::new(None),
@@ -92,9 +91,7 @@ pub(crate) fn test_manager_with_socket(
         terminal_resizes: Mutex::new(HashMap::new()),
         size_owners: Default::default(),
         worker_spawn: tokio::sync::Mutex::new(()),
-    });
-    manager.application.library.seed(library_snapshot);
-    manager
+    })
 }
 
 // Declared last in the fixture's lifetime: SessionRuntime resources no longer use it on drop.

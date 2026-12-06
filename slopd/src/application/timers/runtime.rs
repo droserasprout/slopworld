@@ -13,6 +13,17 @@ pub(super) struct Activation {
 pub(super) struct Runtime {
     pub(super) activations: BTreeMap<String, Activation>,
     pub(super) checked: Option<(u64, u64)>,
+    // Set when unreadable claim history was moved aside; status shows it for
+    // timers with no newer attempt.
+    pub(super) history_note: Option<String>,
+}
+
+/// Activation identity: the fields that decide when a timer runs.
+pub(super) fn same_schedule(a: &TimerCfg, b: &TimerCfg) -> bool {
+    a.enabled == b.enabled
+        && a.trigger == b.trigger
+        && a.schedule == b.schedule
+        && a.timezone == b.timezone
 }
 
 impl Runtime {
@@ -28,11 +39,14 @@ impl Runtime {
                 continue;
             };
             retained.insert(item.name.clone());
-            if self
+            // Only schedule edits re-arm. Payload edits (prompt, target, project or
+            // Library renames) keep the anchor, so a one-shot cannot fire again.
+            if let Some(active) = self
                 .activations
-                .get(&item.name)
-                .is_some_and(|a| a.config == timer)
+                .get_mut(&item.name)
+                .filter(|a| same_schedule(&a.config, &timer))
             {
+                active.config = timer;
                 continue;
             }
             match Trigger::parse(&timer) {

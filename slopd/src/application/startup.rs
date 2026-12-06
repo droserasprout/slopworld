@@ -17,9 +17,6 @@ pub(crate) async fn start_sessions(
         .music
         .configure_output(authority.read_config().await.daemon.audio_output.clone())
         .await;
-    services
-        .library
-        .seed(authority.read_config().await.library.clone());
     let workspace = Arc::new(super::Workspace::new(storage, crate::endpoint::path()));
     let host_records = super::HostRecords::new(workspace.clone(), authority.clone());
     let manager = SessionRuntime::new(
