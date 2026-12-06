@@ -133,9 +133,12 @@ function ProjectEditor(props: {
     void readBoard.run(
       async () => {
         requireConnection(hub, generation);
-        const catalog = await hub.call("boards", "GET");
+        // The boards service owns the catalog; a fresh read here reaches every board view.
+        await boards.catalog.refresh();
         requireConnection(hub, generation);
-        return catalog.boards.find(({ id }) => id === existing.id);
+        const failure = boards.catalog.error.get();
+        if (failure) throw new Error(failure);
+        return boards.catalog.value.get()?.boards.find(({ id }) => id === existing.id);
       },
       (current) => {
         originalBoard = current;

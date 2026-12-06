@@ -193,15 +193,8 @@ function removePreset(
   confirmDialog(
     message,
     () => {
-      const {
-        hub,
-        services: {
-          launchCatalog: { presets },
-        },
-      } = app;
-      void hub
-        .call("preset", "DELETE", { params: { kind, name } })
-        .then(() => presets.refresh())
+      void app.services.launchCatalog
+        .removePreset(kind, name)
         .catch((error) => fail(source === "override" ? "Reset" : "Remove", error));
     },
     true,
