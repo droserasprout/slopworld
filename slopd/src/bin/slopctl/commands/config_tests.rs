@@ -133,3 +133,51 @@ fn config_get_preserves_token_redaction() {
     .unwrap();
     assert!(server.join().unwrap().unwrap().contains("GET /api/config "));
 }
+
+#[test]
+fn token_values_are_refused_on_the_command_line_and_read_from_the_prompt() {
+    let set = |value: &str| ConfigArgs::Set {
+        key: "daemon.token".into(),
+        value: value.into(),
+    };
+    let unreachable = Endpoint {
+        url: "http://127.0.0.1:0".into(),
+        token: "unused".into(),
+        source: None,
+    };
+    let error = run_with(&unreachable, "host", true, set("argv-secret"), || {
+        panic!("a literal value must not prompt")
+    })
+    .unwrap_err();
+    assert!(error.contains("Pass - instead"), "{error}");
+    assert!(!error.contains("argv-secret"), "{error}");
+    let error = run_with(&unreachable, "host", true, set("-"), || Ok(" ".into())).unwrap_err();
+    assert!(error.contains("cannot be empty"), "{error}");
+
+    let (endpoint, server) = serve_sequence(vec![
+        (
+            "200 OK",
+            json!({"values": {"daemon": {"token": "<redacted>"}}}).to_string(),
+        ),
+        ("200 OK", json!({"ok": true}).to_string()),
+    ]);
+    run_with(&endpoint, "host", true, set("-"), || {
+        Ok("prompted-secret".into())
+    })
+    .unwrap();
+    let requests = server.join().unwrap().unwrap();
+    assert!(
+        requests.contains(r#""token":"prompted-secret""#),
+        "{requests}"
+    );
+    assert!(
+        requests.contains(r#""paths":["daemon.token"]"#),
+        "{requests}"
+    );
+
+    // Other settings keep a literal dash.
+    assert_eq!(
+        secret_value("daemon.bind", "-".into(), || panic!("no prompt")).unwrap(),
+        "-"
+    );
+}

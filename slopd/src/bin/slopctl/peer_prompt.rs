@@ -3,7 +3,12 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::AsFd;
 
 pub(super) fn read_key() -> Result<String, String> {
-    eprint!("Peer key: ");
+    read_secret("Peer key")
+}
+
+/// Read one secret line from the terminal without echo, or from piped stdin.
+pub(crate) fn read_secret(label: &str) -> Result<String, String> {
+    eprint!("{label}: ");
     io::stderr()
         .flush()
         .map_err(|_error| "writing key prompt".to_owned())?;
