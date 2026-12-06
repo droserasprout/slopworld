@@ -89,6 +89,10 @@
   gap: var(--space-3);
   min-width: min(100%, 48rem);
 }
+.jukebox-history-search {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
 .jukebox-history-location {
   flex: 1 1 auto;
   min-width: 0;
