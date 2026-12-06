@@ -112,6 +112,7 @@ def api_routes(files: dict[Path, str] | None = None) -> list[Route]:
                 'root_routes',
                 'root_io_routes',
                 'followup_routes',
+                'worker_routes',
                 'scoped_routes',
                 'shared_routes',
                 'board_routes',

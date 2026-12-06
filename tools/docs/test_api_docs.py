@@ -23,6 +23,7 @@ def test_unknown_route_family_fails() -> None:
         ('root_io_routes', 'root-only'),
         ('scoped_routes', 'scoped'),
         ('followup_routes', 'scoped'),
+        ('worker_routes', 'scoped'),
     ],
 )
 def test_route_families_retain_explicit_access_labels(family: str, scope: str) -> None:
