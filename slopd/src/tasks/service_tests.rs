@@ -828,6 +828,38 @@ fn followup_reopens_a_finished_task_for_a_full_worker_cycle() {
 }
 
 #[test]
+fn worker_exit_after_an_untaken_followup_reopen_restores_the_result() {
+    let mut f = Fixture::new();
+    let task = finished_worker_task(&mut f);
+    f.tasks
+        .reopen_for_followup(&task.id, "worker", "host")
+        .unwrap();
+    f.tasks
+        .fail_worker(&task.id, "worker", "worker session stopped".into())
+        .unwrap();
+    let kept = Tasks::load_records(&f.root)
+        .unwrap()
+        .get("host", &task.id)
+        .unwrap();
+    assert_eq!(kept.status, Status::Done);
+    assert_eq!(kept.note.as_deref(), Some("first"));
+    assert_eq!(kept.history, task.history);
+    // Once the worker took the reopened task, an exit fails it as usual.
+    f.tasks
+        .reopen_for_followup(&task.id, "worker", "host")
+        .unwrap();
+    f.tasks
+        .update("worker", "worker", &task.id, Status::Accepted, None)
+        .unwrap();
+    let failed = f
+        .tasks
+        .fail_worker(&task.id, "worker", "worker session stopped".into())
+        .unwrap()
+        .unwrap();
+    assert_eq!(failed.status, Status::Failed);
+}
+
+#[test]
 fn followup_reopen_leaves_open_tasks_and_checks_the_recipient() {
     let mut f = Fixture::new();
     let task = finished_worker_task(&mut f);

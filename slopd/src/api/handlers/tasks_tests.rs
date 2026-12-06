@@ -1159,6 +1159,36 @@ async fn generic_task_updates_obey_cancellation_policy() {
 }
 
 #[tokio::test]
+async fn only_the_sender_or_root_may_reopen_a_finished_task_with_a_followup() {
+    let m = mailbox_manager();
+    {
+        let mut cfg = m.config_authority.write().await;
+        for session in &mut cfg.sessions {
+            session.project = "repo".into();
+            session.permissions =
+                serde_json::from_value(serde_json::json!({"followup":"project_agents"})).unwrap();
+        }
+    }
+    m.sessions.sync_from_config().await;
+    let task = mailbox_task(&m, "alice", "bob", "project work")
+        .await
+        .unwrap();
+    // A same-project session may deliver the text but not reopen alice's task.
+    let other = worker_tasks::followup_destination(&m, &scoped("carol"), "carol", &task.id)
+        .await
+        .unwrap();
+    assert!(!other.may_reopen);
+    let sender = worker_tasks::followup_destination(&m, &scoped("alice"), "alice", &task.id)
+        .await
+        .unwrap();
+    assert!(sender.may_reopen);
+    let root = worker_tasks::followup_destination(&m, &Cap::Root, "host", &task.id)
+        .await
+        .unwrap();
+    assert!(root.may_reopen);
+}
+
+#[tokio::test]
 async fn project_task_actions_use_current_policy_and_preserve_recipient_transition_rules() {
     let m = mailbox_manager();
     {

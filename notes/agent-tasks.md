@@ -52,7 +52,10 @@ with another terminal status. A follow-up is the sender's explicit reopen: the s
 moves a finished task to `queued` (history records the follow-up sender) inside the
 owned delivery operation, before submission, so the worker can accept, progress and
 finish it again and `task wait` blocks for the new result. Failed delivery restores
-the previous result unless the task changed meanwhile.
+the previous result unless the task changed meanwhile. Only the sender or root reopens;
+another caller's follow-up leaves the status alone. Worker exit or stop while the reopen
+is still the latest update (the worker never took it) restores the previous result
+instead of failing it.
 Cancellation preserves the latest result note and prevents subsequent recipient
 updates. It does not stop the process.
 

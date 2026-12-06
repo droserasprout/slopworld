@@ -100,16 +100,26 @@ pub(crate) async fn followup_target(
 ) -> Result<String, OperationError> {
     followup_destination(m, cap, caller, id)
         .await
-        .map(|(name, _)| name)
+        .map(|destination| destination.name)
 }
 
-/// Resolve the worker session name and the recipient identity the task records.
-async fn followup_destination(
+/// Where a follow-up goes and whether it may reopen a finished task.
+pub(crate) struct FollowupDestination {
+    pub(crate) name: String,
+    /// The recipient identity the task records.
+    pub(crate) recipient: String,
+    /// Only the task's sender (or root) reopens a finished task. Other callers with
+    /// follow-up permission deliver the text and leave the task's status alone.
+    pub(crate) may_reopen: bool,
+}
+
+/// Resolve the worker session, the recipient identity, and the caller's reopen right.
+pub(crate) async fn followup_destination(
     m: &Application,
     cap: &Cap,
-    _caller: &str,
+    caller: &str,
     id: &str,
-) -> Result<(String, String), OperationError> {
+) -> Result<FollowupDestination, OperationError> {
     let task = m
         .sessions
         .task_store()
@@ -152,7 +162,16 @@ async fn followup_destination(
     if cfg.state_id != task.to_id {
         return Err(err(Failure::Forbidden, "Worker identity changed."));
     }
-    Ok((target.name, task.to_id))
+    let may_reopen = cap.may_create()
+        || m.sessions
+            .task_participant(caller)
+            .await
+            .is_ok_and(|caller| caller.identity == task.from_id);
+    Ok(FollowupDestination {
+        name: target.name,
+        recipient: task.to_id,
+        may_reopen,
+    })
 }
 
 pub(crate) async fn followup(
@@ -195,19 +214,31 @@ pub(crate) async fn followup(
         .session_request(async {
             validate_credentials()?;
             let sender = principal(cap, requested_caller.as_deref())?;
-            let (_, recipient) = followup_destination(m, cap, &sender, &id).await?;
+            let destination = followup_destination(m, cap, &sender, &id).await?;
             let (sessions, id, body) = (m.sessions.clone(), id.clone(), body.clone());
-            // A follow-up is an explicit reopen: a finished task returns to `queued`
-            // before the text reaches the worker, so the worker's accept, progress and
-            // finish cycle and the sender's `task wait` see an open task. Failed
-            // delivery undoes the reopen unless the task changed meanwhile.
+            // A sender's follow-up is an explicit reopen: a finished task returns to
+            // `queued` before the text reaches the worker, so the worker's accept,
+            // progress and finish cycle and the sender's `task wait` see an open task.
+            // Failed delivery undoes the reopen unless the task changed meanwhile.
             m.sessions
                 .owned_session_operation(async move {
-                    let task_id = id.clone();
-                    let reopened = sessions
-                        .task_store()
-                        .run(move |tasks| tasks.reopen_for_followup(&task_id, &recipient, &sender))
-                        .await?;
+                    let reopened = if destination.may_reopen {
+                        let (task_id, recipient) = (id.clone(), destination.recipient);
+                        sessions
+                            .task_store()
+                            .run(move |tasks| {
+                                tasks.reopen_for_followup(&task_id, &recipient, &sender)
+                            })
+                            .await?
+                    } else {
+                        None
+                    };
+                    // The worker prompt arrived once at spawn. Tell the worker that this
+                    // message reopened its task, so it reports a result again.
+                    let body = match &reopened {
+                        Some(_) => reopened_followup_text(&body, &id),
+                        None => body,
+                    };
                     let delivered = sessions.submit_followup(&target, &body).await;
                     if delivered.is_err()
                         && let Some(reopened) = reopened
@@ -228,6 +259,15 @@ pub(crate) async fn followup(
                 .map_err(|e| err(Failure::Invalid, e))
         })
         .await
+}
+
+/// Follow-up text plus the fixed reopen notice. Plain text only: the delivery
+/// check that refused control characters ran on the caller's text.
+pub(crate) fn reopened_followup_text(body: &str, id: &str) -> String {
+    format!(
+        "{body}\n\n(This follow-up reopened task {id}. Report the result again with \
+         `slopctl task finish --id {id} \"result\"` or `slopctl task fail --id {id} \"reason\"`.)"
+    )
 }
 
 pub(crate) async fn cancel(

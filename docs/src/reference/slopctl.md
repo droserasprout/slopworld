@@ -86,10 +86,13 @@ Use `slopctl task list` to find work.
 Use `slopctl task followup --id ID "message"` to send a follow-up to a
 running interactive worker. The parent must have follow-up permission. The worker receives the message
 verbatim. A follow-up to an unfinished task leaves its status and history unchanged.
-A follow-up to a finished (`done` or `failed`) task reopens it as `queued`, so the
-worker can `accept`, `progress` and `finish` it again and `task wait ID` blocks until
-the revised result. If delivery fails, the finished result is restored. Delivery
-requires a running agent.
+When the task's sender follows up on a finished (`done` or `failed`) task, the task
+reopens as `queued`, so the worker can `accept`, `progress` and `finish` it again and
+`task wait ID` blocks until the revised result. The message then ends with a short
+notice that names the task and the `finish` and `fail` commands. If delivery fails, or
+the worker stops or exits before it updates the reopened task, the finished result is
+restored. A follow-up from another session with follow-up permission does not reopen
+the task. Delivery requires a running agent.
 Use `slopctl task cancel ID` to cancel a task. Parents with task cancellation permission can cancel their unfinished
 worker tasks, including working tasks; ordinary recipients can cancel queued or
 accepted tasks. Cancellation does not stop the worker process.

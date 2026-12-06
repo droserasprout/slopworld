@@ -30,12 +30,27 @@ pub(crate) struct TaskStamp {
     incarnation: u64,
 }
 
+/// History note of a follow-up reopen. Worker-exit handling recognizes it.
+const REOPEN_NOTE: &str = "Reopened by a follow-up.";
+
 /// A finished task reopened by a follow-up, kept to undo the reopen when delivery fails.
 pub(crate) struct Reopened {
     previous: Task,
     order: u64,
     incarnation: u64,
     history: usize,
+}
+
+/// The latest update is a follow-up reopen of a `done`/`failed` result, and no
+/// recipient update followed it.
+fn untaken_reopen(task: &Task) -> bool {
+    let [.., result, reopen] = task.history.as_slice() else {
+        return false;
+    };
+    task.status == Status::Queued
+        && reopen.status == Status::Queued
+        && reopen.note.as_deref() == Some(REOPEN_NOTE)
+        && matches!(result.status, Status::Done | Status::Failed)
 }
 
 struct Entry {
@@ -324,11 +339,7 @@ impl Tasks {
         let previous = entry.task.clone();
         let (order, incarnation) = (entry.order, entry.incarnation);
         let mut task = previous.clone();
-        task.record_update(
-            sender.into(),
-            Status::Queued,
-            Some("Reopened by a follow-up.".into()),
-        );
+        task.record_update(sender.into(), Status::Queued, Some(REOPEN_NOTE.into()));
         let history = task.history.len();
         self.persist(task, order)?;
         Ok(Some(Reopened {
@@ -427,6 +438,20 @@ impl Tasks {
         let order = entry.order;
         if task.status.is_terminal() {
             return Ok(Some(task));
+        }
+        // A follow-up reopened a finished task and the worker never took it again:
+        // undo the reopen instead of failing the result the worker already gave.
+        if untaken_reopen(&task) {
+            task.history.pop();
+            let result = task
+                .history
+                .last()
+                .cloned()
+                .context("missing reopened result")?;
+            task.status = result.status;
+            task.note = result.note;
+            task.updated_ms = result.timestamp_ms;
+            return self.persist(task, order).map(Some);
         }
         task.record_update("slopd".into(), Status::Failed, Some(note));
         self.persist(task, order).map(Some)
