@@ -188,6 +188,22 @@ function fieldError(field: ConfigField, value: string): string | undefined {
   return field.validate?.(text);
 }
 
+/**
+ * Rewrite edited whole numbers as the daemon stores them (" 040" saves as 40), so the
+ * form shows the saved value and the accepted base matches the daemon's reread: a raw
+ * base would mark the next edit of the field as a conflict. Text that is not a number
+ * stays for validation to report.
+ */
+export function normalizeNumberEdits(draft: Draft, fields: readonly ConfigField[]): void {
+  for (const [path, value] of Object.entries(draft.changes())) {
+    if (fields.find((field) => field.path === path)?.kind !== "number") continue;
+    const text = value.trim();
+    if (!/^\d+$/.test(text)) continue;
+    const stored = BigInt(text).toString();
+    if (stored !== value) draft.edit(path, stored);
+  }
+}
+
 export function DraftEditor(props: {
   draft: Draft;
   fields: readonly ConfigField[];
@@ -228,15 +244,10 @@ export function DraftEditor(props: {
   const save = async () => {
     const generation = props.hub.generation;
     const draft = props.draft;
+    if (draft.saving.get() || reloading() || !props.connected() || !props.loaded()) return;
+    normalizeNumberEdits(draft, props.fields);
     const changes = draft.changes();
-    if (
-      draft.saving.get() ||
-      reloading() ||
-      !props.connected() ||
-      !props.loaded() ||
-      (!props.create && !Object.keys(changes).length)
-    )
-      return;
+    if (!props.create && !Object.keys(changes).length) return;
     if (props.fields.some(validation)) return;
     const request = ++revision;
     const current = () => request === revision && generation === props.hub.generation;
