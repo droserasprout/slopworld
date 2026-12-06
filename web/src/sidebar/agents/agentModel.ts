@@ -48,6 +48,20 @@ export const resumableAgent = (s: SessionView) =>
   !s.runtime?.autoResumePending &&
   s.launch?.resumeSupported === true;
 
+/**
+ * The daemon's session name rule (`session/validation.rs` `check_name`): names are tmux
+ * targets, so no whitespace, control characters, `:` or `.`, no target sigil first,
+ * no `* ? [` and no trailing `;`. Empty names are the caller's own message.
+ */
+export function sessionNameError(name: string): string | null {
+  if (!name) return null;
+  if (/[\s\p{Cc}:.]/u.test(name)) return "Enter a session name without whitespace, colon, or period.";
+  if (/^[$@%=!~+\-{]/.test(name) || /[*?[]/.test(name) || name.endsWith(";")) {
+    return "Start the session name with a letter or digit, and do not use * ? [ or a trailing semicolon.";
+  }
+  return null;
+}
+
 export function labelError(label: string): string | null {
   return [...label.trim()].length > 60 ? "Use at most 60 characters." : null;
 }

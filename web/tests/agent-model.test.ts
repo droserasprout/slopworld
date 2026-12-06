@@ -12,6 +12,7 @@ import {
   processName,
   resumableAgent,
   rowSummary,
+  sessionNameError,
   shellAgent,
   statusBits,
 } from "../src/sidebar/agents/agentModel";
@@ -49,6 +50,16 @@ describe("Agent actions and row labels", () => {
       { worker: { enabled: true } },
     ]) {
       expect(resumableAgent(create(SessionViewSchema, { launch: { resumeSupported: true }, ...extra }))).toBe(false);
+    }
+  });
+
+  it("checks session names with the daemon's tmux-target rule", () => {
+    for (const ok of ["BotOne", "bot-1", "7up", "a;b", "", "ünï"]) expect(sessionNameError(ok)).toBeNull();
+    for (const bad of ["Bot One", "a:b", "a.b", "tab\there", "bell\u0007"]) {
+      expect(sessionNameError(bad)).toContain("without whitespace");
+    }
+    for (const bad of ["-flag", "$1", "@w", "%p", "=x", "!x", "~x", "+x", "{x", "a*", "a?", "a[b", "end;"]) {
+      expect(sessionNameError(bad)).toContain("letter or digit");
     }
   });
 
