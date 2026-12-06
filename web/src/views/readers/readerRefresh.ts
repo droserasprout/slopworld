@@ -95,6 +95,12 @@ export function watchReaderFiles(app: AppContext): () => void {
     const list = probes(app);
     const live = new Set(list.map(({ identity }) => identity));
     for (const identity of stamps.keys()) if (!live.has(identity)) stamps.delete(identity);
+    // A closed pane's revision has no reader left to reload.
+    const layout = app.workspace.layout.get();
+    const revisions = readerRevisions.get();
+    const open = [...revisions.keys()].filter((paneId) => layout && findPane(layout, paneId));
+    if (open.length < revisions.size)
+      readerRevisions.set(new Map(open.map((paneId) => [paneId, revisions.get(paneId)!])));
     for (const probe of list) {
       if (!app.hub.connected) return;
       await check(probe);
