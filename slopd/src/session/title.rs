@@ -176,8 +176,7 @@ fn title_agent(cfg: &Config, session: &SessionCfg) -> Option<TitleAgent> {
             .into_iter()
             .next()?
     } else {
-        // Variants keep their app's title behavior.
-        crate::presets::app_name(&command).to_string()
+        command
     };
     match Path::new(&executable).file_name()?.to_str()? {
         "codex" => Some(TitleAgent::Codex),

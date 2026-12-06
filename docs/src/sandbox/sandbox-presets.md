@@ -56,41 +56,51 @@ The daemon omits ordinary preset binds when their host paths do not exist.
 `cache` directories are created at launch; previewing a preset does not create them. A `private` bind can use
 an existing session copy when its host path is missing.
 
-## App variants
+## App features
 
-An app preset can define named variants that override its launch fields. Select
-one as `app/variant`; the bare app name runs the root command unchanged.
+An app preset can define features: named pieces of launch tuning that are on unless
+`enabled = false`. Toggle them under **Settings > Apps**; copy a system app to user
+presets first.
 
 ```toml
 name = "my-agent"
 kind = "agent"
 cmd = "my-agent"
 sandbox = ["my-agent"]
+settings_flag = "--settings"
 
-[[variants]]
-name = "recommended"
+[[features]]
+name = "quiet"
+description = "No startup banner"
 args = "--quiet"
+
+[[features]]
+name = "privacy"
+enabled = false
+settings = '{"telemetry":false}'
 ```
 
-`cmd` replaces the root command line, `args` appends to it, and `description`
-replaces the description. Variants inherit `kind` and `sandbox`. The agent editor
-shows apps with variants as a nested menu, with `recommended` first.
+The daemon launches `cmd`, then the `args` of each enabled feature in order. `settings`
+is a JSON object in the CLI's own format: the daemon merges the settings of all
+enabled features and passes them once after `settings_flag`. Objects merge by key and
+lists are joined. Two enabled features that set the same value differently are
+rejected when the preset is saved or loaded. With every feature disabled, the app
+runs `cmd` unchanged.
 
-The supplied `codex` and `claude` apps run vanilla CLIs. Their `recommended`
-variants, the default for new agents, add SlopWorld tuning:
+The supplied `codex` and `claude` apps carry SlopWorld tuning as features:
 
-- **Codex** adds `--yolo`, keeps the transcript inline, and turns off decorative
-  effects. The root keeps `--no-daemon` because SlopWorld owns the session lifecycle.
-- **Claude Code** passes `--settings` to select the classic renderer, reduced motion,
-  and no spinner tips. It also turns off telemetry, error reporting, and session
-  quality surveys, and removes Claude attribution (`Co-Authored-By` trailers, PR
-  footers, and session links) from commits and pull requests. These flag settings
-  override `/tui fullscreen` and the shared and private settings files.
+- **Codex**: `auto-approve` adds `--yolo`, `inline-transcript` keeps the transcript
+  inline, and `calm-ui` turns off decorative effects. The command itself keeps
+  `--no-daemon` because SlopWorld owns the session lifecycle.
+- **Claude Code**: `inline-transcript` selects the classic renderer, `calm-ui` sets
+  reduced motion and no spinner tips, `privacy` turns off telemetry, error reporting,
+  and session quality surveys, and `no-attribution` removes Claude attribution
+  (`Co-Authored-By` trailers, PR footers, and session links) from commits and pull
+  requests. These flag settings override `/tui fullscreen` and the shared and
+  private settings files.
 
-Either way, the transcript stays in terminal scrollback, so SlopWorld scrolls,
-selects, and copies it. Agents and machine defaults saved by earlier versions with
-`codex` or `claude` move to the `recommended` variant once. Restart running agents
-to apply a changed command.
+With `inline-transcript`, the transcript stays in terminal scrollback, so SlopWorld
+scrolls, selects, and copies it. Restart running agents to apply a changed command.
 
 ## Global preset and composition
 

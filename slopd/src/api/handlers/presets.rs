@@ -76,8 +76,11 @@ pub(crate) fn command_json(
         "source": builtins.source(PresetKind::AppPresets, &c.name, users).as_str(),
         "description": c.description,
         "cmd": c.cmd,
+        // The command line a launch runs, with enabled features flattened in.
+        "launch_cmd": c.launch_cmd(),
         "sandbox": c.sandbox,
-        "variants": c.variants,
+        "settings_flag": c.settings_flag,
+        "features": c.features,
     })
 }
 
@@ -116,13 +119,18 @@ pub(crate) async fn update_preset(
     if name.trim().is_empty() {
         return Err(err(StatusCode::BAD_REQUEST, "Enter a preset name."));
     }
-    let mut definition = match (kind, body.definition) {
+    // The path names the preset. Editors omit the body name, so it is applied
+    // before decoding, where the domain model requires one.
+    let definition = match (kind, body.definition) {
         (PresetKind::SandboxPresets, Some(wire::preset_request::Definition::Sandbox(mut p))) => {
             p.source = None;
+            p.name = Some(name);
             crate::presets::PresetDefinition::Sandbox(Box::new(domain(p)?))
         }
         (PresetKind::AppPresets, Some(wire::preset_request::Definition::Command(mut p))) => {
             p.source = None;
+            p.launch_cmd = None;
+            p.name = Some(name);
             crate::presets::PresetDefinition::Command(Box::new(domain(p)?))
         }
         _ => {
@@ -132,10 +140,6 @@ pub(crate) async fn update_preset(
             ));
         }
     };
-    match &mut definition {
-        crate::presets::PresetDefinition::Sandbox(preset) => preset.name = name,
-        crate::presets::PresetDefinition::Command(preset) => preset.name = name,
-    }
     tokio::task::spawn_blocking(move || crate::presets::validate_and_save(&definition))
         .await
         .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, error))?

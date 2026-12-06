@@ -4,10 +4,6 @@ use std::{hint::black_box, time::Instant};
     dead_code,
     reason = "only screen events are benchmarked from the full schema"
 )]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "benchmark the generated wire types as emitted by prost"
-)]
 mod wire {
     include!(concat!(env!("OUT_DIR"), "/slopworld.rs"));
 }

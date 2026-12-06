@@ -554,12 +554,12 @@ describe("renderer and latency", () => {
 
 describe("image paste admission", () => {
   const agent = (commandPreset: string, host = false) => ({ host, launch: { commandPreset } });
-  it("follows the command preset's app, not the resolved command line", () => {
-    expect(acceptsImagePaste(agent("claude/recommended"))).toBe(true);
+  it("follows the command preset, not the resolved command line", () => {
+    expect(acceptsImagePaste(agent("claude"))).toBe(true);
     expect(acceptsImagePaste(agent("codex"))).toBe(true);
-    const launch = { commandPreset: "claude/recommended", agent: "/usr/bin/claude --flag" };
+    const launch = { commandPreset: "claude", agent: "/usr/bin/claude --flag" };
     expect(acceptsImagePaste({ host: false, launch })).toBe(true);
-    expect(acceptsImagePaste(agent("aider/default"))).toBe(false);
+    expect(acceptsImagePaste(agent("aider"))).toBe(false);
   });
   it("never sends an image to a host shell or an unknown session", () => {
     expect(acceptsImagePaste(agent("claude", true))).toBe(false);

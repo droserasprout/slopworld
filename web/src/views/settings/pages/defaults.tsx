@@ -14,13 +14,7 @@ export function CommandDefaultsSettings() {
     (catalog()?.commands ?? []).flatMap((preset) => {
       const name = preset.name;
       if (!name || preset.kind !== kind) return [];
-      return [
-        { value: name, label: name },
-        ...preset.variants.map((variant) => ({
-          value: `${name}/${variant.name}`,
-          label: `${name}/${variant.name}`,
-        })),
-      ];
+      return [{ value: name, label: name }];
     });
   const fields: readonly ConfigField[] = [
     { path: "defaults.agent", label: "Agent", options: choices("agent"), custom: true },

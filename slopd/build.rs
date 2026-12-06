@@ -89,6 +89,7 @@ fn protobuf() -> std::io::Result<()> {
         "#[derive(serde::Serialize, serde::Deserialize)] #[serde(default, deny_unknown_fields)]",
     );
     config.boxed(".slopworld.PresetRequest.definition.sandbox");
+    config.boxed(".slopworld.PresetRequest.definition.command");
     config.enum_attribute(".", "#[derive(serde::Serialize, serde::Deserialize)]");
     let files = config.load_fds(&["../shared/slopworld.proto"], &["../shared"])?;
     for file in &files.file {

@@ -1,4 +1,6 @@
-import { expect, keepSharedPreferences, test } from "./fixtures";
+import { fromBinary } from "@bufbuild/protobuf";
+import { PresetsReplySchema } from "../src/protocol/gen/slopworld_pb";
+import { cleaned, expect, keepSharedPreferences, test } from "./fixtures";
 
 test("Settings changes reach a second device while the layout and sidebar stay local", async ({ browser, page }) => {
   const url = process.env.SLOPWORLD_E2E_URL!;
@@ -79,4 +81,37 @@ test("a second press on the top bar's Jukebox or Settings button closes what the
   await expect(colorMode).toBeVisible();
   await settings.click();
   await expect(colorMode).toBeHidden();
+});
+
+test("disabling an app feature removes its tuning from the launch command line", async ({ page, request }) => {
+  const url = process.env.SLOPWORLD_E2E_URL!;
+  const preset = `${url}/api/presets/app_presets/codex`;
+  const headers = { "content-type": "application/x-protobuf" };
+  const launch = async () => {
+    const reply = await request.get(`${url}/api/presets`);
+    return fromBinary(PresetsReplySchema, await reply.body()).commands.find(({ name }) => name === "codex")?.launchCmd;
+  };
+  await page.goto(url);
+  await expect(page.locator(".status")).toHaveText("connected");
+  try {
+    expect(await launch()).toContain("--yolo");
+    await page.keyboard.press("Control+Backquote");
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    await palette.getByRole("textbox").fill("Settings: Apps");
+    await palette.getByText(/^Settings: .*Apps$/).click();
+    await page.getByRole("button", { name: "System presets", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: "codex", exact: true }).click();
+    // A system app shows its features read-only until it is copied.
+    await expect(page.getByRole("checkbox", { name: /^auto-approve/ })).toBeDisabled();
+    await page.getByRole("button", { name: "Copy to user", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
+    const toggle = page.getByRole("checkbox", { name: "auto-approve", exact: true });
+    await expect(toggle).toBeChecked();
+    await toggle.uncheck();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(launch).not.toContain("--yolo");
+    expect(await launch()).toContain("tui.fullscreen_transcript=false");
+  } finally {
+    await cleaned(await request.delete(preset, { headers }));
+  }
 });

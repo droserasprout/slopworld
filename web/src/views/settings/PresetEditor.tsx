@@ -19,14 +19,6 @@ import type { Fields } from "./draft";
 import { presetHierarchy } from "./presetHierarchy";
 import { presetWarning } from "./presetWarnings";
 
-/** A read-only preset that lives inside another, with the rows its view shows. */
-export interface NestedPreset {
-  readonly name: string;
-  readonly rows: readonly { label: string; value: string; mono?: boolean }[];
-}
-
-const NESTED = "/";
-
 /** A preset to select when its page opens, as the Library's Edit asks (`ModOptions.OpenSandboxPreset`). */
 export const presetRequest = new Value<{ kind: "sandbox_presets" | "app_presets"; name: string } | null>(null);
 
@@ -78,14 +70,6 @@ export function PresetEditor<T extends Preset>(props: {
   fields: readonly ConfigField[];
   fieldsOf: (entry: T | undefined) => Fields;
   definition: (entry: T | undefined, fields: Fields) => Definition;
-  /**
-   * Presets nested under an entry, such as an app's launch variants (`app/variant`).
-   * An entry with any opens a submenu in the selector: nested presets first, then the
-   * entry itself as `bareLabel`. A nested preset is shown read-only; it is edited
-   * through its parent.
-   */
-  nested?: (entry: T) => readonly NestedPreset[];
-  bareLabel?: string;
 }) {
   const {
     hub,
@@ -98,10 +82,7 @@ export function PresetEditor<T extends Preset>(props: {
   const error = useValue(presets.error);
   const status = useValue(hub.status);
   const newPreset = useValue(props.newPreset);
-  // `app` or `app/variant`; actions and drafts always use the parent name.
-  const [choice, select] = createSignal("");
-  const selected = () => choice().split(NESTED)[0]!;
-  const nestedName = () => (choice().includes(NESTED) ? choice().slice(choice().indexOf(NESTED) + 1) : "");
+  const [selected, select] = createSignal("");
   const [newNames, setNewNames] = createSignal<string[]>([]);
   const [actionError, setActionError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
@@ -138,20 +119,7 @@ export function PresetEditor<T extends Preset>(props: {
         if (!entry.name) return [];
         const warning = catalogWarning(entry.name);
         const label = `${"  ".repeat(depth)}${entry.name}`;
-        const nested = props.nested?.(find(entry.name)!) ?? [];
-        if (nested.length === 0) return [{ value: entry.name, label, tone: warning?.tone, tip: warning?.details }];
-        const name = entry.name;
-        return [
-          {
-            label,
-            tone: warning?.tone,
-            tip: warning?.details,
-            children: () => [
-              ...nested.map((item) => ({ value: `${name}${NESTED}${item.name}`, label: item.name })),
-              { value: name, label: props.bareLabel ?? name },
-            ],
-          },
-        ];
+        return [{ value: entry.name, label, tone: warning?.tone, tip: warning?.details }];
       }),
     }));
   let revision = 0;
@@ -257,7 +225,7 @@ export function PresetEditor<T extends Preset>(props: {
                       entry.name === selected() && (entry.source === "system") === (group().title === "System"),
                   ) ||
                   (group().title === "User" && newNames().includes(selected()))
-                    ? choice()
+                    ? selected()
                     : ""
                 }
                 options={
@@ -322,24 +290,7 @@ export function PresetEditor<T extends Preset>(props: {
         </div>
         <Status busy={loading() || busy()} error={actionError() || error()} />
       </div>
-      <Show
-        when={
-          nestedName() && find(selected())
-            ? props.nested?.(find(selected())!).find((item) => item.name === nestedName())
-            : undefined
-        }
-        keyed
-      >
-        {(item) => (
-          <NestedView
-            parent={selected()}
-            item={item}
-            system={find(selected())?.source === "system"}
-            open={() => select(selected())}
-          />
-        )}
-      </Show>
-      <Show when={nestedName() ? "" : selected()} keyed>
+      <Show when={selected()} keyed>
         {(name) => {
           const draft = daemonSettings(hub).draft(`${props.kind}/${name}`);
           // Intended reset from a source: each load rebases the shared draft's edits and conflicts.
@@ -403,33 +354,6 @@ export function PresetEditor<T extends Preset>(props: {
           );
         }}
       </Show>
-    </>
-  );
-}
-
-/** A nested preset's read-only view, with a way back to the parent that owns it. */
-function NestedView(props: { parent: string; item: NestedPreset; system: boolean; open: () => void }) {
-  const note = () =>
-    props.system
-      ? "Part of a system app. Copy the app to user presets to change its variants."
-      : "Edit this variant in its app.";
-  return (
-    <>
-      <h3>{`${props.parent}${NESTED}${props.item.name}`}</h3>
-      <dl class="settings-results settings-group">
-        <For each={props.item.rows}>
-          {(row) => (
-            <div class="settings-result">
-              <dt>{row.label}</dt>
-              <dd class={row.mono ? "settings-mono" : undefined}>{row.value || "—"}</dd>
-            </div>
-          )}
-        </For>
-      </dl>
-      <div class="settings-actions">
-        <span>{note()}</span>
-        <Button onClick={props.open}>{`Open ${props.parent}`}</Button>
-      </div>
     </>
   );
 }

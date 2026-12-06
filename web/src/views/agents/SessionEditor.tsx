@@ -20,12 +20,12 @@ import { presetWarning } from "../settings/presetWarnings";
 import { AgentPermissionsForm } from "./AgentPermissionsForm";
 import { ProjectField, ProjectMounts, useResource, WorktreeField } from "./forms";
 import {
+  launchCommand,
   limitFields,
   limitKeys,
   limitText,
   parseDns,
   parseLimits,
-  resolveVariant,
   sandboxDependencies,
   templateRequest,
   templateSettings,
@@ -194,11 +194,8 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
     const name = draft().command;
     const captured = capturedCommand();
     if (captured && captured.name === name) return captured;
-    for (const command of commands()) {
-      if (command.name === name) return command;
-      const variant = command.variants.find((variant) => `${command.name}/${variant.name}` === name);
-      if (variant) return resolveVariant(command, variant);
-    }
+    const command = commands().find((command) => command.name === name);
+    return command && launchCommand(command);
   };
   const commandOptions = (): SelectorOption<string>[] => {
     const captured = capturedCommand();
@@ -212,20 +209,10 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
       ...(captured?.name ? [option(captured)] : []),
       ...commands()
         .filter((command) => command.name && command.name !== captured?.name)
-        .map((command) => {
-          if (!command.variants.length) return option(command, `${command.name} · ${command.cmd}`);
-          const variants = [...command.variants].sort(
-            (a, b) =>
-              Number(b.name === "recommended") - Number(a.name === "recommended") || a.name.localeCompare(b.name),
-          );
-          return {
-            label: command.name!,
-            children: () => [
-              ...variants.map((variant) => option(resolveVariant(command, variant), variant.name)),
-              option(command, "vanilla"),
-            ],
-          };
-        }),
+        // A feature-tuned command line is long; it stays in the tip.
+        .map((command) =>
+          option(launchCommand(command), command.features.length ? command.name : `${command.name} · ${command.cmd}`),
+        ),
       { value: "@custom", label: "Custom command" },
     ];
   };

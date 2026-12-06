@@ -1,101 +1,105 @@
-//! App preset fields and named launch variants.
+//! App preset fields and launch feature toggles.
 
 import { For, Show } from "solid-js";
 import { useApp } from "../../../app/context";
 import type { Value } from "../../../hub/value";
-import type { CommandPreset, CommandVariant } from "../../../protocol/gen/slopworld_pb";
-import { Button, Field, TextInput } from "../../../ui/kit/Fields";
+import type { CommandFeature } from "../../../protocol/gen/slopworld_pb";
+import { Button, Checkbox, Field, TextInput } from "../../../ui/kit/Fields";
 import { ChoiceList } from "../../../ui/kit/Selector";
 import { useValue } from "../../../ui/reactive";
 import type { ConfigField } from "../ConfigPage";
 import { options } from "../controls";
-import { lines, type NestedPreset, PresetEditor } from "../PresetEditor";
+import { lines, PresetEditor } from "../PresetEditor";
 
-type Variant = Pick<CommandVariant, "name" | "description" | "cmd" | "args">;
+type Feature = Pick<CommandFeature, "name" | "description" | "enabled" | "args" | "settings">;
 
-function variants(text: string): Variant[] {
-  return text ? (JSON.parse(text) as Variant[]) : [];
+function features(text: string): Feature[] {
+  return text ? (JSON.parse(text) as Feature[]) : [];
 }
 
-function variantError(text: string): string | undefined {
-  const entries = variants(text);
+/** The daemon repeats these checks and also refuses enabled features that disagree. */
+function featureError(text: string): string | undefined {
+  const entries = features(text);
   const names = new Set(entries.map(({ name }) => name));
   if (entries.some(({ name }) => !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(name)))
-    return "Variant names start with a letter or number and can include underscores or hyphens.";
-  if (names.size !== entries.length) return "Variant names must be unique.";
+    return "Feature names start with a letter or number and can include underscores or hyphens.";
+  if (names.size !== entries.length) return "Feature names must be unique.";
+  for (const { name, settings } of entries) {
+    if (!settings?.trim()) continue;
+    let value: unknown;
+    try {
+      value = JSON.parse(settings);
+    } catch {
+      return `Settings of ${name} are not valid JSON.`;
+    }
+    if (typeof value !== "object" || value === null || Array.isArray(value))
+      return `Settings of ${name} must be a JSON object.`;
+  }
 }
 
-/** Variants: recommended, then by name. */
-function ordered<V extends { name: string }>(list: readonly V[]): V[] {
-  return [...list].sort(
-    (a, b) => Number(b.name === "recommended") - Number(a.name === "recommended") || a.name.localeCompare(b.name),
-  );
-}
-
-/** A variant as its own preset view, resolved like the daemon (`CommandInfo.Resolve`). */
-function variantPreset(app: CommandPreset, variant: CommandVariant): NestedPreset {
-  const base = (variant.cmd ?? app.cmd ?? "").trim();
-  const args = (variant.args ?? "").trim();
-  return {
-    name: variant.name,
-    rows: [
-      { label: "Description", value: variant.description ?? app.description ?? "" },
-      { label: "Command", value: base + (variant.cmd === undefined ? "  (from the app)" : ""), mono: true },
-      { label: "Extra arguments", value: args, mono: true },
-      { label: "Resolved command line", value: args ? `${base} ${args}` : base, mono: true },
-    ],
-  };
-}
-
-function VariantList(props: { value: string }) {
+function FeatureList(props: { value: string }) {
   return (
-    <Show when={variants(props.value).length} fallback={<span>—</span>}>
-      <span>
-        {ordered(variants(props.value))
-          .map(({ name }) => name)
-          .join(", ")}
-      </span>
+    <Show when={features(props.value).length} fallback={<span>—</span>}>
+      <ul class="settings-feature-list">
+        <For each={features(props.value)} keyed={false}>
+          {(feature) => (
+            <li title={[feature().args, feature().settings].filter(Boolean).join(" ")}>
+              <Checkbox
+                checked={() => feature().enabled !== false}
+                label={feature().description ? `${feature().name}: ${feature().description}` : feature().name}
+                disabled
+                onChange={() => {}}
+              />
+            </li>
+          )}
+        </For>
+      </ul>
     </Show>
   );
 }
 
-function Variants(props: { value: () => string; edit: (value: string) => void }) {
-  const entries = () => variants(props.value());
+function Features(props: { value: () => string; edit: (value: string) => void }) {
+  const entries = () => features(props.value());
   const attributes = [
     ["name", "Name"],
     ["description", "Description"],
-    ["cmd", "Command override"],
     ["args", "Extra arguments"],
+    ["settings", "Settings (JSON object)"],
   ] as const;
-  const update = (index: number, key: keyof Variant, value: string) => {
-    props.edit(
-      JSON.stringify(
-        entries().map((entry, at) =>
-          at === index ? { ...entry, [key]: key === "name" ? value.trim() : value || undefined } : entry,
-        ),
-      ),
-    );
+  const update = (index: number, change: Partial<Feature>) => {
+    props.edit(JSON.stringify(entries().map((entry, at) => (at === index ? { ...entry, ...change } : entry))));
   };
   return (
     <>
       <For each={entries()} keyed={false}>
         {(entry, index) => (
-          <fieldset class="settings-fields settings-variant">
-            <legend>{entry().name || "New variant"}</legend>
+          <fieldset class="settings-fields settings-feature">
+            <legend>
+              <Checkbox
+                checked={() => entry().enabled !== false}
+                label={entry().name || "New feature"}
+                onChange={(enabled) => update(index, { enabled })}
+              />
+            </legend>
             <For each={attributes}>
               {([key, label]) => (
                 <Field label={label}>
-                  <TextInput value={entry()[key] ?? ""} onInput={(value) => update(index, key, value)} />
+                  <TextInput
+                    value={entry()[key] ?? ""}
+                    onInput={(value) => update(index, { [key]: key === "name" ? value.trim() : value || undefined })}
+                  />
                 </Field>
               )}
             </For>
             <Button onClick={() => props.edit(JSON.stringify(entries().filter((_, at) => at !== index)))}>
-              Remove variant
+              Remove feature
             </Button>
           </fieldset>
         )}
       </For>
-      <Button onClick={() => props.edit(JSON.stringify([...entries(), { name: "" }]))}>Add variant</Button>
+      <Button onClick={() => props.edit(JSON.stringify([...entries(), { name: "", enabled: true }]))}>
+        Add feature
+      </Button>
     </>
   );
 }
@@ -138,11 +142,16 @@ export function AppPresetsSettings(newPreset: Value<boolean>) {
       },
     },
     {
-      path: "variants",
-      label: "Variants",
-      control: (value, edit) => <Variants value={value} edit={edit} />,
-      preview: (value) => <VariantList value={value} />,
-      validate: variantError,
+      path: "settingsFlag",
+      label: "Settings flag",
+      validate: (value) => (/\s/.test(value.trim()) ? "Enter one flag, such as --settings." : undefined),
+    },
+    {
+      path: "features",
+      label: "Features",
+      control: (value, edit) => <Features value={value} edit={edit} />,
+      preview: (value) => <FeatureList value={value} />,
+      validate: featureError,
     },
   ];
   return (
@@ -151,15 +160,20 @@ export function AppPresetsSettings(newPreset: Value<boolean>) {
       kind="app_presets"
       entries={(catalog) => catalog.commands}
       fields={fields}
-      nested={(app) => ordered(app.variants).map((variant) => variantPreset(app, variant))}
-      bareLabel="vanilla"
       fieldsOf={(entry) => ({
         kind: entry?.kind ?? "agent",
         description: entry?.description ?? "",
         cmd: entry?.cmd ?? "",
         sandbox: entry?.sandbox.join("\n") ?? "",
-        variants: JSON.stringify(
-          entry?.variants.map(({ name, description, cmd, args }) => ({ name, description, cmd, args })) ?? [],
+        settingsFlag: entry?.settingsFlag ?? "",
+        features: JSON.stringify(
+          entry?.features.map(({ name, description, enabled, args, settings }) => ({
+            name,
+            description,
+            enabled: enabled !== false,
+            args,
+            settings,
+          })) ?? [],
         ),
       })}
       definition={(_, fields) => ({
@@ -169,7 +183,8 @@ export function AppPresetsSettings(newPreset: Value<boolean>) {
           description: fields.description,
           cmd: fields.cmd,
           sandbox: lines(fields.sandbox ?? ""),
-          variants: variants(fields.variants ?? ""),
+          settingsFlag: fields.settingsFlag?.trim() || undefined,
+          features: features(fields.features ?? ""),
         },
       })}
     />

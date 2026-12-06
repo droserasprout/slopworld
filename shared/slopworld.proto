@@ -327,16 +327,23 @@ message CommandPreset {
   optional string cmd = 4;
   repeated string sandbox = 5;
   optional string source = 6;
-  // Named launch variants selected as `name/variant`; resolved views leave this empty.
-  repeated CommandVariant variants = 7;
+  // Launch tuning toggles, applied in order; launch snapshots leave this empty.
+  repeated CommandFeature features = 7;
+  // Flag receiving the merged settings of enabled features as one JSON value.
+  optional string settings_flag = 8;
+  // Catalog replies only: `cmd` with enabled features flattened in.
+  optional string launch_cmd = 9;
 }
 
-// Unset fields inherit the parent app; args append to the resulting command line.
-message CommandVariant {
+// Enabled features append args and contribute settings to the app's settings flag.
+message CommandFeature {
   string name = 1;
   optional string description = 2;
-  optional string cmd = 3;
+  // Absent means enabled.
+  optional bool enabled = 3;
   optional string args = 4;
+  // A JSON object as text, in the CLI's own settings format.
+  optional string settings = 5;
 }
 
 message AgentTemplate {

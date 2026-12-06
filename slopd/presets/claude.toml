@@ -28,17 +28,32 @@ description = "Claude Code"
 cmd = "claude"
 sandbox = ["claude"]
 
-# Selected by default for new Claude agents; the root command stays vanilla.
-[[command.variants]]
-name = "recommended"
-description = "Claude Code tuned for SlopWorld"
-# Flag settings outrank user, project, and local settings files.
+# Claude Code keeps only the last `--settings` flag, so feature settings merge into
+# one value. Flag settings outrank user, project, and local settings files, and
+# their `env` reaches the Claude process. Disable every feature for the vanilla CLI.
+settings_flag = "--settings"
+
 # The classic renderer keeps the transcript on the main screen. SlopWorld then
 # owns wheel scrolling, selection, PRIMARY, and copying, as it does for Codex.
 # The fullscreen renderer uses the alternate screen and captures the mouse.
 # Fresh private state would otherwise select fullscreen as a new installation.
+[[command.features]]
+name = "inline-transcript"
+description = "Keep the transcript in terminal scrollback so SlopWorld scrolls, selects, and copies it"
+settings = '{"tui":"default"}'
+
 # Reduced motion stops spinner shimmer and flashes but keeps status updates.
-# Privacy: no usage telemetry or error reports, no session quality surveys, and no
-# Co-Authored-By trailers, PR footers, or session links in commits and PRs.
-# Flag settings `env` reaches the Claude process; the vanilla root is unaffected.
-args = "--settings '{\"tui\":\"default\",\"prefersReducedMotion\":true,\"spinnerTipsEnabled\":false,\"feedbackSurveyRate\":0,\"attribution\":{\"commit\":\"\",\"pr\":\"\",\"sessionUrl\":false},\"env\":{\"DISABLE_TELEMETRY\":\"1\",\"DISABLE_ERROR_REPORTING\":\"1\",\"CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY\":\"1\"}}'"
+[[command.features]]
+name = "calm-ui"
+description = "Reduced motion and no spinner tips"
+settings = '{"prefersReducedMotion":true,"spinnerTipsEnabled":false}'
+
+[[command.features]]
+name = "privacy"
+description = "No usage telemetry, error reports, or session quality surveys"
+settings = '{"feedbackSurveyRate":0,"env":{"DISABLE_TELEMETRY":"1","DISABLE_ERROR_REPORTING":"1","CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY":"1"}}'
+
+[[command.features]]
+name = "no-attribution"
+description = "No Co-Authored-By trailers, PR footers, or session links in commits and PRs"
+settings = '{"attribution":{"commit":"","pr":"","sessionUrl":false}}'

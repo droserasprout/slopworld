@@ -5,15 +5,14 @@
 implicit global preset. Project mounts are separate. Sandbox validation rejects cycles.
 API responses explicitly project fields; schema additions do not extend them automatically.
 
-App variants live inside their root definition and resolve as `app/variant`.
-`Table::command` flattens them; `Table::app` returns the stored root used for files,
-copies, and source labels. App-specific behavior such as image paste or titles uses
-`presets::app_name`, never the qualified name. A bare app name selects the vanilla
-root command. Agent records and `[defaults]` carry a `preset_schema` marker, written
-on save. `config/variant_migration.rs` reads a document without the current marker
-as selecting `codex/recommended` or `claude/recommended` where it names bare `codex`
-or `claude`; once saved with the marker, a bare name keeps its vanilla meaning.
-Captured command snapshots keep their pinned command line.
+App features are toggles stored inside their app definition; `presets/features.rs`
+owns validation and flattening. `Table::command` returns the launch definition, with
+enabled features' arguments appended and their settings merged into one value for the
+app's settings flag; `Table::app` returns the stored definition used for files,
+copies, and source labels. Claude Code keeps only the last `--settings` flag, so
+features must not each append their own. Catalog replies carry the flattened
+`launch_cmd` so clients never merge settings. Captured command snapshots hold the
+flattened definition and keep their pinned command line.
 Test preset parsing and sandbox mechanisms, not the contents of individual shipped TOML presets.
 
 Claude and Codex configuration roots are shared read-write with the host so logins

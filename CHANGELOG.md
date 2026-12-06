@@ -39,8 +39,8 @@ SlopWorld is now a standalone web application. The RimWorld mod is gone; 0.2.1 i
 
 ### Added
 
-- Agents: Added preset variants (`app/variant`). Built-in `claude` and `codex` presets run the vanilla CLIs; SlopWorld's tuning moved to the `recommended` variant.
-- Claude: The `recommended` variant turns off telemetry and commit/PR attribution.
+- Agents: Added app preset features: SlopWorld's tuning of the built-in `claude` and `codex` presets is split into toggles under Settings > Apps.
+- Claude: The `privacy` and `no-attribution` features turn off telemetry and commit/PR attribution.
 
 ### Changed
 

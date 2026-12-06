@@ -183,7 +183,7 @@ pub struct Defaults {
 }
 
 pub(crate) fn default_agent() -> String {
-    "claude/recommended".into()
+    "claude".into()
 }
 
 fn default_agent_shell() -> String {

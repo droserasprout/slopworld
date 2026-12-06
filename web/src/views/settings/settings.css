@@ -143,12 +143,12 @@
   overflow-wrap: anywhere;
 }
 
-.settings-variant {
+.settings-feature {
   border: 1px solid var(--line);
   padding: var(--space-3);
   border-radius: var(--radius-sm);
 }
-.settings-variant legend {
+.settings-feature legend {
   padding-inline: var(--space-2);
 }
 
@@ -224,8 +224,7 @@
   }
 }
 
-.settings-warning,
-.settings-variant-command {
+.settings-warning {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -246,10 +245,10 @@
   overflow-wrap: anywhere;
 }
 
-.settings-form-row:has(textarea, .choice-list, .settings-variant) {
+.settings-form-row:has(textarea, .choice-list, .settings-feature) {
   align-items: start;
 }
-.settings-form-row:has(textarea, .choice-list, .settings-variant) .form-row-label {
+.settings-form-row:has(textarea, .choice-list, .settings-feature) .form-row-label {
   padding-block-start: var(--space-2);
 }
 .settings-connection dl {
@@ -284,4 +283,10 @@
 
 .kit-table-row:has(.storage-selected) > .kit-table-cell {
   background: var(--selection);
+}
+
+.settings-feature-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }

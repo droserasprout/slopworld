@@ -35,14 +35,14 @@ async fn update_distinguishes_validation_from_storage_failure() {
     let manager = crate::application::test_application(crate::config::Config::default());
     let request = |command: &str| {
         Proto(wire::PresetRequest {
-            definition: Some(wire::preset_request::Definition::Command(
+            definition: Some(wire::preset_request::Definition::Command(Box::new(
                 wire::CommandPreset {
                     name: Some("example".into()),
                     kind: Some("agent".into()),
                     cmd: Some(command.into()),
                     ..Default::default()
                 },
-            )),
+            ))),
         })
     };
     let path = || Path(("app_presets".into(), "example".into()));
@@ -91,7 +91,7 @@ async fn request(app: &Router, method: &str, path: &str, bytes: Vec<u8>) -> Stat
 
 fn definition(command: &str) -> Vec<u8> {
     wire::PresetRequest {
-        definition: Some(wire::preset_request::Definition::Command(
+        definition: Some(wire::preset_request::Definition::Command(Box::new(
             wire::CommandPreset {
                 name: Some("ignored-body-name".into()),
                 kind: Some("agent".into()),
@@ -99,7 +99,7 @@ fn definition(command: &str) -> Vec<u8> {
                 source: Some("builtin".into()),
                 ..Default::default()
             },
-        )),
+        ))),
     }
     .encode_to_vec()
 }
@@ -258,4 +258,49 @@ async fn copied_sandbox_can_be_updated_but_rejects_wrong_definition_kind() {
         StatusCode::NOT_FOUND
     );
     assert!(events.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn editor_bodies_without_a_name_save_feature_toggles_under_the_path_name() {
+    let Some(_) = crate::test_support::isolated_with_env(|command, root| {
+        command.env("SLOPD_CONFIG_ROOT", root.join("presets"));
+    }) else {
+        return;
+    };
+    let manager = crate::application::test_application(crate::config::Config::default());
+    let app = crate::api::router(manager.clone()).layer(Extension(Cap::Root));
+    let feature = |name: &str, enabled: bool| wire::CommandFeature {
+        name: name.into(),
+        enabled: Some(enabled),
+        args: Some(format!("--{name}")),
+        ..Default::default()
+    };
+    let body = wire::PresetRequest {
+        definition: Some(wire::preset_request::Definition::Command(Box::new(
+            wire::CommandPreset {
+                kind: Some("agent".into()),
+                cmd: Some("tool".into()),
+                // Catalog-only; a client echoing it back must not be refused.
+                launch_cmd: Some("stale".into()),
+                features: vec![feature("quiet", true), feature("fast", false)],
+                ..Default::default()
+            },
+        ))),
+    }
+    .encode_to_vec();
+    let path = "/api/presets/app_presets/toggled-agent";
+    assert_eq!(request(&app, "PUT", path, body).await, StatusCode::OK);
+
+    let table = crate::presets::table();
+    assert_eq!(table.command("toggled-agent").unwrap().cmd, "tool --quiet");
+    let stored = table.app("toggled-agent").unwrap();
+    assert_eq!(stored.cmd, "tool");
+    assert_eq!(
+        stored
+            .features
+            .iter()
+            .map(|feature| (feature.name.as_str(), feature.enabled))
+            .collect::<Vec<_>>(),
+        [("quiet", true), ("fast", false)]
+    );
 }

@@ -4,10 +4,10 @@ import { AgentTemplateSchema, CommandPresetSchema, SandboxPresetSchema } from ".
 import { call } from "../src/protocol/rpc";
 import { copyName } from "../src/ui/kit/copyName";
 import {
+  launchCommand,
   limitText,
   parseDns,
   parseLimits,
-  resolveVariant,
   sandboxDependencies,
   templateRequest,
   templateSettings,
@@ -56,26 +56,27 @@ describe("agent and template drafts", () => {
     expect(body.defaults).not.toHaveProperty("worktree");
   });
 
-  it("captures each dependency once, including dependencies of the resolved command variant", () => {
-    const command = create(CommandPresetSchema, {
-      name: "agent",
-      cmd: "agent-cli",
-      sandbox: ["command"],
-      variants: [{ name: "recommended", args: "--fast" }],
-    });
-    const variant = resolveVariant(command, command.variants[0]!);
+  it("captures each dependency once and pins the launch command line without features", () => {
+    const launch = launchCommand(
+      create(CommandPresetSchema, {
+        name: "agent",
+        cmd: "agent-cli",
+        launchCmd: "agent-cli --fast",
+        sandbox: ["command"],
+        settingsFlag: "--settings",
+        features: [{ name: "fast", args: "--fast" }],
+      }),
+    );
     const definitions = [
       create(SandboxPresetSchema, { name: "extra", requires: ["shared"] }),
       create(SandboxPresetSchema, { name: "command", requires: ["shared"] }),
       create(SandboxPresetSchema, { name: "shared", requires: ["extra"] }),
     ];
     expect([...sandboxDependencies(["extra", "command"], definitions)]).toEqual(["shared", "extra"]);
-    const request = templateRequest({ command: variant.name, sandbox: ["extra"] }, "", 0n, variant, definitions);
-    expect(request.defaults?.command).toMatchObject({
-      name: "agent/recommended",
-      cmd: "agent-cli --fast",
-      variants: [],
-    });
+    const request = templateRequest({ command: launch.name, sandbox: ["extra"] }, "", 0n, launch, definitions);
+    expect(request.defaults?.command).toMatchObject({ name: "agent", cmd: "agent-cli --fast", features: [] });
+    expect(request.defaults?.command?.settingsFlag).toBeUndefined();
+    expect(request.defaults?.command?.launchCmd).toBeUndefined();
     expect(request.defaults?.sandbox).toEqual(["extra", "command", "shared"]);
     expect(request.defaults?.sandboxPresets?.map(({ name }) => name)).toEqual(["extra", "command", "shared"]);
     expect(() => templateRequest({ sandbox: ["extra"] }, "", 0n, undefined, definitions.slice(0, 2))).toThrow(

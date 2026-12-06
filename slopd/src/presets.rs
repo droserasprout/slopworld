@@ -147,76 +147,36 @@ pub struct CommandPreset {
     pub cmd: String,
     #[serde(default)]
     pub sandbox: Vec<String>,
-    /// Named launch variants of this app. The root definition remains the vanilla command.
+    /// Flag that receives the merged `settings` of enabled features as one JSON value.
+    /// Required when a feature carries settings: CLIs such as Claude Code keep only
+    /// the last occurrence of the flag, so features cannot each append their own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_flag: Option<String>,
+    /// Optional launch tuning, applied in order. The catalog entry keeps the bare
+    /// command line; `Table::command` returns the flattened launch definition.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub variants: Vec<CommandVariant>,
+    pub features: Vec<CommandFeature>,
 }
 
-/// A named override of its parent app's launch fields, selected as `app/variant`.
-/// Unset fields inherit the root definition; `args` appends to the resulting command line.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+/// One toggle of an app's launch tuning. Enabled features append `args` to the
+/// command line and contribute `settings` to the app's merged settings flag.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub struct CommandVariant {
+pub struct CommandFeature {
     pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cmd: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default = "enabled_by_default")]
+    pub enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub args: Option<String>,
+    /// A JSON object as text, in the CLI's own settings format.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<String>,
 }
 
-/// Separates an app name from its variant in qualified command names.
-pub const VARIANT_SEPARATOR: char = '/';
-
-/// The tuned variant that new selections of built-in agents use.
-pub const RECOMMENDED_VARIANT: &str = "recommended";
-
-/// The app part of a possibly qualified command name, for app-specific behavior.
-pub fn app_name(name: &str) -> &str {
-    name.split_once(VARIANT_SEPARATOR)
-        .map_or(name, |(app, _)| app)
-}
-
-impl CommandPreset {
-    fn variant(&self, name: &str) -> Option<&CommandVariant> {
-        self.variants.iter().find(|variant| variant.name == name)
-    }
-
-    /// Flatten one variant into a launchable definition named `app/variant`.
-    fn resolve_variant(&self, variant: &CommandVariant) -> Self {
-        let base = variant.cmd.as_deref().unwrap_or(&self.cmd).trim();
-        let cmd = match variant.args.as_deref().map(str::trim) {
-            Some(args) if !args.is_empty() => format!("{base} {args}"),
-            _ => base.to_string(),
-        };
-        Self {
-            name: format!("{}{VARIANT_SEPARATOR}{}", self.name, variant.name),
-            kind: self.kind,
-            description: variant
-                .description
-                .clone()
-                .unwrap_or_else(|| self.description.clone()),
-            cmd,
-            sandbox: self.sandbox.clone(),
-            variants: Vec::new(),
-        }
-    }
-
-    /// Reject duplicate or malformed variant names before they reach the catalog.
-    pub(crate) fn validate_variants(&self) -> anyhow::Result<()> {
-        let mut seen = std::collections::BTreeSet::new();
-        for variant in &self.variants {
-            valid_name(&variant.name)?;
-            anyhow::ensure!(
-                seen.insert(variant.name.as_str()),
-                "app {:?} defines variant {:?} twice",
-                self.name,
-                variant.name
-            );
-        }
-        Ok(())
-    }
+fn enabled_by_default() -> bool {
+    true
 }
 
 /// A concrete preset selected for a domain operation. Keeping the variants typed means the
@@ -404,9 +364,17 @@ impl Table {
     pub fn builtins() -> Self {
         let mut t = Self::default();
         for (name, text) in BUILTIN {
-            match toml::from_str::<PresetFile>(text) {
+            let parsed = toml::from_str::<PresetFile>(text)
+                .map_err(anyhow::Error::from)
+                .and_then(|file| {
+                    for command in &file.command {
+                        command.validate_features()?;
+                    }
+                    Ok(file)
+                });
+            match parsed {
                 Ok(f) => t.merge(f),
-                Err(e) => tracing::error!("builtin preset {name} does not parse: {e}"),
+                Err(e) => tracing::error!("builtin preset {name} is invalid: {e}"),
             }
         }
         t
@@ -476,7 +444,7 @@ impl Table {
             PresetKind::AppPresets => {
                 let preset: CommandPreset = toml::from_str(text)?;
                 valid_name(&preset.name)?;
-                preset.validate_variants()?;
+                preset.validate_features()?;
                 if file_name != preset.name {
                     anyhow::bail!("file name does not match app name {:?}", preset.name);
                 }
@@ -513,20 +481,26 @@ impl Table {
         self.sandbox.iter().find(|p| p.name == name)
     }
 
-    /// The stored app definition, including its variants. Only root names have files.
+    /// The stored app definition with its features, as files and editors see it.
     pub fn app(&self, name: &str) -> Option<&CommandPreset> {
         self.commands.iter().find(|c| c.name == name)
     }
 
-    /// Resolve a launchable command: the vanilla app, or `app/variant` flattened.
+    /// Resolve a launchable command: the app with its enabled features flattened
+    /// into the command line.
     pub fn command(&self, name: &str) -> Option<std::borrow::Cow<'_, CommandPreset>> {
         use std::borrow::Cow;
-        match name.split_once(VARIANT_SEPARATOR) {
-            None => self.app(name).map(Cow::Borrowed),
-            Some((app, variant)) => {
-                let app = self.app(app)?;
-                app.variant(variant)
-                    .map(|variant| Cow::Owned(app.resolve_variant(variant)))
+        let app = self.app(name)?;
+        if app.features.is_empty() {
+            return Some(Cow::Borrowed(app));
+        }
+        // Catalog admission validated the features; a failure here means the
+        // definition bypassed it, and launching half of its tuning would be worse.
+        match app.flattened() {
+            Ok(flat) => Some(Cow::Owned(flat)),
+            Err(error) => {
+                tracing::error!("app preset {name} has invalid features: {error}");
+                None
             }
         }
     }
@@ -548,6 +522,7 @@ impl Table {
 }
 
 mod edit;
+mod features;
 use edit::valid_name;
 pub use edit::{PresetError, copy_builtin, delete_user, validate_and_save};
 #[cfg(test)]

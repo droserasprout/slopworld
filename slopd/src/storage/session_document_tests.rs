@@ -59,7 +59,6 @@ fn document_field_metadata_covers_complete_serde_models() {
             "reader_line",
             "worker_token",
             "daemon_token",
-            "preset_schema",
         ],
     );
     check::<crate::config::HostTerminalCfg>(HOST, &["storage_order"]);

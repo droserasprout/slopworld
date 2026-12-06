@@ -51,9 +51,16 @@ pub(super) const AGENT: &[&str] = &[
     "reader_line",
     "worker_token",
     "daemon_token",
-    "preset_schema",
 ];
-const COMMAND: &[&str] = &["name", "kind", "description", "cmd", "sandbox", "variants"];
+const COMMAND: &[&str] = &[
+    "name",
+    "kind",
+    "description",
+    "cmd",
+    "sandbox",
+    "settings_flag",
+    "features",
+];
 const SANDBOX: &[&str] = &[
     "name",
     "description",
@@ -181,7 +188,6 @@ impl NestedField {
 
 pub(super) fn decode(raw: &toml::Value) -> Result<SessionCfg> {
     let mut modeled = raw.clone();
-    crate::config::variant_migration::upgrade_agent_record(&mut modeled);
     // API schemas reject unknown nested policy fields. Disk records retain
     // them as extensions without interpreting them as current policy.
     for field in NESTED_FIELDS {
@@ -196,7 +202,6 @@ pub(super) fn prepare(
     old: Option<&toml::Value>,
 ) -> Result<toml::Value> {
     let mut new = super::document::prepare(value, order, old, AGENT)?;
-    crate::config::variant_migration::stamp(&mut new);
     for field in NESTED_FIELDS {
         field.preserve_extensions(&mut new, old)?;
     }

@@ -36,11 +36,20 @@ description = "OpenAI Codex CLI"
 cmd = "codex --no-daemon"
 sandbox = ["codex"]
 
-# Selected by default for new Codex agents; the root command stays vanilla.
-[[command.variants]]
-name = "recommended"
-description = "OpenAI Codex CLI tuned for SlopWorld"
-# Keep the transcript inline so SlopWorld owns scrolling, selection, and copying.
+# Disable every feature for the vanilla CLI.
+[[command.features]]
+name = "auto-approve"
+description = "Run without approval prompts; the SlopWorld sandbox is the boundary"
+args = "--yolo"
+
+[[command.features]]
+name = "inline-transcript"
+description = "Keep the transcript in terminal scrollback so SlopWorld scrolls, selects, and copies it"
+args = "-c tui.fullscreen_transcript=false"
+
 # Keep the Working timer's one-second repaint active without decorative effects.
 # Codex currently stops scheduling timer frames when the animation master switch is false.
-args = "--yolo -c tui.fullscreen_transcript=false -c tui.animations=true -c tui.effects.starfield=false -c tui.effects.shimmer=false -c tui.effects.welcome=false -c tui.effects.effort=false -c tui.effects.progress=false -c tui.effects.title=false"
+[[command.features]]
+name = "calm-ui"
+description = "No decorative effects; the Working timer keeps updating"
+args = "-c tui.animations=true -c tui.effects.starfield=false -c tui.effects.shimmer=false -c tui.effects.welcome=false -c tui.effects.effort=false -c tui.effects.progress=false -c tui.effects.title=false"

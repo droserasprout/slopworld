@@ -1,7 +1,7 @@
 //! Agent form parsing and portable template snapshots.
 
 import type { SessionDraft } from "../../app/services/sessions";
-import type { AgentTemplate, CommandPreset, CommandVariant, SandboxPreset } from "../../protocol/gen/slopworld_pb";
+import type { AgentTemplate, CommandPreset, SandboxPreset } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 
 export const limitFields = {
@@ -77,13 +77,17 @@ export function templateSettings(template?: AgentTemplate): SessionDraft {
   };
 }
 
-export function resolveVariant(command: CommandPreset, variant: CommandVariant): CommandPreset {
+/**
+ * The launch view of a catalog app: the daemon's flattened command line and no
+ * features, as a captured snapshot pins it (`CommandPreset::flattened`).
+ */
+export function launchCommand(command: CommandPreset): CommandPreset {
   return {
     ...command,
-    name: `${command.name}/${variant.name}`,
-    description: variant.description ?? command.description,
-    cmd: [(variant.cmd ?? command.cmd ?? "").trim(), variant.args?.trim()].filter(Boolean).join(" "),
-    variants: [],
+    cmd: command.launchCmd ?? command.cmd,
+    features: [],
+    settingsFlag: undefined,
+    launchCmd: undefined,
   };
 }
 
@@ -125,7 +129,7 @@ export function templateRequest(
     version,
     description,
     defaults: {
-      command: command ? { ...command, variants: [] } : undefined,
+      command: command ? launchCommand(command) : undefined,
       cmd: draft.cmd?.trim() ? draft.cmd : undefined,
       args: draft.args?.trim() ? draft.args : undefined,
       sandbox: [...sandbox],

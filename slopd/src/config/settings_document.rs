@@ -13,8 +13,7 @@ pub(crate) struct PreparedSettings {
 /// Replacement owns settings and extensions, never workspace membership. The
 /// caller holds the persistence gate and supplies its accepted workspace view.
 pub(crate) fn replace(old: &Config, text: &str) -> Result<PreparedSettings> {
-    let mut document = toml::from_str(text).context("parsing root settings")?;
-    super::super::variant_migration::upgrade_settings(&mut document);
+    let document = toml::from_str(text).context("parsing root settings")?;
     prepare(old, document)
 }
 
@@ -28,8 +27,6 @@ pub(crate) fn patch(old: &Config, text: &str, patch: toml::Value) -> Result<Prep
     // accepted defaults before adding a leaf to such a section.
     let mut document = toml::Value::try_from(&old.settings)?;
     merge(&mut document, previous);
-    // Upgrade stored values only; the patch already uses current variant names.
-    super::super::variant_migration::upgrade_settings(&mut document);
     // Startup clamps oversized stored intervals only in memory; persist the clamp so an
     // unrelated edit is not refused for it.
     clamp_stored_usage_intervals(&mut document);
