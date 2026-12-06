@@ -432,8 +432,9 @@ function PaletteBody() {
                     </span>
                   </Show>
                   <span class="palette-title">
-                    <For each={highlightRuns(row().label, row().hits)}>
-                      {(run) => (run.hit ? <mark>{run.text}</mark> : run.text)}
+                    {/* Runs are rebuilt on every keystroke: reuse their nodes by position. */}
+                    <For each={highlightRuns(row().label, row().hits)} keyed={false}>
+                      {(run) => <>{run().hit ? <mark>{run().text}</mark> : run().text}</>}
                     </For>
                   </span>
                   <span class="palette-detail">{row().detail}</span>

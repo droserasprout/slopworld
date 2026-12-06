@@ -236,11 +236,12 @@ export function ChoiceList(props: {
   return (
     <div class="choice-list" style={{ "max-height": props.maxHeight ?? "16rem" }}>
       <Show when={props.choices.length > 0} fallback={<div class="choice-empty">{props.empty}</div>}>
-        <For each={grouped()}>
+        {/* Rows are rebuilt on every change; keying them keeps their DOM. */}
+        <For each={grouped()} keyed={(row) => ("heading" in row ? `heading:${row.heading}` : `choice:${row.key}`)}>
           {(row) => (
             <Show
-              when={"heading" in row ? row : null}
-              fallback={<ChoiceRow choice={row as Choice} onChange={props.onChange} />}
+              when={"heading" in row() ? (row() as { heading: string }) : null}
+              fallback={<ChoiceRow choice={row() as Choice} onChange={props.onChange} />}
             >
               {(heading) => <div class="choice-heading">{heading().heading}</div>}
             </Show>
