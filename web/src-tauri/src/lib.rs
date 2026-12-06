@@ -21,6 +21,7 @@ pub fn run() -> anyhow::Result<()> {
             window::window_installed_fonts,
             window::window_find_binaries,
             daemon::daemon_http,
+            daemon::daemon_http_cancel,
             daemon::daemon_connect,
             daemon::daemon_send,
             daemon::daemon_close,
