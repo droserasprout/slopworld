@@ -14,11 +14,16 @@ impl Services {
         let configuration = Configuration::new(&app);
         tokio::spawn(async move {
             loop {
-                let delay = services.maintenance_delay(&sessions).await;
+                // Register for wakes before computing the delay: `notify_waiters` only
+                // reaches enabled waiters, so a wake during the computation would be lost.
                 let wake = sessions.maintenance_wake();
+                let notified = wake.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+                let delay = services.maintenance_delay(&sessions).await;
                 tokio::select! {
                     () = tokio::time::sleep(delay) => services.maintain(&sessions, &configuration, &app).await,
-                    () = wake.notified() => {}
+                    () = notified => {}
                 }
             }
         })
