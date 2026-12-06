@@ -16,9 +16,11 @@ stop a project shell while keeping its saved row and working directory. Starting
 again uses that directory. **Remove** ends the shell and deletes the saved row.
 
 The unscoped `~` shell is temporary: its row disappears when stopped or exited.
-Project host shells remain after their shell stops. After a reboot, saved project
-shells start automatically when autostart is enabled (the default). Otherwise,
-they return as stopped rows.
+A project shell you close yourself (`exit`, Ctrl-D) is removed like **Remove**: it
+does not come back. Stopped project shells, and shells killed by a signal such as
+the hangup at logout or shutdown, keep their rows. After a reboot or a daemon
+restart, saved project shells start automatically when autostart is enabled (the
+default). Otherwise, they return as stopped rows.
 
 ## Label a shell
 

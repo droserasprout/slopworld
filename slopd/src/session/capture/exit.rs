@@ -66,12 +66,16 @@ impl SessionRuntime {
 
     /// The caller holds the session boundary through inspection and reader handoff.
     async fn reader_ended_inner(self: &Arc<Self>, name: &str, token: &Arc<()>) {
-        let (session, host) = {
+        let (session, host, shell) = {
             let live = self.live.read().await;
             let Some(current) = live.get(name).filter(|l| reader_owned_by(l, token)) else {
                 return;
             };
-            (current.cfg.clone(), current.role.is_host())
+            (
+                current.cfg.clone(),
+                current.role.is_host(),
+                current.role == SessionRole::HostShell,
+            )
         };
         let outcome = match self.confirm_pane_exit(name).await {
             Ok(outcome) => outcome,
@@ -85,6 +89,9 @@ impl SessionRuntime {
             self.recover_capture(name, token).await;
             return;
         };
+        // A shell the user closed (`exit`, Ctrl-D) is not restored. One killed by a
+        // signal, or whose pane vanished with the tmux server, comes back at start.
+        let closed = shell && crate::tmux::Tmux::exited_by_itself(&reason);
         // Host terminals have no private storage owner. Keep their exit reason in
         // the journal instead of creating an orphaned sandbox directory.
         let saved = if host {
@@ -109,6 +116,22 @@ impl SessionRuntime {
         }
         drop(terminal);
         self.mark_down(name, token).await;
+        if closed {
+            self.forget_closed_shell(name).await;
+        }
+    }
+
+    async fn forget_closed_shell(self: &Arc<Self>, name: &str) {
+        match self.host_records.forget(self, name).await {
+            Ok(_) => {
+                self.forget(name).await;
+                self.announce_sessions().await;
+            }
+            // The row stays down; the saved tab returns at the next start.
+            Err(error) => {
+                tracing::warn!(session = %name, "could not forget closed host shell: {error:#}")
+            }
+        }
     }
 
     async fn confirm_pane_exit(&self, name: &str) -> Result<Option<String>> {

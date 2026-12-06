@@ -502,6 +502,15 @@ impl Tmux {
         Ok(Some(format!("exit status {status}, signal {signal}")))
     }
 
+    /// Whether a `pane_exit` reason is the program ending by itself: an exit status and
+    /// no signal. A hangup at logout or shutdown arrives as a signal.
+    pub(crate) fn exited_by_itself(reason: &str) -> bool {
+        reason
+            .strip_prefix("exit status ")
+            .and_then(|rest| rest.split_once(", signal "))
+            .is_some_and(|(status, signal)| !status.is_empty() && signal.is_empty())
+    }
+
     /// The tmux server can continue after slopd stops.
     /// Keep the host flag in a private session option to distinguish host shells from agents during adoption.
     pub async fn is_host(&self, name: &str) -> bool {

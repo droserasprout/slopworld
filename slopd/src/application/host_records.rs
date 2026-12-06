@@ -57,6 +57,17 @@ impl HostRecords {
         .await
     }
 
+    /// Drop a saved host tab, so it is not restored at the next start. True when one was saved.
+    pub(crate) async fn forget(&self, sessions: &Arc<SessionRuntime>, name: &str) -> Result<bool> {
+        self.update(sessions, |cfg| {
+            let before = cfg.host_terminals.len();
+            cfg.host_terminals.retain(|tab| tab.name != name);
+            let removed = cfg.host_terminals.len() != before;
+            Ok((removed, removed))
+        })
+        .await
+    }
+
     pub(crate) async fn remember_path(
         &self,
         sessions: &Arc<SessionRuntime>,

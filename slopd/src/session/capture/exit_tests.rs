@@ -971,3 +971,94 @@ async fn one_shot_exit_retries_task_write_after_live_row_and_private_state_are_r
     );
     assert!(manager.worker_failure_delay().is_none());
 }
+
+#[tokio::test]
+async fn a_saved_shell_closed_by_the_user_is_forgotten_and_a_signalled_one_kept() {
+    let Some(_root) = crate::test_support::isolated() else {
+        return;
+    };
+    assert!(crate::tmux::Tmux::exited_by_itself(
+        "exit status 0, signal "
+    ));
+    assert!(!crate::tmux::Tmux::exited_by_itself(
+        "exit status , signal 1"
+    ));
+    assert!(!crate::tmux::Tmux::exited_by_itself(
+        "pane disappeared; exit status unknown"
+    ));
+    let socket = crate::test_support::TmuxSocket::new();
+    let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
+    manager
+        .tmux
+        .spawn(
+            "keeper",
+            "/tmp",
+            80,
+            24,
+            &["sleep".into(), "2147483647".into()],
+            false,
+        )
+        .await
+        .unwrap();
+    for (name, script, kept) in [
+        ("closed", "exit 0", false),
+        ("hungup", "kill -HUP $$", true),
+    ] {
+        manager
+            .host_records
+            .remember(&manager, name, "", "/tmp")
+            .await
+            .unwrap();
+        manager
+            .tmux
+            .spawn(
+                name,
+                "/tmp",
+                80,
+                24,
+                &["sleep".into(), "2147483647".into()],
+                false,
+            )
+            .await
+            .unwrap();
+        manager.tmux.retain_exit(name).await.unwrap();
+        let token = Arc::new(());
+        let mut live = Live::new(
+            SessionCfg {
+                name: name.into(),
+                ..Default::default()
+            },
+            TitleCapture::default(),
+        );
+        live.role = SessionRole::HostShell;
+        live.process_running = true;
+        live.set_state(State::Working);
+        live.capture.reader_token = Some(token.clone());
+        manager.live.write().await.insert(name.into(), live);
+        manager
+            .tmux
+            .start_command(name, "/tmp", &["sh".into(), "-c".into(), script.into()])
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while manager.tmux.pane_exit(name).await.unwrap().is_none() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        manager.reader_ended(name.into(), token).await;
+        let saved = manager
+            .config()
+            .await
+            .host_terminals
+            .iter()
+            .any(|tab| tab.name == name);
+        assert_eq!(saved, kept, "{name} record");
+        assert_eq!(
+            manager.live.read().await.contains_key(name),
+            kept,
+            "{name} row"
+        );
+    }
+}
