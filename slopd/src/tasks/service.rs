@@ -288,6 +288,7 @@ impl Tasks {
         note: Option<String>,
     ) -> Result<Task> {
         let entry = self.by_id.get(id).context("Task does not exist")?;
+        // The recipient owns the work, so only it may revise a final result; root acts as it.
         ensure!(
             entry.task.recipient_is(who),
             "Only the recipient can update this task."

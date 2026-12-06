@@ -110,7 +110,8 @@ updates `other-task`. Without either source of task identity, the update fails.
 `SLOPWORLD_TASK_ID` is set. `wait` and `cancel` always need the ID returned by
 `task delegate` or `worker spawn`; `cancel` fails for an unknown ID.
 On a `done` or `failed` task, the recipient's `accept` and `progress` are refused;
-`finish` and `fail` can still replace the result.
+`finish` and `fail` can still replace the result. Only the recipient can change `done`
+to `failed` or back; the sender and supervising sessions cannot.
 
 Put options before task text or notes. Once text starts, all following words are
 literal, including `--json`, `--endpoint`, `--sidecar`, and `--help`.

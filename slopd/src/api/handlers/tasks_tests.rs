@@ -1275,3 +1275,62 @@ async fn project_task_actions_use_current_policy_and_preserve_recipient_transiti
     .0;
     assert_eq!(result.committed, vec![task.id]);
 }
+
+#[tokio::test]
+async fn only_the_recipient_may_revise_a_final_result() {
+    let m = mailbox_manager();
+    {
+        let mut cfg = m.config_authority.write().await;
+        for session in &mut cfg.sessions {
+            session.project = "repo".into();
+            session.permissions = serde_json::from_value(serde_json::json!({
+                "followup": "project_agents",
+                "cancel": "project_agents",
+                "lifecycle": "project_agents",
+            }))
+            .unwrap();
+        }
+    }
+    m.sessions.sync_from_config().await;
+    let update = |cap: Cap, headers: HeaderMap, id: String, status: &str| {
+        update_task(
+            State(m.clone()),
+            Extension(cap),
+            headers,
+            Path(id),
+            Proto(wire::UpdateTaskReq {
+                status: Some(status.into()),
+                note: Some(status.into()),
+            }),
+        )
+    };
+    let task = mailbox_task(&m, "alice", "bob", "work").await.unwrap();
+    update(scoped("bob"), HeaderMap::new(), task.id.clone(), "done")
+        .await
+        .unwrap();
+    for (cap, headers) in [
+        (scoped("carol"), HeaderMap::new()),
+        (scoped("alice"), HeaderMap::new()),
+        (Cap::Root, caller("host")),
+    ] {
+        let refused = update(cap, headers, task.id.clone(), "failed").await;
+        assert_eq!(refused.unwrap_err().0, StatusCode::BAD_REQUEST);
+    }
+    let Proto(revised) = update(scoped("bob"), HeaderMap::new(), task.id.clone(), "failed")
+        .await
+        .unwrap();
+    assert_eq!(revised.task.unwrap().status, "failed");
+    let Proto(revised) = update(Cap::Root, caller("bob"), task.id.clone(), "done")
+        .await
+        .unwrap();
+    assert_eq!(revised.task.unwrap().status, "done");
+
+    let own = mailbox_task(&m, "alice", "alice", "self").await.unwrap();
+    update(scoped("alice"), HeaderMap::new(), own.id.clone(), "done")
+        .await
+        .unwrap();
+    let Proto(revised) = update(scoped("alice"), HeaderMap::new(), own.id, "failed")
+        .await
+        .unwrap();
+    assert_eq!(revised.task.unwrap().status, "failed");
+}

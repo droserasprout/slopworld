@@ -47,7 +47,8 @@ including ordinary working project tasks, without requiring sender participation
 Recipients can cancel only queued or accepted tasks, including through generic task updates.
 A recipient's update never returns a `done`/`failed` task to an unfinished status:
 a stray `progress` after `finish` would let the later worker exit fail the result.
-It may replace the result with another terminal status. Only the sender's (or root's)
+Only the recipient, the session that owns the work, may replace `done` with `failed` or
+the reverse; root does so only by acting as that session. Only the sender's (or root's)
 follow-up reopens: inside the owned delivery operation, before submission, the store
 moves the task to `queued`. Failed delivery restores the previous result unless the
 task changed meanwhile. If the worker exits while the reopen is still the latest
