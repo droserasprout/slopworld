@@ -103,8 +103,10 @@ demo daemon when you share it.
 ### Browser and desktop smoke checks
 
 Run `just client-e2e` with the daemon build dependencies and tmux installed.
-The suite builds slopd incrementally, starts a private tmux server and two
-shells, and serves Vite on loopback for the duration of the suite. Set
+The suite builds slopd incrementally and serves Vite on loopback for the whole run.
+Each spec file runs in its own Playwright project and worker, with its own daemon,
+data root, private tmux server, fixture checkout and two shells; the run's Vite proxy
+is routed to that daemon, so results never depend on file order. Set
 `SLOPWORLD_E2E_SLOPD` to the absolute path of an existing, compatible daemon
 binary to skip the build.
 

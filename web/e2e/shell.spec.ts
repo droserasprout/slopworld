@@ -52,7 +52,7 @@ test("tree session keys run only with the tree focused, and the top bar opens th
   await expect(page.locator(".topbar-context")).toContainText("E2E-Shell");
 
   // L typed into a field is not a shortcut; L in the tree labels the row. (Typing
-  // into the shared shell's terminal would leave input behind for other specs.)
+  // into the shared shell's terminal would leave input behind for later tests.)
   await page.keyboard.press("Control+`");
   const search = page.getByRole("dialog", { name: "Command palette" }).getByRole("textbox");
   await search.press("l");

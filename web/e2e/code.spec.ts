@@ -143,7 +143,7 @@ test("the code reader follows the shared line-number and bat theme settings", as
       })
       .toBe(true);
   } finally {
-    // The daemon config and shared preferences are shared by later specs.
+    // The daemon config and shared preferences are shared by this file's later tests.
     await codeSettings(page);
     await settings.getByRole("checkbox", { name: "Show line numbers" }).check();
     const theme = settings.getByRole("button", { name: "Syntax theme", exact: true });
