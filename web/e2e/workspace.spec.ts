@@ -175,6 +175,23 @@ test("the command palette splits a terminal right and closes the new pane", asyn
   await expectTerminalLine(page, "fixture-ready");
 });
 
+test("the gear brings a Settings tab hidden behind a terminal forward instead of closing it", async ({ page }) => {
+  const gear = page.getByRole("button", { name: "Settings", exact: true });
+  const topName = page.locator(".topbar-context .topbar-name");
+  await gear.click();
+  await expect(topName).toHaveText("Settings");
+  await sessionButton(page, shellName).click();
+  await expect(terminalInput(page)).toBeFocused();
+  await expect(page.locator(".settings-view")).toBeHidden();
+
+  await gear.click();
+  await expect(topName).toHaveText("Settings");
+  await expect(page.locator(".settings-view")).toBeVisible();
+  // Focused, the gear closes it.
+  await gear.click();
+  await expect(page.locator(".settings-view")).toHaveCount(0);
+});
+
 test("an open terminal resumes after the daemon restarts", async ({ page }) => {
   await openShell(page);
   await controlDaemon("stop");
