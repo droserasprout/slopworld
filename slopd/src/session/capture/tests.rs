@@ -728,6 +728,51 @@ async fn control_read_failures_reach_the_attach_boundary() {
 }
 
 #[tokio::test]
+async fn resize_during_a_render_keeps_frame_rows_and_the_bell() {
+    let manager = crate::session::test_manager(Config::default());
+    let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
+    let mut row = Live::new(
+        SessionCfg {
+            name: "agent".into(),
+            ..Default::default()
+        },
+        TitleCapture::default(),
+    );
+    row.role = SessionRole::Agent(AgentLifetime::Temporary);
+    row.set_state(State::Working);
+    row.capture.emu = Some(emu.clone());
+    manager.live.write().await.insert("agent".into(), row);
+    let reached = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    *manager.frame_commit_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    emu.lock().unwrap().feed(b"output\x07");
+    // The render takes the bell from the emulator, then pauses before its commit.
+    let capture = manager.render_and_broadcast("agent", &emu);
+    tokio::pin!(capture);
+    tokio::select! { () = reached.notified() => {}, () = capture.as_mut() => panic!("capture finished before resize") }
+    let resize = {
+        let manager = manager.clone();
+        tokio::spawn(async move { manager.resize("agent", 100, 30).await })
+    };
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while manager.live.read().await["agent"].rows != 30 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    release.notify_one();
+    capture.await;
+    resize.await.unwrap().unwrap();
+
+    let live = manager.live.read().await;
+    let screen = live["agent"].screen.as_ref().unwrap();
+    assert_eq!(screen.lines.len(), usize::from(screen.rows));
+    assert_eq!((screen.cols, screen.rows), (100, 30));
+    assert!(live["agent"].bell, "the superseded capture's bell was lost");
+}
+
+#[tokio::test]
 async fn capture_cannot_commit_to_a_replacement_with_matching_counters() {
     for replaced_emulator in [false, true] {
         let manager = crate::session::test_manager(Config::default());

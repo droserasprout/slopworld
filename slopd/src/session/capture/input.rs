@@ -270,12 +270,14 @@ impl SessionRuntime {
                 .ok_or_else(|| anyhow!("no such session: {name}"))?;
             l.cols = cols;
             l.rows = rows;
+            // Resize the mirror under the same lock: a render that snapshots the new
+            // dimensions must not render rows of the old size.
+            if let Some(Ok(mut e)) = l.capture.emu.as_ref().map(|emu| emu.lock()) {
+                e.resize(cols, rows);
+            }
             l.capture.emu.clone()
         };
         if let Some(emu) = emu {
-            if let Ok(mut e) = emu.lock() {
-                e.resize(cols, rows);
-            }
             // Quiet applications need no output to acknowledge accepted dimensions.
             // A retained stopped mirror must not become active merely from resizing.
             if self

@@ -42,6 +42,10 @@ before pane removal, falling back to the last frame if needed. Failed evidence w
 retain the dead pane for inspection. Inspection/attachment failures schedule bounded
 monotonic maintenance retries, independently of configuration reconciliation. Recheck
 pending identity under the session boundary; reset or success retires retries.
+A reattached reader seeds from a capture, then attaches: inline output written in
+between reaches neither, so the mirror can miss it. Recovery asks alternate-screen
+apps to repaint, as adoption and rename do. A pane that tmux no longer lists by its
+exact name is gone, even when a sibling such as `name-2` exists.
 
 Tmux metadata restores temporary-reader intent and source identity. Native previews
 have no process to adopt. Startup seeding/repaint belongs to [redeploy](daemon-redeploy.md);

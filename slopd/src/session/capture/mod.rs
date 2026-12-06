@@ -53,10 +53,15 @@ struct FrameSnapshot {
 
 impl FrameSnapshot {
     fn owns(&self, live: &Live) -> bool {
-        self.identity == live.cfg.state_id
-            && self.run_id == live.run_id
+        self.same_mirror(live)
             && self.seq == live.seq
             && (self.cols, self.rows) == (live.cols, live.rows)
+    }
+
+    /// The same run's emulator, whatever frames or resizes followed the snapshot.
+    fn same_mirror(&self, live: &Live) -> bool {
+        self.identity == live.cfg.state_id
+            && self.run_id == live.run_id
             && match (&self.emu, &live.capture.emu) {
                 (Some(captured), Some(current)) => Arc::ptr_eq(captured, current),
                 (None, None) => true,

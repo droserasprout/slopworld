@@ -232,6 +232,15 @@ impl SessionRuntime {
         };
         // A newer run or frame makes this capture obsolete.
         if !previous.owns(l) {
+            // The emulator handed its bell to this capture only. A resize or newer frame
+            // of the same mirror supersedes the rows, not the bell.
+            if delta.bell && !l.bell && previous.same_mirror(l) {
+                l.bell = true;
+                return FrameCommit::Applied(FrameEffects {
+                    announce: true,
+                    ..FrameEffects::default()
+                });
+            }
             return FrameCommit::Superseded;
         }
         // State decay invalidates classification, not terminal output.
