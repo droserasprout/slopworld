@@ -29,6 +29,25 @@ describe("menu keyboard", () => {
     expect(up.active.selected).toBe(4);
   });
 
+  it("starts a selector's keyboard selection at its current value, so Enter keeps it", () => {
+    const chosen: string[] = [];
+    const options = (): MenuItem[] =>
+      ["project", "temp", "ask"].map((value) => ({
+        label: value,
+        checked: value === "temp",
+        run: () => chosen.push(value),
+      }));
+    const enter = tree(options()).tree;
+    key(enter, "Enter");
+    expect(chosen).toEqual(["temp"]);
+    const down = tree(options()).tree;
+    key(down, "ArrowDown");
+    expect(down.active.selected).toBe(2);
+    const up = tree(options()).tree;
+    key(up, "ArrowUp");
+    expect(up.active.selected).toBe(0);
+  });
+
   it("advances from the hovered row and skips separators and disabled rows", () => {
     const { tree: t } = tree(rows);
     t.hover(0, 0);
