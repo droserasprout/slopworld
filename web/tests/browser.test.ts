@@ -115,6 +115,18 @@ describe("browser transport", () => {
     expect(socket).not.toHaveBeenCalled();
   });
 
+  it("reports a proxy's gateway error as an unreachable daemon, not an authentication failure", async () => {
+    for (const status of [502, 503, 504]) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response(null, { status })),
+      );
+      await expect(new BrowserTransport().connect({ message: vi.fn(), closed: vi.fn() })).rejects.toThrow(
+        `Daemon unreachable (HTTP ${status})`,
+      );
+    }
+  });
+
   it("sends a production client to pairing on 401, but not the dev preview", async () => {
     const { replace } = stubBrowser(401);
     vi.stubEnv("DEV", false);

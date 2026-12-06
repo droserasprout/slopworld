@@ -47,6 +47,10 @@ export class BrowserTransport implements Transport {
     if (health.status === 401 && !import.meta.env.DEV) {
       location.replace(daemonPath("/pair"));
     }
+    // A proxy in front of a stopped daemon answers 502-504: not an authentication problem.
+    if (health.status >= 502 && health.status <= 504) {
+      throw new Error(`Daemon unreachable (HTTP ${health.status})`);
+    }
     if (!health.ok) {
       throw new Error(`Daemon authentication check failed (HTTP ${health.status})`);
     }
