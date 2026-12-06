@@ -93,6 +93,10 @@ interface BrowserFont {
   readonly coverage: readonly (readonly [number, number])[];
 }
 
+/** Browsers without Fetch Metadata prove a cookie fetch came from the client with the
+ * API content type (see `fetched_by_client` in slopd/src/api/browser_auth.rs). */
+const CLIENT_PROOF = { "content-type": "application/x-protobuf" };
+
 const browserFaces = new Map<string, FontFace>();
 const browserCatalogs = new Map<string, Promise<readonly string[]>>();
 let browserGeneration = -1;
@@ -106,7 +110,9 @@ function registerFace(font: BrowserFont): FontFace {
       return first === last ? `U+${start}` : `U+${start}-${last.toString(16)}`;
     })
     .join(", ");
-  const url = media.fontObject.replace(":hash", font.hash);
+  // Page-relative like every daemon route: under a proxy sub-path the session cookie
+  // is limited to that path.
+  const url = daemonPath(media.fontObject.replace(":hash", font.hash));
   // The alias keeps the emoji role visible to `terminalFontSpec`.
   const alias = isEmojiFamily(font.family ?? "") ? `slop-emoji-${font.hash}` : `slop-${font.hash}`;
   const face = new FontFace(alias, `url("${url}")`, { unicodeRange: range });
@@ -131,6 +137,7 @@ export function browserFontFallbacks(family: string, generation: number): Promis
   if (cached) return cached;
   const query = new URLSearchParams({ family });
   const loading = fetch(`${daemonPath(media.fontCatalog)}?${query}`, {
+    headers: CLIENT_PROOF,
     credentials: "same-origin",
     redirect: "error",
   })
@@ -161,6 +168,7 @@ export interface InstalledFont {
 export async function installedFonts(hub: import("../hub/hub").Hub): Promise<readonly InstalledFont[]> {
   if (hub.transport.kind === "tauri") return invoke<InstalledFont[]>("window_installed_fonts");
   const response = await fetch(daemonPath(media.fontCatalog), {
+    headers: CLIENT_PROOF,
     credentials: "same-origin",
     redirect: "error",
     cache: "no-store",

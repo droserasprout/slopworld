@@ -83,15 +83,43 @@ A browser Spotify selection can carry a `request_id`. Only the requesting socket
 receives that ID in its success or failure reply. Reconnect snapshots omit it.
 Relay capability is independent of host output capability.
 
-The radio relay uses two root-only media endpoints outside the Protobuf dispatcher.
+The radio and Spotify relays use four root-only media endpoints (each stream and its
+title) outside the Protobuf dispatcher.
 Root-token rotation retires opening and active relay listeners.
 The host forwards the station media type and supplies its daemon credential.
 A response owns its upstream read and listener-scoped ICY title through disconnect.
 [HTTP contract](../docs/src/reference/api.md#radio-relay) covers the query fields.
 
 Browser pairing exchanges a one-time code on the same origin for an HttpOnly
-cookie. Cookie sessions belong to the daemon process and its current root token
-generation. The WebSocket checks Origin on browser upgrades and closes live
-sockets when their session expires or is revoked. Native clients continue to
-present the daemon token header. Browser session administration requires that
-root token header.
+cookie. Cookie sessions persist in `browser-sessions.json` (token hashes only) and
+survive restarts while the root token is unchanged; rotating it revokes them all.
+Leases expire by wall-clock time, so host suspend does not extend them. A revocation
+the file cannot record answers 500, because a restart would restore the session.
+A full session table answers pairing with 409. The WebSocket checks Origin on
+browser upgrades and closes live sockets when their session expires or is revoked.
+Native clients continue to present the daemon token header. Browser session
+administration requires that root token header.
+
+A browser session is root-equivalent: it can rewrite configuration, including
+`daemon.token`, and run host commands. Revoking it does not undo access already used.
+Two traps follow from the cookie's reach:
+
+- `SameSite=Strict` still sends the cookie on same-site subresources and same-origin
+  navigations: an `<img>` in agent-written Markdown, a page on another `localhost`
+  port, a clicked link. `browser_auth::cookie_lease` therefore admits a cookie request
+  only with `Sec-Fetch-Site: same-origin` and the client's own destination: `empty`
+  (fetch, in `cors` or `same-origin` mode, which refuses `<a ping>`), plus
+  `audio`/`video` on `/media/*` and `font` on `/api/fonts/:hash`. Engines without
+  Fetch Metadata (Safari before 16.4, Firefox before 90) send no `Sec-Fetch-Site` at
+  all; they prove a fetch with `content-type: application/x-protobuf`, which every
+  client fetch sends (font catalog and JSON routes included), and an element GET with
+  a same-origin `Referer`. A request that carries any other `Sec-Fetch-Site` is
+  refused. The WebSocket upgrade keeps its own Origin check. Any new route that the
+  browser loads as an element needs an entry there, and element URLs must be built
+  with `daemonPath` so the cookie's sub-path `Path` matches.
+- Cookies ignore ports. On a loopback host every other local server, including an
+  agent's dev server under `network = host`, receives the cookie when the browser
+  requests it, and can replay it with forged headers. Clients must not load
+  loopback URLs as Markdown images or other automatic subresources. Behind a proxy
+  path, the cookie's `Path` is the `SLOPD_WEB_URL` path, so other apps on that origin
+  do not receive it.

@@ -7,12 +7,12 @@ async fn exchanging_a_code_once_and_revoking_the_session_invalidates_live_leases
     let store = BrowserSessions::default();
     let code = store.mint(1).unwrap();
     let token = store.exchange(1, ROOT, &code, "phone").unwrap();
-    assert!(store.exchange(1, ROOT, &code, "phone").is_none());
+    store.exchange(1, ROOT, &code, "phone").unwrap_err();
     let lease = store.resolve(1, &token).unwrap();
     let list = store.list(1).unwrap();
     assert_eq!(list.len(), 1);
     assert_ne!(list[0].id, token);
-    assert!(store.revoke(1, &list[0].id));
+    assert_eq!(store.revoke(1, &list[0].id), Revocation::Revoked);
     assert!(!lease.is_valid());
     lease.invalidated().await;
     assert!(store.resolve(1, &token).is_none());
@@ -23,8 +23,8 @@ fn a_stale_epoch_cannot_consume_codes_or_revoke_new_sessions() {
     let store = BrowserSessions::default();
     let code = store.mint(1).unwrap();
     let next_code = store.mint(2).unwrap();
-    assert!(store.exchange(2, ROOT, &code, "old").is_none());
-    assert!(store.exchange(1, ROOT, &next_code, "old").is_none());
+    store.exchange(2, ROOT, &code, "old").unwrap_err();
+    store.exchange(1, ROOT, &next_code, "old").unwrap_err();
     let token = store.exchange(2, ROOT, &next_code, "new").unwrap();
     let lease = store.resolve(2, &token).unwrap();
     assert!(store.resolve(3, &token).is_none());
@@ -48,18 +48,18 @@ fn repeated_wrong_codes_withdraw_every_outstanding_code() {
     let code = store.mint(1).unwrap();
     let wrong = if code == "000000" { "000001" } else { "000000" };
     for _ in 0..MAX_FAILURES - 1 {
-        assert!(store.exchange(1, ROOT, wrong, "guess").is_none());
+        store.exchange(1, ROOT, wrong, "guess").unwrap_err();
     }
     // A right code before the limit still pairs, and clears the count.
     let kept = store.mint(1).unwrap();
-    assert!(store.exchange(1, ROOT, &kept, "owner").is_some());
+    store.exchange(1, ROOT, &kept, "owner").unwrap();
     for _ in 0..MAX_FAILURES {
-        assert!(store.exchange(1, ROOT, wrong, "guess").is_none());
+        store.exchange(1, ROOT, wrong, "guess").unwrap_err();
     }
-    assert!(store.exchange(1, ROOT, &code, "owner").is_none());
+    store.exchange(1, ROOT, &code, "owner").unwrap_err();
     // A fresh code works again.
     let fresh = store.mint(1).unwrap();
-    assert!(store.exchange(1, ROOT, &fresh, "owner").is_some());
+    store.exchange(1, ROOT, &fresh, "owner").unwrap();
 }
 
 #[test]
@@ -85,7 +85,7 @@ fn sessions_survive_a_restart_and_the_file_holds_no_tokens() {
     assert!(second.resolve(0, &token).unwrap().is_valid());
     assert_eq!(second.list(0).unwrap()[0].label, "phone");
     // Codes never outlive the process.
-    assert!(second.exchange(0, ROOT, &code, "again").is_none());
+    second.exchange(0, ROOT, &code, "again").unwrap_err();
 }
 
 #[test]
@@ -121,7 +121,7 @@ fn revocation_and_root_rotation_reach_the_file() {
         .find(|session| session.label == "revoked")
         .unwrap()
         .id;
-    assert!(store.revoke(0, &id));
+    assert_eq!(store.revoke(0, &id), Revocation::Revoked);
     let reloaded = BrowserSessions::new(path.clone());
     reloaded.restore(ROOT);
     assert!(reloaded.resolve(0, &revoked).is_none());
@@ -132,4 +132,53 @@ fn revocation_and_root_rotation_reach_the_file() {
     let reloaded = BrowserSessions::new(path);
     reloaded.restore(ROOT);
     assert!(reloaded.resolve(0, &rotated).is_none());
+}
+
+#[test]
+fn a_full_session_table_refuses_pairing_distinctly_and_keeps_the_code() {
+    let store = BrowserSessions::default();
+    for _ in 0..MAX_SESSIONS {
+        let code = store.mint(1).unwrap();
+        store.exchange(1, ROOT, &code, "browser").unwrap();
+    }
+    let code = store.mint(1).unwrap();
+    assert_eq!(
+        store.exchange(1, ROOT, &code, "late"),
+        Err(PairingRefused::Full)
+    );
+    let id = store.list(1).unwrap()[0].id.clone();
+    assert_eq!(store.revoke(1, &id), Revocation::Revoked);
+    store.exchange(1, ROOT, &code, "late").unwrap();
+}
+
+#[test]
+fn leases_expire_by_wall_clock_even_when_monotonic_time_lags() {
+    let store = BrowserSessions::default();
+    let code = store.mint(1).unwrap();
+    let token = store.exchange(1, ROOT, &code, "laptop").unwrap();
+    let lease = store.resolve(1, &token).unwrap();
+    // A suspended host stops the monotonic clock; only the wall clock saw the 30 days.
+    let past = crate::clock::unix_ms() - 1;
+    for session in store.state.lock().unwrap().sessions.values_mut() {
+        session.expires_ms = past;
+    }
+    assert!(store.resolve(1, &token).is_none());
+    // Pruning the session also ends the live lease (its sockets close).
+    assert!(!lease.is_valid());
+}
+
+#[test]
+fn a_revocation_the_file_cannot_record_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("browser-sessions.json");
+    let store = BrowserSessions::new(path.clone());
+    let code = store.mint(0).unwrap();
+    store.exchange(0, ROOT, &code, "leaked").unwrap();
+    // A non-empty directory in the file's place makes every later write fail.
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    std::fs::write(path.join("keep"), "").unwrap();
+    let id = store.list(0).unwrap()[0].id.clone();
+    assert_eq!(store.revoke(0, &id), Revocation::Unsaved);
+    assert_eq!(store.revoke(0, &id), Revocation::Missing);
 }

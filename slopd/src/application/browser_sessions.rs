@@ -30,12 +30,18 @@ const FILE_VERSION: u32 = 1;
 #[derive(Clone, Debug)]
 pub(crate) struct BrowserLease {
     expires: Instant,
+    /// The wall-clock expiry. The monotonic `expires` stops while the host sleeps, so
+    /// it alone would stretch a 30-day lease by every night of suspend.
+    expires_ms: u64,
     active: watch::Receiver<bool>,
 }
 
 impl BrowserLease {
     pub(crate) fn is_valid(&self) -> bool {
-        *self.active.borrow() && self.active.has_changed().is_ok() && Instant::now() < self.expires
+        *self.active.borrow()
+            && self.active.has_changed().is_ok()
+            && Instant::now() < self.expires
+            && crate::clock::unix_ms() < self.expires_ms
     }
 
     pub(crate) async fn invalidated(&self) {
@@ -84,6 +90,24 @@ struct StoredSession {
     expires_ms: u64,
 }
 
+/// Why a pairing code did not produce a session.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum PairingRefused {
+    /// The code is wrong, used, expired, or from an older root epoch.
+    Rejected,
+    /// Every session slot is taken; the owner must revoke a browser first.
+    Full,
+}
+
+/// The outcome of revoking a browser session.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Revocation {
+    Revoked,
+    Missing,
+    /// Revoked in memory, but the file still lists it, so a restart would restore it.
+    Unsaved,
+}
+
 /// A snapshot of the sessions taken under the state lock and written after it.
 struct Persist {
     revision: u64,
@@ -125,8 +149,16 @@ impl State {
             };
         }
         let now = Instant::now();
+        let now_ms = crate::clock::unix_ms();
         self.codes.retain(|_, expiry| *expiry > now);
-        self.sessions.retain(|_, session| session.expires > now);
+        // Expired records stay in the file until the next write; `restore` drops them.
+        self.sessions.retain(|_, session| {
+            let alive = session.expires > now && session.expires_ms > now_ms;
+            if !alive {
+                session.active.send_replace(false);
+            }
+            alive
+        });
         Some(())
     }
 
@@ -253,11 +285,14 @@ impl BrowserSessions {
         root_token: &str,
         code: &str,
         label: &str,
-    ) -> Option<String> {
+    ) -> Result<String, PairingRefused> {
         let (token, persist) = {
-            let mut state = self.state.lock().ok()?;
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_poisoned| PairingRefused::Rejected)?;
             let before = state.revision;
-            state.refresh(generation)?;
+            state.refresh(generation).ok_or(PairingRefused::Rejected)?;
             let token = Self::redeem(&mut state, root_token, code.trim(), label);
             (token, self.plan_if_changed(&state, before))
         };
@@ -265,9 +300,14 @@ impl BrowserSessions {
         token
     }
 
-    fn redeem(state: &mut State, root_token: &str, code: &str, label: &str) -> Option<String> {
+    fn redeem(
+        state: &mut State,
+        root_token: &str,
+        code: &str,
+        label: &str,
+    ) -> Result<String, PairingRefused> {
         if state.sessions.len() >= MAX_SESSIONS {
-            return None;
+            return Err(PairingRefused::Full);
         }
         if state.codes.remove(code).is_none() {
             state.failures += 1;
@@ -276,7 +316,7 @@ impl BrowserSessions {
                 state.codes.clear();
                 state.failures = 0;
             }
-            return None;
+            return Err(PairingRefused::Rejected);
         }
         state.failures = 0;
         let token = uuid::Uuid::new_v4().simple().to_string();
@@ -301,7 +341,7 @@ impl BrowserSessions {
             },
         );
         state.revision += 1;
-        Some(token)
+        Ok(token)
     }
 
     pub(crate) fn resolve(&self, generation: u64, token: &str) -> Option<BrowserLease> {
@@ -314,6 +354,7 @@ impl BrowserSessions {
                 .get(&sha256_hex(token))
                 .map(|session| BrowserLease {
                     expires: session.expires,
+                    expires_ms: session.expires_ms,
                     active: session.active.subscribe(),
                 });
             (lease, self.plan_if_changed(&state, before))
@@ -339,14 +380,14 @@ impl BrowserSessions {
         Some(sessions)
     }
 
-    pub(crate) fn revoke(&self, generation: u64, id: &str) -> bool {
+    pub(crate) fn revoke(&self, generation: u64, id: &str) -> Revocation {
         let (revoked, persist) = {
             let Ok(mut state) = self.state.lock() else {
-                return false;
+                return Revocation::Missing;
             };
             let before = state.revision;
             if state.refresh(generation).is_none() {
-                return false;
+                return Revocation::Missing;
             }
             let key = state
                 .sessions
@@ -364,8 +405,12 @@ impl BrowserSessions {
             }
             (revoked, self.plan_if_changed(&state, before))
         };
-        self.persist(persist);
-        revoked
+        // Revocation answers a leaked cookie, so it must not quietly undo itself on restart.
+        match (revoked, self.persist(persist)) {
+            (false, _) => Revocation::Missing,
+            (true, true) => Revocation::Revoked,
+            (true, false) => Revocation::Unsaved,
+        }
     }
 
     fn plan_if_changed(&self, state: &State, before: u64) -> Option<Persist> {
@@ -384,20 +429,25 @@ impl BrowserSessions {
     }
 
     /// Write a snapshot taken under the state lock, unless a newer one is already out.
-    fn persist(&self, plan: Option<Persist>) {
+    /// Returns whether the file now holds this snapshot or a newer one.
+    fn persist(&self, plan: Option<Persist>) -> bool {
         let (Some(plan), Some(path)) = (plan, &self.path) else {
-            return;
+            return true;
         };
         let Ok(mut written) = self.written.lock() else {
-            return;
+            return false;
         };
         if plan.revision <= *written {
-            return;
+            return true;
         }
         match crate::paths::write_atomic(path, &plan.text, Some(0o600)) {
-            Ok(()) => *written = plan.revision,
+            Ok(()) => {
+                *written = plan.revision;
+                true
+            }
             Err(error) => {
                 tracing::warn!(path = %path.display(), %error, "cannot save browser sessions");
+                false
             }
         }
     }

@@ -258,8 +258,14 @@ async fn auth(
     let cap = if req.headers().contains_key(api::TOKEN_HEADER) {
         app.config_authority.resolve_cap(presented.as_deref()).await
     } else {
-        api::browser_auth::cookie_lease(&app, root_generation, req.headers(), req.method())
-            .map(credentials::Cap::Browser)
+        api::browser_auth::cookie_lease(
+            &app,
+            root_generation,
+            req.headers(),
+            req.method(),
+            req.uri().path(),
+        )
+        .map(credentials::Cap::Browser)
     };
     match cap.filter(credentials::Cap::is_valid) {
         Some(cap) => {

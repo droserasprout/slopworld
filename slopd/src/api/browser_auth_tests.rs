@@ -56,3 +56,177 @@ fn a_public_url_may_name_a_path_and_admits_only_its_origin() {
         assert!(parse_public_url(refused).is_none(), "{refused}");
     }
 }
+
+#[test]
+fn session_cookies_stay_below_the_configured_public_path() {
+    let public = parse_public_url("https://example.org/slopworld").unwrap();
+    let proxied = parse_origin("https://example.org").unwrap();
+    let cookie = session_cookie("t", &proxied, Some(&public));
+    assert!(cookie.contains("; Path=/slopworld/;"), "{cookie}");
+    assert!(cookie.ends_with("; Secure"), "{cookie}");
+    // A loopback pairing beside the proxy is served from the root.
+    let loopback = parse_origin("http://127.0.0.1:7717").unwrap();
+    let cookie = session_cookie("t", &loopback, Some(&public));
+    assert!(cookie.contains("; Path=/;"), "{cookie}");
+    assert!(!cookie.contains("Secure"), "{cookie}");
+    assert!(session_cookie("t", &loopback, None).contains("; Path=/;"));
+}
+
+fn fetch_headers(site: Option<&'static str>, dest: Option<&'static str>) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    if let Some(site) = site {
+        headers.insert(FETCH_SITE, HeaderValue::from_static(site));
+    }
+    if let Some(dest) = dest {
+        headers.insert(FETCH_DEST, HeaderValue::from_static(dest));
+        // What browsers send for each destination the client uses.
+        let mode = match dest {
+            "empty" | "font" => "cors",
+            "document" => "navigate",
+            _ => "no-cors",
+        };
+        headers.insert(FETCH_MODE, HeaderValue::from_static(mode));
+    }
+    headers
+}
+
+fn get(headers: &HeaderMap, path: &str) -> bool {
+    fetched_by_client(headers, &Method::GET, path)
+}
+
+#[test]
+fn cookie_requests_must_come_from_the_clients_own_fetches() {
+    let fetch = fetch_headers(Some("same-origin"), Some("empty"));
+    for path in ["/api/health", "/api/highlight/themes", "/media/radio/title"] {
+        assert!(get(&fetch, path), "{path}");
+    }
+    // Markdown images, links and sibling ports carry the cookie but not this proof.
+    for (site, dest) in [
+        (Some("same-origin"), Some("image")),
+        (Some("same-origin"), Some("document")),
+        (Some("same-origin"), Some("audio")),
+        (Some("same-site"), Some("empty")),
+        (Some("cross-site"), Some("empty")),
+        (None, Some("empty")),
+        (Some("same-origin"), None),
+        (None, None),
+    ] {
+        assert!(
+            !get(&fetch_headers(site, dest), "/api/highlight/themes"),
+            "{site:?} {dest:?}"
+        );
+    }
+}
+
+#[test]
+fn media_and_font_objects_admit_their_element_loads() {
+    let audio = fetch_headers(Some("same-origin"), Some("audio"));
+    assert!(get(&audio, "/media/radio"));
+    assert!(!get(&audio, "/api/fonts/abc"));
+    let font = fetch_headers(Some("same-origin"), Some("font"));
+    assert!(get(&font, "/api/fonts/abc"));
+    assert!(!get(&font, "/api/fonts"));
+    let image = fetch_headers(Some("same-origin"), Some("image"));
+    assert!(!get(&image, "/media/radio"));
+    assert!(!get(
+        &fetch_headers(Some("same-site"), Some("audio")),
+        "/media/radio"
+    ));
+}
+
+#[test]
+fn hyperlink_auditing_pings_do_not_pass_as_client_fetches() {
+    // `<a ping>` is a same-origin POST with an empty destination but `no-cors` mode.
+    let mut ping = fetch_headers(Some("same-origin"), Some("empty"));
+    ping.insert(FETCH_MODE, HeaderValue::from_static("no-cors"));
+    ping.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/ping"));
+    assert!(!fetched_by_client(
+        &ping,
+        &Method::POST,
+        "/api/sessions/x/stop"
+    ));
+    ping.remove(FETCH_MODE);
+    assert!(!fetched_by_client(
+        &ping,
+        &Method::POST,
+        "/api/sessions/x/stop"
+    ));
+    let mut fetch = fetch_headers(Some("same-origin"), Some("empty"));
+    fetch.insert(FETCH_MODE, HeaderValue::from_static("same-origin"));
+    assert!(fetched_by_client(
+        &fetch,
+        &Method::POST,
+        "/api/sessions/x/stop"
+    ));
+}
+
+fn legacy_headers(content_type: Option<&'static str>, referer: Option<&'static str>) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    headers.insert(header::HOST, HeaderValue::from_static("127.0.0.1:7878"));
+    if let Some(content_type) = content_type {
+        headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    }
+    if let Some(referer) = referer {
+        headers.insert(header::REFERER, HeaderValue::from_static(referer));
+    }
+    headers
+}
+
+#[test]
+fn browsers_without_fetch_metadata_prove_api_calls_with_the_client_content_type() {
+    // Safari before 16.4 and Firefox before 90 send no `Sec-Fetch-*` at all.
+    let api = legacy_headers(Some("application/x-protobuf"), None);
+    assert!(get(&api, "/api/health"));
+    assert!(get(&api, "/api/fonts"));
+    assert!(fetched_by_client(
+        &api,
+        &Method::POST,
+        "/api/sessions/x/stop"
+    ));
+    // Images, links, forms and pings cannot set that content type.
+    for content_type in [
+        None,
+        Some("text/ping"),
+        Some("text/plain"),
+        Some("application/x-www-form-urlencoded"),
+        Some("multipart/form-data; boundary=x"),
+    ] {
+        let headers = legacy_headers(content_type, Some("http://127.0.0.1:7878/"));
+        assert!(!get(&headers, "/api/health"), "{content_type:?}");
+        assert!(
+            !fetched_by_client(&headers, &Method::POST, "/api/sessions/x/stop"),
+            "{content_type:?}"
+        );
+    }
+    // A request that carries Fetch Metadata never falls back to the content type.
+    let mut sibling = fetch_headers(Some("same-site"), Some("empty"));
+    sibling.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/x-protobuf"),
+    );
+    assert!(!get(&sibling, "/api/health"));
+}
+
+#[test]
+fn browsers_without_fetch_metadata_load_media_and_fonts_from_their_own_page() {
+    let own = legacy_headers(None, Some("http://127.0.0.1:7878/slopworld/"));
+    assert!(get(&own, "/media/radio"));
+    assert!(get(&own, "/api/fonts/abc"));
+    assert!(fetched_by_client(&own, &Method::HEAD, "/media/radio"));
+    // The referer proof covers element routes only, and only their GETs.
+    assert!(!get(&own, "/api/health"));
+    assert!(!get(&own, "/api/fonts"));
+    assert!(!fetched_by_client(&own, &Method::POST, "/media/radio"));
+    // Sibling ports, other sites and suppressed referers are refused.
+    for referer in [
+        None,
+        Some("http://127.0.0.1:8080/"),
+        Some("http://localhost:7878/"),
+        Some("https://evil.example/"),
+        Some("not a url"),
+    ] {
+        let headers = legacy_headers(None, referer);
+        assert!(!get(&headers, "/media/radio"), "{referer:?}");
+        assert!(!get(&headers, "/api/fonts/abc"), "{referer:?}");
+    }
+}
