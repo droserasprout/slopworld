@@ -32,14 +32,16 @@ client-test:
     cd {{client_dir}} && npm test --silent
 
 # Run the client's browser end-to-end tests against a temporary daemon
+[positional-arguments]
 [group('client')]
 client-e2e *args:
-    cd {{client_dir}} && npm run --silent e2e -- {{args}}
+    cd {{client_dir}} && npm run --silent e2e -- "$@"
 
 # Install the pinned headless Chromium in Playwright's browser cache
+[positional-arguments]
 [group('client')]
 client-e2e-browser *args:
-    cd {{client_dir}} && npm exec --no -- playwright install chromium --only-shell {{args}}
+    cd {{client_dir}} && npm exec --no -- playwright install chromium --only-shell "$@"
 
 # Build the static client bundle into web/dist
 [group('client')]
@@ -52,11 +54,13 @@ client-bundle dir:
     cd {{client_dir}} && env ${VERSION:+SLOPWORLD_BUILD_VERSION="$VERSION"} npm run --silent build -- --outDir {{ quote(absolute_path(dir)) }} --emptyOutDir
 
 # Build the Linux desktop shell (pass --debug --no-bundle for a smoke check)
+[positional-arguments]
 [group('client')]
 client-tauri *args:
-    cd {{client_dir}} && npm exec tauri -- build {{args}}
+    cd {{client_dir}} && npm exec tauri -- build "$@"
 
 # Package the client on Debian 13 (all, deb, rpm, or arch)
+[positional-arguments]
 [group('client')]
 client-package *args:
-    uv run --locked python -m tools.release.client {{args}}
+    uv run --locked python -m tools.release.client "$@"

@@ -15,7 +15,7 @@ help:
         'format'       'Format sources' \
         'lint'         'Check source formatting and lint rules' \
         'test'         'Run regular tests' \
-        'ci'           'Run all CI checks' \
+        'ci'           'Run tooling, Rust and client unit CI checks' \
         'docs-serve'   'Serve the book locally' \
         'client-dev'   'Serve the web client against a daemon' \
         'deps-restore' 'Restore locked dependencies' \

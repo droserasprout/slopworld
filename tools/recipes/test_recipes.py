@@ -119,6 +119,28 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         (call,) = self.calls('uv')
         self.assertEqual(call['args'][-3:], ['tools/recipes', '-k', 'release or failure'])
 
+    def test_client_pass_through_recipes_preserve_spaces_in_arguments(self) -> None:
+        for recipe, prefix in (
+            ('client-e2e', ['run', '--silent', 'e2e', '--']),
+            ('client-e2e-browser', ['exec', '--no', '--', 'playwright', 'install', 'chromium', '--only-shell']),
+            ('client-tauri', ['exec', 'tauri', '--', 'build']),
+        ):
+            with self.subTest(recipe=recipe):
+                self.log.unlink(missing_ok=True)
+                self.run_recipe(recipe, '-g', 'drag and drop')
+                (call,) = self.calls('npm')
+                self.assertEqual(call['args'], [*prefix, '-g', 'drag and drop'])
+        self.log.unlink()
+        self.run_recipe('client-package', 'deb', '--label', 'two words')
+        (call,) = self.calls('uv')
+        self.assertEqual(call['args'][-3:], ['deb', '--label', 'two words'])
+
+    def test_ci_runs_the_client_unit_checks(self) -> None:
+        plan = self.run_recipe('--dry-run', 'ci').stderr
+        # The same commands the workflow's client job runs, besides tools and Rust.
+        for command in ('npm ci', 'npm run --silent check', 'npm test', 'ruff check', 'cargo clippy'):
+            self.assertIn(command, plan)
+
     def test_selected_runner_receives_help_and_separator_unchanged(self) -> None:
         self.run_recipe('tools-test', '--help')
         (call,) = self.calls('uv')
@@ -142,6 +164,12 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         self.assertEqual(call['args'][-1], '.')
         self.assertIn('docker/Dockerfile', call['args'])
         self.assertIn('slopd:test', call['args'])
+        # An empty version would reach the client build as an empty string.
+        self.assertFalse(any(arg.startswith('SLOPWORLD_BUILD_VERSION') for arg in call['args']))
+        self.log.unlink()
+        self.run_recipe('VERSION=1.2.3', 'docker-image', 'slopd:test')
+        (call,) = self.calls('container')
+        self.assertIn('SLOPWORLD_BUILD_VERSION=1.2.3', call['args'])
 
     def test_distribution_recipes_pass_the_distribution_to_their_tools(self) -> None:
         for distribution in ('arch', 'debian', 'fedora'):
