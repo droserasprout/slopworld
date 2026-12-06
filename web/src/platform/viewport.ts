@@ -4,11 +4,29 @@
 //! height and only the visual viewport shrinks (iOS Safari pans the page instead).
 //! `--viewport-h` follows the visual viewport, so the shell shrinks with it and a
 //! terminal refits its rows above the keyboard, keeping the prompt in sight.
+//! The same gap tells whether the keyboard is up (`softKeyboardOpen`).
 
 /** The height the shell should take: the visible height, unless the user has pinch-zoomed. */
 export function shellHeight(view: { height: number; scale: number }, layoutHeight: number): number {
   // Zooming shrinks the visual viewport too; the shell keeps its full height then.
   return Math.abs(view.scale - 1) > 0.01 ? layoutHeight : Math.round(Math.min(view.height, layoutHeight));
+}
+
+/** Taller than any browser toolbar that slides away, shorter than any soft keyboard. */
+const KEYBOARD_MIN_HEIGHT = 120;
+
+/** Whether the visual viewport leaves out a keyboard-sized band of the layout viewport. */
+export function keyboardCovers(view: { height: number; scale: number }, layoutHeight: number): boolean {
+  return Math.abs(view.scale - 1) <= 0.01 && layoutHeight - view.height >= KEYBOARD_MIN_HEIGHT;
+}
+
+/**
+ * Whether the soft keyboard is up. The viewport follows the keyboard only once it has
+ * moved, so a tap that blurs a text field still reads the state from before the tap.
+ */
+export function softKeyboardOpen(): boolean {
+  const view = globalThis.visualViewport;
+  return !!view && keyboardCovers(view, window.innerHeight);
 }
 
 export function bindVisualViewport(): void {

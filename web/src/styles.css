@@ -160,12 +160,17 @@ select {
 .sidebar-width-handle:focus-visible {
   background: var(--surface-3);
 }
-/* Narrow screens (phones, a portrait tablet, a landscape phone): the sidebar floats over
-   the workspace instead of taking its width, and a bookmark on its outer edge folds it.
-   Folded, the bookmark waits on the screen edge alone. */
-.sidebar-bookmark {
+/* The top bar's narrow-screen toggles: the sidebar at its left end, the tools row at its right. */
+.topbar-narrow {
   display: none;
 }
+.topbar-tools {
+  display: contents;
+}
+/* Narrow screens (phones, a portrait tablet, a landscape phone; keep in step with
+   sidebar/floating.ts): the sidebar floats over the workspace below the top bar instead
+   of taking its width, and the top bar keeps only the toggles and the focused item. Its
+   tools float in a second row under its right end. */
 @media (max-width: 760px), (pointer: coarse) and (max-height: 520px) {
   .body {
     position: relative;
@@ -173,7 +178,7 @@ select {
   .sidebar {
     position: absolute;
     z-index: 30;
-    inset-block: 0;
+    inset-block: var(--topbar-h) 0;
     inset-inline-start: 0;
     max-width: calc(100% - 32px);
     box-shadow: var(--shadow);
@@ -182,58 +187,41 @@ select {
     inset-inline-start: auto;
     inset-inline-end: 0;
   }
-  .sidebar-bookmark {
+  .topbar {
+    gap: var(--space-2);
+    padding-inline: var(--space-2);
+  }
+  .topbar-narrow {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+  }
+  .topbar-sidebar[aria-expanded="true"],
+  .topbar-more.active {
+    background: var(--surface-2);
+    color: var(--fg);
+  }
+  .topbar-tools {
+    display: none;
+  }
+  .topbar-tools.open {
     position: absolute;
-    z-index: 31;
-    top: 50%;
-    inset-inline-start: 0;
-    transform: translateY(-50%);
+    z-index: 25;
+    top: calc(100% + var(--space-2));
+    inset-inline-end: var(--space-2);
     display: flex;
     align-items: center;
-    justify-content: center;
-    width: 20px;
-    height: 56px;
-    padding: 0;
+    gap: var(--space-3);
+    max-width: calc(100% - 2 * var(--space-2));
+    padding: var(--space-2) var(--space-3);
     border: 1px solid var(--line);
-    border-inline-start: 0;
-    border-radius: 0 var(--radius-md) var(--radius-md) 0;
+    border-radius: var(--radius-md);
     background: var(--surface-1);
-    color: var(--fg-muted);
-    cursor: pointer;
     box-shadow: var(--shadow);
   }
-  .sidebar-bookmark.open {
-    inset-inline-start: 100%;
-  }
-  /* Folded, the bookmark keeps its own gutter so it never hides the first terminal columns. */
-  .sidebar-bookmark:not(.open) ~ .workspace-column .main {
-    padding-inline-start: 20px;
-  }
-  :root[data-sidebar-side="right"] .sidebar-bookmark:not(.open) ~ .workspace-column .main {
-    padding-inline-start: 0;
-    padding-inline-end: 20px;
-  }
-  .sidebar-bookmark.open .icon {
-    transform: scaleX(-1);
-  }
-  :root[data-sidebar-side="right"] .sidebar-bookmark {
-    inset-inline-start: auto;
-    inset-inline-end: 0;
-    border-inline-start: 1px solid var(--line);
-    border-inline-end: 0;
-    border-radius: var(--radius-md) 0 0 var(--radius-md);
-  }
-  :root[data-sidebar-side="right"] .sidebar-bookmark.open {
-    inset-inline-end: 100%;
-  }
-  :root[data-sidebar-side="right"] .sidebar-bookmark .icon {
-    transform: scaleX(-1);
-  }
-  :root[data-sidebar-side="right"] .sidebar-bookmark.open .icon {
-    transform: none;
-  }
-  .sidebar-bookmark:hover {
-    color: var(--fg);
+  .topbar-tools .usage-widget {
+    min-width: 0;
+    flex: 0 1 auto;
   }
 }
 .sidebar-tree {

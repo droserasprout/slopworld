@@ -3,8 +3,8 @@
 //! not a page is open. F1 focuses the tree; F2–F6 show or hide the tab pane; the
 //! palette's Toggle Sidebar hides the whole column. The tab row starts with the +
 //! (Add) button.
-//! On narrow screens the column floats over the workspace and a bookmark on its edge
-//! folds and unfolds it.
+//! On narrow screens the column floats over the workspace below the top bar, whose
+//! left-end button folds and unfolds it (`App`, `sidebar/floating.ts`).
 
 import { Dynamic } from "@solidjs/web";
 import { createMemo, createSignal, For, Show } from "solid-js";
@@ -122,7 +122,6 @@ export function Sidebar() {
         onLostPointerCapture={(event) => stopResize(event, false)}
         onKeyDown={resizeByKey}
       />
-      <SidebarBookmark open />
       <section
         class="sidebar-tree"
         aria-label="Workspace tree"
@@ -184,22 +183,5 @@ export function Sidebar() {
         </For>
       </nav>
     </aside>
-  );
-}
-
-/** The edge tab that folds the floating sidebar; CSS shows it on narrow screens only. */
-export function SidebarBookmark(props: { open: boolean }) {
-  const app = useApp();
-  return (
-    <button
-      type="button"
-      class={["sidebar-bookmark", { open: props.open }]}
-      aria-label={props.open ? "Fold sidebar" : "Unfold sidebar"}
-      aria-expanded={props.open ? "true" : "false"}
-      title={props.open ? "Fold sidebar" : "Unfold sidebar"}
-      onClick={() => app.workspace.toggleSidebar()}
-    >
-      <Icon slot="chevron_right" />
-    </button>
   );
 }

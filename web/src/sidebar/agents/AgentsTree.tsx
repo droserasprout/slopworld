@@ -27,6 +27,7 @@ import { pinFileView } from "../../views/readers/targets";
 import { viewDefinition } from "../../views/registry";
 import { PANE_MIME, SESSION_MIME } from "../../workspace/drag";
 import { groups } from "../../workspace/layout";
+import { pickFromSidebar } from "../floating";
 import { ProjectFilterButton } from "../ProjectFilterButton";
 import { TabAction } from "../TabAction";
 import { foldedIds, setFolded } from "../tree/folds";
@@ -419,7 +420,7 @@ function SessionRow(props: {
       style={{ "--depth": String(props.row.depth) }}
       onClick={() => {
         props.onPick();
-        openSession(session().name, false);
+        pickFromSidebar(app, () => openSession(session().name, false));
       }}
       draggable="true"
       onDragStart={(event) => {

@@ -177,6 +177,11 @@ function TerminalView(props: ViewProps) {
     );
   }
 
+  /** Focus that follows the pane, not a tap on it: a quiet pick leaves the soft keyboard down. */
+  function takeInput() {
+    if (!app.workspace.quietFocus.get()) input.focus({ preventScroll: true });
+  }
+
   function restoreFocus() {
     if (props.visible()) {
       app.workspace.focus(props.pane.id);
@@ -384,7 +389,7 @@ function TerminalView(props: ViewProps) {
     const offCaps = app.hub.capabilities.subscribe(fit);
     const offDpr = watchPixelRatio(measureFont);
     const offFocus = app.workspace.focusRequest.subscribe(() => {
-      if (props.focused() && props.visible()) input.focus({ preventScroll: true });
+      if (props.focused() && props.visible()) takeInput();
     });
     document.fonts.addEventListener("loadingdone", measureFont);
     // The Prompts submenu lists Library prompts.
@@ -392,7 +397,7 @@ function TerminalView(props: ViewProps) {
     host.addEventListener("wheel", onWheel, { passive: false });
     updateTheme();
     resolveFont();
-    if (props.focused() && props.visible()) input.focus({ preventScroll: true });
+    if (props.focused() && props.visible()) takeInput();
     return () => {
       fontRevision++;
       window.clearTimeout(compositionTimer);
@@ -501,7 +506,7 @@ function TerminalView(props: ViewProps) {
         if (!props.visible()) return;
         fit();
         schedule();
-        if (focused && props.focused()) input.focus({ preventScroll: true });
+        if (focused && props.focused()) takeInput();
       });
     },
   );

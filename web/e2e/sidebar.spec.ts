@@ -364,34 +364,46 @@ test("Files rows take the catalog icon: names before the longest extension, dotf
   }
 });
 
-test("on a narrow screen the sidebar floats and folds behind an edge bookmark", async ({ page }) => {
+test("on a narrow screen the top bar folds the floating sidebar and the tools row", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 760 });
   const sidebar = page.locator("aside.sidebar");
+  const topbar = page.locator(".topbar");
   await expect(sidebar).toBeVisible();
-  // Floating: the workspace keeps the full width beneath it.
+  // Floating under the top bar: the workspace keeps the full width beneath it.
   const column = await page.locator(".workspace-column").boundingBox();
   expect(column?.x).toBe(0);
   expect(column?.width).toBe(390);
+  const bar = (await topbar.boundingBox())!;
+  expect(Math.abs((await sidebar.boundingBox())!.y - (bar.y + bar.height))).toBeLessThanOrEqual(1);
 
-  const fold = page.getByRole("button", { name: "Fold sidebar" });
-  const aside = await sidebar.boundingBox();
-  const tab = await fold.boundingBox();
-  // The bookmark covers the sidebar's border so the two read as one piece.
-  expect(Math.abs(tab!.x - (aside!.x + aside!.width))).toBeLessThanOrEqual(1);
-  expect(Math.abs(tab!.y + tab!.height / 2 - (aside!.y + aside!.height / 2))).toBeLessThanOrEqual(1);
+  // The sidebar toggle leads the bar; the tools wait behind the button at its end.
+  const fold = topbar.getByRole("button", { name: "Hide sidebar" });
+  expect((await fold.boundingBox())!.x).toBeLessThan(bar.x + 40);
+  const tools = topbar.getByRole("button", { name: "Tools" });
+  const settings = topbar.getByRole("button", { name: "Settings" });
+  await expect(settings).toBeHidden();
+  await tools.click();
+  await expect(tools).toHaveAttribute("aria-expanded", "true");
+  await expect(settings).toBeVisible();
+  expect((await settings.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  await tools.click();
+  await expect(settings).toBeHidden();
 
   await fold.click();
   await expect(sidebar).toBeHidden();
-  const unfold = page.getByRole("button", { name: "Unfold sidebar" });
-  const edge = await unfold.boundingBox();
-  expect(edge!.x).toBe(0);
-  await unfold.click();
+  await topbar.getByRole("button", { name: "Show sidebar" }).click();
   await expect(sidebar).toBeVisible();
 
-  // A wide window keeps the sidebar beside the workspace, with no bookmark.
+  // Picking an agent shows it and folds the sidebar out of its way.
+  await row(page, "E2E-Shell").click();
+  await expect(sidebar).toBeHidden();
+  await expect(page.locator(".topbar-context")).toContainText("E2E-Shell");
+
+  // A wide window keeps the tools in the bar and needs neither toggle.
   await page.setViewportSize({ width: 1280, height: 760 });
-  await expect(page.getByRole("button", { name: "Fold sidebar" })).toBeHidden();
-  expect((await page.locator(".workspace-column").boundingBox())!.x).toBeGreaterThan(0);
+  await expect(topbar.getByRole("button", { name: "Show sidebar" })).toBeHidden();
+  await expect(topbar.getByRole("button", { name: "Tools" })).toBeHidden();
+  await expect(settings).toBeVisible();
 });
 
 test("a row's action button leaves with the pointer once the tree loses focus", async ({ page }) => {

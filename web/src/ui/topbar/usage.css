@@ -59,11 +59,12 @@
   background: var(--surface-1);
   box-shadow: var(--shadow);
 }
-/* Narrow screens: the pill sits mid-bar, so the card spans the screen under the top bar. */
-@media (max-width: 760px) {
+/* Narrow screens: the pill sits in the tools row under the top bar, so the card spans
+   the screen under that row. */
+@media (max-width: 760px), (pointer: coarse) and (max-height: 520px) {
   .usage-card {
     position: fixed;
-    top: calc(var(--topbar-h) + 6px);
+    top: calc(2 * var(--topbar-h) + 2 * var(--space-2) + 6px);
     left: var(--space-3);
     right: var(--space-3);
     width: auto;
