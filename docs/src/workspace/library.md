@@ -65,7 +65,18 @@ choose the entry under **File actions** to see its line count.
 
 Actions also appear in Git and Search context menus. They run on the daemon
 host, outside the agent's sandbox. Commands can use `{{ absolute_path }}` and
-`{{ relative_path }}` for the selected path.
+`{{ relative_path }}` for the selected path. Each placeholder becomes one quoted
+argument, even inside your own quotes, so a file name never runs as a command.
+
+That quoting holds for one shell only. A command string that another shell parses
+again would receive the path as code, so these templates are refused: a placeholder
+inside `sh -c '…'`, `bash -c "…"` or any quoted text with spaces, inside `$(…)` or
+backquotes, or after `ssh`, `eval` or `watch`. Pass the path to the inner shell as
+an argument instead, where it stays data:
+
+```sh
+kitty -e sh -c 'nvim "$1"' sh {{ absolute_path }}
+```
 
 Choose how to present results based on whether the command needs interaction.
 Leave the mode at **Ask** to decide each time; that choice is not saved.

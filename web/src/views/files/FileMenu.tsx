@@ -108,7 +108,13 @@ function runFileAction(app: AppContext, target: FileTarget, action: LibraryItem)
   const files = app.services.files;
   const path = checkoutPath(target.scope.root, target.path);
   if (!path) return;
-  const command = fileActionCommand(action.command ?? "", path, target.path || null);
+  let command: string;
+  try {
+    command = fileActionCommand(action.command ?? "", path, target.path || null);
+  } catch (error) {
+    fail("File action failed", error);
+    return;
+  }
   const name = action.name || "File action";
   const show = () => {
     void files.runAction(target, command).then(

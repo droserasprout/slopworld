@@ -89,17 +89,127 @@ function insertOptions(command: string, options: string, placeholder: string): s
 
 const options = (command: string, extra: string) => insertOptions(command, extra, "{file}");
 
+const PLACEHOLDER = /^\{\{ (absolute_path|relative_path) \}\}/;
+
+/** Shells, whose `-c`/`--command` operand is parsed as shell code. A first plain word ends their options. */
+const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "yash", "fish", "csh", "tcsh"]);
+/** Tools that also run a `-c` operand through a shell but take plain words (a user) first. */
+const RUNNERS = new Set(["su", "runuser", "script"]);
+/** Tools that join their later arguments into a line another shell parses. */
+const ARGUMENT_REJOINERS = new Set(["ssh", "eval", "watch"]);
+const SENTINEL = "\u0000";
+
+/**
+ * Refuse a placeholder that a second shell would parse: inside a quoted command string
+ * (a quoted word that also holds spaces or command separators), as the operand of a
+ * shell's `-c`, or after `ssh`, `eval` or `watch`. A positional argument after the
+ * command string (`sh -c 'nvim "$1"' sh {{ absolute_path }}`) stays allowed.
+ */
+function refuseNestedShells(template: string): void {
+  const marked = template.replace(/\{\{ (?:absolute_path|relative_path) \}\}/g, SENTINEL);
+  if (!marked.includes(SENTINEL)) return;
+  const list = words(marked);
+  let operand = false;
+  let rejoined = false;
+  let shell: "" | "shell" | "runner" = "";
+  for (const word of list) {
+    const holds = word.value.includes(SENTINEL);
+    const rest = word.value.replaceAll(SENTINEL, "");
+    if (holds && (operand || rejoined || (word.quoted && /[\s;&|<>()`]/.test(rest)))) {
+      throw new Error(
+        "A path placeholder sits in a command string that another shell parses again. " +
+          "Pass it as an argument instead, for example: sh -c 'nvim \"$1\"' sh {{ absolute_path }}",
+      );
+    }
+    const name = fileName(word.value);
+    if (operand) {
+      operand = false;
+      shell = "";
+    } else if (shell && /^-[A-Za-z]*c[A-Za-z]*$|^--command$/.test(word.value)) {
+      operand = true;
+    } else if (shell && /^--command=/.test(word.value)) {
+      if (holds) throw new Error("A path placeholder cannot be a shell's command string.");
+      shell = "";
+    } else if (shell === "shell" && !word.value.startsWith("-")) {
+      shell = "";
+    }
+    if (SHELLS.has(name)) shell = "shell";
+    else if (RUNNERS.has(name)) shell = "runner";
+    if (ARGUMENT_REJOINERS.has(name)) rejoined = true;
+  }
+}
+
+/** A shell context the scanner is inside: its closing text and its quote state. */
+interface ShellFrame {
+  readonly close: string;
+  quote: "" | "'" | '"';
+  depth: number;
+}
+
 /**
  * File actions take the host path, the project-relative path, or (without either
  * placeholder) the absolute path appended. Inserted paths are never re-expanded.
+ *
+ * Users often write `"{{ absolute_path }}"`. A single-quoted path inside double quotes
+ * would keep its own quotes literal and let `$(…)` in a file name run, so each
+ * placeholder is closed out of its surrounding quotes first. A placeholder inside
+ * `$(…)`, backquotes or `${…}` starts a new shell context that this cannot quote for,
+ * so such templates are refused.
+ *
+ * Quoting is correct for one level of shell parsing only. A command string that
+ * another shell parses again (`sh -c '…'`, `bash -c "…"`, `ssh host …`, `eval`,
+ * `watch`) would receive the path as code, so `refuseNestedShells` refuses those
+ * templates; they pass the path as a positional argument instead
+ * (`sh -c 'nvim "$1"' sh {{ absolute_path }}`).
  */
 export function fileActionCommand(template: string, path: string, relative?: string | null): string {
   const command = (template ?? "").trim();
+  refuseNestedShells(command);
+  const frames: ShellFrame[] = [{ close: "", quote: "", depth: 0 }];
+  let result = "";
   let substituted = false;
-  const result = command.replace(/\{\{ (absolute_path|relative_path) \}\}/g, (_, kind: string) => {
-    substituted = true;
-    return quote(kind === "absolute_path" ? path : (relative ?? "."));
-  });
+  for (let at = 0; at < command.length; ) {
+    const frame = frames[frames.length - 1]!;
+    const placeholder = PLACEHOLDER.exec(command.slice(at));
+    if (placeholder) {
+      if (frames.length > 1) {
+        throw new Error(
+          "Put {{ absolute_path }} and {{ relative_path }} outside command substitutions and parameter expansions.",
+        );
+      }
+      const value = quote(placeholder[1] === "absolute_path" ? path : (relative ?? "."));
+      // Close the surrounding quote, insert the quoted path, then reopen the quote.
+      result += frame.quote ? frame.quote + value + frame.quote : value;
+      substituted = true;
+      at += placeholder[0].length;
+      continue;
+    }
+    const c = command[at]!;
+    const next = command[at + 1] ?? "";
+    let step = 1;
+    if (frame.quote === "'") {
+      if (c === "'") frame.quote = "";
+    } else if (c === "\\") {
+      step = 2;
+    } else if (c === "$" && (next === "(" || next === "{")) {
+      frames.push({ close: next === "(" ? ")" : "}", quote: "", depth: 0 });
+      step = 2;
+    } else if (c === "`" && frame.close !== "`") {
+      frames.push({ close: "`", quote: "", depth: 0 });
+    } else if (frame.quote === '"') {
+      if (c === '"') frame.quote = "";
+    } else if (c === "'" || c === '"') {
+      frame.quote = c;
+    } else if (frames.length > 1 && c === "(") {
+      frame.depth++;
+    } else if (frames.length > 1 && c === frame.close && frame.depth === 0) {
+      frames.pop();
+    } else if (frames.length > 1 && c === ")") {
+      frame.depth = Math.max(0, frame.depth - 1);
+    }
+    result += command.slice(at, at + step);
+    at += step;
+  }
   return substituted ? result : command + " " + quote(path);
 }
 

@@ -55,3 +55,26 @@ fn file_actions_stay_inside_the_project_root() {
         .to_string();
     assert!(error.contains("inside project"), "{error}");
 }
+
+#[test]
+fn file_action_paths_keep_dollar_and_tilde_filenames_literal() {
+    let fixture = crate::test_support::fixture("action-literal");
+    let project = ProjectCfg {
+        name: "repo".into(),
+        dir: fixture.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    for name in [
+        "price$1.txt",
+        "a$SLOPD_UNSET_FILE_ACTION_VAR",
+        "x$HOME",
+        "~",
+        "~notes",
+    ] {
+        let file = fixture.join(name);
+        std::fs::write(&file, "").unwrap();
+        let raw = file.to_string_lossy().into_owned();
+        assert_eq!(absolute_path(&raw).unwrap(), file, "{name}");
+        assert_eq!(project_action_path(&project, &raw).unwrap(), file, "{name}");
+    }
+}
