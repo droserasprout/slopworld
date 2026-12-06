@@ -31,8 +31,9 @@ pub use persistence::{TOKEN_REDACTED, redact_token_text};
 pub use sandbox::*;
 pub use settings::Settings;
 pub(crate) use validation::{
-    check_project, project_name_component, state_id_component, validate_config, validate_loaded,
-    validate_mount_paths, validate_project_names, validate_state_id,
+    check_project, clamp_loaded_usage_intervals, project_name_component, state_id_component,
+    validate_config, validate_loaded, validate_mount_paths, validate_project_names,
+    validate_state_id,
 };
 
 // Keep bounded short scans allocation-free; larger snapshots amortize an index.

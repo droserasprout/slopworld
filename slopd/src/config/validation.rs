@@ -255,6 +255,25 @@ fn refuse_nested_managed_caches(project: &ProjectCfg) -> Result<()> {
 #[path = "validation_mount_tests.rs"]
 mod mount_tests;
 
+/// Hand-edited settings may carry a usage interval above the scheduler's limit (a
+/// "never" value). Loading clamps it with a warning so the daemon still starts;
+/// `validate_config` keeps refusing such values in API writes.
+pub(crate) fn clamp_loaded_usage_intervals(cfg: &mut Config) {
+    let max = crate::config::MAX_USAGE_POLL_SECS;
+    let clamp = |field: &str, seconds: &mut u64| {
+        if *seconds > max {
+            tracing::warn!("usage interval {field} = {seconds} exceeds {max} seconds; using {max}");
+            *seconds = max;
+        }
+    };
+    clamp("usage_poll_secs", &mut cfg.daemon.usage_poll_secs);
+    for (key, item) in &mut cfg.daemon.usage_items {
+        if let Some(seconds) = item.interval_secs.as_mut() {
+            clamp(key, seconds);
+        }
+    }
+}
+
 pub(crate) fn validate_config(cfg: &Config) -> Result<()> {
     // Agent and host records share both the sidebar and tmux namespace. Apply the
     // startup invariant to every candidate before any record writer can commit it.
