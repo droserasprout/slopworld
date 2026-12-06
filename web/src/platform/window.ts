@@ -39,6 +39,8 @@ export function bindWindow(app: AppContext): void {
   if (hub.transport.kind === "browser") {
     bindBrowserFullscreen();
     window.addEventListener("pagehide", (event) => {
+      // Browser radio belongs to this page, whichever status widgets are mounted.
+      jukebox.closeLocal();
       if (!event.persisted) void stop();
     });
     return;
