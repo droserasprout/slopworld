@@ -342,6 +342,7 @@ export function PresetEditor<T extends Preset>(props: {
       <Show when={nestedName() ? "" : selected()} keyed>
         {(name) => {
           const draft = daemonSettings(hub).draft(`${props.kind}/${name}`);
+          // Intended reset from a source: each load rebases the shared draft's edits and conflicts.
           createEffect(
             () => find(name),
             (entry) => draft.load(props.fieldsOf(entry)),
