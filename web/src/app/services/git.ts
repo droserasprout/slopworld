@@ -317,6 +317,17 @@ export class GitService {
     );
   }
 
+  /**
+   * A read dropped only because the connection changed under it: it stays the scope's
+   * newest, so nothing else clears its `loading`, and the poll skips loading repos.
+   * Clear it and make the checkout due, so the next poll reads on the new connection.
+   */
+  #abandon(scope: BrowseScope, generation: number): void {
+    const repo = this.repos.get().get(scope.key);
+    if (this.#generation.get(scope.key) !== generation || !repo || repo.scope.root !== scope.root) return;
+    this.#set(scope, { loading: false, nextRefresh: 0 });
+  }
+
   /** Read status, then line counts when the snapshot is complete. */
   async fetch(scope: BrowseScope): Promise<void> {
     if (!this.hub.connected) return;
@@ -328,7 +339,10 @@ export class GitService {
     try {
       result = await this.hub.call("git", "GET", { query: { path: scope.root, counts: false } });
     } catch (error) {
-      if (!this.#current(scope, generation, connection)) return;
+      if (!this.#current(scope, generation, connection)) {
+        this.#abandon(scope, generation);
+        return;
+      }
       // Clear stale status too, so Files cannot offer diffs from a failed read.
       this.#set(scope, {
         ...emptyRepo(scope),
@@ -338,7 +352,10 @@ export class GitService {
       });
       return;
     }
-    if (!this.#current(scope, generation, connection)) return;
+    if (!this.#current(scope, generation, connection)) {
+      this.#abandon(scope, generation);
+      return;
+    }
     if (!result.repo) {
       this.#set(scope, { ...emptyRepo(scope), asked: true, nextRefresh: Date.now() + POLL_MS });
       return;

@@ -156,9 +156,14 @@ describe("Git changes", () => {
     hub.stop();
   });
 
-  it("drops a status reply from a replaced connection", async () => {
+  it("drops a status reply from a replaced connection, and the next poll reads again", async () => {
     const old = deferred<Uint8Array>();
-    const hub = await connect(() => old.promise);
+    let reads = 0;
+    const hub = await connect(() =>
+      ++reads === 1
+        ? old.promise
+        : toBinary(GitResultSchema, create(GitResultSchema, { repo: true, root: "/demo", branch: "fresh" })),
+    );
     const projects = {
       current: (current: BrowseScope) => current,
       scopes: new Value([scope]),
@@ -172,6 +177,11 @@ describe("Git changes", () => {
     old.resolve(toBinary(GitResultSchema, create(GitResultSchema, { repo: true, root: "/demo", branch: "stale" })));
     await read;
     expect(service.branch(scope)).not.toBe("stale");
+    // The dropped read must not leave the checkout loading: the poll skips loading repos.
+    expect(service.get(scope).loading).toBe(false);
+    service.refreshIfDue([scope]);
+    await vi.waitFor(() => expect(service.branch(scope)).toBe("fresh"));
+    expect(reads).toBe(2);
     hub.stop();
   });
 });
