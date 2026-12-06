@@ -200,8 +200,8 @@ impl ScrollReplies {
                     .await
             };
             if cap.may_create() {
-                let _terminal = manager.sessions.terminal_input_guard(&req.name).await?;
-                operation.await
+                let terminal = manager.sessions.terminal_input_guard(&req.name).await?;
+                terminal.scope(operation).await
             } else {
                 manager.sessions.session_read_operation(operation).await
             }

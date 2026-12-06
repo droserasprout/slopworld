@@ -153,6 +153,38 @@ async fn drive_socket_commands(
 }
 
 #[tokio::test]
+async fn socket_audio_does_not_take_the_exclusive_session_boundary() {
+    use crate::shared::wire::{self, client_message::Payload as C};
+    let manager = crate::application::test_application(crate::config::Config::default());
+    // A shared operation in flight blocks every exclusive operation until it ends.
+    let (release, released) = tokio::sync::oneshot::channel::<()>();
+    let (held, holding) = tokio::sync::oneshot::channel();
+    let sessions = manager.sessions.clone();
+    let reader = tokio::spawn(async move {
+        sessions
+            .session_read_operation(async {
+                held.send(()).unwrap();
+                released.await.unwrap();
+            })
+            .await;
+    });
+    holding.await.unwrap();
+    // Command intake must finish within its two-second bound while the read is held.
+    drive_socket_commands(
+        &manager,
+        Cap::Root,
+        [C::Audio(wire::AudioRequest {
+            volume: Some(0.4),
+            ..Default::default()
+        })],
+    )
+    .await;
+    assert!(!reader.is_finished());
+    release.send(()).unwrap();
+    reader.await.unwrap();
+}
+
+#[tokio::test]
 async fn rejected_spotify_selection_replies_without_waiting_for_a_state_change() {
     // Reject advances the process-wide playback generation. Isolate it from the
     // decoder tests, which deliberately keep a generation alive across assertions.
@@ -1639,7 +1671,8 @@ async fn root_commands_queued_behind_rotation_have_no_effect() {
     );
     let socket = socket_pair_for(&manager).await;
     let subs = WsSubs::default();
-    let volume = manager.services.music.state().await.volume;
+    // Audio takes no session boundary, so only shared commands queue for admission
+    // (see socket_audio_does_not_take_the_exclusive_session_boundary).
     let mut transaction = Box::pin(
         manager
             .sessions
@@ -1647,20 +1680,6 @@ async fn root_commands_queued_behind_rotation_have_no_effect() {
     );
     assert!(futures::poll!(transaction.as_mut()).is_pending());
     let admitted = std::sync::atomic::AtomicBool::new(false);
-    let audio = super::commands::dispatch_client_msg(
-        ClientMsg::Audio(
-            AudioRequest {
-                volume: Some(if volume < 0.5 { 0.75 } else { 0.25 }),
-                ..Default::default()
-            }
-            .into(),
-        ),
-        &manager,
-        &Cap::Root,
-        &socket.tx,
-        &subs,
-        &admitted,
-    );
     let prompt = super::commands::dispatch_client_msg(
         ClientMsg::PastePrompt(PastePromptReq {
             name: "target".into(),
@@ -1672,15 +1691,12 @@ async fn root_commands_queued_behind_rotation_have_no_effect() {
         &subs,
         &admitted,
     );
-    tokio::pin!(audio, prompt);
-    assert!(futures::poll!(audio.as_mut()).is_pending());
+    tokio::pin!(prompt);
     assert!(futures::poll!(prompt.as_mut()).is_pending());
     rotate_root(&manager).await;
     drop(transaction);
-    assert!(!audio.await);
     assert!(!prompt.await);
     assert!(input.try_recv().is_err());
-    assert_eq!(manager.services.music.state().await.volume, volume);
 }
 
 #[tokio::test]
@@ -1775,14 +1791,12 @@ async fn root_revocation_cancels_dispatch_still_waiting_for_admission() {
             .session_operation(std::future::pending::<()>()),
     );
     assert!(futures::poll!(transaction.as_mut()).is_pending());
+    // Shared commands still queue behind an exclusive operation.
     let dispatch = handle_client_msg(
-        ClientMsg::Audio(
-            AudioRequest {
-                volume: Some(0.25),
-                ..Default::default()
-            }
-            .into(),
-        ),
+        ClientMsg::PastePrompt(crate::api::types::PastePromptReq {
+            name: "target".into(),
+            prompt: "context".into(),
+        }),
         &manager,
         &Cap::Root,
         &socket.tx,

@@ -117,7 +117,7 @@ pub(super) async fn dispatch_client_msg(
     );
     let mut audio_reply = None;
     let operation = async {
-        // This future starts only after the global or per-terminal guard is held.
+        // Terminal and shared commands start only after their guard is held; Audio needs none.
         if !tx.is_valid(cap) {
             return false;
         }
@@ -139,24 +139,19 @@ pub(super) async fn dispatch_client_msg(
         }
         true
     };
-    let handled = if terminal_guard.is_some() {
-        if let Some(trace) = trace {
-            crate::latency::CURRENT.scope(Some(trace), operation).await
-        } else {
-            operation.await
-        }
+    let operation = crate::latency::CURRENT.scope(trace, operation);
+    let handled = if let Some(terminal) = &terminal_guard {
+        // Nested renders and inline input dispatch reuse this guard instead of
+        // queueing a second read behind a pending terminal writer.
+        Box::pin(terminal.scope(operation)).await
     } else if shared {
-        if let Some(trace) = trace {
-            Box::pin(
-                m.sessions
-                    .session_read_operation(crate::latency::CURRENT.scope(Some(trace), operation)),
-            )
-            .await
-        } else {
-            Box::pin(m.sessions.session_read_operation(operation)).await
-        }
+        Box::pin(m.sessions.session_read_operation(operation)).await
     } else {
-        m.sessions.session_operation(operation).await
+        // Only Audio remains. Music serializes through its own transition FIFO, and the
+        // host launch/stop it may run acquire the session boundary themselves. Holding
+        // the daemon-wide exclusive boundary here would stall every session operation
+        // through ncspot startup and audio-worker barriers.
+        Box::pin(operation).await
     };
     if let Some(audio) = audio_reply {
         // Acknowledgments and validation errors belong to the requesting client.
@@ -201,10 +196,10 @@ async fn handle_sub(
         m.sessions.screen(&name).await
     };
     let screen = if cap.may_create() {
-        let Some(_terminal) = m.sessions.terminal_input_guard(&name).await else {
+        let Some(terminal) = m.sessions.terminal_input_guard(&name).await else {
             return true;
         };
-        snapshot.await
+        terminal.scope(snapshot).await
     } else {
         m.sessions.session_read_operation(snapshot).await
     };

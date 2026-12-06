@@ -209,7 +209,9 @@ impl SessionRuntime {
     pub(super) async fn persist_activity(&self, name: &str, record: ActivityRecord) {
         // Reader attachment renders inline during startup and rename. That caller
         // already excludes lifecycle changes and can own this terminal's writer.
-        let _terminal = if self.session_write_operation_active() {
+        // Root input and redraw resize render inline under their own terminal read;
+        // a second read here would queue behind a pending writer and deadlock.
+        let _terminal = if self.session_write_operation_active() || self.terminal_read_held(name) {
             None
         } else {
             Some(self.terminal_boundary(name).read_owned().await)

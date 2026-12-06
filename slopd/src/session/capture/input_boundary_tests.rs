@@ -879,3 +879,147 @@ async fn wait_for_redraw(manager: &SessionRuntime) {
     .await
     .expect("redraw did not finish");
 }
+
+/// A durable agent whose next render flips its activity state, so a resize
+/// renders, commits a state change, and persists activity.
+async fn flipping_agent() -> Arc<SessionRuntime> {
+    let manager = crate::session::test_manager_with_socket(
+        Config::default(),
+        format!("slopd-input-{}", uuid::Uuid::new_v4()),
+    );
+    let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
+    emu.lock().unwrap().feed(b"agent output");
+    let mut row = Live::new(
+        SessionCfg {
+            name: "agent".into(),
+            ..Default::default()
+        },
+        TitleCapture::default(),
+    );
+    row.role = crate::session::SessionRole::Agent(crate::session::AgentLifetime::Durable);
+    row.state = State::Idle;
+    row.cols = 80;
+    row.rows = 24;
+    row.capture.emu = Some(emu.clone());
+    manager.live.write().await.insert("agent".into(), row);
+    // The first frame preserves adopted state. Unrendered output after it makes
+    // the next render (the resize) classify the pane Working.
+    manager.render_and_broadcast("agent", &emu).await;
+    assert_eq!(manager.live.read().await["agent"].state, State::Idle);
+    emu.lock().unwrap().feed(b" and more");
+    manager
+}
+
+/// Queue a terminal writer behind the current readers and wait until it blocks new readers.
+async fn queue_terminal_writer(
+    manager: &SessionRuntime,
+    name: &str,
+) -> tokio::task::JoinHandle<()> {
+    let boundary = manager.terminal_boundary(name);
+    let writer = tokio::spawn({
+        let boundary = boundary.clone();
+        async move { drop(boundary.write_owned().await) }
+    });
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while boundary.try_read().is_ok() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("terminal writer never queued");
+    writer
+}
+
+fn pause_frame_commit(
+    manager: &SessionRuntime,
+) -> (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>) {
+    let reached = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    *manager.frame_commit_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    (reached, release)
+}
+
+#[tokio::test]
+async fn root_resize_persisting_activity_does_not_deadlock_behind_a_queued_terminal_writer() {
+    let Some(_root) = crate::test_support::isolated() else {
+        return;
+    };
+    let manager = flipping_agent().await;
+    let (reached, release) = pause_frame_commit(&manager);
+    // Root WebSocket input holds the terminal read for the whole command.
+    let guard = manager.terminal_input_guard("agent").await.unwrap();
+    let writer = {
+        let resize = guard.scope(manager.resize("agent", 100, 30));
+        tokio::pin!(resize);
+        tokio::select! {
+            () = reached.notified() => {}
+            result = resize.as_mut() => panic!("resize finished before rendering: {result:?}"),
+        }
+        let writer = queue_terminal_writer(&manager, "agent").await;
+        release.notify_one();
+        tokio::time::timeout(Duration::from_secs(2), resize)
+            .await
+            .expect("resize re-read the terminal boundary behind a queued writer")
+            .unwrap();
+        writer
+    };
+    assert_ne!(manager.live.read().await["agent"].state, State::Idle);
+    drop(guard);
+    tokio::time::timeout(Duration::from_secs(2), writer)
+        .await
+        .expect("terminal writer never acquired")
+        .unwrap();
+}
+
+#[tokio::test]
+async fn sidebar_redraw_persisting_activity_does_not_deadlock_behind_a_queued_terminal_writer() {
+    let Some(_root) = crate::test_support::isolated() else {
+        return;
+    };
+    let manager = flipping_agent().await;
+    let (reached, release) = pause_frame_commit(&manager);
+    manager.request_redraw(Some((100, 30)));
+    tokio::time::timeout(Duration::from_secs(2), reached.notified())
+        .await
+        .expect("redraw never rendered");
+    let writer = queue_terminal_writer(&manager, "agent").await;
+    release.notify_one();
+    tokio::time::timeout(Duration::from_secs(2), writer)
+        .await
+        .expect("redraw re-read the terminal boundary behind a queued writer")
+        .unwrap();
+    assert_ne!(manager.live.read().await["agent"].state, State::Idle);
+}
+
+#[tokio::test]
+async fn root_input_fallback_dispatch_does_not_deadlock_behind_a_queued_terminal_writer() {
+    let (manager, rx) = queued_manager().await;
+    let (sink, mut delivered) = mpsc::unbounded_channel();
+    *manager.input_sink.lock().unwrap() = Some(sink);
+    let (identity, run) = {
+        let live = manager.live.read().await;
+        (live["target"].cfg.state_id.clone(), live["target"].run_id)
+    };
+    let guard = manager.terminal_input_guard("target").await.unwrap();
+    let writer = queue_terminal_writer(&manager, "target").await;
+    // A failed channel send dispatches inline under the caller's terminal read.
+    drop(rx);
+    let sent = tokio::time::timeout(
+        Duration::from_secs(2),
+        guard.scope(manager.dispatch_queued_input(
+            "target",
+            &identity,
+            run,
+            QueuedInput::new(Input::Bytes(b"x".to_vec())),
+        )),
+    )
+    .await
+    .expect("inline dispatch re-read the terminal boundary behind a queued writer");
+    assert!(sent);
+    assert!(matches!(delivered.try_recv().unwrap(), Input::Bytes(bytes) if bytes == b"x"));
+    drop(guard);
+    tokio::time::timeout(Duration::from_secs(2), writer)
+        .await
+        .expect("terminal writer never acquired")
+        .unwrap();
+}

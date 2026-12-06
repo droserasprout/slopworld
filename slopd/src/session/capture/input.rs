@@ -19,8 +19,8 @@ impl SessionRuntime {
     pub(crate) async fn terminal_input_guard(
         &self,
         name: &str,
-    ) -> Option<tokio::sync::OwnedRwLockReadGuard<()>> {
-        let guard = self.terminal_boundary(name).read_owned().await;
+    ) -> Option<crate::session::TerminalReadGuard> {
+        let guard = self.terminal_read(name).await;
         self.live.read().await.contains_key(name).then_some(guard)
     }
 
@@ -128,7 +128,12 @@ impl SessionRuntime {
         run_id: u64,
         item: QueuedInput,
     ) -> bool {
-        let _terminal = self.terminal_boundary(name).read_owned().await;
+        // Inline fallback from root input already holds this terminal's read guard.
+        let _terminal = if self.terminal_read_held(name) {
+            None
+        } else {
+            Some(self.terminal_boundary(name).read_owned().await)
+        };
         // A stopped or replaced run must not receive its predecessor's queued input.
         if !self.live.read().await.get(name).is_some_and(|live| {
             live.cfg.state_id == identity && live.run_id == run_id && live.input.sender.is_some()
@@ -345,8 +350,11 @@ impl SessionRuntime {
             let m = self.clone();
             async move {
                 if let Some((cols, rows)) = shape {
-                    let _terminal = m.terminal_boundary(&name).read_owned().await;
-                    if let Err(e) = m.resize(&name, cols, rows).await {
+                    // Resize renders and persists activity inline under this guard.
+                    let terminal = m.terminal_read(&name).await;
+                    let resized = terminal.scope(m.resize(&name, cols, rows)).await;
+                    drop(terminal);
+                    if let Err(e) = resized {
                         tracing::debug!("redraw resize {name}: {e:#}");
                         return;
                     }

@@ -24,6 +24,7 @@ mod validation;
 mod view;
 
 mod boundary;
+pub(crate) use boundary::TerminalReadGuard;
 mod caps;
 mod capture;
 mod config;
