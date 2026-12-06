@@ -40,6 +40,11 @@ without that priority if the request fails; the daemon journal records the failu
 Add a radio station with **Settings > Audio > Add station**. Edit or remove stations
 in the **Sources** group. ICY metadata supplies the track display. Pausing a station releases its stream at the selected output.
 
+The daemon follows a station's redirects and playlist entries only to public internet
+addresses. To play a station on your own machine or network, give its URL with an IP
+address (`http://192.168.1.20:8000/stream`), `localhost`, a single-word host name
+(`http://nas:8000/`), or a `.local`, `.lan`, `.home.arpa` or `.internal` name.
+
 Open **Jukebox → History** to see your liked tracks. The daemon stores likes in
 `<DATA>/jukebox.toml`, so every client of that daemon shares them, for both
 **This device** and **Server (shared)** playback. **Edit file** opens the liked tracks

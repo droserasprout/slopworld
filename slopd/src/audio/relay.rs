@@ -9,6 +9,7 @@
 use super::{
     STREAM_IDLE,
     station_http::{StationHttp, StreamBody},
+    station_reach::Reach,
 };
 use axum::body::Bytes;
 use futures::{Stream, stream};
@@ -135,6 +136,8 @@ impl Listeners {
         let listener = registration.listener.clone();
         let opening = async move {
             tokio::task::spawn_blocking(move || {
+                // Playlist entries come from the upstream: they keep the catalog URL's reach.
+                let reach = Reach::of_station(&url);
                 let url = if super::m3u::is_playlist_url(&url) {
                     let entries = super::m3u::fetch(&url, listener.cancelled.clone())
                         .map_err(|error| io::Error::other(format!("{error:#}")))?;
@@ -148,7 +151,7 @@ impl Listeners {
                 } else {
                     url
                 };
-                let http = StationHttp::new(listener.cancelled.clone(), STREAM_IDLE);
+                let http = StationHttp::new(reach, listener.cancelled.clone(), STREAM_IDLE);
                 http.open(&url, move |title| {
                     *listener.title.lock().unwrap_or_else(|p| p.into_inner()) = title;
                 })

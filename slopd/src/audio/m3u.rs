@@ -1,7 +1,8 @@
 //! Remote m3u playlists used as station streams (the OST is one). The daemon fetches the
 //! playlist itself; the shared player walks its entries and relay listeners open one
 //! entry per request. Entries resolve against the playlist URL and must be HTTP(S): a
-//! remote playlist never names a file on this host.
+//! remote playlist never names a file on this host. Callers open entries with the
+//! playlist station's reach, so a public playlist cannot point the daemon at a local address.
 
 use std::io::Read;
 use std::sync::Arc;
@@ -11,6 +12,7 @@ use anyhow::{Context, Result, bail, ensure};
 
 use super::STREAM_IDLE;
 use super::station_http::StationHttp;
+use super::station_reach::Reach;
 
 /// Larger playlists are refused rather than truncated.
 const MAX_BYTES: u64 = 256 * 1024;
@@ -33,7 +35,7 @@ pub(crate) fn is_playlist_url(url: &str) -> bool {
 
 /// Fetch and parse a playlist; `cancelled` aborts the request like any station read.
 pub(crate) fn fetch(url: &str, cancelled: Arc<AtomicBool>) -> Result<Vec<RemoteEntry>> {
-    let http = StationHttp::new(cancelled, STREAM_IDLE);
+    let http = StationHttp::new(Reach::of_station(url), cancelled, STREAM_IDLE);
     let (_, body) = http
         .open(url, |_| {})
         .with_context(|| format!("fetching playlist {url}"))?;

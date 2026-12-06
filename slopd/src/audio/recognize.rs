@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use super::STREAM_IDLE;
 use super::station_http::StationHttp;
+use super::station_reach::Reach;
 
 /// songrec fingerprints at most about twelve seconds; a little more covers a bad start.
 const CLIP_SECONDS: usize = 14;
@@ -92,6 +93,8 @@ fn record(
     rate_kbps: u32,
     cancelled: &Arc<AtomicBool>,
 ) -> Result<tempfile::NamedTempFile, RecognizeError> {
+    // Playlist entries come from the upstream: they keep the catalog URL's reach.
+    let reach = Reach::of_station(url);
     let resolved = if super::m3u::is_playlist_url(url) {
         let entries = super::m3u::fetch(url, cancelled.clone())
             .map_err(|error| RecognizeError::Failed(format!("{error:#}")))?;
@@ -102,7 +105,7 @@ fn record(
     } else {
         url.to_owned()
     };
-    let http = StationHttp::new(cancelled.clone(), STREAM_IDLE);
+    let http = StationHttp::new(reach, cancelled.clone(), STREAM_IDLE);
     let (mime, mut body) = http
         .open(&resolved, |_title| {})
         .map_err(|error| RecognizeError::Failed(format!("could not open the station: {error}")))?;

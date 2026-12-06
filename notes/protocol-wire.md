@@ -96,6 +96,10 @@ title) outside the Protobuf dispatcher.
 Root-token rotation retires opening and active relay listeners.
 The host forwards the station media type and supplies its daemon credential.
 A response owns its upstream read and listener-scoped ICY title through disconnect.
+Every station fetch (relay, shared player, recognition) connects only to public
+addresses, checked after DNS for each redirect hop and playlist entry
+(`audio/station_reach.rs`), unless the catalog URL itself names a local host. An HTTP
+proxy from the daemon environment resolves targets itself and bypasses that check.
 [HTTP contract](../docs/src/reference/api.md#radio-relay) covers the query fields.
 
 Browser pairing exchanges a one-time code on the same origin for an HttpOnly
