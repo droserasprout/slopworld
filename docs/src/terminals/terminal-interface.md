@@ -30,9 +30,15 @@ mouse selection, links, and scrollback behavior.
 
 ## Panes
 
-Right-click a terminal and choose **Open beside** to select a second session.
-With two panes open, this replaces the other pane; selecting an already visible
-session focuses it instead. Click a pane to focus it. Split placement is not saved.
+Right-click a terminal and choose **Open beside** to open another session in a new
+pane to the right of the focused one; selecting a session already on screen focuses
+it instead. Alt+Shift+\ splits the focused pane right and Alt+Shift+- splits it down.
+Drag a row from the Agents tree onto a pane to stack it there, or near a pane's edge
+to split beside it.
+
+Click a pane or press Alt+Shift+Arrows to focus it. Panes that share a place stack
+as tabs; Ctrl+PageDown and Ctrl+PageUp cycle them. The layout is saved in this
+browser.
 
 Choose **Close pane** from its context menu or press Shift+Escape to close the
 focused pane. The session keeps running. Closing the last pane closes the terminal window.

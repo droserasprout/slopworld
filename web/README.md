@@ -86,9 +86,7 @@ just desktop-lint desktop-test  # shell's Rustfmt, Clippy and tests (needs web/d
 ```
 
 `client-dev` reads `$SLOPWORLD_ENDPOINT`, else
-`~/.config/slopworld/endpoints/local.toml`. The shared preview at
-https://tank.tail86ccc.ts.net:1443/ is this worktree's dev server with HMR,
-backed by the demo VM daemon.
+`~/.config/slopworld/endpoints/local.toml`.
 
 ### Browser and desktop smoke checks
 

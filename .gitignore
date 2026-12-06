@@ -1,5 +1,6 @@
 # Local worktrees, private files, and scratch data.
 /.worktrees/
+/.claude/worktrees/
 /priv/
 
 # Build and packaging output.

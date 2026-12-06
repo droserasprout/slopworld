@@ -43,8 +43,8 @@ Configured-agent trash remains available for at least 14 days. Follow
 
 ## Other session types
 
-- [Host shells](../terminals/host-shells.md) retain saved project tabs after Stop; Remove
-  deletes the tab as well.
+- [Host shells](../terminals/host-shells.md) keep saved project shells after Stop; Remove
+  deletes them as well.
 - [Library errands](../workspace/library.md) use temporary sessions and do not autostart or
   auto-resume. Temporary-agent private state is removed.
 - [Workers](../reference/slopctl.md#workers-and-templates) remain as stopped sessions by default;

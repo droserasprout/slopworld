@@ -10,11 +10,11 @@ Use **+ > Library** to create a prompt named `Explain this project`. Enter:
 
 > Read the README and summarize how to build and test this project. Do not edit files.
 
-Choose **Run using > Agent template** and select a template. Set **Where it runs**
-to **One project, named below**, select the project, then save. In Library,
-right-click the entry and select **Run**. A temporary agent terminal opens with
-that prompt. Read its response there. Set **Where it runs** to **Ask me every time**
-to reuse one entry across projects.
+Choose your agent template under **Run using**. Set **Run location** to **Saved
+project**, select the project, then save. In Library, right-click the entry and
+select **Run**. A temporary agent terminal opens with that prompt. Read its response
+there. Set **Run location** to **Ask when running** to reuse one entry across
+projects, or to **Temporary project** to run it in an empty temporary project.
 
 Choose **Run using > Reusable text only** for prompts used by terminals, Timers, or
 agent startup without an errand's **Run** action.

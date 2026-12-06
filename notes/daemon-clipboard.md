@@ -43,5 +43,5 @@ handler](https://github.com/openai/codex/blob/rust-v0.162.0/codex-rs/tui/src/bot
 Claude Code 2.1.332 likewise reads one bracketed paste holding only absolute image
 paths and attaches each image. An empty bracketed paste makes it read its own clipboard,
 which the sandbox does not provide. `accepts_image_paths` in `session/capture/images.rs`
-and the terminal panel's `AgentImagePaste` must list the same presets.
+and `acceptsImagePaste` in `web/src/platform/clipboard.ts` must list the same presets.
 Terminal input (`web/src/views/terminal/`) owns client ordering and delayed run checks.

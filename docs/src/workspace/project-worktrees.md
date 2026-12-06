@@ -32,8 +32,8 @@ External checkouts cannot be renamed here.
 
 ## Removal
 
-Move or remove all attached sessions, including stopped workers and host shell
-tabs, then select **×** on the worktree row. You cannot remove **main**.
+Move or remove all attached sessions, including stopped workers and host
+shells, then select **×** on the worktree row. You cannot remove **main**.
 
 A managed checkout must have no uncommitted changes or extra files, including
 ignored build output. Its current commit must belong to a retained local branch,

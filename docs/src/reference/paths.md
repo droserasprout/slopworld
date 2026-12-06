@@ -33,6 +33,7 @@ Project boards and archives share the SQLite database at `<DATA>/boards.sqlite3`
 | `<CONFIG>/sandbox_presets/<name>.toml` | under `SLOPD_CONFIG_ROOT` | User sandbox definitions, one definition per file. |
 | `<CONFIG>/app_presets/<name>.toml` | under `SLOPD_CONFIG_ROOT` | User app definitions, one definition per file. |
 | `<CONFIG>/jukebox/<name>.toml` | under `SLOPD_CONFIG_ROOT` | User-defined radio stations. SlopWorld includes no stations. |
+| `<CONFIG>/client-preferences.json` | under `SLOPD_CONFIG_ROOT` | Client settings shared by every client of this daemon: themes, keybindings and per-device layers. |
 | `<CACHE>/mounts/<project-id>/` | under `SLOPD_CACHE` | Shared managed cache data. |
 
 ## Data
@@ -49,6 +50,7 @@ Project boards and archives share the SQLite database at `<DATA>/boards.sqlite3`
 | `<DATA>/sessions/.trash/` | under `SLOPD_DATA` | Recoverable private-state trash. |
 | `<project_path>/.worktrees/<worktree-name>/` | `project.worktree_root` | Default managed checkout path. An explicit root uses `<root>/<project-name>/<worktree-name>/`. |
 | `<DATA>/jukebox.toml` | under `SLOPD_DATA` | Jukebox likes (`[[like]]` tables). |
+| `<DATA>/browser-sessions.json` | under `SLOPD_DATA` | Paired browser sessions. Deleting it signs every browser out. |
 
 See [Backup and recovery](../maintenance/backup-and-recovery.md) for backup scope.
 

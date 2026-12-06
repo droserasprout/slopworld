@@ -55,7 +55,8 @@ For compressed server messages, offer
 (no spaces). If the daemon selects the deflate variant, each server message is the
 next segment of one raw-deflate stream per connection: append `00 00 FF FF` and
 inflate it with the decompressor used for earlier messages. Close the connection on
-any decoding error. Client messages stay uncompressed. Older daemons select plain v2.
+any decoding error. Client messages stay uncompressed. A client that offers only
+`slopworld.protobuf.v2` receives uncompressed messages.
 
 ### Server events
 

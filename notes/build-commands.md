@@ -1,7 +1,7 @@
 # Build boundaries
 
 Run `just` for common commands and `just --list` for all public recipes. Use
-`just --groups` to discover groups, `just --list --group web` to browse one,
+`just --groups` to discover groups, `just --list --group client` to browse one,
 and `just --show RECIPE` to inspect a recipe.
 Private browser experiments and research belong in ignored `priv/`; public recipes
 and CI must not depend on them.
