@@ -164,7 +164,9 @@ def call(daemon: Daemon, request: Request, connection: http.client.HTTPConnectio
 
 
 def start(binary: Path) -> Daemon:
-    root = Path(tempfile.mkdtemp(prefix='slopworld-http-bench-'))
+    # tmux's socket lives under the root; a report run's deep TMPDIR would pass the
+    # Unix socket path limit, so the root stays directly in /tmp like the e2e fixture's.
+    root = Path(tempfile.mkdtemp(prefix='slopworld-http-bench-', dir='/tmp'))
     token = os.urandom(16).hex()
     port = free_port()
     env = {
@@ -189,13 +191,13 @@ def start(binary: Path) -> Daemon:
     config.write_text(f'[daemon]\nbind = "127.0.0.1:{port}"\ntoken = "{token}"\n')
     config.chmod(0o600)
     (root / '.gitconfig').write_text('[user]\n\tname = Bench\n\temail = bench@example.invalid\n')
-    subprocess.run(
-        ['tmux', '-L', 'bench', '-f', '/dev/null', 'start-server', ';', 'set-option', '-s', 'exit-empty', 'off'],
-        env=env,
-        check=True,
-    )
     checkouts = [root / f'checkout-{index}' for index in range(CHECKOUTS)]
     try:
+        subprocess.run(
+            ['tmux', '-L', 'bench', '-f', '/dev/null', 'start-server', ';', 'set-option', '-s', 'exit-empty', 'off'],
+            env=env,
+            check=True,
+        )
         for checkout in checkouts:
             write_checkout(checkout, env)
         with (root / 'slopd.log').open('wb') as log:
