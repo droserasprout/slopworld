@@ -29,7 +29,8 @@ several windows or devices open, only that one shows them. It shows them only wh
 its window is in the background, unless workspace notices are off for that event or
 device. SlopWorld keeps one system notification per session; a newer one replaces it.
 
-Nothing appears for the session you are looking at.
+Progress on the session you are looking at does not alert; a crash or failed task still does,
+but it is not left pending.
 
 ## Settings
 

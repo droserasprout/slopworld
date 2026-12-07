@@ -171,6 +171,15 @@ describe("notification presentation", () => {
     expect(shown).toHaveLength(1);
   });
 
+  it("still alerts a failure of the session the user is looking at, without leaving it pending", () => {
+    const { emit, sent, workspace, shown } = setup();
+    workspace.open("terminal", { session: "a" });
+    emit("notification", delivery({ id: 8n, kind: "session_died", title: "a exited", persistent: true }));
+    expect(notices.map((n) => [n.text, n.tone])).toEqual([["a exited", "danger"]]);
+    expect(dismissals(sent)).toEqual([{ ids: [8n], session: undefined }]);
+    expect(shown).toEqual([]);
+  });
+
   it("clears a session's pending notifications when its pane gains focus", () => {
     const { emit, sent, workspace, setFocused } = setup();
     setFocused(false);

@@ -1,8 +1,8 @@
 //! Present daemon notifications: workspace toasts and system notifications.
 //!
 //! The daemon sets each delivery's channels (`inApp`, `os`) from the global settings,
-//! and sets `os` only on the client focused most recently. This client then skips the
-//! session the user is looking at, raises a system notification only while the window
+//! and sets `os` only on the client focused most recently. This client then skips progress
+//! on the session the user is looking at (failures still alert), raises a system notification only while the window
 //! is unfocused (or when the in-app channel is off), and keeps one per session.
 
 import type { Notification as Delivery } from "../protocol/gen/slopworld_pb";
@@ -91,10 +91,11 @@ export function bindNotifications(app: AppContext, host: NotificationHost = brow
 
   notifications.onDelivery((delivery: Delivery) => {
     const focused = host.focused();
-    // The user is already looking at it: nothing to tell, nothing left pending.
+    // The user is already looking at it: nothing left pending, and nothing to tell unless
+    // it failed, since a dead pane or a failed task does not explain itself.
     if (focused && delivery.session && focusedSession(app) === delivery.session) {
       if (delivery.persistent) notifications.dismiss([delivery.id]);
-      return;
+      if (!isFailure(delivery.kind)) return;
     }
     const body = brief(delivery.body);
     const inApp = delivery.inApp && preferences.layers.get().device.showAlerts !== false;

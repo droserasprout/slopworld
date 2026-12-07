@@ -19,6 +19,7 @@ Traps:
 - A root `sub` counts as seeing a session, like the bell latch. Visible panes
   resubscribe on reconnect, so reconnecting clears their pending entries. A pane that
   was already subscribed clears through the client's `dismiss` when it gains focus.
+- The focused session's failures still alert in the client: a dead pane does not say why.
 - Turn end follows activity decay, so it fires about ten seconds after the last output.
   Worked time is `last_change - state_since`, read before `set_state` replaces it.
 - Notifications are root-only. Scoped sockets drop the events in `scope_live_event` and
