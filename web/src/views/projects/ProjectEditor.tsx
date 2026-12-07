@@ -18,7 +18,7 @@ import "./projects.css";
 
 const tabs = [
   { key: "general", label: "General" },
-  { key: "mounts", label: "Mounts" },
+  { key: "mounts", label: "Access" },
   { key: "boards", label: "Boards" },
   { key: "worktrees", label: "Worktrees" },
 ] as const;
@@ -28,6 +28,7 @@ const mountModes = [
   { value: "ro", label: "Read-only" },
   { value: "rw", label: "Read-write" },
   { value: "cache", label: "Cache" },
+  { value: "hide", label: "Hidden" },
 ];
 
 export function editProject(
@@ -261,9 +262,14 @@ function ProjectEditor(props: {
               </Show>
             </Match>
             <Match when={tab() === "mounts"}>
-              <Status>Mounts apply at the next start. Relative paths start at the project directory.</Status>
+              <Status>
+                Agents see the whole host except hidden paths. Each row hides a path, makes one read-only or writable,
+                mounts a folder elsewhere, or shares a cache. Rows apply at the next start; relative paths start at the
+                project directory.
+              </Status>
               <div class="browse-toolbar">
                 <Button onClick={() => add({ from: "", to: "", mode: "rw" })}>Add path</Button>
+                <Button onClick={() => add({ from: "", to: "", mode: "hide" })}>Hide path</Button>
                 <Select
                   value={mountProject}
                   options={[{ value: "", label: "Select a project" }, ...addable()]}
@@ -298,16 +304,30 @@ function ProjectEditor(props: {
                 {(mount) => {
                   const update = (patch: Partial<DraftMount>) =>
                     setMounts((rows) => rows.map((row) => (row.id === mount().id ? { ...row, ...patch } : row)));
+                  const hidden = () => mount().mode === "hide";
                   return (
                     <div class="mount-row">
-                      <Field label="From" hint="Blank means managed cache">
-                        <TextInput monospace value={mount().from} onInput={(from) => update({ from })} />
+                      <Field label="From" hint={hidden() ? "Hidden paths have no source" : "Blank means managed cache"}>
+                        <Show when={!hidden()} fallback={<input class="input mono" value="" disabled />}>
+                          <TextInput monospace value={mount().from} onInput={(from) => update({ from })} />
+                        </Show>
                       </Field>
-                      <Field label="To" hint="Absolute or project-relative sandbox path">
+                      <Field
+                        label={hidden() ? "Path" : "To"}
+                        hint={
+                          hidden()
+                            ? "Absolute or project-relative path to hide"
+                            : "Absolute or project-relative sandbox path"
+                        }
+                      >
                         <TextInput monospace value={mount().to} onInput={(to) => update({ to })} />
                       </Field>
                       <Field label="Access">
-                        <Select options={mountModes} value={() => mount().mode} onChange={(mode) => update({ mode })} />
+                        <Select
+                          options={mountModes}
+                          value={() => mount().mode}
+                          onChange={(mode) => update(mode === "hide" ? { mode, from: "" } : { mode })}
+                        />
                       </Field>
                       <Button onClick={() => setMounts((rows) => rows.filter(({ id }) => id !== mount().id))}>
                         Remove

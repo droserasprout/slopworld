@@ -9,6 +9,7 @@ import { lines, PresetEditor } from "../PresetEditor";
 
 const lists = [
   ["requires", "Required presets"],
+  ["hide", "Hidden paths"],
   ["ro", "Read-only paths"],
   ["rw", "Writable paths"],
   ["dev", "Device binds"],
