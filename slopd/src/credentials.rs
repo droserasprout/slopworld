@@ -34,7 +34,7 @@ pub enum Level {
 pub struct AgentCredential {
     /// The authenticated agent name, bound to its saved identity by the credential store.
     pub grantor: String,
-    // Legacy test fixtures deliberately carry ignored scopes to detect bypasses.
+    // Test fixtures deliberately carry ignored scopes to detect bypasses.
     #[cfg(test)]
     pub sessions: HashSet<String>,
     #[cfg(test)]

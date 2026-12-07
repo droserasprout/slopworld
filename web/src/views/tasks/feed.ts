@@ -85,22 +85,11 @@ function* items(card: BoardCard | null, tasks: readonly Task[], filter: FeedFilt
   }
 }
 
-/** Card moves from the activity log; older daemons logged a destination per reorder. */
+/** Card moves from the activity log. */
 function* moves(card: BoardCard): Generator<FeedItem> {
-  let previous: string | null = null;
   for (const entry of card.activity) {
-    let transition: string;
-    if (entry.text.startsWith("Moved: ")) transition = entry.text.slice("Moved: ".length);
-    else if (entry.text.startsWith("Added to ")) {
-      previous = entry.text.slice("Added to ".length);
-      continue;
-    } else if (entry.text.startsWith("Positioned in ")) {
-      const destination = entry.text.slice("Positioned in ".length);
-      const source = previous;
-      previous = destination;
-      if (source === null || source === destination) continue;
-      transition = `${source} → ${destination}`;
-    } else continue;
+    if (!entry.text.startsWith("Moved: ")) continue;
+    const transition = entry.text.slice("Moved: ".length);
     yield {
       entry,
       activity: true,

@@ -8,7 +8,6 @@ fn template(name: &str) -> AgentTemplate {
         "defaults": {
             "cmd": "codex --full-auto",
             "sandbox": [],
-            "sandbox_presets": [],
             "persistent_tmp": true,
             "network": "private",
             "dns": {"mode": "resolved"},
@@ -58,29 +57,6 @@ fn worker_instantiates_template_and_only_replaces_child_metadata() {
     );
     assert!(!child.autostart);
     assert!(!child.auto_resume);
-}
-
-#[test]
-fn worker_template_reads_older_preset_copies_as_names() {
-    let template: AgentTemplate = serde_json::from_value(serde_json::json!({
-            "name": "worker",
-            "version": 1,
-            "defaults": {
-                "command": {"name": "codex", "kind": "agent", "cmd": "codex --full-auto", "sandbox": []},
-                "sandbox": ["captured"],
-                "sandbox_presets": [{"name": "captured"}],
-                "persistent_tmp": false,
-                "network": "private",
-                "dns": {"mode": "resolved"},
-                "limits": {},
-                "autostart": false,
-                "auto_resume": false
-            }
-        }))
-        .unwrap();
-    let child = worker_session_from_template(&template, "child".into(), "repo", "caller");
-    assert_eq!(child.command, "codex");
-    assert_eq!(child.sandbox, ["captured"]);
 }
 
 #[test]

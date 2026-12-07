@@ -753,12 +753,9 @@ message RedrawReq {
 message AudioSelection {
   optional string station = 1;
   optional string stream = 2;
-  reserved 3;
-  reserved "file";
+  reserved 3, 5;
+  reserved "file", "track";
   bool ncspot = 4;
-  // Bundled SongDef clip basename. Retired: the OST is the "ost" station, and the
-  // daemon rejects selections that set this.
-  optional string track = 5;
 }
 
 message PasteReq {

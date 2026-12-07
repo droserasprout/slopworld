@@ -24,7 +24,7 @@ fn details_display_launch_defaults_and_filter_non_string_sandbox_entries() {
     assert_eq!(
         render_template_details(&json!({
             "name": "coder", "description": "Writes code", "version": 2,
-            "defaults": {"command": {"name": "codex"}, "cmd": "codex resume",
+            "defaults": {"command": "codex", "cmd": "codex resume",
                 "sandbox": ["base", 42, "rust"], "network": "host", "autostart": true}
         })),
         "coder  -  Writes code\nversion  2\ncommand  codex\ncmd      codex resume\nsandbox  base, rust\nnetwork  host\nautostart true\n"
@@ -35,7 +35,7 @@ fn details_display_launch_defaults_and_filter_non_string_sandbox_entries() {
     );
     assert_eq!(
         render_template_details(&json!({"name": "bare", "defaults": {
-            "command": {"name": ""}, "cmd": "", "sandbox": []
+            "command": "", "cmd": "", "sandbox": []
         }})),
         "bare\nversion  0\nsandbox  (none)\nnetwork  private\nautostart false\n"
     );

@@ -97,11 +97,7 @@ fn render_template_details(template: &Value) -> String {
     )
     .expect("writing to a String cannot fail");
     let defaults = &template["defaults"];
-    let command = defaults
-        .get("command")
-        .and_then(|command| command.get("name"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let command = defaults["command"].as_str().unwrap_or("");
     let cmd = defaults["cmd"].as_str().unwrap_or("");
     if !command.is_empty() {
         writeln!(out, "command  {command}").expect("writing to a String cannot fail");

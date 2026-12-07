@@ -3,7 +3,7 @@
 import { createSignal, For } from "solid-js";
 import { useApp } from "../../../app/context";
 import { describeError } from "../../../protocol/wire";
-import { openTerminalLink } from "../../../terminal/links";
+import { openUrl } from "../../../terminal/links";
 import { Status } from "../../../ui/kit/Fields";
 import { type Column, Table } from "../../../ui/kit/Selector";
 import attributions from "../attributions.json";
@@ -37,7 +37,7 @@ export function AboutSettings() {
         event.preventDefault();
         const revision = ++request;
         setError("");
-        void openTerminalLink("tauri", { href }).catch((error) => {
+        void openUrl("tauri", href).catch((error) => {
           if (revision === request) setError(describeError(error));
         });
       }}

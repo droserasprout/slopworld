@@ -173,8 +173,7 @@ describe("task feed", () => {
       comments: [{ id: 1n, author: "bob", text: "hi", timestampMs: 1500n }],
       activity: [
         { id: 2n, author: "bob", text: "Added to Todo", timestampMs: 1100n },
-        { id: 3n, author: "bob", text: "Positioned in Todo", timestampMs: 1200n },
-        { id: 4n, author: "bob", text: "Positioned in Doing", timestampMs: 1300n },
+        { id: 3n, author: "bob", text: "Moved: Todo → Doing", timestampMs: 1300n },
       ],
     });
     const items = buildFeed(card, [], "All");

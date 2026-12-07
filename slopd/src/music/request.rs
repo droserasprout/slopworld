@@ -136,16 +136,12 @@ impl TryFrom<AudioSelection> for Source {
     fn try_from(selection: AudioSelection) -> Result<Self> {
         let source = match (
             selection.ncspot,
-            selection.track,
             selection.station,
             selection.stream,
         ) {
-            (true, None, None, None) => Source::Spotify,
+            (true, None, None) => Source::Spotify,
             (true, ..) => bail!("Select ncspot or another audio source, not both."),
-            (false, Some(_), ..) => {
-                bail!("The OST is the \"ost\" station now; select it like any station.")
-            }
-            (false, None, Some(station), Some(stream)) => Source::Station { station, stream },
+            (false, Some(station), Some(stream)) => Source::Station { station, stream },
             _ => bail!("Select a station and stream."),
         };
         Ok(source)

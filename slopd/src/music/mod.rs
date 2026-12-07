@@ -175,8 +175,8 @@ impl Music {
             Change::Stop => {
                 self.stop_ncspot(sessions).await?;
                 self.audio.stop_confirmed().await?;
-                // Native stop messages historically carry the client's gain. Only
-                // explicit volume/selection writes change gain; transport preserves it.
+                // Stop messages may carry the client's gain. Only explicit
+                // volume/selection writes change gain; transport preserves it.
                 return Ok(());
             }
             Change::Play => match &shared.selection {

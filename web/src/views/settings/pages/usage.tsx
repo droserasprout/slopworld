@@ -24,8 +24,8 @@ export function UsageSettings() {
     const entries =
       reply?.metadata?.usageCatalog.map(({ key, label, defaultPoll }) => ({ key, label, defaultPoll })) ?? [];
     const known = new Set(entries.map(({ key }) => key));
-    // Saved windows the catalog does not list (claude_week_opus) stay editable; keys of
-    // providers the daemon no longer reads (openrouter_balance) are left in the file unshown.
+    // Saved windows the catalog does not list stay editable for a provider it does list;
+    // keys of other providers stay in the file unshown.
     const provider = (key: string) => key.split("_")[0];
     const providers = new Set(entries.map(({ key }) => provider(key)));
     return [

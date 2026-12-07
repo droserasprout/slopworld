@@ -133,11 +133,7 @@ fn table_commands_resolve_flattened_and_apps_stay_stored() {
     );
     assert_eq!(table.app("agent").unwrap().cmd, "agent --embedded");
     assert_eq!(table.app("agent").unwrap().features.len(), 1);
-    // A pre-features variant name runs its app with the app's own features.
-    assert_eq!(
-        table.command("agent/quiet").unwrap().cmd,
-        "agent --embedded --quiet"
-    );
+    assert!(table.command("agent/quiet").is_none());
 }
 
 #[test]

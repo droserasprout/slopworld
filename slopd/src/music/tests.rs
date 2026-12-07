@@ -32,13 +32,14 @@ fn spotify_request(id: &str, volume: Option<f32>) -> AudioReq {
     .into()
 }
 
-fn track(id: &str, volume: Option<f32>) -> AudioReq {
+/// A selection naming a station without a stream.
+fn incomplete(id: &str) -> AudioReq {
     request(
         Some(WireChange::Selection(AudioSelection {
-            track: Some(id.into()),
+            station: Some(id.into()),
             ..Default::default()
         })),
-        volume,
+        None,
     )
 }
 
@@ -510,11 +511,8 @@ async fn paused_selection_survives_connections_and_queued_navigation_uses_latest
     assert!(!paused.active && !paused.playing && paused.source.is_none() && paused.error.is_none());
     assert_eq!(paused.volume.to_bits(), 0.37_f32.to_bits());
     assert_eq!(music.poll().await, paused);
-    let retired = music
-        .select(&sessions, track("pace-20261012", None))
-        .await
-        .unwrap();
-    assert!(retired.error.unwrap().contains("\"ost\" station"));
+    let rejected = music.select(&sessions, incomplete("two")).await.unwrap();
+    assert!(rejected.error.unwrap().contains("station and stream"));
     assert_eq!(music.state().await, paused);
     music.select(&sessions, transport("play", None)).await;
     // The playlist's first entry plays under its #EXTINF title.

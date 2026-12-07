@@ -14,7 +14,6 @@ fn template(name: &str) -> AgentTemplate {
         "defaults": {
             "cmd": "codex --full-auto",
             "sandbox": [],
-            "sandbox_presets": [],
             "persistent_tmp": true,
             "network": "private",
             "dns": {"mode": "resolved"},

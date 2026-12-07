@@ -151,8 +151,3 @@ export async function openUrl(host: ClipboardHost, href: string): Promise<void> 
   if (host === "tauri") await invoke("terminal_open_url", { href });
   else window.open(href, "_blank", "noopener,noreferrer");
 }
-
-/** Kept for callers that hold a URL link. */
-export async function openTerminalLink(host: ClipboardHost, link: { readonly href: string }): Promise<void> {
-  await openUrl(host, link.href);
-}
