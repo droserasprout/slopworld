@@ -424,7 +424,7 @@ pub(crate) fn check_project(p: &ProjectCfg) -> Result<()> {
 fn check_presets(names: &[String]) -> Result<()> {
     let t = crate::presets::table();
     for name in names {
-        if t.sandbox(name).is_none() && !t.retired(name) {
+        if t.sandbox(name).is_none() {
             bail!("Sandbox preset {name:?} does not exist.");
         }
     }

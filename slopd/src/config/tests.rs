@@ -155,9 +155,8 @@ fn resource_limits_are_agent_owned_and_reject_zero() {
 }
 
 #[test]
-fn retired_summary_settings_still_load() {
-    let text = "[daemon]\nbind = '127.0.0.1:7717'\nagent_titles = 'once'\npi_titles = 'always'\n\
-                task_summaries = 'once'\ntitle_model = 'm'\nsummary_prompt = 'p'\ntitle_min_chars = 4\n";
+fn unknown_daemon_settings_load() {
+    let text = "[daemon]\nbind = '127.0.0.1:7717'\nfuture = 'kept'\nfuture_limit = 4\n";
     let back = super::settings::document::replace(&Config::default(), text)
         .unwrap()
         .candidate;

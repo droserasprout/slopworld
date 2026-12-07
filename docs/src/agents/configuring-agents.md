@@ -41,9 +41,8 @@ A new agent copies the template's settings once; later template edits do not cha
 Templates and agents name their command and sandbox presets, and every start uses
 the presets as they are then, including the implicit
 [global preset](../sandbox/sandbox-presets.md#global-preset-and-composition).
-A name that matches no preset fails the start; built-in presets that SlopWorld has
-retired are skipped. Templates do not store project mounts, labels, credentials,
-or private-state identities.
+A name that matches no preset fails the start. Templates do not store project mounts,
+labels, credentials, or private-state identities.
 
 **Session default** leaves persistent temporary storage, autostart, and auto-resume
 unspecified; new agents default to `false`. Omitted network and DNS use `private`

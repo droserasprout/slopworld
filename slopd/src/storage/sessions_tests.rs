@@ -116,39 +116,6 @@ fn serialized_agent_fields_are_owned_by_the_record_schema() {
 }
 
 #[tokio::test]
-async fn retired_preset_copies_load_and_drop_on_rewrite() {
-    let mut f = Fixture::<SessionCfg>::new();
-    f.change(|rows| rows.push(agent(FIRST, "agent")))
-        .await
-        .unwrap();
-    let path = f.path(FIRST);
-    let mut raw: toml::Value =
-        toml::from_str(&tokio::fs::read_to_string(&path).await.unwrap()).unwrap();
-    let table = raw.as_table_mut().unwrap();
-    table.insert(
-        "command_snapshot".into(),
-        toml::toml! { name = "tool" cmd = "tool" }.into(),
-    );
-    table.insert(
-        "sandbox_snapshots".into(),
-        toml::Value::Array(vec![
-            toml::toml! { name = "policy" cache = ["~/.cache"] }.into(),
-        ]),
-    );
-    tokio::fs::write(&path, toml::to_string(&raw).unwrap())
-        .await
-        .unwrap();
-    f.reload().await.unwrap();
-    let mut value = f.value(FIRST);
-    value.label = Some("label".into());
-    f.change(|rows| rows[0] = value).await.unwrap();
-    let raw: toml::Value =
-        toml::from_str(&tokio::fs::read_to_string(&path).await.unwrap()).unwrap();
-    assert!(raw.get("command_snapshot").is_none());
-    assert!(raw.get("sandbox_snapshots").is_none());
-}
-
-#[tokio::test]
 async fn startup_preserves_insertion_order_instead_of_random_filename_order() {
     async fn check<T: Record>(create: fn(&str, &str) -> T) {
         let mut f = Fixture::new();

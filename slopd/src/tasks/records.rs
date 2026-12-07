@@ -95,8 +95,6 @@ impl Records {
                 "status",
                 "note",
                 "history",
-                // Retired summarizer output; dropped when the record is rewritten.
-                "summary",
                 "created_ms",
                 "updated_ms",
                 "worker",

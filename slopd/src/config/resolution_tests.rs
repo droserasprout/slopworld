@@ -3,23 +3,6 @@ use crate::agent_templates::AgentTemplate;
 use crate::config::{Limits, Mount, MountMode, NetworkMode};
 
 #[test]
-fn retired_presets_resolve_to_nothing() {
-    let session = SessionCfg {
-        sandbox: vec!["rust-cache".into(), "slopworld-dev".into(), "codex".into()],
-        ..Default::default()
-    };
-    let names = crate::test_support::without_default_hides(
-        Config::default().sandbox_of(&session, &ProjectCfg::default()),
-    );
-    assert!(
-        !names
-            .iter()
-            .any(|name| name == "rust-cache" || name == "slopworld-dev")
-    );
-    assert!(names.iter().any(|name| name == "codex"));
-}
-
-#[test]
 fn sparse_recipe_uses_documented_agent_defaults() {
     let sparse: AgentTemplate = toml::from_str("name = 'sparse'\n[defaults]\n").unwrap();
     crate::agent_templates::validate_definition(&sparse).unwrap();

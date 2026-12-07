@@ -38,7 +38,7 @@ fn full_record_updates_preserve_siblings_extensions_and_explicit_order() {
         .modified()
         .unwrap();
     let mut text = fs::read_to_string(f.path(&first.id)).unwrap();
-    text.push_str("future = 'retained'\nsummary = 'retired'\n");
+    text.push_str("future = 'retained'\n");
     fs::write(f.path(&first.id), text).unwrap();
     f.tasks = Tasks::load_records(&f.root).unwrap();
     f.tasks
@@ -56,7 +56,6 @@ fn full_record_updates_preserve_siblings_extensions_and_explicit_order() {
     let raw: toml::Value = toml::from_str(&fs::read_to_string(f.path(&first.id)).unwrap()).unwrap();
     assert_eq!(raw["future"].as_str(), Some("retained"));
     assert!(raw.get("note").is_none());
-    assert!(raw.get("summary").is_none());
     assert_eq!(fs::read(f.path(&second.id)).unwrap(), sibling);
     assert_eq!(
         fs::metadata(f.path(&second.id))

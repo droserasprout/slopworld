@@ -123,7 +123,7 @@ impl Config {
             out: &mut Vec<String>,
             visiting: &mut Vec<String>,
         ) {
-            if out.iter().any(|seen| seen == name) || table.retired(name) {
+            if out.iter().any(|seen| seen == name) {
                 return;
             }
             if owned.is_some_and(|owned| owned.contains(name)) {
@@ -295,13 +295,9 @@ impl Config {
         }
         let owned = super::switches::switch_owned(table);
         for name in command_presets.iter().chain(&s.sandbox) {
-            if owned.contains(name) && !table.retired(name) {
+            if owned.contains(name) {
                 selections.push(format!(
                     "{name} — ignored: only its sandbox switch applies it"
-                ));
-            } else if table.retired(name) {
-                selections.push(format!(
-                    "{name} — ignored: this built-in preset no longer exists"
                 ));
             }
         }

@@ -64,12 +64,8 @@ pub(crate) struct AgentTemplateDefaults {
     pub(crate) workers: crate::config::WorkerPolicy,
     #[serde(default)]
     pub permissions: crate::config::AgentPermissions,
-    /// The command preset's name. Older files hold its whole definition; only the name is kept.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "command_name"
-    )]
+    /// The command preset's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) command: Option<String>,
     /// Raw command override, retaining any selected preset configuration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -80,9 +76,6 @@ pub(crate) struct AgentTemplateDefaults {
     /// Sandbox presets added to the command's presets.
     #[serde(default)]
     pub(crate) sandbox: Vec<String>,
-    /// Older files' copies of preset definitions: read and dropped.
-    #[serde(default, rename = "sandbox_presets", skip_serializing)]
-    pub(crate) _sandbox_presets: serde::de::IgnoredAny,
     #[serde(default)]
     pub(crate) persistent_tmp: Option<bool>,
     #[serde(default)]
@@ -97,23 +90,6 @@ pub(crate) struct AgentTemplateDefaults {
     pub(crate) auto_resume: Option<bool>,
     #[serde(default)]
     pub(crate) initial_prompt: String,
-}
-
-/// A preset name, or an older file's whole command preset table.
-fn command_name<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> std::result::Result<Option<String>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Command {
-        Name(String),
-        Definition { name: String },
-    }
-    Ok(
-        Option::<Command>::deserialize(deserializer)?.map(|command| match command {
-            Command::Name(name) | Command::Definition { name } => name,
-        }),
-    )
 }
 
 fn first_version() -> u64 {
@@ -316,7 +292,6 @@ impl AgentTemplate {
                 cmd: source.cmd.clone(),
                 args: source.args.clone(),
                 sandbox: source.sandbox.clone(),
-                _sandbox_presets: serde::de::IgnoredAny,
                 persistent_tmp: Some(source.persistent_tmp),
                 network: Some(source.network),
                 dns: Some(source.dns.clone()),

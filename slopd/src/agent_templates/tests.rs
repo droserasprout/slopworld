@@ -13,7 +13,6 @@ fn template() -> AgentTemplate {
             cmd: None,
             args: None,
             sandbox: vec![],
-            _sandbox_presets: serde::de::IgnoredAny,
             persistent_tmp: Some(false),
             network: Some(NetworkMode::Private),
             dns: Some(DnsConfig::Resolved),
@@ -47,29 +46,6 @@ fn presets_resolve_from_the_live_catalog() {
         ),
         ["global", "codex", "claude"]
     );
-}
-
-#[test]
-fn older_template_files_keep_only_preset_names() {
-    let loaded: AgentTemplate = toml::from_str(
-        r#"
-name = "old"
-[defaults]
-sandbox = ["claude"]
-[defaults.command]
-name = "bash"
-cmd = "bash --old"
-[[defaults.sandbox_presets]]
-name = "claude"
-ro = ["/old"]
-"#,
-    )
-    .unwrap();
-    assert_eq!(loaded.defaults.command.as_deref(), Some("bash"));
-    let instance = loaded.instantiate("new".into(), "repo".into());
-    assert_eq!(Config::default().command_of(&instance), "bash");
-    let written = toml::to_string(&loaded).unwrap();
-    assert!(!written.contains("sandbox_presets") && !written.contains("--old"));
 }
 
 #[test]

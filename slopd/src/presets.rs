@@ -453,22 +453,13 @@ impl Table {
         }
     }
 
-    /// A removed built-in sandbox preset that no user preset replaces. Agents, templates and
-    /// presets that still name one resolve without it instead of failing.
-    pub(crate) fn retired(&self, name: &str) -> bool {
-        RETIRED_SANDBOX.contains(&name) && self.sandbox(name).is_none()
-    }
-
     pub fn sandbox(&self, name: &str) -> Option<&SandboxPreset> {
         self.sandbox.iter().find(|p| p.name == name)
     }
 
     /// The stored app definition with its features, as files and editors see it.
     pub fn app(&self, name: &str) -> Option<&CommandPreset> {
-        let find = |name: &str| self.commands.iter().find(|c| c.name == name);
-        // Agents saved before app variants became features name `app/variant`; preset
-        // names cannot contain '/', so such a name only ever meant its app.
-        find(name).or_else(|| find(name.split_once('/')?.0))
+        self.commands.iter().find(|c| c.name == name)
     }
 
     /// Resolve a launchable command: the app with its enabled features flattened
@@ -514,52 +505,6 @@ pub use edit::{PresetError, copy_builtin, delete_user, validate_and_save};
 use edit::{check_delete, copy_definition, save_definition_in};
 
 static TABLE: OnceLock<RwLock<Arc<Table>>> = OnceLock::new();
-
-/// Built-in sandbox presets that no longer exist. A saved agent naming one resolves it to nothing.
-const RETIRED_SANDBOX: &[&str] = &[
-    // Folded into the sandbox switches' own presets.
-    "ssh-agent",
-    "1password",
-    "gpg-agent",
-    "gh",
-    "hide-dev-tokens",
-    "aws",
-    "kube",
-    "psql",
-    "docker",
-    "podman",
-    "dbus",
-    "systemd",
-    "gpu",
-    "android-debug",
-    "fish-userdata",
-    // Granted only what the visible host and environment now give every agent.
-    "git",
-    "hg",
-    "android-dev",
-    "ollama",
-    "rust",
-    "rust-cache",
-    "rust-sccache",
-    "go",
-    "go-cache",
-    "node",
-    "node-cache",
-    "python",
-    "python-cache",
-    "ruby",
-    "ruby-cache",
-    "dotnet",
-    "nuget-cache",
-    "ccache",
-    "bash-userdata",
-    "zsh-userdata",
-    "nu-userdata",
-    "pwsh-userdata",
-    // SlopWorld's own builds: just sets RUSTC_WRAPPER and the aws-lc build itself.
-    "slopworld-dev",
-    "slopworld-debug",
-];
 
 fn cell() -> &'static RwLock<Arc<Table>> {
     TABLE.get_or_init(|| RwLock::new(Arc::new(Table::load())))

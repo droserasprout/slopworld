@@ -49,9 +49,6 @@ pub(super) const AGENT: &[&str] = &[
     "reader_line",
     "worker_token",
     "daemon_token",
-    // Retired copies of preset definitions: known, so a rewrite drops them.
-    "command_snapshot",
-    "sandbox_snapshots",
 ];
 const LIMITS: &[&str] = &["memory_mb", "pids", "nofile", "cpu_pct"];
 const DNS: &[&str] = &["mode", "servers"];

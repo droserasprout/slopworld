@@ -417,17 +417,3 @@ fn warning_levels_round_trip_and_reject_unknown_values() {
     }
     toml::from_str::<SandboxPreset>("name='bad'\nwarning_level='safe'").unwrap_err();
 }
-
-#[test]
-fn variant_names_from_before_features_resolve_to_their_app() {
-    let table = Table::builtins();
-    assert_eq!(table.app("codex/recommended").unwrap().name, "codex");
-    assert!(table.command("codex/recommended").is_some());
-    assert!(table.app("missing/recommended").is_none());
-    assert!(
-        table.retired("rust-cache")
-            && table.retired("gh")
-            && table.retired("slopworld-dev")
-            && !table.retired("codex")
-    );
-}
