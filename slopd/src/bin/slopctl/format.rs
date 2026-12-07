@@ -10,7 +10,7 @@ pub(crate) fn emit(v: &Value, json: bool) {
 }
 
 pub(crate) fn print_json(v: &Value) {
-    println!("{}", serde_json::to_string_pretty(v).unwrap_or_default());
+    outln!("{}", serde_json::to_string_pretty(v).unwrap_or_default());
 }
 
 pub(crate) fn print_value(v: &Value) {
@@ -25,7 +25,7 @@ pub(crate) fn print_value(v: &Value) {
                 .as_str()
                 .or_else(|| worker["session"].as_str())
                 .unwrap_or("?");
-            println!("worker   {name}");
+            outln!("worker   {name}");
         }
     } else {
         print_json(v);
@@ -39,7 +39,7 @@ pub(crate) fn print_task(t: &Value) {
     if updated > created {
         when.push_str(&format!(", moved {}", age(updated)));
     }
-    println!(
+    outln!(
         "{}  {} -> {}  [{}]  {}",
         t["id"].as_str().unwrap_or("?"),
         t["from"].as_str().unwrap_or("?"),
@@ -53,7 +53,7 @@ pub(crate) fn print_task(t: &Value) {
         .filter(|history| !history.is_empty())
     {
         for update in history {
-            println!(
+            outln!(
                 "  {} [{}] at {}",
                 update["sender"].as_str().unwrap_or("?"),
                 update["status"].as_str().unwrap_or("?"),
@@ -67,7 +67,7 @@ pub(crate) fn print_task(t: &Value) {
         print_task_text(note);
     }
     if let Some(worker) = t.get("worker") {
-        println!(
+        outln!(
             "  worker {} under {}{}",
             worker["session"].as_str().unwrap_or("?"),
             worker["parent"].as_str().unwrap_or("?"),
@@ -82,26 +82,26 @@ pub(crate) fn print_task(t: &Value) {
 
 /// Frame continuation and empty lines so task text cannot resemble a new record.
 fn print_task_text(text: &str) {
-    println!("  {}", text.replace('\n', "\n  "));
+    outln!("  {}", text.replace('\n', "\n  "));
 }
 
 pub(crate) fn print_status(v: &Value) {
-    println!("session   {}", v["session"].as_str().unwrap_or("?"));
-    println!("endpoint  {}", v["endpoint"].as_str().unwrap_or("?"));
+    outln!("session   {}", v["session"].as_str().unwrap_or("?"));
+    outln!("endpoint  {}", v["endpoint"].as_str().unwrap_or("?"));
     if v["daemon"] != json!("ok") {
-        println!(
+        outln!(
             "daemon    unreachable: {}",
             v["error"].as_str().unwrap_or("?")
         );
         return;
     }
-    println!(
+    outln!(
         "daemon    ok, slopd {}",
         v["version"].as_str().unwrap_or("?")
     );
     match (v["waiting"].as_u64(), v["sent"].as_u64()) {
-        (Some(waiting), Some(sent)) => println!("pending   {waiting} for you, {sent} you sent"),
-        _ => println!("pending   unknown: {}", v["error"].as_str().unwrap_or("?")),
+        (Some(waiting), Some(sent)) => outln!("pending   {waiting} for you, {sent} you sent"),
+        _ => outln!("pending   unknown: {}", v["error"].as_str().unwrap_or("?")),
     }
 }
 

@@ -59,7 +59,7 @@ pub(super) fn print_wait_hint(v: &Value, json: bool) {
         .and_then(|task| task.get("id"))
         .and_then(Value::as_str)
     {
-        println!("next     slopctl task wait {id}");
+        outln!("next     slopctl task wait {id}");
     }
 }
 
@@ -354,7 +354,7 @@ pub(super) fn run_prune(
     if json {
         print_json(&v);
     } else {
-        println!(
+        outln!(
             "removed {}",
             v.get("removed").and_then(Value::as_u64).unwrap_or(0)
         );

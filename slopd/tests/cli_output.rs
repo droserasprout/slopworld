@@ -27,3 +27,22 @@ fn completion_scripts_versions_and_json_remain_plain_when_color_is_forced() {
     }
     support::assert_plain(env!("CARGO_BIN_EXE_slopctl"), &["--json", "paths", "data"]);
 }
+
+#[test]
+fn closed_stdout_ends_output_quietly() {
+    for args in [&["completions", "bash"][..], &["--help"]] {
+        let (reader, writer) = std::io::pipe().expect("pipe");
+        drop(reader);
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_slopctl"))
+            .args(args)
+            .stdout(writer)
+            .output()
+            .expect("run slopctl");
+        assert!(output.status.success(), "{args:?}: {:?}", output.status);
+        assert!(
+            output.stderr.is_empty(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}

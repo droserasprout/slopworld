@@ -118,7 +118,7 @@ pub(super) fn run(
     if json_output {
         print_json(&value);
     } else {
-        print!("{}", render_worktrees(&value));
+        out!("{}", render_worktrees(&value));
     }
     Ok(())
 }
@@ -168,7 +168,7 @@ fn remove(
             .collect();
         print_json(&json!({"removed": removed, "failed": failed}));
     } else {
-        print!("{}", render_removed(&removed, options));
+        out!("{}", render_removed(&removed, options));
     }
     match failed.as_slice() {
         [] => Ok(()),

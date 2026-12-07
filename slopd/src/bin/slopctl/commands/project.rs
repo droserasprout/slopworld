@@ -32,7 +32,7 @@ pub(super) fn run(
             {
                 for project in projects {
                     if let Some(name) = project.get("name").and_then(serde_json::Value::as_str) {
-                        println!("{name}");
+                        outln!("{name}");
                     }
                 }
             }

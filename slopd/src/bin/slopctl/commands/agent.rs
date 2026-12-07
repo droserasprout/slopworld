@@ -33,7 +33,7 @@ pub(crate) fn run_agent_create(
     if json_output {
         print_json(&v);
     } else {
-        println!(
+        outln!(
             "agent    {}\nproject  {}\ntemplate {}\nstarted  {}",
             name,
             project,
@@ -87,7 +87,7 @@ impl AgentAction {
         if json_output {
             print_json(&reply);
         } else {
-            println!("{message} {}", target.name);
+            outln!("{message} {}", target.name);
         }
         Ok(())
     }

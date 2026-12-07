@@ -35,7 +35,7 @@ impl WebCommand {
                 if json {
                     print_json(&serde_json::json!({ "code": pairing.code, "url": url }));
                 } else {
-                    println!("{url}\nPairing code: {}", pairing.code);
+                    outln!("{url}\nPairing code: {}", pairing.code);
                 }
             }
             Self::List => {
@@ -46,7 +46,7 @@ impl WebCommand {
                     let sessions: wire::BrowserSessions =
                         serde_json::from_value(response).map_err(|error| error.to_string())?;
                     for session in sessions.sessions {
-                        println!("{}  {}", session.id, session.label);
+                        outln!("{}  {}", session.id, session.label);
                     }
                 }
             }
@@ -56,7 +56,7 @@ impl WebCommand {
                 if json {
                     print_json(&response);
                 } else {
-                    println!("Revoked browser session {id}.");
+                    outln!("Revoked browser session {id}.");
                 }
             }
         }

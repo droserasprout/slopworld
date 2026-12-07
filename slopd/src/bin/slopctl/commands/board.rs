@@ -656,16 +656,16 @@ fn report(
             if json_output {
                 print_json(&json!({"removed":key}));
             } else {
-                println!("Removed {key}");
+                outln!("Removed {key}");
             }
         }
         Shows::Archived(keys) => {
             if json_output {
                 print_json(&json!({"archived":keys}));
             } else if keys.is_empty() {
-                println!("Nothing to archive");
+                outln!("Nothing to archive");
             } else {
-                println!("Archived {}", keys.join(", "));
+                outln!("Archived {}", keys.join(", "));
             }
         }
         Shows::Board(id) => {
@@ -719,7 +719,7 @@ fn save_attachment(
     if json_output {
         print_json(&json!({"path":output,"mime":picture.mime,"bytes":picture.data.len()}));
     } else {
-        println!(
+        outln!(
             "Saved {} ({}, {} bytes)",
             output.display(),
             picture.mime,

@@ -13,7 +13,7 @@ pub(super) fn run_peers(endpoint: &Endpoint, session: &str, json: bool) -> Resul
     if json {
         print_json(&json!(peer_names(&v)));
     } else {
-        print!("{}", render_peers(&v, session));
+        out!("{}", render_peers(&v, session));
     }
     Ok(())
 }
@@ -60,7 +60,7 @@ pub(super) fn run_sandbox_inspect(
 }
 
 fn print_sandbox(v: &Value) {
-    print!("{}", render_sandbox(v));
+    out!("{}", render_sandbox(v));
 }
 
 #[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]

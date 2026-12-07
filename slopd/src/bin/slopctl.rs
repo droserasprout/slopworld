@@ -1,5 +1,9 @@
 //! Parse CLI requests, handle local commands, then load credentials for remote execution.
 
+#[macro_use]
+#[path = "slopctl/stdout.rs"]
+mod stdout;
+
 #[path = "../shared/cli_completions.rs"]
 mod cli_completions;
 
@@ -80,11 +84,11 @@ fn run() -> Result<(), Failure> {
     .map_err(Failure::Usage)?;
     let command = match command {
         Command::Help { usage } => {
-            anstream::print!("{}", usage.ansi());
+            stdout::write_styled(&usage.ansi().to_string());
             return Ok(());
         }
         Command::Completions { script } => {
-            print!("{script}");
+            out!("{script}");
             return Ok(());
         }
         Command::EndpointAdd { name, url } => {
@@ -94,12 +98,12 @@ fn run() -> Result<(), Failure> {
         Command::Paths { name } => {
             let path = mode.query(&name, named_endpoint.as_deref())?;
             if json {
-                println!(
+                outln!(
                     "{}",
                     serde_json::to_string(&path).map_err(|error| error.to_string())?
                 );
             } else {
-                println!("{}", path.display());
+                outln!("{}", path.display());
             }
             return Ok(());
         }

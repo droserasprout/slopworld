@@ -88,7 +88,7 @@ pub(super) fn run_prime(
     if json_output {
         print_json(&json!({ "briefing": text }));
     } else {
-        print!("{text}");
+        out!("{text}");
     }
     Ok(())
 }

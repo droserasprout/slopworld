@@ -128,7 +128,7 @@ fn run_with(
         ConfigArgs::Get { key } => {
             let value = lookup(values, &key)?;
             if !json_output && let Some(text) = value.as_str() {
-                println!("{text}");
+                outln!("{text}");
             } else {
                 print_json(value);
             }
@@ -142,13 +142,13 @@ fn run_with(
                 print_json(&json!({"saved": true, "restart_required": restart_required,
                     "token_changed": token_changed}));
             } else if restart_required {
-                println!("Saved {key}; restart the daemon to apply the listener address.");
+                outln!("Saved {key}; restart the daemon to apply the listener address.");
             } else if token_changed {
-                println!(
+                outln!(
                     "Saved {key}; the old token is invalid. Reconnect saved remote peers with the new token."
                 );
             } else {
-                println!("Saved {key}.");
+                outln!("Saved {key}.");
             }
         }
     }

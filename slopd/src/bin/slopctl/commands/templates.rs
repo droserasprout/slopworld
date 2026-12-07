@@ -31,7 +31,7 @@ pub(super) fn run_templates(
     if json {
         print_json(&v);
     } else {
-        print!("{}", render_templates(&v));
+        out!("{}", render_templates(&v));
     }
     Ok(())
 }
@@ -53,7 +53,7 @@ pub(super) fn run_template_show(
     if json {
         print_json(&json!({ "template": template }));
     } else {
-        print!("{}", render_template_details(template));
+        out!("{}", render_template_details(template));
     }
     Ok(())
 }

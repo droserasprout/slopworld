@@ -18,9 +18,11 @@ pub(super) fn list(catalog: &BoardCatalog, json_output: bool) {
     for board in &catalog.boards {
         let cards: usize = board.columns.iter().map(|c| c.cards.len()).sum();
         let archived = if board.archived { "  archived" } else { "" };
-        println!(
+        outln!(
             "{}  {}  {}  {cards} cards{archived}",
-            board.id, board.prefix, board.name
+            board.id,
+            board.prefix,
+            board.name
         );
     }
 }
@@ -30,7 +32,7 @@ pub(super) fn board(board: &ProjectBoard, filtered: bool, json_output: bool) {
     if json_output {
         print_json(&serde_json::to_value(board).unwrap_or_default());
     } else {
-        print!("{}", board_lines(board, filtered));
+        out!("{}", board_lines(board, filtered));
     }
 }
 
@@ -95,7 +97,7 @@ pub(super) fn archived(
                 .collect(),
         ));
     } else {
-        print!("{}", archived_lines(board, cards));
+        out!("{}", archived_lines(board, cards));
     }
 }
 
@@ -150,7 +152,7 @@ pub(super) fn card_summary(
     if json_output {
         print_json(&card_json(board, column, card));
     } else {
-        println!("{}  {}  {}", card.key, column.name, card_traits(card));
+        outln!("{}  {}  {}", card.key, column.name, card_traits(card));
     }
 }
 
@@ -168,7 +170,7 @@ pub(super) fn card(
         }
         print_json(&value);
     } else {
-        print!("{}", card_lines(board, column, card, activity));
+        out!("{}", card_lines(board, column, card, activity));
     }
 }
 

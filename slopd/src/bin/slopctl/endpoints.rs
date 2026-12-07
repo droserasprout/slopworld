@@ -16,12 +16,12 @@ use store::{Peer, load};
 
 pub(super) fn register(mode: Mode, name: &str, url: Option<&str>) -> Result<(), String> {
     connect(&mode.config_dir(), name, url, prompt::read_key)?;
-    println!("Saved peer {name}. Select it with `--endpoint {name}`.");
+    outln!("Saved peer {name}. Select it with `--endpoint {name}`.");
     Ok(())
 }
 
 pub(super) fn print_list(mode: Mode) -> Result<(), String> {
-    print!("{}", list(&mode.config_dir())?);
+    out!("{}", list(&mode.config_dir())?);
     Ok(())
 }
 
