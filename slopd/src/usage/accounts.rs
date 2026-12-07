@@ -40,7 +40,8 @@ fn provider(provider: &str) -> Option<(&'static str, Override, &'static str)> {
 }
 
 /// The accounts to poll for a provider, the default profile's first. A settings-file
-/// override pins one file; with no profile logged in, this computer's own login is read.
+/// override pins one file. With no profile logged in there is none: this computer's own
+/// login is never read, as agents never run on it.
 pub(super) fn accounts(d: &Daemon, source: &'static str) -> Vec<Account> {
     let Some((app, configured, host)) = provider(source) else {
         return Vec::new();
@@ -59,9 +60,6 @@ pub(super) fn accounts(d: &Daemon, source: &'static str) -> Vec<Account> {
         return single(crate::config::expand(configured).into());
     }
     let logins = crate::profiles::logins(app);
-    if logins.is_empty() {
-        return single(crate::config::expand(host).into());
-    }
     let several = logins.len() > 1;
     logins
         .into_iter()

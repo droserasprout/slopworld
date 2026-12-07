@@ -174,6 +174,8 @@ async fn polling_laps_preserve_failure_deadlines_and_publish_placeholder_toggles
     }
     // Keep the normal cadence above the Anthropic floor.
     config.daemon.usage_poll_secs = 600;
+    // No profile is logged in here; pin a login file so Anthropic has an account.
+    config.daemon.claude_credentials = "/nonexistent/claude.json".into();
     let mut pollers = UsagePollers::new();
     pollers.reconcile(&config.daemon, Instant::now());
     pollers.providers[0].poller.interval = Some(600);
@@ -428,7 +430,11 @@ async fn missing_credentials_hide_rows_and_restored_credentials_recover_them() {
 
 #[tokio::test]
 async fn default_configuration_does_not_poll_any_provider() {
-    let config = crate::config::Daemon::default();
+    let config = crate::config::Daemon {
+        claude_credentials: "/nonexistent/claude.json".into(),
+        openai_credentials: "/nonexistent/auth.json".into(),
+        ..Default::default()
+    };
     let mut pollers = UsagePollers::new();
     pollers.reconcile(&config, Instant::now());
     assert!(!pollers.providers.is_empty());

@@ -28,12 +28,18 @@ fn claude(profile: &str, account: &str) {
 }
 
 #[test]
-fn with_no_profile_logged_in_this_computers_login_is_read() {
+fn with_no_profile_logged_in_nothing_is_read_not_even_this_computers_login() {
     let Some(home) = isolated_home() else { return };
-    let found = accounts(&Daemon::default(), "anthropic");
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].source, "anthropic");
-    assert_eq!(found[0].credentials, home.join(".claude/.credentials.json"));
+    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    std::fs::write(home.join(".claude/.credentials.json"), "{}").unwrap();
+    crate::profiles::create(
+        &crate::presets::Table::builtins(),
+        "claude",
+        "default",
+        false,
+    )
+    .unwrap();
+    assert!(accounts(&Daemon::default(), "anthropic").is_empty());
 }
 
 #[test]

@@ -11,10 +11,10 @@ the `default` profile's when it is logged in, keeps the usual rows; each further
 account adds its own rows, labelled with its profile names. Polling settings apply
 to every account.
 
-With no profile logged in, this computer's own login is read instead:
-`~/.claude/.credentials.json` and `~/.codex/auth.json`. `claude_credentials` and
-`openai_credentials` under `[daemon]` in the settings file pin one file instead.
-Polling only reads logins; it never refreshes or writes them.
+With no profile logged in, a provider has no usage rows: this computer's own
+`~/.claude` and `~/.codex` logins are never read, as agents never use them.
+`claude_credentials` and `openai_credentials` under `[daemon]` in the settings file
+pin one login file instead. Polling only reads logins; it never refreshes or writes them.
 
 ## Usage polling
 

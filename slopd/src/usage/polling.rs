@@ -174,11 +174,23 @@ impl UsagePollers {
             }
         }
 
+        // A provider with no logged-in profile has no credentials: its rows stay hidden.
+        let missing = Snapshot {
+            credentials_missing: true,
+            ..Default::default()
+        };
+        let absent = PROVIDERS.iter().filter(|(source, _, _)| {
+            !self
+                .providers
+                .iter()
+                .any(|provider| super::accounts::base(&provider.source) == *source)
+        });
         // Resolve every lap: config toggles also affect placeholders with no retained windows.
         let mut out = merge(
             self.providers
                 .iter()
-                .map(|provider| (provider.source.as_str(), &provider.poller.snap)),
+                .map(|provider| (provider.source.as_str(), &provider.poller.snap))
+                .chain(absent.map(|(source, _, _)| (*source, &missing))),
             d,
         );
         out.source_poll_secs = self
