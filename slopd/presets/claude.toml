@@ -54,3 +54,10 @@ settings = '{"feedbackSurveyRate":0,"env":{"DISABLE_TELEMETRY":"1","DISABLE_ERRO
 name = "no-attribution"
 description = "No Co-Authored-By trailers, PR footers, or session links in commits and PRs"
 settings = '{"attribution":{"commit":"","pr":"","sessionUrl":false}}'
+
+# SessionStart also fires after compaction (source "compact"), so the briefing returns
+# when the context is summarized. Plain stdout from the hook becomes agent context.
+[[command.features]]
+name = "briefing"
+description = "Brief the agent with `slopctl prime` at session start and after compaction"
+settings = '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"slopctl prime"}]}]}}'

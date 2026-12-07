@@ -14,6 +14,10 @@ features must not each append their own. Catalog replies carry the flattened
 `launch_cmd` so clients never merge settings.
 Test preset parsing and sandbox mechanisms, not the contents of individual shipped TOML presets.
 
+The `briefing` features add a SessionStart hook running `slopctl prime`; both apps
+fire it again after compaction. Codex skips untrusted hooks, and a `-c` hook is never
+trusted, so its feature bypasses hook trust for the whole launch.
+
 Claude and Codex configuration roots are shared read-write with the host so logins
 and edits reach every agent; this deliberately accepts host-control risk from hooks
 and MCP definitions. Only conversation state stays private: resume discovery reads

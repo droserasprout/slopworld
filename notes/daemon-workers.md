@@ -66,7 +66,10 @@ and [slopctl](../docs/src/reference/slopctl.md) for commands.
 `config/worker_policy.rs` owns portable delegation settings. Delegation is opt-in
 per agent or template. The caller's policy controls spawning;
 the child template may narrow inherited delegation, permissions, and template selection.
-The daemon owns only the shared initial worker prompt. Spawn captures the parent
+The daemon owns only the shared initial worker prompt. It starts the worker; the flow
+itself comes from `slopctl prime` (`bin/slopctl/commands/prime.rs`), which the app
+`briefing` features run on session start, so it returns after compaction. The prompt
+still asks apps without hooks to run prime. Spawn captures the parent
 state ID and the child’s initial policy.
 `config/permissions.rs` owns current CLI/API action scopes. Permission edits apply to
 existing workers immediately. Parent identity remains captured. Worker spawning and template restrictions remain independent.

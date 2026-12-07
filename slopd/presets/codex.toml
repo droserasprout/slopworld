@@ -46,3 +46,13 @@ args = "-c tui.fullscreen_transcript=false"
 name = "calm-ui"
 description = "No decorative effects; the Working timer keeps updating"
 args = "-c tui.animations=true -c tui.effects.starfield=false -c tui.effects.shimmer=false -c tui.effects.welcome=false -c tui.effects.effort=false -c tui.effects.progress=false -c tui.effects.title=false"
+
+# SessionStart also fires after compaction (source "compact"); plain stdout from the
+# hook becomes developer context. Codex skips hooks without persisted trust, and a
+# `-c` hook has none, so the feature bypasses hook trust for this launch. That also
+# runs hooks from the shared `~/.codex` configuration unreviewed, the same exposure
+# as its MCP servers and notify commands.
+[[command.features]]
+name = "briefing"
+description = "Brief the agent with `slopctl prime` at session start and after compaction"
+args = "-c 'hooks.SessionStart=[{hooks=[{type=\"command\",command=\"slopctl prime\"}]}]' --dangerously-bypass-hook-trust"

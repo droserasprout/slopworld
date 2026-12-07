@@ -93,12 +93,17 @@ The supplied `codex` and `claude` apps carry SlopWorld tuning as features:
 
 - **Codex**: `auto-approve` adds `--yolo`, `inline-transcript` keeps the transcript
   inline, and `calm-ui` turns off decorative effects. The command itself keeps
-  `--no-daemon` because SlopWorld owns the session lifecycle.
+  `--no-daemon` because SlopWorld owns the session lifecycle. `briefing` runs
+  `slopctl prime` as a session-start hook. Codex skips hooks it has not been told to
+  trust, so this feature also passes `--dangerously-bypass-hook-trust`, which runs
+  every enabled hook for that launch without review, including hooks in the shared
+  `~/.codex` configuration.
 - **Claude Code**: `inline-transcript` selects the classic renderer, `calm-ui` sets
   reduced motion and no spinner tips, `privacy` turns off telemetry, error reporting,
   and session quality surveys, and `no-attribution` removes Claude attribution
   (`Co-Authored-By` trailers, PR footers, and session links) from commits and pull
-  requests. These flag settings override `/tui fullscreen` and the shared and
+  requests. `briefing` runs `slopctl prime` as a session-start hook.
+  These flag settings override `/tui fullscreen` and the shared and
   private settings files.
 
 With `inline-transcript`, the transcript stays in terminal scrollback, so SlopWorld

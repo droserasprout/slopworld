@@ -31,8 +31,11 @@ This example creates a persistent worker so you can inspect its terminal afterwa
    or run `slopctl task wait ID` to wait for its final result. Workers receive
    their task ID and connection credentials automatically.
 3. The worker reads and accepts the task, reports progress, and finishes or fails
-   it using the [task commands](../reference/slopctl.md#task-commands). Configure its initial
-   instructions under **Settings > Agents > Workers** if it needs this guidance.
+   it using the [task commands](../reference/slopctl.md#task-commands). Claude Code and
+   Codex workers with the `briefing` app feature receive the
+   [agent briefing](../reference/slopctl.md#agent-briefing) automatically, including
+   after compaction. The initial worker prompt under **Settings > Agents > Workers**
+   starts the worker and asks other apps to run `slopctl prime`.
 4. Read the final report. For tasks that change files, follow
    [Git](../workspace/review-changes.md). Use a
    [new worktree](../workspace/project-worktrees.md#create-and-use-a-worktree) when the worker

@@ -130,7 +130,9 @@ pub struct InstructionsCfg {
 }
 
 /// Initial instructions for delegated task workers.
-pub const DEFAULT_WORKER_PROMPT: &str = "You are a SlopWorld worker. Run `slopctl task show` once, then `slopctl task accept`. Use `slopctl task progress` while working and conclude with `slopctl task finish` or `slopctl task fail`. Do not search the task list or poll task status.";
+/// The `briefing` app feature supplies the flow through `slopctl prime`; this prompt
+/// starts the worker and covers apps without session-start hooks.
+pub const DEFAULT_WORKER_PROMPT: &str = "You are a SlopWorld worker with an assigned task. If no SlopWorld briefing is in your context, run `slopctl prime`. Then follow it: `slopctl task show`, `slopctl task accept`, do the work, and end with `slopctl task finish` or `slopctl task fail`.";
 
 fn default_worker_prompt() -> String {
     DEFAULT_WORKER_PROMPT.into()

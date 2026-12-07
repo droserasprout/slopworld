@@ -207,6 +207,18 @@ to restart it, and `slopctl agent remove NAME` to remove the session.
 See [Project worktrees](../workspace/project-worktrees.md) for independent checkouts, worker worktrees, and
 manual removal.
 
+## Agent briefing
+
+`slopctl prime` prints a short briefing for the calling agent: its name and
+project, its current task (from `SLOPWORLD_TASK_ID`), cards linked to that task or
+assigned to it outside a Done column, and how SlopWorld expects worktrees,
+delegation, tasks, and the board to be used. The `briefing` feature of the Claude
+Code and Codex apps runs it at session start and after compaction, so agents read it
+without being asked. See [App features](../sandbox/sandbox-presets.md).
+
+A section that cannot be read, such as the board without board permission, becomes a
+single line; the command still succeeds.
+
 ## Diagnostics
 
 Use `slopctl sandbox inspect NAME` to view the saved sanitized launch plan and,
