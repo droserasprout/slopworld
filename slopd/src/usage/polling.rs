@@ -15,6 +15,8 @@ struct Provider {
     account: Account,
     poller: Poller,
     pipeline: ProviderPipeline,
+    /// The account's login file stamp, for [`watch_anthropic_stamp`].
+    creds_stamp: Option<Option<SystemTime>>,
 }
 
 /// The providers and how to read them; each account of one gets its own poller.
@@ -38,7 +40,7 @@ fn preserve_parse_failure(previous: &Snapshot, parsed: Snapshot) -> Snapshot {
 
 /// Watch the credential file to detect host login renewal before a retry delay ends.
 /// An expired token can cause a delay of up to half an hour.
-/// Claude's shared credential file is the only source watched for renewal.
+/// Each Claude account's login file is watched; Codex logins are not.
 fn watch_anthropic_stamp(
     d: &crate::config::Daemon,
     poller: &mut Poller,
@@ -113,6 +115,19 @@ async fn poll_one(provider: &mut Provider, d: &crate::config::Daemon, now: Insta
     report_poll(provider.poller.who, &mut provider.poller.snap, transition);
 }
 
+/// Swap an account's old label for its new one on retained windows, such as when a second
+/// account logs in and the first gains " · default".
+fn relabel(snapshot: &mut Snapshot, old: &Account, new: &Account) {
+    if old.label == new.label {
+        return;
+    }
+    for window in &mut snapshot.windows {
+        if let Some(bare) = window.label.strip_suffix(old.label.as_str()) {
+            window.label = format!("{bare}{}", new.label);
+        }
+    }
+}
+
 /// Maximum sleep before checking configuration again, even if provider polls are due later.
 /// This lets the loop detect newly enabled sources.
 const LOOK: Duration = Duration::from_secs(30);
@@ -121,28 +136,42 @@ const LOOK: Duration = Duration::from_secs(30);
 /// Log errors without logging each successful poll.
 pub(crate) struct UsagePollers {
     providers: Vec<Provider>,
-    anthropic_creds_stamp: Option<Option<SystemTime>>,
 }
 
 impl UsagePollers {
     pub(crate) fn new() -> Self {
         Self {
             providers: Vec::new(),
-            anthropic_creds_stamp: None,
         }
     }
 
-    /// One poller per account now logged in; an account that stays keeps its schedule.
+    /// One poller per account now logged in. An account that stays keeps its schedule and
+    /// backoff even when its position, and so its source and row keys, changes; its numbers
+    /// stay only while its rows keep their keys, so they never show under another account.
     fn reconcile(&mut self, d: &crate::config::Daemon, now: Instant) {
         let mut previous = std::mem::take(&mut self.providers);
         for (source, who, pipeline) in PROVIDERS {
             for account in accounts(d, source) {
                 let kept = previous
                     .iter()
-                    .position(|provider| provider.source == account.source)
+                    .position(|provider| {
+                        super::accounts::base(&provider.source) == source
+                            && provider.account.id == account.id
+                    })
                     .map(|at| previous.swap_remove(at));
                 self.providers.push(match kept {
                     Some(mut provider) => {
+                        if provider.source == account.source {
+                            relabel(&mut provider.poller.snap, &provider.account, &account);
+                        } else {
+                            let mut fresh = Poller::new(who, now);
+                            fresh.fails = provider.poller.fails;
+                            fresh.due = provider.poller.due;
+                            fresh.interval = provider.poller.interval;
+                            fresh.rate_limited_until = provider.poller.rate_limited_until;
+                            provider.poller = fresh;
+                            provider.source = account.source.clone();
+                        }
                         provider.account = account;
                         provider
                     }
@@ -151,6 +180,7 @@ impl UsagePollers {
                         account,
                         poller: Poller::new(who, now),
                         pipeline,
+                        creds_stamp: None,
                     },
                 });
             }
@@ -161,11 +191,11 @@ impl UsagePollers {
         let now = Instant::now();
         self.reconcile(d, now);
         for provider in &mut self.providers {
-            if provider.source == "anthropic" {
+            if super::accounts::base(&provider.source) == "anthropic" {
                 watch_anthropic_stamp(
                     &settings_for(d, &provider.source, &provider.account),
                     &mut provider.poller,
-                    &mut self.anthropic_creds_stamp,
+                    &mut provider.creds_stamp,
                     now,
                 );
             }

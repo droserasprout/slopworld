@@ -110,6 +110,13 @@ fn a_settings_override_pins_one_file_but_the_old_default_spelling_does_not() {
             .credentials
             .ends_with("default/.claude/.credentials.json")
     );
+    // An older client saved the default expanded.
+    d.claude_credentials = crate::config::expand(DEFAULT_CLAUDE_CREDENTIALS);
+    assert!(
+        accounts(&d, "anthropic")[0]
+            .credentials
+            .ends_with("default/.claude/.credentials.json")
+    );
     d.claude_credentials = "/elsewhere/login.json".into();
     let found = accounts(&d, "anthropic");
     assert_eq!(found.len(), 1);

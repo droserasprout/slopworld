@@ -7,9 +7,11 @@ use std::collections::BTreeMap;
 pub const DEFAULT_BIND: &str = "127.0.0.1:7717";
 /// Global usage polling interval before provider minimums.
 pub const DEFAULT_USAGE_POLL_SECS: u64 = 120;
-/// This computer's own Claude Code login; usage falls back to it.
+/// This computer's own Claude Code login. Usage never reads it: a saved value equal to it is no
+/// override (`usage::accounts`).
 pub const DEFAULT_CLAUDE_CREDENTIALS: &str = "~/.claude/.credentials.json";
-/// This computer's own Codex login; usage falls back to it.
+/// This computer's own Codex login. Usage never reads it: a saved value equal to it is no
+/// override (`usage::accounts`).
 pub const DEFAULT_OPENAI_CREDENTIALS: &str = "~/.codex/auth.json";
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Daemon {
@@ -87,8 +89,8 @@ fn default_usage_poll() -> u64 {
 }
 
 impl Daemon {
-    /// The Claude login a usage poll reads: the override, else this computer's. Usage
-    /// fills the override with each account's profile login (`usage::accounts`).
+    /// The Claude login a usage poll reads. Usage fills the override with each account's
+    /// profile login (`usage::accounts`), so the default here is only a placeholder.
     pub(crate) fn claude_credentials_path(&self) -> std::path::PathBuf {
         credentials_path(&self.claude_credentials, DEFAULT_CLAUDE_CREDENTIALS)
     }

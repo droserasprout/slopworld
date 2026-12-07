@@ -16,6 +16,9 @@ pub(super) struct Account {
     pub(super) suffix: String,
     /// Appended to each window label when there is more than one account.
     pub(super) label: String,
+    /// Who the login belongs to, stable while profiles come and go: a poller follows it, not
+    /// its position among the accounts.
+    pub(super) id: String,
     pub(super) credentials: PathBuf,
 }
 
@@ -51,12 +54,14 @@ pub(super) fn accounts(d: &Daemon, source: &'static str) -> Vec<Account> {
             source: source.into(),
             suffix: String::new(),
             label: String::new(),
+            id: credentials.to_string_lossy().into_owned(),
             credentials,
         }]
     };
     let configured = configured(d).trim();
-    // Settings saved before profiles spell the host default out; it is no override.
-    if !configured.is_empty() && configured != host {
+    // Settings saved before profiles spell the host default out, with `~` or expanded; it is
+    // no override.
+    if !configured.is_empty() && crate::config::expand(configured) != crate::config::expand(host) {
         return single(crate::config::expand(configured).into());
     }
     let logins = crate::profiles::logins(app);
@@ -82,6 +87,7 @@ pub(super) fn accounts(d: &Daemon, source: &'static str) -> Vec<Account> {
                     String::new()
                 },
                 credentials: login.path,
+                id: login.account,
             }
         })
         .collect()

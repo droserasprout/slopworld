@@ -347,6 +347,7 @@ async fn missing_credentials_hide_rows_and_restored_credentials_recover_them() {
         account: crate::usage::accounts::accounts(&config, "anthropic").remove(0),
         poller: Poller::new("Anthropic", Instant::now()),
         pipeline: poll_anthropic,
+        creds_stamp: None,
     };
     async fn poll(provider: &mut Provider, config: &crate::config::Daemon) -> Snapshot {
         provider.poller.due = Instant::now();
@@ -446,4 +447,64 @@ async fn default_configuration_does_not_poll_any_provider() {
     assert!(published.sources.is_empty());
     assert!(published.windows.is_empty());
     assert!(published.rows.iter().all(|row| !row.poll));
+}
+
+#[test]
+fn a_poller_follows_its_account_when_another_account_logs_out() {
+    let Some(_) = crate::test_support::isolated_with_env(|command, root| {
+        std::fs::create_dir_all(root.join("home")).unwrap();
+        command.env("HOME", root.join("home"));
+    }) else {
+        return;
+    };
+    let table = crate::presets::Table::builtins();
+    let claude = |profile: &str, account: &str| {
+        crate::profiles::create(&table, "claude", profile, false).unwrap();
+        let path = crate::profiles::dir("claude", profile)
+            .unwrap()
+            .join(".claude/.credentials.json");
+        std::fs::write(
+            path,
+            serde_json::json!({"claudeAiOauth": {"accessToken": "t", "accountUuid": account}})
+                .to_string(),
+        )
+        .unwrap();
+    };
+    claude("default", "acct-a");
+    claude("work", "acct-b");
+    let d = crate::config::Daemon::default();
+    let mut pollers = UsagePollers::new();
+    let now = Instant::now();
+    pollers.reconcile(&d, now);
+    let numbers = |label: &str| {
+        crate::usage::parse(
+            &serde_json::json!({"five_hour": {"utilization": 10}}),
+            label.into(),
+        )
+    };
+    pollers.providers[0].poller.snap = numbers("a");
+    pollers.providers[1].poller.snap = numbers("b");
+    pollers.providers[1].poller.fails = 2;
+    let due = now + Duration::from_secs(900);
+    pollers.providers[1].poller.due = due;
+
+    // The default profile logs out: the work account becomes the first one.
+    std::fs::remove_file(
+        crate::profiles::dir("claude", "default")
+            .unwrap()
+            .join(".claude/.credentials.json"),
+    )
+    .unwrap();
+    pollers.reconcile(&d, now);
+    let first: Vec<_> = pollers
+        .providers
+        .iter()
+        .filter(|provider| provider.source == "anthropic")
+        .collect();
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].account.id, "acct-b");
+    // Account A's numbers never show under B; B keeps its backoff.
+    assert!(first[0].poller.snap.windows.is_empty());
+    assert_eq!(first[0].poller.fails, 2);
+    assert_eq!(first[0].poller.due, due);
 }

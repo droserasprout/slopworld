@@ -159,8 +159,8 @@ export function UsageSettings() {
           <TextInput label="Global polling interval (seconds)" value={global.value()} onInput={global.edit} />
         </SettingRow>
         <p class="settings-scope">
-          Claude and Codex usage is read with the login of their “default” profile (Settings › Storage), or with this
-          computer's own login when that profile has none.
+          Claude and Codex usage is read for each account their profiles (Settings › Storage) are logged in to. This
+          computer's own logins are never read: with no profile logged in, a provider shows no rows.
         </p>
 
         <Table<Row>
