@@ -78,6 +78,8 @@ pub struct SessionLaunchView {
     pub resume_supported: bool,
     pub initial_prompt: String,
     pub state_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<crate::profiles::LaunchProfile>,
 }
 
 /// Explicit task hierarchy and worker persistence.

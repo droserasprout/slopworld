@@ -260,6 +260,7 @@ fn view(name: &str) -> SessionView {
             resume_supported: false,
             initial_prompt: String::new(),
             state_id: String::new(),
+            profile: None,
         },
         worker: SessionWorkerView {
             parent_bound: false,

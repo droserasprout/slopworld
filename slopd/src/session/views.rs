@@ -8,6 +8,7 @@ impl SessionRuntime {
         let cfg = self.config().await;
         let worktrees = self.worktree_view_index().await;
         let projects = cfg.project_lookup();
+        let table = crate::presets::table();
         let live = self.live.read().await;
         let temp = self.temp.read().await;
         let mut out: Vec<SessionView> = live
@@ -61,6 +62,9 @@ impl SessionRuntime {
                         resume_supported: resume_supported(l, &cfg),
                         initial_prompt: l.cfg.initial_prompt.clone(),
                         state_id: l.cfg.state_id.clone(),
+                        profile: (!l.role.is_host())
+                            .then(|| crate::profiles::launch_profile(&cfg, &l.cfg, &table))
+                            .flatten(),
                     },
                     worker: SessionWorkerView {
                         parent_bound: !l.cfg.parent_id.is_empty(),

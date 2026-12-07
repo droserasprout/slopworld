@@ -213,6 +213,16 @@ message SessionLaunchView {
   AgentPermissions permissions = 18;
   string initial_prompt = 16;
   string state_id = 17;
+  // The app profile this agent reads its configuration from, when its app has profiles.
+  optional LaunchProfile profile = 20;
+}
+
+message LaunchProfile {
+  string app = 1;
+  string label = 2;
+  string name = 3;
+  // Starting fails until the profile is created or imported.
+  bool missing = 4;
 }
 
 message SessionWorkerView {

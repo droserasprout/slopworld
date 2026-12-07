@@ -102,16 +102,21 @@ export function StorageSettings(props: { agent: Value<string> }) {
     {
       label: "Private state and caches",
       cell: (entry) => (
-        <>
-          <strong class={{ "storage-selected": !!agent() && entry === selected() }}>
-            {entry.session ?? entry.key}
-          </strong>{" "}
-          <span class="muted">{entry.kind}</span>
-          <div class="settings-path">{entry.path}</div>
-          <Show when={entry.modified > 0n}>
-            <time>{formatLocal(new Date(Number(entry.modified) * 1000), layers().device)}</time>
-          </Show>
-        </>
+        <div class="table-stack">
+          <div>
+            <strong class={{ "storage-selected": !!agent() && entry === selected() }}>
+              {entry.session ?? entry.key}
+            </strong>{" "}
+            <span class="muted">{entry.kind}</span>
+          </div>
+          <div class="settings-path" title={entry.path}>
+            {entry.path}
+            <Show when={entry.modified > 0n}>
+              {" · "}
+              <time>{formatLocal(new Date(Number(entry.modified) * 1000), layers().device)}</time>
+            </Show>
+          </div>
+        </div>
       ),
     },
     { label: "Size", width: 130, cell: bytes },

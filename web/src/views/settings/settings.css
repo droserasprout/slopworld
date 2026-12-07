@@ -386,3 +386,16 @@
   border: 1px dashed var(--line);
   border-radius: 6px;
 }
+
+/* A table cell with a title line and a muted detail line under it. */
+.table-stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-block: 2px;
+}
+.table-stack > div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

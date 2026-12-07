@@ -23,7 +23,13 @@ export function useProfiles() {
 }
 
 /** "Import from this computer" or "Start empty" for a profile that does not exist yet. */
-export function MissingProfile(props: { app: ProfileApp; name: string }) {
+export function MissingProfile(props: {
+  app: Pick<ProfileApp, "name" | "label">;
+  name: string;
+  /** What the agent is waiting for; replaces the generic sentence. */
+  reason?: string;
+  onCreated?: () => void;
+}) {
   const { launchCatalog } = useApp().services;
   const [busy, setBusy] = createSignal(false);
   const [failure, setFailure] = createSignal("");
@@ -32,6 +38,7 @@ export function MissingProfile(props: { app: ProfileApp; name: string }) {
     setFailure("");
     try {
       await launchCatalog.createProfile(props.app.name, props.name, fromHost);
+      props.onCreated?.();
     } catch (error) {
       setFailure(describeError(error));
     } finally {
@@ -41,7 +48,7 @@ export function MissingProfile(props: { app: ProfileApp; name: string }) {
   return (
     <div class="profile-missing">
       <Status error={failure() || undefined}>
-        No {props.app.label} profile “{props.name}” yet. Agents using it cannot start.
+        {props.reason ?? `No ${props.app.label} profile “${props.name}” yet. Agents using it cannot start.`}
       </Status>
       <small class="field-hint">{importNote}</small>
       <div class="settings-actions">
@@ -89,17 +96,23 @@ export function ProfilesSection() {
     {
       label: `${entry.label} profiles`,
       cell: (profile) => (
-        <>
-          <strong>{profile.name}</strong> <span class="muted">{profile.loggedIn ? "logged in" : "not logged in"}</span>
-          <div class="settings-path">{profile.path}</div>
-          <small class="field-hint">
-            {profile.usedBy.length ? `Used by ${profile.usedBy.join(", ")}` : "No agent uses it"}
-            {profile.running.length ? `; running: ${profile.running.join(", ")}` : ""}
-          </small>
-          <Show when={profile.modified > 0n}>
-            <time>{formatLocal(new Date(Number(profile.modified) * 1000), layers().device)}</time>
-          </Show>
-        </>
+        <div class="table-stack">
+          <div>
+            <strong>{profile.name}</strong>{" "}
+            <span class="muted">
+              {profile.loggedIn ? "logged in" : "not logged in"} ·{" "}
+              {profile.usedBy.length ? `used by ${profile.usedBy.join(", ")}` : "no agent uses it"}
+              {profile.running.length ? ` · running: ${profile.running.join(", ")}` : ""}
+            </span>
+          </div>
+          <div class="settings-path" title={profile.path}>
+            {profile.path}
+            <Show when={profile.modified > 0n}>
+              {" · "}
+              <time>{formatLocal(new Date(Number(profile.modified) * 1000), layers().device)}</time>
+            </Show>
+          </div>
+        </div>
       ),
     },
     {

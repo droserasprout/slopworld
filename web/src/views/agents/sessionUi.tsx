@@ -6,8 +6,10 @@ import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { resumableAgent } from "../../sidebar/agents/agentModel";
 import { fail } from "../../ui/kit/failure";
+import { openDialog } from "../../ui/kit/overlay";
 import { showAlert } from "../../ui/kit/prompts";
 import { groups } from "../../workspace/layout";
+import { MissingProfile } from "../settings/pages/profiles";
 
 export function openTerminal(app: AppContext, name: string): void {
   app.workspace.open("terminal", { session: name }, { reuseBy: ["session"] });
@@ -46,8 +48,35 @@ export function canAct(session: SessionView, action: SessionAction): boolean {
   }
 }
 
+/**
+ * Before a start, offer to create the app profile the agent reads when it does not exist
+ * yet, then run `next`. Returns false when it asked; the caller does nothing more.
+ */
+function ensureProfile(app: AppContext, session: SessionView, next: () => void): boolean {
+  const profile = session.launch?.profile;
+  if (!profile?.missing) return true;
+  openDialog(`${profile.label} profile`, (close) => (
+    <MissingProfile
+      app={{ name: profile.app, label: profile.label }}
+      name={profile.name}
+      reason={`${session.name} uses the ${profile.label} profile “${profile.name}”, which does not exist yet.`}
+      onCreated={() => {
+        close();
+        void app.hub.refreshSessions(app.hub.generation).then(next, next);
+      }}
+    />
+  ));
+  return false;
+}
+
 export function runSessionAction(app: AppContext, session: SessionView, action: SessionAction): void {
   if (action === "resume" && (!resumableAgent(session) || app.services.sessions.busy(session.name))) return;
+  const retry = () => {
+    // The refreshed view no longer reports the profile missing.
+    const fresh = app.services.sessions.find(session.name);
+    if (fresh) runSessionAction(app, fresh, action);
+  };
+  if (action !== "stop" && !ensureProfile(app, session, retry)) return;
   void app.services.sessions
     .action(session, action)
     .then((result) => {

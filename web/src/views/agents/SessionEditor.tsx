@@ -179,7 +179,15 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
   const save = useSubmission();
   const editing = props.source && props.mode === "edit";
   const nameError = () => (props.recipe || props.worker ? null : sessionNameError(draft().name?.trim() ?? ""));
-  const canSave = () => !save.busy() && !nameError() && (!props.worker || !!props.source?.worker?.parentBound);
+  // A new agent starts at once; it cannot without its profile, which the form offers to create.
+  const profileMissing = () =>
+    !editing &&
+    !props.recipe &&
+    !!profileApp() &&
+    !!profiles.value() &&
+    !profiles.value()?.profiles.some((profile) => profile.app === profileApp()?.name && profile.name === profileName());
+  const canSave = () =>
+    !save.busy() && !nameError() && !profileMissing() && (!props.worker || !!props.source?.worker?.parentBound);
 
   const patch = (update: Partial<SessionDraft>) => setDraft((current) => ({ ...current, ...update }));
   const sandboxCatalog = () => presets()?.presets ?? [];

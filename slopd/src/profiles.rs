@@ -188,7 +188,7 @@ pub(crate) fn prepare(
     }) {
         anyhow::ensure!(
             dir(app.name, name)?.is_dir(),
-            "The {} profile {name:?} does not exist. Create it in Settings › Storage, empty or imported from this computer.",
+            "The {} profile {name:?} does not exist yet: import it from this computer or start it empty, then start the agent again.",
             app.label
         );
     }
@@ -388,12 +388,31 @@ pub(crate) fn apps_of(
     s: &crate::config::SessionCfg,
     table: &Table,
 ) -> Vec<&'static str> {
-    cfg.sandbox_in(s, table)
-        .iter()
-        .filter_map(|name| table.sandbox(name))
-        .filter(|preset| !preset.profile.is_empty())
-        .filter_map(|preset| app(&preset.name).map(|app| app.name))
-        .collect()
+    // App presets are never switch-owned, so the app and agent lists and what they require
+    // are enough; the full resolution would log ignored presets on every session view.
+    let mut pending: Vec<String> = table
+        .command(&cfg.command_name(s))
+        .map(|command| command.sandbox.clone())
+        .unwrap_or_default();
+    pending.extend(s.sandbox.iter().cloned());
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    while let Some(name) = pending.pop() {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        let Some(preset) = table.sandbox(&name) else {
+            continue;
+        };
+        pending.extend(preset.requires.iter().cloned());
+        if !preset.profile.is_empty()
+            && let Some(app) = app(&preset.name)
+            && !out.contains(&app.name)
+        {
+            out.push(app.name);
+        }
+    }
+    out
 }
 
 /// The configured agents on each profile: `(app, profile, agent)`.
@@ -409,6 +428,30 @@ pub(crate) fn users(
                 .map(|app| (app, name_of(s).to_string(), s.name.clone()))
         })
         .collect()
+}
+
+/// The profile an agent's app reads, for clients to offer creating it before a start.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct LaunchProfile {
+    pub(crate) app: String,
+    pub(crate) label: String,
+    pub(crate) name: String,
+    pub(crate) missing: bool,
+}
+
+pub(crate) fn launch_profile(
+    cfg: &crate::config::Config,
+    s: &crate::config::SessionCfg,
+    table: &Table,
+) -> Option<LaunchProfile> {
+    let app = app(apps_of(cfg, s, table).first()?)?;
+    let name = name_of(s);
+    Some(LaunchProfile {
+        app: app.name.into(),
+        label: app.label.into(),
+        name: name.into(),
+        missing: !dir(app.name, name).is_ok_and(|dir| dir.is_dir()),
+    })
 }
 
 /// The default profile's login for an app, for readers that find no configured one.
