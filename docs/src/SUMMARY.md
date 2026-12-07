@@ -26,6 +26,7 @@
   - [Configuration and templates](agents/configuring-agents.md)
   - [Session lifecycle](agents/session-lifecycle.md)
   - [Tasks, workers, and permissions](agents/agent-collaboration.md)
+  - [Notifications](agents/notifications.md)
   - [Usage](agents/usage.md)
 - [Sandbox]()
   - [Overview](sandbox/sandboxing.md)

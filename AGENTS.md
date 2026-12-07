@@ -22,7 +22,7 @@ Do not read every note. User workflows live in the [book index](docs/src/SUMMARY
 | Daemon lifecycle and services | [Source map](notes/daemon-files.md), [session state](notes/daemon-session-state.md) |
 | Web client | [Client map](web/README.md), [terminal history](notes/ui-terminal-history.md), [settings](notes/ui-settings.md) |
 | Client/daemon boundary | [Wire contract](notes/protocol-wire.md), [config ownership](notes/daemon-config-stores.md) |
-| Agent access and collaboration | [Sandbox](notes/sandbox-isolation.md), [tasks](notes/agent-tasks.md), [workers](notes/daemon-workers.md) |
+| Agent access and collaboration | [Sandbox](notes/sandbox-isolation.md), [tasks](notes/agent-tasks.md), [workers](notes/daemon-workers.md), [notifications](notes/agent-notifications.md) |
 | Build and runtime operations | [Build](notes/build-commands.md), [paths](notes/ops-paths.md), [diagnostics](notes/ops-diagnostics.md), [sidecar architecture](notes/ops-sidecar.md) |
 
 ## Rust code guidelines

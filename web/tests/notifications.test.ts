@@ -1,4 +1,4 @@
-import { create } from "@bufbuild/protobuf";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppContext } from "../src/app/context";
 import { bindNotifications, type NotificationHost } from "../src/app/notifications";
@@ -50,7 +50,7 @@ function fakeHub(sessions: string[] = ["a", "b"]) {
   return { hub: hub as unknown as Hub, emit, connect, sent };
 }
 
-const delivery = (fields: Partial<Notification>): Notification =>
+const delivery = (fields: MessageInitShape<typeof NotificationSchema>): Notification =>
   create(NotificationSchema, {
     id: 1n,
     kind: "turn_ended",

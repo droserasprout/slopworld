@@ -67,6 +67,11 @@ Changes apply to new workers.
 Configure delegation, allowed templates, and current agent permissions in **Edit agent > Permissions**.
 See [Agent collaboration](../agents/agent-collaboration.md#parent-worker-access).
 
+## Notifications
+
+Open **Settings > Agents > Notifications** to choose which agent and task events
+notify and where. See [Notifications](../agents/notifications.md).
+
 ## Board
 
 Open [Board](../workspace/board.md) with **F10**.

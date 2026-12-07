@@ -69,6 +69,8 @@ any decoding error. Client messages stay uncompressed. A client that offers only
 | `projects`, `library`, `jukebox` | Project and library catalogs, and jukebox state. |
 | `audio` | Audio state, included in the initial snapshot. |
 | `clipboard` | OSC 52 copy: `name`, `run_id`, and `text`. Sent only to root clients subscribed to that terminal. |
+| `notification` | One agent or task notification: `kind`, `session`, `title`, `body`, `persistent`, and the channels `in_app` and `os`. Root only. `os` is set only for the connection that most recently sent `focus` with `focused` true, or for every connection when none has. |
+| `attention` | Every pending persistent notification, oldest first. Root only; sent on connect and after each change. |
 
 Catalogs arrive on connect and again when changed.
 
@@ -83,6 +85,8 @@ Catalogs arrive on connect and again when changed.
 | `paste` | Paste literal text or upload image bytes; see [Clipboard](#clipboard). |
 | `paste_prompt` | Expand a saved Prompt in the target session context and paste without submitting. |
 | `audio` | Set volume, select a source, stop playback, or operate the shared player. See [Audio state](#audio-state). |
+| `focus` | Report that the client window gained or lost focus (root only). |
+| `dismiss` | Clear pending notifications by `ids`, and every one of `session` when given (root only). A root `sub` also clears the session's. |
 
 ### Audio state
 
