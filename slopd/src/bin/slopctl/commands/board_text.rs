@@ -100,7 +100,12 @@ pub(super) fn archived(
 }
 
 pub(super) fn archived_lines(board: &ProjectBoard, cards: &[(&BoardColumn, &BoardCard)]) -> String {
-    let mut out = format!("{}  {}  archived ({})\n", board.name, board.prefix, cards.len());
+    let mut out = format!(
+        "{}  {}  archived ({})\n",
+        board.name,
+        board.prefix,
+        cards.len()
+    );
     let key = cards.iter().map(|(_, c)| c.key.len()).max().unwrap_or(0);
     let column = cards.iter().map(|(c, _)| c.name.len()).max().unwrap_or(0);
     for (from, card) in cards {

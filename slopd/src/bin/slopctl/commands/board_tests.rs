@@ -366,7 +366,10 @@ fn archive_posts_cards_or_a_column_and_restore_finds_archived_cards() {
         assert!(error.contains(expected), "{line}: {error}");
         // Reads that may name an archived card ask for them.
         let request = server.join().unwrap().unwrap();
-        assert!(request.starts_with("GET /api/boards?archived=true "), "{request}");
+        assert!(
+            request.starts_with("GET /api/boards?archived=true "),
+            "{request}"
+        );
     }
     let words: Vec<String> = ["board", "archive"].map(str::to_owned).into();
     parse_command(&words).unwrap_err();

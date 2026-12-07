@@ -293,10 +293,11 @@ pub(super) fn run(
     // Listing and layout never meet archived cards; anything naming a card may.
     let archived = !matches!(
         args,
-        List | Layout(_) | Show {
-            archived: false,
-            ..
-        }
+        List | Layout(_)
+            | Show {
+                archived: false,
+                ..
+            }
     );
     let catalog = fetch(endpoint, session, archived)?;
     let (body, shows) = match args {
@@ -342,7 +343,14 @@ pub(super) fn run(
             cards,
             column,
             board,
-        }) => return archive(endpoint, session, json_output, &catalog, cards, column, board),
+        }) => {
+            let target = ArchiveTarget {
+                cards: &cards,
+                column: column.as_deref(),
+                board: board.board.as_deref(),
+            };
+            return archive(endpoint, session, json_output, &catalog, &target);
+        }
         Archive(ArchiveArgs::Restore { card, column }) => {
             let (board, card) = card_for(&catalog, &card, true)?;
             if card.archived_ms == 0 {
@@ -567,20 +575,25 @@ fn layout_edit(catalog: &BoardCatalog, args: LayoutArgs) -> Result<(Value, Shows
     })
 }
 
+/// What `board archive` names: cards, or a column of the board.
+struct ArchiveTarget<'a> {
+    cards: &'a [String],
+    column: Option<&'a str>,
+    board: Option<&'a str>,
+}
+
 /// Each card is its own edit; a column is one edit that archives all its cards.
 fn archive(
     endpoint: &Endpoint,
     session: &str,
     json_output: bool,
     catalog: &BoardCatalog,
-    cards: Vec<String>,
-    column: Option<String>,
-    board: BoardOpt,
+    target: &ArchiveTarget<'_>,
 ) -> Result<(), String> {
     let mut archived = Vec::new();
-    if let Some(column) = column {
-        let board = find_board(catalog, board.board.as_deref(), false)?;
-        let column = find_column(board, &column)?;
+    if let Some(column) = target.column {
+        let board = find_board(catalog, target.board, false)?;
+        let column = find_column(board, column)?;
         post(
             endpoint,
             session,
@@ -589,7 +602,8 @@ fn archive(
         archived.extend(column.cards.iter().map(|card| card.key.clone()));
     } else {
         // Resolve every card first, so a typo archives none of them.
-        let resolved = cards
+        let resolved = target
+            .cards
             .iter()
             .map(|card| writable_card(catalog, card))
             .collect::<Result<Vec<_>, _>>()?;
@@ -893,9 +907,13 @@ impl CardFilter {
 
     fn matches(&self, card: &BoardCard) -> bool {
         let contains = |text: &str, needle: &str| text.to_lowercase().contains(needle);
-        self.assignee.as_ref().is_none_or(|name| &card.assignee == name)
+        self.assignee
+            .as_ref()
+            .is_none_or(|name| &card.assignee == name)
             && self.label.as_ref().is_none_or(|name| {
-                card.labels.iter().any(|label| label.eq_ignore_ascii_case(name))
+                card.labels
+                    .iter()
+                    .any(|label| label.eq_ignore_ascii_case(name))
             })
             && self.search.as_ref().is_none_or(|needle| {
                 [&card.key, &card.title, &card.description]
@@ -934,7 +952,9 @@ fn archived_cards<'a>(
 
 /// `--since`: a local date (2026-11-30), or a span back from now in days or weeks (7d, 2w).
 fn since_ms(text: &str) -> Result<i64, String> {
-    let invalid = || format!("--since {text}: use a date (2026-11-30) or a span (7d, 2w)");
+    let invalid = |reason: String| {
+        format!("--since {text}: {reason}; use a date (2026-11-30) or a span (7d, 2w)")
+    };
     let span = |unit: char, days: i64| {
         text.strip_suffix(unit)
             .and_then(|count| count.parse::<i64>().ok())
@@ -943,10 +963,12 @@ fn since_ms(text: &str) -> Result<i64, String> {
     if let Some(back) = span('d', 1).or_else(|| span('w', 7)) {
         return Ok(jiff::Timestamp::now().as_millisecond() - back);
     }
-    let date: jiff::civil::Date = text.parse().map_err(|_| invalid())?;
+    let date: jiff::civil::Date = text
+        .parse()
+        .map_err(|e: jiff::Error| invalid(e.to_string()))?;
     let start = date
         .to_zoned(jiff::tz::TimeZone::system())
-        .map_err(|_| invalid())?;
+        .map_err(|e| invalid(e.to_string()))?;
     Ok(start.timestamp().as_millisecond())
 }
 

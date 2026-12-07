@@ -15,6 +15,7 @@ SlopWorld is now a standalone web application. The RimWorld mod is gone; 0.2.1 i
 - Web: Added touch and narrow-screen support: touch scrolling, long-press selection, and a floating sidebar.
 - Web: Added serving the client below a path prefix with `SLOPD_WEB_URL`.
 - Boards: Added card priority, labels, checklists, and pictures.
+- Boards: Added card archiving. Archive a card from its menu or window, or a whole list at once; **Archived** lists, searches and restores them. `slopctl board archive` and `restore` do the same, and `slopctl board show --archived` digs through the archive with `--search`, `--since` and `--limit`.
 - Jukebox: Added Spotify playback on this device through librespot.
 - Desktop: Added a Linux desktop app, packaged as `slopworld` for Arch, Debian, and Fedora.
 - Packaging: Added Debian and Fedora packages for arm64.

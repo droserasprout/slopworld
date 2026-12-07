@@ -3,10 +3,10 @@
 mod edits;
 pub(crate) use edits::ATTACHMENT_LIMIT;
 mod snapshot;
-pub(crate) use snapshot::Filter;
 use crate::shared::wire;
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+pub(crate) use snapshot::Filter;
 use std::{
     cell::Cell,
     path::{Path, PathBuf},
@@ -400,6 +400,6 @@ pub(crate) fn identities(cfg: &crate::config::Config) -> Vec<(String, String)> {
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod archive_tests;
+#[cfg(test)]
+mod tests;

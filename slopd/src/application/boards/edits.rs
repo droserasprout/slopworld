@@ -98,11 +98,11 @@ fn resolve_card(tx: &Transaction<'_>, board: &str, reference: &str) -> Result<St
 }
 
 fn card_archived(tx: &Transaction<'_>, card: &str) -> Result<bool> {
-    Ok(tx.query_row(
-        "SELECT archived_ms!=0 FROM cards WHERE id=?",
-        [card],
-        |r| r.get(0),
-    )?)
+    Ok(
+        tx.query_row("SELECT archived_ms!=0 FROM cards WHERE id=?", [card], |r| {
+            r.get(0)
+        })?,
+    )
 }
 
 /// Archive the board's cards that `selection` picks (`?1` binds `value`), recording

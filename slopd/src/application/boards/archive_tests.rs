@@ -36,7 +36,10 @@ fn with_archive(tx: &Transaction<'_>) -> wire::ProjectBoard {
         archived: true,
         ..Default::default()
     };
-    snapshot::read_filtered(tx, filter).unwrap().boards.remove(0)
+    snapshot::read_filtered(tx, filter)
+        .unwrap()
+        .boards
+        .remove(0)
 }
 
 fn keys(cards: &[wire::BoardCard]) -> Vec<&str> {
@@ -122,7 +125,7 @@ fn a_column_archives_at_once_and_restores_card_by_card_anywhere() {
     let column = BoardEdit {
         board: "root".into(),
         action: "archive-column".into(),
-        column: first.clone(),
+        column: first,
         ..Default::default()
     };
     edits::apply(&tx, &column, "host").unwrap();
@@ -225,7 +228,9 @@ fn a_version_three_store_gains_the_archive_column() {
     }
     let db = open(&path).unwrap();
     let archived: i64 = db
-        .query_row("SELECT archived_ms FROM cards WHERE id='c'", [], |r| r.get(0))
+        .query_row("SELECT archived_ms FROM cards WHERE id='c'", [], |r| {
+            r.get(0)
+        })
         .unwrap();
     assert_eq!(archived, 0);
     let version: i64 = db

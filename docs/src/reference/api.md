@@ -167,7 +167,7 @@ Storage requests may finish after the client disconnects.
 
 ### Project boards
 
-`GET /api/boards` returns a `BoardCatalog`. Use `?task=TASK_ID` to return only linked cards and their containing columns and boards. Host reads and edits carry the store's `revision`, which persists across restarts; `?since=REVISION` answers `unchanged` with no boards while it is current. Agent reads carry no revision. Array order is display order. Reads and mutation replies contain only the caller’s selected boards. The catalog reports effective write and admin capabilities. Off denies board requests, Read permits queries, and Write permits card and column edits and link changes. Admin is required to change prefixes or delete cards, columns, discussion entries, or archives. `POST /api/boards` accepts one `BoardEdit` and returns the committed catalog. Card references accept either an internal ID or the issued public key. Moves stay within one board. A move identifies its destination board, column and optional insertion anchor by ID. A stale destination fails the transaction.
+`GET /api/boards` returns a `BoardCatalog`. Use `?task=TASK_ID` to return only linked cards and their containing columns and boards. Archived cards are left out unless the read passes `?archived=true`. Each column then lists them in `archived_cards`, most recently archived first, with `archived_ms` set. Mutation replies never include them. Host reads and edits carry the store's `revision`, which persists across restarts; `?since=REVISION` answers `unchanged` with no boards while it is current. Agent reads carry no revision. Array order is display order. Reads and mutation replies contain only the caller’s selected boards. The catalog reports effective write and admin capabilities. Off denies board requests, Read permits queries, and Write permits card and column edits and link changes. Admin is required to change prefixes or delete cards, columns, discussion entries, or archives. `POST /api/boards` accepts one `BoardEdit` and returns the committed catalog. Card references accept either an internal ID or the issued public key. Moves stay within one board. A move identifies its destination board, column and optional insertion anchor by ID. A stale destination fails the transaction.
 
 | Action | Fields in addition to `action` and `board` |
 | --- | --- |
@@ -177,7 +177,7 @@ Storage requests may finish after the client disconnects.
 | `edit-comment` | `card`, numeric `entry_id`, replacement `text`. Requires Admin. Preserves the author and timestamp. |
 | `remove-comment`, `remove-activity` | `card`, decimal entry ID in `text`. Requires Admin. |
 | `add-column` | Name in `text`, optional column ID in `before` |
-| `rename-column`, `remove-column` | `column`, new name in `text` for rename. Removal requires an empty column. |
+| `rename-column`, `remove-column` | `column`, new name in `text` for rename. Removal requires no unarchived cards. Archived cards move to the board's first remaining column; the last column cannot be removed while it holds any. |
 | `move-column` | `column`, optional column ID in `before` |
 | `add-card` | `column`, title in `text`, optional card ID in `before` |
 | `move-card` | `card`, destination `column`, optional card ID in `before` |
@@ -190,6 +190,9 @@ Storage requests may finish after the client disconnects.
 | `edit-check` | `card`, checklist item ID in `entry_id`, replacement `text` |
 | `attach` | `card`, image bytes in `data`, `image/png`, `image/jpeg`, `image/gif` or `image/webp` in `kind`, optional file name in `text`. At most 10 MiB. |
 | `detach` | `card`, attachment ID in `text` |
+| `archive-card` | `card`. Archives it in place. Until it is restored, an archived card refuses every edit except `restore-card` and `remove-card`. |
+| `archive-column` | `column`. Archives every card in it. |
+| `restore-card` | An archived `card`, optional destination `column`. Appends it to that column, or to the column it was archived from. |
 | `remove-card` | `card` |
 | `delete-archive` | `confirm` set to true |
 

@@ -14,7 +14,13 @@ Select a task under **Links** to open the feed fullscreen with task actions. Bac
 
 Edit the title or description and use **Save** beside the changed field. **Assigned to** applies your choice of user, agent, worker, or **Unassigned**. To attach another resource, click **+** under **Links**, choose a kind, then type a value or select a suggestion. Press Enter or **✓** to attach it. Worktree suggestions show registered checkouts by name, including idle ones. Selecting a name attaches its checkout path. Choose **card** to search visible cards by key or title. Click a saved card link to open its destination. Use **×** beside a link to detach it. The column dropdown moves the card within its board. Moving a card to Done leaves the linked assignments under their workers’ control. Close the popup with **×** or Escape to return to the same board position.
 
-Right-click a card on the board to act on it without opening it: move it to another list, change its assignee or priority, delegate it, spawn a worker, or delete it. Read-only boards and archives offer only **Open card**.
+Right-click a card on the board to act on it without opening it: move it to another list, change its assignee or priority, delegate it, spawn a worker, archive it, or delete it. Read-only boards and archives offer only **Open card**.
+
+## Archive cards
+
+Archive finished or shelved cards to clear the board without losing them. Click **Archive** in the card window or the card's right-click menu, or pick **Archive N cards** on a Ctrl-click selection. To clear a whole list, such as Done, open its **···** menu and choose **Archive all cards…**. An archived card keeps its key, description, checklist, links, pictures and feed.
+
+Click **Archived** in the toolbar to list the board's archived cards, most recent first, with the list each one left. **Search cards** and the assignee filter narrow the list. Click a card to read it. An archived card accepts no changes until you click **Restore**, which returns it to the end of the list it left. Click **Archived** again to return to the lists. Admins can still delete an archived card. Removing a list moves its archived cards to the first remaining list.
 
 ## Work with an agent
 
@@ -29,6 +35,15 @@ slopctl task delegate --card SW-42 AGENT review the change
 slopctl worker spawn --card SW-42 --project PROJECT --template TEMPLATE review the change
 slopctl board comment SW-42 Ready for review
 slopctl board move-card SW-42 Review
+```
+
+Agents read archived cards with the same commands. `slopctl board card` opens an archived card by its key. `slopctl board show --archived` lists archived cards, most recent first. Combine it with `--search TEXT` (keys, titles, descriptions, labels and comments), `--since 2026-11-30` or `--since 7d`, `--limit N`, `--assignee` and `--label`. `--search` filters the lists too.
+
+```sh
+slopctl board archive SW-42 SW-43
+slopctl board archive --column Done
+slopctl board show --archived --search "login" --since 4w
+slopctl board restore SW-42 --column Review
 ```
 
 Leaving the prefix blank on a new board generates one from the board name. Spaces and unsupported characters become separators, and a reserved name gets a numeric suffix. Click the current prefix beside **+ Column** to edit it in place. Enter applies it to every card on the board, keeping each card’s number. Escape cancels. The previous key still opens the card until the next prefix change. The internal card ID always works. The agent’s **Permissions** template defaults to **Write** on **Agent’s project**. Open **Visible boards** and select individual boards to grant access to those boards too. The **Agent’s project** option follows the agent. Named selections follow their boards across renames and archival. An agent without a project sees only explicitly selected boards.

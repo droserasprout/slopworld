@@ -485,7 +485,8 @@ async fn priority_column_is_added_to_existing_stores() {
         .unwrap();
     assert_eq!(version, 4);
     // Preparing fails if a column is missing.
-    db.prepare("SELECT priority,archived_ms FROM cards").unwrap();
+    db.prepare("SELECT priority,archived_ms FROM cards")
+        .unwrap();
 }
 
 #[test]
