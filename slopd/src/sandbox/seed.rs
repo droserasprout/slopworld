@@ -114,9 +114,123 @@ fn copy_selected(
     Ok(())
 }
 
-/// Copy a tree without following links, leaving out `skip`; existing files are overwritten.
+/// Copy a directory tree into `to`, which a sandboxed agent may be writing to at the same
+/// time. Links are never followed on either side: source links are left out, and the
+/// destination is walked through directory handles opened without following, so a link the
+/// agent plants (`hooks -> ~/.config/autostart`) is replaced, never written through. Each
+/// file is written under a temporary name and renamed over the old entry. `skip` is left out.
 pub(crate) fn copy_tree(from: &Path, to: &Path, skip: &[PathBuf]) -> Result<()> {
-    seed(from, to, skip, 0)
+    if metadata(to)?.is_none() {
+        std::fs::create_dir_all(to)?;
+    }
+    let root = open_dir(None, to)?;
+    copy_dir(from, &root, skip, 0)
+}
+
+fn copy_dir(from: &Path, dir: &std::os::fd::OwnedFd, skip: &[PathBuf], depth: usize) -> Result<()> {
+    use std::os::fd::AsRawFd;
+    anyhow::ensure!(
+        depth < 128,
+        "copy directory nesting exceeds 128 at {}",
+        from.display()
+    );
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let source = entry.path();
+        let Some(meta) = metadata(&source)? else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let resolved = crate::paths::normalize(&source)?;
+        if skip.iter().any(|path| resolved.starts_with(path)) {
+            continue;
+        }
+        let name = entry.file_name();
+        if meta.is_file() {
+            copy_file_at(&source, dir.as_raw_fd(), Path::new(&name))
+                .with_context(|| format!("copying {}", source.display()))?;
+        } else if meta.is_dir() {
+            let child = child_dir(dir.as_raw_fd(), Path::new(&name))
+                .with_context(|| format!("copying {}", source.display()))?;
+            copy_dir(&source, &child, skip, depth + 1)?;
+        } else {
+            anyhow::bail!("{} is not a regular file or directory", source.display());
+        }
+    }
+    Ok(())
+}
+
+fn open_dir(dir: Option<std::os::fd::RawFd>, path: &Path) -> nix::Result<std::os::fd::OwnedFd> {
+    use nix::fcntl::OFlag;
+    use std::os::fd::FromRawFd;
+    let fd = nix::fcntl::openat(
+        dir,
+        path,
+        OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+        nix::sys::stat::Mode::empty(),
+    )?;
+    // SAFETY: openat returned a new descriptor that nothing else owns.
+    Ok(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) })
+}
+
+/// The directory `name` inside `dir`, made when missing; a link or file in its place is
+/// removed first.
+fn child_dir(dir: std::os::fd::RawFd, name: &Path) -> Result<std::os::fd::OwnedFd> {
+    use nix::errno::Errno;
+    match open_dir(Some(dir), name) {
+        Ok(fd) => return Ok(fd),
+        Err(Errno::ENOENT) => {}
+        Err(Errno::ELOOP | Errno::ENOTDIR) => {
+            nix::unistd::unlinkat(Some(dir), name, nix::unistd::UnlinkatFlags::NoRemoveDir)?;
+        }
+        Err(error) => return Err(error.into()),
+    }
+    match nix::sys::stat::mkdirat(
+        Some(dir),
+        name,
+        nix::sys::stat::Mode::from_bits_truncate(0o755),
+    ) {
+        Ok(()) | Err(Errno::EEXIST) => {}
+        Err(error) => return Err(error.into()),
+    }
+    // A link swapped in after mkdirat fails here rather than being followed.
+    Ok(open_dir(Some(dir), name)?)
+}
+
+fn copy_file_at(from: &Path, dir: std::os::fd::RawFd, name: &Path) -> Result<()> {
+    use nix::fcntl::OFlag;
+    use std::os::fd::FromRawFd;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let mut source = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+        .open(from)?;
+    let meta = source.metadata()?;
+    anyhow::ensure!(meta.is_file(), "{} changed while copying", from.display());
+    let temp = PathBuf::from(format!(".slopworld-copy-{}", uuid::Uuid::new_v4()));
+    let fd = nix::fcntl::openat(
+        Some(dir),
+        &temp,
+        OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+        nix::sys::stat::Mode::from_bits_truncate(0o600),
+    )?;
+    // SAFETY: openat returned a new descriptor that nothing else owns.
+    let mut target = unsafe { std::fs::File::from_raw_fd(fd) };
+    let result = (|| -> Result<()> {
+        std::io::copy(&mut source, &mut target)?;
+        target.set_permissions(std::fs::Permissions::from_mode(
+            meta.permissions().mode() & 0o777,
+        ))?;
+        // Renaming replaces a link at `name` itself, never its target.
+        nix::fcntl::renameat(Some(dir), &temp, Some(dir), name)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = nix::unistd::unlinkat(Some(dir), &temp, nix::unistd::UnlinkatFlags::NoRemoveDir);
+    }
+    result
 }
 
 fn seed(from: &Path, to: &Path, skip: &[PathBuf], depth: usize) -> Result<()> {

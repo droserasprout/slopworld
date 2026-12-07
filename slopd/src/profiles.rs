@@ -194,8 +194,46 @@ pub(crate) fn prepare(
     }
     for (source, host) in binds(s, presets, environment)? {
         create_entry(Path::new(&source), &host)?;
+        create_mount_point(&host)?;
     }
     Ok(())
+}
+
+/// The sandbox sees the host's home, so bwrap would create a missing mount point there as an
+/// empty file, which the host CLI then reads as a corrupt `~/.claude.json`. Make it first, the
+/// way the CLI would: a JSON file as `{}`, others empty. An existing entry is never touched.
+fn create_mount_point(host: &str) -> Result<()> {
+    let path = Path::new(host);
+    if std::fs::symlink_metadata(path).is_ok() {
+        return Ok(());
+    }
+    if !is_file(host) {
+        return match std::fs::create_dir(path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+            Err(error) => Err(error).with_context(|| format!("creating {host}")),
+        };
+    }
+    // create_new: never truncate a file that appeared since, such as one the host CLI is
+    // writing right now.
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    {
+        Ok(mut file) => {
+            use std::io::Write;
+            let empty: &[u8] = if host.ends_with(".json") {
+                b"{}\n"
+            } else {
+                b""
+            };
+            file.write_all(empty)
+                .with_context(|| format!("writing {host}"))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(error).with_context(|| format!("creating {host}")),
+    }
 }
 
 fn create_entry(source: &Path, host: &str) -> Result<()> {
@@ -297,14 +335,21 @@ pub(crate) fn create(table: &Table, app_name: &str, name: &str, from_host: bool)
         "A profile named {name:?} already exists."
     );
     std::fs::create_dir_all(&profile)?;
-    let environment = crate::desktop::Environment::inherited();
-    for host in expanded(preset, &environment) {
-        create_entry(&path_in(&profile, &host)?, &host)?;
+    let filled = (|| {
+        let environment = crate::desktop::Environment::inherited();
+        for host in expanded(preset, &environment) {
+            create_entry(&path_in(&profile, &host)?, &host)?;
+        }
+        if from_host {
+            import(table, app_name, name)?;
+        }
+        Ok(())
+    })();
+    // A failed create leaves nothing behind, so it can be retried under the same name.
+    if filled.is_err() {
+        drop(std::fs::remove_dir_all(&profile));
     }
-    if from_host {
-        import(table, app_name, name)?;
-    }
-    Ok(())
+    filled
 }
 
 fn preset_of<'a>(table: &'a Table, app_name: &str) -> Result<&'a SandboxPreset> {
@@ -430,7 +475,8 @@ pub(crate) fn users(
         .collect()
 }
 
-/// The profile an agent's app reads, for clients to offer creating it before a start.
+/// The profile an agent's app reads, for clients to offer creating it before a start. With
+/// several apps, the first whose profile is missing: after creating it, the client looks again.
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct LaunchProfile {
     pub(crate) app: String,
@@ -444,14 +490,19 @@ pub(crate) fn launch_profile(
     s: &crate::config::SessionCfg,
     table: &Table,
 ) -> Option<LaunchProfile> {
-    let app = app(apps_of(cfg, s, table).first()?)?;
     let name = name_of(s);
-    Some(LaunchProfile {
-        app: app.name.into(),
-        label: app.label.into(),
-        name: name.into(),
-        missing: !dir(app.name, name).is_ok_and(|dir| dir.is_dir()),
-    })
+    let profiles: Vec<LaunchProfile> = apps_of(cfg, s, table)
+        .into_iter()
+        .filter_map(app)
+        .map(|app| LaunchProfile {
+            app: app.name.into(),
+            label: app.label.into(),
+            name: name.into(),
+            missing: !dir(app.name, name).is_ok_and(|dir| dir.is_dir()),
+        })
+        .collect();
+    let missing = profiles.iter().position(|profile| profile.missing);
+    profiles.into_iter().nth(missing.unwrap_or(0))
 }
 
 /// One account's login among an app's profiles, for usage polling.

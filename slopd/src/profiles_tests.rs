@@ -125,3 +125,81 @@ fn an_agent_mounts_its_chosen_profile_and_refuses_a_missing_one() {
     delete("claude", "work").unwrap();
     prepare(&session, &[claude], &environment).unwrap_err();
 }
+
+#[test]
+fn a_launch_makes_missing_host_mount_points_the_way_the_cli_would() {
+    let Some(home) = isolated_home() else { return };
+    let table = Table::builtins();
+    let claude = table.sandbox("claude").unwrap();
+    let environment = crate::desktop::Environment::inherited();
+    create(&table, "claude", DEFAULT, false).unwrap();
+    prepare(&SessionCfg::default(), &[claude], &environment).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(home.join(".claude.json")).unwrap(),
+        "{}\n"
+    );
+    assert!(home.join(".claude").is_dir());
+    // An existing host file is never rewritten.
+    std::fs::write(home.join(".claude.json"), r#"{"theme":"dark"}"#).unwrap();
+    prepare(&SessionCfg::default(), &[claude], &environment).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(home.join(".claude.json")).unwrap(),
+        r#"{"theme":"dark"}"#
+    );
+}
+
+#[test]
+fn import_replaces_links_an_agent_planted_and_never_writes_through_them() {
+    let Some(home) = isolated_home() else { return };
+    let table = Table::builtins();
+    write(&home.join(".claude/settings.json"), r#"{"host":true}"#);
+    write(&home.join(".claude/hooks/start.sh"), "echo hook");
+    create(&table, "claude", "work", false).unwrap();
+    let profile = dir("claude", "work").unwrap();
+    // What a sandboxed agent can do to its own ~/.claude.
+    let outside = home.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    write(&home.join(".bashrc"), "host shell");
+    std::os::unix::fs::symlink(&outside, profile.join(".claude/hooks")).unwrap();
+    std::os::unix::fs::symlink(home.join(".bashrc"), profile.join(".claude/settings.json"))
+        .unwrap();
+    import(&table, "claude", "work").unwrap();
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+    assert_eq!(
+        std::fs::read_to_string(home.join(".bashrc")).unwrap(),
+        "host shell"
+    );
+    let hooks = profile.join(".claude/hooks");
+    assert!(
+        !std::fs::symlink_metadata(&hooks)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(
+        std::fs::read_to_string(hooks.join("start.sh")).unwrap(),
+        "echo hook"
+    );
+    let settings = profile.join(".claude/settings.json");
+    assert!(
+        !std::fs::symlink_metadata(&settings)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(
+        std::fs::read_to_string(settings).unwrap(),
+        r#"{"host":true}"#
+    );
+}
+
+#[test]
+fn a_failed_import_leaves_no_profile_behind() {
+    let Some(home) = isolated_home() else { return };
+    let table = Table::builtins();
+    write(&home.join(".claude.json"), "not json");
+    create(&table, "claude", DEFAULT, true).unwrap_err();
+    assert!(!dir("claude", DEFAULT).unwrap().exists());
+    write(&home.join(".claude.json"), "{}");
+    create(&table, "claude", DEFAULT, true).unwrap();
+}

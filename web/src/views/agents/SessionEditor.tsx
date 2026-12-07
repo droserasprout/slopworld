@@ -183,9 +183,11 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
   const profileMissing = () =>
     !editing &&
     !props.recipe &&
-    !!profileApp() &&
     !!profiles.value() &&
-    !profiles.value()?.profiles.some((profile) => profile.app === profileApp()?.name && profile.name === profileName());
+    profileApps().some(
+      (entry) =>
+        !profiles.value()?.profiles.some((profile) => profile.app === entry.name && profile.name === profileName()),
+    );
   const canSave = () =>
     !save.busy() && !nameError() && !profileMissing() && (!props.worker || !!props.source?.worker?.parentBound);
 
@@ -217,10 +219,12 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
   };
   const commands = () => presets()?.commands ?? [];
   const profiles = useProfiles();
-  // The app whose configuration this agent reads from a profile, by its presets.
-  const profileApp = () => {
+  // The apps whose configuration this agent reads from a profile, by its presets and what they
+  // require, as the daemon resolves them. One profile name applies to each.
+  const profileApps = () => {
     const names = [...(selectedCommand()?.sandbox ?? []), ...(draft().sandbox ?? [])];
-    return profiles.value()?.apps.find((entry) => names.includes(entry.name));
+    const all = new Set([...names, ...sandboxDependencies(names, sandboxCatalog())]);
+    return profiles.value()?.apps.filter((entry) => all.has(entry.name)) ?? [];
   };
   const profileName = () => draft().profile?.trim() || profiles.value()?.defaultName || "default";
   const selectedCommand = () => {
@@ -480,14 +484,31 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
                   }
                 />
               </Field>
-              <Show when={profileApp()}>
-                {(entry) => {
-                  const known = () =>
-                    profiles.value()?.profiles.filter((profile) => profile.app === entry().name) ?? [];
+              <Show when={profileApps().length > 0}>
+                {(() => {
+                  const known = (app: string) =>
+                    profiles.value()?.profiles.filter((profile) => profile.app === app) ?? [];
+                  const missingApps = () =>
+                    profiles.value()
+                      ? profileApps().filter((entry) => !known(entry.name).some((p) => p.name === profileName()))
+                      : [];
+                  const describe = (name: string) => {
+                    const found = profileApps().map((entry) => ({
+                      entry,
+                      profile: known(entry.name).find((profile) => profile.name === name),
+                    }));
+                    const missing = found.filter((item) => !item.profile);
+                    if (missing.length === found.length) return `${name} (does not exist)`;
+                    if (missing.length)
+                      return `${name} (no ${missing.map((item) => item.entry.label).join(" or ")} profile)`;
+                    return found.every((item) => item.profile?.loggedIn) ? name : `${name} (not logged in)`;
+                  };
                   return (
                     <>
                       <Field
-                        label={`${entry().label} profile`}
+                        label={`${profileApps()
+                          .map((entry) => entry.label)
+                          .join(" and ")} profile`}
                         hint="Its settings, login, hooks and MCP servers. Manage profiles in Settings › Storage."
                         error={profiles.error()}
                       >
@@ -497,26 +518,16 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
                           options={[
                             ...new Set([
                               profiles.value()?.defaultName ?? "default",
-                              ...known().map((profile) => profile.name),
+                              ...profileApps().flatMap((entry) => known(entry.name).map((profile) => profile.name)),
                               profileName(),
                             ]),
-                          ].map((name) => {
-                            const found = known().find((profile) => profile.name === name);
-                            return {
-                              value: name,
-                              label: found
-                                ? `${name}${found.loggedIn ? "" : " (not logged in)"}`
-                                : `${name} (does not exist)`,
-                            };
-                          })}
+                          ].map((name) => ({ value: name, label: describe(name) }))}
                         />
                       </Field>
-                      <Show when={profiles.value() && !known().some((profile) => profile.name === profileName())}>
-                        <MissingProfile app={entry()} name={profileName()} />
-                      </Show>
+                      <For each={missingApps()}>{(entry) => <MissingProfile app={entry} name={profileName()} />}</For>
                     </>
                   );
-                }}
+                })()}
               </Show>
               <Field label="Command line override" hint={commandNote()}>
                 <TextInput value={draft().cmd} onInput={(cmd) => patch({ cmd })} monospace />
