@@ -23,7 +23,7 @@ pub(crate) fn save(root: &Path, path: &Path, original: &str, text: &str) -> Resu
     let destination = directory.join(name);
     let current = preview_scope::open(root, path)?;
     // Require write permission on the source even when the parent permits replacement.
-    std::fs::OpenOptions::new()
+    let mut writable = std::fs::OpenOptions::new()
         .write(true)
         .open(format!("/proc/self/fd/{}", current.as_raw_fd()))?;
     let meta = current.metadata()?;
@@ -35,6 +35,14 @@ pub(crate) fn save(root: &Path, path: &Path, original: &str, text: &str) -> Resu
         baseline == original.as_bytes(),
         "File changed on disk. Copy your edits or reload before saving."
     );
+    if meta.nlink() > 1 {
+        // A rename would detach this name from the file's other links. Write the same inode
+        // instead, giving up atomicity for a file that is shared by name.
+        writable.set_len(0)?;
+        writable.write_all(text.as_bytes())?;
+        writable.sync_all()?;
+        return Ok(());
+    }
     let mut temp = tempfile::NamedTempFile::new_in(&directory)?;
     temp.write_all(text.as_bytes())?;
     temp.as_file()
@@ -47,7 +55,10 @@ pub(crate) fn save(root: &Path, path: &Path, original: &str, text: &str) -> Resu
             && latest.ctime_nsec() == meta.ctime_nsec(),
         "File changed during save."
     );
+    // Make the contents durable before the rename publishes them, and the rename after.
+    temp.as_file().sync_all()?;
     temp.persist(destination)?;
+    dir.sync_all()?;
     Ok(())
 }
 
