@@ -16,6 +16,8 @@ import { type Choice, ChoiceList, Selector, type SelectorOption, TabbedForm } fr
 import { useSubmission } from "../../ui/kit/submission";
 import { useValue } from "../../ui/reactive";
 import { editProject } from "../projects/ProjectEditor";
+import { daemonSettings } from "../settings/ConfigPage";
+import { switchGroups } from "../settings/pages/sandboxAccess";
 import { presetWarning } from "../settings/presetWarnings";
 import { AgentPermissionsForm } from "./AgentPermissionsForm";
 import { ProjectField, ProjectMounts, useResource, WorktreeField } from "./forms";
@@ -180,6 +182,18 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
 
   const patch = (update: Partial<SessionDraft>) => setDraft((current) => ({ ...current, ...update }));
   const sandboxCatalog = () => presets()?.presets ?? [];
+  const settings = daemonSettings(app.hub);
+  const config = useValue(settings.config.value);
+  onSettled(() => settings.config.retain());
+  const switches = () => presets()?.switches ?? [];
+  const globalAllow = (id: string) => !!config()?.values?.defaults?.allow[id];
+  const switchOn = (id: string) => draft().allow?.[id] ?? globalAllow(id);
+  const setSwitch = (id: string, value: string) => {
+    const allow = { ...(draft().allow ?? {}) };
+    if (value === "") delete allow[id];
+    else allow[id] = value === "on";
+    patch({ allow });
+  };
   const commands = () => presets()?.commands ?? [];
   const selectedCommand = () => {
     const name = draft().command;
@@ -505,6 +519,40 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
                   <TextInput value={dnsText()} onInput={setDnsText} monospace />
                 </Field>
               </Show>
+              <h3>Access</h3>
+              <Show when={switches().some((entry) => entry.group === "host" && switchOn(entry.id))}>
+                <Status
+                  error={`Not sandboxed: ${switches()
+                    .filter((entry) => entry.group === "host" && switchOn(entry.id))
+                    .map((entry) => entry.label)
+                    .join(", ")} on.`}
+                />
+              </Show>
+              <For each={switchGroups}>
+                {(group) => (
+                  <>
+                    <h4>{group.title}</h4>
+                    <For each={switches().filter((entry) => entry.group === group.id)}>
+                      {(entry) => (
+                        <Field label={entry.label} hint={entry.allows}>
+                          <Select
+                            value={() => {
+                              const own = draft().allow?.[entry.id];
+                              return own === undefined ? "" : own ? "on" : "off";
+                            }}
+                            onChange={(value) => setSwitch(entry.id, value)}
+                            options={[
+                              { value: "", label: `Settings default (${globalAllow(entry.id) ? "allowed" : "off"})` },
+                              { value: "on", label: "Allow" },
+                              { value: "off", label: "Off" },
+                            ]}
+                          />
+                        </Field>
+                      )}
+                    </For>
+                  </>
+                )}
+              </For>
               <h3>Additional sandbox presets</h3>
               <For each={sandboxChoices().warnings}>{(warning) => <Status error={warning} />}</For>
               <ChoiceList

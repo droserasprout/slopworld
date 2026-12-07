@@ -33,6 +33,14 @@ pub(crate) async fn presets(State(_m): State<App>) -> ApiResult<wire::PresetsRep
     reply(json!({
         "presets": sandbox,
         "commands": commands,
+        "switches": crate::config::switches::SWITCHES.iter().map(|switch| json!({
+            "id": switch.id,
+            "group": switch.group,
+            "label": switch.label,
+            "allows": switch.allows,
+            "on": switch.on,
+            "off": switch.off,
+        })).collect::<Vec<_>>(),
         "dir": crate::presets::Table::dir(),
     }))
 }

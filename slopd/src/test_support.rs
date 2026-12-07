@@ -198,11 +198,11 @@ pub(crate) fn async_git() -> tokio::process::Command {
     tokio::process::Command::from(git())
 }
 
-/// Resolved preset names without the default `hide-*` lists that `global` requires.
+/// Resolved preset names without the `hide-*` and `protect-*` lists that off switches and `global` add.
 pub(crate) fn without_default_hides(names: Vec<String>) -> Vec<String> {
     names
         .into_iter()
-        .filter(|name| !name.starts_with("hide-"))
+        .filter(|name| !name.starts_with("hide-") && !name.starts_with("protect-"))
         .collect()
 }
 

@@ -100,6 +100,9 @@ pub struct SessionCfg {
     /// Sandbox presets added to the command's presets.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sandbox: Vec<String>,
+    /// Sandbox switches this agent turns on or off; an absent switch follows the global setting.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub allow: std::collections::BTreeMap<String, bool>,
     /// Give this agent a durable, private `/tmp` instead of the sandbox's per-run tmpfs.
     #[serde(default, skip_serializing_if = "is_false")]
     pub persistent_tmp: bool,
@@ -189,6 +192,7 @@ impl Default for SessionCfg {
             cmd: None,
             args: None,
             sandbox: Vec::new(),
+            allow: Default::default(),
             persistent_tmp: false,
             network: NetworkMode::default(),
             dns: DnsConfig::default(),

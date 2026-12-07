@@ -1,0 +1,50 @@
+# Applied while the Startup files switch is off. Read-only, so an agent cannot
+# plant code that runs outside the sandbox the next time you log in, open a
+# shell or start a window manager. The list cannot be complete: a tool not on
+# it whose config runs commands stays writable.
+[[sandbox]]
+name = "protect-startup"
+description = "Read-only shell, session, window manager, git and tmux startup files"
+ro = [
+    # Shells
+    "~/.profile",
+    "~/.bashrc",
+    "~/.bash_profile",
+    "~/.bash_login",
+    "~/.bash_logout",
+    "~/.zshrc",
+    "~/.zshenv",
+    "~/.zprofile",
+    "~/.zlogin",
+    "~/.zlogout",
+    "~/.zsh",
+    "~/.oh-my-zsh",
+    "~/.p10k.zsh",
+    "~/.inputrc",
+    "~/.config/fish",
+    "~/.config/nushell",
+    "~/.config/powershell",
+    # Session start
+    "~/.config/autostart",
+    "~/.config/systemd",
+    "~/.config/environment.d",
+    "~/.pam_environment",
+    "~/.config/plasma-workspace/env",
+    "~/.config/plasma-workspace/shutdown",
+    "~/.local/share/applications",
+    "~/.local/share/systemd",
+    # Window managers that run commands from their config
+    "~/.config/hypr",
+    "~/.config/sway",
+    "~/.config/i3",
+    "~/.config/niri",
+    # Version control; host Mercurial imports the Python modules [extensions] names
+    "~/.gitconfig",
+    "~/.config/git",
+    "~/.hgrc",
+    # Terminal multiplexer
+    "~/.tmux.conf",
+    "~/.config/tmux",
+]
+# Fish keeps universal variables here and rewrites it from every shell.
+rw = ["~/.config/fish/fish_variables"]

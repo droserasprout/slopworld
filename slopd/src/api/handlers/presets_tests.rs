@@ -203,13 +203,7 @@ async fn copied_sandbox_can_be_updated_but_rejects_wrong_definition_kind() {
     }
     .encode_to_vec();
     assert_eq!(
-        request(
-            &app,
-            "POST",
-            "/api/presets/sandbox_presets/psql/copy",
-            copy
-        )
-        .await,
+        request(&app, "POST", "/api/presets/sandbox_presets/psql/copy", copy).await,
         StatusCode::OK
     );
     assert!(crate::presets::table().contains(PresetKind::SandboxPresets, "coverage-psql"));

@@ -1,0 +1,7 @@
+[[sandbox]]
+name = "slopworld-control"
+description = "The daemon's root credential and its tmux server"
+warning_level = "host_control"
+tmux = true
+daemon_config = true
+escapes = "Can use the daemon root credential and control every agent and host shell"

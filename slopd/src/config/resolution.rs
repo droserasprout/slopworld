@@ -103,7 +103,9 @@ impl Config {
             .command(&self.command_name(s))
             .map(|c| c.sandbox.clone())
             .unwrap_or_default();
+        let switches = super::switches::switch_presets(&self.defaults.allow, &s.allow);
         let asked: Vec<String> = std::iter::once("global".to_string())
+            .chain(switches.into_iter().map(str::to_string))
             .chain(command_sandbox)
             .chain(s.sandbox.iter().cloned())
             .collect();
@@ -251,11 +253,15 @@ impl Config {
             .command(&self.command_name(s))
             .map(|c| c.sandbox.clone())
             .unwrap_or_default();
+        let switched = super::switches::switch_presets(&self.defaults.allow, &s.allow);
         let mut selections = Vec::new();
         for name in self.sandbox_of(s, p) {
             let mut owners = Vec::new();
             if name == "global" {
                 owners.push("global");
+            }
+            if switched.contains(&name.as_str()) {
+                owners.push("switch");
             }
             if command_presets.contains(&name) {
                 owners.push("command");
@@ -269,6 +275,21 @@ impl Config {
             selections.push(format!("{name} — {}", owners.join(" + ")));
         }
         Self::preview_field(fields, "Sandbox contributions", selections);
+        let mut allowed = Vec::new();
+        for switch in super::switches::SWITCHES {
+            if super::switches::allowed(switch.id, &self.defaults.allow, &s.allow) {
+                let from = if s.allow.contains_key(switch.id) {
+                    "agent"
+                } else {
+                    "global"
+                };
+                allowed.push(format!("{} — {from}", switch.label));
+            }
+        }
+        if allowed.is_empty() {
+            allowed.push("Nothing: every switch is off".into());
+        }
+        Self::preview_field(fields, "Allowed", allowed);
     }
 
     fn append_startup_and_mount_fields(s: &SessionCfg, p: &ProjectCfg, fields: &mut Vec<Value>) {

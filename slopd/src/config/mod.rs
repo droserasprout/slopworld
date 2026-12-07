@@ -18,6 +18,7 @@ mod persistence;
 mod resolution;
 mod sandbox;
 pub(crate) mod settings;
+pub mod switches;
 pub(crate) mod transactions;
 mod validation;
 pub(crate) use validation::check_belongs;

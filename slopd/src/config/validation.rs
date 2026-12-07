@@ -344,6 +344,20 @@ pub(crate) fn validate_config(cfg: &Config) -> Result<()> {
         "Set a non-empty [daemon] token. Daemon authentication cannot be disabled."
     );
     crate::config::validate_project_names(&cfg.projects)?;
+    let switch_owners = std::iter::once(("[defaults] allow".to_string(), &cfg.defaults.allow))
+        .chain(
+            cfg.sessions
+                .iter()
+                .map(|s| (format!("agent {:?} allow", s.name), &s.allow)),
+        );
+    for (owner, allow) in switch_owners {
+        if let Some(id) = allow
+            .keys()
+            .find(|id| crate::config::switches::switch(id).is_none())
+        {
+            anyhow::bail!("{owner} names an unknown sandbox switch {id:?}.");
+        }
+    }
     let max_poll = crate::config::MAX_USAGE_POLL_SECS;
     for (field, seconds) in std::iter::once(("usage_poll_secs", Some(cfg.daemon.usage_poll_secs)))
         .chain(

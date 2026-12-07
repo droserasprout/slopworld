@@ -33,6 +33,8 @@ message Defaults {
   string agent = 1;
   string agent_shell = 2;
   string shell = 3;
+  // Sandbox switches for every agent, by switch id; absent is off.
+  map<string, bool> allow = 4;
 }
 
 message Mount {
@@ -107,6 +109,8 @@ message SessionConfig {
   reserved 7, 9;
   reserved "command_snapshot", "sandbox_snapshots";
   repeated string sandbox = 8;
+  // Sandbox switches this agent overrides, by switch id; absent follows Defaults.allow.
+  map<string, bool> allow = 25;
   optional bool persistent_tmp = 10;
   optional string network = 11;
   DnsConfig dns = 12;
@@ -850,10 +854,22 @@ message OutputResult {
 
 
 
+// A plain-language sandbox permission. Off applies `off` presets, on applies `on` presets.
+message SandboxSwitch {
+  string id = 1;
+  // host, accounts or computer.
+  string group = 2;
+  string label = 3;
+  string allows = 4;
+  repeated string on = 5;
+  repeated string off = 6;
+}
+
 message PresetsReply {
   string dir = 3;
   repeated SandboxPreset presets = 1;
   repeated CommandPreset commands = 2;
+  repeated SandboxSwitch switches = 4;
 }
 
 message DesktopApp {

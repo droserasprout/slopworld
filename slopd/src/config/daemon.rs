@@ -122,6 +122,9 @@ pub struct Defaults {
     /// Default shell preset for shell errands.
     #[serde(default = "default_shell")]
     pub shell: String,
+    /// Sandbox switches turned on or off for every agent; an absent switch is off.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub allow: std::collections::BTreeMap<String, bool>,
 }
 
 pub(crate) fn default_agent() -> String {
@@ -142,6 +145,7 @@ impl Default for Defaults {
             agent: default_agent(),
             agent_shell: default_agent_shell(),
             shell: default_shell(),
+            allow: Default::default(),
         }
     }
 }

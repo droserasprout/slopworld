@@ -1,44 +1,12 @@
 # Every sandbox starts from the whole host, writable as far as the user's own
-# permissions allow. `global` protects startup files and user-level configuration
-# from agent mistakes and requires the default hidden lists below it.
+# permissions allow. `global` holds what no setting turns off: agent CLI state
+# (each app's preset exposes its own) and the host's runtime sockets.
 #
-# To drop one default, override that `hide-*` preset with an empty `hide` list.
-# The others keep updating with SlopWorld. Narrower presets re-expose paths with
-# `ro` or `rw`; the narrowest rule for a path wins.
+# Everything else is a sandbox switch (Settings > Sandbox). A switch that is
+# off applies its hide or protect preset; one that is on applies its access
+# preset. The daemon's own configuration, state and tokens are hidden from
+# every sandbox outside the preset mechanism.
 [[sandbox]]
 name = "global"
-description = "Protected startup files and configuration, and the default hidden paths"
-requires = [
-    "hide-ssh",
-    "hide-gpg",
-    "hide-secrets",
-    "hide-cloud",
-    "hide-dev-tokens",
-    "hide-agents",
-    "hide-browsers",
-    "hide-sockets",
-]
-ro = [
-    "~/.config",
-    "~/.local/bin",
-    "~/.local/share/applications",
-    "~/.local/share/systemd",
-    "~/.profile",
-    "~/.pam_environment",
-    "~/.bashrc",
-    "~/.bash_profile",
-    "~/.bash_login",
-    "~/.bash_logout",
-    "~/.zshrc",
-    "~/.zshenv",
-    "~/.zprofile",
-    "~/.zlogin",
-    "~/.zlogout",
-    "~/.zsh",
-    "~/.oh-my-zsh",
-    "~/.p10k.zsh",
-    "~/.inputrc",
-    "~/.gitconfig",
-    # Host Mercurial imports the Python modules [extensions] names.
-    "~/.hgrc",
-]
+description = "Fixed protections: agent CLI state and host runtime sockets"
+requires = ["hide-agents", "hide-sockets"]

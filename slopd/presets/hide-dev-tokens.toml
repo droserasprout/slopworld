@@ -1,11 +1,8 @@
 [[sandbox]]
 name = "hide-dev-tokens"
-description = "Hides forge CLI tokens and password manager agents"
+description = "Hides GitHub, GitLab and hub CLI logins"
 hide = [
     "~/.config/gh",
     "~/.config/glab-cli",
     "~/.config/hub",
-    "~/.config/op",
-    "~/.1password",
 ]
-hide_env = ["OP_SESSION_*", "OP_SERVICE_ACCOUNT_*", "OP_CONNECT_*"]

@@ -239,6 +239,14 @@ const BUILTIN: &[(&str, &str)] = &[
         include_str!("../presets/hide-browsers.toml"),
     ),
     ("hide-sockets", include_str!("../presets/hide-sockets.toml")),
+    (
+        "protect-startup",
+        include_str!("../presets/protect-startup.toml"),
+    ),
+    (
+        "slopworld-control",
+        include_str!("../presets/slopworld-control.toml"),
+    ),
     ("claude", include_str!("../presets/claude.toml")),
     ("codex", include_str!("../presets/codex.toml")),
     ("opencode", include_str!("../presets/opencode.toml")),
