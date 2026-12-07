@@ -58,6 +58,7 @@ pub(crate) fn sandbox_json(
         "escapes": p.escapes,
         // The declared level; clients derive the host-control floor themselves.
         "warning_level": p.warning_level,
+        "hide_env": p.hide_env,
         "env": p.env,
         "setenv": p.setenv,
         "tmux": p.tmux,

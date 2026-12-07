@@ -330,8 +330,11 @@ impl Config {
             ("Private paths", |v: &crate::presets::SandboxPreset| {
                 &v.private
             }),
+            ("Hidden environment", |v: &crate::presets::SandboxPreset| {
+                &v.hide_env
+            }),
             (
-                "Forwarded environment",
+                "Re-exposed environment",
                 |v: &crate::presets::SandboxPreset| &v.env,
             ),
         ] {

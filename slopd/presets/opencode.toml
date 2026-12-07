@@ -15,12 +15,7 @@ private = [
 seed = ["~/.config/opencode"]
 # Each agent starts its own server rather than adopting a host server descriptor.
 skip = ["~/.config/opencode/service.json"]
-env = [
-    "ANTHROPIC_API_KEY",
-    "ANTHROPIC_BASE_URL",
-    "OPENAI_API_KEY",
-    "OPENROUTER_API_KEY",
-]
+env = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"]
 
 [[command]]
 name = "opencode"

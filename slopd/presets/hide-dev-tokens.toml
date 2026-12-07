@@ -8,3 +8,4 @@ hide = [
     "~/.config/op",
     "~/.1password",
 ]
+hide_env = ["OP_SESSION_*", "OP_SERVICE_ACCOUNT_*", "OP_CONNECT_*"]

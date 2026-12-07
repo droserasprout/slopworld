@@ -12,7 +12,7 @@ use super::access;
 use super::policy::{
     daemon_config_binds, private_bind_paths, resolver_target, shared_binds, tmux_socket_bind,
 };
-use super::{BASE_ENV, BindContext, EnvArgs, PRIVATE_ADDRESS, PRIVATE_GATEWAY, PRIVATE_NETMASK};
+use super::{BindContext, EnvArgs, PRIVATE_ADDRESS, PRIVATE_GATEWAY, PRIVATE_NETMASK};
 
 fn push_args(a: &mut Vec<String>, args: &[&str]) {
     a.extend(args.iter().map(|arg| (*arg).to_string()));
@@ -192,27 +192,9 @@ pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) -> Vec<String> {
     push_args(a, &["--args", crate::sandbox::SECRET_ARGS_FD]);
     let mut d = Vec::new();
 
-    // Keep the standard host variables needed by existing configurations after --clearenv.
-    // Agents need PATH to find executables.
-    let mut passed: Vec<String> = vec!["LESSUTFCHARDEF".into()];
+    // Inherit slopd's environment except what the launch sets itself and what presets hide.
     for (k, v) in environment.text_vars() {
-        if BASE_ENV.contains(&k) || k.starts_with("LC_") {
-            push_args(&mut d, &["--setenv", k, v]);
-            passed.push(k.to_owned());
-        }
-    }
-
-    let mut env: Vec<&str> = Vec::new();
-    for pr in presets {
-        env.extend(pr.env.iter().map(String::as_str));
-    }
-
-    for k in env {
-        if passed.iter().any(|seen| seen == k) {
-            continue;
-        }
-        passed.push(k.to_string());
-        if let Some(v) = environment.get(k) {
+        if super::inherits(k, presets) {
             push_args(&mut d, &["--setenv", k, v]);
         }
     }

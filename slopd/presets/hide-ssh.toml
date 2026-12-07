@@ -5,3 +5,4 @@
 name = "hide-ssh"
 description = "Hides SSH keys and configuration"
 hide = ["~/.ssh"]
+hide_env = ["SSH_AUTH_SOCK", "SSH_AGENT_PID"]

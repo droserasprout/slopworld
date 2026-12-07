@@ -58,7 +58,7 @@ Persistent `/tmp` reapplies rules below it before capabilities and private overl
 host display and agent sockets remain reachable.
 At each launch, `desktop.rs` refreshes desktop variables from the systemd user
 manager. Preset validation, every preset path (binds, caches, private roots, seed,
-skip and shared entries), and forwarded variables share that snapshot, so a private
+skip and shared entries), and inherited variables share that snapshot, so a private
 overlay names the directory its covering bind exposes. Explicit `setenv` values win.
 The launch coordinator resolves and validates presets once, then shares the selection
 with resource preparation and bind planning.

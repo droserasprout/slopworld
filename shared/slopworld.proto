@@ -291,6 +291,7 @@ message SandboxPreset {
   repeated string skip = 9;
   repeated string shared = 10;
   optional string escapes = 11;
+  // Host variables to inherit again after an earlier preset's hide_env; `*` patterns.
   repeated string env = 12;
   map<string, string> setenv = 13;
   optional bool tmux = 14;
@@ -303,6 +304,8 @@ message SandboxPreset {
   optional string warning_level = 18;
   // Paths the sandbox cannot see; ro and rw re-expose narrower paths.
   repeated string hide = 19;
+  // Host variables the sandbox does not inherit; `*` matches any run of characters.
+  repeated string hide_env = 20;
 }
 
 message CommandPreset {

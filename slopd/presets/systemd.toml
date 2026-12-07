@@ -5,7 +5,6 @@ warning_level = "host_control"
 requires = ["dbus"]
 escapes = "The sandbox can request host processes through `systemd --user`"
 rw = ["$XDG_RUNTIME_DIR/systemd"]
-env = ["XDG_RUNTIME_DIR"]
 
 # systemctl first connects to $XDG_RUNTIME_DIR/systemd/private.
 # That handshake fails in the bwrap user namespace (AUTHENTICATING -> CLOSED).

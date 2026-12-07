@@ -101,7 +101,12 @@ pub struct SandboxPreset {
     pub escapes: String,
     #[serde(default)]
     pub warning_level: WarningLevel,
-    /// Environment variables to forward from slopd.
+    /// Host environment variables the sandbox does not inherit. `*` matches any run of
+    /// characters, so `*_TOKEN` hides every token variable.
+    #[serde(default)]
+    pub hide_env: Vec<String>,
+    /// Host environment variables to inherit again after an earlier preset hid them, with
+    /// the same patterns. Every other host variable is inherited already.
     #[serde(default)]
     pub env: Vec<String>,
     /// Literal environment values for the sandbox.
@@ -260,13 +265,9 @@ const BUILTIN: &[(&str, &str)] = &[
     ("ssh", include_str!("../presets/ssh.toml")),
     ("ssh-agent", include_str!("../presets/ssh-agent.toml")),
     ("1password", include_str!("../presets/1password.toml")),
-    ("git", include_str!("../presets/git.toml")),
-    ("hg", include_str!("../presets/hg.toml")),
     ("gh", include_str!("../presets/gh.toml")),
     ("aws", include_str!("../presets/aws.toml")),
     ("kube", include_str!("../presets/kube.toml")),
-    ("ollama", include_str!("../presets/ollama.toml")),
-    ("android-dev", include_str!("../presets/android-dev.toml")),
     (
         "android-debug",
         include_str!("../presets/android-debug.toml"),
@@ -534,9 +535,13 @@ use edit::{check_delete, copy_definition, save_definition_in};
 
 static TABLE: OnceLock<RwLock<Arc<Table>>> = OnceLock::new();
 
-/// Built-in sandbox presets dropped once the host became visible and writable by default:
-/// they only granted access every agent now has.
+/// Built-in sandbox presets dropped once the host and its environment became visible by
+/// default: they only granted access or variables every agent now has.
 const RETIRED_SANDBOX: &[&str] = &[
+    "git",
+    "hg",
+    "android-dev",
+    "ollama",
     "rust",
     "rust-cache",
     "rust-sccache",

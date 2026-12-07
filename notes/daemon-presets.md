@@ -25,8 +25,8 @@ OpenCode configuration is private and writable because its background server wri
 `service.json` there. Seed configuration subdirectories but exclude the host server
 descriptor so each agent starts its own server.
 
-`slopworld-dev` forwards build variables and sets `RUSTC_WRAPPER=sccache`; toolchains
-and caches come from the visible host. `slopworld-debug` adds writable installation
+`slopworld-dev` sets `RUSTC_WRAPPER=sccache`; toolchains, caches and build variables
+come from the visible host. `slopworld-debug` adds writable installation
 paths and host capabilities. Its read-only endpoint mount exposes the root credential;
 read-only access does not limit credential use. See [sandbox isolation](sandbox-isolation.md).
 
@@ -34,6 +34,13 @@ Install on the host or into a dedicated prefix beneath the writable project; nev
 expose the whole home or application data root to make installation work. Named peer
 credentials remain outside ordinary preset mounts; daemon-issued scoped credentials
 preserve that boundary.
+
+The environment follows the same model as paths: the sandbox inherits slopd's
+environment, `hide_env` patterns hide variables and a later preset's `env` re-exposes
+them (`sandbox/bind/mod.rs` `inherits`). The default hide lists hold credential
+patterns and the variables naming hidden sockets; `XDG_RUNTIME_DIR` stays, naming the
+empty private directory. slopd's service, shell and terminal variables and its own
+URL/token are never inherited: launch sets its own or they describe slopd.
 
 `cache` survives only so older user preset files keep parsing: its paths apply
 as `rw`. A missing path needs no rule, since nothing hides it.
@@ -47,7 +54,7 @@ the same server, which must retain the host's device keys. Never add a private o
 
 SSH presets expose files/sockets but do not override OpenSSH selection. Explicit
 `IdentityAgent` wins over `SSH_AUTH_SOCK`; selected sockets must be mounted as well
-as forwarded. See [SSH agents](../docs/src/sandbox/sandbox-presets.md#ssh-agents).
+as re-exposed. See [SSH agents](../docs/src/sandbox/sandbox-presets.md#ssh-agents).
 
 Warning metadata describes access rather than gating permission. Explanatory text
 does not change the declared severity. Generated tmux and daemon-config capabilities

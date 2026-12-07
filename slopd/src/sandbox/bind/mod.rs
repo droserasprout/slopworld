@@ -14,8 +14,83 @@ mod policy;
 #[cfg(test)]
 use policy::{paths, resolver_target, shared_binds};
 
-// SHELL is not inherited: the environment always sets the agent shell.
-const BASE_ENV: &[&str] = &["PATH", "LANG", "USER", "LOGNAME"];
+/// Host variables a sandbox never inherits: the launch sets them itself, they describe
+/// slopd's own service, shell or terminal, or they carry its credentials.
+const NOT_INHERITED: &[&str] = &[
+    "HOME",
+    "SHELL",
+    "TERM",
+    "COLORTERM",
+    "LESSUTFCHARDEF",
+    "SLOPD_URL",
+    "SLOPD_TOKEN",
+    "PWD",
+    "OLDPWD",
+    "SHLVL",
+    "_",
+    "TMUX",
+    "TMUX_PANE",
+    "NOTIFY_SOCKET",
+    "LISTEN_PID",
+    "LISTEN_FDS",
+    "LISTEN_FDNAMES",
+    "INVOCATION_ID",
+    "JOURNAL_STREAM",
+    "MANAGERPID",
+    "SYSTEMD_EXEC_PID",
+    "WATCHDOG_PID",
+    "WATCHDOG_USEC",
+    "MEMORY_PRESSURE_WATCH",
+    "MEMORY_PRESSURE_WRITE",
+    "CREDENTIALS_DIRECTORY",
+    "RUNTIME_DIRECTORY",
+    "STATE_DIRECTORY",
+    "CACHE_DIRECTORY",
+    "LOGS_DIRECTORY",
+    "CONFIGURATION_DIRECTORY",
+];
+
+/// Whether the sandbox inherits a host variable. Presets apply in order, so a later
+/// preset's `env` re-exposes what an earlier one's `hide_env` hid, as for paths.
+pub(crate) fn inherits(name: &str, presets: &[&SandboxPreset]) -> bool {
+    if NOT_INHERITED.contains(&name) || name.starts_with("SLOPWORLD_") {
+        return false;
+    }
+    let mut visible = true;
+    for preset in presets {
+        if preset
+            .hide_env
+            .iter()
+            .any(|pattern| env_matches(pattern, name))
+        {
+            visible = false;
+        }
+        if preset.env.iter().any(|pattern| env_matches(pattern, name)) {
+            visible = true;
+        }
+    }
+    visible
+}
+
+/// A variable name pattern where `*` matches any run of characters.
+pub(crate) fn env_matches(pattern: &str, name: &str) -> bool {
+    let mut parts = pattern.split('*');
+    let first = parts.next().unwrap_or_default();
+    let Some(mut rest) = name.strip_prefix(first) else {
+        return false;
+    };
+    let parts: Vec<&str> = parts.collect();
+    let Some((last, middle)) = parts.split_last() else {
+        return rest.is_empty();
+    };
+    for part in middle {
+        match rest.split_once(part) {
+            Some((_, after)) => rest = after,
+            None => return false,
+        }
+    }
+    rest.len() >= last.len() && rest.ends_with(last)
+}
 
 // Private networking uses a separate address range from the host LAN.
 // pasta forwards DNS from this synthetic gateway to the host resolver.

@@ -17,7 +17,8 @@ const lists = [
   ["seed", "Seed paths"],
   ["shared", "Shared paths"],
   ["skip", "Excluded paths"],
-  ["env", "Inherited environment variables"],
+  ["hideEnv", "Hidden environment variables"],
+  ["env", "Re-exposed environment variables"],
 ] as const;
 
 /** One `NAME=value` per line, each name once: a repeated name would keep only its last value. */

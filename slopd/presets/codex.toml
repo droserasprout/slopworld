@@ -17,12 +17,7 @@ requires = []
 # Re-exposes what hide-agents hides.
 rw = ["~/.codex"]
 private = ["~/.codex/sessions", "~/.codex/archived_sessions", "/tmp/codex-state"]
-env = [
-    "OPENAI_API_KEY",
-    "OPENAI_BASE_URL",
-    "OPENAI_ORG_ID",
-    "OPENAI_PROJECT_ID",
-]
+env = ["OPENAI_API_KEY"]
 
 # The thread index lists rollouts; keep it beside this agent's private sessions.
 [sandbox.setenv]

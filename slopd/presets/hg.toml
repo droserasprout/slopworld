@@ -1,4 +1,0 @@
-[[sandbox]]
-name = "hg"
-description = "Mercurial identity variables"
-env = ["HGUSER", "EMAIL"]

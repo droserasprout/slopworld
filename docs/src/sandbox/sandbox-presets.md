@@ -17,7 +17,7 @@ Save one preset definition per file:
 
 ```toml
 name = "my-tools"
-description = "My tool's credentials hidden, its settings writable"
+description = "My tool's credentials hidden, its settings writable, its token passed"
 hide = ["~/.my-tool/credentials"]
 rw = ["~/.config/my-tool"]
 env = ["MY_TOOL_TOKEN"]
@@ -112,18 +112,18 @@ services and desktop entries, and requires the default hidden lists:
 
 | Preset | Hides |
 | --- | --- |
-| `hide-ssh` | `~/.ssh` |
-| `hide-gpg` | `~/.gnupg` |
-| `hide-secrets` | Password stores, keyrings, `.netrc`, Git, PostgreSQL, PyPI, npm and Cargo credentials |
-| `hide-cloud` | AWS, Azure, Google Cloud, Kubernetes, Docker, DigitalOcean and Terraform credentials |
-| `hide-dev-tokens` | GitHub, GitLab and 1Password CLI state |
+| `hide-ssh` | `~/.ssh`, `SSH_AUTH_SOCK` |
+| `hide-gpg` | `~/.gnupg`, `GPG_AGENT_INFO` |
+| `hide-secrets` | Password stores, keyrings, `.netrc`, Git, PostgreSQL, PyPI, npm and Cargo credentials; `*_TOKEN`, `*_API_KEY`, `*_SECRET`, `*PASSWORD*` and similar variables, `DATABASE_URL` |
+| `hide-cloud` | AWS, Azure, Google Cloud, Kubernetes, Docker, DigitalOcean and Terraform credentials, and their variables (`AWS_*`, `KUBECONFIG`, ...) |
+| `hide-dev-tokens` | GitHub, GitLab and 1Password CLI state, 1Password session variables |
 | `hide-agents` | Claude Code, Codex, OpenCode and pi state |
 | `hide-browsers` | Browser and mail profiles |
-| `hide-sockets` | `$XDG_RUNTIME_DIR` (session bus, agent sockets), the system bus and the Docker socket |
+| `hide-sockets` | `$XDG_RUNTIME_DIR` (session bus, agent sockets), the system bus and the Docker socket; `DISPLAY`, `XAUTHORITY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS`, `DOCKER_HOST`, `CONTAINER_HOST` |
 
 Each app and capability preset exposes what it needs again: `claude` exposes
-`~/.claude`, `ssh` exposes `~/.ssh/config` and known hosts, `wayland` its socket,
-`dbus` the session bus.
+`~/.claude` and `ANTHROPIC_API_KEY`, `ssh` exposes `~/.ssh/config` and known hosts,
+`wayland` its socket and `WAYLAND_DISPLAY`, `dbus` the session bus.
 
 For each path, the narrowest rule wins: hiding `~/.ssh` and exposing
 `~/.ssh/config` leaves only the config visible. For the same path, the later preset
@@ -131,12 +131,13 @@ wins: `global` and its lists first, then the app's presets, then the agent's own
 Other projects' directories are hidden as well; add one to a project's
 [access rows](../workspace/project-mounts.md) to expose it.
 
-To drop one default list, override that preset with an empty `hide` list, for
-example `~/.config/slopworld/sandbox_presets/hide-cloud.toml`:
+To drop one default list, override that preset with empty `hide` and `hide_env`
+lists, for example `~/.config/slopworld/sandbox_presets/hide-cloud.toml`:
 
 ```toml
 name = "hide-cloud"
 hide = []
+hide_env = []
 ```
 
 The other lists keep updating with SlopWorld. To change the protected paths,
@@ -215,10 +216,10 @@ they do not add or remove sandbox permissions.
 ## Android development
 
 Agents use the host's SDK, NDK, `~/.android` and `~/.gradle` directly, so ADB device
-keys, emulator state and Gradle caches stay consistent with host tools. Use
-`android-dev` to pass the SDK, NDK and Java location variables, and `android-debug`
-for connected devices and emulators: it binds `/dev/bus/usb` and `/dev/kvm` and
-forwards ADB server and device selection variables. With shared networking, host and sandbox
+keys, emulator state and Gradle caches stay consistent with host tools, and the SDK,
+NDK, Java and ADB variables come from the daemon's environment. Use `android-debug`
+for connected devices and emulators: it binds `/dev/bus/usb` and `/dev/kvm`.
+With shared networking, host and sandbox
 clients can use the same ADB server. Restarting that server affects both clients.
 Private networking does not expose a host loopback ADB server.
 
@@ -227,9 +228,9 @@ mounts.
 
 ## SlopWorld development
 
-Use `slopworld-dev` for editing, builds, and tests. It forwards the build and XDG
-variables and sets `RUSTC_WRAPPER=sccache`, so install `sccache` on the host.
-Toolchains, caches and fonts come from the host as they are.
+Use `slopworld-dev` for editing, builds, and tests. It sets `RUSTC_WRAPPER=sccache`,
+so install `sccache` on the host. Toolchains, caches, fonts and build variables come
+from the host as they are.
 
 `slopworld-debug` depends on `slopworld-dev` and adds installation and live debugging:
 writable host installation directories, desktop services,
@@ -283,12 +284,18 @@ Limits do not provide an isolation boundary.
 
 ## Environment
 
-Bubblewrap (`bwrap`) starts with `--clearenv`.
-The daemon forwards `PATH`, `LANG`, `USER`, `LOGNAME`, and `SHELL`, plus all `LC_*` variables.
-It sets `TERM` and `COLORTERM` explicitly.
-Preset `env` forwards named variables from the daemon.
-Preset `setenv` values override forwarded variables.
-The daemon then sets `SHELL` to the agent's configured shell.
+Agents inherit the daemon's environment, like its filesystem, minus the variables
+presets hide. Preset `hide_env` hides variables; `*` matches any run of characters,
+so `*_TOKEN` hides every token. Preset `env` re-exposes variables an earlier preset
+hid, with the same patterns; as for paths, the later preset wins. Preset `setenv`
+values override inherited ones.
 
-Default presets do not forward configuration-root variables such as `CODEX_HOME`.
+The daemon never passes its own service, shell and terminal variables (`NOTIFY_SOCKET`,
+`INVOCATION_ID`, `PWD`, `SHLVL`, `TMUX` and similar) or `SLOPD_URL` and `SLOPD_TOKEN`,
+and nothing re-exposes them. It sets `HOME`, `TERM`, `COLORTERM`, the `SLOPWORLD_*`
+variables and the agent's credentials itself, and sets `SHELL` to the agent's
+configured shell last.
+
+The daemon's environment is its service environment, refreshed with the desktop
+variables of the current login; set variables for agents there.
 The Codex preset sets `CODEX_SQLITE_HOME` to keep its thread index private.

@@ -1,18 +1,7 @@
 [[sandbox]]
 name = "slopworld-dev"
 description = "SlopWorld builds and tests with sccache"
-requires = ["git"]
 # Installation and live debugging belong to slopworld-debug.
-env = [
-    "BUILD",
-    "VERSION",
-    "COVERAGE_DIR",
-    "XDG_CACHE_HOME",
-    "XDG_DATA_HOME",
-    "XDG_CONFIG_HOME",
-    "XDG_DATA_DIRS",
-    "XDG_CONFIG_DIRS",
-]
 
 # Rust builds share compiler results through the host sccache.
 [sandbox.setenv]

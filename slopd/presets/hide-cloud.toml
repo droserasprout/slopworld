@@ -10,3 +10,13 @@ hide = [
     "~/.config/doctl",
     "~/.terraform.d",
 ]
+hide_env = [
+    "AWS_*",
+    "AZURE_*",
+    "ARM_*",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "CLOUDSDK_*",
+    "KUBECONFIG",
+    "DIGITALOCEAN_*",
+    "HCLOUD_*",
+]

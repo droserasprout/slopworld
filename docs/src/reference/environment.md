@@ -46,6 +46,8 @@ The daemon's `PATH` determines which tools it can find. Desktop and audio
 integrations use the host session environment, including `DISPLAY`,
 `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`, and `PULSE_SERVER`.
 
-Sandboxed agents start with a cleared environment. The daemon supplies terminal
-settings and the configured agent `SHELL`. See [Sandbox environment](../sandbox/sandbox-presets.md#environment)
-for forwarding variables with preset `env` and setting values with `setenv`.
+Sandboxed agents inherit the daemon's environment, minus credential and socket
+variables the default presets hide. The daemon supplies terminal settings and the
+configured agent `SHELL`. See [Sandbox environment](../sandbox/sandbox-presets.md#environment)
+for hiding variables with preset `hide_env`, re-exposing them with `env` and setting
+values with `setenv`.

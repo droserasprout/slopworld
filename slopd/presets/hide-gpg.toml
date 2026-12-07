@@ -2,3 +2,4 @@
 name = "hide-gpg"
 description = "Hides GnuPG keys and agent sockets"
 hide = ["~/.gnupg"]
+hide_env = ["GPG_AGENT_INFO"]

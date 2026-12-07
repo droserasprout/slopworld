@@ -164,7 +164,7 @@ async fn preset_routes_persist_reload_notify_and_reject_failed_mutations() {
         ("DELETE", path.to_string(), vec![]),
         (
             "POST",
-            "/api/presets/sandbox_presets/ollama/copy".into(),
+            "/api/presets/sandbox_presets/psql/copy".into(),
             vec![],
         ),
     ] {
@@ -199,25 +199,25 @@ async fn copied_sandbox_can_be_updated_but_rejects_wrong_definition_kind() {
     let app = crate::api::router(manager.clone()).layer(Extension(Cap::Root));
     let mut events = manager.services.subscribe();
     let copy = wire::CopyPresetReq {
-        name: Some("coverage-ollama".into()),
+        name: Some("coverage-psql".into()),
     }
     .encode_to_vec();
     assert_eq!(
         request(
             &app,
             "POST",
-            "/api/presets/sandbox_presets/ollama/copy",
+            "/api/presets/sandbox_presets/psql/copy",
             copy
         )
         .await,
         StatusCode::OK
     );
-    assert!(crate::presets::table().contains(PresetKind::SandboxPresets, "coverage-ollama"));
+    assert!(crate::presets::table().contains(PresetKind::SandboxPresets, "coverage-psql"));
     assert!(matches!(
         events.try_recv().unwrap().event(),
         crate::application::Event::Sessions { .. }
     ));
-    let sandbox_path = "/api/presets/sandbox_presets/coverage-ollama";
+    let sandbox_path = "/api/presets/sandbox_presets/coverage-psql";
     assert_eq!(
         request(&app, "PUT", sandbox_path, definition("true")).await,
         StatusCode::BAD_REQUEST
@@ -241,7 +241,7 @@ async fn copied_sandbox_can_be_updated_but_rejects_wrong_definition_kind() {
         crate::presets::table()
             .sandbox
             .iter()
-            .any(|p| p.name == "coverage-ollama" && p.description == "updated sandbox")
+            .any(|p| p.name == "coverage-psql" && p.description == "updated sandbox")
     );
     assert!(matches!(
         events.try_recv().unwrap().event(),

@@ -1,7 +1,16 @@
 # The session bus reaches systemd and the secret service, so it would let an agent
 # run commands outside the sandbox. Display, audio, bus and agent presets expose
-# their own sockets again.
+# their own sockets again, and the variables that name them. XDG_RUNTIME_DIR stays:
+# it names the empty private directory that replaces the host one.
 [[sandbox]]
 name = "hide-sockets"
-description = "Hides the user runtime directory, the system bus and the Docker socket"
+description = "Hides the user runtime directory, the system bus, the Docker socket and the variables naming display, bus and container sockets"
 hide = ["$XDG_RUNTIME_DIR", "/run/dbus", "/run/docker.sock", "/var/run/docker.sock"]
+hide_env = [
+    "DISPLAY",
+    "XAUTHORITY",
+    "WAYLAND_DISPLAY",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "DOCKER_HOST",
+    "CONTAINER_HOST",
+]

@@ -11,14 +11,6 @@ rw = [
     "$UNITS",
     "~/.local/bin",
     "~/.config/systemd/user",
-    # Sidecar durable state uses subdirectories of the data root.
-    # Its configuration remains protected; Docker owns container configuration.
-    "$SLOPD_DATA/sidecar",
-    "$XDG_DATA_HOME/slopworld/sidecar",
-    "~/.local/share/slopworld/sidecar",
-    "$SLOPD_CACHE/sidecar",
-    "$XDG_CACHE_HOME/slopworld/sidecar",
-    "~/.cache/slopworld/sidecar",
 ]
 # Bind the daemon's configured tmux socket. Exclude other host tmux servers.
 tmux = true
@@ -26,32 +18,8 @@ tmux = true
 # This generated mount is an exception to the ordinary preset path restriction.
 daemon_config = true
 escapes = "Can use the daemon root credential, control host terminals, start processes outside the sandbox, and replace installed binaries and user services"
-env = [
-    "BIN",
-    "UNITS",
-    "SLOPWORLD_DAEMON_UNIT",
-    "SLOPD_CONFIG_ROOT",
-    "SLOPD_DATA",
-    "SLOPD_CACHE",
-    "SLOPD_CONTAINER",
-    "SLOPD_PORT",
-    "XDG_CACHE_HOME",
-    "XDG_DATA_HOME",
-    "XDG_CONFIG_HOME",
-    "XDG_DATA_DIRS",
-    "XDG_CONFIG_DIRS",
-    "XDG_CURRENT_DESKTOP",
-    "XDG_SESSION_DESKTOP",
-    "XDG_SESSION_TYPE",
-    "DESKTOP_SESSION",
-    "GDK_BACKEND",
-    "GTK_USE_PORTAL",
-    "DISPLAY",
-    "XAUTHORITY",
-    "WAYLAND_DISPLAY",
-    "DBUS_SESSION_BUS_ADDRESS",
-    "XDG_RUNTIME_DIR",
-]
+# The display variables; wayland and dbus come through required presets.
+env = ["DISPLAY", "XAUTHORITY"]
 
 # Manually started slopd and slopctl processes print full panic backtraces.
 [sandbox.setenv]

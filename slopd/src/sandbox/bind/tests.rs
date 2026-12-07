@@ -827,7 +827,100 @@ fn only_a_file_is_ever_shared() {
 
     drop(std::fs::remove_dir_all(&root));
 }
-/// The environment is built, not inherited.
+#[test]
+fn env_patterns_match_whole_names() {
+    for (pattern, name, hit) in [
+        ("GH_TOKEN", "GH_TOKEN", true),
+        ("GH_TOKEN", "GH_TOKENS", false),
+        ("*_TOKEN", "GH_TOKEN", true),
+        ("*_TOKEN", "TOKEN", false),
+        ("*_TOKEN", "GH_TOKEN_FILE", false),
+        ("*_TOKEN_*", "TF_TOKEN_app_example_com", true),
+        ("AWS_*", "AWS_", true),
+        ("AWS_*", "MY_AWS_KEY", false),
+        ("*PASSWORD*", "PGPASSWORD", true),
+        ("*PASSWORD*", "PASSWORD", true),
+        ("A*B*B", "AxBB", true),
+        ("A*B*B", "AB", false),
+        ("*", "ANYTHING", true),
+    ] {
+        assert_eq!(env_matches(pattern, name), hit, "{pattern} vs {name}");
+    }
+}
+
+#[test]
+fn a_later_preset_re_exposes_a_hidden_variable() {
+    let hide = SandboxPreset {
+        name: "hide".into(),
+        hide_env: vec!["*_TOKEN".into()],
+        ..Default::default()
+    };
+    let expose = SandboxPreset {
+        name: "gh".into(),
+        env: vec!["GH_TOKEN".into()],
+        ..Default::default()
+    };
+    assert!(inherits("EDITOR", &[&hide]));
+    assert!(!inherits("GH_TOKEN", &[&hide]));
+    assert!(inherits("GH_TOKEN", &[&hide, &expose]));
+    assert!(!inherits("GITHUB_TOKEN", &[&hide, &expose]));
+    // Order matters as for paths: a later hide wins over an earlier re-expose.
+    assert!(!inherits("GH_TOKEN", &[&expose, &hide]));
+}
+
+#[test]
+fn slopd_service_and_credential_variables_are_never_inherited() {
+    let open = SandboxPreset {
+        name: "open".into(),
+        env: vec!["*".into()],
+        ..Default::default()
+    };
+    for name in [
+        "SLOPD_TOKEN",
+        "SLOPD_URL",
+        "NOTIFY_SOCKET",
+        "INVOCATION_ID",
+        "TMUX",
+        "HOME",
+        "TERM",
+        "SLOPWORLD_SESSION",
+    ] {
+        assert!(!inherits(name, &[&open]), "{name}");
+    }
+}
+
+#[test]
+fn the_host_environment_is_inherited_without_hidden_variables() {
+    let cfg = Config::default();
+    let s = SessionCfg {
+        name: "a".into(),
+        project: "p".into(),
+        ..Default::default()
+    };
+    let p = ProjectCfg {
+        name: "p".into(),
+        dir: "/tmp".into(),
+        ..Default::default()
+    };
+    let host = Environment::inherited_with(&[
+        ("SW_TEST_EDITOR", "vi"),
+        ("SW_TEST_TOKEN", "secret"),
+        ("NOTIFY_SOCKET", "/run/systemd/notify"),
+    ]);
+    let table = Table::builtins();
+    let refs =
+        crate::sandbox::presets_with_environment(&cfg, &s, &p, &table, &host).expect("presets");
+    let names: Vec<&str> = host
+        .text_vars()
+        .map(|(name, _)| name)
+        .filter(|name| inherits(name, &refs))
+        .collect();
+    assert!(names.contains(&"SW_TEST_EDITOR"), "{names:?}");
+    assert!(!names.contains(&"SW_TEST_TOKEN"), "{names:?}");
+    assert!(!names.contains(&"NOTIFY_SOCKET"), "{names:?}");
+}
+
+/// The environment is built from the inherited one; terminal values are the launch's own.
 #[test]
 fn the_environment_is_declared() {
     let a = argv();
