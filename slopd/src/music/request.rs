@@ -134,11 +134,7 @@ impl TryFrom<AudioSelection> for Source {
     type Error = anyhow::Error;
 
     fn try_from(selection: AudioSelection) -> Result<Self> {
-        let source = match (
-            selection.ncspot,
-            selection.station,
-            selection.stream,
-        ) {
+        let source = match (selection.ncspot, selection.station, selection.stream) {
             (true, None, None) => Source::Spotify,
             (true, ..) => bail!("Select ncspot or another audio source, not both."),
             (false, Some(station), Some(stream)) => Source::Station { station, stream },

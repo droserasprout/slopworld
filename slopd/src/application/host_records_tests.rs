@@ -137,4 +137,3 @@ async fn cancelled_registration_finishes_publication_and_releases_guard() {
         })
         .await;
 }
-
