@@ -125,7 +125,10 @@ impl NotifyChannels {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstructionsCfg {
     /// Prompt submitted to a newly spawned task worker before it retrieves its mailbox task.
-    #[serde(default = "default_worker_prompt")]
+    #[serde(
+        default = "default_worker_prompt",
+        deserialize_with = "worker_prompt_or_current_default"
+    )]
     pub worker_prompt: String,
 }
 
@@ -134,8 +137,26 @@ pub struct InstructionsCfg {
 /// starts the worker and covers apps without session-start hooks.
 pub const DEFAULT_WORKER_PROMPT: &str = "You are a SlopWorld worker with an assigned task. If no SlopWorld briefing is in your context, run `slopctl prime`. Then follow it: `slopctl task show`, `slopctl task accept`, do the work, and end with `slopctl task finish` or `slopctl task fail`.";
 
+/// Earlier default worker prompts. Saving settings writes the default out, so a stored
+/// copy of an old default means "the default" and follows it; edited prompts are kept.
+const PREVIOUS_WORKER_PROMPTS: &[&str] = &[
+    "You are a SlopWorld worker. Run `slopctl task show` once, then `slopctl task accept`. Use `slopctl task progress` while working and conclude with `slopctl task finish` or `slopctl task fail`. Do not search the task list or poll task status.",
+];
+
 fn default_worker_prompt() -> String {
     DEFAULT_WORKER_PROMPT.into()
+}
+
+fn worker_prompt_or_current_default<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let prompt = String::deserialize(deserializer)?;
+    Ok(if PREVIOUS_WORKER_PROMPTS.contains(&prompt.as_str()) {
+        default_worker_prompt()
+    } else {
+        prompt
+    })
 }
 
 impl Default for InstructionsCfg {
