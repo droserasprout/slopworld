@@ -1,0 +1,143 @@
+use super::*;
+use crate::cli::{Command, parse_command_with_task_id};
+use crate::commands::RemoteCommand;
+use crate::tests::http_fixture::serve_sequence;
+
+const CATALOG: &str = r#"{"boards":[
+  {"id":"b1","name":"SlopWorld","prefix":"SW","columns":[
+    {"id":"c1","name":"In progress","cards":[
+      {"id":"u1","key":"SW-1","title":"Mine","assignee":"agent",
+       "links":[{"kind":"worktree","target":"wt-a"},{"kind":"card","target":"SW-9"}]},
+      {"id":"u2","key":"SW-2","title":"Someone else's","assignee":"other"},
+      {"id":"u3","key":"SW-3","title":"Linked to the task","assignee":"other",
+       "links":[{"kind":"task","target":"t-7"}]}]},
+    {"id":"c2","name":"Done","cards":[
+      {"id":"u4","key":"SW-4","title":"Finished","assignee":"agent"}]}]},
+  {"id":"b2","name":"Old","prefix":"OLD","archived":true,"columns":[
+    {"id":"c3","name":"TODO","cards":[
+      {"id":"u5","key":"OLD-5","title":"Archived","assignee":"agent"}]}]}]}"#;
+
+fn catalog() -> BoardCatalog {
+    serde_json::from_str(CATALOG).unwrap()
+}
+
+fn keys(cards: &[CardLine]) -> Vec<&str> {
+    cards.iter().map(|card| card.key.as_str()).collect()
+}
+
+#[test]
+fn cards_list_task_links_first_then_open_assignments_on_active_boards() {
+    let catalog = catalog();
+    assert_eq!(
+        keys(&open_cards(&catalog, "agent", Some("t-7"))),
+        ["SW-3", "SW-1"]
+    );
+    // Done columns and archived boards drop out; a card linked to the task stays.
+    assert_eq!(keys(&open_cards(&catalog, "agent", None)), ["SW-1"]);
+    assert!(open_cards(&catalog, "nobody", None).is_empty());
+    assert_eq!(
+        open_cards(&catalog, "agent", None)[0].worktrees,
+        ["wt-a".to_string()]
+    );
+}
+
+#[test]
+fn briefing_names_the_caller_task_cards_and_flow() {
+    let task = json!({"from":"lead","status":"accepted","body":"Fix the parser.\nThen test it."});
+    let text = render(&Briefing {
+        session: "agent",
+        project: Some("slopworld"),
+        task: Some(("t-7", Ok(task))),
+        cards: Ok(open_cards(&catalog(), "agent", Some("t-7"))),
+    });
+    assert!(text.starts_with(
+        "# SlopWorld briefing\nYou are the SlopWorld agent `agent` in project `slopworld`.\n"
+    ));
+    assert!(
+        text.contains("`t-7` from `lead`, status accepted.\n> Fix the parser.\n> Then test it.\n")
+    );
+    assert!(text.contains(
+        "- SW-3 (In progress): Linked to the task\n- SW-1 (In progress): Mine; worktree wt-a\n"
+    ));
+    assert!(text.ends_with(FLOW));
+}
+
+#[test]
+fn briefing_without_task_or_cards_keeps_identity_and_flow_only() {
+    let text = render(&Briefing {
+        session: "agent",
+        project: None,
+        task: None,
+        cards: Ok(Vec::new()),
+    });
+    assert_eq!(
+        text,
+        format!("# SlopWorld briefing\nYou are the SlopWorld agent `agent`.\n\n{FLOW}")
+    );
+}
+
+#[test]
+fn unreadable_sections_become_one_line_each() {
+    let text = render(&Briefing {
+        session: "agent",
+        project: None,
+        task: Some(("t-7", Err("task not found".into()))),
+        cards: Err("board permission denied".into()),
+    });
+    assert!(text.contains("## Your task\nTask `t-7` could not be read: task not found\n"));
+    assert!(text.contains("## Your cards\nThe board could not be read: board permission denied\n"));
+}
+
+#[test]
+fn long_task_bodies_and_card_lists_are_cut_with_a_pointer() {
+    let body = "é".repeat(TASK_BODY_LIMIT + 5);
+    let cards = (0..CARD_LIMIT + 2)
+        .map(|n| CardLine {
+            key: format!("SW-{n}"),
+            column: "TODO".into(),
+            title: "Card".into(),
+            worktrees: Vec::new(),
+        })
+        .collect();
+    let text = render(&Briefing {
+        session: "agent",
+        project: None,
+        task: Some((
+            "t-7",
+            Ok(json!({"from":"lead","status":"queued","body":body})),
+        )),
+        cards: Ok(cards),
+    });
+    assert!(text.contains(&format!(
+        "> {}\n> …\nRead the rest with `slopctl task show`.\n",
+        "é".repeat(TASK_BODY_LIMIT)
+    )));
+    assert!(text.contains(&format!("- SW-{} (TODO)", CARD_LIMIT - 1)));
+    assert!(!text.contains(&format!("- SW-{} (TODO)", CARD_LIMIT)));
+    assert!(text.contains("- 2 more: `slopctl board show --assignee me`\n"));
+}
+
+#[test]
+fn prime_reads_the_injected_task_and_boards_and_survives_refusals() {
+    let words = ["prime".to_string()];
+    let Command::Remote(command) = parse_command_with_task_id(&words, Some("t-7")).unwrap() else {
+        panic!("prime is a remote command");
+    };
+    assert_eq!(
+        command,
+        RemoteCommand::Prime {
+            task: Some("t-7".into())
+        }
+    );
+    let (endpoint, server) = serve_sequence(vec![
+        ("404 Not Found", r#"{"error":"task not found"}"#.to_owned()),
+        (
+            "403 Forbidden",
+            r#"{"error":"board permission denied"}"#.to_owned(),
+        ),
+    ]);
+    command.run(&endpoint, "agent", true).unwrap();
+    let requests = server.join().unwrap().unwrap();
+    assert!(requests.starts_with("GET /api/tasks/t-7 "), "{requests}");
+    assert!(requests.contains("GET /api/boards "), "{requests}");
+}

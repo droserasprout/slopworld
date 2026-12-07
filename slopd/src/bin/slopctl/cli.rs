@@ -75,6 +75,11 @@ enum CliCommand {
     Peers,
     /// Show caller, endpoint, daemon reachability, and pending task counts
     Status,
+    /// Print the agent briefing: identity, current task and cards, and the SlopWorld flow
+    #[command(
+        after_help = "App presets run this as a session-start hook; its output becomes agent context.\nThe task comes from SLOPWORLD_TASK_ID. Unreadable sections become one line; it always exits 0 once connected."
+    )]
+    Prime,
     /// Inspect sanitized sandbox launch plans and live process trees
     #[command(subcommand)]
     Sandbox(SandboxCommand),
@@ -415,6 +420,9 @@ impl CliCommand {
             Self::Web(command) => RemoteCommand::Web(command),
             Self::Peers => RemoteCommand::Peers,
             Self::Status => RemoteCommand::Status,
+            Self::Prime => RemoteCommand::Prime {
+                task: task_id.map(str::to_owned),
+            },
             Self::Paths { name } => {
                 return Ok(Command::Paths {
                     name: name.name().into(),

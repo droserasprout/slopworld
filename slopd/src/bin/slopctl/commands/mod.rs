@@ -8,6 +8,7 @@ pub(crate) use board::BoardArgs;
 mod common;
 mod config;
 mod diagnostics;
+mod prime;
 mod project;
 mod task;
 mod templates;
@@ -88,6 +89,9 @@ pub(crate) enum RemoteCommand {
     },
     Peers,
     Status,
+    Prime {
+        task: Option<String>,
+    },
     SandboxInspect {
         name: String,
     },
@@ -154,6 +158,9 @@ impl RemoteCommand {
             Self::Prune { all } => task::run_prune(endpoint, session, json_output, all),
             Self::Peers => diagnostics::run_peers(endpoint, session, json_output),
             Self::Status => diagnostics::run_status(endpoint, session, json_output),
+            Self::Prime { task } => {
+                prime::run_prime(endpoint, session, json_output, task.as_deref())
+            }
             Self::SandboxInspect { name } => {
                 diagnostics::run_sandbox_inspect(endpoint, session, json_output, &name)
             }

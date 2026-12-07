@@ -685,7 +685,11 @@ fn report(
     Ok(())
 }
 
-fn fetch(endpoint: &Endpoint, session: &str, archived: bool) -> Result<BoardCatalog, String> {
+pub(super) fn fetch(
+    endpoint: &Endpoint,
+    session: &str,
+    archived: bool,
+) -> Result<BoardCatalog, String> {
     let path = if archived {
         format!("{}?archived=true", routes::BOARDS)
     } else {
