@@ -48,7 +48,7 @@ const WORKER_STATE: &str = "@slopworld_worker_state";
 const TEMPORARY_AGENT_CONFIG: &str = "@slopworld_temporary_agent_config";
 const AGENT_STATE: &str = "@slopworld_state_id";
 const IMAGE_MOUNT_STATE: &str = "@slopworld-image-state-v1";
-const LEGACY_HOST_NAME: &str = "@slopworld_legacy_host_name";
+
 /// Larger pastes load through the process path's stdin instead of one control line.
 const CONTROL_PASTE_LIMIT: usize = 4096;
 // tmux otherwise counts newer emoji modifiers as separate wide characters (for example
@@ -764,15 +764,6 @@ impl Tmux {
 
     pub(crate) async fn image_mount_state(&self, name: &str) -> Option<String> {
         self.option(name, IMAGE_MOUNT_STATE).await
-    }
-
-    /// Stamp a host terminal with the name it had before a legacy-name migration.
-    pub(crate) async fn set_legacy_host_name(&self, name: &str, old: &str) -> Result<()> {
-        self.set_option(name, LEGACY_HOST_NAME, old).await
-    }
-
-    pub(crate) async fn legacy_host_name(&self, name: &str) -> Option<String> {
-        self.option(name, LEGACY_HOST_NAME).await
     }
 
     /// Store a raw option, so tests can plant values the typed setters never write.

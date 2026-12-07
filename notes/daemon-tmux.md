@@ -9,7 +9,7 @@ keeps server lifetime separate from the daemon.
 see tmux syntax. Output arrives through `Tmux::subscribe` (`tmux/stream.rs`) as
 `PaneEvent::Output` bytes and `PaneEvent::Exit`, with a snapshot fenced against them;
 control-mode framing, the attach handshake and the capture command stay inside.
-Per-session metadata (host, worker, activity, image mount, legacy host name,
+Per-session metadata (host, worker, activity, image mount,
 music markers) has typed getters and setters; option names are private to `tmux/`.
 Outside it only the socket name (the sandbox debug bind, the sessions API) and
 `SCROLLBACK_LINES` (the mirror's history) remain. There is no backend trait: add one
@@ -50,9 +50,7 @@ resolves to `claude-2`), and option and hook commands read it first as a window 
 the current session, whose name a pane can set (`ESC k`). So session commands use
 `=name`, window, option and hook commands `=name:`, and pane commands `=name:.0`.
 `=` does not disable `$N` ids; `check_name` rejects leading target sigils, patterns
-and a trailing `;`. Saved host shells with names that fail it (`~proj-zsh`) are
-renamed to their `name_slug` form at startup, before the first reconcile, along with
-their live session (`HostRecords::migrate_legacy_names`). Created-session cleanup uses
+and a trailing `;`. Created-session cleanup uses
 the `$N` id. Clients pass `-u`: without a UTF-8 locale (the sidecar), tmux replaces
 non-ASCII output with `_` and breaks length-framed metadata.
 
