@@ -59,6 +59,24 @@ async fn lock_wait<F: Future>(acquire: F) -> F::Output {
     crate::request_timing::measure(crate::request_timing::Phase::Lock, acquire).await
 }
 
+/// Exclusive holds longer than this stall every scoped request; log them with their owner.
+const LONG_HOLD: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Name the owner of a long exclusive hold. Nested callers that inherited the guard are not
+/// reported; the outermost acquisition covers them. A hold includes time the owner spent
+/// waiting on other locks or I/O, which is usually the reason it is long.
+fn report_long_hold(held: std::time::Instant, owner: impl std::fmt::Display) {
+    let elapsed = held.elapsed();
+    if elapsed >= LONG_HOLD {
+        tracing::info!(
+            target: "slopd::boundary",
+            held_ms = crate::clock::duration_us(elapsed) / 1000,
+            %owner,
+            "long exclusive session hold"
+        );
+    }
+}
+
 /// Reuse live per-name locks and discard expired names as temporary terminals disappear.
 fn named_lock<T: Default>(locks: &Mutex<HashMap<String, Weak<T>>>, name: &str) -> Arc<T> {
     let mut locks = locks.lock().unwrap_or_else(|error| error.into_inner());
@@ -200,9 +218,13 @@ impl SessionRuntime {
                 Arc::new(lock_wait(self.session_boundary.clone().write_owned()).await)
             }
         };
-        tokio::spawn(OWNER.scope((owner, guard), carry_request_context(owner, operation)))
-            .await
-            .expect("owned session operation panicked")
+        let held = std::time::Instant::now();
+        let output =
+            tokio::spawn(OWNER.scope((owner, guard), carry_request_context(owner, operation)))
+                .await
+                .expect("owned session operation panicked");
+        report_long_hold(held, std::any::type_name::<F>());
+        output
     }
 
     /// Owned work whose stages take the boundary themselves. A caller already holding it
@@ -231,11 +253,13 @@ impl SessionRuntime {
 
     /// Nested lifecycle calls share the boundary. Spawned tasks must acquire their own boundary.
     /// Panics inside a shared operation of this runtime, which would deadlock.
+    #[track_caller]
     pub(crate) fn session_operation<'a, F: Future + 'a>(
         &'a self,
         operation: F,
     ) -> impl Future<Output = F::Output> + 'a {
         let operation = Box::pin(operation);
+        let caller = std::panic::Location::caller();
         async move {
             let owner = self as *const Self as usize;
             if OWNER
@@ -251,7 +275,10 @@ impl SessionRuntime {
                 "exclusive session operation inside a shared boundary"
             );
             let guard = Arc::new(lock_wait(self.session_boundary.clone().write_owned()).await);
-            OWNER.scope((owner, guard), operation).await
+            let held = std::time::Instant::now();
+            let output = OWNER.scope((owner, guard), operation).await;
+            report_long_hold(held, caller);
+            output
         }
     }
 }
