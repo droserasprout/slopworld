@@ -209,32 +209,3 @@ fn a_task_read_shows_archived_links_only_when_asked() {
         ["SW-1"]
     );
 }
-
-#[test]
-fn a_version_three_store_gains_the_archive_column() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("boards.sqlite3");
-    {
-        let db = Connection::open(&path).unwrap();
-        db.execute_batch(
-            "CREATE TABLE cards (id TEXT PRIMARY KEY NOT NULL, public_key TEXT NOT NULL UNIQUE,
-                 col TEXT NOT NULL, position INTEGER NOT NULL, title TEXT NOT NULL,
-                 description TEXT NOT NULL DEFAULT '', assignee TEXT NOT NULL DEFAULT '',
-                 priority TEXT NOT NULL DEFAULT '');
-             INSERT INTO cards(id,public_key,col,position,title) VALUES('c','SW-1','x',0,'Old');
-             PRAGMA user_version=3;",
-        )
-        .unwrap();
-    }
-    let db = open(&path).unwrap();
-    let archived: i64 = db
-        .query_row("SELECT archived_ms FROM cards WHERE id='c'", [], |r| {
-            r.get(0)
-        })
-        .unwrap();
-    assert_eq!(archived, 0);
-    let version: i64 = db
-        .pragma_query_value(None, "user_version", |r| r.get(0))
-        .unwrap();
-    assert_eq!(version, 4);
-}

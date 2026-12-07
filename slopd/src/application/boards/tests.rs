@@ -461,34 +461,6 @@ fn priority_labels_and_checklist_round_trip_with_activity() {
     );
 }
 
-#[tokio::test]
-async fn priority_column_is_added_to_existing_stores() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("boards.sqlite");
-    {
-        let db = Connection::open(&path).unwrap();
-        db.execute_batch(
-            "CREATE TABLE cards (id TEXT PRIMARY KEY NOT NULL, public_key TEXT NOT NULL UNIQUE, col TEXT NOT NULL,
-                 position INTEGER NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
-                 assignee TEXT NOT NULL DEFAULT '');
-             PRAGMA user_version=2;",
-        )
-        .unwrap();
-    }
-    Store::new(path.clone())
-        .run(Vec::new(), None)
-        .await
-        .unwrap();
-    let db = Connection::open(&path).unwrap();
-    let version: i64 = db
-        .pragma_query_value(None, "user_version", |r| r.get(0))
-        .unwrap();
-    assert_eq!(version, 4);
-    // Preparing fails if a column is missing.
-    db.prepare("SELECT priority,archived_ms FROM cards")
-        .unwrap();
-}
-
 #[test]
 fn pictures_need_a_supported_type_and_leave_with_their_card() {
     let mut db = Connection::open_in_memory().unwrap();

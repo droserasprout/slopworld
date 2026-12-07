@@ -214,51 +214,10 @@ enum Access {
     Write,
 }
 
-/// `schema.sql` gains tables without a version bump, so it runs on every open.
+/// `schema.sql` is idempotent, so it runs on every open.
 fn prepare_schema(db: &mut Connection) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute_batch(include_str!("schema.sql"))?;
-    if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 0 {
-        tx.execute_batch(
-            "DELETE FROM card_key_aliases WHERE public_key IN (SELECT public_key FROM cards);
-             DELETE FROM card_key_aliases WHERE rowid NOT IN
-                 (SELECT max(rowid) FROM card_key_aliases GROUP BY card);
-             PRAGMA user_version=1;",
-        )?;
-    }
-    if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 1 {
-        tx.execute_batch("UPDATE boards SET archived=2 WHERE archived=0 AND NOT EXISTS
-            (SELECT 1 FROM columns JOIN cards ON cards.col=columns.id WHERE columns.board=boards.id);
-            PRAGMA user_version=2;")?;
-    }
-    if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 2 {
-        let has_priority: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('cards') WHERE name='priority')",
-            [],
-            |r| r.get(0),
-        )?;
-        if !has_priority {
-            tx.execute(
-                "ALTER TABLE cards ADD COLUMN priority TEXT NOT NULL DEFAULT ''",
-                [],
-            )?;
-        }
-        tx.execute_batch("PRAGMA user_version=3;")?;
-    }
-    if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 3 {
-        let has_archive: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('cards') WHERE name='archived_ms')",
-            [],
-            |r| r.get(0),
-        )?;
-        if !has_archive {
-            tx.execute(
-                "ALTER TABLE cards ADD COLUMN archived_ms INTEGER NOT NULL DEFAULT 0",
-                [],
-            )?;
-        }
-        tx.execute_batch("PRAGMA user_version=4;")?;
-    }
     tx.commit()?;
     Ok(())
 }
