@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
+mod accounts;
 mod anthropic_cache;
 mod parsing;
 mod polling;

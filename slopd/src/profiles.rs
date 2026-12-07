@@ -454,10 +454,74 @@ pub(crate) fn launch_profile(
     })
 }
 
-/// The default profile's login for an app, for readers that find no configured one.
-pub(crate) fn default_credentials(app_name: &str) -> Option<PathBuf> {
-    let app = app(app_name)?;
-    Some(root().join(app.name).join(DEFAULT).join(app.credentials))
+/// One account's login among an app's profiles, for usage polling.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Login {
+    /// Stable account identity; the credential path when the login names no account.
+    pub(crate) account: String,
+    /// Profiles logged in to this account, default first.
+    pub(crate) profiles: Vec<String>,
+    /// The login file read for this account: the first profile's.
+    pub(crate) path: PathBuf,
+}
+
+/// Every account an app's profiles are logged in to, the default profile's first. Profiles on
+/// one account share it, so usage is read once per account rather than once per profile.
+pub(crate) fn logins(app_name: &str) -> Vec<Login> {
+    let Some(app) = app(app_name) else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(root().join(app.name)) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| check_name(name).is_ok())
+        .collect();
+    names.sort_by_key(|name| (name != DEFAULT, name.clone()));
+    let mut out: Vec<Login> = Vec::new();
+    for name in names {
+        let profile = root().join(app.name).join(&name);
+        let path = profile.join(app.credentials);
+        if !path.is_file() {
+            continue;
+        }
+        let account =
+            account_of(app, &profile, &path).unwrap_or_else(|| path.to_string_lossy().into_owned());
+        match out.iter_mut().find(|login| login.account == account) {
+            Some(login) => login.profiles.push(name),
+            None => out.push(Login {
+                account,
+                profiles: vec![name],
+                path,
+            }),
+        }
+    }
+    out
+}
+
+/// The account a login belongs to: never its tokens, only the identity the CLI stores.
+fn account_of(app: &App, profile: &Path, credentials: &Path) -> Option<String> {
+    let read = |path: &Path| -> Option<serde_json::Value> {
+        serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
+    };
+    let text = |value: Option<&serde_json::Value>| {
+        value?
+            .as_str()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+    };
+    let login = read(credentials)?;
+    match app.name {
+        "claude" => text(login.pointer("/claudeAiOauth/accountUuid")).or_else(|| {
+            // Older logins keep the account only in the state file.
+            text(read(&profile.join(".claude.json"))?.pointer("/oauthAccount/accountUuid"))
+        }),
+        "codex" => text(login.pointer("/tokens/account_id")),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

@@ -112,8 +112,10 @@ pub(super) fn merge<'a>(
         }
     }
     out.rows = resolve_rows(&out, d);
-    out.rows
-        .retain(|row| !missing_credentials.contains(&row.provider.as_str()));
+    out.rows.retain(|row| {
+        let source = super::rows::account_source(&row.key).unwrap_or_else(|| row.provider.clone());
+        !missing_credentials.contains(&source.as_str())
+    });
     out
 }
 

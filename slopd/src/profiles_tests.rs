@@ -125,36 +125,3 @@ fn an_agent_mounts_its_chosen_profile_and_refuses_a_missing_one() {
     delete("claude", "work").unwrap();
     prepare(&session, &[claude], &environment).unwrap_err();
 }
-
-#[test]
-fn usage_reads_an_override_then_the_default_profile_then_this_computer() {
-    let Some(home) = isolated_home() else { return };
-    let mut daemon = crate::config::Daemon::default();
-    assert_eq!(
-        daemon.claude_credentials_path(),
-        home.join(".claude/.credentials.json")
-    );
-    create(&Table::builtins(), "claude", DEFAULT, false).unwrap();
-    // An empty profile has no login yet.
-    assert_eq!(
-        daemon.claude_credentials_path(),
-        home.join(".claude/.credentials.json")
-    );
-    let login = dir("claude", DEFAULT)
-        .unwrap()
-        .join(".claude/.credentials.json");
-    write(&login, "{}");
-    assert_eq!(daemon.claude_credentials_path(), login);
-    // Settings saved before profiles spell the host default out: still automatic.
-    daemon.claude_credentials = crate::config::DEFAULT_CLAUDE_CREDENTIALS.into();
-    assert_eq!(daemon.claude_credentials_path(), login);
-    daemon.claude_credentials = "/elsewhere/login.json".into();
-    assert_eq!(
-        daemon.claude_credentials_path(),
-        Path::new("/elsewhere/login.json")
-    );
-    assert_eq!(
-        daemon.openai_credentials_path(),
-        home.join(".codex/auth.json")
-    );
-}

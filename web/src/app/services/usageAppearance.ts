@@ -44,6 +44,9 @@ const KNOWN: Readonly<Record<string, string>> = {
 /** Fallbacks for other windows, only so no two rows share an icon. */
 const POOL = ["lightbulb", "gem", "chip", "pulse", "flame"];
 
+/** A further account's window (`claude_session~work`) wears its kind's icon. */
+const baseKey = (key: string) => key.split("~")[0] ?? key;
+
 const slotOf = (id: string | undefined) => usageIcons.find((icon) => icon.id && icon.id === id)?.slot;
 
 /**
@@ -68,7 +71,7 @@ export function usageIconSlots(
   const assign = (batch: readonly string[]) => {
     for (const key of [...batch].sort()) {
       if (assigned.has(key)) continue;
-      let id = choice(key) ?? KNOWN[key];
+      let id = choice(key) ?? choice(baseKey(key)) ?? KNOWN[baseKey(key)];
       while (!id && next < POOL.length) {
         const candidate = POOL[next++]!;
         if (!reserved.has(candidate)) id = candidate;

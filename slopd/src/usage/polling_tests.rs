@@ -175,6 +175,7 @@ async fn polling_laps_preserve_failure_deadlines_and_publish_placeholder_toggles
     // Keep the normal cadence above the Anthropic floor.
     config.daemon.usage_poll_secs = 600;
     let mut pollers = UsagePollers::new();
+    pollers.reconcile(&config.daemon, Instant::now());
     pollers.providers[0].poller.interval = Some(600);
     pollers.providers[0].poller.settle(
         Snapshot::failed(&Snapshot::default(), "offline"),
@@ -340,7 +341,8 @@ async fn missing_credentials_hide_rows_and_restored_credentials_recover_them() {
         },
     );
     let mut provider = Provider {
-        source: "anthropic",
+        source: "anthropic".into(),
+        account: crate::usage::accounts::accounts(&config, "anthropic").remove(0),
         poller: Poller::new("Anthropic", Instant::now()),
         pipeline: poll_anthropic,
     };
@@ -428,6 +430,8 @@ async fn missing_credentials_hide_rows_and_restored_credentials_recover_them() {
 async fn default_configuration_does_not_poll_any_provider() {
     let config = crate::config::Daemon::default();
     let mut pollers = UsagePollers::new();
+    pollers.reconcile(&config, Instant::now());
+    assert!(!pollers.providers.is_empty());
     for provider in &mut pollers.providers {
         provider.pipeline = |_| panic!("disabled polling must not read credentials");
     }

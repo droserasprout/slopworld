@@ -203,3 +203,31 @@ fn enabled_daemon() -> crate::config::Daemon {
     }
     config
 }
+
+#[test]
+fn a_second_account_gets_its_own_rows_and_its_own_staleness() {
+    let first = parse(&serde_json::from_str(REAL).unwrap(), "max".into());
+    let mut second = first.clone();
+    for window in &mut second.windows {
+        window.key.push_str("~work");
+        window.label.push_str(" · work");
+    }
+    let second = Snapshot::failed(&second, "offline");
+    let m = merge(
+        [("anthropic", &first), ("anthropic~work", &second)],
+        &enabled_daemon(),
+    );
+    let row = |key: &str| m.rows.iter().find(|row| row.key == key).unwrap();
+    assert!(!row(CLAUDE_SESSION).stale);
+    assert!(row("claude_session~work").stale);
+    assert!(
+        row("claude_session~work").poll,
+        "polling follows the window kind"
+    );
+    assert_eq!(row("claude_session~work").provider, "anthropic");
+    // Each account's rows stay together, the first account's first.
+    let keys: Vec<&str> = m.rows.iter().map(|row| row.key.as_str()).collect();
+    let last_first = keys.iter().rposition(|key| !key.contains('~')).unwrap();
+    let first_second = keys.iter().position(|key| key.contains('~')).unwrap();
+    assert!(last_first < first_second, "{keys:?}");
+}

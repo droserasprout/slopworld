@@ -87,35 +87,26 @@ fn default_usage_poll() -> u64 {
 }
 
 impl Daemon {
-    /// The Claude login to read usage with: an override, else the default profile's
-    /// (the login agents use), else this computer's own.
+    /// The Claude login a usage poll reads: the override, else this computer's. Usage
+    /// fills the override with each account's profile login (`usage::accounts`).
     pub(crate) fn claude_credentials_path(&self) -> std::path::PathBuf {
-        credentials_path(
-            &self.claude_credentials,
-            DEFAULT_CLAUDE_CREDENTIALS,
-            "claude",
-        )
+        credentials_path(&self.claude_credentials, DEFAULT_CLAUDE_CREDENTIALS)
     }
 
-    /// The Codex login to read usage with; see [`Self::claude_credentials_path`].
+    /// The Codex login a usage poll reads; see [`Self::claude_credentials_path`].
     pub(crate) fn openai_credentials_path(&self) -> std::path::PathBuf {
-        credentials_path(
-            &self.openai_credentials,
-            DEFAULT_OPENAI_CREDENTIALS,
-            "codex",
-        )
+        credentials_path(&self.openai_credentials, DEFAULT_OPENAI_CREDENTIALS)
     }
 }
 
-fn credentials_path(configured: &str, host: &str, app: &str) -> std::path::PathBuf {
-    // Settings saved before profiles spell the host default out; it is no override.
+fn credentials_path(configured: &str, host: &str) -> std::path::PathBuf {
     let configured = configured.trim();
-    if !configured.is_empty() && configured != host {
-        return super::expand(configured).into();
-    }
-    crate::profiles::default_credentials(app)
-        .filter(|profile| profile.exists())
-        .unwrap_or_else(|| super::expand(host).into())
+    super::expand(if configured.is_empty() {
+        host
+    } else {
+        configured
+    })
+    .into()
 }
 
 impl Default for Daemon {

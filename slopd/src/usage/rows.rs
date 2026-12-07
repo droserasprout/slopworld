@@ -32,7 +32,9 @@ pub fn catalog() -> Vec<CatalogEntry> {
     .collect()
 }
 
+/// The provider a window key belongs to, whichever account it was read for.
 pub(super) fn source_for_key(key: &str) -> Option<&'static str> {
+    let key = super::accounts::base(key);
     if key.starts_with("claude_") {
         Some("anthropic")
     } else if key.starts_with("openai_") {
@@ -42,12 +44,18 @@ pub(super) fn source_for_key(key: &str) -> Option<&'static str> {
     }
 }
 
+/// The source (provider and account) a window key was read for: `anthropic~work`.
+pub(super) fn account_source(key: &str) -> Option<String> {
+    source_for_key(key).map(|provider| format!("{provider}{}", super::accounts::suffix(key)))
+}
+
+/// Polling settings are per window kind and apply to every account.
 pub(super) fn item_enabled(d: &crate::config::Daemon, source: &str, key: &str) -> bool {
-    if source_for_key(key) != Some(source) {
+    if source_for_key(key) != Some(super::accounts::base(source)) {
         return false;
     }
     d.usage_items
-        .get(key)
+        .get(super::accounts::base(key))
         .map(|item| item.poll)
         .unwrap_or(false)
 }
@@ -56,17 +64,35 @@ pub(super) fn item_enabled(d: &crate::config::Daemon, source: &str, key: &str) -
 pub(super) fn provider_enabled(d: &crate::config::Daemon, source: &str) -> bool {
     d.usage_items
         .iter()
-        .any(|(key, item)| source_for_key(key) == Some(source) && item.poll)
+        .any(|(key, item)| source_for_key(key) == Some(super::accounts::base(source)) && item.poll)
 }
 
 pub(super) fn resolved_catalog(windows: &[Window]) -> Vec<CatalogEntry> {
     let mut entries = catalog();
+    // Further accounts in the order they were read, so each one's rows stay together.
+    let mut accounts: Vec<&str> = Vec::new();
+    for window in windows {
+        let suffix = super::accounts::suffix(&window.key);
+        if !suffix.is_empty() && !accounts.contains(&suffix) {
+            accounts.push(suffix);
+        }
+    }
     for window in windows {
         if entries.iter().any(|entry| entry.key == window.key) {
             continue;
         }
         let provider = source_for_key(&window.key).unwrap_or("unknown");
-        let rank = entries.iter().map(|entry| entry.rank).max().unwrap_or(0) + 1;
+        // Another account's rows follow the first account's, in the same order.
+        let base = super::accounts::base(&window.key);
+        let account = accounts
+            .iter()
+            .position(|suffix| *suffix == super::accounts::suffix(&window.key));
+        let rank = match (entries.iter().find(|entry| entry.key == base), account) {
+            (Some(entry), Some(account)) => {
+                entry.rank + 1000 * i32::try_from(account + 1).unwrap_or(i32::MAX / 1000 - 1)
+            }
+            _ => entries.iter().map(|entry| entry.rank).max().unwrap_or(0) + 1,
+        };
         entries.push(CatalogEntry {
             key: window.key.clone(),
             label: window.label.clone(),
@@ -94,18 +120,16 @@ pub(super) fn resolve_rows(snapshot: &Snapshot, d: &crate::config::Daemon) -> Ve
         // OpenAI free plan reports its weekly window in `primary_window` and does not have a
         // session window. Keep placeholders only while that provider has supplied no usable
         // windows at all (usually because its first poll failed).
+        let source = account_source(&entry.key).unwrap_or_else(|| entry.provider.clone());
         if window.is_none()
             && snapshot
                 .windows
                 .iter()
-                .any(|window| source_for_key(&window.key) == Some(entry.provider.as_str()))
+                .any(|window| account_source(&window.key).as_deref() == Some(source.as_str()))
         {
             continue;
         }
-        let stale = snapshot
-            .failed_sources
-            .iter()
-            .any(|source| source == &entry.provider);
+        let stale = snapshot.failed_sources.contains(&source);
         rows.push(UsageRow {
             key: entry.key.clone(),
             label: window

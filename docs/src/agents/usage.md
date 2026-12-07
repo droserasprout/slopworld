@@ -4,16 +4,17 @@ SlopWorld can poll Claude and Codex subscription limits.
 
 ## Credentials
 
-Usage is read with the login of the app's `default` profile (**Settings > Storage**),
-re-read each poll, or with this computer's own login when that profile has none:
+Usage is read for every account a Claude Code or Codex profile is logged in to
+(**Settings > Storage**), re-reading the login each poll. Profiles on the same account
+(Claude's account UUID, Codex's account ID) share one reading. The first account,
+the `default` profile's when it is logged in, keeps the usual rows; each further
+account adds its own rows, labelled with its profile names. Polling settings apply
+to every account.
 
-| Provider | Login |
-| --- | --- |
-| Anthropic | `.claude/.credentials.json` in the profile, else `~/.claude/.credentials.json` |
-| OpenAI / Codex | `.codex/auth.json` in the profile, else `~/.codex/auth.json` |
-
-`claude_credentials` and `openai_credentials` under `[daemon]` in the settings file
-override the path. Polling only reads the login; it never refreshes or writes it.
+With no profile logged in, this computer's own login is read instead:
+`~/.claude/.credentials.json` and `~/.codex/auth.json`. `claude_credentials` and
+`openai_credentials` under `[daemon]` in the settings file pin one file instead.
+Polling only reads logins; it never refreshes or writes them.
 
 ## Usage polling
 

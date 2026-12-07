@@ -1,5 +1,6 @@
 //! Provider execution and credential watching; schedule owns policy, publication owns views.
 use super::Snapshot;
+use super::accounts::{Account, accounts, claim, settings_for};
 use super::providers::{
     ProviderError, ProviderPipeline, credentials_missing, poll_anthropic, poll_openai,
 };
@@ -9,10 +10,18 @@ use super::schedule::{Poller, filter_snapshot};
 use std::time::{Duration, Instant, SystemTime};
 
 struct Provider {
-    source: &'static str,
+    /// `anthropic`, or `anthropic~work` for a further account.
+    source: String,
+    account: Account,
     poller: Poller,
     pipeline: ProviderPipeline,
 }
+
+/// The providers and how to read them; each account of one gets its own poller.
+const PROVIDERS: [(&str, &str, ProviderPipeline); 2] = [
+    ("anthropic", "Anthropic", poll_anthropic),
+    ("openai", "OpenAI", poll_openai),
+];
 
 fn preserve_parse_failure(previous: &Snapshot, parsed: Snapshot) -> Snapshot {
     if parsed.ok {
@@ -76,8 +85,9 @@ async fn poll_one(provider: &mut Provider, d: &crate::config::Daemon, now: Insta
     let mut prev = provider.poller.snap.clone();
     // A restored credential makes retained values visible even if the request then fails.
     prev.credentials_missing = false;
-    let config = d.clone();
+    let config = settings_for(d, &provider.source, &provider.account);
     let pipeline = provider.pipeline;
+    let account = provider.account.clone();
     let (next, asked) = settle_join(
         &provider.poller.snap,
         tokio::task::spawn_blocking(move || match pipeline(&config) {
@@ -90,12 +100,15 @@ async fn poll_one(provider: &mut Provider, d: &crate::config::Daemon, now: Insta
                 let asked = e.retry_after;
                 (Snapshot::failed(&prev, e), asked)
             }
-            Ok(parsed) => (preserve_parse_failure(&prev, parsed), None),
+            Ok(mut parsed) => {
+                claim(&mut parsed, &account);
+                (preserve_parse_failure(&prev, parsed), None)
+            }
         })
         .await,
     );
 
-    let next = filter_snapshot(&mut provider.poller, next, d, provider.source, now);
+    let next = filter_snapshot(&mut provider.poller, next, d, &provider.source, now);
     let transition = provider.poller.settle(next, asked, base, Instant::now());
     report_poll(provider.poller.who, &mut provider.poller.snap, transition);
 }
@@ -107,42 +120,56 @@ const LOOK: Duration = Duration::from_secs(30);
 /// Provider polling state; application owns the background loop and publication.
 /// Log errors without logging each successful poll.
 pub(crate) struct UsagePollers {
-    providers: [Provider; 2],
+    providers: Vec<Provider>,
     anthropic_creds_stamp: Option<Option<SystemTime>>,
 }
 
 impl UsagePollers {
     pub(crate) fn new() -> Self {
-        let now = Instant::now();
         Self {
-            providers: [
-                Provider {
-                    source: "anthropic",
-                    poller: Poller::new("Anthropic", now),
-                    pipeline: poll_anthropic,
-                },
-                Provider {
-                    source: "openai",
-                    poller: Poller::new("OpenAI", now),
-                    pipeline: poll_openai,
-                },
-            ],
+            providers: Vec::new(),
             anthropic_creds_stamp: None,
+        }
+    }
+
+    /// One poller per account now logged in; an account that stays keeps its schedule.
+    fn reconcile(&mut self, d: &crate::config::Daemon, now: Instant) {
+        let mut previous = std::mem::take(&mut self.providers);
+        for (source, who, pipeline) in PROVIDERS {
+            for account in accounts(d, source) {
+                let kept = previous
+                    .iter()
+                    .position(|provider| provider.source == account.source)
+                    .map(|at| previous.swap_remove(at));
+                self.providers.push(match kept {
+                    Some(mut provider) => {
+                        provider.account = account;
+                        provider
+                    }
+                    None => Provider {
+                        source: account.source.clone(),
+                        account,
+                        poller: Poller::new(who, now),
+                        pipeline,
+                    },
+                });
+            }
         }
     }
 
     pub(crate) async fn poll_once(&mut self, d: &crate::config::Daemon) -> (Snapshot, Duration) {
         let now = Instant::now();
+        self.reconcile(d, now);
         for provider in &mut self.providers {
             if provider.source == "anthropic" {
                 watch_anthropic_stamp(
-                    d,
+                    &settings_for(d, &provider.source, &provider.account),
                     &mut provider.poller,
                     &mut self.anthropic_creds_stamp,
                     now,
                 );
             }
-            if let Some(interval) = provider.poller.prepare(d, provider.source, now) {
+            if let Some(interval) = provider.poller.prepare(d, &provider.source, now) {
                 poll_one(provider, d, now, interval).await;
             }
         }
@@ -151,20 +178,20 @@ impl UsagePollers {
         let mut out = merge(
             self.providers
                 .iter()
-                .map(|provider| (provider.source, &provider.poller.snap)),
+                .map(|provider| (provider.source.as_str(), &provider.poller.snap)),
             d,
         );
         out.source_poll_secs = self
             .providers
             .iter()
-            .filter(|provider| provider_enabled(d, provider.source))
-            .filter_map(|provider| Some((provider.source.to_owned(), provider.poller.interval?)))
+            .filter(|provider| provider_enabled(d, &provider.source))
+            .filter_map(|provider| Some((provider.source.clone(), provider.poller.interval?)))
             .collect();
 
         let due = self
             .providers
             .iter()
-            .filter(|provider| provider_enabled(d, provider.source))
+            .filter(|provider| provider_enabled(d, &provider.source))
             .map(|provider| provider.poller.due)
             .min();
 
