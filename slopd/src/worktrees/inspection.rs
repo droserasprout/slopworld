@@ -109,9 +109,10 @@ pub(super) async fn contains_submodules(path: &Path) -> Result<bool> {
 /// Project observed failures without changing the durable record.
 pub(crate) async fn inspect(w: &mut Worktree) -> (String, String) {
     let path = Path::new(&w.path);
+    // Boxed so joining both children does not double every caller's future.
     let (head, branch) = tokio::join!(
-        git(path, &["rev-parse", "--verify", "HEAD"]),
-        git(path, &["symbolic-ref", "--quiet", "--short", "HEAD"]),
+        Box::pin(git(path, &["rev-parse", "--verify", "HEAD"])),
+        Box::pin(git(path, &["symbolic-ref", "--quiet", "--short", "HEAD"])),
     );
     let (head, branch) = (head.unwrap_or_default(), branch.unwrap_or_default());
     // Keep interrupted requests visible for inspection during this daemon run.

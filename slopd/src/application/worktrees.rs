@@ -82,7 +82,7 @@ impl<'a> Coordinator<'a> {
         // them one after another. `buffered` keeps the catalog order.
         let inspected: Vec<_> = futures::stream::iter(rows)
             .map(|mut w| async move {
-                let (branch, head) = Box::pin(crate::worktrees::inspection::inspect(&mut w)).await;
+                let (branch, head) = crate::worktrees::inspection::inspect(&mut w).await;
                 (w, branch, head)
             })
             .buffered(INSPECTION_CONCURRENCY)
