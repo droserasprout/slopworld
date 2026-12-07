@@ -389,14 +389,12 @@ impl SessionRuntime {
                     if self.paste(&target.name, text).await.is_err() {
                         return Admission::Retry;
                     }
-                    let enter = vec!["Enter".into()];
-                    self.capture_title_keys(&target.name, &enter, false).await;
                     self.queue_input(&target.name, Input::Gap(DELIVERY_ENTER_GAP))
                         .await;
                     self.queue_input(
                         &target.name,
                         Input::Keys {
-                            keys: enter,
+                            keys: vec!["Enter".into()],
                             literal: false,
                         },
                     )

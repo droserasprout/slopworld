@@ -5,13 +5,10 @@ use crate::session::{AgentLifetime, SessionRole};
 async fn due_output_reaches_the_screen_for_watched_and_unwatched_panes() {
     for watched in [false, true] {
         let manager = crate::session::test_manager(Config::default());
-        let mut live = Live::new(
-            SessionCfg {
-                name: "agent".into(),
-                ..Default::default()
-            },
-            TitleCapture::default(),
-        );
+        let mut live = Live::new(SessionCfg {
+            name: "agent".into(),
+            ..Default::default()
+        });
         live.role = SessionRole::Agent(AgentLifetime::Temporary);
         manager.live.write().await.insert("agent".into(), live);
         let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
@@ -59,13 +56,10 @@ async fn due_output_reaches_the_screen_for_watched_and_unwatched_panes() {
 #[tokio::test]
 async fn subscription_during_render_leaves_a_clean_tick_pending_for_each_reader() {
     let manager = crate::session::test_manager(Config::default());
-    let mut live = Live::new(
-        SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut live = Live::new(SessionCfg {
+        name: "agent".into(),
+        ..Default::default()
+    });
     live.role = SessionRole::Agent(AgentLifetime::Temporary);
     manager.live.write().await.insert("agent".into(), live);
     let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
@@ -244,13 +238,10 @@ fn completed_pager_pages_publish_during_continuous_scrolling() {
 async fn managed_pager_control_loop_publishes_completed_pages_before_new_clears() {
     let manager = crate::session::test_manager(Config::default());
     let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
-    let mut row = Live::new(
-        SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut row = Live::new(SessionCfg {
+        name: "agent".into(),
+        ..Default::default()
+    });
     row.role = SessionRole::HostAction;
     row.launch.intent = "diff".into();
     row.capture.emu = Some(emu.clone());
@@ -291,13 +282,10 @@ async fn managed_pager_control_loop_publishes_completed_pages_before_new_clears(
 async fn completed_pager_page_publishes_before_feeding_a_queued_clear() {
     let manager = crate::session::test_manager(Config::default());
     let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
-    let mut row = Live::new(
-        SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut row = Live::new(SessionCfg {
+        name: "agent".into(),
+        ..Default::default()
+    });
     row.role = SessionRole::Agent(AgentLifetime::Temporary);
     row.capture.emu = Some(emu.clone());
     manager.live.write().await.insert("agent".into(), row);
@@ -423,13 +411,10 @@ async fn expired_redraw_timer_consumes_queued_rows_before_publishing() {
     for split_chunks in [false, true] {
         let manager = crate::session::test_manager(Config::default());
         let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
-        let mut row = Live::new(
-            SessionCfg {
-                name: "agent".into(),
-                ..Default::default()
-            },
-            TitleCapture::default(),
-        );
+        let mut row = Live::new(SessionCfg {
+            name: "agent".into(),
+            ..Default::default()
+        });
         row.role = SessionRole::Agent(AgentLifetime::Temporary);
         row.capture.emu = Some(emu.clone());
         manager.live.write().await.insert("agent".into(), row);
@@ -829,13 +814,10 @@ async fn exit_and_eof_flush_output_received_before_the_last_draw() {
     for exit in [false, true] {
         let manager = crate::session::test_manager(Config::default());
         let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
-        let mut row = Live::new(
-            SessionCfg {
-                name: "agent".into(),
-                ..Default::default()
-            },
-            TitleCapture::default(),
-        );
+        let mut row = Live::new(SessionCfg {
+            name: "agent".into(),
+            ..Default::default()
+        });
         row.role = SessionRole::Agent(AgentLifetime::Temporary);
         row.capture.emu = Some(emu.clone());
         manager.live.write().await.insert("agent".into(), row);
@@ -865,13 +847,10 @@ async fn exit_and_eof_flush_output_received_before_the_last_draw() {
 async fn osc52_is_published_once_for_watched_current_readers_including_on_exit() {
     let manager = crate::session::test_manager(Config::default());
     let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
-    let mut row = Live::new(
-        SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut row = Live::new(SessionCfg {
+        name: "agent".into(),
+        ..Default::default()
+    });
     row.run_id = 7;
     row.capture.emu = Some(emu.clone());
     manager.live.write().await.insert("agent".into(), row);

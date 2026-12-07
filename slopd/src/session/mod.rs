@@ -19,7 +19,6 @@ pub(crate) use launch::{
     ExecutionSource, HostLifetime, LaunchContent, LaunchDestination, LaunchOptions, LaunchRequest,
 };
 pub(crate) use launch::{LaunchContext, ReaderContext};
-mod title;
 mod title_pushes;
 mod validation;
 mod view;
@@ -76,7 +75,6 @@ pub use view::{
 use crate::emu::strip_sgr;
 use input::merge_input;
 pub(crate) use input::{Input, QueuedInput};
-use title::{TitleAction, TitleCapture, TitleRequest, TitleSettings};
 pub(crate) use validation::check_name;
 pub(crate) use validation::name_slug;
 use validation::{free_name, free_project_name, slug};
@@ -84,7 +82,7 @@ use validation::{free_name, free_project_name, slug};
 #[cfg(test)]
 use input::INPUT_BATCH;
 
-use crate::config::{Config, NetworkMode, ProjectCfg, SessionCfg, TitlePolicy, expand};
+use crate::config::{Config, NetworkMode, ProjectCfg, SessionCfg, expand};
 use crate::emu::{Frame, SessionEmu};
 use crate::tmux::Tmux;
 
@@ -133,7 +131,6 @@ struct Live {
     input: LiveInput,
     // Prevent stale startup input from reaching a replacement process with the same name.
     run_id: u64,
-    title: TitleCapture,
 }
 
 /// Emulator and the reader task that owns it.
@@ -162,7 +159,7 @@ struct LiveInput {
 
 impl Live {
     /// A configured session before any process or terminal reader is attached.
-    fn new(cfg: SessionCfg, title: TitleCapture) -> Self {
+    fn new(cfg: SessionCfg) -> Self {
         Self {
             cfg,
             launch: LaunchContext::default(),
@@ -184,7 +181,6 @@ impl Live {
             capture: LiveCapture::default(),
             input: LiveInput::default(),
             run_id: 0,
-            title,
         }
     }
     // Initial grid until a client supplies its panel dimensions.

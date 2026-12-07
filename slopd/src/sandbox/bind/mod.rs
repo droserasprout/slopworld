@@ -122,7 +122,6 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
             mounts,
             presets,
             agent_shell,
-            agent_argv: &agent_argv,
             environment: host_environment,
         },
     );
@@ -168,7 +167,6 @@ struct EnvArgs<'a> {
     mounts: &'a [ResolvedMount],
     presets: &'a [&'a SandboxPreset],
     agent_shell: &'a str,
-    agent_argv: &'a [String],
     environment: &'a crate::desktop::Environment,
 }
 

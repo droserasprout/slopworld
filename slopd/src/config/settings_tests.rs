@@ -64,14 +64,14 @@ fn root_replacement_retains_workspace_and_redacted_secret() {
 #[test]
 fn patch_preserves_omission_and_applies_explicit_empty_false_and_zero() {
     let old = workspace();
-    let text = "[daemon]\nbind = '127.0.0.1:7717'\ntoken = 'secret'\ntitle_min_chars = 9\n[daemon.usage_items.claude]\npoll = true\n[extension]\nkeep = 'yes'\nflag = true\ncount = 5\nitems = ['a']\n";
+    let text = "[daemon]\nbind = '127.0.0.1:7717'\ntoken = 'secret'\nusage_poll_secs = 9\n[daemon.usage_items.claude]\npoll = true\n[extension]\nkeep = 'yes'\nflag = true\ncount = 5\nitems = ['a']\n";
     let patch =
-        toml::from_str("[daemon]\ntoken = ''\ntitle_min_chars = 0\n[daemon.usage_items.claude]\npoll = false\n[extension]\nflag = false\ncount = 0\nitems = []\n")
+        toml::from_str("[daemon]\ntoken = ''\nusage_poll_secs = 0\n[daemon.usage_items.claude]\npoll = false\n[extension]\nflag = false\ncount = 0\nitems = []\n")
             .unwrap();
     let prepared = document::patch(&old, text, patch).unwrap();
     let raw: toml::Value = toml::from_str(&prepared.text).unwrap();
     assert_eq!(prepared.candidate.daemon.token, "");
-    assert_eq!(prepared.candidate.daemon.title_min_chars, 0);
+    assert_eq!(prepared.candidate.daemon.usage_poll_secs, 0);
     assert!(!prepared.candidate.daemon.usage_items["claude"].poll);
     assert_eq!(raw["extension"]["keep"].as_str(), Some("yes"));
     assert_eq!(raw["extension"]["flag"].as_bool(), Some(false));
@@ -99,7 +99,7 @@ fn unrelated_patch_persists_the_startup_clamp_but_a_patched_oversized_interval_i
     let mut old = workspace();
     old.daemon.usage_poll_secs = max;
     let text = "[daemon]\nbind = '127.0.0.1:7717'\ntoken = 'secret'\nusage_poll_secs = 99999999999\n[daemon.usage_items.claude]\ninterval_secs = 99999999999\n";
-    let patch = toml::from_str("[daemon]\ntitle_min_chars = 3\n").unwrap();
+    let patch = toml::from_str("[daemon]\nclaude_credentials = '/c'\n").unwrap();
     let prepared = document::patch(&old, text, patch).unwrap();
     crate::config::validate_config(&prepared.candidate).unwrap();
     assert_eq!(prepared.candidate.daemon.usage_poll_secs, max);
@@ -109,7 +109,7 @@ fn unrelated_patch_persists_the_startup_clamp_but_a_patched_oversized_interval_i
     );
     let saved: Settings = toml::from_str(&prepared.text).unwrap();
     assert_eq!(saved.daemon.usage_poll_secs, max);
-    assert_eq!(saved.daemon.title_min_chars, 3);
+    assert_eq!(saved.daemon.claude_credentials, "/c");
     let oversized = toml::from_str("[daemon]\nusage_poll_secs = 99999999999\n").unwrap();
     let prepared = document::patch(&old, text, oversized).unwrap();
     assert!(crate::config::validate_config(&prepared.candidate).is_err());

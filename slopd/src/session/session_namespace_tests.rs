@@ -91,7 +91,7 @@ impl CollisionFixture {
             ReservedName::StoppedShell | ReservedName::TmuxOnly => None,
         };
         if let Some(role) = role {
-            let mut live = Live::new(session.clone(), TitleCapture::default());
+            let mut live = Live::new(session.clone());
             live.role = role;
             manager.live.write().await.insert("reserved".into(), live);
         }

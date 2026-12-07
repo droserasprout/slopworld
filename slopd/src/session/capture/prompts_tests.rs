@@ -23,7 +23,7 @@ async fn fixture() -> (Arc<SessionRuntime>, mpsc::UnboundedReceiver<QueuedInput>
         ..Default::default()
     });
     let (tx, rx) = mpsc::unbounded_channel();
-    let mut live = Live::new(session, TitleCapture::default());
+    let mut live = Live::new(session);
     live.state = State::Working;
     live.input.sender = Some(tx);
     manager.live.write().await.insert("agent".into(), live);

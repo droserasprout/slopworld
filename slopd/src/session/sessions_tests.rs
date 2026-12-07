@@ -126,7 +126,7 @@ async fn rename_fixture(running: bool) -> (Arc<SessionRuntime>, std::path::PathB
         .live
         .write()
         .await
-        .insert("old".into(), Live::new(session, TitleCapture::default()));
+        .insert("old".into(), Live::new(session));
     if running {
         assert!(manager.spawn_reader("old").await.unwrap());
         assert_rename_input(&manager, "old", "before-rename").await;
@@ -436,14 +436,11 @@ async fn session_and_project_targets_resolve_from_config_temp_and_host_state() {
     assert_eq!(resolved.name, temporary.name);
     assert_eq!(resolved.dir, temporary.dir);
 
-    let mut host = Live::new(
-        SessionCfg {
-            name: "host-shell".into(),
-            project: "gone".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut host = Live::new(SessionCfg {
+        name: "host-shell".into(),
+        project: "gone".into(),
+        ..Default::default()
+    });
     host.role = SessionRole::HostAction;
     host.host_path = "/tmp/remembered".into();
     manager.live.write().await.insert("host-shell".into(), host);
@@ -461,13 +458,10 @@ async fn session_and_project_targets_resolve_from_config_temp_and_host_state() {
 #[tokio::test]
 async fn retick_moves_a_quiet_working_session_to_idle() {
     let manager = crate::session::test_manager(Config::default());
-    let mut live = Live::new(
-        SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut live = Live::new(SessionCfg {
+        name: "agent".into(),
+        ..Default::default()
+    });
     live.state = State::Working;
     live.state_since = 0;
     live.last_change = 0;
@@ -518,14 +512,11 @@ async fn views_resolve_current_projects_before_temporary_fallbacks() {
         );
     }
     for name in ["repo", "scratch", "missing"] {
-        let mut row = Live::new(
-            SessionCfg {
-                name: name.into(),
-                project: name.into(),
-                ..Default::default()
-            },
-            TitleCapture::default(),
-        );
+        let mut row = Live::new(SessionCfg {
+            name: name.into(),
+            project: name.into(),
+            ..Default::default()
+        });
         if name == "scratch" {
             row.role = SessionRole::HostAction;
         }
@@ -577,23 +568,17 @@ async fn views_keep_host_paths_and_sort_by_session_name() {
         }],
         ..Default::default()
     };
-    let mut agent = Live::new(
-        SessionCfg {
-            name: "agent".into(),
-            label: Some("Agent label".into()),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut agent = Live::new(SessionCfg {
+        name: "agent".into(),
+        label: Some("Agent label".into()),
+        ..Default::default()
+    });
     agent.state = State::Working;
     agent.seq = 4;
-    let mut host = Live::new(
-        SessionCfg {
-            name: "z-shell".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut host = Live::new(SessionCfg {
+        name: "z-shell".into(),
+        ..Default::default()
+    });
     host.role = SessionRole::HostAction;
     host.process_running = true;
     host.host_path = "/tmp/host-cwd".into();
@@ -614,15 +599,9 @@ async fn views_keep_host_paths_and_sort_by_session_name() {
 }
 
 #[tokio::test]
-async fn manual_labels_count_unicode_characters_clear_and_invalidate_pending_titles() {
+async fn manual_labels_count_unicode_characters_and_clear() {
     let manager = metadata_fixture().await;
     for name in ["agent", "shell"] {
-        let request = {
-            let mut live = manager.live.write().await;
-            let row = live.get_mut(name).unwrap();
-            row.title = TitleCapture::restored(Some("old automatic title".into()));
-            pending_title(&mut row.title)
-        };
         let label = "界".repeat(MAX_MANUAL_LABEL_CHARS);
         manager
             .edits()
@@ -632,10 +611,6 @@ async fn manual_labels_count_unicode_characters_clear_and_invalidate_pending_tit
         {
             let live = manager.live.read().await;
             assert_eq!(live[name].cfg.label.as_deref(), Some(label.as_str()));
-            assert!(!live[name].title.accepts(&request));
-            if name == "shell" {
-                assert!(live[name].title.title().is_none());
-            }
         }
         assert!(
             manager
@@ -670,14 +645,11 @@ async fn manual_labels_count_unicode_characters_clear_and_invalidate_pending_tit
 async fn ephemeral_labels_stay_runtime_only() {
     let manager = metadata_fixture().await;
     let before = std::fs::read(manager.cfg_path()).unwrap();
-    let mut live = Live::new(
-        SessionCfg {
-            name: "worker".into(),
-            project: "repo".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut live = Live::new(SessionCfg {
+        name: "worker".into(),
+        project: "repo".into(),
+        ..Default::default()
+    });
     live.role = SessionRole::Agent(AgentLifetime::Temporary);
     manager.live.write().await.insert("worker".into(), live);
     manager
@@ -702,7 +674,6 @@ async fn failed_label_persistence_keeps_live_and_config_labels_unchanged() {
         .set_label("agent", "Original".into())
         .await
         .unwrap();
-    let request = pending_title(&mut manager.live.write().await.get_mut("agent").unwrap().title);
     let record = manager
         .cfg_path()
         .parent()
@@ -724,7 +695,6 @@ async fn failed_label_persistence_keeps_live_and_config_labels_unchanged() {
         manager.live.read().await["agent"].cfg.label.as_deref(),
         Some("Original")
     );
-    assert!(manager.live.read().await["agent"].title.accepts(&request));
     assert_eq!(
         manager
             .config()
@@ -838,24 +808,6 @@ async fn remove_and_restore_roll_back_private_state_when_config_cannot_be_saved(
         "remember me"
     );
     cleanup_rename_fixture(&manager, root, &socket, &["old"]).await;
-}
-
-fn pending_title(title: &mut TitleCapture) -> TitleRequest {
-    let mut cfg = Config::default();
-    cfg.daemon.agent_titles = TitlePolicy::Always;
-    cfg.daemon.title_min_chars = 0;
-    let session = SessionCfg {
-        command: "codex".into(),
-        ..Default::default()
-    };
-    let settings = TitleSettings::for_session(&cfg, &session, false).unwrap();
-    title.paste("Describe the current work");
-    let Some(TitleAction::Request(request)) =
-        title.capture_keys(&settings, &["Enter".into()], false)
-    else {
-        panic!("expected request")
-    };
-    request
 }
 
 #[tokio::test]
@@ -987,14 +939,11 @@ async fn role_projection_preserves_host_and_worker_wire_flags() {
         ("shell", SessionRole::HostShell),
         ("action", SessionRole::HostAction),
     ] {
-        let mut row = Live::new(
-            SessionCfg {
-                name: name.into(),
-                worker: matches!(role, SessionRole::Agent(_)),
-                ..Default::default()
-            },
-            TitleCapture::default(),
-        );
+        let mut row = Live::new(SessionCfg {
+            name: name.into(),
+            worker: matches!(role, SessionRole::Agent(_)),
+            ..Default::default()
+        });
         row.role = role;
         manager.live.write().await.insert(name.into(), row);
     }
@@ -1021,14 +970,11 @@ async fn host_removal_retires_saved_tabs_and_runtime_actions_without_touching_ag
     };
     let manager = metadata_fixture().await;
     manager.live.write().await.get_mut("shell").unwrap().role = SessionRole::HostShell;
-    let mut action = Live::new(
-        SessionCfg {
-            name: "action".into(),
-            project: "repo".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut action = Live::new(SessionCfg {
+        name: "action".into(),
+        project: "repo".into(),
+        ..Default::default()
+    });
     action.role = SessionRole::HostAction;
     manager.live.write().await.insert("action".into(), action);
     let before = manager.config().await.sessions[0].clone();
@@ -1059,13 +1005,10 @@ async fn reset_rejects_runtime_only_roles_before_stopping_or_mutating_them() {
         SessionRole::HostAction,
         SessionRole::Agent(AgentLifetime::Temporary),
     ] {
-        let mut row = Live::new(
-            SessionCfg {
-                name: "runtime".into(),
-                ..Default::default()
-            },
-            TitleCapture::default(),
-        );
+        let mut row = Live::new(SessionCfg {
+            name: "runtime".into(),
+            ..Default::default()
+        });
         row.role = role;
         row.state = State::Working;
         row.run_id = 42;
@@ -1089,13 +1032,10 @@ async fn reset_rejects_runtime_only_roles_before_stopping_or_mutating_them() {
 async fn reader_metadata_failure_rolls_back_a_pin_but_keeps_an_announced_label() {
     // No tmux session holds this reader, so every metadata write fails.
     let manager = crate::session::test_manager(Config::default());
-    let mut row = Live::new(
-        SessionCfg {
-            name: "reader".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut row = Live::new(SessionCfg {
+        name: "reader".into(),
+        ..Default::default()
+    });
     row.launch.intent = "view".into();
     row.launch.reader.path = "/tmp/file.rs".into();
     manager.live.write().await.insert("reader".into(), row);
@@ -1132,14 +1072,11 @@ async fn project_rename_and_removal_wait_for_unsaved_agents_and_temp_names_stay_
         }],
         ..Default::default()
     });
-    let mut live = Live::new(
-        SessionCfg {
-            name: "w".into(),
-            project: "foo".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut live = Live::new(SessionCfg {
+        name: "w".into(),
+        project: "foo".into(),
+        ..Default::default()
+    });
     live.role = SessionRole::Agent(AgentLifetime::Temporary);
     live.state = State::Working;
     manager.live.write().await.insert("w".into(), live);

@@ -23,7 +23,6 @@ fn task_view(task: crate::tasks::Task) -> wire::Task {
         body: task.body,
         status: task_status_view(task.status).into(),
         note: task.note,
-        summary: task.summary,
         created_ms: task.created_ms,
         updated_ms: task.updated_ms,
         history: task
@@ -140,8 +139,6 @@ pub(crate) async fn create_task(
         .create_task_owned(from, to, q.body, None)
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
-    m.services
-        .spawn_task_summary(m.config_authority.daemon_settings(), task.clone());
     Ok(Proto(wire::TaskResult {
         task: Some(task_view(task)),
     }))

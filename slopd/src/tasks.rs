@@ -54,10 +54,6 @@ pub struct Task {
     pub note: Option<String>,
     /// Accepted updates in commit order, including status-only changes.
     pub history: Vec<TaskUpdate>,
-    /// Optional OpenRouter summary for the compact sidebar.
-    /// The task body remains the source of truth.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub summary: Option<String>,
     pub created_ms: u64,
     pub updated_ms: u64,
     /// Present only when a task owns a worker that the daemon started.
@@ -115,6 +111,6 @@ mod service;
 #[cfg(test)]
 #[path = "tasks_tests.rs"]
 mod tests;
-pub(crate) use service::{BatchResult, TaskStamp, Tasks};
+pub(crate) use service::{BatchResult, Tasks};
 
 pub(crate) mod io;

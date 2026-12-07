@@ -11,13 +11,6 @@ pub const DEFAULT_USAGE_POLL_SECS: u64 = 120;
 pub const DEFAULT_CLAUDE_CREDENTIALS: &str = "~/.claude/.credentials.json";
 /// Codex credential file, expanded when read.
 pub const DEFAULT_OPENAI_CREDENTIALS: &str = "~/.codex/auth.json";
-/// Default model for external titles and summaries.
-pub const DEFAULT_TITLE_MODEL: &str = "google/gemini-3.1-flash-lite";
-/// Minimum prompt length eligible for title generation.
-pub const DEFAULT_TITLE_MIN_CHARS: usize = 0;
-/// Default instruction for external title generation.
-pub const DEFAULT_SUMMARY_PROMPT: &str = "Summarise this prompt in at most 6 words for a session title. Reply with only the title in sentence case, without quotes, punctuation, or commentary. If prompt is too short to summarize - return it verbatim.";
-
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Daemon {
     // Listener and authentication.
@@ -43,26 +36,6 @@ pub struct Daemon {
     /// Codex credential path; reread per request. Credential contents stay off the API.
     #[serde(default = "default_openai_credentials")]
     pub openai_credentials: String,
-
-    // External title and summary generation.
-    /// Opt-in: sends prompt text to OpenRouter. `once` names the first prompt per conversation.
-    #[serde(default)]
-    pub agent_titles: TitlePolicy,
-    /// The OpenRouter model used for automatic agent prompt titles.
-    #[serde(default = "default_title_model")]
-    pub title_model: String,
-    /// Instruction prepended to prompts sent to OpenRouter for session and task summaries.
-    #[serde(default = "default_summary_prompt")]
-    pub summary_prompt: String,
-    /// Minimum prompt length for an external title, in Unicode characters.
-    #[serde(default = "default_title_min_chars")]
-    pub title_min_chars: usize,
-    /// Pi defaults to a title update for every prompt.
-    #[serde(default = "default_pi_title_policy")]
-    pub pi_titles: TitlePolicy,
-    /// `once` summarizes each task once; `never` uses the local sidebar preview.
-    #[serde(default)]
-    pub task_summaries: TitlePolicy,
 
     /// Radio output preference. Empty device follows the selected backend.
     #[serde(default)]
@@ -107,15 +80,6 @@ pub struct UsageItem {
     pub interval_secs: Option<u64>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum TitlePolicy {
-    #[default]
-    Never,
-    Once,
-    Always,
-}
-
 /// Largest accepted usage poll interval, matching the settings client's limit.
 pub(crate) const MAX_USAGE_POLL_SECS: u64 = (1 << 31) - 1;
 
@@ -131,22 +95,6 @@ fn default_openai_credentials() -> String {
     DEFAULT_OPENAI_CREDENTIALS.into()
 }
 
-fn default_title_model() -> String {
-    DEFAULT_TITLE_MODEL.into()
-}
-
-fn default_summary_prompt() -> String {
-    DEFAULT_SUMMARY_PROMPT.into()
-}
-
-fn default_title_min_chars() -> usize {
-    DEFAULT_TITLE_MIN_CHARS
-}
-
-fn default_pi_title_policy() -> TitlePolicy {
-    TitlePolicy::Always
-}
-
 impl Default for Daemon {
     fn default() -> Self {
         Self {
@@ -157,12 +105,6 @@ impl Default for Daemon {
             claude_credentials: default_credentials(),
             openrouter_key_file: String::new(),
             openai_credentials: default_openai_credentials(),
-            agent_titles: TitlePolicy::Never,
-            title_model: default_title_model(),
-            summary_prompt: default_summary_prompt(),
-            title_min_chars: default_title_min_chars(),
-            pi_titles: default_pi_title_policy(),
-            task_summaries: TitlePolicy::Never,
             instructions: InstructionsCfg::default(),
             audio_output: AudioOutputSettings::default(),
         }
@@ -254,12 +196,6 @@ impl std::fmt::Debug for Daemon {
             .field("claude_credentials", &self.claude_credentials)
             .field("openrouter_key_file", &self.openrouter_key_file)
             .field("openai_credentials", &self.openai_credentials)
-            .field("agent_titles", &self.agent_titles)
-            .field("title_model", &self.title_model)
-            .field("summary_prompt", &self.summary_prompt)
-            .field("title_min_chars", &self.title_min_chars)
-            .field("pi_titles", &self.pi_titles)
-            .field("task_summaries", &self.task_summaries)
             .field("audio_output", &self.audio_output)
             .field("instructions", &self.instructions)
             .finish()

@@ -35,7 +35,6 @@ pub(crate) use library::{LibraryMutation, LibraryRuntime};
 pub(crate) mod boards;
 mod maintenance;
 pub(crate) mod startup;
-mod task_summaries;
 pub(crate) mod timers;
 mod usage;
 use crate::tasks::io::TaskStore;
@@ -48,7 +47,6 @@ pub(crate) struct Services {
     tasks: TaskStore,
     pub(crate) boards: boards::Store,
     pub(crate) timers: timers::Timers,
-    pub(crate) title_cache: Arc<crate::title::SummaryCache>,
     pub(crate) catalogs: Arc<catalogs::CatalogState>,
     pub(crate) templates: AgentTemplates,
     pub(crate) client_preferences: client_preferences::Store,
@@ -73,10 +71,7 @@ impl Services {
             &config.join("config.toml"),
         ))
         .await?;
-        let cache = Arc::new(crate::title::SummaryCache::load(crate::title::cache_path(
-            &config.join("config.toml"),
-        )));
-        let mut services = Self::new(data, tasks, cache, tmux, 256, templates);
+        let mut services = Self::new(data, tasks, tmux, 256, templates);
         services.client_preferences = client_preferences::Store::new(
             config.join("client-preferences.json"),
             services.events.clone(),
@@ -88,7 +83,6 @@ impl Services {
     pub(crate) fn new(
         data: &std::path::Path,
         tasks: TaskStore,
-        title_cache: Arc<crate::title::SummaryCache>,
         tmux: crate::tmux::Tmux,
         event_capacity: usize,
         templates: AgentTemplates,
@@ -96,7 +90,6 @@ impl Services {
         let events = EventPublisher::new(event_capacity);
         Self {
             tasks,
-            title_cache,
             boards: boards::Store::new(data.join("boards.sqlite3")),
             timers: timers::Timers::new(data.join("timer-state.json")),
             catalogs: Arc::new(catalogs::CatalogState::new(None, None)),
@@ -121,14 +114,9 @@ impl Services {
         crate::session::RuntimeServices {
             tasks: self.tasks.clone(),
             events: self.events.clone(),
-            title_cache: self.title_cache.clone(),
             #[cfg(test)]
             application: self.clone(),
         }
-    }
-
-    pub(crate) fn tasks(&self, lease: impl Send + 'static) -> crate::tasks::io::TaskIo {
-        self.tasks.access(lease)
     }
 
     pub(crate) fn subscribe(&self) -> broadcast::Receiver<Arc<EventMessage>> {

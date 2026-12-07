@@ -93,7 +93,6 @@ pub(crate) fn reset_process_state(live: &mut Live) {
     live.bell = false;
     live.screen = None;
     live.capture.emu = None;
-    live.title.reset();
     live.capture.reader_token = None;
     live.capture.retry_at = None;
     live.activity_at = None;
@@ -193,7 +192,6 @@ impl SessionRuntime {
         }
 
         self.clear_activity(&plan.name).await;
-        self.clear_latest_title(&plan.name);
         let outcome = if let Some(failure) = plan.worker_failure {
             self.commit_worker_failure(failure).await
         } else {
@@ -215,10 +213,6 @@ impl SessionRuntime {
         outcome.map_err(|error| {
             error.context("session cleanup completed; worker task outcome is pending persistence and will be retried")
         })
-    }
-
-    pub(in crate::session) fn clear_latest_title(&self, name: &str) {
-        self.title_cache.clear_latest(name);
     }
 }
 
@@ -249,7 +243,6 @@ impl SessionRuntime {
             self.forget_scroll(name);
             self.announce_sessions().await;
             self.clear_activity(name).await;
-            self.clear_latest_title(name);
         }
         Ok(())
     }

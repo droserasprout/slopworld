@@ -261,7 +261,7 @@ impl SessionRuntime {
         }
 
         let mut effects = FrameEffects::default();
-        // A label or summary hides terminal title animation from the session list.
+        // A label hides terminal title animation from the session list.
         let shown_before = delta
             .title_moved
             .then(|| super::super::views::shown_title(l).to_owned());

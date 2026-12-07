@@ -24,12 +24,6 @@ pub(crate) struct BatchFailure {
     pub error: String,
 }
 
-#[derive(Clone)]
-pub(crate) struct TaskStamp {
-    id: String,
-    incarnation: u64,
-}
-
 /// Worker-exit handling recognizes this note.
 const REOPEN_NOTE: &str = "Reopened by a follow-up.";
 
@@ -192,7 +186,6 @@ impl Tasks {
                 status: Status::Queued,
                 note: None,
                 history: Vec::new(),
-                summary: None,
                 created_ms: now,
                 updated_ms: now,
                 worker,
@@ -380,51 +373,6 @@ impl Tasks {
         self.persist(plan.apply(sender, note), order)
     }
 
-    pub(crate) fn stamp(&self, task: &Task) -> Option<TaskStamp> {
-        self.by_id
-            .get(&task.id)
-            .filter(|e| {
-                e.task.created_ms == task.created_ms
-                    && e.task.body == task.body
-                    && e.task.from_id == task.from_id
-                    && e.task.to_id == task.to_id
-            })
-            .map(|e| TaskStamp {
-                id: task.id.clone(),
-                incarnation: e.incarnation,
-            })
-    }
-    pub(crate) fn set_summary_checked(
-        &mut self,
-        stamp: &TaskStamp,
-        summary: &str,
-    ) -> Result<Option<Task>> {
-        let Some(entry) = self
-            .by_id
-            .get(&stamp.id)
-            .filter(|e| e.incarnation == stamp.incarnation && e.task.summary.is_none())
-        else {
-            return Ok(None);
-        };
-        let mut task = entry.task.clone();
-        let order = entry.order;
-        if summary.trim().is_empty() {
-            return Ok(Some(task));
-        }
-        task.summary = Some(summary.trim().into());
-        self.persist(task, order).map(Some)
-    }
-    #[cfg(test)]
-    pub(crate) fn set_summary(&mut self, id: &str, summary: &str) -> Result<Option<Task>> {
-        let Some(entry) = self.by_id.get(id) else {
-            return Ok(None);
-        };
-        let stamp = TaskStamp {
-            id: id.into(),
-            incarnation: entry.incarnation,
-        };
-        self.set_summary_checked(&stamp, summary)
-    }
     pub(crate) fn fail_worker(
         &mut self,
         id: &str,

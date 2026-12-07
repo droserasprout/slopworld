@@ -151,17 +151,6 @@ impl TaskIo {
         let who = who.to_owned();
         self.run(move |tasks| tasks.prune(&who, all)).await
     }
-    pub(crate) async fn summary_stamp(self, task: Task) -> Result<Option<crate::tasks::TaskStamp>> {
-        self.run(move |tasks| Ok(tasks.stamp(&task))).await
-    }
-    pub(crate) async fn set_summary_checked(
-        self,
-        stamp: crate::tasks::TaskStamp,
-        summary: String,
-    ) -> Result<Option<Task>> {
-        self.run(move |tasks| tasks.set_summary_checked(&stamp, &summary))
-            .await
-    }
     pub(crate) async fn fail_worker_async(
         self,
         id: &str,

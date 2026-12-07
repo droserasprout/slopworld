@@ -238,7 +238,6 @@ pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) -> Vec<String> {
         mounts,
         presets,
         agent_shell,
-        agent_argv,
         environment,
     } = args;
     push_args(a, &["--setenv", "HOME", home]);
@@ -297,17 +296,6 @@ pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) -> Vec<String> {
     // Use an absolute path because Codex rejects a bare name and falls back to the account shell.
     // Shell errands still use `[defaults] shell`.
     push_args(&mut d, &["--setenv", "SHELL", agent_shell]);
-
-    // slopd captures Pi and Codex prompts before they enter tmux.
-    // Disable the project's Pi title extension in managed sessions.
-    // This prevents duplicate title updates and removes the extension's project-trust and OpenRouter-key requirements.
-    if agent_argv.first().is_some_and(|command| {
-        Path::new(command)
-            .file_name()
-            .is_some_and(|name| name == "pi")
-    }) {
-        push_args(&mut d, &["--setenv", "SLOPWORLD_PI_TITLES", "never"]);
-    }
 
     if let Some(token) = s.daemon_token.as_deref() {
         // Set the agent token after preset values so a preset cannot replace it with the root token.

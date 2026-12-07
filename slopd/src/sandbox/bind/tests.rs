@@ -872,29 +872,6 @@ fn agent_shell_overrides_the_host_shell() {
 }
 
 #[test]
-fn pi_extension_is_disabled_when_daemon_owns_titles() {
-    let mut cfg = Config::default();
-    cfg.daemon.pi_titles = crate::config::TitlePolicy::Once;
-    cfg.daemon.title_model = "test/title-model".into();
-    let s = SessionCfg {
-        name: "pi".into(),
-        project: "p".into(),
-        cmd: Some("pi --model test".into()),
-        ..Default::default()
-    };
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
-    let a = build_argv(&cfg, &s, &p).expect("pi sandbox argv");
-    assert!(
-        a.windows(3)
-            .any(|w| { w[0] == "--setenv" && w[1] == "SLOPWORLD_PI_TITLES" && w[2] == "never" })
-    );
-}
-
-#[test]
 fn the_primary_project_keeps_its_configured_path() {
     let a = argv();
     assert!(

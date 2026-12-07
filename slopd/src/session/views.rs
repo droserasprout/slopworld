@@ -111,13 +111,12 @@ impl SessionRuntime {
     }
 }
 
-/// The listed title: a non-blank label, then the summary, then the terminal's own title.
+/// The listed title: a non-blank label, then the terminal's own title.
 pub(super) fn shown_title(l: &Live) -> &str {
     l.cfg
         .label
         .as_deref()
         .filter(|label| !label.trim().is_empty())
-        .or_else(|| l.title.title())
         .or_else(|| l.screen.as_ref().map(|s| s.title.as_str()))
         .unwrap_or_default()
 }

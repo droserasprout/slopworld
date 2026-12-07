@@ -38,7 +38,7 @@ fn full_record_updates_preserve_siblings_extensions_and_explicit_order() {
         .modified()
         .unwrap();
     let mut text = fs::read_to_string(f.path(&first.id)).unwrap();
-    text.push_str("future = 'retained'\n");
+    text.push_str("future = 'retained'\nsummary = 'retired'\n");
     fs::write(f.path(&first.id), text).unwrap();
     f.tasks = Tasks::load_records(&f.root).unwrap();
     f.tasks
@@ -50,14 +50,13 @@ fn full_record_updates_preserve_siblings_extensions_and_explicit_order() {
             Some("progress".into()),
         )
         .unwrap();
-    f.tasks.set_summary(&first.id, "summary").unwrap();
     f.tasks
         .update("agent", "agent", &first.id, Status::Done, None)
         .unwrap();
     let raw: toml::Value = toml::from_str(&fs::read_to_string(f.path(&first.id)).unwrap()).unwrap();
     assert_eq!(raw["future"].as_str(), Some("retained"));
     assert!(raw.get("note").is_none());
-    assert_eq!(raw["summary"].as_str(), Some("summary"));
+    assert!(raw.get("summary").is_none());
     assert_eq!(fs::read(f.path(&second.id)).unwrap(), sibling);
     assert_eq!(
         fs::metadata(f.path(&second.id))
@@ -116,7 +115,7 @@ fn batches_prevalidate_then_report_exact_partial_commits_and_safe_retry() {
 }
 
 #[test]
-fn stale_summary_and_worker_callbacks_never_recreate_deleted_or_reassigned_tasks() {
+fn stale_worker_callbacks_never_recreate_deleted_or_reassigned_tasks() {
     let mut f = Fixture::new();
     let task = f
         .tasks
@@ -128,7 +127,6 @@ fn stale_summary_and_worker_callbacks_never_recreate_deleted_or_reassigned_tasks
             true,
         )
         .unwrap();
-    let stamp = f.tasks.stamp(&task).unwrap();
     assert!(
         f.tasks
             .fail_worker(&task.id, "different-worker", "exit".into())
@@ -138,37 +136,11 @@ fn stale_summary_and_worker_callbacks_never_recreate_deleted_or_reassigned_tasks
     f.tasks.remove("host", &task.id, true).unwrap();
     assert!(
         f.tasks
-            .set_summary_checked(&stamp, "late")
-            .unwrap()
-            .is_none()
-    );
-    assert!(
-        f.tasks
             .fail_worker(&task.id, "worker", "exit".into())
             .unwrap()
             .is_none()
     );
     assert!(!f.path(&task.id).exists());
-    // Even an explicit fixture reintroduction of identical contents has a new incarnation.
-    f.tasks.persist(task.clone(), f.tasks.next_order).unwrap();
-    assert!(
-        f.tasks
-            .set_summary_checked(&stamp, "stale")
-            .unwrap()
-            .is_none()
-    );
-    let current = f.tasks.stamp(&task).unwrap();
-    f.tasks.set_summary_checked(&current, "accepted").unwrap();
-    assert!(
-        f.tasks
-            .set_summary_checked(&current, "older result")
-            .unwrap()
-            .is_none()
-    );
-    assert_eq!(
-        f.tasks.get("host", &task.id).unwrap().summary.as_deref(),
-        Some("accepted")
-    );
 }
 
 #[test]
@@ -604,7 +576,6 @@ fn cancellation_write_failure_retry_and_stale_cleanup_preserve_history() {
                 Some("latest result".into()),
             )
             .unwrap();
-        let stamp = f.tasks.stamp(&before).unwrap();
         let path = f.path(&task.id);
         let bytes = fs::read(&path).unwrap();
         let fault = crate::paths::fail_writes(&path);
@@ -670,12 +641,6 @@ fn cancellation_write_failure_retry_and_stale_cleanup_preserve_history() {
             f.tasks
                 .remove_many("agent", std::slice::from_ref(&task.id), false)
                 .unwrap();
-            assert!(
-                f.tasks
-                    .set_summary_checked(&stamp, "late result")
-                    .unwrap()
-                    .is_none()
-            );
         }
         assert!(!path.exists());
     }

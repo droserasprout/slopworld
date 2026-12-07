@@ -46,9 +46,6 @@ pub(crate) fn test_manager_with_socket(
         crate::tasks::io::TaskStore::new(
             crate::tasks::Tasks::load(&cfg_path).expect("test task store"),
         ),
-        Arc::new(crate::title::SummaryCache::load(
-            directory.join("summary-cache.toml"),
-        )),
         tmux.clone(),
         16,
         crate::application::AgentTemplates::new(
@@ -86,7 +83,6 @@ pub(crate) fn test_manager_with_socket(
         tasks: services.tasks,
         worker_failures: worker_failures::PendingWorkerFailures::default(),
         events: services.events,
-        title_cache: services.title_cache,
         application,
         session_boundary: Arc::new(tokio::sync::RwLock::new(())),
         terminal_boundaries: Mutex::new(HashMap::new()),
@@ -124,13 +120,10 @@ impl SessionRuntime {
         run_id: u64,
     ) -> mpsc::UnboundedReceiver<QueuedInput> {
         let (tx, rx) = mpsc::unbounded_channel();
-        let mut live = Live::new(
-            SessionCfg {
-                name: name.into(),
-                ..Default::default()
-            },
-            TitleCapture::default(),
-        );
+        let mut live = Live::new(SessionCfg {
+            name: name.into(),
+            ..Default::default()
+        });
         live.run_id = run_id;
         live.state = State::Working;
         live.input.sender = Some(tx);

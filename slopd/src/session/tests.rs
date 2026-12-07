@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::{
-    INPUT_BATCH, Input, Live, LiveCapture, LiveInput, QueuedInput, State, TitleCapture, check_name,
-    free_name, free_project_name, merge_input, slug, strip_sgr,
+    INPUT_BATCH, Input, Live, LiveCapture, LiveInput, QueuedInput, State, check_name, free_name,
+    free_project_name, merge_input, slug, strip_sgr,
 };
 use crate::config::{Config, ProjectCfg, SessionCfg};
 
@@ -135,7 +135,6 @@ fn placeholder() -> Live {
         capture: LiveCapture::default(),
         input: LiveInput::default(),
         run_id: 0,
-        title: TitleCapture::default(),
     }
 }
 
@@ -306,7 +305,7 @@ fn new_live_starts_as_a_boot_placeholder() {
         project: "project".into(),
         ..Default::default()
     };
-    let live = Live::new(cfg.clone(), TitleCapture::default());
+    let live = Live::new(cfg.clone());
 
     assert_eq!(live.cfg.name, cfg.name);
     assert_eq!(live.cfg.project, cfg.project);

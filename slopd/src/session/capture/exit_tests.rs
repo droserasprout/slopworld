@@ -8,7 +8,7 @@ async fn maintenance_recovers_reader_after_unavailable_status_without_config_cha
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
     let (session, task) = task_owned_session(&manager).await;
     let token = Arc::new(());
-    let mut live = Live::new(session, TitleCapture::default());
+    let mut live = Live::new(session);
     live.set_state(State::Working);
     live.capture.reader_token = Some(token.clone());
     live.capture.emu = Some(Arc::new(Mutex::new(SessionEmu::new(80, 24))));
@@ -94,7 +94,7 @@ async fn repeated_unavailable_status_schedules_a_bounded_retry_and_stop_cancels_
     let socket = crate::test_support::TmuxSocket::new();
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
     let (session, task) = task_owned_session(&manager).await;
-    let mut live = Live::new(session, TitleCapture::default());
+    let mut live = Live::new(session);
     live.state = State::Working;
     live.capture.retry_at = Some(Instant::now());
     manager.live.write().await.insert("worker".into(), live);
@@ -141,26 +141,20 @@ async fn repeated_unavailable_status_schedules_a_bounded_retry_and_stop_cancels_
 async fn retry_waiting_for_lifecycle_cannot_attach_to_a_replacement() {
     let socket = crate::test_support::TmuxSocket::new();
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
-    let mut live = Live::new(
-        SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut live = Live::new(SessionCfg {
+        name: "agent".into(),
+        ..Default::default()
+    });
     live.capture.retry_at = Some(Instant::now());
     manager.live.write().await.insert("agent".into(), live);
     let boundary = manager.session_boundary.write().await;
     let retry = manager.retry_capture_if_due();
     tokio::pin!(retry);
     assert!(futures::poll!(retry.as_mut()).is_pending());
-    let replacement = Live::new(
-        SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let replacement = Live::new(SessionCfg {
+        name: "agent".into(),
+        ..Default::default()
+    });
     let identity = replacement.cfg.state_id.clone();
     manager
         .live
@@ -180,7 +174,7 @@ async fn failed_existing_attachment_releases_capture_and_allows_retry() {
     let socket = crate::test_support::TmuxSocket::new();
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
     let (session, task) = task_owned_session(&manager).await;
-    let mut live = Live::new(session, TitleCapture::default());
+    let mut live = Live::new(session);
     live.set_state(State::Working);
     live.process_running = true;
     let run = live.run_id;
@@ -252,7 +246,7 @@ async fn unavailable_pane_status_releases_reader_without_failing_task_or_replace
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
     let (session, task) = task_owned_session(&manager).await;
     let token = Arc::new(());
-    let mut live = Live::new(session, TitleCapture::default());
+    let mut live = Live::new(session);
     live.set_state(State::Working);
     live.process_running = true;
     live.capture.reader_token = Some(token.clone());
@@ -338,7 +332,7 @@ async fn disconnected_reader_reattaches_without_failing_live_worker_task() {
         .unwrap();
     let (session, task) = task_owned_session(&manager).await;
     let token = Arc::new(());
-    let mut live = Live::new(session, TitleCapture::default());
+    let mut live = Live::new(session);
     live.set_state(State::Working);
     live.process_running = true;
     live.capture.reader_token = Some(token.clone());
@@ -402,7 +396,7 @@ async fn confirmed_worker_exit_preserves_private_evidence_and_task_exit_status()
         .unwrap()
         .join("exit.json");
     let token = Arc::new(());
-    let mut live = Live::new(session, TitleCapture::default());
+    let mut live = Live::new(session);
     live.set_state(State::Working);
     live.process_running = true;
     live.capture.reader_token = Some(token.clone());
@@ -496,7 +490,7 @@ async fn an_exited_agent_drops_unread_launch_secrets() {
         ..Default::default()
     };
     let token = Arc::new(());
-    let mut live = Live::new(session, TitleCapture::default());
+    let mut live = Live::new(session);
     live.set_state(State::Working);
     live.capture.reader_token = Some(token.clone());
     manager.live.write().await.insert("agent".into(), live);
@@ -760,7 +754,7 @@ async fn disappeared_host_panes_do_not_allocate_private_storage() {
         };
         let state_dir = crate::sandbox::state_dir(&session).unwrap();
         let token = Arc::new(());
-        let mut live = Live::new(session, TitleCapture::default());
+        let mut live = Live::new(session);
         live.role = if persistent {
             SessionRole::HostShell
         } else {
@@ -804,13 +798,10 @@ async fn a_vanished_pane_never_recovers_into_a_prefix_sibling() {
         .unwrap();
     let sibling = manager.tmux.pane_pid("host-tab-2").await.unwrap();
     let token = Arc::new(());
-    let mut live = Live::new(
-        SessionCfg {
-            name: "host-tab".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut live = Live::new(SessionCfg {
+        name: "host-tab".into(),
+        ..Default::default()
+    });
     live.role = SessionRole::HostShell;
     live.process_running = true;
     live.set_state(State::Working);
@@ -856,7 +847,7 @@ async fn failed_exit_evidence_write_retains_pane_and_still_fails_task() {
         .unwrap()
         .join("exit.json");
     let token = Arc::new(());
-    let mut live = Live::new(session, TitleCapture::default());
+    let mut live = Live::new(session);
     live.set_state(State::Working);
     live.process_running = true;
     live.capture.reader_token = Some(token.clone());
@@ -930,7 +921,7 @@ async fn one_shot_exit_retries_task_write_after_live_row_and_private_state_are_r
     let (session, task) = task_owned_session_with_durability(&manager, false).await;
     let private = crate::sandbox::state_dir(&session).unwrap();
     let token = Arc::new(());
-    let mut live = Live::new(session, TitleCapture::default());
+    let mut live = Live::new(session);
     live.role = SessionRole::Agent(AgentLifetime::Temporary);
     live.capture.reader_token = Some(token.clone());
     manager.live.write().await.insert("worker".into(), live);
@@ -1023,13 +1014,10 @@ async fn a_saved_shell_closed_by_the_user_is_forgotten_and_a_signalled_one_kept(
             .unwrap();
         manager.tmux.retain_exit(name).await.unwrap();
         let token = Arc::new(());
-        let mut live = Live::new(
-            SessionCfg {
-                name: name.into(),
-                ..Default::default()
-            },
-            TitleCapture::default(),
-        );
+        let mut live = Live::new(SessionCfg {
+            name: name.into(),
+            ..Default::default()
+        });
         live.role = SessionRole::HostShell;
         live.process_running = true;
         live.set_state(State::Working);

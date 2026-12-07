@@ -306,13 +306,13 @@ fn patches_are_explicit_and_preserve_false_zero_empty_and_escaped_map_keys() {
         paths: vec![
             "daemon.usage_items.a~1b~0c.poll".into(),
             "daemon.usage_items.a~1b~0c.interval_secs".into(),
-            "daemon.title_model".into(),
+            "daemon.openrouter_key_file".into(),
         ],
     })
     .unwrap();
     assert_eq!(
         patch,
-        json!({"daemon":{"usage_items":{"a.b~c":{"poll":false,"interval_secs":0}},"title_model":""}})
+        json!({"daemon":{"usage_items":{"a.b~c":{"poll":false,"interval_secs":0}},"openrouter_key_file":""}})
     );
     for (path, expected) in [
         ("daemon.typo", "unknown config path: daemon.typo"),
@@ -379,7 +379,10 @@ async fn settings_patch_persists_bind_and_rotates_token_atomically() {
             .unwrap();
         assert_eq!(saved.daemon.bind, accepted.daemon.bind);
         assert_eq!(saved.daemon.token, accepted.daemon.token);
-        assert_eq!(saved.daemon.title_model, original.daemon.title_model);
+        assert_eq!(
+            saved.daemon.openrouter_key_file,
+            original.daemon.openrouter_key_file
+        );
     }
     assert!(
         manager

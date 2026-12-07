@@ -440,10 +440,10 @@ impl SessionRuntime {
 
 #[tokio::test]
 async fn one_shot_stop_reports_write_failure_and_maintenance_retries_after_retirement() {
-    use crate::session::{AgentLifetime, Live, SessionRole, TitleCapture};
+    use crate::session::{AgentLifetime, Live, SessionRole};
     let runtime = crate::session::test_manager(Config::default());
     let session = worker_with_durability(&runtime, false).await;
-    let mut row = Live::new(session.clone(), TitleCapture::default());
+    let mut row = Live::new(session.clone());
     row.role = SessionRole::Agent(AgentLifetime::Temporary);
     runtime.live.write().await.insert(session.name.clone(), row);
     let fault = crate::paths::fail_writes(&task_path(&runtime, &session));

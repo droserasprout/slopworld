@@ -578,8 +578,6 @@ impl Workers {
                 }),
             )
             .await?;
-        self.services
-            .spawn_task_summary(self.config_authority.daemon_settings(), task.clone());
         session.task_id = task.id.clone();
 
         if let Err(error) = self.register_task_worker(&session, durable).await {

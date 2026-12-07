@@ -48,34 +48,6 @@ fn visibility_updates_and_persistence() {
 }
 
 #[test]
-fn summary_round_trips_without_changing_task_age() {
-    let dir = std::env::temp_dir().join(format!("slopd-task-summary-{}", std::process::id()));
-    drop(fs::remove_dir_all(&dir));
-    fs::create_dir_all(&dir).unwrap();
-    let config = dir.join("config.toml");
-    let mut tasks = Tasks::load(&config).unwrap();
-    let task = tasks
-        .create(
-            "host".into(),
-            "agent".into(),
-            "inspect the sidebar layout".into(),
-        )
-        .unwrap();
-    let updated = tasks
-        .set_summary(&task.id, "Inspect sidebar layout")
-        .unwrap()
-        .unwrap();
-
-    assert_eq!(updated.summary.as_deref(), Some("Inspect sidebar layout"));
-    assert_eq!(updated.updated_ms, task.updated_ms);
-    assert_eq!(
-        Tasks::load(&config).unwrap().all()[0].summary.as_deref(),
-        Some("Inspect sidebar layout")
-    );
-    drop(fs::remove_dir_all(dir));
-}
-
-#[test]
 fn removing_and_pruning_finished_work() {
     let dir = std::env::temp_dir().join(format!("slopd-rm-tasks-{}", std::process::id()));
     drop(fs::remove_dir_all(&dir));

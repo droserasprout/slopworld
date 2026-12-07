@@ -360,10 +360,7 @@ impl SessionRuntime {
     /// Initialize a recovered row, preserving durable activity age.
     fn new_adopted_live(cfg: &Config, decision: &AdoptionDecision) -> Live {
         let now = unix_ms();
-        let mut l = Live::new(
-            Self::adopted_session_cfg(cfg, decision),
-            TitleCapture::default(),
-        );
+        let mut l = Live::new(Self::adopted_session_cfg(cfg, decision));
         if !matches!(decision.identity, AdoptionIdentity::Worker { .. })
             && let Some(reader) = &decision.probe.reader
         {

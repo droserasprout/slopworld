@@ -9,7 +9,6 @@ use super::{HostMetadataPoll, Signals};
 pub(crate) struct RuntimeServices {
     pub(crate) tasks: crate::tasks::io::TaskStore,
     pub(crate) events: crate::application::EventPublisher,
-    pub(crate) title_cache: Arc<crate::title::SummaryCache>,
     #[cfg(test)]
     pub(crate) application: Arc<crate::application::Services>,
 }
@@ -64,7 +63,6 @@ impl SessionRuntime {
             tasks: services.tasks,
             worker_failures: worker_failures::PendingWorkerFailures::default(),
             events: services.events,
-            title_cache: services.title_cache,
             #[cfg(test)]
             application: services.application,
             session_boundary: Arc::new(tokio::sync::RwLock::new(())),

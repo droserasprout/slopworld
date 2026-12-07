@@ -182,10 +182,11 @@ async fn worker_names_are_explicitly_coined_without_name_inference() {
         }
     };
     assert_eq!(fresh("caller").await, "caller-worker");
-    manager.live.write().await.insert(
-        "caller-worker".into(),
-        Live::new(SessionCfg::default(), TitleCapture::default()),
-    );
+    manager
+        .live
+        .write()
+        .await
+        .insert("caller-worker".into(), Live::new(SessionCfg::default()));
     assert_eq!(fresh("caller").await, "caller-worker-2");
 
     // Names are derived from the task caller, never from the selected template.
@@ -809,7 +810,7 @@ async fn automatic_worker_names_use_project_for_host_and_caller_for_agents() {
             assert_eq!(session.name, "slopworld-dev-tools-worker-2");
             manager.live.write().await.insert(
                 "slopworld-dev-tools-worker".into(),
-                Live::new(SessionCfg::default(), TitleCapture::default()),
+                Live::new(SessionCfg::default()),
             );
             drop(first);
             let third = manager
@@ -856,10 +857,11 @@ async fn custom_worker_names_are_exact_and_reject_every_occupied_namespace() {
         .spawn("orphan", "/tmp", 80, 24, &["cat".into()], false)
         .await
         .unwrap();
-    manager.live.write().await.insert(
-        "running".into(),
-        Live::new(SessionCfg::default(), TitleCapture::default()),
-    );
+    manager
+        .live
+        .write()
+        .await
+        .insert("running".into(), Live::new(SessionCfg::default()));
     manager
         .session_operation(async {
             let mut session = SessionCfg {

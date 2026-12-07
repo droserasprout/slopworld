@@ -14,12 +14,11 @@ impl ConfigReconciler {
 
         manager.upsert_sessions(&cfg).await;
         manager.upsert_host_terminals(&cfg).await;
-        let titles_changed = manager.reconcile_title_settings(&cfg).await;
         manager.autostart(&cfg).await;
         manager.autostart_host_terminals(&cfg).await;
 
         let adopted = manager.adopt_orphans(&cfg).await?;
-        if titles_changed || adopted {
+        if adopted {
             manager.announce_sessions().await;
         }
         Ok(())
@@ -84,11 +83,10 @@ impl SessionRuntime {
         Ok(())
     }
 
-    /// Refresh configured agent rows and seed new rows with cached titles.
+    /// Refresh configured agent rows and add new ones.
     pub(in crate::session) async fn upsert_sessions(&self, cfg: &Config) {
         let mut live = self.live.write().await;
         for s in &cfg.sessions {
-            let title = TitleCapture::restored(self.title_cache.latest(&s.name));
             if let Some(row) = live.get_mut(&s.name) {
                 if identity_conflict(cfg, &s.name, row) {
                     tracing::error!("cannot reuse incompatible live identity for {}", s.name);
@@ -97,7 +95,7 @@ impl SessionRuntime {
                 row.cfg = s.clone();
                 row.launch = LaunchContext::default();
             } else {
-                live.insert(s.name.clone(), Live::new(s.clone(), title));
+                live.insert(s.name.clone(), Live::new(s.clone()));
             }
         }
     }
@@ -145,7 +143,7 @@ impl SessionRuntime {
                 continue;
             }
 
-            let mut l = Live::new(session, TitleCapture::default());
+            let mut l = Live::new(session);
             l.role = SessionRole::HostShell;
             l.host_path = path;
             live.insert(tab.name.clone(), l);

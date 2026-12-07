@@ -29,7 +29,7 @@ async fn delivery_fixture_config(
     std::sync::Arc<SessionRuntime>,
     tokio::sync::mpsc::UnboundedReceiver<QueuedInput>,
 ) {
-    use crate::session::{Live, TitleCapture};
+    use crate::session::Live;
     let session = cfg
         .session("worker")
         .cloned()
@@ -40,7 +40,7 @@ async fn delivery_fixture_config(
         });
     let manager = crate::session::test_manager(cfg);
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-    let mut live = Live::new(session, TitleCapture::default());
+    let mut live = Live::new(session);
     live.role = SessionRole::Agent(AgentLifetime::Temporary);
     live.input.sender = Some(tx);
     manager.live.write().await.insert("worker".into(), live);

@@ -31,7 +31,6 @@ impl SessionRuntime {
                 bail!("no such session: {name}");
             };
             live.cfg.label = saved;
-            live.title.label_changed(live.role.is_host());
         }
         // The label is durable and live already; the tmux copy only serves adoption.
         if let Err(error) = self.persist_reader_metadata(name).await {
@@ -236,8 +235,6 @@ impl SessionRuntime {
             l.input.sender = None;
             let running = l.capture.emu.take().is_some();
             l.capture.reader_token = None;
-            l.title.label_changed(false);
-            self.title_cache.rename_latest(old, new, l.title.title());
             l.cfg.name = new.to_string();
             live.insert(new.to_string(), l);
             (running, reader)

@@ -105,7 +105,7 @@ impl SessionRuntime {
 
     /// Install a temporary worker while application retains the worker spawn guard.
     pub(crate) async fn register_temporary_worker(&self, session: &SessionCfg) {
-        let mut live = Live::new(session.clone(), TitleCapture::default());
+        let mut live = Live::new(session.clone());
         live.role = SessionRole::Agent(AgentLifetime::Temporary);
         self.live.write().await.insert(session.name.clone(), live);
     }

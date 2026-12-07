@@ -145,15 +145,15 @@ async fn concurrent_structured_writes_keep_both_changes() {
     let left = manager.configuration();
     let right = manager.configuration();
     let (left, right) = tokio::join!(
-        left.patch_config(serde_json::json!({"daemon": {"title_model": "left-model"}})),
-        right.patch_config(serde_json::json!({"daemon": {"summary_prompt": "right-prompt"}})),
+        left.patch_config(serde_json::json!({"daemon": {"openrouter_key_file": "left-model"}})),
+        right.patch_config(serde_json::json!({"daemon": {"openai_credentials": "right-prompt"}})),
     );
     left.expect("left config write");
     right.expect("right config write");
 
     let cfg = manager.config().await;
-    assert_eq!(cfg.daemon.title_model, "left-model");
-    assert_eq!(cfg.daemon.summary_prompt, "right-prompt");
+    assert_eq!(cfg.daemon.openrouter_key_file, "left-model");
+    assert_eq!(cfg.daemon.openai_credentials, "right-prompt");
     drop(std::fs::remove_file(manager.cfg_path()));
 }
 
@@ -182,7 +182,7 @@ async fn raw_replacement_persists_the_real_token_for_a_redacted_candidate() {
 async fn json_patch_preserves_omitted_fields_and_redacted_token() {
     let mut cfg = Config::default();
     cfg.daemon.token = "real-root-token".into();
-    cfg.daemon.summary_prompt = "keep this prompt".into();
+    cfg.daemon.claude_credentials = "keep this prompt".into();
     let manager = test_manager(cfg.clone());
 
     manager
@@ -190,7 +190,7 @@ async fn json_patch_preserves_omitted_fields_and_redacted_token() {
         .patch_config(serde_json::json!({
             "daemon": {
                 "token": crate::config::TOKEN_REDACTED,
-                "title_min_chars": 42,
+                "usage_poll_secs": 420,
             }
         }))
         .await
@@ -198,8 +198,8 @@ async fn json_patch_preserves_omitted_fields_and_redacted_token() {
 
     let updated = manager.config().await;
     assert_eq!(updated.daemon.token, "real-root-token");
-    assert_eq!(updated.daemon.summary_prompt, "keep this prompt");
-    assert_eq!(updated.daemon.title_min_chars, 42);
+    assert_eq!(updated.daemon.claude_credentials, "keep this prompt");
+    assert_eq!(updated.daemon.usage_poll_secs, 420);
     drop(std::fs::remove_file(manager.cfg_path()));
 }
 
@@ -261,7 +261,11 @@ async fn configuration_entry_points_preserve_notification_scope() {
     assert!(events.try_recv().is_err());
 
     // External root edits are ignored; library reloads announce only the library.
-    std::fs::write(manager.cfg_path(), "[daemon]\ntitle_model = 'external'").unwrap();
+    std::fs::write(
+        manager.cfg_path(),
+        "[daemon]\nopenrouter_key_file = 'external'",
+    )
+    .unwrap();
     assert!(!manager.configuration().reload_if_changed().await);
     assert!(events.try_recv().is_err());
     let dir = manager.cfg_path().parent().unwrap().join("prompts");
@@ -294,7 +298,7 @@ async fn document_save_does_not_acknowledge_an_external_library_revision() {
     .unwrap();
     manager
         .configuration()
-        .patch_config(serde_json::json!({"daemon": {"title_model": "changed"}}))
+        .patch_config(serde_json::json!({"daemon": {"openrouter_key_file": "changed"}}))
         .await
         .unwrap();
     assert_eq!(

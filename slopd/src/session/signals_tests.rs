@@ -4,7 +4,7 @@ use crate::session::test_manager;
 #[tokio::test]
 async fn deleted_sessions_release_subscription_bookkeeping() {
     use crate::config::SessionCfg;
-    use crate::session::{Live, TitleCapture};
+    use crate::session::Live;
 
     let manager = test_manager(Config::default());
     // A WebSocket owns this same name-to-guard map until unsubscribe or disconnect.
@@ -13,13 +13,10 @@ async fn deleted_sessions_release_subscription_bookkeeping() {
         let name = format!("memory-repro-{index}");
         manager.live.write().await.insert(
             name.clone(),
-            Live::new(
-                SessionCfg {
-                    name: name.clone(),
-                    ..Default::default()
-                },
-                TitleCapture::default(),
-            ),
+            Live::new(SessionCfg {
+                name: name.clone(),
+                ..Default::default()
+            }),
         );
         subscriptions.insert(name.clone(), manager.watching(&name));
         manager.forget(&name).await;
@@ -83,18 +80,15 @@ async fn retired_guard_cannot_release_reused_name() {
 #[tokio::test]
 async fn rename_retires_old_name_subscription() {
     use crate::config::SessionCfg;
-    use crate::session::{Live, TitleCapture};
+    use crate::session::Live;
 
     let manager = test_manager(Config::default());
     manager.live.write().await.insert(
         "old".into(),
-        Live::new(
-            SessionCfg {
-                name: "old".into(),
-                ..Default::default()
-            },
-            TitleCapture::default(),
-        ),
+        Live::new(SessionCfg {
+            name: "old".into(),
+            ..Default::default()
+        }),
     );
     let watch = manager.watching("old");
     manager.readopt("old", "new").await;

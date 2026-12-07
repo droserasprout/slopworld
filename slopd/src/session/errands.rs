@@ -118,7 +118,7 @@ impl SessionRuntime {
             context,
             host_path,
         } = prepared;
-        let mut state = Live::new(session, TitleCapture::default());
+        let mut state = Live::new(session);
         state.launch = context;
         state.role = slot.role;
         state.host_path = host_path;

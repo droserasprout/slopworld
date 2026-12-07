@@ -203,7 +203,6 @@ impl SessionRuntime {
     }
 
     pub async fn send_keys(self: &Arc<Self>, name: &str, keys: Vec<String>, literal: bool) {
-        self.capture_title_keys(name, &keys, literal).await;
         self.queue_input(name, Input::Keys { keys, literal }).await;
     }
 
@@ -228,7 +227,6 @@ impl SessionRuntime {
         let _perf = crate::perf::timer("input-paste-admission");
         self.ensure_paste_ready(name).await?;
 
-        self.capture_title_paste(name, text).await;
         self.queue_paste(name, text.as_bytes().to_vec()).await;
         Ok(())
     }

@@ -49,7 +49,6 @@ fn benchmark_tasks(scratch: &Scratch) -> Result<()> {
                 status: Status::Working,
                 note: None,
                 history: Vec::new(),
-                summary: None,
                 created_ms: 1,
                 updated_ms: 1,
                 worker: None,

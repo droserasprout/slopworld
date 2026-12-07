@@ -23,7 +23,7 @@ fn teardown_retains_saved_roles_and_only_deletes_temporary_agent_state() {
             (DetachCause::Forget, false),
         ] {
             let mut live = HashMap::new();
-            let mut row = Live::new(SessionCfg::default(), TitleCapture::default());
+            let mut row = Live::new(SessionCfg::default());
             row.role = role;
             row.run_id = 17;
             row.state = State::Working;
@@ -66,13 +66,10 @@ async fn stale_reader_exit_cannot_detach_a_replacement_and_current_exit_does_not
     let token = Arc::new(());
     let (release, wait) = tokio::sync::oneshot::channel();
     let (completed, completion) = tokio::sync::oneshot::channel();
-    let mut row = Live::new(
-        SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut row = Live::new(SessionCfg {
+        name: "agent".into(),
+        ..Default::default()
+    });
     row.run_id = 42;
     row.set_state(State::Working);
     row.process_running = true;
@@ -162,7 +159,7 @@ async fn stopping_a_temporary_worker_revokes_authority_and_cleans_owned_state() 
     let unrelated = root.join("data/sessions/unrelated");
     std::fs::create_dir_all(&unrelated).unwrap();
 
-    let mut row = Live::new(session, TitleCapture::default());
+    let mut row = Live::new(session);
     row.role = SessionRole::Agent(AgentLifetime::Temporary);
     row.set_state(State::Working);
     let (started, running) = tokio::sync::oneshot::channel();
@@ -291,13 +288,10 @@ async fn stop_refuses_when_tmux_cannot_list_sessions_and_keeps_the_live_credenti
         .spawn("agent", "/tmp", 80, 24, &["cat".into()], false)
         .await
         .unwrap();
-    let mut row = Live::new(
-        SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut row = Live::new(SessionCfg {
+        name: "agent".into(),
+        ..Default::default()
+    });
     row.set_state(State::Working);
     manager.live.write().await.insert("agent".into(), row);
     let token = manager
@@ -334,14 +328,11 @@ async fn stop_refuses_when_tmux_cannot_list_sessions_and_keeps_the_live_credenti
 async fn cancelled_stop_keeps_cleanup_and_identity_boundary_until_completion() {
     let socket = crate::test_support::TmuxSocket::new();
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
-    let mut row = Live::new(
-        SessionCfg {
-            name: "temporary".into(),
-            project: "temporary-project".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut row = Live::new(SessionCfg {
+        name: "temporary".into(),
+        project: "temporary-project".into(),
+        ..Default::default()
+    });
     row.role = SessionRole::Agent(AgentLifetime::Temporary);
     manager.live.write().await.insert("temporary".into(), row);
     manager
@@ -390,7 +381,7 @@ async fn restart_rejects_runtime_only_viewers_and_workers_without_stopping_them(
         };
         let name = session.name.clone();
         let task = session.task_id.clone();
-        let mut row = Live::new(session, TitleCapture::default());
+        let mut row = Live::new(session);
         row.role = if !worker {
             SessionRole::HostAction
         } else {

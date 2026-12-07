@@ -128,7 +128,6 @@ mod prompts;
 mod reader;
 mod scroll;
 pub(super) use scroll::CachedScroll;
-mod title;
 
 struct ControlLineReceiver {
     rx: mpsc::Receiver<Vec<u8>>,

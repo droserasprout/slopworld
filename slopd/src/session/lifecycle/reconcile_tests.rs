@@ -7,13 +7,10 @@ async fn cancelling_batch_cleanup_aborts_all_removed_readers() {
     let mut completions = Vec::new();
     for name in ["first", "second"] {
         let (done, completion) = tokio::sync::oneshot::channel::<()>();
-        let mut live = Live::new(
-            SessionCfg {
-                name: name.into(),
-                ..Default::default()
-            },
-            TitleCapture::default(),
-        );
+        let mut live = Live::new(SessionCfg {
+            name: name.into(),
+            ..Default::default()
+        });
         live.capture.reader = Some(tokio::spawn(async move {
             let _done = done;
             std::future::pending::<()>().await;
@@ -55,15 +52,12 @@ async fn host_catalog_refresh_preserves_existing_non_host_identity() {
         ..Default::default()
     };
     let manager = crate::session::test_manager(cfg.clone());
-    let worker = Live::new(
-        SessionCfg {
-            name: "worker".into(),
-            worker: true,
-            label: Some("worker label".into()),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let worker = Live::new(SessionCfg {
+        name: "worker".into(),
+        worker: true,
+        label: Some("worker label".into()),
+        ..Default::default()
+    });
     manager.live.write().await.insert("worker".into(), worker);
 
     manager.upsert_host_terminals(&cfg).await;
@@ -94,13 +88,10 @@ async fn configured_agent_never_inherits_a_former_host_row() {
         ..Default::default()
     };
     let manager = crate::session::test_manager(cfg.clone());
-    let mut host = Live::new(
-        SessionCfg {
-            name: "shell".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut host = Live::new(SessionCfg {
+        name: "shell".into(),
+        ..Default::default()
+    });
     host.role = SessionRole::HostAction;
     manager.live.write().await.insert("shell".into(), host);
     {
@@ -130,13 +121,10 @@ async fn incompatible_identity_stays_attached_while_tmux_cannot_be_listed() {
         .spawn("shell", "/tmp", 80, 24, &["cat".into()], true)
         .await
         .unwrap();
-    let mut host = Live::new(
-        SessionCfg {
-            name: "shell".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut host = Live::new(SessionCfg {
+        name: "shell".into(),
+        ..Default::default()
+    });
     host.role = SessionRole::HostAction;
     manager.live.write().await.insert("shell".into(), host);
 

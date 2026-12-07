@@ -43,7 +43,7 @@ async fn failed_prepared_worker_launch_cleans_created_resources_and_can_retry() 
             .unwrap();
         let plan = || prepared_worker_plan(&session, &root);
         let install_row = || {
-            let mut row = Live::new(session.clone(), TitleCapture::default());
+            let mut row = Live::new(session.clone());
             row.role = SessionRole::Agent(AgentLifetime::Temporary);
             row
         };
@@ -170,10 +170,11 @@ async fn target_resolution_reports_missing_sessions_and_projects() {
         project: "project".into(),
         ..Default::default()
     };
-    manager.live.write().await.insert(
-        session.name.clone(),
-        Live::new(session, TitleCapture::default()),
-    );
+    manager
+        .live
+        .write()
+        .await
+        .insert(session.name.clone(), Live::new(session));
     let (session, project) = manager.resolve_target(&cfg, "ephemeral").await.unwrap();
     assert_eq!(session.name, "ephemeral");
     assert_eq!(project.name, "project");
@@ -260,7 +261,7 @@ async fn preparation_rejects_missing_commands_and_invalid_worker_ownership() {
 async fn host_preparation_prefers_remembered_directory_and_falls_back_if_removed() {
     let manager = manager_for_start();
     let cfg = manager.config().await;
-    let mut live = Live::new(cfg.sessions[0].clone(), TitleCapture::default());
+    let mut live = Live::new(cfg.sessions[0].clone());
     live.role = SessionRole::HostAction;
     live.cols = 101;
     live.rows = 37;
@@ -324,10 +325,11 @@ async fn command_waits_for_reader_and_first_screen_is_complete() {
                 .into(),
         ],
     };
-    manager.live.write().await.insert(
-        "preview".into(),
-        Live::new(session, TitleCapture::default()),
-    );
+    manager
+        .live
+        .write()
+        .await
+        .insert("preview".into(), Live::new(session));
     let result: Result<()> = async {
         manager.launch_tmux("preview", &plan).await?;
         // Widen the former capture/attach gap deterministically.
@@ -383,7 +385,7 @@ async fn command_waits_for_reader_and_first_screen_is_complete() {
 async fn host_start_rejects_duplicate_without_replacing_the_running_pane() {
     let manager = manager_for_start();
     let cfg = manager.config().await;
-    let mut row = Live::new(cfg.sessions[0].clone(), TitleCapture::default());
+    let mut row = Live::new(cfg.sessions[0].clone());
     row.role = SessionRole::HostAction;
     row.run_id = 7;
     row.cfg.cmd = Some("/bin/sleep 60".into());
@@ -425,7 +427,7 @@ async fn failed_worker_start_removes_owned_state_and_revokes_credentials() {
     std::fs::create_dir_all(&private).unwrap();
     let unrelated = root.join("data/sessions/unrelated");
     std::fs::create_dir_all(&unrelated).unwrap();
-    let mut row = Live::new(session, TitleCapture::default());
+    let mut row = Live::new(session);
     row.role = SessionRole::Agent(AgentLifetime::Temporary);
     manager.live.write().await.insert("agent".into(), row);
     let token = manager
@@ -465,7 +467,7 @@ async fn start_rejects_retained_incompatible_identities_before_launch() {
     for host in [true, false] {
         let manager = manager_for_start();
         let cfg = manager.config().await;
-        let mut live = Live::new(cfg.sessions[0].clone(), TitleCapture::default());
+        let mut live = Live::new(cfg.sessions[0].clone());
         live.role = if host {
             SessionRole::HostAction
         } else {
@@ -494,7 +496,7 @@ async fn malformed_commands_reject_before_tmux_creation_and_revoke_worker_creden
         session.parent = "parent".into();
         session.task_id = "task".into();
         if host {
-            let mut row = Live::new(session, TitleCapture::default());
+            let mut row = Live::new(session);
             row.role = SessionRole::HostAction;
             manager.config_authority.write().await.sessions.clear();
             manager.live.write().await.insert("agent".into(), row);
@@ -778,10 +780,11 @@ async fn ordinary_command_failure_redacts_errors_and_stop_revokes_only_launch_gr
             .resolve_cap(Some(&token))
             .await
             .unwrap();
-        manager.live.write().await.insert(
-            "agent".into(),
-            Live::new(session.clone(), TitleCapture::default()),
-        );
+        manager
+            .live
+            .write()
+            .await
+            .insert("agent".into(), Live::new(session.clone()));
         let mut plan = prepared_worker_plan(&session, std::path::Path::new("/tmp"));
         plan.role = SessionRole::Agent(AgentLifetime::Durable);
         if fail {
@@ -864,7 +867,7 @@ async fn manual_resume_requires_history_and_overrides_only_the_launch_plan() {
 async fn manual_resume_rejects_host_and_worker_sessions() {
     let manager = manager_for_start();
     let session = manager.config().await.sessions[0].clone();
-    let mut live = Live::new(session, TitleCapture::default());
+    let mut live = Live::new(session);
     live.role = SessionRole::HostAction;
     manager.live.write().await.insert("agent".into(), live);
     let error = manager.resume("agent").await.unwrap_err();

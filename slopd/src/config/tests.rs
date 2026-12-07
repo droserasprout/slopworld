@@ -1,7 +1,7 @@
 use super::{
-    Config, DEFAULT_SUMMARY_PROMPT, DEFAULT_WORKER_PROMPT, DnsConfig, FileActionMode,
-    HostTerminalCfg, LibraryItemCfg, LibraryItemKind, LibraryItemLink, Limits, NetworkMode,
-    ProjectCfg, SessionCfg, TOKEN_REDACTED, TitlePolicy, expand, mount_target, redact_token_text,
+    Config, DEFAULT_WORKER_PROMPT, DnsConfig, FileActionMode, HostTerminalCfg, LibraryItemCfg,
+    LibraryItemKind, LibraryItemLink, Limits, NetworkMode, ProjectCfg, SessionCfg, TOKEN_REDACTED,
+    expand, mount_target, redact_token_text,
 };
 use crate::paths::temp_dir;
 use crate::storage::workspace::{Record, Store};
@@ -155,28 +155,13 @@ fn resource_limits_are_agent_owned_and_reject_zero() {
 }
 
 #[test]
-fn automatic_titles_are_opt_in_and_once_parses() {
-    assert_eq!(Config::default().daemon.agent_titles, TitlePolicy::Never);
-    assert_eq!(Config::default().daemon.pi_titles, TitlePolicy::Always);
-    assert_eq!(Config::default().daemon.task_summaries, TitlePolicy::Never);
-    assert_eq!(Config::default().daemon.title_min_chars, 0);
-    let mut cfg = Config::default();
-    cfg.daemon.agent_titles = TitlePolicy::Once;
-    cfg.daemon.pi_titles = TitlePolicy::Never;
-    cfg.daemon.task_summaries = TitlePolicy::Once;
-    cfg.daemon.title_min_chars = 42;
-    let back = super::settings::document::replace(
-        &Config::default(),
-        &toml::to_string_pretty(&cfg.settings).unwrap(),
-    )
-    .unwrap()
-    .candidate;
-    assert_eq!(back.daemon.agent_titles, TitlePolicy::Once);
-    assert_eq!(back.daemon.pi_titles, TitlePolicy::Never);
-    assert_eq!(back.daemon.task_summaries, TitlePolicy::Once);
-    assert_eq!(back.daemon.title_model, cfg.daemon.title_model);
-    assert_eq!(back.daemon.summary_prompt, cfg.daemon.summary_prompt);
-    assert_eq!(back.daemon.title_min_chars, 42);
+fn retired_summary_settings_still_load() {
+    let text = "[daemon]\nbind = '127.0.0.1:7717'\nagent_titles = 'once'\npi_titles = 'always'\n\
+                task_summaries = 'once'\ntitle_model = 'm'\nsummary_prompt = 'p'\ntitle_min_chars = 4\n";
+    let back = super::settings::document::replace(&Config::default(), text)
+        .unwrap()
+        .candidate;
+    assert_eq!(back.daemon.bind, "127.0.0.1:7717");
 }
 
 #[test]
@@ -184,10 +169,6 @@ fn worker_prompt_defaults() {
     let instructions = &Config::default().daemon.instructions;
     assert_eq!(instructions.worker_prompt, DEFAULT_WORKER_PROMPT);
     assert!(!instructions.worker_prompt.contains("SLOPWORLD_TASK_ID"));
-    assert_eq!(
-        Config::default().daemon.summary_prompt,
-        DEFAULT_SUMMARY_PROMPT
-    );
 }
 
 /// Redact nonempty tokens from client responses.

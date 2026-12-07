@@ -422,23 +422,21 @@ impl SessionRuntime {
 
     /// Reset the previous run before attaching a new reader; return the new run identity.
     async fn reset_live_for_start(&self, name: &str, auto_resume_pending: bool) -> u64 {
-        let (title_was_cleared, run_id, replaced_reader) = {
+        let (run_id, replaced_reader) = {
             let mut live = self.live.write().await;
             if let Some(live) = live.get_mut(name) {
-                let had_title = live.title.title().is_some();
                 let replaced_reader = take_reader_for_abort(live);
                 reset_process_state(live);
                 live.last_change = 0;
                 live.state_since = 0;
                 live.input.auto_resume_pending = auto_resume_pending;
-                (had_title, live.run_id, replaced_reader)
+                (live.run_id, replaced_reader)
             } else {
-                (false, 0, ReaderDisposition::None)
+                (0, ReaderDisposition::None)
             }
         };
         finish_reader(replaced_reader);
-        self.clear_latest_title(name);
-        if title_was_cleared || auto_resume_pending {
+        if auto_resume_pending {
             self.announce_sessions().await;
         }
         run_id

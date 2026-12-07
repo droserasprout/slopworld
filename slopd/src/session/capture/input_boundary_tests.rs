@@ -83,13 +83,10 @@ async fn queued_paste_reaches_real_tmux_without_submitting_until_enter() {
     })
     .await
     .unwrap();
-    let mut row = Live::new(
-        SessionCfg {
-            name: "target".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut row = Live::new(SessionCfg {
+        name: "target".into(),
+        ..Default::default()
+    });
     row.state = State::Working;
     let identity = row.cfg.state_id.clone();
     let (tx, mut rx) = mpsc::unbounded_channel();
@@ -166,13 +163,10 @@ async fn queued_manager() -> (Arc<SessionRuntime>, mpsc::UnboundedReceiver<Queue
         format!("slopd-input-{}", uuid::Uuid::new_v4()),
     );
     let (tx, rx) = mpsc::unbounded_channel();
-    let mut live = Live::new(
-        SessionCfg {
-            name: "target".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut live = Live::new(SessionCfg {
+        name: "target".into(),
+        ..Default::default()
+    });
     live.input.sender = Some(tx);
     manager.live.write().await.insert("target".into(), live);
     (manager, rx)
@@ -305,13 +299,10 @@ async fn stale_input_queues_exit_without_draining_into_replacements() {
         let (sink, mut received) = mpsc::unbounded_channel();
         *manager.input_sink.lock().unwrap() = Some(sink);
         let (tx, rx) = mpsc::unbounded_channel();
-        let mut live = Live::new(
-            SessionCfg {
-                name: "target".into(),
-                ..Default::default()
-            },
-            TitleCapture::default(),
-        );
+        let mut live = Live::new(SessionCfg {
+            name: "target".into(),
+            ..Default::default()
+        });
         let old_identity = live.cfg.state_id.clone();
         if replaced_identity {
             live.cfg.state_id = crate::storage_id::draft_identity();
@@ -528,13 +519,10 @@ async fn nudge_target(
     let socket = crate::test_support::TmuxSocket::new();
     let script = script(std::path::Path::new(&socket.path).parent().unwrap());
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
-    let mut row = Live::new(
-        SessionCfg {
-            name: "target".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut row = Live::new(SessionCfg {
+        name: "target".into(),
+        ..Default::default()
+    });
     row.state = State::Working;
     manager.live.write().await.insert("target".into(), row);
     manager
@@ -731,7 +719,7 @@ async fn terminal_load_fixture(
     let manager = crate::session::test_manager_with_socket(cfg.clone(), socket.path.clone());
     for session in sessions {
         let name = session.name.clone();
-        let mut row = Live::new(session, TitleCapture::default());
+        let mut row = Live::new(session);
         row.state = State::Working;
         row.capture.emu = Some(Arc::new(std::sync::Mutex::new(
             crate::emu::SessionEmu::new(120, 34),
@@ -828,13 +816,10 @@ async fn redraw_bursts_apply_final_geometry_and_restart_after_a_disappearing_pan
     let socket = crate::test_support::TmuxSocket::new();
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
     for name in ["target", "removed"] {
-        let mut row = Live::new(
-            SessionCfg {
-                name: name.into(),
-                ..Default::default()
-            },
-            TitleCapture::default(),
-        );
+        let mut row = Live::new(SessionCfg {
+            name: name.into(),
+            ..Default::default()
+        });
         row.state = State::Working;
         manager.live.write().await.insert(name.into(), row);
         manager
@@ -888,13 +873,10 @@ async fn flipping_agent() -> Arc<SessionRuntime> {
     );
     let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
     emu.lock().unwrap().feed(b"agent output");
-    let mut row = Live::new(
-        SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut row = Live::new(SessionCfg {
+        name: "agent".into(),
+        ..Default::default()
+    });
     row.role = crate::session::SessionRole::Agent(crate::session::AgentLifetime::Durable);
     row.state = State::Idle;
     row.cols = 80;

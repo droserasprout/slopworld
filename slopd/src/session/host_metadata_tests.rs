@@ -149,7 +149,7 @@ async fn poll_without_live_hosts_does_not_start_inspection() {
 
 #[test]
 fn host_commands_update_foreground_process_state() {
-    let mut live = Live::new(SessionCfg::default(), TitleCapture::default());
+    let mut live = Live::new(SessionCfg::default());
     assert!(update_host_process(&mut live, "python"));
     assert!(live.process_running);
     assert!(update_host_process(&mut live, "/bin/bash"));
@@ -189,14 +189,11 @@ pub(in crate::session) async fn metadata_fixture() -> Arc<SessionRuntime> {
         .await
         .unwrap();
     for (name, host) in [("shell", true), ("agent", false)] {
-        let mut live = Live::new(
-            SessionCfg {
-                name: name.into(),
-                project: "repo".into(),
-                ..Default::default()
-            },
-            TitleCapture::default(),
-        );
+        let mut live = Live::new(SessionCfg {
+            name: name.into(),
+            project: "repo".into(),
+            ..Default::default()
+        });
         live.role = if host {
             SessionRole::HostAction
         } else {

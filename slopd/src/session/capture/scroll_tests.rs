@@ -30,13 +30,10 @@ async fn fixture(bytes: &[u8]) -> Arc<SessionRuntime> {
     let mut emu = SessionEmu::new(12, 3);
     emu.feed(bytes);
     let frame = emu.render();
-    let mut live = Live::new(
-        SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut live = Live::new(SessionCfg {
+        name: "agent".into(),
+        ..Default::default()
+    });
     live.cols = 12;
     live.rows = 3;
     live.capture.emu = Some(Arc::new(Mutex::new(emu)));

@@ -44,7 +44,6 @@ mod test_allocations;
 mod test_http;
 #[cfg(test)]
 mod test_support;
-mod title;
 mod tmux;
 mod usage;
 #[cfg(test)]

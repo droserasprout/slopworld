@@ -127,7 +127,7 @@ async fn reconciliation_keeps_attached_worker_identity_without_reprobing_tmux_me
         .set_worker_worktree("worker", "stale-project", "stale-worktree")
         .await
         .unwrap();
-    let mut row = Live::new(session.clone(), TitleCapture::default());
+    let mut row = Live::new(session.clone());
     row.capture.emu = Some(Arc::new(Mutex::new(crate::emu::SessionEmu::new(120, 34))));
     manager.live.write().await.insert("worker".into(), row);
     for _ in 0..3 {
@@ -251,7 +251,7 @@ async fn surviving_worker_cannot_replace_a_different_saved_identity() {
         .live
         .write()
         .await
-        .insert("worker".into(), Live::new(saved, TitleCapture::default()));
+        .insert("worker".into(), Live::new(saved));
     let token = manager
         .config_authority
         .grants_for_test()
@@ -532,7 +532,7 @@ fn worker_recovery_replaces_stale_host_role_and_directory() {
             &manager.activity_cache,
         );
         for stale in [SessionRole::HostShell, SessionRole::HostAction] {
-            let mut row = Live::new(SessionCfg::default(), TitleCapture::default());
+            let mut row = Live::new(SessionCfg::default());
             row.role = stale;
             row.host_path = "/stale".into();
             manager.repair_adopted_live(&mut row, &decision);
@@ -584,7 +584,7 @@ async fn existing_down_agent_restores_age_and_restarts_only_working_decay() {
     use super::*;
     let manager = crate::session::test_manager(Config::default());
     for state in [State::Working, State::Idle] {
-        let mut row = Live::new(SessionCfg::default(), TitleCapture::default());
+        let mut row = Live::new(SessionCfg::default());
         row.role = SessionRole::Agent(AgentLifetime::Durable);
         row.state = State::Down;
         let now = tokio::time::Instant::now();
@@ -622,7 +622,7 @@ async fn existing_down_agent_restores_age_and_restarts_only_working_decay() {
         SessionRole::HostAction,
         SessionRole::Agent(AgentLifetime::Temporary),
     ] {
-        let mut row = Live::new(SessionCfg::default(), TitleCapture::default());
+        let mut row = Live::new(SessionCfg::default());
         row.role = role;
         row.state = State::Down;
         row.state_since = 789;

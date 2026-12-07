@@ -35,7 +35,7 @@ impl Fixture {
             command: command.into(),
             ..Default::default()
         };
-        let mut live = Live::new(session.clone(), TitleCapture::default());
+        let mut live = Live::new(session.clone());
         live.state = State::Working;
         live.run_id = 7;
         let (tx, rx) = mpsc::unbounded_channel();

@@ -11,17 +11,13 @@ message Daemon {
   string claude_credentials = 5;
   string openrouter_key_file = 6;
   string openai_credentials = 7;
-  string agent_titles = 8;
-  string title_model = 9;
-  string summary_prompt = 10;
-  uint64 title_min_chars = 11;
-  string pi_titles = 12;
-  string task_summaries = 13;
   Instructions instructions = 14;
   AudioOutputSettings audio_output = 20;
   reserved 16;
   reserved "planner";
   reserved 15, 17, 18, 19;
+  reserved 8 to 13;
+  reserved "agent_titles", "title_model", "summary_prompt", "title_min_chars", "pi_titles", "task_summaries";
 }
 
 message Instructions {
@@ -455,11 +451,12 @@ message Task {
   string body = 4;
   string status = 5;
   optional string note = 6;
-  optional string summary = 7;
   uint64 created_ms = 8;
   uint64 updated_ms = 9;
   optional WorkerTask worker = 10;
   repeated TaskUpdate history = 11;
+  reserved 7;
+  reserved "summary";
 }
 
 message TaskUpdate {

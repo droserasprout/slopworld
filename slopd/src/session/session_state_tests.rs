@@ -50,13 +50,10 @@ async fn future_epoch_timestamp_cannot_delay_monotonic_idle_deadline() {
 // Seed a captured, overdue session without activity persistence or unrelated polling.
 async fn quiet_session() -> (Arc<SessionRuntime>, crate::emu::SessionEmu) {
     let manager = crate::session::test_manager(Config::default());
-    let mut live = Live::new(
-        SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        },
-        TitleCapture::default(),
-    );
+    let mut live = Live::new(SessionCfg {
+        name: "agent".into(),
+        ..Default::default()
+    });
     live.role = SessionRole::Agent(AgentLifetime::Temporary);
     manager.live.write().await.insert("agent".into(), live);
     let mut emu = crate::emu::SessionEmu::new(80, 24);
