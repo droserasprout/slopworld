@@ -8,7 +8,12 @@ use axum::{
 use prost::Message;
 use tower::ServiceExt;
 
-async fn call(app: &axum::Router, method: &str, path: &str, body: Vec<u8>) -> (StatusCode, Vec<u8>) {
+async fn call(
+    app: &axum::Router,
+    method: &str,
+    path: &str,
+    body: Vec<u8>,
+) -> (StatusCode, Vec<u8>) {
     let response = app
         .clone()
         .oneshot(
@@ -56,26 +61,49 @@ async fn profiles_are_listed_created_imported_and_deleted() {
         }
         .encode_to_vec()
     };
-    let (status, _) = call(&app, "POST", "/api/profiles", create("codex", "default", true)).await;
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/profiles",
+        create("codex", "default", true),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
-    for bad in [create("codex", "default", false), create("codex", "../x", false), create("vim", "a", false)] {
-        assert_eq!(call(&app, "POST", "/api/profiles", bad).await.0, StatusCode::BAD_REQUEST);
+    for bad in [
+        create("codex", "default", false),
+        create("codex", "../x", false),
+        create("vim", "a", false),
+    ] {
+        assert_eq!(
+            call(&app, "POST", "/api/profiles", bad).await.0,
+            StatusCode::BAD_REQUEST
+        );
     }
     let reply = list().await;
     assert_eq!(reply.profiles.len(), 1);
-    assert!(std::path::Path::new(&reply.profiles[0].path).join(".codex/config.toml").is_file());
+    assert!(
+        std::path::Path::new(&reply.profiles[0].path)
+            .join(".codex/config.toml")
+            .is_file()
+    );
 
     assert_eq!(
-        call(&app, "POST", "/api/profiles/codex/default/import", vec![]).await.0,
+        call(&app, "POST", "/api/profiles/codex/default/import", vec![])
+            .await
+            .0,
         StatusCode::OK
     );
     assert_eq!(
-        call(&app, "DELETE", "/api/profiles/codex/default", vec![]).await.0,
+        call(&app, "DELETE", "/api/profiles/codex/default", vec![])
+            .await
+            .0,
         StatusCode::OK
     );
     assert!(list().await.profiles.is_empty());
     assert_eq!(
-        call(&app, "DELETE", "/api/profiles/codex/default", vec![]).await.0,
+        call(&app, "DELETE", "/api/profiles/codex/default", vec![])
+            .await
+            .0,
         StatusCode::BAD_REQUEST
     );
 }

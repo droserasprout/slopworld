@@ -219,3 +219,12 @@ pub(crate) fn table_with(
     }
     table
 }
+
+/// Create every app's default profile, empty, as the first launch of an isolated test needs.
+pub(crate) fn default_profiles(table: &crate::presets::Table) {
+    for app in crate::profiles::APPS {
+        if crate::profiles::dir(app.name, crate::profiles::DEFAULT).is_ok_and(|dir| !dir.exists()) {
+            crate::profiles::create(table, app.name, crate::profiles::DEFAULT, false).unwrap();
+        }
+    }
+}

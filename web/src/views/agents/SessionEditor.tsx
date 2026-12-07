@@ -17,6 +17,7 @@ import { useSubmission } from "../../ui/kit/submission";
 import { useValue } from "../../ui/reactive";
 import { editProject } from "../projects/ProjectEditor";
 import { daemonSettings } from "../settings/ConfigPage";
+import { MissingProfile, useProfiles } from "../settings/pages/profiles";
 import { hostControlPresets, SwitchHelpButton, switchGroups, switchOwned } from "../settings/pages/sandboxAccess";
 import { presetWarning } from "../settings/presetWarnings";
 import { AgentPermissionsForm } from "./AgentPermissionsForm";
@@ -207,6 +208,13 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
     patch({ allow });
   };
   const commands = () => presets()?.commands ?? [];
+  const profiles = useProfiles();
+  // The app whose configuration this agent reads from a profile, by its presets.
+  const profileApp = () => {
+    const names = [...(selectedCommand()?.sandbox ?? []), ...(draft().sandbox ?? [])];
+    return profiles.value()?.apps.find((entry) => names.includes(entry.name));
+  };
+  const profileName = () => draft().profile?.trim() || profiles.value()?.defaultName || "default";
   const selectedCommand = () => {
     const name = draft().command;
     const command = commands().find((command) => command.name === name);
@@ -464,6 +472,44 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
                   }
                 />
               </Field>
+              <Show when={profileApp()}>
+                {(entry) => {
+                  const known = () =>
+                    profiles.value()?.profiles.filter((profile) => profile.app === entry().name) ?? [];
+                  return (
+                    <>
+                      <Field
+                        label={`${entry().label} profile`}
+                        hint="Its settings, login, hooks and MCP servers. Manage profiles in Settings › Storage."
+                        error={profiles.error()}
+                      >
+                        <Select
+                          value={profileName}
+                          onChange={(profile) => patch({ profile })}
+                          options={[
+                            ...new Set([
+                              profiles.value()?.defaultName ?? "default",
+                              ...known().map((profile) => profile.name),
+                              profileName(),
+                            ]),
+                          ].map((name) => {
+                            const found = known().find((profile) => profile.name === name);
+                            return {
+                              value: name,
+                              label: found
+                                ? `${name}${found.loggedIn ? "" : " (not logged in)"}`
+                                : `${name} (does not exist)`,
+                            };
+                          })}
+                        />
+                      </Field>
+                      <Show when={profiles.value() && !known().some((profile) => profile.name === profileName())}>
+                        <MissingProfile app={entry()} name={profileName()} />
+                      </Show>
+                    </>
+                  );
+                }}
+              </Show>
               <Field label="Command line override" hint={commandNote()}>
                 <TextInput value={draft().cmd} onInput={(cmd) => patch({ cmd })} monospace />
               </Field>

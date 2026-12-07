@@ -7,9 +7,7 @@ use super::providers::{
 use super::publication::{merge, report_poll};
 use super::rows::provider_enabled;
 use super::schedule::{Poller, filter_snapshot};
-use std::{
-    time::{Duration, Instant, SystemTime},
-};
+use std::time::{Duration, Instant, SystemTime};
 
 struct Provider {
     source: &'static str,

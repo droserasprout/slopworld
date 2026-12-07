@@ -13,7 +13,29 @@ export function createLaunchCatalog(hub: Hub) {
   const presets = new Resource(hub, {
     load: (hub) => hub.call("presets", "GET"),
   });
+  const profiles = new Resource(hub, {
+    load: (hub) => hub.call("profiles", "GET"),
+  });
+  /** Run a profile change, then reload the list whatever happened. */
+  const changeProfiles = async (run: () => Promise<unknown>) => {
+    const generation = requireConnection(hub);
+    try {
+      await run();
+    } finally {
+      if (generation === hub.generation) void profiles.refresh();
+    }
+    requireConnection(hub, generation);
+  };
   return {
+    profiles,
+    /** A new app profile, empty or with this computer's configuration copied in. */
+    createProfile: (app: string, name: string, fromHost: boolean) =>
+      changeProfiles(() => hub.call("profiles", "POST", { body: { app, name, fromHost } })),
+    /** Copy this computer's configuration into a profile again; its login stays. */
+    importProfile: (app: string, name: string) =>
+      changeProfiles(() => hub.call("profileImport", "POST", { params: { app, name } })),
+    removeProfile: (app: string, name: string) =>
+      changeProfiles(() => hub.call("profile", "DELETE", { params: { app, name } })),
     templates,
     async saveTemplate(body: RequestOf<"template", "PUT">, previous?: string) {
       const generation = requireConnection(hub);

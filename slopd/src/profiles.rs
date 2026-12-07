@@ -152,26 +152,18 @@ fn expanded(preset: &SandboxPreset, environment: &crate::desktop::Environment) -
 
 /// Mounts for a launch: each profile path of each app preset, from the agent's profile.
 /// Shallow paths first, so a file inside a profile directory lands on top of it.
+/// Only names the paths; [`prepare`] refuses a profile that does not exist.
 pub(crate) fn binds(
     s: &crate::config::SessionCfg,
     presets: &[&SandboxPreset],
     environment: &crate::desktop::Environment,
 ) -> Result<Vec<(String, String)>> {
     let mut out = Vec::new();
-    for preset in presets
-        .iter()
-        .filter(|preset| !preset.profile.is_empty())
-    {
+    for preset in presets.iter().filter(|preset| !preset.profile.is_empty()) {
         let Some(app) = app(&preset.name) else {
             continue;
         };
-        let name = name_of(s);
-        let profile = dir(app.name, name)?;
-        anyhow::ensure!(
-            profile.is_dir(),
-            "The {} profile {name:?} does not exist. Create it in Settings › Storage, empty or imported from this computer.",
-            app.label
-        );
+        let profile = dir(app.name, name_of(s))?;
         for host in expanded(preset, environment) {
             let source = path_in(&profile, &host)?;
             out.push((source.to_string_lossy().into_owned(), host));
@@ -188,6 +180,18 @@ pub(crate) fn prepare(
     presets: &[&SandboxPreset],
     environment: &crate::desktop::Environment,
 ) -> Result<()> {
+    let name = name_of(s);
+    for app in presets.iter().filter_map(|preset| {
+        (!preset.profile.is_empty())
+            .then(|| app(&preset.name))
+            .flatten()
+    }) {
+        anyhow::ensure!(
+            dir(app.name, name)?.is_dir(),
+            "The {} profile {name:?} does not exist. Create it in Settings › Storage, empty or imported from this computer.",
+            app.label
+        );
+    }
     for (source, host) in binds(s, presets, environment)? {
         create_entry(Path::new(&source), &host)?;
     }
@@ -319,15 +323,14 @@ pub(crate) fn import(table: &Table, app_name: &str, name: &str) -> Result<()> {
     let profile = dir(app_name, name)?;
     anyhow::ensure!(profile.is_dir(), "The profile {name:?} does not exist.");
     let home = dirs::home_dir().context("no home directory")?;
-    let skip: Vec<PathBuf> = app
-        .never_import
-        .iter()
-        .map(|rel| home.join(rel))
-        .collect();
+    let skip: Vec<PathBuf> = app.never_import.iter().map(|rel| home.join(rel)).collect();
     let environment = crate::desktop::Environment::inherited();
     for host in expanded(preset, &environment) {
         let target = path_in(&profile, &host)?;
-        let rel = Path::new(&host).strip_prefix(&home)?.to_string_lossy().into_owned();
+        let rel = Path::new(&host)
+            .strip_prefix(&home)?
+            .to_string_lossy()
+            .into_owned();
         if let Some((_, keys)) = app.state_keys.iter().find(|(file, _)| *file == rel) {
             merge_state(Path::new(&host), &target, keys)?;
             continue;
@@ -356,8 +359,8 @@ fn merge_state(host: &Path, target: &Path, keys: &[&str]) -> Result<()> {
     let Ok(text) = std::fs::read_to_string(host) else {
         return Ok(());
     };
-    let source: serde_json::Value = serde_json::from_str(&text)
-        .with_context(|| format!("reading {}", host.display()))?;
+    let source: serde_json::Value =
+        serde_json::from_str(&text).with_context(|| format!("reading {}", host.display()))?;
     let mut merged: serde_json::Map<String, serde_json::Value> = std::fs::read_to_string(target)
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
@@ -394,7 +397,10 @@ pub(crate) fn apps_of(
 }
 
 /// The configured agents on each profile: `(app, profile, agent)`.
-pub(crate) fn users(cfg: &crate::config::Config, table: &Table) -> Vec<(&'static str, String, String)> {
+pub(crate) fn users(
+    cfg: &crate::config::Config,
+    table: &Table,
+) -> Vec<(&'static str, String, String)> {
     cfg.sessions
         .iter()
         .flat_map(|s| {

@@ -21,9 +21,9 @@ fn names_are_one_plain_component() {
         assert!(check_name(good).is_ok(), "{good}");
     }
     for bad in ["", ".hidden", "../up", "a/b", "sp ace"] {
-        assert!(check_name(bad).is_err(), "{bad}");
+        check_name(bad).unwrap_err();
     }
-    assert!(dir("vim", "default").is_err());
+    dir("vim", "default").unwrap_err();
 }
 
 #[test]
@@ -33,12 +33,18 @@ fn an_empty_profile_has_every_path_and_no_login() {
     create(&table, "claude", "default", false).unwrap();
     let profile = dir("claude", "default").unwrap();
     assert!(profile.join(".claude").is_dir());
-    assert_eq!(std::fs::read_to_string(profile.join(".claude.json")).unwrap(), "{}");
+    assert_eq!(
+        std::fs::read_to_string(profile.join(".claude.json")).unwrap(),
+        "{}"
+    );
     let listed = list(&table);
     assert_eq!(listed.len(), 1);
     assert!(!listed[0].logged_in);
-    assert!(create(&table, "claude", "default", false).is_err());
-    assert!(!home.join(".claude").exists(), "the host's own home is untouched");
+    create(&table, "claude", "default", false).unwrap_err();
+    assert!(
+        !home.join(".claude").exists(),
+        "the host's own home is untouched"
+    );
 }
 
 #[test]
@@ -93,7 +99,9 @@ fn an_agent_mounts_its_chosen_profile_and_refuses_a_missing_one() {
         profile: "work".into(),
         ..Default::default()
     };
-    let error = binds(&session, &[claude], &environment).unwrap_err().to_string();
+    let error = prepare(&session, &[claude], &environment)
+        .unwrap_err()
+        .to_string();
     assert!(error.contains("\"work\""), "{error}");
     create(&table, "claude", "work", false).unwrap();
     let mounts = binds(&session, &[claude], &environment).unwrap();
@@ -112,7 +120,8 @@ fn an_agent_mounts_its_chosen_profile_and_refuses_a_missing_one() {
         ]
     );
     // An agent naming no profile uses the default one.
-    assert!(binds(&SessionCfg::default(), &[claude], &environment).is_err());
+    prepare(&SessionCfg::default(), &[claude], &environment).unwrap_err();
+    prepare(&session, &[claude], &environment).unwrap();
     delete("claude", "work").unwrap();
-    assert!(binds(&session, &[claude], &environment).is_err());
+    prepare(&session, &[claude], &environment).unwrap_err();
 }

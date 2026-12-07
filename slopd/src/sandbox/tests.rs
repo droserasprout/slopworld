@@ -208,6 +208,7 @@ fn persistent_tmp_is_created_under_the_agent_state() {
         ..Default::default()
     };
 
+    crate::test_support::default_profiles(&crate::presets::table());
     crate::sandbox::network::prepare(
         &Config::default(),
         &s,
@@ -250,6 +251,7 @@ fn a_missing_private_source_still_gets_its_own_copy_on_first_launch() {
         ..Default::default()
     };
     let cfg = Config::default();
+    crate::test_support::default_profiles(&table);
     let presets = crate::sandbox::presets_for(&cfg, &s, &p, &table).unwrap();
     crate::sandbox::network::prepare(
         &cfg,

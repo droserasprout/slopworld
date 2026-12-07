@@ -15,6 +15,7 @@ import { DisplaySettings } from "./pages/display";
 import { GeneralSettings } from "./pages/general";
 import { Appearance } from "./pages/interface";
 import { Keybindings } from "./pages/keyboard";
+import { ProfilesSection } from "./pages/profiles";
 import { SandboxSettings } from "./pages/sandbox";
 import { SandboxAccessSettings } from "./pages/sandboxAccess";
 import { StorageSettings } from "./pages/storage";
@@ -80,7 +81,16 @@ export const settingsPages: readonly SettingsPage[] = [
   { id: "workers", label: "Workers", parent: "agents", component: WorkersSettings },
   { id: "access", label: "Sandbox", component: SandboxAccessSettings },
   { id: "sandbox", label: "Presets", parent: "access", component: SandboxSettings },
-  { id: "storage", label: "Storage", component: (_, agent) => <StorageSettings agent={agent} /> },
+  {
+    id: "storage",
+    label: "Storage",
+    component: (_, agent) => (
+      <>
+        <ProfilesSection />
+        <StorageSettings agent={agent} />
+      </>
+    ),
+  },
   { id: "commands", label: "Commands" },
   { id: "defaults", label: "Defaults", parent: "commands", component: CommandDefaultsSettings },
   { id: "apps", label: "Apps", parent: "commands", component: AppPresetsSettings },

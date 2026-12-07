@@ -280,6 +280,17 @@ fn check_rule_path(
     Ok(())
 }
 
+/// A profile path replaces part of the home directory; anything else has no profile copy.
+fn validate_profile_path(p: &SandboxPreset, raw: &str, expanded: &str) -> Result<()> {
+    let home = dirs::home_dir().unwrap_or_default();
+    anyhow::ensure!(
+        Path::new(expanded).starts_with(&home),
+        "Sandbox preset {:?} profile path {raw:?} must be in the home directory.",
+        p.name
+    );
+    Ok(())
+}
+
 fn validate_preset_paths(
     p: &SandboxPreset,
     environment: &crate::desktop::Environment,
@@ -324,12 +335,7 @@ fn validate_preset_paths(
                     );
                 }
                 if kind == "profile" {
-                    let home = dirs::home_dir().unwrap_or_default();
-                    anyhow::ensure!(
-                        Path::new(&expanded).starts_with(&home),
-                        "Sandbox preset {:?} profile path {raw:?} must be in the home directory.",
-                        p.name
-                    );
+                    validate_profile_path(p, raw, &expanded)?;
                 }
                 // Private copies mirror the literal spelling, so `..` cannot be overlaid.
                 if matches!(kind, "private" | "profile")

@@ -28,6 +28,7 @@ enum RequestKind {
     ConfigPatch,
     CopyPresetReq,
     CreateAgentTemplateReq,
+    CreateProfileReq,
     CreateTaskReq,
     CreateWorktreeReq,
     Empty,
@@ -83,6 +84,7 @@ enum ResponseKind {
     OutputResult,
     PathResult,
     PresetsReply,
+    ProfilesReply,
     Project,
     ProjectPreviewResult,
     ProjectsReply,
@@ -184,6 +186,8 @@ const ROUTES: &[Route] = &[
     ("GET /api/state", Req::Empty, Resp::StoredStates),
     ("DELETE /api/state/trash", Req::Empty, Resp::Ack),
     ("GET /api/presets", Req::Empty, Resp::PresetsReply),
+    ("GET /api/profiles", Req::Empty, Resp::ProfilesReply),
+    ("POST /api/profiles", Req::CreateProfileReq, Resp::Ack),
     ("GET /api/config", Req::Empty, Resp::ConfigResult),
     ("PUT /api/config", Req::ReplaceConfigRequest, Resp::Ack),
     ("PUT /api/config/patch", Req::ConfigPatch, Resp::Ack),
@@ -312,6 +316,12 @@ const ROUTES: &[Route] = &[
         Req::CopyPresetReq,
         Resp::Ack,
     ),
+    ("DELETE /api/profiles/:app/:name", Req::Empty, Resp::Ack),
+    (
+        "POST /api/profiles/:app/:name/import",
+        Req::Empty,
+        Resp::Ack,
+    ),
 ];
 fn route(method: &str, path: &str) -> anyhow::Result<&'static Route> {
     ROUTES
@@ -332,6 +342,7 @@ pub(crate) fn encode_request(method: &str, path: &str, value: Value) -> anyhow::
         RequestKind::ConfigPatch => encode_wire::<wire::ConfigPatch>(value),
         RequestKind::CopyPresetReq => encode_wire::<wire::CopyPresetReq>(value),
         RequestKind::CreateAgentTemplateReq => encode_wire::<wire::CreateAgentTemplateReq>(value),
+        RequestKind::CreateProfileReq => encode_wire::<wire::CreateProfileReq>(value),
         RequestKind::CreateTaskReq => encode_wire::<wire::CreateTaskReq>(value),
         RequestKind::CreateWorktreeReq => encode_wire::<wire::CreateWorktreeReq>(value),
         RequestKind::Empty => encode_wire::<wire::Empty>(value),
@@ -403,6 +414,9 @@ pub(crate) fn decode_response(method: &str, path: &str, value: &[u8]) -> anyhow:
         ResponseKind::OutputResult => Ok(serde_json::to_value(wire::OutputResult::decode(value)?)?),
         ResponseKind::PathResult => Ok(serde_json::to_value(wire::PathResult::decode(value)?)?),
         ResponseKind::PresetsReply => Ok(serde_json::to_value(wire::PresetsReply::decode(value)?)?),
+        ResponseKind::ProfilesReply => {
+            Ok(serde_json::to_value(wire::ProfilesReply::decode(value)?)?)
+        }
         ResponseKind::Project => Ok(serde_json::to_value(wire::Project::decode(value)?)?),
         ResponseKind::ProjectPreviewResult => Ok(serde_json::to_value(
             wire::ProjectPreviewResult::decode(value)?,
@@ -474,6 +488,9 @@ pub(crate) fn decode_request(method: &str, path: &str, value: &[u8]) -> anyhow::
         RequestKind::CreateAgentTemplateReq => Ok(serde_json::to_value(
             wire::CreateAgentTemplateReq::decode(value)?,
         )?),
+        RequestKind::CreateProfileReq => Ok(serde_json::to_value(wire::CreateProfileReq::decode(
+            value,
+        )?)?),
         RequestKind::CreateTaskReq => {
             Ok(serde_json::to_value(wire::CreateTaskReq::decode(value)?)?)
         }
@@ -562,6 +579,7 @@ pub(crate) fn encode_response(method: &str, path: &str, value: Value) -> anyhow:
         ResponseKind::OutputResult => encode_wire::<wire::OutputResult>(value),
         ResponseKind::PathResult => encode_wire::<wire::PathResult>(value),
         ResponseKind::PresetsReply => encode_wire::<wire::PresetsReply>(value),
+        ResponseKind::ProfilesReply => encode_wire::<wire::ProfilesReply>(value),
         ResponseKind::Project => encode_wire::<wire::Project>(value),
         ResponseKind::ProjectPreviewResult => encode_wire::<wire::ProjectPreviewResult>(value),
         ResponseKind::ProjectsReply => encode_wire::<wire::ProjectsReply>(value),

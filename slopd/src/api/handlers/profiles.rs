@@ -90,10 +90,8 @@ pub(crate) async fn create_profile(
     Proto(body): Proto<wire::CreateProfileReq>,
 ) -> ApiResult<wire::Ack> {
     let table = crate::presets::table();
-    blocking(move || {
-        crate::profiles::create(&table, &body.app, body.name.trim(), body.from_host)
-    })
-    .await?;
+    blocking(move || crate::profiles::create(&table, &body.app, body.name.trim(), body.from_host))
+        .await?;
     Ok(Proto(wire::Ack { ok: true }))
 }
 
@@ -114,7 +112,10 @@ pub(crate) async fn delete_profile(
     if !running.is_empty() {
         return Err(err(
             StatusCode::CONFLICT,
-            format!("Stop {} first: running on this profile.", running.join(", ")),
+            format!(
+                "Stop {} first: running on this profile.",
+                running.join(", ")
+            ),
         ));
     }
     blocking(move || crate::profiles::delete(&app, &name)).await?;

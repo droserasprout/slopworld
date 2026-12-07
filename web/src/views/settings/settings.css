@@ -372,3 +372,17 @@
   gap: var(--space-1) var(--space-2);
   margin: 0;
 }
+
+.profile-app {
+  display: grid;
+  gap: 8px;
+  margin-block: 12px;
+}
+
+.profile-missing {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+}

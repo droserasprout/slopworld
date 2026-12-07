@@ -147,9 +147,6 @@ fn root_routes(m: App) -> Router<App> {
         .route(routes::PRESETS, get(presets))
         .route(routes::PRESET, put(update_preset).delete(delete_preset))
         .route(routes::PRESET_COPY, post(copy_preset))
-        .route(routes::PROFILES, get(profiles).post(create_profile))
-        .route(routes::PROFILE, delete(delete_profile))
-        .route(routes::PROFILE_IMPORT, post(import_profile))
         .route(routes::CONFIG, get(get_config))
         .route(routes::CONFIG, put(put_config))
         .route(routes::CONFIG_PATCH, put(put_config_patch))
@@ -218,6 +215,7 @@ fn root_routes(m: App) -> Router<App> {
 fn root_io_routes(m: App) -> Router<App> {
     // Host-tool reads, host-tool mutations and state deletion never change session identity,
     // so they skip the session boundary; state deletion takes it only to detach entries.
+    // App profiles are files agents mount, not session identity.
     // A diff pane's patch must not wait behind a long session operation.
     Router::new()
         .route(routes::STATE_TRASH, delete(empty_trash))
@@ -228,6 +226,9 @@ fn root_io_routes(m: App) -> Router<App> {
             post(git_patch).layer(middleware::from_fn(gzip_remote)),
         )
         .route(routes::JUKEBOX_RECOGNIZE, post(recognize_song))
+        .route(routes::PROFILES, get(profiles).post(create_profile))
+        .route(routes::PROFILE, delete(delete_profile))
+        .route(routes::PROFILE_IMPORT, post(import_profile))
         .layer(middleware::from_fn_with_state(m, require_root_io))
 }
 
