@@ -16,6 +16,9 @@ pub(crate) struct BoardFilter {
     pub(crate) task: Option<String>,
     /// A revision from an earlier read; an equal current one answers `unchanged`.
     pub(crate) since: Option<String>,
+    /// Include archived cards, under each column's `archived_cards`.
+    #[serde(default)]
+    pub(crate) archived: bool,
 }
 pub(crate) async fn get_boards(
     State(app): State<App>,
@@ -55,7 +58,9 @@ async fn access(app: App, cap: Cap, request: Request) -> ApiResult<wire::BoardCa
                 // store revision does not cover, so it is never conditional.
                 Request::Read(filter) => {
                     let known = filter.since.filter(|_| scope.is_none());
-                    boards.read(projects, filter.task, known).await
+                    boards
+                        .read(projects, filter.task, filter.archived, known)
+                        .await
                 }
                 Request::Edit(edit) => {
                     let author = cap.principal().unwrap_or("host").to_owned();
@@ -143,7 +148,7 @@ fn required_access(edit: Option<&wire::BoardEdit>) -> crate::config::BoardAccess
             "add-column" | "rename-column" | "move-column" | "add-card" | "move-card" | "title"
             | "describe" | "assign" | "comment" | "link" | "unlink" | "priority" | "label"
             | "unlabel" | "add-check" | "check" | "uncheck" | "edit-check" | "remove-check"
-            | "attach" | "detach",
+            | "attach" | "detach" | "archive-card" | "restore-card" | "archive-column",
         ) => BoardAccess::Write,
         Some(_) => BoardAccess::Admin,
     }

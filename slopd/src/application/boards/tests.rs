@@ -483,9 +483,9 @@ async fn priority_column_is_added_to_existing_stores() {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 3);
-    // Preparing fails if the column is missing.
-    db.prepare("SELECT priority FROM cards").unwrap();
+    assert_eq!(version, 4);
+    // Preparing fails if a column is missing.
+    db.prepare("SELECT priority,archived_ms FROM cards").unwrap();
 }
 
 #[test]
@@ -592,7 +592,7 @@ async fn reads_proceed_while_another_connection_holds_the_write_lock() {
     let reads = async {
         let catalog = store.run(projects.clone(), None).await.unwrap();
         store
-            .read(projects.clone(), Some("task".into()), None)
+            .read(projects.clone(), Some("task".into()), false, None)
             .await
             .unwrap();
         store.sync_projects(projects.clone()).await.unwrap();
@@ -702,7 +702,7 @@ async fn conditional_reads_skip_unchanged_boards_across_restarts() {
     let catalog = enable_project_boards(&store, &projects).await;
     let read = |store: Store, known: Option<String>| {
         let projects = projects.clone();
-        async move { store.read(projects, None, known).await.unwrap() }
+        async move { store.read(projects, None, false, known).await.unwrap() }
     };
     let first = read(store.clone(), None).await;
     assert_eq!(first.revision, catalog.revision);
@@ -738,7 +738,7 @@ async fn conditional_reads_skip_unchanged_boards_across_restarts() {
 
     // Archiving during a read changes the boards, so it moves the revision too.
     let archived = store
-        .read(Vec::new(), None, Some(renamed.revision.clone()))
+        .read(Vec::new(), None, false, Some(renamed.revision.clone()))
         .await
         .unwrap();
     assert!(!archived.unchanged && archived.boards[0].archived);

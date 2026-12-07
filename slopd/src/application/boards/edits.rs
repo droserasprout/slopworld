@@ -1,5 +1,7 @@
 //! Validate destination identities under the SQLite write lock. Shifting a suffix
 //! leaves gaps at the source but preserves its order on retries and moves between columns.
+//! An archived card keeps its column and position but takes no edit until it is restored;
+//! only restoring and deleting it act on it.
 use crate::shared::wire::BoardEdit;
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Transaction, params};
@@ -35,11 +37,22 @@ pub(super) fn apply(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result
             | "move-column"
             | "add-card"
             | "set-prefix"
+            | "archive-column"
     ) {
         resolved.card = resolve_card(tx, &e.board, &e.card)?;
+        let archived = card_archived(tx, &resolved.card)?;
+        match e.action.as_str() {
+            "restore-card" => ensure!(archived, "card is not archived"),
+            "remove-card" => {}
+            _ => ensure!(!archived, "card is archived; restore it first"),
+        }
     }
     if matches!(e.action.as_str(), "move-card" | "add-card") && !e.before.is_empty() {
         resolved.before = resolve_card(tx, &e.board, &e.before)?;
+        ensure!(
+            !card_archived(tx, &resolved.before)?,
+            "destination card is archived"
+        );
     }
     let e = &resolved;
     match e.action.as_str() {
@@ -69,9 +82,12 @@ pub(super) fn apply(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result
                 params![uuid::Uuid::new_v4().to_string(), e.board, position, e.text],
             )?;
         }
-        "rename-column" | "move-column" | "remove-column" | "add-card" | "move-card" => {
+        "rename-column" | "move-column" | "remove-column" | "add-card" | "move-card"
+        | "archive-column" => {
             edit_column(tx, e, author)?;
         }
+        "archive-card" => archive(tx, "cards.id=?1", &e.card, author)?,
+        "restore-card" => restore(tx, e, author)?,
         _ => edit_card(tx, e, author)?,
     }
     Ok(())
@@ -79,6 +95,63 @@ pub(super) fn apply(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result
 
 fn resolve_card(tx: &Transaction<'_>, board: &str, reference: &str) -> Result<String> {
     tx.query_row("SELECT cards.id FROM cards JOIN columns ON cards.col=columns.id WHERE columns.board=?1 AND (cards.id=?2 OR cards.public_key=?2 OR cards.id=(SELECT card FROM card_key_aliases WHERE public_key=?2))", params![board,reference], |r| r.get(0)).context("card no longer belongs to this board")
+}
+
+fn card_archived(tx: &Transaction<'_>, card: &str) -> Result<bool> {
+    Ok(tx.query_row(
+        "SELECT archived_ms!=0 FROM cards WHERE id=?",
+        [card],
+        |r| r.get(0),
+    )?)
+}
+
+/// Archive the board's cards that `selection` picks (`?1` binds `value`), recording
+/// the column each left. Archived cards are skipped, so a repeat changes nothing.
+fn archive(tx: &Transaction<'_>, selection: &str, value: &str, author: &str) -> Result<()> {
+    let picked = format!("SELECT id FROM cards WHERE archived_ms=0 AND {selection}");
+    tx.execute(
+        &format!(
+            "INSERT INTO card_activity(card,author,text,timestamp_ms)
+             SELECT cards.id,?2,'Archived from ' || columns.name,CAST(unixepoch('subsec')*1000 AS INTEGER)
+             FROM cards JOIN columns ON columns.id=cards.col WHERE cards.id IN ({picked})"
+        ),
+        params![value, author],
+    )?;
+    tx.execute(
+        &format!(
+            "UPDATE cards SET archived_ms=CAST(unixepoch('subsec')*1000 AS INTEGER)
+             WHERE id IN ({picked})"
+        ),
+        [value],
+    )?;
+    Ok(())
+}
+
+/// Put an archived card back at the end of its column, or of the column the edit names.
+fn restore(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
+    let column = if e.column.is_empty() {
+        tx.query_row("SELECT col FROM cards WHERE id=?", [&e.card], |r| {
+            r.get::<_, String>(0)
+        })?
+    } else {
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM columns WHERE id=? AND board=?)",
+            params![e.column, e.board],
+            |r| r.get(0),
+        )?;
+        ensure!(exists, "destination column no longer belongs to this board");
+        e.column.clone()
+    };
+    let position: i64 = tx.query_row(
+        "SELECT COALESCE(MAX(position)+1,0) FROM cards WHERE col=?",
+        [&column],
+        |r| r.get(0),
+    )?;
+    tx.execute(
+        "UPDATE cards SET archived_ms=0,col=?,position=? WHERE id=?",
+        params![column, position, e.card],
+    )?;
+    column_activity(tx, &e.card, author, "Restored to", &column)
 }
 
 fn edit_column(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
@@ -97,12 +170,34 @@ fn edit_column(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> 
             )?;
         }
         "remove-column" => {
-            let removed = tx.execute(
-                "DELETE FROM columns WHERE id=? AND NOT EXISTS(SELECT 1 FROM cards WHERE col=?1)",
+            let live: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM cards WHERE col=? AND archived_ms=0)",
                 [&e.column],
+                |r| r.get(0),
             )?;
-            ensure!(removed == 1, "move all cards out of the column first");
+            ensure!(!live, "move all cards out of the column first");
+            // Archived cards outlive their column: they move to the board's first other
+            // column, where a restore puts them back.
+            let archived: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM cards WHERE col=?)",
+                [&e.column],
+                |r| r.get(0),
+            )?;
+            if archived {
+                let moved = tx.execute(
+                    "UPDATE cards SET col=(SELECT id FROM columns WHERE board=?1 AND id!=?2
+                         ORDER BY position,id LIMIT 1)
+                     WHERE col=?2 AND EXISTS(SELECT 1 FROM columns WHERE board=?1 AND id!=?2)",
+                    params![e.board, e.column],
+                )?;
+                ensure!(
+                    moved > 0,
+                    "the last column still holds archived cards; delete them first"
+                );
+            }
+            tx.execute("DELETE FROM columns WHERE id=?", [&e.column])?;
         }
+        "archive-column" => archive(tx, "col=?1", &e.column, author)?,
         "move-column" => {
             if e.before != e.column {
                 let position = column_position(tx, e)?;

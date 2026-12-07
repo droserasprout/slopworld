@@ -263,6 +263,7 @@ async fn saved_board_and_attachment_permissions_apply_to_the_same_credential() {
             Query(BoardFilter {
                 task: Some("assignment".into()),
                 since: None,
+                archived: false,
             })
         )
         .await
@@ -292,6 +293,7 @@ async fn reverse_lookup_and_mutations_only_expose_selected_boards() {
             Query(BoardFilter {
                 task: Some("assignment".into()),
                 since: None,
+                archived: false,
             }),
         )
     };
@@ -480,7 +482,11 @@ async fn only_unscoped_reads_are_conditional() {
         get_boards(
             State(app.clone()),
             Extension(cap),
-            Query(BoardFilter { task: None, since }),
+            Query(BoardFilter {
+                task: None,
+                since,
+                archived: false,
+            }),
         )
     };
     let full = read(Cap::Root, None).await.unwrap().0;

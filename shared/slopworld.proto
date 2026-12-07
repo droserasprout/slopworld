@@ -1299,6 +1299,9 @@ message BoardColumn {
   string id = 1;
   string name = 2;
   repeated BoardCard cards = 3;
+  // Cards archived from this column, most recently archived first. Present only
+  // when the read asks for archived cards.
+  repeated BoardCard archived_cards = 4;
 }
 message BoardCard {
   string id = 1;
@@ -1318,6 +1321,8 @@ message BoardCard {
   repeated BoardCheckItem checklist = 12;
   // Oldest first. Fetch the bytes through board_attachment.
   repeated BoardAttachment attachments = 13;
+  // When the card was archived; zero while it is on the board.
+  int64 archived_ms = 14;
 }
 message BoardAttachment {
   string id = 1;

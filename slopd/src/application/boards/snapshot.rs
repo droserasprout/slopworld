@@ -39,23 +39,35 @@ fn grouped<T>(
     Ok(groups)
 }
 
-/// Card detail queries select from the cards a read shows; `?1` is the optional task filter.
+/// Card detail queries select from the cards a read shows; `?1` is the optional task
+/// filter and `?2` whether archived cards are shown too.
 macro_rules! shown_cards {
     ($query:literal) => {
         concat!(
             "WITH shown AS (SELECT cards.id FROM cards JOIN columns ON columns.id=cards.col
              JOIN boards ON boards.id=columns.board WHERE boards.archived!=2
+             AND (?2 OR cards.archived_ms=0)
              AND (?1 IS NULL OR cards.id IN (SELECT card FROM links WHERE kind='task' AND target=?1))) ",
             $query
         )
     };
 }
 
-pub(super) fn read(tx: &Transaction<'_>) -> Result<BoardCatalog> {
-    read_filtered(tx, None)
+/// What a read shows besides the cards on the boards.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Filter<'a> {
+    /// Only cards linked to this task, and the columns and boards that hold them.
+    pub(crate) task: Option<&'a str>,
+    /// Archived cards too, under their columns' `archived_cards`.
+    pub(crate) archived: bool,
 }
 
-pub(super) fn read_filtered(tx: &Transaction<'_>, task: Option<&str>) -> Result<BoardCatalog> {
+pub(super) fn read(tx: &Transaction<'_>) -> Result<BoardCatalog> {
+    read_filtered(tx, Filter::default())
+}
+
+pub(super) fn read_filtered(tx: &Transaction<'_>, filter: Filter<'_>) -> Result<BoardCatalog> {
+    let Filter { task, archived } = filter;
     let mut boards = rows(
         tx,
         "SELECT id,name,archived,prefix FROM boards WHERE archived!=2 ORDER BY archived,id!='root',name,id",
@@ -87,10 +99,10 @@ pub(super) fn read_filtered(tx: &Transaction<'_>, task: Option<&str>) -> Result<
     let mut cards = grouped(
         tx,
         shown_cards!(
-            "SELECT col,id,title,description,assignee,public_key,priority FROM cards
-             WHERE id IN shown ORDER BY position,id"
+            "SELECT col,id,title,description,assignee,public_key,priority,archived_ms FROM cards
+             WHERE id IN shown ORDER BY archived_ms DESC,position,id"
         ),
-        params![task],
+        params![task, archived],
         |r| {
             Ok(BoardCard {
                 id: r.get(1)?,
@@ -99,23 +111,30 @@ pub(super) fn read_filtered(tx: &Transaction<'_>, task: Option<&str>) -> Result<
                 assignee: r.get(4)?,
                 key: r.get(5)?,
                 priority: r.get(6)?,
+                archived_ms: r.get(7)?,
                 ..Default::default()
             })
         },
     )?;
-    let mut details = CardDetails::read(tx, task)?;
+    let mut details = CardDetails::read(tx, filter)?;
     for board in &mut boards {
         board.columns = columns.remove(&board.id).unwrap_or_default();
         for column in &mut board.columns {
-            column.cards = cards.remove(&column.id).unwrap_or_default();
-            for card in &mut column.cards {
+            // Archived cards come first, newest first; the board's cards follow in place.
+            let mut held = cards.remove(&column.id).unwrap_or_default();
+            for card in &mut held {
                 details.fill(card);
             }
+            let live = held.iter().position(|card| card.archived_ms == 0);
+            column.cards = held.split_off(live.unwrap_or(held.len()));
+            column.archived_cards = held;
         }
     }
     if task.is_some() {
         for board in &mut boards {
-            board.columns.retain(|column| !column.cards.is_empty());
+            board
+                .columns
+                .retain(|column| !column.cards.is_empty() || !column.archived_cards.is_empty());
         }
         boards.retain(|board| !board.columns.is_empty());
     }
@@ -137,7 +156,8 @@ struct CardDetails {
 }
 
 impl CardDetails {
-    fn read(tx: &Transaction<'_>, task: Option<&str>) -> Result<Self> {
+    fn read(tx: &Transaction<'_>, filter: Filter<'_>) -> Result<Self> {
+        let Filter { task, archived } = filter;
         Ok(Self {
             previous_keys: grouped(
                 tx,
@@ -147,7 +167,7 @@ impl CardDetails {
                      WHERE aliases.card IN shown AND aliases.public_key!=cards.public_key
                      ORDER BY aliases.public_key"
                 ),
-                params![task],
+                params![task, archived],
                 |r| r.get(1),
             )?,
             comments: grouped(
@@ -156,7 +176,7 @@ impl CardDetails {
                     "SELECT card,author,text,timestamp_ms,sequence FROM comments
                      WHERE card IN shown ORDER BY sequence"
                 ),
-                params![task],
+                params![task, archived],
                 discussion_entry,
             )?,
             activity: grouped(
@@ -165,7 +185,7 @@ impl CardDetails {
                     "SELECT card,author,text,timestamp_ms,sequence FROM card_activity
                      WHERE card IN shown ORDER BY sequence"
                 ),
-                params![task],
+                params![task, archived],
                 discussion_entry,
             )?,
             labels: grouped(
@@ -174,7 +194,7 @@ impl CardDetails {
                     "SELECT card,label FROM card_labels WHERE card IN shown
                      ORDER BY label COLLATE NOCASE"
                 ),
-                params![task],
+                params![task, archived],
                 |r| r.get(1),
             )?,
             checklist: grouped(
@@ -183,7 +203,7 @@ impl CardDetails {
                     "SELECT card,sequence,text,done FROM checklist_items WHERE card IN shown
                      ORDER BY sequence"
                 ),
-                params![task],
+                params![task, archived],
                 |r| {
                     Ok(BoardCheckItem {
                         id: r.get(1)?,
@@ -198,7 +218,7 @@ impl CardDetails {
                     "SELECT card,id,name,mime,size,author,timestamp_ms FROM attachments
                      WHERE card IN shown ORDER BY timestamp_ms,id"
                 ),
-                params![task],
+                params![task, archived],
                 |r| {
                     Ok(BoardAttachment {
                         id: r.get(1)?,
@@ -215,7 +235,7 @@ impl CardDetails {
                 shown_cards!(
                     "SELECT card,kind,target FROM links WHERE card IN shown ORDER BY kind,target"
                 ),
-                params![task],
+                params![task, archived],
                 |r| {
                     Ok(BoardLink {
                         kind: r.get(1)?,

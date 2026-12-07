@@ -3,6 +3,7 @@
 mod edits;
 pub(crate) use edits::ATTACHMENT_LIMIT;
 mod snapshot;
+pub(crate) use snapshot::Filter;
 use crate::shared::wire;
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -54,12 +55,13 @@ impl Store {
         .await
     }
 
-    /// A read, optionally of one task's linked cards. A `known` revision that is still
-    /// current answers `unchanged` without reading the boards.
+    /// A read, optionally of one task's linked cards and with archived cards. A `known`
+    /// revision that is still current answers `unchanged` without reading the boards.
     pub(crate) async fn read(
         &self,
         projects: Vec<(String, String)>,
         task: Option<String>,
+        archived: bool,
         known: Option<String>,
     ) -> Result<wire::BoardCatalog> {
         self.transaction(projects, Access::Read, move |tx, revision| {
@@ -73,7 +75,13 @@ impl Store {
             }
             Ok(wire::BoardCatalog {
                 revision,
-                ..snapshot::read_filtered(tx, task.as_deref())?
+                ..snapshot::read_filtered(
+                    tx,
+                    Filter {
+                        task: task.as_deref(),
+                        archived,
+                    },
+                )?
             })
         })
         .await
@@ -237,6 +245,20 @@ fn prepare_schema(db: &mut Connection) -> Result<()> {
         }
         tx.execute_batch("PRAGMA user_version=3;")?;
     }
+    if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 3 {
+        let has_archive: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('cards') WHERE name='archived_ms')",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_archive {
+            tx.execute(
+                "ALTER TABLE cards ADD COLUMN archived_ms INTEGER NOT NULL DEFAULT 0",
+                [],
+            )?;
+        }
+        tx.execute_batch("PRAGMA user_version=4;")?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -379,3 +401,5 @@ pub(crate) fn identities(cfg: &crate::config::Config) -> Vec<(String, String)> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod archive_tests;

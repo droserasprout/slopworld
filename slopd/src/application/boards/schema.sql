@@ -12,7 +12,9 @@ CREATE INDEX IF NOT EXISTS columns_location ON columns(board, position);
 CREATE TABLE IF NOT EXISTS cards (
     id TEXT PRIMARY KEY NOT NULL, public_key TEXT NOT NULL UNIQUE, col TEXT NOT NULL REFERENCES columns ON DELETE CASCADE,
     position INTEGER NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
-    assignee TEXT NOT NULL DEFAULT '', priority TEXT NOT NULL DEFAULT ''
+    assignee TEXT NOT NULL DEFAULT '', priority TEXT NOT NULL DEFAULT '',
+    -- Zero on the board; the archive time otherwise. An archived card keeps its column.
+    archived_ms INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS cards_location ON cards(col, position);
 CREATE TABLE IF NOT EXISTS card_key_aliases (
