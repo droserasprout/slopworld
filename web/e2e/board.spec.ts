@@ -172,6 +172,81 @@ test("Ctrl-click selects cards for one change to all of them", async ({ page }) 
   await expect(window).toBeVisible();
 });
 
+test("archived cards leave the lists, stay searchable and come back on Restore", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(url());
+  await expect(page.locator(".status")).toHaveText("connected");
+  await enableBoard(page);
+
+  await page.keyboard.press("F10");
+  const view = page.getByRole("region", { name: "Board", exact: true });
+  const list = (name: string) => view.getByRole("region", { name, exact: true });
+  const card = (title: string) => view.getByRole("button", { name: new RegExp(`^E2E-\\d+ ${title}$`) });
+  const window = page.getByRole("dialog", { name: /^Card E2E-\d+$/ });
+  const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
+  const archive = view.getByRole("region", { name: "Archived cards" });
+  const archivedToggle = view.getByRole("button", { name: "Archived", exact: true });
+  const banner = window.locator(".card-archived");
+  const row = (title: string) => archive.getByRole("button", { name: new RegExp(`${title}`) });
+
+  await list("Ready").getByRole("button", { name: "Add a card" }).click();
+  const entry = list("Ready").getByRole("textbox", { name: "Enter a title for this card…" });
+  for (const title of ["Shelved idea", "Finished chore", "Window card"]) {
+    await entry.fill(title);
+    await entry.press("Enter");
+    await expect(card(title)).toBeVisible();
+  }
+  await entry.press("Escape");
+
+  // From the card's menu: the card leaves its list.
+  await card("Shelved idea").click({ button: "right" });
+  await item("Archive").click();
+  await expect(card("Shelved idea")).toHaveCount(0);
+
+  // From the card window: the window closes with it.
+  await card("Window card").click();
+  await window.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(window).toBeHidden();
+  await expect(card("Window card")).toHaveCount(0);
+
+  // A whole list at once, after a confirmation.
+  await view.getByRole("button", { name: "List actions for Ready" }).click();
+  await item("Archive all cards…").click();
+  await page.getByRole("dialog", { name: "Archive list" }).getByRole("button", { name: "Archive cards" }).click();
+  await expect(card("Finished chore")).toHaveCount(0);
+
+  // Archived lists them, newest first, and the toolbar search narrows them.
+  await archivedToggle.click();
+  await expect(row("Finished chore")).toBeVisible();
+  await expect(row("Shelved idea")).toContainText("from Ready");
+  await view.getByRole("searchbox", { name: "Search cards" }).fill("shelved");
+  await expect(row("Finished chore")).toHaveCount(0);
+  await expect(row("Shelved idea")).toBeVisible();
+
+  // An archived card opens read-only and restores from its window.
+  await row("Shelved idea").click();
+  await expect(banner).toContainText("Archived");
+  await expect(window.getByRole("textbox", { name: "Card title" })).toHaveCount(0);
+  await window.getByRole("button", { name: "Restore" }).click();
+  await expect(banner).toHaveCount(0);
+  await expect(window.getByRole("textbox", { name: "Card title" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(row("Shelved idea")).toHaveCount(0);
+
+  // Restore on a row puts the card back at the end of the list it left.
+  await view.getByRole("searchbox", { name: "Search cards" }).fill("");
+  await archive
+    .getByRole("listitem")
+    .filter({ hasText: "Finished chore" })
+    .getByRole("button", { name: "Restore" })
+    .click();
+  await expect(row("Finished chore")).toHaveCount(0);
+  await archivedToggle.click();
+  await expect(list("Ready").getByRole("button", { name: /Finished chore$/ })).toBeVisible();
+  await expect(list("Ready").getByRole("button", { name: /Shelved idea$/ })).toBeVisible();
+  await expect(card("Window card")).toHaveCount(0);
+});
+
 test("the board adds, drags, searches and edits cards", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto(url());

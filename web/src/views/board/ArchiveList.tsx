@@ -19,7 +19,7 @@ export function ArchiveList(props: {
   restore: (card: string) => void;
 }): JSX.Element {
   return (
-    <div class="board-archive" aria-label="Archived cards">
+    <div class="board-archive" role="region" aria-label="Archived cards">
       <Show
         when={props.cards.length}
         fallback={

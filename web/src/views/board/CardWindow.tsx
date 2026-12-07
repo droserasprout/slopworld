@@ -70,7 +70,11 @@ export function CardWindow(props: {
   const ids = () => ({ board: props.board.id, card: props.card.id });
   const save = (body: BoardChange) => props.edit({ ...ids(), ...body });
   const quiet = (body: BoardChange) => void save(body).catch(() => {});
-  const column = () => props.board.columns.find((each) => each.cards.some((card) => card.id === props.card.id));
+  /** The card's list; for an archived card, the list it left. */
+  const column = () =>
+    props.board.columns.find((each) =>
+      [...each.cards, ...each.archivedCards].some((card) => card.id === props.card.id),
+    );
   const projectName = () => boardProject(projects(), props.board);
   const context = createMemo<LinkContext>(() => ({
     boards: props.boards,
