@@ -37,6 +37,13 @@ absent. Automatic window renames do not replace that source. Hook installation
 preserves existing markers; unmarked panes use the automatic-renaming fallback
 until their next title update. Managed windows have one pane.
 
+tmux 3.7 cannot hold every title: it ignores an empty OSC 0/2 title or `ESC k` name
+and replaces `#` with `_` (3.8 keeps both). When the mirror's title is one of those,
+the reader marks it (`Tmux::mark_title`): the exact text plus a snapshot of tmux's
+title source, `pane_title` and window name. Capture reports the marked text while
+that snapshot still matches, so any later title tmux sees wins; a later title tmux
+can hold removes the mark. A title cleared while no reader is attached is lost on 3.7.
+
 Every name target is exact (`session_target`, `window_target`, `pane_target`). A bare
 name falls back to a unique prefix once the exact session is gone (a vanished `claude`
 resolves to `claude-2`), and option and hook commands read it first as a window in

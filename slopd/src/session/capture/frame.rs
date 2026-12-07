@@ -12,6 +12,7 @@ pub(super) struct FrameEffects {
     activity: Option<ActivityRecord>,
     announce: bool,
     title_moved: bool,
+    title_mark: Option<TitleMark>,
 }
 
 #[cfg(test)]
@@ -30,6 +31,21 @@ pub(super) enum FrameCommit {
 impl FrameDelta {
     fn needs_commit(&self, previous: &FrameSnapshot) -> bool {
         self.screen_changed || self.next_state != previous.state || self.bell
+    }
+}
+
+/// Mark a changed title tmux may not hold; unmark when the previous one was marked.
+/// The first frame after attachment was seeded from tmux's answer, so it is not a change.
+fn title_mark(previous: &FrameSnapshot, title: &str) -> Option<TitleMark> {
+    use crate::tmux::Tmux;
+    if previous.initial || title == previous.meta.title {
+        None
+    } else if Tmux::title_needs_mark(title) {
+        Some(TitleMark::Mark(title.to_owned()))
+    } else if Tmux::title_needs_mark(&previous.meta.title) {
+        Some(TitleMark::Unmark)
+    } else {
+        None
     }
 }
 
@@ -169,6 +185,7 @@ impl SessionRuntime {
             screen_changed,
             next_state,
             title_moved: meta.title != previous.meta.title,
+            title_mark: title_mark(previous, &meta.title),
             bell: frame.bell,
         }
     }
@@ -260,7 +277,10 @@ impl SessionRuntime {
             return FrameCommit::Reclassify(frame);
         }
 
-        let mut effects = FrameEffects::default();
+        let mut effects = FrameEffects {
+            title_mark: delta.title_mark.clone(),
+            ..FrameEffects::default()
+        };
         // A label hides terminal title animation from the session list.
         let shown_before = delta
             .title_moved
@@ -298,6 +318,15 @@ impl SessionRuntime {
             || (effects.title_moved && self.title_pushes.admit(tokio::time::Instant::now()))
         {
             self.announce_sessions().await;
+        }
+        // Keep tmux's recovery title in step where it cannot hold the title itself.
+        let marked = match &effects.title_mark {
+            Some(TitleMark::Mark(title)) => self.tmux.mark_title(name, title).await,
+            Some(TitleMark::Unmark) => self.tmux.unmark_title(name).await,
+            None => Ok(()),
+        };
+        if let Err(error) = marked {
+            tracing::debug!("title mark for {name}: {error:#}");
         }
     }
 

@@ -6,6 +6,13 @@ use anyhow::anyhow;
 mod exit;
 mod images;
 
+/// A title tmux may not hold itself is marked; a later title that it holds unmarks it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TitleMark {
+    Mark(String),
+    Unmark,
+}
+
 /// How the mirror took one pane event.
 enum Fed {
     Output { redraw_clear: bool },
@@ -108,6 +115,8 @@ struct FrameDelta {
     screen_changed: bool,
     next_state: State,
     title_moved: bool,
+    /// How tmux's title mark follows a mirror title change (`Tmux::mark_title`).
+    title_mark: Option<TitleMark>,
     bell: bool,
 }
 

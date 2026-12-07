@@ -755,3 +755,71 @@ async fn capture_cannot_commit_to_a_replacement_with_matching_counters() {
         assert_eq!(manager.live.read().await["agent"].state, State::Down);
     }
 }
+
+#[tokio::test]
+async fn mirror_titles_tmux_cannot_hold_survive_into_the_recovery_capture() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
+    manager.tmux.ensure_server().await.unwrap();
+    manager
+        .tmux
+        .spawn("agent", "/tmp", 80, 24, &["cat".into()], true)
+        .await
+        .unwrap();
+    let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
+    let mut row = Live::new(SessionCfg {
+        name: "agent".into(),
+        ..Default::default()
+    });
+    row.role = SessionRole::Agent(AgentLifetime::Temporary);
+    row.capture.emu = Some(emu.clone());
+    manager.live.write().await.insert("agent".into(), row);
+    let query = |args: &'static [&'static str]| {
+        let path = socket.path.clone();
+        async move {
+            let out = tokio::process::Command::new("tmux")
+                .args(["-S", &path])
+                .args(args)
+                .output()
+                .await
+                .unwrap();
+            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        }
+    };
+    let tty = query(&["display", "-p", "-t", "=agent:.0", "#{pane_tty}"]).await;
+    // The pane and the mirror see the same output, as with an attached reader.
+    let output = |bytes: &'static [u8]| {
+        let manager = manager.clone();
+        let emu = emu.clone();
+        let tty = tty.clone();
+        async move {
+            std::fs::write(&tty, bytes).unwrap();
+            emu.lock().unwrap().feed(bytes);
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            manager.render_and_broadcast("agent", &emu).await;
+        }
+    };
+    let recovered = || async { manager.tmux.capture("agent", 0).await.unwrap().title };
+
+    output(b"start").await;
+    output(b"\x1bkshell\x1b\\").await;
+    assert_eq!(recovered().await, "shell");
+    output(b"\x1b]0;\x07").await;
+    assert_eq!(recovered().await, "");
+    output(b"\x1b]2;issue #12\x07").await;
+    assert_eq!(recovered().await, "issue #12");
+    output(b"\x1b]2;plain\x07").await;
+    assert_eq!(recovered().await, "plain");
+    assert_eq!(
+        query(&[
+            "show-options",
+            "-wqv",
+            "-t",
+            "=agent:",
+            "@slopworld_title_marked"
+        ])
+        .await,
+        "",
+        "a title tmux holds drops the mark"
+    );
+}

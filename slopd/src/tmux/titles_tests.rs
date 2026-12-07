@@ -78,6 +78,10 @@ async fn title_order_survives_hook_reinstallation_and_other_sessions() {
         .unwrap();
 
         tmux.ensure_server().await.unwrap();
+        // tmux 3.7 cannot hold these titles; the attached reader's mirror marks them.
+        if name.ends_with("-empty-pane") || name.ends_with("-literal-pane") {
+            tmux.mark_title(&name, expected).await.unwrap();
+        }
         assert_eq!(
             tmux.capture(&name, 0).await.unwrap().title,
             expected,
@@ -94,4 +98,61 @@ async fn title_order_survives_hook_reinstallation_and_other_sessions() {
             "{name}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_title_mark_goes_stale_at_the_next_title_tmux_sees() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let tmux = Tmux::new(&socket.path);
+    tmux.ensure_server().await.unwrap();
+    let name = "cleared";
+    tmux.spawn(name, "/tmp", 80, 24, &["cat".into()], true)
+        .await
+        .unwrap();
+    let title = || async { tmux.capture(name, 0).await.unwrap().title };
+
+    // Write to the pane's tty, so tmux parses the sequence as application output.
+    let target = format!("={name}:.0");
+    let emit = |sequence: &'static str| {
+        let path = socket.path.clone();
+        let target = target.clone();
+        async move {
+            let tty = tokio::process::Command::new("tmux")
+                .args(["-S", &path, "display", "-p", "-t", &target, "#{pane_tty}"])
+                .output()
+                .await
+                .unwrap();
+            let tty = String::from_utf8(tty.stdout).unwrap();
+            std::fs::write(tty.trim(), sequence).unwrap();
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    };
+
+    emit("\x1bkshell\x1b\\\x1b]0;\x07").await;
+    tmux.mark_title(name, "").await.unwrap();
+    assert_eq!(title().await, "");
+
+    // A later OSC title, even with format syntax, replaces the mark.
+    emit("\x1b]2;a,b|x\x07").await;
+    assert_eq!(title().await, "a,b|x");
+
+    // A marked title is text: format syntax in it is not expanded.
+    emit("\x1b]2;#{pane_id}\x07").await;
+    tmux.mark_title(name, "#{pane_id}").await.unwrap();
+    assert_eq!(title().await, "#{pane_id}");
+
+    emit("\x1b]0;\x07").await;
+    tmux.mark_title(name, "").await.unwrap();
+    assert_eq!(title().await, "");
+
+    // So does a later window name.
+    emit("\x1bknew\x1b\\").await;
+    assert_eq!(title().await, "new");
+
+    // Unmarking restores tmux's own answer.
+    emit("\x1b]0;\x07").await;
+    tmux.mark_title(name, "").await.unwrap();
+    tmux.unmark_title(name).await.unwrap();
+    let own = tmux.capture(name, 0).await.unwrap().title;
+    assert!(own.is_empty() || own == "new", "{own}");
 }
