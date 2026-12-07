@@ -1,6 +1,7 @@
 //! Board commands. Cards are named by key (SW-42), an earlier key or ID; boards and
 //! columns by name or ID. One catalog read resolves them to stable IDs, and the daemon
 //! still validates membership under its transaction. `board_text` owns the text output.
+//! Archived cards are read only by commands that can name or list them.
 use super::super::{
     format::print_json,
     http::{Endpoint, request},
@@ -31,6 +32,18 @@ pub(crate) enum BoardArgs {
         /// Only cards with this label
         #[arg(long)]
         label: Option<String>,
+        /// Only cards whose key, title, description, labels or comments contain this text
+        #[arg(long)]
+        search: Option<String>,
+        /// List archived cards instead, most recently archived first
+        #[arg(long)]
+        archived: bool,
+        /// Only cards archived on or after a date (YYYY-MM-DD) or within a span (7d, 2w)
+        #[arg(long, requires = "archived")]
+        since: Option<String>,
+        /// At most this many archived cards
+        #[arg(long, requires = "archived")]
+        limit: Option<usize>,
     },
     /// Show one card: description, checklist, links, pictures and comments
     Card {
@@ -49,6 +62,8 @@ pub(crate) enum BoardArgs {
     Metadata(CardMetadataArgs),
     #[command(flatten)]
     Pictures(AttachmentArgs),
+    #[command(flatten)]
+    Archive(ArchiveArgs),
     /// Save an attachment's picture to a file
     Attachment {
         id: String,
@@ -102,6 +117,28 @@ pub(crate) enum CardArgs {
         card: String,
         kind: String,
         target: String,
+    },
+}
+
+/// Archiving: archived cards leave their column, keep their discussion and take no
+/// edits until restored. `board show --archived` lists them.
+#[derive(Debug, PartialEq, Eq, clap::Subcommand)]
+pub(crate) enum ArchiveArgs {
+    /// Archive cards, or every card of a column with --column
+    Archive {
+        #[arg(required_unless_present = "column")]
+        cards: Vec<String>,
+        /// Archive every card of this column
+        #[arg(long, conflicts_with = "cards")]
+        column: Option<String>,
+        #[command(flatten)]
+        board: BoardOpt,
+    },
+    /// Put an archived card back at the end of its column, or of --column
+    Restore {
+        card: String,
+        #[arg(long)]
+        column: Option<String>,
     },
 }
 
@@ -238,6 +275,7 @@ enum Shows {
     Card(String),
     NewCard { board: String, column: String },
     Removed(String),
+    Archived(Vec<String>),
     Board(String),
     Nothing,
 }
@@ -252,7 +290,15 @@ pub(super) fn run(
     if let Attachment { id, output } = args {
         return save_attachment(endpoint, session, &id, &output, json_output);
     }
-    let catalog = fetch(endpoint, session)?;
+    // Listing and layout never meet archived cards; anything naming a card may.
+    let archived = !matches!(
+        args,
+        List | Layout(_) | Show {
+            archived: false,
+            ..
+        }
+    );
+    let catalog = fetch(endpoint, session, archived)?;
     let (body, shows) = match args {
         List => {
             board_text::list(&catalog, json_output);
@@ -262,12 +308,25 @@ pub(super) fn run(
             board,
             assignee,
             label,
+            search,
+            archived,
+            since,
+            limit,
         } => {
             let mut board = find_board(&catalog, board.as_deref(), true)?.clone();
-            let assignee = assignee.map(|name| if name == "me" { session.into() } else { name });
-            let filtered = assignee.is_some() || label.is_some();
-            filter_cards(&mut board, assignee.as_deref(), label.as_deref());
-            board_text::board(&board, filtered, json_output);
+            let filter = CardFilter {
+                assignee: assignee.map(|name| if name == "me" { session.into() } else { name }),
+                label,
+                search: search.map(|text| text.to_lowercase()),
+                since_ms: since.as_deref().map(since_ms).transpose()?,
+            };
+            if archived {
+                let cards = archived_cards(&board, &filter, limit);
+                board_text::archived(&board, &cards, json_output);
+            } else {
+                filter.apply(&mut board);
+                board_text::board(&board, filter.is_set(), json_output);
+            }
             return Ok(());
         }
         Card { card, activity } => {
@@ -279,6 +338,25 @@ pub(super) fn run(
         Discussion(args) => discussion_edit(&catalog, args)?,
         Metadata(args) => return metadata_edit(endpoint, session, json_output, &catalog, args),
         Pictures(args) => attachment_edit(&catalog, args)?,
+        Archive(ArchiveArgs::Archive {
+            cards,
+            column,
+            board,
+        }) => return archive(endpoint, session, json_output, &catalog, cards, column, board),
+        Archive(ArchiveArgs::Restore { card, column }) => {
+            let (board, card) = card_for(&catalog, &card, true)?;
+            if card.archived_ms == 0 {
+                return Err(format!("{} is not archived", card.key));
+            }
+            let column = column
+                .map(|name| find_column(board, &name).map(|column| column.id.clone()))
+                .transpose()?;
+            (
+                json!({"action":"restore-card","board":board.id,"card":card.id,
+                    "column":column.unwrap_or_default()}),
+                Shows::Card(card.id.clone()),
+            )
+        }
         Layout(args) => layout_edit(&catalog, args)?,
         Attachment { .. } => return Err("attachment saves without a catalog read".into()),
         DeleteArchive { board, confirm } => {
@@ -307,7 +385,7 @@ fn card_edit(
     | Unassign { card }
     | Link { card, .. }
     | Unlink { card, .. }) = &args;
-    let (board, card) = writable_card(catalog, card)?;
+    let (board, card) = card_for(catalog, card, matches!(args, RemoveCard { .. }))?;
     let edit = |action: &str, text: String| json!({"action":action,"board":board.id,"card":card.id,"text":text});
     let shows = Shows::Card(card.id.clone());
     Ok(match args {
@@ -489,6 +567,49 @@ fn layout_edit(catalog: &BoardCatalog, args: LayoutArgs) -> Result<(Value, Shows
     })
 }
 
+/// Each card is its own edit; a column is one edit that archives all its cards.
+fn archive(
+    endpoint: &Endpoint,
+    session: &str,
+    json_output: bool,
+    catalog: &BoardCatalog,
+    cards: Vec<String>,
+    column: Option<String>,
+    board: BoardOpt,
+) -> Result<(), String> {
+    let mut archived = Vec::new();
+    if let Some(column) = column {
+        let board = find_board(catalog, board.board.as_deref(), false)?;
+        let column = find_column(board, &column)?;
+        post(
+            endpoint,
+            session,
+            json!({"action":"archive-column","board":board.id,"column":column.id}),
+        )?;
+        archived.extend(column.cards.iter().map(|card| card.key.clone()));
+    } else {
+        // Resolve every card first, so a typo archives none of them.
+        let resolved = cards
+            .iter()
+            .map(|card| writable_card(catalog, card))
+            .collect::<Result<Vec<_>, _>>()?;
+        for (board, card) in resolved {
+            post(
+                endpoint,
+                session,
+                json!({"action":"archive-card","board":board.id,"card":card.id}),
+            )?;
+            archived.push(card.key.clone());
+        }
+    }
+    report(
+        catalog,
+        &BoardCatalog::default(),
+        Shows::Archived(archived),
+        json_output,
+    )
+}
+
 fn report(
     before: &BoardCatalog,
     after: &BoardCatalog,
@@ -524,6 +645,15 @@ fn report(
                 println!("Removed {key}");
             }
         }
+        Shows::Archived(keys) => {
+            if json_output {
+                print_json(&json!({"archived":keys}));
+            } else if keys.is_empty() {
+                println!("Nothing to archive");
+            } else {
+                println!("Archived {}", keys.join(", "));
+            }
+        }
         Shows::Board(id) => {
             let board = after
                 .boards
@@ -541,8 +671,13 @@ fn report(
     Ok(())
 }
 
-fn fetch(endpoint: &Endpoint, session: &str) -> Result<BoardCatalog, String> {
-    let value = request(endpoint, session, "GET", routes::BOARDS, None)?;
+fn fetch(endpoint: &Endpoint, session: &str, archived: bool) -> Result<BoardCatalog, String> {
+    let path = if archived {
+        format!("{}?archived=true", routes::BOARDS)
+    } else {
+        routes::BOARDS.to_owned()
+    };
+    let value = request(endpoint, session, "GET", &path, None)?;
     serde_json::from_value(value).map_err(|e| e.to_string())
 }
 
@@ -669,6 +804,7 @@ fn names_card(card: &BoardCard, reference: &str) -> bool {
             .any(|key| key.eq_ignore_ascii_case(reference))
 }
 
+/// Cards on the boards and, when the catalog holds them, archived cards.
 fn locate(
     catalog: &BoardCatalog,
     matches: impl Fn(&BoardCard) -> bool,
@@ -676,7 +812,8 @@ fn locate(
     let mut found = Vec::new();
     for board in &catalog.boards {
         for column in &board.columns {
-            for card in column.cards.iter().filter(|card| matches(card)) {
+            let held = column.cards.iter().chain(&column.archived_cards);
+            for card in held.filter(|card| matches(card)) {
                 found.push((board, column, card));
             }
         }
@@ -718,20 +855,99 @@ fn writable_card<'a>(
     catalog: &'a BoardCatalog,
     reference: &str,
 ) -> Result<(&'a ProjectBoard, &'a BoardCard), String> {
+    card_for(catalog, reference, false)
+}
+
+/// A card on an active board; an archived card only when the edit acts on archived cards.
+fn card_for<'a>(
+    catalog: &'a BoardCatalog,
+    reference: &str,
+    archived_ok: bool,
+) -> Result<(&'a ProjectBoard, &'a BoardCard), String> {
     let (board, _, card) = find_card(catalog, reference)?;
     if board.archived {
         return Err(format!("{} is on an archived board", card.key));
     }
+    if card.archived_ms != 0 && !archived_ok {
+        return Err(format!(
+            "{key} is archived; restore it first with `slopctl board restore {key}`",
+            key = card.key
+        ));
+    }
     Ok((board, card))
 }
 
-fn filter_cards(board: &mut ProjectBoard, assignee: Option<&str>, label: Option<&str>) {
-    for column in &mut board.columns {
-        column.cards.retain(|card| {
-            assignee.is_none_or(|name| card.assignee == name)
-                && label.is_none_or(|name| card.labels.iter().any(|l| l.eq_ignore_ascii_case(name)))
-        });
+/// The `board show` filters. `search` is lowercase.
+#[derive(Default)]
+struct CardFilter {
+    assignee: Option<String>,
+    label: Option<String>,
+    search: Option<String>,
+    since_ms: Option<i64>,
+}
+
+impl CardFilter {
+    fn is_set(&self) -> bool {
+        self.assignee.is_some() || self.label.is_some() || self.search.is_some()
     }
+
+    fn matches(&self, card: &BoardCard) -> bool {
+        let contains = |text: &str, needle: &str| text.to_lowercase().contains(needle);
+        self.assignee.as_ref().is_none_or(|name| &card.assignee == name)
+            && self.label.as_ref().is_none_or(|name| {
+                card.labels.iter().any(|label| label.eq_ignore_ascii_case(name))
+            })
+            && self.search.as_ref().is_none_or(|needle| {
+                [&card.key, &card.title, &card.description]
+                    .into_iter()
+                    .chain(&card.previous_keys)
+                    .chain(&card.labels)
+                    .chain(card.comments.iter().map(|comment| &comment.text))
+                    .any(|text| contains(text, needle))
+            })
+            && self.since_ms.is_none_or(|since| card.archived_ms >= since)
+    }
+
+    fn apply(&self, board: &mut ProjectBoard) {
+        for column in &mut board.columns {
+            column.cards.retain(|card| self.matches(card));
+        }
+    }
+}
+
+/// A board's archived cards that pass the filter, most recently archived first.
+fn archived_cards<'a>(
+    board: &'a ProjectBoard,
+    filter: &CardFilter,
+    limit: Option<usize>,
+) -> Vec<(&'a BoardColumn, &'a BoardCard)> {
+    let mut cards: Vec<_> = board
+        .columns
+        .iter()
+        .flat_map(|column| column.archived_cards.iter().map(move |card| (column, card)))
+        .filter(|(_, card)| filter.matches(card))
+        .collect();
+    cards.sort_by_key(|(_, card)| std::cmp::Reverse(card.archived_ms));
+    cards.truncate(limit.unwrap_or(usize::MAX));
+    cards
+}
+
+/// `--since`: a local date (2026-11-30), or a span back from now in days or weeks (7d, 2w).
+fn since_ms(text: &str) -> Result<i64, String> {
+    let invalid = || format!("--since {text}: use a date (2026-11-30) or a span (7d, 2w)");
+    let span = |unit: char, days: i64| {
+        text.strip_suffix(unit)
+            .and_then(|count| count.parse::<i64>().ok())
+            .map(|count| count * days * 86_400_000)
+    };
+    if let Some(back) = span('d', 1).or_else(|| span('w', 7)) {
+        return Ok(jiff::Timestamp::now().as_millisecond() - back);
+    }
+    let date: jiff::civil::Date = text.parse().map_err(|_| invalid())?;
+    let start = date
+        .to_zoned(jiff::tz::TimeZone::system())
+        .map_err(|_| invalid())?;
+    Ok(start.timestamp().as_millisecond())
 }
 
 pub(super) struct LinkTarget<'a> {
@@ -746,7 +962,7 @@ fn writable_card_target<'a>(
     session: &str,
     reference: &'a str,
 ) -> Result<LinkTarget<'a>, String> {
-    let catalog = fetch(endpoint, session)?;
+    let catalog = fetch(endpoint, session, false)?;
     if !catalog.can_write {
         return Err("board write access required".into());
     }

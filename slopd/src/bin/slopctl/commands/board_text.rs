@@ -81,6 +81,51 @@ fn card_traits(card: &BoardCard) -> String {
     line
 }
 
+/// Archived cards as `board show --archived` lists them: key, the column each left, when.
+pub(super) fn archived(
+    board: &ProjectBoard,
+    cards: &[(&BoardColumn, &BoardCard)],
+    json_output: bool,
+) {
+    if json_output {
+        print_json(&Value::Array(
+            cards
+                .iter()
+                .map(|(column, card)| card_json(board, column, card))
+                .collect(),
+        ));
+    } else {
+        print!("{}", archived_lines(board, cards));
+    }
+}
+
+pub(super) fn archived_lines(board: &ProjectBoard, cards: &[(&BoardColumn, &BoardCard)]) -> String {
+    let mut out = format!("{}  {}  archived ({})\n", board.name, board.prefix, cards.len());
+    let key = cards.iter().map(|(_, c)| c.key.len()).max().unwrap_or(0);
+    let column = cards.iter().map(|(c, _)| c.name.len()).max().unwrap_or(0);
+    for (from, card) in cards {
+        out.push_str(&format!(
+            "  {:key$}  {:column$}  {}  {}\n",
+            card.key,
+            from.name,
+            local_date(card.archived_ms),
+            card_traits(card)
+        ));
+    }
+    out
+}
+
+/// A local date for archive listings, where ages blur together.
+fn local_date(ms: i64) -> String {
+    jiff::Timestamp::from_millisecond(ms)
+        .map(|at| {
+            at.to_zoned(jiff::tz::TimeZone::system())
+                .strftime("%Y-%m-%d")
+                .to_string()
+        })
+        .unwrap_or_default()
+}
+
 fn card_json(board: &ProjectBoard, column: &BoardColumn, card: &BoardCard) -> Value {
     let mut value = serde_json::to_value(card).unwrap_or_default();
     if let Some(fields) = value.as_object_mut() {
@@ -143,6 +188,11 @@ pub(super) fn card_lines(
     field(&mut out, "assignee", &card.assignee);
     field(&mut out, "priority", &card.priority);
     field(&mut out, "labels", &card.labels.join(", "));
+    if card.archived_ms != 0 {
+        let when = age(u64::try_from(card.archived_ms).unwrap_or_default());
+        let archived = format!("{} ({when})", local_date(card.archived_ms));
+        field(&mut out, "archived", &archived);
+    }
     field(&mut out, "id", &card.id);
     field(&mut out, "was", &card.previous_keys.join(", "));
     if !card.description.is_empty() {

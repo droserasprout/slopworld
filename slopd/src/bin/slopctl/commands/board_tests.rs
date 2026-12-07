@@ -8,7 +8,10 @@ const CATALOG: &str = r#"{"can_write":true,"boards":[
     {"id":"c-todo","name":"TODO","cards":[
       {"id":"u42","key":"SW-42","title":"Fix it","previous_keys":["OLD-7"]},
       {"id":"u43","key":"SW-43","title":"Then this"}]},
-    {"id":"c-done","name":"Done","cards":[]}]},
+    {"id":"c-done","name":"Done","cards":[],"archived_cards":[
+      {"id":"u41","key":"SW-41","title":"Newer","archived_ms":1764547200000},
+      {"id":"u40","key":"SW-40","title":"Old work","archived_ms":1700000000000,
+       "comments":[{"id":1,"author":"agent","text":"Found the LEAK"}]}]}]},
   {"id":"b2","name":"Archive","prefix":"OLD","archived":true,"columns":[
     {"id":"c-a","name":"Done","cards":[{"id":"u7","key":"OLD-7","title":"Gone"}]}]}]}"#;
 
@@ -35,7 +38,7 @@ fn posted_replying(line: &str, edits: usize, reply: &str) -> Vec<Value> {
     let (endpoint, server) = serve_sequence(replies);
     command(line).run(&endpoint, "agent", true).unwrap();
     let requests = server.join().unwrap().unwrap();
-    assert!(requests.starts_with("GET /api/boards "), "{requests}");
+    assert!(requests.starts_with("GET /api/boards"), "{requests}");
     requests
         .split("POST /api/boards ")
         .skip(1)
@@ -250,13 +253,123 @@ fn text_output_lists_cards_by_column_with_their_traits() {
 }
 
 #[test]
-fn show_filters_by_assignee_and_label() {
+fn show_filters_by_assignee_label_and_search() {
     let mut board = catalog().boards.remove(0);
     board.columns[0].cards[0].assignee = "agent".into();
     board.columns[0].cards[1].labels = vec!["UI".into()];
     let mut mine = board.clone();
-    filter_cards(&mut mine, Some("agent"), None);
+    let by_assignee = CardFilter {
+        assignee: Some("agent".into()),
+        ..Default::default()
+    };
+    by_assignee.apply(&mut mine);
     assert_eq!(mine.columns[0].cards.len(), 1);
-    filter_cards(&mut board, None, Some("ui"));
+    let mut found = board.clone();
+    let by_search = CardFilter {
+        search: Some("old-7".into()),
+        ..Default::default()
+    };
+    by_search.apply(&mut found);
+    assert_eq!(found.columns[0].cards[0].key, "SW-42");
+    let by_label = CardFilter {
+        label: Some("ui".into()),
+        ..Default::default()
+    };
+    by_label.apply(&mut board);
     assert_eq!(board.columns[0].cards[0].key, "SW-43");
+}
+
+#[test]
+fn archived_cards_list_newest_first_and_search_their_comments() {
+    let catalog = catalog();
+    let board = &catalog.boards[0];
+    let keys = |filter: &CardFilter, limit| -> Vec<String> {
+        archived_cards(board, filter, limit)
+            .iter()
+            .map(|(_, card)| card.key.clone())
+            .collect()
+    };
+    assert_eq!(keys(&CardFilter::default(), None), ["SW-41", "SW-40"]);
+    assert_eq!(keys(&CardFilter::default(), Some(1)), ["SW-41"]);
+    let leak = CardFilter {
+        search: Some("leak".into()),
+        ..Default::default()
+    };
+    assert_eq!(keys(&leak, None), ["SW-40"]);
+    let recent = CardFilter {
+        since_ms: Some(1_750_000_000_000),
+        ..Default::default()
+    };
+    assert_eq!(keys(&recent, None), ["SW-41"]);
+
+    let cards = archived_cards(board, &CardFilter::default(), None);
+    let text = board_text::archived_lines(board, &cards);
+    assert!(text.starts_with("SlopWorld  SW  archived (2)\n"), "{text}");
+    assert!(text.contains("  SW-41  Done  20"), "{text}");
+    let (column, card) = cards[1];
+    let detail = board_text::card_lines(board, column, card, false);
+    assert!(detail.contains("board     SlopWorld / Done"), "{detail}");
+    assert!(detail.contains("archived  2023-11-1"), "{detail}");
+}
+
+#[test]
+fn since_takes_a_date_or_a_span() {
+    let now = jiff::Timestamp::now().as_millisecond();
+    let week = since_ms("7d").unwrap();
+    assert!((now - week - 7 * 86_400_000).abs() < 60_000);
+    assert_eq!(since_ms("1w").unwrap() / 60_000, week / 60_000);
+    let day = since_ms("2026-11-30").unwrap();
+    // Local midnight is within a day of UTC midnight.
+    assert!((day - 1_795_996_800_000).abs() <= 86_400_000);
+    for wrong in ["yesterday", "7", "d", "2026-13-01"] {
+        since_ms(wrong).unwrap_err();
+    }
+}
+
+#[test]
+fn archive_posts_cards_or_a_column_and_restore_finds_archived_cards() {
+    let bodies = posted("board archive SW-42 SW-43", 2);
+    assert_eq!(
+        bodies
+            .iter()
+            .map(|body| (body["action"].clone(), body["card"].clone()))
+            .collect::<Vec<_>>(),
+        [
+            (json!("archive-card"), json!("u42")),
+            (json!("archive-card"), json!("u43"))
+        ]
+    );
+    let [body] = posted("board archive --column todo --board SW", 1)
+        .try_into()
+        .unwrap();
+    assert_eq!(
+        (&body["action"], &body["column"]),
+        (&json!("archive-column"), &json!("c-todo"))
+    );
+    let [body] = posted("board restore sw-40 --column todo", 1)
+        .try_into()
+        .unwrap();
+    assert_eq!(
+        (&body["action"], &body["card"], &body["column"]),
+        (&json!("restore-card"), &json!("u40"), &json!("c-todo"))
+    );
+    let [body] = posted("board remove-card SW-40", 1).try_into().unwrap();
+    assert_eq!(body["action"], "remove-card");
+
+    for (line, expected) in [
+        ("board comment SW-40 again", "board restore SW-40"),
+        ("board archive SW-42 SW-40", "board restore SW-40"),
+        ("board restore SW-42", "not archived"),
+    ] {
+        let (endpoint, server) = serve("200 OK", CATALOG);
+        let error = command(line).run(&endpoint, "agent", true).unwrap_err();
+        assert!(error.contains(expected), "{line}: {error}");
+        // Reads that may name an archived card ask for them.
+        let request = server.join().unwrap().unwrap();
+        assert!(request.starts_with("GET /api/boards?archived=true "), "{request}");
+    }
+    let words: Vec<String> = ["board", "archive"].map(str::to_owned).into();
+    parse_command(&words).unwrap_err();
+    let words: Vec<String> = ["board", "show", "--since", "7d"].map(str::to_owned).into();
+    parse_command(&words).unwrap_err();
 }

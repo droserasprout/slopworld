@@ -328,7 +328,11 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--assignee=[Only cards assigned to this name; "me" is the calling session]:ASSIGNEE:_default' \
 '--label=[Only cards with this label]:LABEL:_default' \
+'--search=[Only cards whose key, title, description, labels or comments contain this text]:SEARCH:_default' \
+'--since=[Only cards archived on or after a date (YYYY-MM-DD) or within a span (7d, 2w)]:SINCE:_default' \
+'--limit=[At most this many archived cards]:LIMIT:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--archived[List archived cards instead, most recently archived first]' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -663,6 +667,29 @@ _arguments "${_arguments_options[@]}" : \
 ':attachment:_default' \
 && ret=0
 ;;
+(archive)
+_arguments "${_arguments_options[@]}" : \
+'()--column=[Archive every card of this column]:COLUMN:_default' \
+'--board=[]:BOARD:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::cards:_default' \
+&& ret=0
+;;
+(restore)
+_arguments "${_arguments_options[@]}" : \
+'--column=[]:COLUMN:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':card:_default' \
+&& ret=0
+;;
 (attachment)
 _arguments "${_arguments_options[@]}" : \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
@@ -818,6 +845,14 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (detach)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(archive)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(restore)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1788,6 +1823,14 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(archive)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(restore)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (attachment)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -2193,6 +2236,8 @@ _slopctl__subcmd__board_commands() {
 'check-remove:Delete a checklist item' \
 'attach:Attach a PNG, JPEG, GIF or WebP picture to a card' \
 'detach:Remove a picture from a card; IDs are in \`board card\`' \
+'archive:Archive cards, or every card of a column with --column' \
+'restore:Put an archived card back at the end of its column, or of --column' \
 'attachment:Save an attachment'\''s picture to a file' \
 'delete-archive:Permanently delete an archived board and its remaining cards' \
 'help:Print this message or the help of the given subcommand(s)' \
@@ -2208,6 +2253,11 @@ _slopctl__subcmd__board__subcmd__add-card_commands() {
 _slopctl__subcmd__board__subcmd__add-column_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board add-column commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__archive_commands] )) ||
+_slopctl__subcmd__board__subcmd__archive_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board archive commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__assign_commands] )) ||
 _slopctl__subcmd__board__subcmd__assign_commands() {
@@ -2308,6 +2358,8 @@ _slopctl__subcmd__board__subcmd__help_commands() {
 'check-remove:Delete a checklist item' \
 'attach:Attach a PNG, JPEG, GIF or WebP picture to a card' \
 'detach:Remove a picture from a card; IDs are in \`board card\`' \
+'archive:Archive cards, or every card of a column with --column' \
+'restore:Put an archived card back at the end of its column, or of --column' \
 'attachment:Save an attachment'\''s picture to a file' \
 'delete-archive:Permanently delete an archived board and its remaining cards' \
 'help:Print this message or the help of the given subcommand(s)' \
@@ -2323,6 +2375,11 @@ _slopctl__subcmd__board__subcmd__help__subcmd__add-card_commands() {
 _slopctl__subcmd__board__subcmd__help__subcmd__add-column_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board help add-column commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__archive_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__archive_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help archive commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__assign_commands] )) ||
 _slopctl__subcmd__board__subcmd__help__subcmd__assign_commands() {
@@ -2449,6 +2506,11 @@ _slopctl__subcmd__board__subcmd__help__subcmd__rename-column_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board help rename-column commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__restore_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__restore_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help restore commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__set-prefix_commands] )) ||
 _slopctl__subcmd__board__subcmd__help__subcmd__set-prefix_commands() {
     local commands; commands=()
@@ -2538,6 +2600,11 @@ _slopctl__subcmd__board__subcmd__remove-comment_commands() {
 _slopctl__subcmd__board__subcmd__rename-column_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board rename-column commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__restore_commands] )) ||
+_slopctl__subcmd__board__subcmd__restore_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board restore commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__set-prefix_commands] )) ||
 _slopctl__subcmd__board__subcmd__set-prefix_commands() {
@@ -2764,6 +2831,8 @@ _slopctl__subcmd__help__subcmd__board_commands() {
 'check-remove:Delete a checklist item' \
 'attach:Attach a PNG, JPEG, GIF or WebP picture to a card' \
 'detach:Remove a picture from a card; IDs are in \`board card\`' \
+'archive:Archive cards, or every card of a column with --column' \
+'restore:Put an archived card back at the end of its column, or of --column' \
 'attachment:Save an attachment'\''s picture to a file' \
 'delete-archive:Permanently delete an archived board and its remaining cards' \
     )
@@ -2778,6 +2847,11 @@ _slopctl__subcmd__help__subcmd__board__subcmd__add-card_commands() {
 _slopctl__subcmd__help__subcmd__board__subcmd__add-column_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help board add-column commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__archive_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__archive_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board archive commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__assign_commands] )) ||
 _slopctl__subcmd__help__subcmd__board__subcmd__assign_commands() {
@@ -2898,6 +2972,11 @@ _slopctl__subcmd__help__subcmd__board__subcmd__remove-comment_commands() {
 _slopctl__subcmd__help__subcmd__board__subcmd__rename-column_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help board rename-column commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__restore_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__restore_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board restore commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__set-prefix_commands] )) ||
 _slopctl__subcmd__help__subcmd__board__subcmd__set-prefix_commands() {
