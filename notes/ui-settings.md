@@ -37,6 +37,8 @@ Daemon form resets edit the draft using the defaults in config metadata. The sid
 owns its width through the edge handle and persists it in the device overlay.
 The About inventory comes from `just generate-client-attributions`.
 
-Appearance > Code stores the CodeMirror trial switch in shared client preferences.
-New source, edit and diff panes read through the scoped file and Git routes.
-Editor saves compare the original file contents before atomic replacement.
+Appearance > Code stores only the line-number preference. Code panes
+(`web/src/views/readers/`) are the only file, diff and search readers; they read through
+the scoped file and Git routes and highlight in the client with one Lezer
+`tagHighlighter` shared with Markdown fences. Each pane keeps its file's line separator.
+A pane with unsaved edits registers a close guard; replacing it opens a new tab instead.

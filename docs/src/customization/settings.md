@@ -33,14 +33,9 @@ Display preferences apply live.
 
 ## Appearance
 
-Under **Appearance > Code**, **Auto** selects from tools installed on the daemon
-host. Installing or removing tools can change that selection; choose an explicit
-tool or custom command when you need it to stay fixed.
-
-Auto prefers bat as the pager. Bat uses less or more to page its output; without
-either, Auto selects moor when it is installed, and bat otherwise prints directly.
-Moor preserves diff backgrounds during horizontal scrolling. File views stream the
-selected highlighter into moor and retain source numbering and line navigation. Save and restart active readers after a change.
+**Appearance > Code** shows or hides line numbers in code panes. Files, diffs and
+search results are highlighted in the client; the daemon host needs no pager,
+editor or highlighter.
 
 ## Date and time
 

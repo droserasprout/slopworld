@@ -14,8 +14,7 @@ License: MIT
 URL: https://github.com/droserasprout/slopworld
 ExclusiveArch: x86_64 aarch64
 Requires: bash, bubblewrap, git, passt, ripgrep, systemd, tmux >= 3.7, slopctl = %{version}-%{release}
-Recommends: bat, less, micro
-Suggests: rtkit, highlight, moor, procps-ng, python3-pygments
+Suggests: rtkit, procps-ng
 
 %description
 Linux session daemon for SlopWorld coding agents.

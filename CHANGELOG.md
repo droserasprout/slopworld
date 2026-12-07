@@ -27,6 +27,7 @@ SlopWorld is now a standalone web application. The RimWorld mod is gone; 0.2.1 i
 - Tasks: A follow-up reopens a finished task for its sender.
 - Terminal: Faster live output, history scrolling, and input delivery.
 - Sandbox: Agent tokens and preset secrets no longer appear in process arguments.
+- Files: View, Diff, Edit and search results open in CodeMirror code panes in the client. Saving keeps line endings and hard links.
 
 ### Removed
 
@@ -35,6 +36,7 @@ SlopWorld is now a standalone web application. The RimWorld mod is gone; 0.2.1 i
 - Agents: Removed built-in prompts and the 8 Ball.
 - Agents: Removed OpenRouter prompt summaries: automatic Codex and Pi session titles, task summaries, and Settings > Agents > Summaries. Old summary settings in `config.toml` are ignored.
 - UI: Removed the top bar clock.
+- Files: Removed host pagers, editors and highlighters (bat, less, moor, delta, highlight, pygmentize, micro and the editor setting). Packages no longer recommend them; old `commands` settings in `config.toml` are ignored.
 
 ## [0.2.1] - 2026-12-02
 

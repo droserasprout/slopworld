@@ -166,3 +166,11 @@ fn pulse_backend_round_trips() {
     let encoded = toml::to_string(&settings).unwrap();
     assert!(encoded.contains("backend = \"pulse\""));
 }
+
+#[test]
+fn settings_from_before_code_panes_still_load() {
+    let settings: Settings =
+        toml::from_str("[commands]\npager = 'bat'\neditor = 'micro'\nhighlighter = 'auto'\n")
+            .unwrap();
+    assert_eq!(settings.daemon.token, Settings::default().daemon.token);
+}

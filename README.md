@@ -23,7 +23,8 @@ SlopWorld is an IDE and terminal multiplexer for coding agents.
 - **Bubblewrap** for [sandboxing and controlling filesystem access](https://slopworld.space/sandbox/sandboxing.html).
 - **pasta** for [networking in private sandboxes](https://slopworld.space/agents/configuring-agents.html#network).
 - **git** for [version control](https://slopworld.space/workspace/review-changes.html) and [worktrees](https://slopworld.space/workspace/project-worktrees.html).
-- Small UNIX friends: [pagers, highlighters](https://slopworld.space/customization/settings.html#applying-changes), [ripgrep](https://slopworld.space/workspace/files-and-search.html#search-workspace-text), [git-delta](https://slopworld.space/workspace/review-changes.html#change-review).
+- **CodeMirror** for [viewing, diffing and editing files](https://slopworld.space/workspace/files-and-search.html#browse-and-open-files).
+- **ripgrep** for [searching workspace text](https://slopworld.space/workspace/files-and-search.html#search-workspace-text).
 
 The Rust daemon [`slopd`](https://slopworld.space/development/architecture.html) manages terminal sessions and agent sandboxes.
 The [client](https://slopworld.space/workspace/interface.html) connects to it from a browser to display terminals and agent status.

@@ -61,7 +61,7 @@ They identify host capabilities granted by a preset outside the sandbox. See
 
 For example, the "systemd" preset gives agents access to the filesystem outside the sandbox via "systemd-run".
 
-### What agents, shells, and pagers are supported? {#new-cli}
+### What agents and shells are supported? {#new-cli}
 
 You can use any tools you like with SlopWorld.
 

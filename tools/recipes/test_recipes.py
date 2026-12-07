@@ -106,11 +106,7 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
     def test_ci_tools_runs_every_tool_suite_without_compiling_rust(self) -> None:
         self.run_recipe('ci-tools')
         args = [call['args'] for call in self.calls('uv')]
-        for suite in (
-            'tools.protocol.api_contract',
-            'tools.terminal.pager_geometry',
-        ):
-            self.assertTrue(any(suite in call for call in args), suite)
+        self.assertTrue(any('tools.protocol.api_contract' in call for call in args))
         self.assertEqual(self.calls('cargo'), [])
         self.assertIn(['run', '--locked', 'python', '-m', 'pytest', '--quiet'], args)
 

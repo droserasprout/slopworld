@@ -4,8 +4,8 @@ SlopWorld on Debian 13+ and Ubuntu 26.10+
 Packages have separate owners: slopd contains the daemon and user service and
 requires slopctl; slopctl is a standalone local/remote CLI. Install both for a
 local daemon, or only slopctl to reach a remote one. For a container setup,
-use docker/compose.yaml from the repository instead. The tmux, pager and server
-audio dependencies belong to slopd. Configuration and user data are preserved
+use docker/compose.yaml from the repository instead. The tmux and server audio
+dependencies belong to slopd. Configuration and user data are preserved
 when removing any individual package.
 
 
@@ -42,24 +42,13 @@ The daemon finds agent CLIs on the systemd user manager's PATH, which does
 not include ~/.local/bin. Install agent CLIs system-wide, or add their directory
 in ~/.config/environment.d (see the Linux installation page).
 
-Auto pages with bat through less and edits with micro, from the recommended bat,
-less, and micro packages. Without them, Auto pages with more and edits with
-nano, vim, or vi. The optional moor pager is an explicit choice. Explicit tools
-and custom commands remain available.
-
 Optional integrations
 ---------------------
 
 The Suggests field lists further optional packages; install those for the features you use.
 
-  moor                  Alternative pager.
-  highlight             Alternative syntax highlighter.
-  python3-pygments      Alternative highlighter (pygmentize).
   procps                Fallback process inspection.
   rtkit                 Audio scheduling.
-
-Debian names the bat executable batcat; SlopWorld Auto and the bat selector
-resolve the installed executable automatically.
 
 Spotify playback requires ncspot and Spotify Premium. ncspot is not provided by
 the official target distribution repositories; install it separately if needed.

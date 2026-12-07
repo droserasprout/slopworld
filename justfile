@@ -56,9 +56,9 @@ lint: tools-lint daemon-lint client-lint
 [group('Check and fix')]
 test: daemon-test test-tools client-test
 
-# Run all Python, pager and benchmark-helper tests
+# Run all Python and benchmark-helper tests
 [group('Check and fix')]
-test-tools: tools-test tools-test-pager
+test-tools: tools-test
 
 import 'just/daemon.just'
 import 'just/client.just'

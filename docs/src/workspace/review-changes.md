@@ -16,7 +16,7 @@ working files against the index. A partially staged file appears in both section
 **Diff all** compares working files with HEAD. Open diffs do not refresh automatically. If an agent keeps editing, use the checkout's **Refresh** action
 and choose **Diff** again before staging.
 
-Git actions and diff pagers run on the daemon host in the selected checkout.
+Git actions run on the daemon host in the selected checkout.
 If line counts are unavailable or results are truncated, do not treat the displayed
 totals as a complete review. Open **Terminal (host)** from the checkout heading
 for further inspection.

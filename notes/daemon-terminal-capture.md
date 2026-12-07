@@ -19,15 +19,8 @@ bells publish even without changed text. Scheduling consumes dirty state; render
 executes the selected action. OSC 52 publication validates the reader identity and hands off to subscribed clients
 without desktop I/O; [clipboard](daemon-clipboard.md) owns the client boundary.
 Watched viewport clears settle for one display frame of quiet after the latest output.
-Managed pagers have no absolute redraw deadline, so slow split redraws retain the
-previous page while replacement rows arrive. Other terminals cap settling at 32 ms
-from the first clear, including repeated clears, so continuous output cannot freeze
-publication. Ordinary output keeps its normal draw cadence.
-Managed file, diff, and search pagers can finish settling earlier when their final
-terminal operation clears the tail of the bottom prompt row. Completed pages publish
-on the normal display beat before the next queued clear, keeping repeated scrolling
-responsive without publishing the erased page. Other terminal output retains the
-quiet-interval fallback; later operations invalidate a prompt hint.
+Settling is capped at 32 ms from the first clear, including repeated clears, so
+continuous output cannot freeze publication. Ordinary output keeps its normal draw cadence.
 Before a due draw, the reader consumes a bounded batch of queued control lines,
 including lines buffered in the current transport chunk, and rechecks the deadline.
 
@@ -49,8 +42,7 @@ or repeat the output in between. Recovery asks alternate-screen
 apps to repaint, as adoption and rename do. A pane that tmux no longer lists by its
 exact name is gone, even when a sibling such as `name-2` exists.
 
-Tmux metadata restores temporary-reader intent and source identity. Native previews
-have no process to adopt. Startup seeding/repaint belongs to [redeploy](daemon-redeploy.md);
+Native previews have no process to adopt. Startup seeding/repaint belongs to [redeploy](daemon-redeploy.md);
 role transitions to [lifecycle](daemon-session-lifecycle.md), activity to
 [state](daemon-session-state.md), and client history to [terminal history](ui-terminal-history.md).
 

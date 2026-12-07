@@ -83,7 +83,7 @@ sidecar, client, and Python tools:
 | --- | --- |
 | `just format` | Apply Rust and Python formatting. |
 | `just lint` | Check formatting, Rust Clippy warnings, Python Ruff rules, and strict mypy types. |
-| `just test` | Run tests, including pager integration and benchmark helpers. Requires `tmux` and `less`. |
+| `just test` | Run tests, including benchmark helpers. Requires `tmux`. |
 | `just ci` | Run the CI checks, including coverage and generated-protocol validation. Also requires the [coverage tools](#coverage). |
 
 For documentation changes, run `just docs-build`. See
@@ -103,9 +103,6 @@ Biome formats the client at 120 columns with two-space indents and sorted import
 lists the generated files it skips and the lint rules turned off. `client-lint` also runs ESLint for
 the type-aware checks Biome lacks: unhandled promises and switches that miss a case. Knip then rejects
 unused files, exports and dependencies; `web/knip.json` names the entries it cannot discover.
-
-`just test-tools` also checks pager integration.
-Use `just tools-test-pager` for pager checks alone.
 
 Pass test filters to a component recipe. For example:
 

@@ -26,8 +26,8 @@ delivered verbatim. Manual insertion does not submit; launch callers compose err
 
 `session/delivery.rs` owns readiness and ordered prompt input. Creation may return
 before delivery; timeout withholds input. Temporary errands disappear on stop/exit
-and clean private state. Reader handles are opaque and reserved against configured
-and live names under the session boundary. Labels and intent are separate metadata.
+and clean private state. Errand names are reserved against configured and live names
+under the session boundary.
 Delivery rechecks readiness at admission. Codex startup banners can enable bracketed
 paste before accepting input, so delivery also requires a cursor on the composer row.
 [Saved host tabs](daemon-host-terminals.md) have a different persistence contract.

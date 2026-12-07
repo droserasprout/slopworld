@@ -6,7 +6,7 @@ To run the daemon in Docker, see [Sidecar mode](sidecar.md).
 
 ## Requirements
 
-- **Native daemon:** x86_64 or ARM64 Linux (Arch: x86_64 only) with systemd user services and scopes. The package manager installs Bubblewrap, passt, ripgrep, Git, and tmux 3.7 or newer, and by default the recommended bat, less, and micro for paging, highlighting, and editing. Without them, Auto falls back to `more` and the first editor found (`nano`, `vim`, or `vi`). A dedicated daemon host can run headless.
+- **Native daemon:** x86_64 or ARM64 Linux (Arch: x86_64 only) with systemd user services and scopes. The package manager installs Bubblewrap, passt, ripgrep, Git, and tmux 3.7 or newer. A dedicated daemon host can run headless.
 
 ## Interactive installer
 
@@ -165,8 +165,6 @@ on Debian and Fedora). Install the tools for the features you use:
 
 | Feature | Arch | Debian/Ubuntu | Fedora |
 | --- | --- | --- | --- |
-| Alternative pager | `moor` | `moor` | not packaged |
-| Alternative highlighters | `highlight`, `python-pygments` | `highlight`, `python3-pygments` | `highlight`, `python3-pygments` |
 | Process inspection fallback | `procps-ng` | `procps` | `procps-ng` |
 | Spotify playback | `ncspot` | not packaged | not packaged |
 

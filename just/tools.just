@@ -33,17 +33,6 @@ tools-coverage:
     mkdir -p "$COVERAGE_DIR"
     uv run --locked python -m pytest --quiet --cov=tools --cov=docker --cov=bench --cov-report=term-missing --cov-report=xml:"$COVERAGE_DIR/python.cobertura.xml"
 
-# Check pager geometry with isolated tmux and less
-[group('tools')]
-tools-test-pager:
-    uv run --locked python -m tools.terminal.pager_geometry
-
-# Compare installed diff pagers in an isolated tmux server
-[positional-arguments]
-[group('tools')]
-tools-bench-pagers *args:
-    uv run --locked python -m tools.terminal.pager_compare "$@"
-
 # Print required and optional host tools
 [group('tools')]
 tools-check-requirements:

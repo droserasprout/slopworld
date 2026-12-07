@@ -52,10 +52,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         bubblewrap \
         ca-certificates \
         git \
-        highlight \
         less \
         libasound2t64 libdbus-1-3 \
-        micro \
         openssh-client \
         passt \
         procps \

@@ -2,9 +2,8 @@
 _slopd_desc="SlopWorld session daemon"
 _slopd_depends=('gcc-libs' 'glibc' 'alsa-lib' 'bash' 'bubblewrap' 'dbus' 'git'
   'passt' 'ripgrep' 'systemd' 'tmux>=3.7')
-_slopd_optional=('bat: highlighter and pager' 'less: pager' 'micro: editor'
-  'rtkit: audio scheduling' 'highlight: syntax highlighter' 'moor: pager'
-  'ncspot: Spotify playback' 'procps-ng: process inspection' 'python-pygments: highlighter')
+_slopd_optional=('rtkit: audio scheduling' 'ncspot: Spotify playback'
+  'procps-ng: process inspection')
 _slopctl_desc="Command-line client for local or remote SlopWorld daemons"
 _slopctl_depends=('gcc-libs' 'glibc')
 _slopctl_optional=('systemd: read local daemon journal')

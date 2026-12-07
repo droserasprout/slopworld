@@ -8,12 +8,14 @@ Changing this filter does not move an agent to another checkout.
 ## Browse and open files
 
 1. Open **Files**, expand a project and checkout, then expand its folders.
-2. Right-click a file and choose **View** to read it or **Edit** to open a text editor.
-3. For Markdown, use **View** for the rendered reader or **View in pager** for source.
+2. Right-click a file and choose **View** to read it or **Edit** to edit it.
+3. For Markdown, use **View** for the rendered reader or **View source** for source.
 
-Images open in the native reader. Text pagers and editors run on the daemon host;
-they do not use an agent's private state. Configure the editor under
-**Settings > Commands > Defaults**, and the pager and syntax highlighter under
+Text files open in a highlighted code pane in the client. Images open in the native
+reader. **Edit** opens a pinned buffer; use **Save** or Ctrl/Cmd+S to write it back.
+If the file changed on disk, copy the edits you want to keep before reloading.
+Code panes accept UTF-8 files and unified patches up to 512 KiB, and keep each
+file's line endings. Toggle line numbers under
 [Settings > Appearance > Code](../customization/settings.md#appearance).
 
 Where desktop integration is available, **Open in** lists associated applications.
@@ -71,10 +73,3 @@ Directory listings and search results are bounded. If the view reports truncatio
 the visible entries are only part of the result. Narrow the search query or select
 fewer checkouts. Use a [host shell](../terminals/host-shells.md) when you need a complete
 listing or a more specialized search.
-
-To try the browser editor, enable **Use CodeMirror for View, Diff and Edit** under
-**Settings > Appearance > Code** and save the setting. Open a source file or a
-search result to view highlighted text. **Diff** displays the selected Git patch.
-**Edit** opens a pinned buffer. Use **Save** or Ctrl/Cmd+S to write it back.
-If the file changed on disk, copy the edits you want to keep before reloading.
-The trial accepts UTF-8 files and unified patches up to 512 KiB.

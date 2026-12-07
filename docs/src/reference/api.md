@@ -291,20 +291,9 @@ next launch, whose paths are still checked before execution.
 prospective temporary directory using the same normalization as project writes,
 without creating the project.
 
-### Settings discovery and highlighting
+### Settings discovery
 
 Root-only `GET /api/whereis` resolves executables against the daemon's PATH.
-`GET /api/highlight/themes` accepts `command` as a query parameter;
-`POST /api/highlight` accepts it in the body:
-
-| `command` | Result |
-| --- | --- |
-| Omitted | Daemon default. |
-| Empty (Off) | Plain text. |
-| `auto` | Installed highlighter, or unchanged input if none is available. |
-
-Overrides do not save configuration. Profile-local `engine` and `theme` must
-match the highlighter engine; mismatches are rejected.
 
 ## Private state
 

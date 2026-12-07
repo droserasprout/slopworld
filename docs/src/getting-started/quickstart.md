@@ -14,8 +14,6 @@ Common choices include the following tools.
 
 - Agents: `codex`, `claude`, `pi`, `opencode`.
 - VCS, search: `git`, `rg`.
-- Code and diffs: `bat`, `less`, `delta`, `pygmentize`, `highlight`.
-- Editors: `micro`, `vim`, `nvim`, `nano`, `emacsclient`.
 - Shells: `bash`, `zsh`, `fish`, `nu`, `pwsh`.
 
 To launch another CLI, add a [custom command preset](../workspace/command-presets.md#custom-presets).
@@ -29,9 +27,8 @@ open, clicking an agent switches to its terminal. See the
 If the workspace cannot connect to the daemon, follow
 [Troubleshooting](../resources/troubleshooting.md).
 
-1. Choose a pager and highlighter under **Settings > Appearance > Code**.
-2. Choose a shell and editor under **Settings > Commands > Defaults**.
-3. Visit **Appearance** to configure fonts, colors, UI scale, and cursor.
+1. Choose a shell under **Settings > Commands > Defaults**.
+2. Visit **Appearance** to configure fonts, colors, UI scale, and cursor.
 
 <a id="add-your-project"></a>
 <a id="start-a-new-git-repository"></a>

@@ -8,7 +8,7 @@ ci: ci-tools ci-rust ci-client
 [group('CI')]
 ci-rust: daemon-lint daemon-coverage
 
-# Check generated files and Python, pager, container entrypoint and benchmark tooling
+# Check generated files and Python, container entrypoint and benchmark tooling
 [group('CI')]
 ci-tools: generate-check-protocol tools-lint test-tools
 
