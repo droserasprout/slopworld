@@ -28,14 +28,20 @@ def test_percentiles_use_nearest_rank_and_tolerate_empty_lanes():
 
 def test_polling_schedule_follows_client_intervals_and_alternates_writes():
     daemon = fixture_daemon()
-    with patch.object(http_load, 'encode', side_effect=lambda message, text: text.encode()), \
-            patch.object(http_load, 'SPEED', 1.0):
+    with (
+        patch.object(http_load, 'encode', side_effect=lambda message, text: text.encode()),
+        patch.object(http_load, 'SPEED', 1.0),
+    ):
         reads = http_load.polling_schedule(daemon, 10.0, with_writes=False)
         mixed = http_load.polling_schedule(daemon, 10.0, with_writes=True)
     counts = Counter(request.case for _, request in reads)
     # Git every 5 s per checkout, boards every 5 s, tasks and worktrees every 10 s.
-    assert counts == {'GET /api/git': 2 * http_load.CHECKOUTS, 'GET /api/boards': 2,
-                      'GET /api/tasks': 1, 'GET /api/worktrees': 1}
+    assert counts == {
+        'GET /api/git': 2 * http_load.CHECKOUTS,
+        'GET /api/boards': 2,
+        'GET /api/tasks': 1,
+        'GET /api/worktrees': 1,
+    }
     assert [due for due, _ in reads] == sorted(due for due, _ in reads)
     mutations = [request.body for _, request in mixed if request.method != 'GET']
     assert mutations[:3] == [

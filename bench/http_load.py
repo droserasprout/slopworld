@@ -201,9 +201,7 @@ def start(binary: Path) -> Daemon:
         for checkout in checkouts:
             write_checkout(checkout, env)
         with (root / 'slopd.log').open('wb') as log:
-            process = subprocess.Popen(
-                [str(binary.resolve())], cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT
-            )
+            process = subprocess.Popen([str(binary.resolve())], cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT)
     except BaseException:
         subprocess.run(['tmux', '-L', 'bench', 'kill-server'], env=env, check=False, capture_output=True)
         shutil.rmtree(root, ignore_errors=True)
@@ -383,8 +381,16 @@ def rows(scenario: str, result: Result) -> tuple[list[dict[str, object]], list[d
                 lanes[f'server-{phase}'] = values
         for metric, values in lanes.items():
             for stat, rank in STATS:
-                metrics.append({'phase': scenario, 'case': case, 'metric': metric, 'stat': stat,
-                                'unit': 'ms', 'value': round(percentile(values, rank), 3)})
+                metrics.append(
+                    {
+                        'phase': scenario,
+                        'case': case,
+                        'metric': metric,
+                        'stat': stat,
+                        'unit': 'ms',
+                        'value': round(percentile(values, rank), 3),
+                    }
+                )
         statuses = Counter(str(s.status) for s in samples)
         outcomes.append({'phase': scenario, 'case': case, 'counts': dict(statuses)})
     for error, count in sorted(result.errors.items()):
@@ -411,13 +417,30 @@ def run(binary: Path, output: Path, pool: int = POOL, seconds: float = SECONDS) 
             all_metrics += metrics
             all_outcomes += outcomes
             print(summary(scenario, metrics), flush=True)
-        slow = [line for line in (daemon.root / 'slopd.log').read_text(errors='replace').splitlines()
-                if 'slow request' in line]
-        (output / 'metrics.json').write_text(json.dumps({
-            'metrics': all_metrics, 'outcomes': all_outcomes,
-            'meta': {'pool': pool, 'seconds': seconds, 'speed': SPEED, 'checkouts': CHECKOUTS,
-                     'tracked': TRACKED, 'edits': EDITS, 'untracked': UNTRACKED, 'slow_requests': len(slow)},
-        }, indent=1))
+        slow = [
+            line
+            for line in (daemon.root / 'slopd.log').read_text(errors='replace').splitlines()
+            if 'slow request' in line
+        ]
+        (output / 'metrics.json').write_text(
+            json.dumps(
+                {
+                    'metrics': all_metrics,
+                    'outcomes': all_outcomes,
+                    'meta': {
+                        'pool': pool,
+                        'seconds': seconds,
+                        'speed': SPEED,
+                        'checkouts': CHECKOUTS,
+                        'tracked': TRACKED,
+                        'edits': EDITS,
+                        'untracked': UNTRACKED,
+                        'slow_requests': len(slow),
+                    },
+                },
+                indent=1,
+            )
+        )
         (output / 'slow-requests.log').write_text('\n'.join(slow) + ('\n' if slow else ''))
     finally:
         stop(daemon)
@@ -430,7 +453,10 @@ def summary(scenario: str, metrics: list[dict[str, object]]) -> str:
         if row['stat'] in ('p50', 'p99'):
             table[str(row['case'])][f'{row["metric"]} {row["stat"]}'] = row['value']
     for case, values in sorted(table.items()):
-        shown = '  '.join(f'{key}={values[key]}' for key in (
-            'client p50', 'client p99', 'queue p99', 'server-lock p99', 'server-app p99') if key in values)
+        shown = '  '.join(
+            f'{key}={values[key]}'
+            for key in ('client p50', 'client p99', 'queue p99', 'server-lock p99', 'server-app p99')
+            if key in values
+        )
         lines.append(f'  {case:<36} {shown}')
     return '\n'.join(lines)
