@@ -279,7 +279,7 @@ See [Configuring agents](../agents/configuring-agents.md) for defaults.
 ### Preview settings and projects
 
 Root-only `POST /api/settings/preview` accepts a complete `session` draft,
-`existing` agent name to retain saved snapshots, `project` draft, and/or `template`.
+`existing` agent name, `project` draft, and/or `template`.
 For a recipe without a destination project, use `recipe: true` and omit `session`.
 
 It returns display `title`, `subtitle`, `notes`, and `fields` (`label`, `values`),

@@ -56,7 +56,7 @@ describe("agent and template drafts", () => {
     expect(body.defaults).not.toHaveProperty("worktree");
   });
 
-  it("captures each dependency once and pins the launch command line without features", () => {
+  it("keeps preset names only and flattens the launch command line for display", () => {
     const launch = launchCommand(
       create(CommandPresetSchema, {
         name: "agent",
@@ -73,14 +73,13 @@ describe("agent and template drafts", () => {
       create(SandboxPresetSchema, { name: "shared", requires: ["extra"] }),
     ];
     expect([...sandboxDependencies(["extra", "command"], definitions)]).toEqual(["shared", "extra"]);
+    expect(launch).toMatchObject({ name: "agent", cmd: "agent-cli --fast", features: [] });
+    expect(launch.settingsFlag).toBeUndefined();
     const request = templateRequest({ command: launch.name, sandbox: ["extra"] }, "", 0n, launch, definitions);
-    expect(request.defaults?.command).toMatchObject({ name: "agent", cmd: "agent-cli --fast", features: [] });
-    expect(request.defaults?.command?.settingsFlag).toBeUndefined();
-    expect(request.defaults?.command?.launchCmd).toBeUndefined();
-    expect(request.defaults?.sandbox).toEqual(["extra", "command", "shared"]);
-    expect(request.defaults?.sandboxPresets?.map(({ name }) => name)).toEqual(["extra", "command", "shared"]);
-    expect(() => templateRequest({ sandbox: ["extra"] }, "", 0n, undefined, definitions.slice(0, 2))).toThrow(
-      "Unknown sandbox preset: shared",
+    expect(request.defaults?.command).toBe("agent");
+    expect(request.defaults?.sandbox).toEqual(["extra"]);
+    expect(() => templateRequest({ sandbox: ["missing"] }, "", 0n, undefined, definitions)).toThrow(
+      "Unknown sandbox preset: missing",
     );
   });
 });

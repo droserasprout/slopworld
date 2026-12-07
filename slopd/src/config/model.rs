@@ -2,7 +2,6 @@
 //! settings owns machine settings; storage owns persisted workspace records.
 
 use super::{Settings, is_false, is_true, library::LibraryItemCfg, sandbox::*, yes};
-use crate::presets::{CommandPreset, SandboxPreset};
 use serde::{Deserialize, Serialize};
 
 /// Loaded configuration, including the separately stored library catalog.
@@ -86,7 +85,7 @@ pub struct SessionCfg {
     #[serde(default)]
     pub project: String,
 
-    // Launch command and captured template definition.
+    // Launch command.
     /// Empty selects `[defaults] agent` unless `cmd` overrides it.
     #[serde(default)]
     pub command: String,
@@ -96,17 +95,11 @@ pub struct SessionCfg {
     /// Extra shell-quoted arguments appended to the resolved command line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub args: Option<String>,
-    /// Captured from the template at creation; preserved during ordinary edits.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) command_snapshot: Option<CommandPreset>,
 
     // Sandbox additions, storage, and resource policy.
     /// Sandbox presets added to the command's presets.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sandbox: Vec<String>,
-    /// Captured template presets take precedence over the live catalog.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) sandbox_snapshots: Vec<SandboxPreset>,
     /// Give this agent a durable, private `/tmp` instead of the sandbox's per-run tmpfs.
     #[serde(default, skip_serializing_if = "is_false")]
     pub persistent_tmp: bool,
@@ -195,9 +188,7 @@ impl Default for SessionCfg {
             command: String::new(),
             cmd: None,
             args: None,
-            command_snapshot: None,
             sandbox: Vec::new(),
-            sandbox_snapshots: Vec::new(),
             persistent_tmp: false,
             network: NetworkMode::default(),
             dns: DnsConfig::default(),
@@ -227,9 +218,7 @@ impl std::fmt::Debug for SessionCfg {
             .field("command", &self.command)
             .field("cmd", &self.cmd)
             .field("args", &self.args)
-            .field("command_snapshot", &self.command_snapshot)
             .field("sandbox", &self.sandbox)
-            .field("sandbox_snapshots", &self.sandbox_snapshots)
             .field("persistent_tmp", &self.persistent_tmp)
             .field("network", &self.network)
             .field("dns", &self.dns)

@@ -51,17 +51,8 @@ impl TemplateOperations {
         if source.worker {
             bail!("The daemon cannot save task-owned worker {source_name} as a template.");
         }
-        let project = cfg
-            .project_of(&source)
-            .cloned()
-            .ok_or_else(|| anyhow::anyhow!("agent {source_name} has no registered project"))?;
-        let template = AgentTemplate::capture(
-            template_name,
-            description.trim().to_string(),
-            &source,
-            &project,
-            &cfg,
-        )?;
+        let template =
+            AgentTemplate::capture(template_name, description.trim().to_string(), &source)?;
 
         self.services.templates.create(template).await
     }
@@ -83,7 +74,7 @@ impl TemplateOperations {
             .instantiate(template_name, name, project, overrides, start)
             .await?;
         let name = session.name.clone();
-        self.edits.add_template_session(session).await?;
+        self.edits.add(session).await?;
         Ok(name)
     }
 }

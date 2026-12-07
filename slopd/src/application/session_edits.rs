@@ -35,18 +35,11 @@ impl SessionEdits {
     pub(crate) async fn add(&self, s: SessionCfg) -> Result<()> {
         let manager = self.clone();
         self.sessions
-            .owned_session_operation(async move { Box::pin(manager.add_inner(s, false)).await })
+            .owned_session_operation(async move { Box::pin(manager.add_inner(s)).await })
             .await
     }
 
-    pub(crate) async fn add_template_session(&self, s: SessionCfg) -> Result<()> {
-        let manager = self.clone();
-        self.sessions
-            .owned_session_operation(async move { Box::pin(manager.add_inner(s, true)).await })
-            .await
-    }
-
-    async fn add_inner(&self, mut s: SessionCfg, preserve_snapshots: bool) -> Result<()> {
+    async fn add_inner(&self, mut s: SessionCfg) -> Result<()> {
         self.configuration.reload_if_changed().await;
         if let Some(p) = self.configuration.config().await.project(&s.project) {
             self.sessions.resolve_worktree(p, &s.worktree).await?;
@@ -61,10 +54,6 @@ impl SessionEdits {
                     bail!("session {} already exists", s.name);
                 }
                 check_name(&s.name)?;
-                if !preserve_snapshots {
-                    s.command_snapshot = None;
-                    s.sandbox_snapshots.clear();
-                }
                 check_belongs(cfg, &s)?;
                 s.limits.validate()?;
                 crate::runtime::validate_limits(&s.limits)?;
@@ -186,7 +175,6 @@ impl SessionEdits {
                     .get(idx)
                     .ok_or_else(|| anyhow!("no such session: {name}"))?
                     .clone();
-                s.preserve_selected_snapshots(&previous);
                 check_belongs(cfg, &s)?;
                 s.limits.validate()?;
                 crate::runtime::validate_limits(&s.limits)?;

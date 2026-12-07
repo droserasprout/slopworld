@@ -1,7 +1,5 @@
 //! Agent/host-shell document schema and extension preservation. Runtime-only
 //! fields are discarded on write. One nested schema governs decode and retention.
-//! Extensions follow their enclosing definition:
-//! removing an optional snapshot also removes extensions inside that snapshot.
 
 use super::document::{preserve, retain_known};
 use crate::config::SessionCfg;
@@ -26,9 +24,7 @@ pub(super) const AGENT: &[&str] = &[
     "command",
     "cmd",
     "args",
-    "command_snapshot",
     "sandbox",
-    "sandbox_snapshots",
     "persistent_tmp",
     "network",
     "dns",
@@ -51,35 +47,9 @@ pub(super) const AGENT: &[&str] = &[
     "reader_line",
     "worker_token",
     "daemon_token",
-];
-const COMMAND: &[&str] = &[
-    "name",
-    "kind",
-    "description",
-    "cmd",
-    "sandbox",
-    "settings_flag",
-    "features",
-];
-const SANDBOX: &[&str] = &[
-    "name",
-    "description",
-    "requires",
-    "hide",
-    "ro",
-    "rw",
-    "cache",
-    "dev",
-    "private",
-    "seed",
-    "skip",
-    "shared",
-    "escapes",
-    "warning_level",
-    "env",
-    "setenv",
-    "tmux",
-    "daemon_config",
+    // Retired copies of preset definitions: known, so a rewrite drops them.
+    "command_snapshot",
+    "sandbox_snapshots",
 ];
 const LIMITS: &[&str] = &["memory_mb", "pids", "nofile", "cpu_pct"];
 const DNS: &[&str] = &["mode", "servers"];
@@ -99,7 +69,6 @@ enum ExtensionShape {
     Table,
     // Clearing the last modeled limit keeps an extension-only table.
     RetainedTable,
-    Rows { key: &'static str },
 }
 
 const NESTED_FIELDS: &[NestedField] = &[
@@ -130,16 +99,6 @@ const NESTED_FIELDS: &[NestedField] = &[
         known: DNS,
         shape: ExtensionShape::Table,
     },
-    NestedField {
-        name: "command_snapshot",
-        known: COMMAND,
-        shape: ExtensionShape::Table,
-    },
-    NestedField {
-        name: "sandbox_snapshots",
-        known: SANDBOX,
-        shape: ExtensionShape::Rows { key: "name" },
-    },
 ];
 
 impl NestedField {
@@ -147,18 +106,7 @@ impl NestedField {
         let Some(value) = document.get_mut(self.name) else {
             return;
         };
-        match self.shape {
-            ExtensionShape::Rows { .. } => {
-                if let Some(rows) = value.as_array_mut() {
-                    for row in rows {
-                        retain_known(row, self.known);
-                    }
-                }
-            }
-            ExtensionShape::Table | ExtensionShape::RetainedTable => {
-                retain_known(value, self.known)
-            }
-        }
+        retain_known(value, self.known);
     }
 
     fn preserve_extensions(
@@ -166,10 +114,6 @@ impl NestedField {
         document: &mut toml::Value,
         old: Option<&toml::Value>,
     ) -> Result<()> {
-        if let ExtensionShape::Rows { key } = self.shape {
-            super::document::preserve_rows(document, old, self.name, key, self.known);
-            return Ok(());
-        }
         let previous = old.and_then(|old| old.get(self.name));
         if let Some(next) = document.get_mut(self.name) {
             preserve(next, previous, self.known);

@@ -404,7 +404,7 @@ pub(crate) fn check_project(p: &ProjectCfg) -> Result<()> {
 fn check_presets(names: &[String]) -> Result<()> {
     let t = crate::presets::table();
     for name in names {
-        if t.sandbox(name).is_none() {
+        if t.sandbox(name).is_none() && !t.retired(name) {
             bail!("Sandbox preset {name:?} does not exist.");
         }
     }
@@ -419,17 +419,7 @@ pub(crate) fn check_belongs(cfg: &Config, s: &super::SessionCfg) -> Result<()> {
         bail!("Project {:?} does not exist.", s.project);
     };
     s.dns.validate(&format!("agent {}", s.name))?;
-    let live_presets: Vec<String> = s
-        .sandbox
-        .iter()
-        .filter(|name| {
-            !s.sandbox_snapshots
-                .iter()
-                .any(|snapshot| snapshot.name == **name)
-        })
-        .cloned()
-        .collect();
-    check_presets(&live_presets)?;
+    check_presets(&s.sandbox)?;
     s.limits.validate()?;
     crate::config::validate_mount_paths(project)?;
     Ok(())

@@ -99,7 +99,7 @@ impl AgentTemplates {
     }
 
     /// Replace a definition after comparing its expected version under the same lock used for
-    /// persistence. Existing instantiated agents retain their snapshots.
+    /// persistence. Agents already created from the template keep their own settings.
     pub(crate) async fn replace(
         &self,
         old_name: &str,

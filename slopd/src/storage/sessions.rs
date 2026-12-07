@@ -27,13 +27,6 @@ impl Record for SessionCfg {
         validate_identity(&self.state_id, &self.name)?;
         self.limits.validate()?;
         self.dns.validate(&self.name)?;
-        let mut snapshots = HashSet::new();
-        for snapshot in &self.sandbox_snapshots {
-            ensure!(
-                snapshots.insert(&snapshot.name),
-                "duplicate captured sandbox name"
-            );
-        }
         Ok(())
     }
     fn validate_collection(values: &[Self]) -> Result<()> {

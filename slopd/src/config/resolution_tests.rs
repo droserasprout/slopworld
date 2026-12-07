@@ -1,102 +1,18 @@
 use super::*;
 use crate::agent_templates::AgentTemplate;
 use crate::config::{Limits, Mount, MountMode, NetworkMode};
-use crate::presets::CommandPreset;
-use crate::presets::SandboxPreset;
 
 #[test]
-fn changing_command_keeps_only_explicit_sandbox_and_its_dependencies() {
-    let source = SessionCfg {
-        command: "old-command".into(),
-        command_snapshot: Some(CommandPreset {
-            name: "old-command".into(),
-            sandbox: vec!["command-only".into()],
-            ..Default::default()
-        }),
-        sandbox_snapshots: vec![
-            SandboxPreset {
-                name: "command-only".into(),
-                ..Default::default()
-            },
-            SandboxPreset {
-                name: "selected".into(),
-                requires: vec!["dependency".into()],
-                ..Default::default()
-            },
-            SandboxPreset {
-                name: "dependency".into(),
-                ..Default::default()
-            },
-            SandboxPreset {
-                name: "unused".into(),
-                ..Default::default()
-            },
-        ],
+fn retired_presets_resolve_to_nothing() {
+    let session = SessionCfg {
+        sandbox: vec!["rust-cache".into(), "gh".into()],
         ..Default::default()
     };
-    let mut edit = source.clone();
-    edit.command = "new-command".into();
-    edit.sandbox = vec!["selected".into()];
-    edit.preserve_selected_snapshots(&source);
-    assert!(edit.command_snapshot.is_none());
-    assert_eq!(
-        edit.sandbox_snapshots
-            .iter()
-            .map(|p| p.name.as_str())
-            .collect::<Vec<_>>(),
-        ["selected", "dependency"]
+    let names = crate::test_support::without_default_hides(
+        Config::default().sandbox_of(&session, &ProjectCfg::default()),
     );
-    edit.sandbox_snapshots[0].requires.clear();
-    assert_eq!(source.sandbox_snapshots[1].requires, ["dependency"]);
-    assert!(source.command_snapshot.is_some());
-}
-
-#[test]
-fn snapshot_selection_handles_cycles_shared_dependencies_and_missing_definitions() {
-    let source = SessionCfg {
-        sandbox_snapshots: vec![
-            SandboxPreset {
-                name: "a".into(),
-                requires: vec!["b".into(), "missing".into(), "shared".into()],
-                ..Default::default()
-            },
-            SandboxPreset {
-                name: "b".into(),
-                requires: vec!["a".into()],
-                ..Default::default()
-            },
-            SandboxPreset {
-                name: "other".into(),
-                requires: vec!["shared".into()],
-                ..Default::default()
-            },
-            SandboxPreset {
-                name: "shared".into(),
-                ..Default::default()
-            },
-            SandboxPreset {
-                name: "unused".into(),
-                ..Default::default()
-            },
-        ],
-        ..Default::default()
-    };
-    let mut edit = SessionCfg {
-        sandbox: vec!["a".into(), "other".into()],
-        ..Default::default()
-    };
-    edit.preserve_selected_snapshots(&source);
-    assert_eq!(
-        edit.sandbox_snapshots
-            .iter()
-            .map(|p| p.name.as_str())
-            .collect::<Vec<_>>(),
-        ["a", "b", "other", "shared"]
-    );
-    assert_eq!(edit.sandbox, ["a", "other"]);
-    edit.sandbox.clear();
-    edit.preserve_selected_snapshots(&source);
-    assert!(edit.sandbox_snapshots.is_empty());
+    assert!(!names.iter().any(|name| name == "rust-cache"));
+    assert!(names.iter().any(|name| name == "gh"));
 }
 
 #[test]
@@ -112,11 +28,6 @@ fn sparse_recipe_uses_documented_agent_defaults() {
 
 #[test]
 fn capture_copies_agent_settings_but_not_project_settings() {
-    let project = ProjectCfg {
-        name: "source".into(),
-        ..Default::default()
-    };
-    let cfg = Config::default();
     let source = SessionCfg {
         name: "source".into(),
         network: NetworkMode::Host,
@@ -126,8 +37,7 @@ fn capture_copies_agent_settings_but_not_project_settings() {
         },
         ..Default::default()
     };
-    let sparse =
-        AgentTemplate::capture("sparse".into(), "".into(), &source, &project, &cfg).unwrap();
+    let sparse = AgentTemplate::capture("sparse".into(), "".into(), &source).unwrap();
     assert_eq!(sparse.defaults.network, Some(NetworkMode::Host));
     assert_eq!(
         sparse.defaults.dns,
@@ -140,34 +50,12 @@ fn capture_copies_agent_settings_but_not_project_settings() {
 }
 
 #[test]
-fn editing_and_preview_keep_command_wiring_and_transitive_snapshots() {
-    let source = SessionCfg {
-        command: "captured-agent".into(),
-        command_snapshot: Some(CommandPreset {
-            name: "captured-agent".into(),
-            cmd: "captured-command".into(),
-            sandbox: vec!["parent".into()],
-            ..Default::default()
-        }),
-        sandbox_snapshots: vec![
-            SandboxPreset {
-                name: "parent".into(),
-                requires: vec!["dependency".into()],
-                ..Default::default()
-            },
-            SandboxPreset {
-                name: "dependency".into(),
-                ..Default::default()
-            },
-        ],
+fn preview_names_command_wiring_and_live_presets() {
+    let edit = SessionCfg {
+        command: "codex".into(),
+        cmd: Some("custom-command-line".into()),
         ..Default::default()
     };
-    let mut edit = source.clone();
-    edit.cmd = Some("custom-command-line".into());
-    edit.preserve_selected_snapshots(&source);
-    assert!(edit.command_snapshot.is_some());
-    assert_eq!(edit.sandbox_snapshots.len(), 2);
-    let cfg = Config::default();
     let project = ProjectCfg {
         name: "repo".into(),
         mounts: vec![Mount {
@@ -177,18 +65,14 @@ fn editing_and_preview_keep_command_wiring_and_transitive_snapshots() {
         }],
         ..Default::default()
     };
-    let result = cfg
+    let result = Config::default()
         .settings_preview(&edit, &project, false)
         .unwrap()
         .to_string();
     assert!(result.contains("Project mounts"));
     assert!(result.contains("Project: repo"));
-    assert!(result.contains("captured copy"));
+    assert!(result.contains("codex — command"));
     assert!(result.contains("custom-command-line"));
-    edit.command.clear();
-    edit.preserve_selected_snapshots(&source);
-    assert!(edit.command_snapshot.is_none());
-    assert!(edit.sandbox_snapshots.is_empty());
 }
 
 #[test]
@@ -208,37 +92,25 @@ fn command_preview_uses_normalized_execution_precedence() {
     session.args = Some("--model preview".into());
     assert!(preview(&session, true).contains("append arguments: --model preview"));
     session.args = None;
-    session.command_snapshot = Some(CommandPreset {
-        name: "captured".into(),
-        cmd: "captured-line".into(),
-        ..Default::default()
-    });
-    assert_eq!(cfg.command_of(&session), "captured-line");
-    assert!(preview(&session, true).contains("captured-line — captured command"));
     session.cmd = Some("  explicit-line  ".into());
     assert_eq!(cfg.command_of(&session), "explicit-line");
     assert!(preview(&session, true).contains("explicit-line — agent command line"));
     session.cmd = None;
-    session.command_snapshot = None;
     session.command = " bash ".into();
     assert!(preview(&session, true).contains("selected command preset"));
 }
 
 #[test]
-fn arguments_extend_captured_default_and_explicit_commands() {
+fn arguments_extend_preset_default_and_explicit_commands() {
     let cfg = Config::default();
     let mut session = SessionCfg {
-        command_snapshot: Some(CommandPreset {
-            name: "captured".into(),
-            cmd: "agent --safe".into(),
-            ..Default::default()
-        }),
+        command: "bash".into(),
         args: Some(" --model 'two words' --label \"\" ".into()),
         ..Default::default()
     };
     assert_eq!(
         crate::sandbox::shell_split(&cfg.command_of(&session)).unwrap(),
-        ["agent", "--safe", "--model", "two words", "--label", ""]
+        ["bash", "--model", "two words", "--label", ""]
     );
     session.cmd = Some("custom --flag".into());
     assert!(
@@ -248,7 +120,7 @@ fn arguments_extend_captured_default_and_explicit_commands() {
     session.args = Some("  ".into());
     assert_eq!(cfg.command_of(&session), "custom --flag");
     session.cmd = None;
-    session.command_snapshot = None;
+    session.command.clear();
     session.args = None;
     let default = cfg.command_of(&session);
     session.args = Some("--extra".into());

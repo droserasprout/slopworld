@@ -59,12 +59,12 @@ fn document_field_metadata_covers_complete_serde_models() {
             "reader_line",
             "worker_token",
             "daemon_token",
+            "command_snapshot",
+            "sandbox_snapshots",
         ],
     );
     check::<crate::config::HostTerminalCfg>(HOST, &["storage_order"]);
     check::<crate::config::Limits>(nested("limits"), &[]);
     check::<crate::config::WorkerPolicy>(nested("workers"), &[]);
     check::<crate::config::DnsConfig>(nested("dns"), &[]);
-    check::<crate::presets::CommandPreset>(nested("command_snapshot"), &[]);
-    check::<crate::presets::SandboxPreset>(nested("sandbox_snapshots"), &[]);
 }

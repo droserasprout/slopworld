@@ -29,6 +29,8 @@ SlopWorld is now a standalone web application. The RimWorld mod is gone; 0.2.1 i
 - Sandbox: Agent tokens and preset secrets no longer appear in process arguments.
 - Appearance: Choose a dark and a light UI theme; Color mode picks one, and System follows the device. The terminal matches the active UI theme by default.
 - Files: View, Diff, Edit and search results open in CodeMirror code panes in the client. Saving keeps line endings and hard links. Files up to 8 MiB open whole; larger ones open read-only as their first 8 MiB. Remote clients get file contents, diffs, listings and search results gzipped.
+- Sandbox: Agents now see the whole host, writable as far as your user allows. Default `hide-*` presets hide credentials, keys, browser profiles, agent configuration, host sockets and other projects; `global` keeps startup files and `~/.config` read-only. Presets gain a `hide` list, and projects can hide paths in the new Access tab.
+- Agents: Agents and templates name their command and sandbox presets instead of keeping copies; every start uses the presets as they are then. Older agent and template files still load.
 
 ### Removed
 
@@ -39,6 +41,7 @@ SlopWorld is now a standalone web application. The RimWorld mod is gone; 0.2.1 i
 - UI: Removed the top bar clock.
 - Appearance: Removed the plain SlopWorld color scheme. A saved single UI theme is ignored; choose the dark and light themes again.
 - Files: Removed host pagers, editors and highlighters (bat, less, moor, delta, highlight, pygmentize, micro and the editor setting). Packages no longer recommend them; old `commands` settings in `config.toml` are ignored.
+- Sandbox: Removed the presets that only granted access every agent now has: `rust`, `go`, `node`, `python`, `ruby`, `dotnet`, their `*-cache` presets, `rust-sccache`, `ccache`, and `bash-`, `zsh-`, `nu-` and `pwsh-userdata`. Agents and templates that name them start without them. The preset `cache` field is gone; older files' `cache` paths apply as `rw`.
 
 ## [0.2.1] - 2026-12-02
 

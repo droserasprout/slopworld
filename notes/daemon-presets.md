@@ -1,6 +1,6 @@
 # Preset ownership and resolution
 
-`presets.rs` owns catalogs/snapshots; `presets/edit.rs` serializes mutations.
+`presets.rs` owns catalogs; `presets/edit.rs` serializes mutations.
 `config/resolution.rs` expands dependencies before session additions, including the
 implicit global preset. Project mounts are separate. Sandbox validation rejects cycles.
 API responses explicitly project fields; schema additions do not extend them automatically.
@@ -11,8 +11,7 @@ enabled features' arguments appended and their settings merged into one value fo
 app's settings flag; `Table::app` returns the stored definition used for files,
 copies, and source labels. Claude Code keeps only the last `--settings` flag, so
 features must not each append their own. Catalog replies carry the flattened
-`launch_cmd` so clients never merge settings. Captured command snapshots hold the
-flattened definition and keep their pinned command line.
+`launch_cmd` so clients never merge settings.
 Test preset parsing and sandbox mechanisms, not the contents of individual shipped TOML presets.
 
 Claude and Codex configuration roots are shared read-write with the host so logins
@@ -36,7 +35,7 @@ expose the whole home or application data root to make installation work. Named 
 credentials remain outside ordinary preset mounts; daemon-issued scoped credentials
 preserve that boundary.
 
-`cache` survives only so older files and agent snapshots keep parsing: its paths apply
+`cache` survives only so older user preset files keep parsing: its paths apply
 as `rw`. A missing path needs no rule, since nothing hides it.
 
 `sandbox/paths.rs` owns `${VAR:paths}` expansion for ordinary binds. Validation
@@ -55,7 +54,7 @@ does not change the declared severity. Generated tmux and daemon-config capabili
 force host-control severity. The preset catalog reports the declared level, so an
 editor saving an entry back never turns that floor into a declaration. The client's
 `web/src/views/settings/presetWarnings.ts` resolves the maximum severity through
-dependencies and template snapshots, including the implicit global preset. Locked rows
+dependencies, including the implicit global preset. Locked rows
 retain warnings; editing metadata cannot downgrade root
 capabilities. Missing references remain a separate invalid state.
 

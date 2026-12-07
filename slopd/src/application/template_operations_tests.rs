@@ -1,7 +1,6 @@
 use crate::agent_templates::AgentTemplateStore;
 use crate::config::{Config, ProjectCfg, SessionCfg};
 use crate::desktop::Environment;
-use crate::presets::SandboxPreset;
 
 #[tokio::test]
 async fn template_creation_uses_destination_project_mounts() {
@@ -54,7 +53,7 @@ async fn template_creation_uses_destination_project_mounts() {
     let session = cfg.session("new-agent").unwrap();
     assert_eq!(session.project, "extra");
     let project = cfg.project("extra").unwrap();
-    let table = session.preset_table();
+    let table = crate::presets::table();
     let presets = crate::sandbox::presets_for(&cfg, session, project, &table).unwrap();
     let plan =
         crate::sandbox::build_plan(&cfg, session, project, &presets, &Environment::inherited())
@@ -136,64 +135,6 @@ async fn saving_a_template_persists_it_separately_from_config() {
         std::fs::read_to_string(manager.cfg_path()).unwrap(),
         toml::to_string_pretty(&manager.config().await.settings).unwrap()
     );
-    drop(std::fs::remove_dir_all(root));
-}
-
-#[tokio::test]
-async fn an_instantiated_template_can_still_be_edited_without_live_dependencies() {
-    let root = std::env::temp_dir().join(format!("slopd-template-edit-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
-    let manager = crate::session::test_manager(Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: root.to_string_lossy().into_owned(),
-            ..Default::default()
-        }],
-        sessions: vec![SessionCfg {
-            name: "source".into(),
-            project: "repo".into(),
-            command: "claude".into(),
-            sandbox: vec!["captured".into()],
-            sandbox_snapshots: vec![SandboxPreset {
-                name: "captured".into(),
-                ..Default::default()
-            }],
-            ..Default::default()
-        }],
-        ..Default::default()
-    });
-
-    crate::application::TemplateOperations::new(&crate::application::Application::from_runtime(
-        &manager,
-    ))
-    .capture_agent_template("source", "reviewer".into(), "".into())
-    .await
-    .unwrap();
-    crate::application::TemplateOperations::new(&crate::application::Application::from_runtime(
-        &manager,
-    ))
-    .create_from_agent_template("reviewer", "new-agent".into(), "repo".into(), None, None)
-    .await
-    .unwrap();
-
-    // This update matches the client editor's request format, which omits snapshot fields.
-    // The manager must restore the instance's private definitions before validation.
-    let update = SessionCfg {
-        name: "new-agent".into(),
-        project: "repo".into(),
-        command: "claude".into(),
-        sandbox: manager
-            .config()
-            .await
-            .session("new-agent")
-            .unwrap()
-            .sandbox
-            .clone(),
-        ..Default::default()
-    };
-    manager.edits().update("new-agent", update).await.unwrap();
-    let session = manager.config().await.session("new-agent").unwrap().clone();
-    assert!(!session.sandbox_snapshots.is_empty());
     drop(std::fs::remove_dir_all(root));
 }
 

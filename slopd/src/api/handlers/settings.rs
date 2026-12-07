@@ -5,7 +5,6 @@ use axum::http::StatusCode;
 
 use serde::Deserialize;
 use serde_json::Value;
-use serde_json::json;
 
 use super::{ApiResult, App, err};
 
@@ -21,7 +20,6 @@ pub(crate) struct SettingsPreviewReq {
 }
 
 /// Root-only, read-only resolution of an unsaved project, recipe or agent form.
-/// Saved snapshots are daemon-owned and retained using the same rule as an actual edit.
 pub(crate) async fn settings_preview(
     State(m): State<App>,
     Proto(req): Proto<wire::SettingsPreviewRequest>,
@@ -59,16 +57,12 @@ pub(crate) async fn settings_preview(
         .clone()
         .or_else(|| previous.clone())
         .unwrap_or_default();
-    session.command_snapshot = None;
-    session.sandbox_snapshots.clear();
     if let Some(template) = requested_template {
         let mut base = template.instantiate(session.name.clone(), session.project.clone());
         if requested_session.is_some() {
             template.apply_overrides(&mut base, &session);
         }
         session = base;
-    } else if let Some(previous) = previous {
-        session.preserve_selected_snapshots(&previous);
     }
     let project = requested_project
         .unwrap_or_else(|| cfg.project(&session.project).cloned().unwrap_or_default());
@@ -80,20 +74,9 @@ pub(crate) async fn settings_preview(
         .resolve_worktree(&project, &session.worktree)
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
-    let definitions = json!({"defaults": {
-        "command": session.command_snapshot,
-        "sandbox_presets": session.sandbox_snapshots,
-    }});
-    let mut result = cfg
+    let result = cfg
         .settings_preview(&session, &project, req.recipe)
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
-    let Some(fields) = result.as_object_mut() else {
-        return Err(err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Settings preview did not produce an object.",
-        ));
-    };
-    fields.insert("definitions".into(), definitions);
     reply(result)
 }
 

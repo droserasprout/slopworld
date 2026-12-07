@@ -205,3 +205,17 @@ pub(crate) fn without_default_hides(names: Vec<String>) -> Vec<String> {
         .filter(|name| !name.starts_with("hide-"))
         .collect()
 }
+
+/// The live catalog plus test presets, replacing any of the same name.
+pub(crate) fn table_with(
+    presets: impl IntoIterator<Item = crate::presets::SandboxPreset>,
+) -> crate::presets::Table {
+    let mut table = (*crate::presets::table()).clone();
+    for preset in presets {
+        table
+            .sandbox
+            .retain(|existing| existing.name != preset.name);
+        table.sandbox.push(preset);
+    }
+    table
+}

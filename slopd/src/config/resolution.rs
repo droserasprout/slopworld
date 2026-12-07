@@ -1,13 +1,12 @@
-//! Effective launch settings, captured presets, and editor previews.
+//! Effective launch settings and editor previews, resolved from the live preset catalog.
 //! Resolution does not prepare private state or start processes.
 use super::{Config, DnsConfig, Limits, NetworkMode, ProjectCfg, SessionCfg, default_agent};
 use serde_json::{Value, json};
 
 /// Execution precedence shared by launch and editor labels. Preset policy selection
-/// remains independent: an explicit command can retain captured sandbox settings.
+/// remains independent: an explicit command keeps the selected preset's sandbox.
 enum CommandSelection<'a> {
     Explicit(&'a str),
-    Captured(&'a crate::presets::CommandPreset),
     Selected,
     Default,
 }
@@ -16,7 +15,6 @@ impl CommandSelection<'_> {
     fn source(&self) -> &'static str {
         match self {
             Self::Explicit(_) => "agent command line",
-            Self::Captured(_) => "captured command",
             Self::Selected => "selected command preset",
             Self::Default => "daemon default",
         }
@@ -27,51 +25,11 @@ impl SessionCfg {
     fn command_selection(&self) -> CommandSelection<'_> {
         if let Some(command) = self.cmd.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
             CommandSelection::Explicit(command)
-        } else if let Some(snapshot) = &self.command_snapshot {
-            CommandSelection::Captured(snapshot)
         } else if !self.command.trim().is_empty() {
             CommandSelection::Selected
         } else {
             CommandSelection::Default
         }
-    }
-
-    /// Keep captured definitions only for selected presets and their transitive dependencies.
-    /// A command-line override changes execution but preserves the selected preset's configuration.
-    pub(crate) fn preserve_selected_snapshots(&mut self, previous: &Self) {
-        self.command_snapshot = if self.command == previous.command {
-            previous.command_snapshot.clone()
-        } else {
-            None
-        };
-        let mut selected = self.sandbox.clone();
-        if let Some(command) = &self.command_snapshot {
-            selected.extend(command.sandbox.clone());
-        }
-        let mut index = 0;
-        while index < selected.len() {
-            let Some(selected_name) = selected.get(index) else {
-                break;
-            };
-            if let Some(preset) = previous
-                .sandbox_snapshots
-                .iter()
-                .find(|p| &p.name == selected_name)
-            {
-                for required in &preset.requires {
-                    if !selected.contains(required) {
-                        selected.push(required.clone());
-                    }
-                }
-            }
-            index += 1;
-        }
-        self.sandbox_snapshots = previous
-            .sandbox_snapshots
-            .iter()
-            .filter(|p| selected.contains(&p.name))
-            .cloned()
-            .collect();
     }
 }
 
@@ -94,9 +52,6 @@ impl Config {
 
     /// Resolve the command preset; a standalone command line inherits no preset mounts.
     pub fn command_name(&self, s: &SessionCfg) -> String {
-        if let Some(snapshot) = &s.command_snapshot {
-            return snapshot.name.clone();
-        }
         let own = s.command.trim();
         if !own.is_empty() {
             return own.to_string();
@@ -114,13 +69,12 @@ impl Config {
         }
     }
 
-    /// Return the command to execute: the explicit command line, the snapshot, or the command preset.
+    /// Return the command to execute: the explicit command line or the command preset.
     /// Append the agent's shell-quoted arguments after resolving the base command.
     /// A missing preset gives an empty command, which `start` rejects.
     pub fn command_of(&self, s: &SessionCfg) -> String {
         let command = match s.command_selection() {
             CommandSelection::Explicit(command) => command.to_string(),
-            CommandSelection::Captured(snapshot) => snapshot.cmd.clone(),
             CommandSelection::Selected | CommandSelection::Default => crate::presets::table()
                 .command(&self.command_name(s))
                 .map(|c| c.cmd.clone())
@@ -140,12 +94,14 @@ impl Config {
 
     /// Resolve global, command, then agent presets, deduplicated with dependencies first.
     pub fn sandbox_of(&self, s: &SessionCfg, _p: &ProjectCfg) -> Vec<String> {
-        let t = crate::presets::table();
-        let command_sandbox = s
-            .command_snapshot
-            .as_ref()
+        self.sandbox_in(s, &crate::presets::table())
+    }
+
+    /// [`Self::sandbox_of`] against a given catalog.
+    pub(crate) fn sandbox_in(&self, s: &SessionCfg, t: &crate::presets::Table) -> Vec<String> {
+        let command_sandbox = t
+            .command(&self.command_name(s))
             .map(|c| c.sandbox.clone())
-            .or_else(|| t.command(&self.command_name(s)).map(|c| c.sandbox.clone()))
             .unwrap_or_default();
         let asked: Vec<String> = std::iter::once("global".to_string())
             .chain(command_sandbox)
@@ -155,11 +111,10 @@ impl Config {
         fn add(
             name: &str,
             table: &crate::presets::Table,
-            snapshots: &[crate::presets::SandboxPreset],
             out: &mut Vec<String>,
             visiting: &mut Vec<String>,
         ) {
-            if out.iter().any(|seen| seen == name) {
+            if out.iter().any(|seen| seen == name) || table.retired(name) {
                 return;
             }
             if visiting.iter().any(|seen| seen == name) {
@@ -169,14 +124,9 @@ impl Config {
                 return;
             }
             visiting.push(name.to_string());
-            // Resolve the graph from the same definitions used to build the launch plan.
-            if let Some(preset) = snapshots
-                .iter()
-                .find(|preset| preset.name == name)
-                .or_else(|| table.sandbox(name))
-            {
+            if let Some(preset) = table.sandbox(name) {
                 for required in &preset.requires {
-                    add(required, table, snapshots, out, visiting);
+                    add(required, table, out, visiting);
                 }
             }
             visiting.pop();
@@ -187,7 +137,7 @@ impl Config {
 
         let mut names = Vec::new();
         for name in asked {
-            add(&name, &t, &s.sandbox_snapshots, &mut names, &mut Vec::new());
+            add(&name, t, &mut names, &mut Vec::new());
         }
         names
     }
@@ -202,7 +152,7 @@ impl Config {
     ) -> anyhow::Result<Value> {
         let mut fields = Vec::new();
         self.append_basic_preview_fields(s, p, recipe, &mut fields);
-        let table = s.preset_table();
+        let table = crate::presets::table();
         let effective = crate::sandbox::presets_for(self, s, p, &table)?;
         self.append_sandbox_contribution_field(s, p, &table, &mut fields);
         Self::append_startup_and_mount_fields(s, p, &mut fields);
@@ -297,15 +247,9 @@ impl Config {
         table: &crate::presets::Table,
         fields: &mut Vec<Value>,
     ) {
-        let command_presets = s
-            .command_snapshot
-            .as_ref()
+        let command_presets = table
+            .command(&self.command_name(s))
             .map(|c| c.sandbox.clone())
-            .or_else(|| {
-                table
-                    .command(&self.command_name(s))
-                    .map(|c| c.sandbox.clone())
-            })
             .unwrap_or_default();
         let mut selections = Vec::new();
         for name in self.sandbox_of(s, p) {
@@ -322,12 +266,7 @@ impl Config {
             if owners.is_empty() {
                 owners.push("dependency");
             }
-            let definition = if s.sandbox_snapshots.iter().any(|v| v.name == name) {
-                "captured copy"
-            } else {
-                "live definition"
-            };
-            selections.push(format!("{name} — {} — {definition}", owners.join(" + ")));
+            selections.push(format!("{name} — {}", owners.join(" + ")));
         }
         Self::preview_field(fields, "Sandbox contributions", selections);
     }
@@ -422,17 +361,6 @@ impl Config {
 
     fn preview_field(fields: &mut Vec<Value>, label: &str, values: Vec<String>) {
         fields.push(json!({"label": label, "values": Value::from(values)}));
-    }
-}
-
-impl SessionCfg {
-    pub(crate) fn preset_table(&self) -> crate::presets::Table {
-        let mut table = (*crate::presets::table()).clone();
-        for snapshot in &self.sandbox_snapshots {
-            table.sandbox.retain(|p| p.name != snapshot.name);
-            table.sandbox.push(snapshot.clone());
-        }
-        table
     }
 }
 

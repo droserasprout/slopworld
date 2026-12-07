@@ -512,12 +512,7 @@ async fn followups_reject_shell_templates_hosts_and_control_sequences_before_que
         let worker = live.get_mut("worker").unwrap();
         worker.cfg.worker = true;
         worker.state = State::Idle;
-        worker.cfg.command_snapshot = Some(crate::presets::CommandPreset {
-            name: "captured-shell".into(),
-            kind: crate::presets::CommandKind::Shell,
-            cmd: "test-agent".into(),
-            ..Default::default()
-        });
+        worker.cfg.command = "bash".into();
     }
     let error = manager
         .followup_delivery("worker", "hello\nrm -rf fake")
@@ -527,7 +522,7 @@ async fn followups_reject_shell_templates_hosts_and_control_sequences_before_que
     {
         let mut live = manager.live.write().await;
         let worker = live.get_mut("worker").unwrap();
-        worker.cfg.command_snapshot = None;
+        worker.cfg.command.clear();
         worker.cfg.cmd = Some("/bin/bash".into());
     }
     assert!(

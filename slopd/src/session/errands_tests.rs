@@ -29,7 +29,7 @@ async fn errands_require_host_or_settings_before_allocating_and_copy_template_on
     let template: AgentTemplate = serde_json::from_value(serde_json::json!({
             "name": "offline", "defaults": {"cmd":"review-agent", "network":"none", "limits":{"memory_mb":256},
                 "autostart":true,"auto_resume":true,"persistent_tmp":true,
-                "sandbox":["captured"], "sandbox_presets":[{"name":"captured","ro":["/usr"]}]}
+                "sandbox":["gh"]}
         })).unwrap();
     manager
         .application
@@ -50,7 +50,7 @@ async fn errands_require_host_or_settings_before_allocating_and_copy_template_on
         assert_eq!(session.network, crate::config::NetworkMode::None);
         assert_eq!(session.limits.memory_mb, Some(256));
         assert_eq!(session.cmd.as_deref(), Some("review-agent"));
-        assert_eq!(session.sandbox_snapshots[0].ro, ["/usr"]);
+        assert!(session.sandbox.iter().any(|name| name == "gh"));
         assert!(session.persistent_tmp);
         assert!(!session.autostart && !session.auto_resume);
     }

@@ -4,18 +4,18 @@
 cancellation-safe persistence/publication. Launches receive a read-only accepted
 catalog handle: committed edits appear through it and failed saves stay invisible.
 Application coordinates capture/instantiation and guarded draft registration;
-`agent_templates/` owns portable definitions, snapshots, and storage.
+`agent_templates/` owns portable definitions and storage.
 Clients use APIs; locations belong to [configuration stores](daemon-config-stores.md).
 
-Templates copy launch settings and explicit dependency snapshots once, with no source
-agent/project relationship. Identity, credentials, runtime state, and project context
-are excluded; the destination supplies mounts. Invalid selected sandbox references
-reject capture/launch. Later template/preset edits do not rewrite existing instances.
-
-Instantiation allocates fresh private state and preserves snapshots. Ordinary creation
-clears snapshots; edits/previews/overrides preserve only still-selected snapshots
-through `config/resolution.rs`. Explicit dependencies are captured; the implicit global
-preset remains live. See [presets](daemon-presets.md).
+Templates copy launch settings once, with no source agent/project relationship, and
+name their command and sandbox presets; no definition is copied. Every launch resolves
+names against the live catalog (`config/resolution.rs`, `sandbox::presets_for`), so a
+preset edit reaches every agent at its next start. Unknown names reject the launch;
+`presets::RETIRED_SANDBOX` lists removed built-ins that resolve to nothing instead.
+Identity, credentials, runtime state, and project context are excluded; the destination
+supplies mounts. Older template files embedding definitions still load: the command
+table keeps its name, `sandbox_presets` is ignored. Older agent files' `command_snapshot`
+and `sandbox_snapshots` are dropped on the next write. See [presets](daemon-presets.md).
 
 Daemon-assigned versions reject stale edit/delete requests. Create/duplicate require
 an absent destination; deletion leaves instances intact. The committed index selects

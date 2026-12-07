@@ -63,10 +63,20 @@ pub(crate) async fn prepare_launch(
     s: &SessionCfg,
     p: &ProjectCfg,
 ) -> Result<LaunchPlan> {
+    prepare_launch_in(cfg, s, p, crate::presets::table()).await
+}
+
+/// [`prepare_launch`] with the preset catalog to resolve names in.
+pub(crate) async fn prepare_launch_in(
+    cfg: &Config,
+    s: &SessionCfg,
+    p: &ProjectCfg,
+    table: std::sync::Arc<crate::presets::Table>,
+) -> Result<LaunchPlan> {
     let environment = crate::desktop::Environment::current().await;
     // Seeding copies host trees and paths are checked on disk: keep it off async workers.
     let (cfg, s, p) = (cfg.clone(), s.clone(), p.clone());
-    tokio::task::spawn_blocking(move || prepare_launch_blocking(&cfg, &s, &p, &environment))
+    tokio::task::spawn_blocking(move || prepare_launch_blocking(&cfg, &s, &p, &table, &environment))
         .await
         .context("launch preparation task failed")?
 }
@@ -75,10 +85,10 @@ fn prepare_launch_blocking(
     cfg: &Config,
     s: &SessionCfg,
     p: &ProjectCfg,
+    table: &crate::presets::Table,
     environment: &crate::desktop::Environment,
 ) -> Result<LaunchPlan> {
-    let table = s.preset_table();
-    let presets = presets_with_environment(cfg, s, p, &table, environment)?;
+    let presets = presets_with_environment(cfg, s, p, table, environment)?;
     network::prepare(cfg, s, p, &presets, environment)?;
     // Before planning: read-write binds skip sources that do not exist yet.
     if let Some(home) = dirs::home_dir() {
@@ -357,7 +367,7 @@ pub(crate) fn presets_with_environment<'a>(
     environment: &crate::desktop::Environment,
 ) -> Result<Vec<&'a SandboxPreset>> {
     let mut resolved = Vec::new();
-    for name in cfg.sandbox_of(s, p) {
+    for name in cfg.sandbox_in(s, t) {
         let preset = t.sandbox(&name).ok_or_else(|| {
             anyhow!(
                 "session {:?} in project {:?} names unknown sandbox preset {name:?}",
@@ -388,4 +398,4 @@ pub(crate) fn presets_with_environment<'a>(
 #[path = "tests.rs"]
 mod tests;
 #[cfg(test)]
-pub(crate) use tests::build_argv;
+pub(crate) use tests::{build_argv, build_argv_in};

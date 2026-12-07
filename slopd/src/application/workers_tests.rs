@@ -61,7 +61,7 @@ fn worker_instantiates_template_and_only_replaces_child_metadata() {
 }
 
 #[test]
-fn worker_template_keeps_snapshot_settings_independent_of_source_sessions() {
+fn worker_template_reads_older_preset_copies_as_names() {
     let template: AgentTemplate = serde_json::from_value(serde_json::json!({
             "name": "worker",
             "version": 1,
@@ -79,8 +79,7 @@ fn worker_template_keeps_snapshot_settings_independent_of_source_sessions() {
         }))
         .unwrap();
     let child = worker_session_from_template(&template, "child".into(), "repo", "caller");
-    assert_eq!(child.command_snapshot.unwrap().name, "codex");
-    assert_eq!(child.sandbox_snapshots[0].name, "captured");
+    assert_eq!(child.command, "codex");
     assert_eq!(child.sandbox, ["captured"]);
 }
 

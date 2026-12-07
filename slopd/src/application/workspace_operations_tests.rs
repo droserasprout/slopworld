@@ -247,7 +247,7 @@ async fn worktree_records_keep_main_derived_siblings_unchanged_and_ignore_extern
 }
 
 #[tokio::test]
-async fn project_rename_commits_agent_and_host_references_together_and_preserves_snapshots() {
+async fn project_rename_commits_agent_and_host_references_together() {
     let f = Fixture::new().await;
     // Seed dependent records through their actual manager mutation owners.
     f.manager
@@ -258,11 +258,6 @@ async fn project_rename_commits_agent_and_host_references_together_and_preserves
                 project: "repo".into(),
                 state_id: "2222222222222222".into(),
                 cmd: Some("true".into()),
-                command_snapshot: Some(crate::presets::CommandPreset {
-                    name: "captured".into(),
-                    cmd: "original".into(),
-                    ..Default::default()
-                }),
                 ..Default::default()
             });
             Ok(())
@@ -306,10 +301,6 @@ async fn project_rename_commits_agent_and_host_references_together_and_preserves
         .unwrap();
     let cfg = f.manager.config().await;
     assert_eq!(cfg.sessions[0].project, "renamed");
-    assert_eq!(
-        cfg.sessions[0].command_snapshot.as_ref().unwrap().cmd,
-        "original"
-    );
     assert_eq!(cfg.host_terminals[0].project, "renamed");
     assert_eq!(cfg.projects[0].id, "1111111111111111");
     assert!(

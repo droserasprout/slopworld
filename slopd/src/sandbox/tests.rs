@@ -16,21 +16,16 @@ fn invalid_preset_message_retains_the_path_failure() {
     let session = SessionCfg {
         name: "agent".into(),
         sandbox: vec![preset.name.clone()],
-        sandbox_snapshots: vec![preset],
         ..Default::default()
     };
+    let table = crate::test_support::table_with([preset]);
     let project = ProjectCfg {
         name: "project".into(),
         ..Default::default()
     };
-    let error = presets_for(
-        &Config::default(),
-        &session,
-        &project,
-        &session.preset_table(),
-    )
-    .unwrap_err()
-    .to_string();
+    let error = presets_for(&Config::default(), &session, &project, &table)
+        .unwrap_err()
+        .to_string();
     for detail in [
         "agent",
         "project",
@@ -42,13 +37,7 @@ fn invalid_preset_message_retains_the_path_failure() {
     }
     std::fs::remove_file(&alias).unwrap();
     std::os::unix::fs::symlink(root.join("missing-runtime"), &alias).unwrap();
-    presets_for(
-        &Config::default(),
-        &session,
-        &project,
-        &session.preset_table(),
-    )
-    .unwrap();
+    presets_for(&Config::default(), &session, &project, &table).unwrap();
 }
 
 /// A host errand runs without bwrap. Its argument list ends with the shell command.
@@ -223,65 +212,11 @@ fn persistent_tmp_is_created_under_the_agent_state() {
         &Config::default(),
         &s,
         &p,
-        &crate::sandbox::presets_for(&Config::default(), &s, &p, &s.preset_table()).unwrap(),
+        &crate::sandbox::presets_for(&Config::default(), &s, &p, &crate::presets::table()).unwrap(),
         &crate::desktop::Environment::inherited(),
     )
     .expect("persistent tmp preparation");
     assert!(persistent_tmp_path(&s).unwrap().is_dir());
-    std::fs::remove_dir_all(state_dir(&s).unwrap()).unwrap();
-}
-
-#[test]
-fn preparation_uses_captured_presets_like_the_launch_plan() {
-    let Some(_) = crate::test_support::isolated() else {
-        return;
-    };
-    let root = std::env::temp_dir().join(format!("slopd-snapshot-prep-{}", uuid::Uuid::new_v4()));
-    let host = root.join("private");
-    std::fs::create_dir_all(host.join("prompts")).unwrap();
-    std::fs::write(host.join("auth.json"), "captured auth").unwrap();
-    std::fs::write(host.join("prompts/one.md"), "prompt").unwrap();
-
-    let state_id = uuid::Uuid::new_v4().to_string();
-    let s = SessionCfg {
-        name: "snapshot-agent".into(),
-        state_id: state_id.clone(),
-        project: "p".into(),
-        sandbox: vec!["codex".into()],
-        // This stands in for a pre-change Codex snapshot: it still seeds its private tree,
-        // while the live builtin now describes a shared credential file.
-        sandbox_snapshots: vec![SandboxPreset {
-            name: "codex".into(),
-            private: vec![host.to_string_lossy().into_owned()],
-            seed: vec![host.join("prompts").to_string_lossy().into_owned()],
-            ..Default::default()
-        }],
-        ..Default::default()
-    };
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
-
-    let mut cfg = Config::default();
-    cfg.defaults.agent = "codex".into();
-    crate::sandbox::network::prepare(
-        &cfg,
-        &s,
-        &p,
-        &crate::sandbox::presets_for(&cfg, &s, &p, &s.preset_table()).unwrap(),
-        &crate::desktop::Environment::inherited(),
-    )
-    .expect("snapshot preparation");
-    let copy = private_path(&state_id, host.to_string_lossy().as_ref()).unwrap();
-    assert_eq!(
-        std::fs::read_to_string(copy.join("auth.json")).unwrap(),
-        "captured auth"
-    );
-    assert!(copy.join("prompts/one.md").is_file());
-
-    std::fs::remove_dir_all(root).unwrap();
     std::fs::remove_dir_all(state_dir(&s).unwrap()).unwrap();
 }
 
@@ -302,20 +237,19 @@ fn a_missing_private_source_still_gets_its_own_copy_on_first_launch() {
         state_id: state_id.clone(),
         project: "p".into(),
         sandbox: vec!["transcripts".into()],
-        sandbox_snapshots: vec![SandboxPreset {
-            name: "transcripts".into(),
-            private: vec![host.to_string_lossy().into_owned()],
-            ..Default::default()
-        }],
         ..Default::default()
     };
+    let table = crate::test_support::table_with([SandboxPreset {
+        name: "transcripts".into(),
+        private: vec![host.to_string_lossy().into_owned()],
+        ..Default::default()
+    }]);
     let p = ProjectCfg {
         name: "p".into(),
         dir: "/tmp".into(),
         ..Default::default()
     };
     let cfg = Config::default();
-    let table = s.preset_table();
     let presets = crate::sandbox::presets_for(&cfg, &s, &p, &table).unwrap();
     crate::sandbox::network::prepare(
         &cfg,
@@ -329,7 +263,7 @@ fn a_missing_private_source_still_gets_its_own_copy_on_first_launch() {
     let copy = private_path(&state_id, host.to_string_lossy().as_ref()).unwrap();
     assert!(copy.is_dir(), "no private copy for a missing source");
     assert!(!host.exists(), "preparation must not create the host path");
-    let argv = build_argv(&cfg, &s, &p).unwrap();
+    let argv = build_argv_in(&cfg, &s, &p, &table).unwrap();
     let mounted = argv.windows(3).any(|w| {
         w[0] == "--bind" && w[1] == copy.to_string_lossy() && w[2] == host.to_string_lossy()
     });
@@ -364,18 +298,28 @@ fn agent_shell_presets_resolve_to_absolute_executables() {
 
 /// Tests inspect the generated argument list. Production startup saves and executes the same launch plan.
 pub(crate) fn build_argv(cfg: &Config, s: &SessionCfg, p: &ProjectCfg) -> Result<Vec<String>> {
+    build_argv_in(cfg, s, p, &crate::presets::table())
+}
+
+/// [`build_argv`] against a test catalog.
+pub(crate) fn build_argv_in(
+    cfg: &Config,
+    s: &SessionCfg,
+    p: &ProjectCfg,
+    table: &crate::presets::Table,
+) -> Result<Vec<String>> {
     build_plan(
         cfg,
         s,
         p,
-        &crate::sandbox::presets_for(cfg, s, p, &s.preset_table())?,
+        &crate::sandbox::presets_for(cfg, s, p, table)?,
         &Environment::inherited(),
     )
     .map(|plan| plan.lower_resolved())
 }
 
-#[tokio::test]
-async fn nested_private_roots_fail_before_preparation_in_either_order() {
+#[test]
+fn nested_private_roots_fail_before_preparation_in_either_order() {
     // Concurrent storage creation can change protected paths between safety lookups.
     let Some(_) = crate::test_support::isolated() else {
         return;
@@ -417,12 +361,10 @@ async fn nested_private_roots_fail_before_preparation_in_either_order() {
                 command: "bash".into(),
                 state_id: uuid::Uuid::new_v4().to_string(),
                 sandbox: presets.iter().map(|preset| preset.name.clone()).collect(),
-                sandbox_snapshots: presets,
                 ..Default::default()
             };
-            let error = prepare_launch(&Config::default(), &session, &project)
-                .await
-                .unwrap_err();
+            let table = crate::test_support::table_with(presets);
+            let error = presets_for(&Config::default(), &session, &project, &table).unwrap_err();
             assert!(format!("{error:#}").contains("overlap"), "{error:#}");
             assert!(!state_dir(&session).unwrap().exists());
         }

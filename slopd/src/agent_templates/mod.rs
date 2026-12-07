@@ -1,8 +1,8 @@
-//! Personal agent templates and their immutable dependency snapshots.
+//! Personal agent templates.
 //!
-//! Store templates separately from `config.toml`. A template contains portable settings for agent creation.
-//! Each configured session owns snapshots copied from its template.
-//! Later changes to templates, command presets, sandbox presets, or prompts do not change existing agents.
+//! Store templates separately from `config.toml`. A template contains portable settings for agent creation
+//! and names its presets; agents resolve them from the live catalog at every start.
+//! Later changes to a template do not change agents already created from it.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -13,8 +13,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-use crate::config::{Config, DnsConfig, Limits, NetworkMode, ProjectCfg, SessionCfg};
-use crate::presets::{CommandPreset, SandboxPreset};
+use crate::config::{DnsConfig, Limits, NetworkMode, SessionCfg};
 
 // JSON readers in clients use double-precision numbers. Serialization and parsing must preserve token values exactly.
 const MAX_VERSION: u64 = (1 << 53) - 1;
@@ -65,20 +64,25 @@ pub(crate) struct AgentTemplateDefaults {
     pub(crate) workers: crate::config::WorkerPolicy,
     #[serde(default)]
     pub permissions: crate::config::AgentPermissions,
-    /// Complete command preset definition, if the source used a preset.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) command: Option<CommandPreset>,
+    /// The command preset's name. Older files hold its whole definition; only the name is kept.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "command_name"
+    )]
+    pub(crate) command: Option<String>,
     /// Raw command override, retaining any selected preset configuration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) cmd: Option<String>,
     /// Extra shell-quoted arguments copied into agents and workers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) args: Option<String>,
-    /// Effective sandbox preset names, with their immutable definitions below.
+    /// Sandbox presets added to the command's presets.
     #[serde(default)]
     pub(crate) sandbox: Vec<String>,
-    #[serde(default)]
-    pub(crate) sandbox_presets: Vec<SandboxPreset>,
+    /// Older files' copies of preset definitions: read and dropped.
+    #[serde(default, rename = "sandbox_presets", skip_serializing)]
+    pub(crate) _sandbox_presets: serde::de::IgnoredAny,
     #[serde(default)]
     pub(crate) persistent_tmp: Option<bool>,
     #[serde(default)]
@@ -93,6 +97,23 @@ pub(crate) struct AgentTemplateDefaults {
     pub(crate) auto_resume: Option<bool>,
     #[serde(default)]
     pub(crate) initial_prompt: String,
+}
+
+/// A preset name, or an older file's whole command preset table.
+fn command_name<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Command {
+        Name(String),
+        Definition { name: String },
+    }
+    Ok(
+        Option::<Command>::deserialize(deserializer)?.map(|command| match command {
+            Command::Name(name) | Command::Definition { name } => name,
+        }),
+    )
 }
 
 fn first_version() -> u64 {
@@ -268,74 +289,20 @@ impl AgentTemplate {
         name: String,
         description: String,
         source: &SessionCfg,
-        project: &ProjectCfg,
-        cfg: &Config,
     ) -> Result<Self> {
-        Self::capture(name, description, source, project, cfg)
+        Self::capture(name, description, source)
     }
 
-    pub(crate) fn capture(
-        name: String,
-        description: String,
-        source: &SessionCfg,
-        project: &ProjectCfg,
-        cfg: &Config,
-    ) -> Result<Self> {
-        let table = crate::presets::table();
-        let command_name = if source.command_snapshot.is_some() {
-            cfg.command_name(source)
-        } else {
-            source.command.clone()
-        };
-        let mut command = if command_name.trim().is_empty() {
+    pub(crate) fn capture(name: String, description: String, source: &SessionCfg) -> Result<Self> {
+        let command = source.command.trim();
+        let command = if command.is_empty() {
             None
         } else {
-            source
-                .command_snapshot
-                .clone()
-                .or_else(|| {
-                    table
-                        .command(&command_name)
-                        .map(std::borrow::Cow::into_owned)
-                })
-                .ok_or_else(|| anyhow::anyhow!("command preset {command_name:?} is unavailable"))
-                .map(Some)?
-        };
-
-        // Capture the same validated definitions the launcher uses.
-        let effective_table = source.preset_table();
-        let mut selected = source.sandbox.clone();
-        if let Some(command) = &command {
-            selected.extend(command.sandbox.clone());
-        }
-        let mut index = 0;
-        while index < selected.len() {
-            let Some(selected_name) = selected.get(index) else {
-                break;
-            };
-            if let Some(preset) = effective_table.sandbox(selected_name) {
-                for required in &preset.requires {
-                    if !selected.contains(required) {
-                        selected.push(required.clone());
-                    }
-                }
+            if crate::presets::table().command(command).is_none() {
+                bail!("command preset {command:?} is unavailable");
             }
-            index += 1;
-        }
-        let sandbox_presets: Vec<_> =
-            crate::sandbox::presets_for(cfg, source, project, &effective_table)?
-                .into_iter()
-                .filter(|preset| selected.contains(&preset.name))
-                .cloned()
-                .collect();
-        let sandbox: Vec<_> = sandbox_presets
-            .iter()
-            .map(|preset| preset.name.clone())
-            .collect();
-        if let Some(command) = &mut command {
-            command.sandbox.retain(|name| sandbox.contains(name));
-        }
-
+            Some(command.to_string())
+        };
         let template = Self {
             name,
             version: 0,
@@ -346,8 +313,8 @@ impl AgentTemplate {
                 command,
                 cmd: source.cmd.clone(),
                 args: source.args.clone(),
-                sandbox,
-                sandbox_presets,
+                sandbox: source.sandbox.clone(),
+                _sandbox_presets: serde::de::IgnoredAny,
                 persistent_tmp: Some(source.persistent_tmp),
                 network: Some(source.network),
                 dns: Some(source.dns.clone()),
@@ -370,16 +337,10 @@ impl AgentTemplate {
             workers: defaults.workers.clone(),
             permissions: defaults.permissions.clone(),
             initial_prompt: defaults.initial_prompt.clone(),
-            command: defaults
-                .command
-                .as_ref()
-                .map(|command| command.name.clone())
-                .unwrap_or_default(),
+            command: defaults.command.clone().unwrap_or_default(),
             cmd: defaults.cmd.clone(),
             args: defaults.args.clone(),
-            command_snapshot: defaults.command.clone(),
             sandbox: defaults.sandbox.clone(),
-            sandbox_snapshots: defaults.sandbox_presets.clone(),
             persistent_tmp: defaults.persistent_tmp.unwrap_or(baseline.persistent_tmp),
             network: defaults.network.unwrap_or(baseline.network),
             dns: defaults.dns.clone().unwrap_or(baseline.dns),
@@ -391,11 +352,7 @@ impl AgentTemplate {
     }
 
     /// Apply the form's portable fields. Exclude identity, label, state, hierarchy, and project mount fields.
-    /// Matching template names keep their snapshots. Changed dependencies use the current catalog.
-    /// Validate dependencies before saving.
     pub(crate) fn apply_overrides(&self, session: &mut SessionCfg, overrides: &SessionCfg) {
-        let previous = session.clone();
-
         session.workers = overrides.workers.clone();
         session.permissions.clone_from(&overrides.permissions);
         session.command.clone_from(&overrides.command);
@@ -410,8 +367,6 @@ impl AgentTemplate {
         session.autostart = overrides.autostart;
         session.auto_resume = overrides.auto_resume;
         session.initial_prompt.clone_from(&overrides.initial_prompt);
-
-        session.preserve_selected_snapshots(&previous);
     }
 }
 
@@ -427,79 +382,18 @@ fn validate_template_name(name: &str) -> Result<()> {
     Ok(())
 }
 
+/// Structure only: preset names resolve when an agent starts, so a template naming a
+/// preset that is missing today still loads.
 pub(crate) fn validate_definition(template: &AgentTemplate) -> Result<()> {
     validate_template_name(&template.name)?;
-    let defaults = &template.defaults;
-    if let Some(command) = &defaults.command {
-        if command.name.trim().is_empty() || command.cmd.trim().is_empty() {
-            bail!(
-                "agent template {} has an incomplete command preset",
-                template.name
-            );
-        }
-        if let Some(name) = command
-            .sandbox
-            .iter()
-            .find(|name| !defaults.sandbox.iter().any(|selected| selected == *name))
-        {
-            bail!(
-                "agent template {} has an unsnapshotted command sandbox dependency {:?}",
-                template.name,
-                name
-            );
-        }
-    }
-
-    let mut names = HashSet::new();
-    for preset in &defaults.sandbox_presets {
-        if !names.insert(preset.name.clone()) {
-            bail!(
-                "agent template {} snapshots sandbox preset {:?} more than once",
-                template.name,
-                preset.name
-            );
-        }
-    }
-    if defaults
-        .sandbox
-        .iter()
-        .any(|name| !defaults.sandbox_presets.iter().any(|p| p.name == *name))
+    if let Some(command) = &template.defaults.command
+        && command.trim().is_empty()
     {
         bail!(
-            "agent template {} has an unsnapshotted sandbox dependency",
+            "agent template {} has an empty command preset name",
             template.name
         );
     }
-    // Snapshots must be closed over dependencies. The implicit global preset is
-    // intentionally resolved at launch; explicit snapshot edges must be immutable.
-    for preset in &defaults.sandbox_presets {
-        for required in &preset.requires {
-            if !names.contains(required) {
-                bail!(
-                    "agent template {} has an unsnapshotted dependency {:?} required by {:?}",
-                    template.name,
-                    required,
-                    preset.name
-                );
-            }
-        }
-    }
-    let mut table = (*crate::presets::table()).clone();
-    for preset in &defaults.sandbox_presets {
-        table
-            .sandbox
-            .retain(|existing| existing.name != preset.name);
-        table.sandbox.push(preset.clone());
-    }
-    for preset in &defaults.sandbox_presets {
-        crate::sandbox::validate_preset(preset, &table).with_context(|| {
-            format!(
-                "invalid sandbox snapshot {:?} in agent template {}",
-                preset.name, template.name
-            )
-        })?;
-    }
-
     Ok(())
 }
 

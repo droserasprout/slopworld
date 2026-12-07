@@ -1,22 +1,6 @@
 use super::*;
 use crate::config::{Config, ProjectCfg};
 
-fn command() -> CommandPreset {
-    CommandPreset {
-        name: "agent".into(),
-        cmd: "agent --safe".into(),
-        ..Default::default()
-    }
-}
-
-fn sandbox() -> SandboxPreset {
-    SandboxPreset {
-        name: "captured".into(),
-        description: "Captured sandbox".into(),
-        ..Default::default()
-    }
-}
-
 fn template() -> AgentTemplate {
     AgentTemplate {
         name: "reviewer".into(),
@@ -25,11 +9,11 @@ fn template() -> AgentTemplate {
         defaults: AgentTemplateDefaults {
             permissions: Default::default(),
             workers: Default::default(),
-            command: Some(command()),
+            command: Some("bash".into()),
             cmd: None,
             args: None,
             sandbox: vec![],
-            sandbox_presets: vec![],
+            _sandbox_presets: serde::de::IgnoredAny,
             persistent_tmp: Some(false),
             network: Some(NetworkMode::Private),
             dns: Some(DnsConfig::Resolved),
@@ -53,41 +37,39 @@ fn template_instantiation_mints_fresh_session_identity() {
 }
 
 #[test]
-fn sandbox_dependencies_follow_snapshots_instead_of_live_definitions() {
-    let cfg = Config::default();
-    let project = ProjectCfg::default();
+fn presets_resolve_from_the_live_catalog() {
     let mut instance = template().instantiate("agent".into(), "repo".into());
-    instance.sandbox = vec!["codex".into()];
-    // The live codex preset requires display presets. This captured version instead
-    // requires a dependency which exists only in the snapshot, including a nested edge.
-    instance.sandbox_snapshots = vec![
-        SandboxPreset {
-            name: "codex".into(),
-            requires: vec!["captured".into()],
-            ..Default::default()
-        },
-        SandboxPreset {
-            name: "captured".into(),
-            requires: vec!["nested".into()],
-            ..Default::default()
-        },
-        SandboxPreset {
-            name: "nested".into(),
-            ..Default::default()
-        },
-    ];
-    let resolved = cfg.sandbox_of(&instance, &project);
-    let after_global = resolved.iter().position(|name| name == "global").unwrap();
+    instance.command = "codex".into();
+    instance.sandbox = vec!["gh".into()];
     assert_eq!(
-        &resolved[after_global..],
-        ["global", "nested", "captured", "codex"]
+        crate::test_support::without_default_hides(
+            Config::default().sandbox_of(&instance, &ProjectCfg::default())
+        ),
+        ["global", "codex", "gh"]
     );
-    // global brings its default hidden lists first.
-    assert!(
-        resolved[..after_global]
-            .iter()
-            .all(|name| name.starts_with("hide-"))
-    );
+}
+
+#[test]
+fn older_template_files_keep_only_preset_names() {
+    let loaded: AgentTemplate = toml::from_str(
+        r#"
+name = "old"
+[defaults]
+sandbox = ["gh"]
+[defaults.command]
+name = "bash"
+cmd = "bash --old"
+[[defaults.sandbox_presets]]
+name = "gh"
+ro = ["/old"]
+"#,
+    )
+    .unwrap();
+    assert_eq!(loaded.defaults.command.as_deref(), Some("bash"));
+    let instance = loaded.instantiate("new".into(), "repo".into());
+    assert_eq!(Config::default().command_of(&instance), "bash");
+    let written = toml::to_string(&loaded).unwrap();
+    assert!(!written.contains("sandbox_presets") && !written.contains("--old"));
 }
 
 #[test]
@@ -98,13 +80,12 @@ fn template_store_rejects_duplicate_names() {
 }
 
 #[tokio::test]
-async fn template_store_round_trips_its_snapshots() {
+async fn template_store_round_trips_preset_names() {
     let root = std::env::temp_dir().join(format!("slopd-template-store-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&root).unwrap();
     let path = root.join("agent_templates");
     let mut saved = template();
-    saved.defaults.sandbox = vec!["captured".into()];
-    saved.defaults.sandbox_presets = vec![sandbox()];
+    saved.defaults.sandbox = vec!["gh".into()];
 
     let mut store = AgentTemplateStore::default();
     store.create(saved).unwrap();
@@ -112,11 +93,8 @@ async fn template_store_round_trips_its_snapshots() {
     let loaded = AgentTemplateStore::load(&path).await.unwrap();
     let loaded = loaded.get("reviewer").unwrap();
     assert!(loaded.version > 0);
-    assert_eq!(loaded.defaults.sandbox[0], "captured");
-    assert_eq!(
-        loaded.defaults.sandbox_presets[0].description,
-        "Captured sandbox"
-    );
+    assert_eq!(loaded.defaults.sandbox, ["gh"]);
+    assert_eq!(loaded.defaults.command.as_deref(), Some("bash"));
     drop(std::fs::remove_dir_all(root));
 }
 
@@ -200,82 +178,12 @@ async fn edits_survive_restart_and_rejected_renames_preserve_both_definitions() 
 }
 
 #[test]
-fn an_instance_keeps_captured_behavior_when_live_entries_change() {
-    let mut saved = template();
-    saved.defaults.sandbox = vec!["captured".into()];
-    saved.defaults.sandbox_presets = vec![sandbox()];
-    let instance = saved.instantiate("new-agent".into(), "repo".into());
-
-    let cfg = Config::default();
-    let project = ProjectCfg {
-        name: "repo".into(),
-        dir: "/tmp".into(),
+fn capture_rejects_an_unavailable_command_preset() {
+    let source = SessionCfg {
+        command: "missing-command-preset".into(),
         ..Default::default()
     };
-
-    assert_eq!(cfg.command_of(&instance), "agent --safe");
-    assert_eq!(
-        crate::test_support::without_default_hides(cfg.sandbox_of(&instance, &project)),
-        ["global", "captured"]
-    );
-
-    saved.defaults.command.as_mut().unwrap().cmd = "edited command".into();
-    assert_eq!(cfg.command_of(&instance), "agent --safe");
-}
-
-#[test]
-fn capture_rejects_each_stale_sandbox_reference() {
-    for missing in ["command", "agent", "transitive"] {
-        let mut command = command();
-        let mut source = SessionCfg {
-            command_snapshot: Some(command.clone()),
-            ..Default::default()
-        };
-        match missing {
-            "command" => {
-                command.sandbox = vec!["missing-command-preset".into()];
-                source.command_snapshot = Some(command);
-            }
-            "agent" => source.sandbox = vec!["missing-agent-preset".into()],
-            _ => {
-                source.sandbox = vec!["invalid".into()];
-                source.sandbox_snapshots = vec![SandboxPreset {
-                    name: "invalid".into(),
-                    requires: vec!["missing-dependency".into()],
-                    ..Default::default()
-                }];
-            }
-        }
-        let before = toml::to_string(&source).unwrap();
-        assert!(
-            AgentTemplate::from_session(
-                "copy".into(),
-                String::new(),
-                &source,
-                &ProjectCfg::default(),
-                &Config::default()
-            )
-            .is_err(),
-            "{missing}"
-        );
-        assert_eq!(toml::to_string(&source).unwrap(), before);
-    }
-}
-
-#[test]
-fn snapshots_cannot_depend_on_unsnapshotted_live_presets() {
-    let mut saved = template();
-    saved.defaults.sandbox = vec!["captured".into()];
-    saved.defaults.sandbox_presets = vec![SandboxPreset {
-        requires: vec!["global".into()],
-        ..sandbox()
-    }];
-    assert!(
-        validate_definition(&saved)
-            .unwrap_err()
-            .to_string()
-            .contains("unsnapshotted dependency")
-    );
+    AgentTemplate::from_session("copy".into(), String::new(), &source).unwrap_err();
 }
 
 #[tokio::test]
@@ -305,26 +213,18 @@ async fn failed_catalog_commit_keeps_the_previous_generation_loadable() {
 fn arguments_survive_capture_persistence_and_instance_overrides() {
     let mut source = template().instantiate("source".into(), "repo".into());
     source.args = Some("--model 'two words'".into());
-    let captured = AgentTemplate::capture(
-        "with-arguments".into(),
-        String::new(),
-        &source,
-        &ProjectCfg::default(),
-        &Config::default(),
-    )
-    .unwrap();
+    let captured = AgentTemplate::capture("with-arguments".into(), String::new(), &source).unwrap();
     let loaded: AgentTemplate = toml::from_str(&toml::to_string(&captured).unwrap()).unwrap();
     let mut instance = loaded.instantiate("new".into(), "repo".into());
     assert_eq!(instance.args, source.args);
     assert_eq!(
         Config::default().command_of(&instance),
-        "agent --safe --model 'two words'"
+        "bash --model 'two words'"
     );
     let mut overrides = instance.clone();
     overrides.args = None;
     loaded.apply_overrides(&mut instance, &overrides);
-    assert_eq!(Config::default().command_of(&instance), "agent --safe");
-    assert!(instance.command_snapshot.is_some());
+    assert_eq!(Config::default().command_of(&instance), "bash");
 }
 
 #[tokio::test]
@@ -385,14 +285,7 @@ fn portable_worker_policy_copies_without_relationship_identity() {
     source.workers.all_templates = false;
     source.workers.templates.insert("review".into());
     source.permissions = crate::config::WorkerAccess::none().into();
-    let template = AgentTemplate::capture(
-        "policy".into(),
-        String::new(),
-        &source,
-        &ProjectCfg::default(),
-        &Config::default(),
-    )
-    .unwrap();
+    let template = AgentTemplate::capture("policy".into(), String::new(), &source).unwrap();
     let encoded = toml::to_string(&template).unwrap();
     let restored: AgentTemplate = toml::from_str(&encoded).unwrap();
     let child = restored.instantiate("copy".into(), "repo".into());

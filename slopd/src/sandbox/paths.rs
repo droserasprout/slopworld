@@ -206,6 +206,9 @@ fn validate_preset_name_inner(
     visiting: &mut Vec<String>,
     environment: &crate::desktop::Environment,
 ) -> Result<()> {
+    if table.retired(name) {
+        return Ok(());
+    }
     if visiting.iter().any(|seen| seen == name) {
         anyhow::bail!("Sandbox preset {name:?} has a dependency cycle.");
     }
@@ -231,7 +234,7 @@ fn validate_preset_fields(
         if required == &p.name {
             anyhow::bail!("Sandbox preset {:?} cannot require itself.", p.name);
         }
-        if table.sandbox(required).is_none() {
+        if table.sandbox(required).is_none() && !table.retired(required) {
             anyhow::bail!(
                 "Sandbox preset {:?} requires sandbox preset {:?}, but it does not exist.",
                 p.name,

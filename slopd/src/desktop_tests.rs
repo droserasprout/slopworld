@@ -34,7 +34,7 @@ fn manager(root: &Path, value: &serde_json::Value) {
     .unwrap();
 }
 
-fn inputs() -> (Config, SessionCfg, ProjectCfg) {
+fn inputs() -> (Config, SessionCfg, ProjectCfg, SandboxPreset) {
     let preset = SandboxPreset {
         name: "desktop-test".into(),
         ro: vec!["$XAUTHORITY".into()],
@@ -51,7 +51,6 @@ fn inputs() -> (Config, SessionCfg, ProjectCfg) {
         name: "desktop-agent".into(),
         cmd: Some("true".into()),
         sandbox: vec![preset.name.clone()],
-        sandbox_snapshots: vec![preset],
         ..Default::default()
     };
     let project = ProjectCfg {
@@ -59,7 +58,17 @@ fn inputs() -> (Config, SessionCfg, ProjectCfg) {
         dir: "/tmp".into(),
         ..Default::default()
     };
-    (Config::default(), session, project)
+    (Config::default(), session, project, preset)
+}
+
+async fn launch(
+    cfg: &Config,
+    session: &SessionCfg,
+    project: &ProjectCfg,
+    preset: &SandboxPreset,
+) -> anyhow::Result<crate::sandbox::LaunchPlan> {
+    let table = std::sync::Arc::new(crate::test_support::table_with([preset.clone()]));
+    crate::sandbox::prepare_launch_in(cfg, session, project, table).await
 }
 
 fn exported(plan: &crate::sandbox::LaunchPlan, name: &str) -> Option<String> {
@@ -97,16 +106,12 @@ async fn non_unicode_environment_survives_snapshots_and_preset_validation() {
     assert_eq!(snapshot.get_os("SLOPD_TEST_RAW"), Some(raw.as_os_str()));
     assert_eq!(snapshot.get("SLOPD_TEST_RAW"), None);
     assert_eq!(snapshot.expand("$SLOPD_TEST_RAW"), "");
-    let (mut cfg, mut session, project) = inputs();
+    let (mut cfg, session, project, mut preset) = inputs();
     cfg.defaults.agent_shell = "/bin/sh".into();
-    session.sandbox_snapshots[0]
-        .env
-        .push("SLOPD_TEST_RAW".into());
-    let table = session.preset_table();
-    crate::sandbox::validate_preset(&session.sandbox_snapshots[0], &table).unwrap();
-    let plan = crate::sandbox::prepare_launch(&cfg, &session, &project)
-        .await
-        .unwrap();
+    preset.env.push("SLOPD_TEST_RAW".into());
+    let table = crate::test_support::table_with([preset.clone()]);
+    crate::sandbox::validate_preset(&preset, &table).unwrap();
+    let plan = launch(&cfg, &session, &project, &preset).await.unwrap();
     assert_eq!(exported(&plan, "DISPLAY").as_deref(), Some(":77"));
     assert_eq!(exported(&plan, "SLOPD_TEST_RAW"), None);
 }
@@ -116,10 +121,8 @@ async fn late_desktop_login_refreshes_forwarding_and_mounts_without_restarting_d
     let Some(root) = isolated() else { return };
     tool(&root, "/bin/cat \"$SLOPD_TEST_ROOT/manager.json\"");
     manager(&root, &serde_json::json!({}));
-    let (cfg, session, project) = inputs();
-    let early = crate::sandbox::prepare_launch(&cfg, &session, &project)
-        .await
-        .unwrap();
+    let (cfg, session, project, preset) = inputs();
+    let early = launch(&cfg, &session, &project, &preset).await.unwrap();
     assert_eq!(exported(&early, "DISPLAY"), None);
     let runtime = root.join("desktop $literal");
     std::fs::create_dir(&runtime).unwrap();
@@ -139,7 +142,7 @@ async fn late_desktop_login_refreshes_forwarding_and_mounts_without_restarting_d
     assert!(snapshot.get_os("SLOPD_TEST_UNTRUSTED").is_none());
     // A later manager change cannot mix socket paths from one login with another's variables.
     manager(&root, &serde_json::json!({"DISPLAY": ":88"}));
-    let table = session.preset_table();
+    let table = crate::test_support::table_with([preset.clone()]);
     let presets =
         crate::sandbox::presets_with_environment(&cfg, &session, &project, &table, &snapshot)
             .unwrap();
@@ -162,9 +165,7 @@ async fn late_desktop_login_refreshes_forwarding_and_mounts_without_restarting_d
         std::env::var("DISPLAY").is_err(),
         "process-global environment must stay untouched"
     );
-    let next = crate::sandbox::prepare_launch(&cfg, &session, &project)
-        .await
-        .unwrap();
+    let next = launch(&cfg, &session, &project, &preset).await.unwrap();
     assert_eq!(exported(&next, "DISPLAY").as_deref(), Some(":88"));
     assert_eq!(exported(&next, "XAUTHORITY"), None);
     assert!(!next.mounts.iter().any(|arg| arg == auth.to_str().unwrap()));
@@ -188,17 +189,14 @@ async fn private_roots_expand_with_the_same_desktop_snapshot_as_ordinary_binds()
         std::env::var_os("XDG_RUNTIME_DIR"),
         Some(runtime.clone().into())
     );
-    let (cfg, mut session, project) = inputs();
-    let preset = session.sandbox_snapshots.first_mut().unwrap();
+    let (cfg, mut session, project, mut preset) = inputs();
     preset.ro.clear();
     preset.rw = vec!["$XDG_RUNTIME_DIR".into()];
     preset.private = vec!["$XDG_RUNTIME_DIR/agent-state".into()];
     preset.seed = vec!["$XDG_RUNTIME_DIR/agent-state/token".into()];
     session.state_id = "desktop-private".into();
 
-    let plan = crate::sandbox::prepare_launch(&cfg, &session, &project)
-        .await
-        .unwrap();
+    let plan = launch(&cfg, &session, &project, &preset).await.unwrap();
     let state = state.to_str().unwrap();
     let copy = crate::sandbox::private_path(&session.state_id, state).unwrap();
     assert!(
@@ -223,28 +221,20 @@ async fn refreshed_paths_keep_guards_preset_authority_and_explicit_environment_p
         &root,
         &serde_json::json!({"DISPLAY": ":77", "XAUTHORITY": crate::paths::config_root()}),
     );
-    let (cfg, mut session, project) = inputs();
-    let error = crate::sandbox::prepare_launch(&cfg, &session, &project)
-        .await
-        .unwrap_err();
+    let (cfg, session, project, mut preset) = inputs();
+    let error = launch(&cfg, &session, &project, &preset).await.unwrap_err();
     assert!(
         error.to_string().contains("invalid sandbox preset"),
         "{error:#}"
     );
-    let preset = session.sandbox_snapshots.first_mut().unwrap();
     preset.ro.clear();
     preset.rw.clear();
     preset.env.clear();
-    let plain = crate::sandbox::prepare_launch(&cfg, &session, &project)
-        .await
-        .unwrap();
+    let plain = launch(&cfg, &session, &project, &preset).await.unwrap();
     assert_eq!(exported(&plain, "DISPLAY"), None);
-    let preset = session.sandbox_snapshots.first_mut().unwrap();
     preset.env.push("DISPLAY".into());
     preset.setenv.insert("DISPLAY".into(), ":explicit".into());
-    let explicit = crate::sandbox::prepare_launch(&cfg, &session, &project)
-        .await
-        .unwrap();
+    let explicit = launch(&cfg, &session, &project, &preset).await.unwrap();
     assert_eq!(exported(&explicit, "DISPLAY").as_deref(), Some(":explicit"));
 }
 

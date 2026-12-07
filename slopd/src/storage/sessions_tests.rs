@@ -94,9 +94,7 @@ fn serialized_agent_fields_are_owned_by_the_record_schema() {
         label: Some("label".into()),
         cmd: Some("tool".into()),
         args: Some("--flag".into()),
-        command_snapshot: Some(Default::default()),
         sandbox: vec!["policy".into()],
-        sandbox_snapshots: vec![Default::default()],
         persistent_tmp: true,
         limits: crate::config::Limits {
             memory_mb: Some(256),
@@ -118,53 +116,36 @@ fn serialized_agent_fields_are_owned_by_the_record_schema() {
 }
 
 #[tokio::test]
-async fn snapshot_cache_and_warning_level_survive_restart() {
+async fn retired_preset_copies_load_and_drop_on_rewrite() {
     let mut f = Fixture::<SessionCfg>::new();
-    let mut value = agent(FIRST, "agent");
-    value.sandbox_snapshots.push(crate::presets::SandboxPreset {
-        name: "policy".into(),
-        cache: vec!["~/.cache/tool".into()],
-        warning_level: crate::presets::WarningLevel::HostControl,
-        ..Default::default()
-    });
-    f.change(|rows| rows.push(value)).await.unwrap();
-    f.reload().await.unwrap();
-    let snapshot = &f.value(FIRST).sandbox_snapshots[0];
-    assert_eq!(snapshot.cache, ["~/.cache/tool"]);
-    assert_eq!(
-        snapshot.warning_level,
-        crate::presets::WarningLevel::HostControl
+    f.change(|rows| rows.push(agent(FIRST, "agent")))
+        .await
+        .unwrap();
+    let path = f.path(FIRST);
+    let mut raw: toml::Value =
+        toml::from_str(&tokio::fs::read_to_string(&path).await.unwrap()).unwrap();
+    let table = raw.as_table_mut().unwrap();
+    table.insert(
+        "command_snapshot".into(),
+        toml::toml! { name = "tool" cmd = "tool" }.into(),
     );
-}
-
-#[tokio::test]
-async fn snapshot_cache_and_warning_level_edits_reach_disk() {
-    let mut f = Fixture::<SessionCfg>::new();
-    let mut value = agent(FIRST, "agent");
-    value.sandbox_snapshots.push(crate::presets::SandboxPreset {
-        name: "policy".into(),
-        cache: vec!["~/.cache/old".into()],
-        ..Default::default()
-    });
-    f.change(|rows| rows.push(value)).await.unwrap();
-    f.change(|rows| {
-        rows[0].sandbox_snapshots[0].cache = vec!["~/.cache/new".into()];
-        rows[0].sandbox_snapshots[0].warning_level = crate::presets::WarningLevel::HostControl;
-    })
-    .await
-    .unwrap();
+    table.insert(
+        "sandbox_snapshots".into(),
+        toml::Value::Array(vec![
+            toml::toml! { name = "policy" cache = ["~/.cache"] }.into(),
+        ]),
+    );
+    tokio::fs::write(&path, toml::to_string(&raw).unwrap())
+        .await
+        .unwrap();
+    f.reload().await.unwrap();
+    let mut value = f.value(FIRST);
+    value.label = Some("label".into());
+    f.change(|rows| rows[0] = value).await.unwrap();
     let raw: toml::Value =
-        toml::from_str(&std::fs::read_to_string(f.path(FIRST)).unwrap()).unwrap();
-    assert_eq!(
-        raw["sandbox_snapshots"][0]["cache"][0].as_str(),
-        Some("~/.cache/new")
-    );
-    assert_eq!(
-        raw["sandbox_snapshots"][0]["warning_level"].as_str(),
-        Some("host_control")
-    );
-    f.reload().await.unwrap();
-    assert_eq!(f.value(FIRST).sandbox_snapshots[0].cache, ["~/.cache/new"]);
+        toml::from_str(&tokio::fs::read_to_string(&path).await.unwrap()).unwrap();
+    assert!(raw.get("command_snapshot").is_none());
+    assert!(raw.get("sandbox_snapshots").is_none());
 }
 
 #[tokio::test]
@@ -252,7 +233,7 @@ async fn edits_clear_known_fields_keep_extensions_and_leave_siblings_untouched()
 }
 
 #[tokio::test]
-async fn captured_snapshots_worker_linkage_and_startup_fields_survive_edit() {
+async fn worker_linkage_and_startup_fields_survive_edit() {
     let mut f = Fixture::<SessionCfg>::new();
     let mut value = agent(FIRST, "worker");
     value.worker = true;
@@ -262,32 +243,11 @@ async fn captured_snapshots_worker_linkage_and_startup_fields_survive_edit() {
     value.autostart = true;
     value.auto_resume = true;
     value.daemon_token = Some("secret".into());
-    value.command_snapshot = Some(crate::presets::CommandPreset {
-        name: "tool".into(),
-        cmd: "tool --fixed".into(),
-        ..Default::default()
-    });
-    value.sandbox_snapshots.push(crate::presets::SandboxPreset {
-        name: "policy".into(),
-        ro: vec!["/fixture".into()],
-        ..Default::default()
-    });
     f.change(|s| s.push(value)).await.unwrap();
     let path = f.path(FIRST);
-    let mut raw: toml::Value =
+    let raw: toml::Value =
         toml::from_str(&tokio::fs::read_to_string(&path).await.unwrap()).unwrap();
     assert!(raw.get("daemon_token").is_none());
-    raw["command_snapshot"]
-        .as_table_mut()
-        .unwrap()
-        .insert("future".into(), "command-extension".into());
-    raw["sandbox_snapshots"][0]
-        .as_table_mut()
-        .unwrap()
-        .insert("future".into(), "sandbox-extension".into());
-    tokio::fs::write(&path, toml::to_string(&raw).unwrap())
-        .await
-        .unwrap();
     f.reload().await.unwrap();
     let mut value = f.value(FIRST);
     value.label = Some("label".into());
@@ -298,17 +258,6 @@ async fn captured_snapshots_worker_linkage_and_startup_fields_survive_edit() {
     assert_eq!(
         (&*value.parent, &*value.task_id, &*value.worktree),
         ("parent", "assigned-task", "tree")
-    );
-    assert_eq!(value.command_snapshot.unwrap().cmd, "tool --fixed");
-    assert_eq!(value.sandbox_snapshots[0].ro, ["/fixture"]);
-    let raw: toml::Value = toml::from_str(&tokio::fs::read_to_string(path).await.unwrap()).unwrap();
-    assert_eq!(
-        raw["command_snapshot"]["future"].as_str(),
-        Some("command-extension")
-    );
-    assert_eq!(
-        raw["sandbox_snapshots"][0]["future"].as_str(),
-        Some("sandbox-extension")
     );
 }
 
@@ -413,15 +362,10 @@ async fn opaque_identity_is_retained() {
 }
 
 #[tokio::test]
-async fn cleared_limits_keep_extensions_and_removed_snapshots_stay_removed() {
+async fn cleared_limits_keep_extensions() {
     let mut f = Fixture::<SessionCfg>::new();
     let mut value = agent(FIRST, "agent");
     value.limits.memory_mb = Some(256);
-    value.command_snapshot = Some(crate::presets::CommandPreset {
-        name: "tool".into(),
-        cmd: "tool".into(),
-        ..Default::default()
-    });
     f.change(|s| s.push(value)).await.unwrap();
     let path = f.path(FIRST);
     let mut raw: toml::Value =
@@ -436,13 +380,11 @@ async fn cleared_limits_keep_extensions_and_removed_snapshots_stay_removed() {
     f.reload().await.unwrap();
     let mut value = f.value(FIRST);
     value.limits = Default::default();
-    value.command_snapshot = None;
     f.change(|s| s[0] = value).await.unwrap();
     let raw: toml::Value =
         toml::from_str(&tokio::fs::read_to_string(&path).await.unwrap()).unwrap();
     assert_eq!(raw["limits"]["future"].as_str(), Some("keep"));
     assert!(raw["limits"].get("memory_mb").is_none());
-    assert!(raw.get("command_snapshot").is_none());
     f.reload().await.unwrap();
 }
 
@@ -490,68 +432,30 @@ async fn worker_relationship_and_portable_policy_survive_record_reload() {
 }
 
 #[tokio::test]
-async fn nested_extensions_follow_snapshot_identity_and_repeated_clearing() {
+async fn nested_extensions_survive_repeated_clearing() {
     let mut f = Fixture::<SessionCfg>::new();
     let mut value = agent(FIRST, "agent");
     value.limits.memory_mb = Some(256);
-    value.command_snapshot = Some(Default::default());
-    value.sandbox_snapshots = ["first", "second"]
-        .map(|name| crate::presets::SandboxPreset {
-            name: name.into(),
-            ..Default::default()
-        })
-        .into();
     f.change(|rows| rows.push(value)).await.unwrap();
     let path = f.path(FIRST);
     let mut raw: toml::Value = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    for field in ["limits", "workers", "dns", "command_snapshot"] {
+    for field in ["limits", "workers", "dns"] {
         raw[field]
             .as_table_mut()
             .unwrap()
             .insert("future".into(), field.into());
     }
-    for row in raw["sandbox_snapshots"].as_array_mut().unwrap() {
-        let name = row["name"].clone();
-        row.as_table_mut().unwrap().insert("future".into(), name);
-    }
     std::fs::write(&path, toml::to_string(&raw).unwrap()).unwrap();
     f.reload().await.unwrap();
-    f.change(|rows| rows[0].sandbox_snapshots.reverse())
-        .await
-        .unwrap();
-    let raw: toml::Value = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    for row in raw["sandbox_snapshots"].as_array().unwrap() {
-        assert_eq!(row["future"], row["name"]);
-    }
     for _ in 0..2 {
-        f.change(|rows| {
-            rows[0].limits = Default::default();
-            rows[0].command_snapshot = None;
-            rows[0].sandbox_snapshots.clear();
-        })
-        .await
-        .unwrap();
+        f.change(|rows| rows[0].limits = Default::default())
+            .await
+            .unwrap();
         f.reload().await.unwrap();
         let raw: toml::Value = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(raw["limits"].as_table().unwrap().len(), 1);
         for field in ["limits", "workers", "dns"] {
             assert_eq!(raw[field]["future"].as_str(), Some(field));
         }
-        assert!(raw.get("command_snapshot").is_none());
-        assert!(raw.get("sandbox_snapshots").is_none());
     }
-    f.change(|rows| {
-        rows[0].command_snapshot = Some(Default::default());
-        rows[0]
-            .sandbox_snapshots
-            .push(crate::presets::SandboxPreset {
-                name: "first".into(),
-                ..Default::default()
-            });
-    })
-    .await
-    .unwrap();
-    let raw: toml::Value = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    assert!(raw["command_snapshot"].get("future").is_none());
-    assert!(raw["sandbox_snapshots"][0].get("future").is_none());
 }

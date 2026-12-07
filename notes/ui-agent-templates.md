@@ -1,14 +1,14 @@
 # Agent templates
 
-`web/src/views/agents/` owns the catalog and the shared agent/template editor. The daemon owns persistence, snapshots, instantiation, and
+`web/src/views/agents/` owns the catalog and the shared agent/template editor. The daemon owns persistence, instantiation, and
 effective previews.
 
-Pickers prefer captured dependencies, even when absent from current catalogs. Project
+Pickers list the live catalog; a selected name missing from it shows as missing. Project
 mounts and identity remain contextual. Capture uses saved agent configuration, not
 unsaved editor fields; workers cannot be captured. Failed saves retain drafts.
 
 The effective preview invalidates on draft, catalog, or connection changes. Catalog
-GET revisions reject stale replies; there is no pushed template-snapshot handler.
+GET revisions reject stale replies; there is no pushed template handler.
 See [daemon templates](daemon-agent-templates.md) for contracts and
 [Configuring agents](../docs/src/agents/configuring-agents.md) for editing.
 

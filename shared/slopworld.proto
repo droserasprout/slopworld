@@ -103,9 +103,10 @@ message SessionConfig {
   optional string project = 4;
   optional string command = 5;
   optional string cmd = 6;
-  optional CommandPreset command_snapshot = 7;
+  // 7 and 9 held copies of preset definitions; launches now resolve names.
+  reserved 7, 9;
+  reserved "command_snapshot", "sandbox_snapshots";
   repeated string sandbox = 8;
-  repeated SandboxPreset sandbox_snapshots = 9;
   optional bool persistent_tmp = 10;
   optional string network = 11;
   DnsConfig dns = 12;
@@ -339,10 +340,13 @@ message AgentTemplate {
 }
 
 message AgentTemplateDefaults {
-  optional CommandPreset command = 1;
+  // 1 and 4 held copies of preset definitions; templates now keep names.
+  reserved 1, 4;
+  reserved "sandbox_presets";
+  // The command preset's name.
+  optional string command = 18;
   optional string cmd = 2;
   repeated string sandbox = 3;
-  repeated SandboxPreset sandbox_presets = 4;
   optional bool persistent_tmp = 5;
   optional string network = 6;
   optional DnsConfig dns = 7;
@@ -1006,16 +1010,13 @@ message PreviewField {
   repeated string values = 2;
 }
 
-message PreviewDefinitions {
-  AgentTemplateDefaults defaults = 1;
-}
-
 message SettingsPreview {
   string title = 1;
   string subtitle = 2;
   repeated string notes = 3;
   repeated PreviewField fields = 4;
-  PreviewDefinitions definitions = 5;
+  reserved 5;
+  reserved "definitions";
 }
 
 message LaunchPlan {

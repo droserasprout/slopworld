@@ -7,7 +7,6 @@ use anyhow::{Context, Result, anyhow, bail};
 
 pub(crate) struct ErrandSourceSettings {
     sandbox: Vec<String>,
-    sandbox_snapshots: Vec<crate::presets::SandboxPreset>,
     persistent_tmp: bool,
     network: crate::config::NetworkMode,
     dns: crate::config::DnsConfig,
@@ -24,13 +23,10 @@ pub(crate) fn capture_source_settings(
     let project = cfg
         .project(&source.project)
         .context("source agent project is unavailable")?;
-    let table = source.preset_table();
+    // Fail on a broken source before the errand allocates anything.
+    crate::sandbox::presets_for(cfg, source, project, &crate::presets::table())?;
     Ok(Some(ErrandSourceSettings {
         sandbox: cfg.sandbox_of(source, project),
-        sandbox_snapshots: crate::sandbox::presets_for(cfg, source, project, &table)?
-            .into_iter()
-            .cloned()
-            .collect(),
         persistent_tmp: source.persistent_tmp,
         network: source.network,
         dns: source.dns.clone(),
@@ -56,7 +52,7 @@ pub(crate) fn build_session(
     let mut session = if let Some(template) = template {
         let mut session = template.instantiate(name.to_owned(), project);
         // A shell errand or explicit command keeps its own executable while retaining the
-        // template's sandbox additions, snapshots, network/DNS and limits.
+        // template's sandbox additions, network/DNS and limits.
         if item.kind == LibraryItemKind::Shell
             || item
                 .command
@@ -66,7 +62,6 @@ pub(crate) fn build_session(
             session.sandbox = cfg.sandbox_of(&session, &ProjectCfg::default());
             session.command = base.command;
             session.cmd = base.cmd;
-            session.command_snapshot = None;
         }
         session
     } else {
@@ -78,7 +73,6 @@ pub(crate) fn build_session(
     session.label = None;
     if let Some(source) = source_settings {
         session.sandbox = source.sandbox;
-        session.sandbox_snapshots = source.sandbox_snapshots;
         session.persistent_tmp = source.persistent_tmp;
         session.network = source.network;
         session.dns = source.dns;

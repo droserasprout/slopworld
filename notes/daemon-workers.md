@@ -9,7 +9,7 @@ and name before an owned commit under the exclusive boundary. Registration guard
 startup, and cleanup, including after requester cancellation; a failed or abandoned
 spawn releases its name and removes its new checkout.
 
-Templates supply configuration copies and snapshots. Workers receive fresh private
+Templates supply configuration copies. Workers receive fresh private
 identities and identity credentials; callers supply parent and task ownership. Root may use
 any registered project and template. Scoped callers stay in their own project and
 use templates allowed by their agent policy. Host terminals cannot own workers. See
@@ -48,7 +48,7 @@ nor auto-resumes, and parent deletion does not cascade. Checkout lifetime is
 through `session/delivery.rs`; timeout may withhold them.
 For direct Codex commands, `sandbox/codex.rs` supplies launch-only trust for the
 allocated project/worktree path so fresh private state does not block startup on
-the folder-trust dialog. Host configuration and template snapshots are not edited.
+the folder-trust dialog. Host configuration and templates are not edited.
 
 Recovery rejects a name reassigned to another identity and revokes credentials before
 adoption. Durable workers use saved configuration; one-shot workers use credential-free

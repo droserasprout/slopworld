@@ -59,12 +59,10 @@ export function parseDns(text: string): string[] {
 export function templateSettings(template?: AgentTemplate): SessionDraft {
   const defaults = template?.defaults;
   return {
-    command: defaults?.command?.name,
+    command: defaults?.command,
     cmd: defaults?.cmd,
     args: defaults?.args,
     sandbox: defaults?.sandbox ?? [],
-    sandboxSnapshots: defaults?.sandboxPresets,
-    commandSnapshot: defaults?.command,
     network: defaults?.network,
     dns: defaults?.dns,
     limits: defaults?.limits,
@@ -79,7 +77,7 @@ export function templateSettings(template?: AgentTemplate): SessionDraft {
 
 /**
  * The launch view of a catalog app: the daemon's flattened command line and no
- * features, as a captured snapshot pins it (`CommandPreset::flattened`).
+ * features (`CommandPreset::flattened`).
  */
 export function launchCommand(command: CommandPreset): CommandPreset {
   return {
@@ -113,27 +111,19 @@ export function templateRequest(
   available: readonly SandboxPreset[],
 ): RequestOf<"template", "PUT"> {
   if (draft.command && !command) throw new Error(`Unknown command: ${draft.command}`);
-  const sandbox = new Set<string>();
-  const sandboxPresets: SandboxPreset[] = [];
-  const pending = [...(draft.sandbox ?? []), ...(command?.sandbox ?? [])];
-  for (const name of pending) {
-    if (sandbox.has(name)) continue;
-    const preset = available.find((definition) => definition.name === name);
-    if (!preset) throw new Error(`Unknown sandbox preset: ${name}`);
-    sandbox.add(name);
-    sandboxPresets.push(preset);
-    pending.push(...preset.requires);
-  }
+  // Names only: an agent created from the template resolves them when it starts.
+  const sandbox = [...new Set(draft.sandbox ?? [])];
+  const missing = sandbox.find((name) => !available.some((definition) => definition.name === name));
+  if (missing) throw new Error(`Unknown sandbox preset: ${missing}`);
   return {
     name: draft.name?.trim(),
     version,
     description,
     defaults: {
-      command: command ? launchCommand(command) : undefined,
+      command: command?.name,
       cmd: draft.cmd?.trim() ? draft.cmd : undefined,
       args: draft.args?.trim() ? draft.args : undefined,
-      sandbox: [...sandbox],
-      sandboxPresets,
+      sandbox,
       network: draft.network,
       dns: draft.dns,
       limits: draft.limits,

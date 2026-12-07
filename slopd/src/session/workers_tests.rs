@@ -394,15 +394,10 @@ async fn unusable_worker_templates_fail_before_creating_mailbox_records() {
         let mut selected = template("review");
         selected.defaults.network = Some(network);
         selected.defaults.cmd = Some(command.into());
-        // Blank overrides select the default preset. An empty captured command
+        // Blank overrides select the default preset. A missing command preset
         // exercises the unresolved-command rejection without launching a process.
         if command.trim().is_empty() {
-            selected.defaults.command = Some(
-                serde_json::from_value(serde_json::json!({
-                    "name": "empty", "kind": "agent", "cmd": "", "sandbox": []
-                }))
-                .unwrap(),
-            );
+            selected.defaults.command = Some("missing-command-preset".into());
         }
         manager
             .application

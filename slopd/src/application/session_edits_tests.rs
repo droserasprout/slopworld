@@ -22,7 +22,7 @@ fn draft() -> SessionCfg {
 }
 
 #[tokio::test]
-async fn ordinary_creation_discards_client_worker_identity_and_private_snapshots() {
+async fn ordinary_creation_discards_client_worker_identity() {
     let app = fixture();
     let mut session = draft();
     session.state_id = crate::storage_id::draft_identity();
@@ -30,14 +30,11 @@ async fn ordinary_creation_discards_client_worker_identity_and_private_snapshots
     session.worker = true;
     session.parent = "untrusted-parent".into();
     session.task_id = "untrusted-task".into();
-    session.command_snapshot = Some(Default::default());
-    session.sandbox_snapshots = vec![Default::default()];
     SessionEdits::new(&app).add(session).await.unwrap();
     let cfg = app.config_authority.snapshot().await;
     let saved = cfg.session("created").unwrap();
     assert!(!saved.worker);
     assert!(saved.parent.is_empty() && saved.task_id.is_empty());
-    assert!(saved.command_snapshot.is_none() && saved.sandbox_snapshots.is_empty());
     assert!(crate::storage_id::valid(&saved.state_id));
     assert_ne!(saved.state_id, supplied);
 }

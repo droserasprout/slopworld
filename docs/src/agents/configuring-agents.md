@@ -37,11 +37,13 @@ saved settings, not unsaved changes.
 
 Templates appear in Library. Click one to edit it, or use
 **+ > Library > Agent template** to create one. Right-click to duplicate or delete.
-Templates copy command and sandbox settings once. Existing agents retain their
-copied settings and captured explicit preset definitions when the catalog changes.
-The implicit [global preset](../sandbox/sandbox-presets.md#global-preset-and-composition)
-remains live and applies at the next start. Templates do not store project mounts,
-labels, credentials, or private-state identities.
+A new agent copies the template's settings once; later template edits do not change it.
+Templates and agents name their command and sandbox presets, and every start uses
+the presets as they are then, including the implicit
+[global preset](../sandbox/sandbox-presets.md#global-preset-and-composition).
+A name that matches no preset fails the start; built-in presets that SlopWorld has
+retired are skipped. Templates do not store project mounts, labels, credentials,
+or private-state identities.
 
 **Session default** leaves persistent temporary storage, autostart, and auto-resume
 unspecified; new agents default to `false`. Omitted network and DNS use `private`

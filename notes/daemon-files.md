@@ -13,7 +13,7 @@ Paths are relative to `slopd/src/`. Module declarations own the file inventory.
 | `files/`, `git/` | Host file operations and restricted Git inspection. See [file access](daemon-file-access.md) and [Git](daemon-git.md). |
 | `worktrees/` | Checkout records, Git effects, and rollback guards. Application coordinates operations; see [worktrees](daemon-worktrees.md). |
 | `sandbox/`, `presets.rs`, `presets/` | Sandbox construction, private state, and preset catalogs. See [sandbox isolation](sandbox-isolation.md) and [presets](daemon-presets.md). |
-| `agent_templates/`, `prompt/` | Portable template snapshots and prompt substitution. Application owns catalog and launch coordination; see [templates](daemon-agent-templates.md) and [library](daemon-library.md). |
+| `agent_templates/`, `prompt/` | Portable templates and prompt substitution. Application owns catalog and launch coordination; see [templates](daemon-agent-templates.md) and [library](daemon-library.md). |
 | `application/boards/` | [Project boards](project-boards.md), card operations and SQLite persistence. |
 | `tasks.rs`, `tasks/`, `credentials.rs` | Task policy/persistence and agent identity credentials. See [tasks](agent-tasks.md) and [grants](agent-grants.md). |
 | `emu/`, `tmux/` | Terminal mirror and tmux transport. See [capture](daemon-terminal-capture.md). |

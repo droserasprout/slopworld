@@ -3,8 +3,8 @@ use crate::config::Limits;
 use crate::desktop::Environment;
 use crate::presets::Table;
 use crate::sandbox::{
-    PANE_TERM, build_argv, persistent_tmp_path, presets_for, private_path, private_resolver_path,
-    validate_preset,
+    PANE_TERM, build_argv, build_argv_in, persistent_tmp_path, presets_for, private_path,
+    private_resolver_path, validate_preset,
 };
 
 fn launch_plan_fixture() -> LaunchPlan {
@@ -24,7 +24,7 @@ fn launch_plan_fixture() -> LaunchPlan {
         &cfg,
         &s,
         &p,
-        &crate::sandbox::presets_for(&cfg, &s, &p, &s.preset_table()).unwrap(),
+        &crate::sandbox::presets_for(&cfg, &s, &p, &crate::presets::table()).unwrap(),
         &Environment::inherited(),
     )
     .expect("sandbox plan")
@@ -89,13 +89,13 @@ fn path_mounts_cannot_recover_private_sources_and_private_overlays_win() {
         project: "repo".into(),
         cmd: Some("true".into()),
         sandbox: vec!["saved".into()],
-        sandbox_snapshots: vec![crate::presets::SandboxPreset {
-            name: "saved".into(),
-            private: vec![private.to_string_lossy().into()],
-            ..Default::default()
-        }],
         ..Default::default()
     };
+    let table = crate::test_support::table_with([crate::presets::SandboxPreset {
+        name: "saved".into(),
+        private: vec![private.to_string_lossy().into()],
+        ..Default::default()
+    }]);
     let mut project = ProjectCfg {
         name: "repo".into(),
         dir: public.to_string_lossy().into(),
@@ -107,14 +107,14 @@ fn path_mounts_cannot_recover_private_sources_and_private_overlays_win() {
         ..Default::default()
     };
     assert!(
-        build_argv(&Config::default(), &session, &project)
+        build_argv_in(&Config::default(), &session, &project, &table)
             .unwrap_err()
             .to_string()
             .contains("private preset state")
     );
     project.mounts[0].from = public.to_string_lossy().into();
     project.mounts[0].to = private.to_string_lossy().into();
-    let argv = build_argv(&Config::default(), &session, &project).unwrap();
+    let argv = build_argv_in(&Config::default(), &session, &project, &table).unwrap();
     let targets: Vec<_> = argv
         .windows(3)
         .filter(|w| w[0] == "--bind" && w[2] == private.to_string_lossy())
@@ -140,20 +140,20 @@ fn primary_aliases_cannot_expose_private_originals() {
         project: "repo".into(),
         cmd: Some("true".into()),
         sandbox: vec!["saved".into()],
-        sandbox_snapshots: vec![crate::presets::SandboxPreset {
-            name: "saved".into(),
-            private: vec![private.to_string_lossy().into()],
-            ..Default::default()
-        }],
         ..Default::default()
     };
+    let table = crate::test_support::table_with([crate::presets::SandboxPreset {
+        name: "saved".into(),
+        private: vec![private.to_string_lossy().into()],
+        ..Default::default()
+    }]);
     let mut project = ProjectCfg {
         name: "repo".into(),
         ..Default::default()
     };
     for source in [&alias, &alias.join("child"), &private.join("child")] {
         project.dir = source.to_string_lossy().into();
-        let error = build_argv(&Config::default(), &session, &project).unwrap_err();
+        let error = build_argv_in(&Config::default(), &session, &project, &table).unwrap_err();
         assert!(
             error.to_string().contains("private preset state"),
             "{error}"
@@ -161,7 +161,7 @@ fn primary_aliases_cannot_expose_private_originals() {
     }
     // The containing workspace remains usable. Private mounts hide the original files.
     project.dir = root.to_string_lossy().into();
-    let argv = build_argv(&Config::default(), &session, &project).unwrap();
+    let argv = build_argv_in(&Config::default(), &session, &project, &table).unwrap();
     assert!(argv.windows(3).any(|w| w[0] == "--bind"
         && w[2] == private.to_string_lossy()
         && w[1] != private.to_string_lossy()));
@@ -251,7 +251,7 @@ fn sandbox_preserves_daemon_identity_for_account_home_lookup() {
             &cfg,
             &session,
             &project,
-            &crate::sandbox::presets_for(&cfg, &session, &project, &session.preset_table())
+            &crate::sandbox::presets_for(&cfg, &session, &project, &crate::presets::table())
                 .unwrap(),
             &Environment::inherited(),
         )
@@ -547,7 +547,7 @@ fn launch_argv_never_carries_the_agent_token() {
         &cfg,
         &s,
         &p,
-        &presets_for(&cfg, &s, &p, &s.preset_table()).unwrap(),
+        &presets_for(&cfg, &s, &p, &crate::presets::table()).unwrap(),
         &host,
     )
     .unwrap();
@@ -665,15 +665,15 @@ fn relative_preset_sources_cannot_change_meaning_in_the_project_directory() {
         project: "repo".into(),
         cmd: Some("true".into()),
         sandbox: vec![preset.name.clone()],
-        sandbox_snapshots: vec![preset],
         ..Default::default()
     };
+    let table = crate::test_support::table_with([preset]);
     let project = ProjectCfg {
         name: "repo".into(),
         dir: project.to_string_lossy().into_owned(),
         ..Default::default()
     };
-    let error = build_argv(&Config::default(), &session, &project).unwrap_err();
+    let error = build_argv_in(&Config::default(), &session, &project, &table).unwrap_err();
     assert!(format!("{error:#}").contains("must be absolute after expansion"));
 }
 fn layered_fixture(name: &str) -> (std::path::PathBuf, String, String, Vec<String>) {
@@ -694,15 +694,15 @@ fn layered_fixture(name: &str) -> (std::path::PathBuf, String, String, Vec<Strin
         project: "p".into(),
         cmd: Some("true".into()),
         sandbox: vec![preset.name.clone()],
-        sandbox_snapshots: vec![preset],
         ..Default::default()
     };
+    let table = crate::test_support::table_with([preset]);
     let project = ProjectCfg {
         name: "p".into(),
         dir: "/tmp".into(),
         ..Default::default()
     };
-    let argv = build_argv(&Config::default(), &session, &project).expect("sandbox argv");
+    let argv = build_argv_in(&Config::default(), &session, &project, &table).expect("sandbox argv");
     (root, config_path, private, argv)
 }
 
@@ -751,15 +751,15 @@ fn a_shared_file_lands_on_top_of_the_private_copy_it_sits_in() {
         project: "p".into(),
         cmd: Some("true".into()),
         sandbox: vec![preset.name.clone()],
-        sandbox_snapshots: vec![preset],
         ..Default::default()
     };
+    let table = crate::test_support::table_with([preset]);
     let project = ProjectCfg {
         name: "p".into(),
         dir: "/tmp".into(),
         ..Default::default()
     };
-    let a = build_argv(&Config::default(), &session, &project).expect("sandbox argv");
+    let a = build_argv_in(&Config::default(), &session, &project, &table).expect("sandbox argv");
     let copy = private_path("a", &private)
         .unwrap()
         .to_string_lossy()
@@ -1086,24 +1086,23 @@ fn persistent_tmp_preserves_preset_sockets_and_private_overlays() {
         cmd: Some("true".into()),
         persistent_tmp: true,
         sandbox: vec!["tmp-fixture".into()],
-        sandbox_snapshots: vec![SandboxPreset {
-            name: "tmp-fixture".into(),
-            ro: vec![
-                socket.to_str().unwrap().into(),
-                private.to_str().unwrap().into(),
-            ],
-            private: vec![private.to_str().unwrap().into()],
-            ..Default::default()
-        }],
         ..Default::default()
     };
+    let table = crate::test_support::table_with([SandboxPreset {
+        name: "tmp-fixture".into(),
+        ro: vec![
+            socket.to_str().unwrap().into(),
+            private.to_str().unwrap().into(),
+        ],
+        private: vec![private.to_str().unwrap().into()],
+        ..Default::default()
+    }]);
     let project = ProjectCfg {
         name: "repo".into(),
         dir: root.to_str().unwrap().into(),
         ..Default::default()
     };
     let cfg = Config::default();
-    let table = session.preset_table();
     let presets = presets_for(&cfg, &session, &project, &table).unwrap();
     crate::sandbox::network::prepare(
         &cfg,
@@ -1185,13 +1184,13 @@ fn workspace_and_persistent_tmp_do_not_hide_debug_sockets() {
         persistent_tmp: true,
         cmd: Some("true".into()),
         sandbox: vec!["debug-fixture".into()],
-        sandbox_snapshots: vec![SandboxPreset {
-            name: "debug-fixture".into(),
-            tmux: true,
-            ..Default::default()
-        }],
         ..Default::default()
     };
+    let table = crate::test_support::table_with([SandboxPreset {
+        name: "debug-fixture".into(),
+        tmux: true,
+        ..Default::default()
+    }]);
     let project = ProjectCfg {
         name: "p".into(),
         dir: "/tmp".into(),
@@ -1201,7 +1200,7 @@ fn workspace_and_persistent_tmp_do_not_hide_debug_sockets() {
         &cfg,
         &session,
         &project,
-        &crate::sandbox::presets_for(&cfg, &session, &project, &session.preset_table()).unwrap(),
+        &crate::sandbox::presets_for(&cfg, &session, &project, &table).unwrap(),
         &Environment::inherited(),
     )
     .unwrap();
@@ -1261,13 +1260,13 @@ fn stale_template_proc_overlay_cannot_replace_the_pid_namespace_proc() {
         name: "worker".into(),
         cmd: Some("true".into()),
         sandbox: vec!["old-debug".into()],
-        sandbox_snapshots: vec![crate::presets::SandboxPreset {
-            name: "old-debug".into(),
-            ro: vec!["/proc".into()],
-            ..Default::default()
-        }],
         ..Default::default()
     };
+    let table = crate::test_support::table_with([crate::presets::SandboxPreset {
+        name: "old-debug".into(),
+        ro: vec!["/proc".into()],
+        ..Default::default()
+    }]);
     let root = std::env::temp_dir().join(format!("slopd-proc-overlay-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&root).unwrap();
     let project = ProjectCfg {
@@ -1275,7 +1274,7 @@ fn stale_template_proc_overlay_cannot_replace_the_pid_namespace_proc() {
         dir: root.to_string_lossy().into(),
         ..Default::default()
     };
-    let argv = build_argv(&Config::default(), &session, &project).unwrap();
+    let argv = build_argv_in(&Config::default(), &session, &project, &table).unwrap();
     let overlay = argv
         .windows(3)
         .position(|w| w == ["--ro-bind", "/proc", "/proc"])
@@ -1315,7 +1314,7 @@ fn image_import_mount_is_private_read_only_and_wins_over_project_overlays() {
             &Config::default(),
             &session,
             &project,
-            &session.preset_table(),
+            &crate::presets::table(),
         )
         .unwrap(),
         &Environment::inherited(),
@@ -1402,15 +1401,15 @@ fn preset_aliases_cannot_expose_private_originals() {
             project: "repo".into(),
             cmd: Some("true".into()),
             sandbox: vec!["saved".into()],
-            sandbox_snapshots: vec![preset],
             ..Default::default()
         };
+        let table = crate::test_support::table_with([preset]);
         let project = ProjectCfg {
             name: "repo".into(),
             dir: project.to_string_lossy().into(),
             ..Default::default()
         };
-        let error = build_argv(&Config::default(), &session, &project).unwrap_err();
+        let error = build_argv_in(&Config::default(), &session, &project, &table).unwrap_err();
         assert!(
             error.to_string().contains("private preset state"),
             "{kind}: {error}"
@@ -1467,26 +1466,26 @@ fn read_only_preset_paths_win_over_broader_writable_presets() {
         project: "repo".into(),
         cmd: Some("true".into()),
         sandbox: vec!["narrow".into(), "broad".into()],
-        sandbox_snapshots: vec![
-            SandboxPreset {
-                name: "narrow".into(),
-                ro: vec![plugins.clone()],
-                ..Default::default()
-            },
-            SandboxPreset {
-                name: "broad".into(),
-                rw: vec![parent.clone()],
-                ..Default::default()
-            },
-        ],
         ..Default::default()
     };
+    let table = crate::test_support::table_with([
+        SandboxPreset {
+            name: "narrow".into(),
+            ro: vec![plugins.clone()],
+            ..Default::default()
+        },
+        SandboxPreset {
+            name: "broad".into(),
+            rw: vec![parent.clone()],
+            ..Default::default()
+        },
+    ]);
     let project = ProjectCfg {
         name: "repo".into(),
         dir: fixture.join("project").to_string_lossy().into_owned(),
         ..Default::default()
     };
-    let argv = build_argv(&Config::default(), &session, &project).unwrap();
+    let argv = build_argv_in(&Config::default(), &session, &project, &table).unwrap();
     assert_eq!(
         effective_mount(&argv, &plugins),
         Some(("--ro-bind", plugins.as_str(), plugins.as_str()))
@@ -1521,26 +1520,26 @@ fn reapplied_read_only_paths_never_follow_links_planted_in_the_writable_parent()
         project: "repo".into(),
         cmd: Some("true".into()),
         sandbox: vec!["narrow".into(), "broad".into()],
-        sandbox_snapshots: vec![
-            SandboxPreset {
-                name: "narrow".into(),
-                ro: vec![plugins.clone(), through.clone(), deeper.clone()],
-                ..Default::default()
-            },
-            SandboxPreset {
-                name: "broad".into(),
-                rw: vec![parent.clone()],
-                ..Default::default()
-            },
-        ],
         ..Default::default()
     };
+    let table = crate::test_support::table_with([
+        SandboxPreset {
+            name: "narrow".into(),
+            ro: vec![plugins.clone(), through.clone(), deeper.clone()],
+            ..Default::default()
+        },
+        SandboxPreset {
+            name: "broad".into(),
+            rw: vec![parent.clone()],
+            ..Default::default()
+        },
+    ]);
     let project = ProjectCfg {
         name: "repo".into(),
         dir: fixture.join("project").to_string_lossy().into_owned(),
         ..Default::default()
     };
-    let argv = build_argv(&Config::default(), &session, &project).unwrap();
+    let argv = build_argv_in(&Config::default(), &session, &project, &table).unwrap();
     for linked in [&plugins, &through] {
         assert_eq!(
             effective_mount(&argv, linked),

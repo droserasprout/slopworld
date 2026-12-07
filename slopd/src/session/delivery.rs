@@ -112,18 +112,9 @@ impl SessionRuntime {
                             .is_some_and(|name| name == "codex")
                     }),
             requires_paste_mode: !live.role.is_host()
-                && live.cfg.command_snapshot.as_ref().map_or_else(
-                    || {
-                        !live
-                            .cfg
-                            .preset_table()
-                            .command(&cfg.command_name(&live.cfg))
-                            .is_some_and(|command| {
-                                command.kind == crate::presets::CommandKind::Shell
-                            })
-                    },
-                    |command| command.kind != crate::presets::CommandKind::Shell,
-                ),
+                && !crate::presets::table()
+                    .command(&cfg.command_name(&live.cfg))
+                    .is_some_and(|command| command.kind == crate::presets::CommandKind::Shell),
         })
     }
 

@@ -139,8 +139,6 @@ function SessionEditor(props: FormOptions & { close: () => void }) {
               worker: undefined,
               parent: undefined,
               taskId: undefined,
-              commandSnapshot: undefined,
-              sandboxSnapshots: undefined,
             }
           : saved,
       );
@@ -181,24 +179,14 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
   const canSave = () => !save.busy() && !nameError() && (!props.worker || !!props.source?.worker?.parentBound);
 
   const patch = (update: Partial<SessionDraft>) => setDraft((current) => ({ ...current, ...update }));
-  const capturedCommand = () => draft().commandSnapshot as CommandPreset | undefined;
-  const sandboxCatalog = () => {
-    const captured = (draft().sandboxSnapshots ?? []) as NonNullable<AgentTemplate["defaults"]>["sandboxPresets"];
-    return [
-      ...captured,
-      ...(presets()?.presets ?? []).filter((item) => !captured.some(({ name }) => name === item.name)),
-    ];
-  };
+  const sandboxCatalog = () => presets()?.presets ?? [];
   const commands = () => presets()?.commands ?? [];
   const selectedCommand = () => {
     const name = draft().command;
-    const captured = capturedCommand();
-    if (captured && captured.name === name) return captured;
     const command = commands().find((command) => command.name === name);
     return command && launchCommand(command);
   };
   const commandOptions = (): SelectorOption<string>[] => {
-    const captured = capturedCommand();
     const option = (command: CommandPreset, label = command.name ?? "") => ({
       value: command.name ?? "",
       label,
@@ -206,9 +194,8 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
     });
     return [
       { value: "", label: "Daemon default" },
-      ...(captured?.name ? [option(captured)] : []),
       ...commands()
-        .filter((command) => command.name && command.name !== captured?.name)
+        .filter((command) => command.name)
         // A feature-tuned command line is long; it stays in the tip.
         .map((command) =>
           option(launchCommand(command), command.features.length ? command.name : `${command.name} · ${command.cmd}`),

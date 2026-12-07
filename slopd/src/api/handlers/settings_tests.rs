@@ -1,18 +1,13 @@
 use super::*;
 use crate::config::{NetworkMode, ProjectCfg, SessionCfg};
-use crate::presets::CommandPreset;
+use serde_json::json;
 
 #[tokio::test]
-async fn preview_uses_saved_snapshots_and_unsaved_overrides_without_persisting() {
+async fn preview_uses_unsaved_overrides_without_persisting() {
     let original = SessionCfg {
         name: "agent".into(),
         project: "repo".into(),
-        command: "saved".into(),
-        command_snapshot: Some(CommandPreset {
-            name: "saved".into(),
-            cmd: "original-command".into(),
-            ..Default::default()
-        }),
+        command: "codex".into(),
         ..Default::default()
     };
     let cfg = crate::config::Config {
@@ -25,20 +20,16 @@ async fn preview_uses_saved_snapshots_and_unsaved_overrides_without_persisting()
     };
     let manager = crate::application::test_application(cfg);
     let request: wire::SettingsPreviewRequest = serde_json::from_value(json!({
-            "existing":"agent", "session":{"name":"agent","project":"repo","command":"saved","network":"none","limits":{"memory_mb":2048}}
+            "existing":"agent", "session":{"name":"agent","project":"repo","command":"codex","network":"none","limits":{"memory_mb":2048}}
         })).unwrap();
     let Proto(result) = settings_preview(State(manager.clone()), Proto(request))
         .await
         .unwrap();
     let result = serde_json::to_value(result).unwrap();
-    assert!(result.to_string().contains("original-command"));
+    assert!(result.to_string().contains("codex --no-daemon"));
     assert_eq!(preview_values(&result, "Network"), ["none — agent setting"]);
     assert!(
         preview_values(&result, "Resource limits").contains(&"Memory (MiB): 2048 — agent setting")
-    );
-    assert_eq!(
-        result["definitions"]["defaults"]["command"]["cmd"],
-        "original-command"
     );
     let saved = manager
         .sessions

@@ -72,7 +72,7 @@ pub struct SandboxPreset {
     /// Include sockets here because bus communication requires write access.
     #[serde(default)]
     pub rw: Vec<String>,
-    /// Older files' and agent snapshots' `cache` list, applied as `rw`.
+    /// Older files' `cache` list, applied as `rw`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cache: Vec<String>,
     /// Device nodes that need `--dev-bind` to remain accessible with the `--dev` tmpfs.
@@ -472,6 +472,12 @@ impl Table {
         }
     }
 
+    /// A removed built-in sandbox preset that no user preset replaces. Agents, templates and
+    /// presets that still name one resolve without it instead of failing.
+    pub(crate) fn retired(&self, name: &str) -> bool {
+        RETIRED_SANDBOX.contains(&name) && self.sandbox(name).is_none()
+    }
+
     pub fn sandbox(&self, name: &str) -> Option<&SandboxPreset> {
         self.sandbox.iter().find(|p| p.name == name)
     }
@@ -524,6 +530,29 @@ pub use edit::{PresetError, copy_builtin, delete_user, validate_and_save};
 use edit::{check_delete, copy_definition, save_definition_in};
 
 static TABLE: OnceLock<RwLock<Arc<Table>>> = OnceLock::new();
+
+/// Built-in sandbox presets dropped once the host became visible and writable by default:
+/// they only granted access every agent now has.
+const RETIRED_SANDBOX: &[&str] = &[
+    "rust",
+    "rust-cache",
+    "rust-sccache",
+    "go",
+    "go-cache",
+    "node",
+    "node-cache",
+    "python",
+    "python-cache",
+    "ruby",
+    "ruby-cache",
+    "dotnet",
+    "nuget-cache",
+    "ccache",
+    "bash-userdata",
+    "zsh-userdata",
+    "nu-userdata",
+    "pwsh-userdata",
+];
 
 fn cell() -> &'static RwLock<Arc<Table>> {
     TABLE.get_or_init(|| RwLock::new(Arc::new(Table::load())))
