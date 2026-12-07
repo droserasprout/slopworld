@@ -135,7 +135,10 @@ impl SessionRuntime {
             .fail_worker_async(&failure.task_id, &failure.identity, failure.note.clone())
             .await
         {
-            Ok(_) => {
+            Ok(failed) => {
+                if let Some(task) = failed {
+                    self.notify_task(&task).await;
+                }
                 // Deleted tasks, changed identities and existing terminal outcomes
                 // settle the pending evidence without recreating or overwriting them.
                 self.worker_failures
@@ -210,7 +213,8 @@ impl SessionRuntime {
                 if surviving_tasks.contains(&(task.to_id.clone(), task.id.clone())) {
                     continue;
                 }
-                self.task_store()
+                let failed = self
+                    .task_store()
                     .fail_worker_async(
                         &task.id,
                         &task.to_id,
@@ -220,6 +224,9 @@ impl SessionRuntime {
                         ),
                     )
                     .await?;
+                if let Some(failed) = failed {
+                    self.notify_task(&failed).await;
+                }
             }
             Ok(())
         })

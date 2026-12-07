@@ -308,6 +308,15 @@ pub(crate) enum ClientMsg {
     Paste(PasteReq),
     PastePrompt(PastePromptReq),
     Audio(AudioReq),
+    /// The client window gained or lost focus; picks the system notification owner.
+    Focus {
+        focused: bool,
+    },
+    /// Clear pending notifications by id, and all of one session when named.
+    Dismiss {
+        ids: Vec<u64>,
+        session: Option<String>,
+    },
 }
 
 pub(crate) use crate::music::AudioReq;

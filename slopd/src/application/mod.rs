@@ -29,6 +29,7 @@ pub(crate) mod launch;
 mod launch_sessions;
 pub(crate) mod library;
 mod music;
+pub(crate) mod notifications;
 pub(crate) mod projects;
 pub(crate) mod stored_state;
 pub(crate) use library::{LibraryMutation, LibraryRuntime};
@@ -56,6 +57,7 @@ pub(crate) struct Services {
     usage: RwLock<crate::usage::Snapshot>,
     usage_viewers: tokio::sync::watch::Sender<usize>,
     events: EventPublisher,
+    pub(crate) notifications: notifications::Notifications,
 }
 
 impl Services {
@@ -101,6 +103,7 @@ impl Services {
                 data.join("client-preferences.json"),
                 events.clone(),
             ),
+            notifications: notifications::Notifications::new(events.clone()),
             events,
             radio_listeners: Arc::default(),
             music: crate::music::Music::new(tmux),
@@ -114,6 +117,7 @@ impl Services {
         crate::session::RuntimeServices {
             tasks: self.tasks.clone(),
             events: self.events.clone(),
+            notifications: self.notifications.clone(),
             #[cfg(test)]
             application: self.clone(),
         }

@@ -570,6 +570,7 @@ enums:
   task_status: [queued, accepted, working, done, failed, canceled]
   usage_unit: [pct, usd]
   preset_warning_level: [none, sensitive, host_control]
+  notification_kind: [turn_ended, needs_input, task_done, task_failed, session_died]
 
 constants:
   host_identity: host

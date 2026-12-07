@@ -78,6 +78,19 @@ pub(super) async fn dispatch_client_msg(
             handle_redraw(m, cap, cols.zip(rows));
             return true;
         }
+        // Notifications are root-only, like the events that carry them.
+        ClientMsg::Focus { focused } => {
+            if cap.may_create() {
+                m.sessions.notifications().focus(tx.connection, focused);
+            }
+            return true;
+        }
+        ClientMsg::Dismiss { ids, session } => {
+            if cap.may_create() {
+                m.sessions.notifications().dismiss(&ids, session.as_deref());
+            }
+            return true;
+        }
         _ => {}
     }
     let trace = match &cm {
@@ -129,7 +142,10 @@ pub(super) async fn dispatch_client_msg(
             ClientMsg::Resize(req) => handle_resize(req, m, cap, tx).await,
             // Scroll requests are intercepted by ws_run so capture work can run in its bounded
             // lane without stopping command intake.
-            ClientMsg::Sub { .. } | ClientMsg::Scroll(_) => {}
+            ClientMsg::Sub { .. }
+            | ClientMsg::Scroll(_)
+            | ClientMsg::Focus { .. }
+            | ClientMsg::Dismiss { .. } => {}
             ClientMsg::Mouse(req) => handle_mouse(req, m, cap).await,
             ClientMsg::Paste(req) => handle_paste(req, m, cap, tx).await,
             ClientMsg::PastePrompt(req) => handle_prompt(req, m, cap, tx).await,
@@ -190,6 +206,10 @@ async fn handle_sub(
             .await
             .insert(name.clone(), m.sessions.watching(&name));
         m.sessions.clear_bell(&name).await;
+        // Opening a session is seeing what it raised. Scoped grants watch without the user.
+        if cap.may_create() {
+            m.sessions.notifications().clear_session(&name);
+        }
         m.sessions.screen(&name).await
     };
     let screen = if cap.may_create() {

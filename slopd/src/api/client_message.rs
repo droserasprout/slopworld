@@ -37,6 +37,11 @@ pub(super) fn decode(bytes: &[u8]) -> anyhow::Result<ClientMsg> {
             }),
             P::PastePrompt(v) => ClientMsg::PastePrompt(convert(v)?),
             P::Audio(v) => ClientMsg::Audio(v.into()),
+            P::Focus(v) => ClientMsg::Focus { focused: v.focused },
+            P::Dismiss(v) => ClientMsg::Dismiss {
+                ids: v.ids,
+                session: v.session,
+            },
         },
     )
 }

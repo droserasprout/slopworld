@@ -46,6 +46,79 @@ pub struct Daemon {
     /// Instructions delivered to newly spawned workers.
     #[serde(default)]
     pub instructions: InstructionsCfg,
+
+    /// Which agent and task events notify, and where they appear.
+    #[serde(default)]
+    pub notifications: NotificationSettings,
+}
+
+/// Default minimum working time before a finished turn notifies.
+pub const DEFAULT_NOTIFY_MIN_WORK_SECS: u64 = 30;
+
+/// Global notification policy. Clients apply local rules (focus, permission) on top.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotificationSettings {
+    /// An agent went idle after working at least `min_work_secs`.
+    #[serde(default = "NotifyChannels::all")]
+    pub turn_ended: NotifyChannels,
+    /// An agent rang the terminal bell, usually to ask for input or permission.
+    #[serde(default = "NotifyChannels::all")]
+    pub needs_input: NotifyChannels,
+    #[serde(default = "NotifyChannels::all")]
+    pub task_done: NotifyChannels,
+    #[serde(default = "NotifyChannels::all")]
+    pub task_failed: NotifyChannels,
+    /// An agent's process exited without a stop request.
+    #[serde(default = "NotifyChannels::all")]
+    pub session_died: NotifyChannels,
+    /// Shorter turns end silently.
+    #[serde(default = "default_notify_min_work_secs")]
+    pub min_work_secs: u64,
+}
+
+fn default_notify_min_work_secs() -> u64 {
+    DEFAULT_NOTIFY_MIN_WORK_SECS
+}
+
+impl Default for NotificationSettings {
+    fn default() -> Self {
+        Self {
+            turn_ended: NotifyChannels::all(),
+            needs_input: NotifyChannels::all(),
+            task_done: NotifyChannels::all(),
+            task_failed: NotifyChannels::all(),
+            session_died: NotifyChannels::all(),
+            min_work_secs: DEFAULT_NOTIFY_MIN_WORK_SECS,
+        }
+    }
+}
+
+/// Where one event appears. Both off disables the event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotifyChannels {
+    /// A toast in the workspace, plus the sidebar badge for events that persist.
+    #[serde(default = "enabled")]
+    pub in_app: bool,
+    /// A system notification from the most recently focused client.
+    #[serde(default = "enabled")]
+    pub os: bool,
+}
+
+fn enabled() -> bool {
+    true
+}
+
+impl NotifyChannels {
+    fn all() -> Self {
+        Self {
+            in_app: true,
+            os: true,
+        }
+    }
+
+    pub fn any(self) -> bool {
+        self.in_app || self.os
+    }
 }
 
 /// Settings for the prompt delivered to a new task worker.
@@ -122,6 +195,7 @@ impl Default for Daemon {
             openai_credentials: String::new(),
             instructions: InstructionsCfg::default(),
             audio_output: AudioOutputSettings::default(),
+            notifications: NotificationSettings::default(),
         }
     }
 }
@@ -176,6 +250,7 @@ impl std::fmt::Debug for Daemon {
             .field("openai_credentials", &self.openai_credentials)
             .field("audio_output", &self.audio_output)
             .field("instructions", &self.instructions)
+            .field("notifications", &self.notifications)
             .finish()
     }
 }

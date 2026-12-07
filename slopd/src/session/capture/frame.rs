@@ -1,6 +1,7 @@
 //! Emulator frames, state transitions, and session-down cleanup.
 
 use super::super::lifecycle::stop::DetachCause;
+use super::super::notices::SessionNotice;
 use super::*;
 use crate::clock::unix_ms;
 use crate::session::session_state::{ActivityRecord, classify_activity};
@@ -13,6 +14,9 @@ pub(super) struct FrameEffects {
     announce: bool,
     title_moved: bool,
     title_mark: Option<TitleMark>,
+    notices: Vec<SessionNotice>,
+    /// A new run's first frame: an earlier exit notice no longer applies.
+    revived: bool,
 }
 
 #[cfg(test)]
@@ -267,6 +271,7 @@ impl SessionRuntime {
                 l.bell = true;
                 return FrameCommit::Applied(FrameEffects {
                     announce: true,
+                    notices: SessionNotice::bell(name, l).into_iter().collect(),
                     ..FrameEffects::default()
                 });
             }
@@ -288,6 +293,8 @@ impl SessionRuntime {
         if delta.screen_changed {
             effects.screen = Some(commit_screen(l, name, previous, frame, &delta, captured_at));
         }
+        effects.notices.extend(SessionNotice::turn_end(name, l, delta.next_state));
+        effects.revived = previous.state == State::Down && delta.next_state != State::Down;
         if l.set_state(delta.next_state) {
             effects.announce = true;
             // Temporary sessions have no durable activity record.
@@ -301,6 +308,7 @@ impl SessionRuntime {
         if delta.bell && !l.bell {
             l.bell = true;
             effects.announce = true;
+            effects.notices.extend(SessionNotice::bell(name, l));
         }
         FrameCommit::Applied(effects)
     }
@@ -327,6 +335,16 @@ impl SessionRuntime {
         };
         if let Err(error) = marked {
             tracing::debug!("title mark for {name}: {error:#}");
+        }
+        if effects.revived {
+            self.notifications.clear_kinds(
+                name,
+                &[crate::application::notifications::NotificationKind::SessionDied],
+            );
+        }
+        // After the session list, so a client can name the session it points at.
+        for notice in effects.notices {
+            self.raise_session_notice(notice).await;
         }
     }
 

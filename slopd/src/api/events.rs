@@ -63,7 +63,9 @@ impl Event {
             | Self::Usage { .. }
             | Self::Audio { .. }
             | Self::Jukebox { .. }
-            | Self::ClientPreferencesChanged { .. } => "websocket-event-bytes-other",
+            | Self::ClientPreferencesChanged { .. }
+            | Self::Notification { .. }
+            | Self::Attention { .. } => "websocket-event-bytes-other",
         }
     }
 
@@ -99,6 +101,12 @@ impl Event {
                         revision: *revision,
                     })
                 }
+                Self::Notification { notification } => {
+                    Payload::Notification(project(notification)?)
+                }
+                Self::Attention { pending } => Payload::Attention(wire::Attention {
+                    pending: project(pending)?,
+                }),
             }),
         })
     }

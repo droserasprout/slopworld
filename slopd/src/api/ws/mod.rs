@@ -369,6 +369,7 @@ async fn ws_run(socket: WebSocket, m: App, cap: Cap, generation: u64, root_gener
     drop(intake);
     subs.lock().await.clear();
     m.sessions.release_terminal_sizes(tx.connection);
+    m.sessions.notifications().disconnected(tx.connection);
 }
 
 /// Writer failure stops new intake, but admitted mutations retain their guards

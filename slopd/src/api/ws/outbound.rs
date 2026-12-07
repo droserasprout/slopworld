@@ -112,6 +112,12 @@ pub(super) async fn send_initial_snapshot(tx: &WsTx, m: &App, cap: &Cap) -> bool
     let ev = EventMessage::new(Event::Audio {
         audio: m.services.music.state().await,
     });
+    if send(tx, cap, &ev).await.is_err() {
+        return false;
+    }
+    let ev = EventMessage::new(Event::Attention {
+        pending: m.sessions.notifications().pending(),
+    });
     send(tx, cap, &ev).await.is_ok()
 }
 
@@ -364,6 +370,20 @@ pub(super) async fn send_authorized(
             };
             scoped = filtered;
             &scoped
+        };
+        let local;
+        let ev = match ev.event() {
+            // Only the most recently focused connection raises system notifications.
+            Event::Notification { notification }
+                if notification.os
+                    && !tx.sessions.notifications().delivers_os(tx.connection) =>
+            {
+                let mut notification = notification.clone();
+                notification.os = false;
+                local = EventMessage::new(Event::Notification { notification });
+                &local
+            }
+            _ => ev,
         };
         let projected = match ev.event() {
             Event::Screen { screen } => tx.project_screen(screen),

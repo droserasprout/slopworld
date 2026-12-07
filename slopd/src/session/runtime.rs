@@ -38,6 +38,7 @@ pub struct SessionRuntime {
     pub(super) tasks: crate::tasks::io::TaskStore,
     pub(super) worker_failures: worker_failures::PendingWorkerFailures,
     pub(super) events: crate::application::EventPublisher,
+    pub(super) notifications: crate::application::notifications::Notifications,
     // Fixture composition only; production runtime cannot access the service container.
     #[cfg(test)]
     pub(crate) application: Arc<crate::application::Services>,
@@ -93,6 +94,22 @@ impl SessionRuntime {
     /// Publish one event with encoding shared across subscribers.
     pub(crate) fn emit(&self, event: Event) {
         self.events.emit(event);
+    }
+
+    pub(crate) fn notifications(&self) -> &crate::application::notifications::Notifications {
+        &self.notifications
+    }
+
+    /// Raise a notification under the accepted global settings.
+    pub(crate) async fn notify(&self, draft: crate::application::notifications::NotificationDraft) {
+        let settings = self
+            .config_authority
+            .read_config()
+            .await
+            .daemon
+            .notifications
+            .clone();
+        self.notifications.raise(&settings, draft);
     }
 }
 

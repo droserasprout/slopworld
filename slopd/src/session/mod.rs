@@ -36,6 +36,7 @@ mod init;
 pub(crate) use init::{RuntimeServices, RuntimeStorage};
 mod lifecycle;
 mod maintenance;
+mod notices;
 mod runtime;
 mod session_state;
 mod sessions;

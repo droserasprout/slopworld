@@ -13,6 +13,7 @@ message Daemon {
   string openai_credentials = 7;
   Instructions instructions = 14;
   AudioOutputSettings audio_output = 20;
+  NotificationSettings notifications = 21;
   reserved 16;
   reserved "planner";
   reserved 15, 17, 18, 19;
@@ -22,6 +23,20 @@ message Daemon {
 
 message Instructions {
   string worker_prompt = 1;
+}
+
+message NotificationSettings {
+  NotifyChannels turn_ended = 1;
+  NotifyChannels needs_input = 2;
+  NotifyChannels task_done = 3;
+  NotifyChannels task_failed = 4;
+  NotifyChannels session_died = 5;
+  uint64 min_work_secs = 6;
+}
+
+message NotifyChannels {
+  bool in_app = 1;
+  bool os = 2;
 }
 
 message UsageItem {
@@ -1151,7 +1166,20 @@ message ClientMessage {
     PasteReq paste = 8;
     PastePromptReq paste_prompt = 9;
     AudioRequest audio = 10;
+    FocusReq focus = 11;
+    DismissReq dismiss = 12;
   }
+}
+
+// The client window gained or lost focus.
+message FocusReq {
+  bool focused = 1;
+}
+
+// Clear pending notifications by id, and every one of `session` when it is given.
+message DismissReq {
+  repeated uint64 ids = 1;
+  optional string session = 2;
 }
 
 message ClipboardWrite {
@@ -1205,7 +1233,30 @@ message Event {
     JukeboxCatalog jukebox = 8;
     ClipboardWrite clipboard = 9;
     ClientPreferencesChanged client_preferences_changed = 10;
+    Notification notification = 11;
+    Attention attention = 12;
   }
+}
+
+// One delivery. `in_app` and `os` are the global channels; `os` is set only on the
+// connection that reported focus most recently, or on every one when none has.
+message Notification {
+  uint64 id = 1;
+  string kind = 2;
+  string session = 3;
+  string title = 4;
+  string body = 5;
+  // Kept in `Attention` until the session is opened or the notification is dismissed.
+  bool persistent = 6;
+  bool in_app = 7;
+  bool os = 8;
+  uint64 at_ms = 9;
+  string task_id = 10;
+}
+
+// Every pending persistent notification, oldest first, sent whole after each change.
+message Attention {
+  repeated Notification pending = 1;
 }
 
 message PresetRequest { oneof definition { SandboxPreset sandbox = 1; CommandPreset command = 2; } }

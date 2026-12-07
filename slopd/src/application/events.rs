@@ -57,6 +57,14 @@ pub enum Event {
     ClientPreferencesChanged {
         revision: u64,
     },
+    /// One delivery; root connections only.
+    Notification {
+        notification: super::notifications::NotificationView,
+    },
+    /// Every pending persistent notification, sent whole after each change.
+    Attention {
+        pending: Vec<super::notifications::NotificationView>,
+    },
 }
 
 /// Shared event with lazy wire encoding. Keep the payload available for per-client filtering.

@@ -539,6 +539,7 @@ export const enums = {
   taskStatus: ["queued", "accepted", "working", "done", "failed", "canceled"] as const,
   usageUnit: ["pct", "usd"] as const,
   presetWarningLevel: ["none", "sensitive", "host_control"] as const,
+  notificationKind: ["turn_ended", "needs_input", "task_done", "task_failed", "session_died"] as const,
 };
 
 export const constants = {

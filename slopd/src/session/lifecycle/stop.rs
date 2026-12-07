@@ -33,6 +33,8 @@ pub(crate) struct CleanupPlan {
     remove_ephemeral_state: bool,
     remove_temp_project: bool,
     revoke_grants: bool,
+    /// The row is gone, so its exit notice has nothing left to open.
+    forget_live: bool,
 
     // Task outcome and client publication.
     worker_failure: Option<Arc<WorkerFailure>>,
@@ -147,6 +149,7 @@ impl SessionRuntime {
             revoke_grants: forget_live
                 || current.cfg.worker
                 || matches!(&cause, DetachCause::ConfigRemoval),
+            forget_live,
             worker_failure,
             announce_sessions: matches!(
                 &cause,
@@ -185,6 +188,15 @@ impl SessionRuntime {
             tracing::error!("revoking launch credential for {}: {error:#}", plan.name);
         }
         self.forget_scroll(&plan.name);
+        {
+            use crate::application::notifications::NotificationKind;
+            let ended: &[NotificationKind] = if plan.forget_live {
+                &[NotificationKind::NeedsInput, NotificationKind::SessionDied]
+            } else {
+                &[NotificationKind::NeedsInput]
+            };
+            self.notifications.clear_kinds(&plan.name, ended);
+        }
 
         if plan.announce_sessions {
             // Publish the new session list before persistence and filesystem cleanup.

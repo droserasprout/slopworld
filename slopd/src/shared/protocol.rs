@@ -175,6 +175,13 @@ pub(crate) mod enums {
         pub(crate) const SENSITIVE: &str = "sensitive";
         pub(crate) const HOST_CONTROL: &str = "host_control";
     }
+    pub(crate) mod notification_kind {
+        pub(crate) const TURN_ENDED: &str = "turn_ended";
+        pub(crate) const NEEDS_INPUT: &str = "needs_input";
+        pub(crate) const TASK_DONE: &str = "task_done";
+        pub(crate) const TASK_FAILED: &str = "task_failed";
+        pub(crate) const SESSION_DIED: &str = "session_died";
+    }
 }
 
 pub(crate) const HOST_IDENTITY: &str = "host";

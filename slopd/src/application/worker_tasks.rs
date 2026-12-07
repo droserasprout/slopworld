@@ -299,9 +299,12 @@ pub(crate) async fn update(
     if status == crate::tasks::Status::Canceled {
         require_cancel_permission(m, cap, &who.identity, id).await?;
     }
-    m.sessions
+    let task = m
+        .sessions
         .task_store()
         .update_task_async(&who.identity, &who.name, id, status, note)
         .await
-        .map_err(|e| err(Failure::Invalid, e))
+        .map_err(|e| err(Failure::Invalid, e))?;
+    m.sessions.notify_task(&task).await;
+    Ok(task)
 }

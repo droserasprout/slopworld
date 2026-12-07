@@ -151,6 +151,7 @@ impl TaskIo {
         let who = who.to_owned();
         self.run(move |tasks| tasks.prune(&who, all)).await
     }
+    /// The task this call failed; None when it was absent, not this worker's, or already finished.
     pub(crate) async fn fail_worker_async(
         self,
         id: &str,
@@ -158,8 +159,16 @@ impl TaskIo {
         note: String,
     ) -> Result<Option<Task>> {
         let (id, identity) = (id.to_owned(), identity.to_owned());
-        self.run(move |tasks| tasks.fail_worker(&id, &identity, note))
-            .await
+        self.run(move |tasks| {
+            let finished = tasks
+                .get_any(&id)
+                .is_some_and(|task| task.status.is_terminal());
+            // Only the call that ends the task reports it; repeated evidence is settled.
+            Ok(tasks
+                .fail_worker(&id, &identity, note)?
+                .filter(|_| !finished))
+        })
+        .await
     }
 }
 

@@ -66,7 +66,7 @@ impl SessionRuntime {
 
     /// The caller holds the session boundary through inspection and reader handoff.
     async fn reader_ended_inner(self: &Arc<Self>, name: &str, token: &Arc<()>) {
-        let (session, host, shell) = {
+        let (session, host, shell, durable) = {
             let live = self.live.read().await;
             let Some(current) = live.get(name).filter(|l| reader_owned_by(l, token)) else {
                 return;
@@ -75,6 +75,7 @@ impl SessionRuntime {
                 current.cfg.clone(),
                 current.role.is_host(),
                 current.role == SessionRole::HostShell,
+                current.role.is_durable_agent(),
             )
         };
         let outcome = match self.confirm_pane_exit(name).await {
@@ -105,7 +106,7 @@ impl SessionRuntime {
         self.record_worker_failure(
             &session,
             WorkerFailureCause::ProcessExited {
-                reason: Some(reason),
+                reason: Some(reason.clone()),
             },
         )
         .await;
@@ -116,6 +117,12 @@ impl SessionRuntime {
         }
         drop(terminal);
         self.mark_down(name, token).await;
+        // A stop request retires the reader first, so only unrequested exits reach here.
+        // Errands and one-shot workers end by design; their task reports the outcome.
+        if durable {
+            self.notify_session_died(name, session.label.as_deref(), &reason)
+                .await;
+        }
         if closed {
             self.forget_closed_shell(name).await;
         }

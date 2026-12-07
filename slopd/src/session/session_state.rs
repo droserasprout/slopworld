@@ -1,6 +1,7 @@
 //! Classify terminal activity, schedule idle decay, and persist state transitions.
 //! Session projection lives in views.rs; polling deadlines live in maintenance.rs.
 
+use super::notices::SessionNotice;
 use super::*;
 use crate::clock::unix_ms;
 use tokio::time::Instant;
@@ -99,7 +100,7 @@ impl SessionRuntime {
         &self,
         previous: &RetickSnapshot,
         state: State,
-    ) -> (bool, Option<ActivityRecord>) {
+    ) -> (bool, Option<ActivityRecord>, Option<SessionNotice>) {
         let mut live = self.live.write().await;
         if let Some(l) = live.get_mut(&previous.name) {
             // A newer frame, run, or state supersedes this activity sample.
@@ -108,18 +109,19 @@ impl SessionRuntime {
                 || l.seq != previous.seq
                 || l.state != previous.state
             {
-                return (false, None);
+                return (false, None, None);
             }
             l.retick_seq = previous.seq;
+            let notice = SessionNotice::turn_end(&previous.name, l, state);
             if l.set_state(state) {
                 let activity = l
                     .role
                     .is_durable_agent()
                     .then(|| ActivityRecord::from_live(l));
-                return (true, activity);
+                return (true, activity, notice);
             }
         }
-        (false, None)
+        (false, None, None)
     }
 
     /// Poll external state, classify due snapshots, then persist and announce committed changes.
@@ -154,18 +156,23 @@ impl SessionRuntime {
 
         let classified = snapshot.len();
         let mut dirty_list = false;
+        let mut notices = Vec::new();
         for previous in snapshot {
             let state = classify_activity(false, previous.activity_at, activity_now);
-            let (changed, activity) = self.commit_retick(&previous, state).await;
+            let (changed, activity, notice) = self.commit_retick(&previous, state).await;
             dirty_list |= changed;
             if let Some(activity) = activity {
                 self.persist_activity(&previous.name, activity).await;
             }
+            notices.extend(notice);
         }
 
         dirty_list |= self.title_pushes.take_due(activity_now);
         if dirty_list {
             self.announce_sessions().await;
+        }
+        for notice in notices {
+            self.raise_session_notice(notice).await;
         }
         crate::perf::count("retick-classified", classified as u64);
         if let Some(started) = started {
