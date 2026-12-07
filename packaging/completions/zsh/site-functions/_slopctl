@@ -1289,6 +1289,15 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(prime)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
 (sandbox)
 _arguments "${_arguments_options[@]}" : \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
@@ -1971,6 +1980,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(prime)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (sandbox)
 _arguments "${_arguments_options[@]}" : \
 ":: :_slopctl__subcmd__help__subcmd__sandbox_commands" \
@@ -2101,6 +2114,7 @@ _slopctl_commands() {
 'task:Manage delegated tasks; show, remove and updates default to SLOPWORLD_TASK_ID' \
 'peers:List sessions visible to the caller, including host' \
 'status:Show caller, endpoint, daemon reachability, and pending task counts' \
+'prime:Print the agent briefing\: identity, current task and cards, and the SlopWorld flow' \
 'sandbox:Inspect sanitized sandbox launch plans and live process trees' \
 'config:Read or persist daemon settings (requires the root token)' \
 'web:Pair browsers and manage browser sessions (requires the root token)' \
@@ -2745,6 +2759,7 @@ _slopctl__subcmd__help_commands() {
 'task:Manage delegated tasks; show, remove and updates default to SLOPWORLD_TASK_ID' \
 'peers:List sessions visible to the caller, including host' \
 'status:Show caller, endpoint, daemon reachability, and pending task counts' \
+'prime:Print the agent briefing\: identity, current task and cards, and the SlopWorld flow' \
 'sandbox:Inspect sanitized sandbox launch plans and live process trees' \
 'config:Read or persist daemon settings (requires the root token)' \
 'web:Pair browsers and manage browser sessions (requires the root token)' \
@@ -3074,6 +3089,11 @@ _slopctl__subcmd__help__subcmd__peers_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help peers commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__help__subcmd__prime_commands] )) ||
+_slopctl__subcmd__help__subcmd__prime_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help prime commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__help__subcmd__project_commands] )) ||
 _slopctl__subcmd__help__subcmd__project_commands() {
     local commands; commands=(
@@ -3285,6 +3305,11 @@ _slopctl__subcmd__paths_commands() {
 _slopctl__subcmd__peers_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl peers commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__prime_commands] )) ||
+_slopctl__subcmd__prime_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl prime commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__project_commands] )) ||
 _slopctl__subcmd__project_commands() {

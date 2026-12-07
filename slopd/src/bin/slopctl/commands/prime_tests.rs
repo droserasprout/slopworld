@@ -113,7 +113,7 @@ fn long_task_bodies_and_card_lists_are_cut_with_a_pointer() {
         "é".repeat(TASK_BODY_LIMIT)
     )));
     assert!(text.contains(&format!("- SW-{} (TODO)", CARD_LIMIT - 1)));
-    assert!(!text.contains(&format!("- SW-{} (TODO)", CARD_LIMIT)));
+    assert!(!text.contains(&format!("- SW-{CARD_LIMIT} (TODO)")));
     assert!(text.contains("- 2 more: `slopctl board show --assignee me`\n"));
 }
 
