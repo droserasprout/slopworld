@@ -176,12 +176,30 @@ async fn handle_connection_msg(
         }
         ClientMsg::Dismiss { ids, session } => {
             if cap.may_create() {
-                m.sessions.notifications().dismiss(&ids, session.as_deref());
+                handle_dismiss(m, &ids, session).await;
             }
         }
         other => return Err(other),
     }
     Ok(())
+}
+
+/// Seeing a session's notices also sees its bell: the latch is what lets the next bell
+/// raise a new needs-input notice, so it must not outlive the notice it raised.
+async fn handle_dismiss(m: &App, ids: &[u64], session: Option<String>) {
+    use crate::application::notifications::NotificationKind;
+    let removed = m.sessions.notifications().dismiss(ids, session.as_deref());
+    let mut rung: Vec<String> = removed
+        .into_iter()
+        .filter(|view| view.kind == NotificationKind::NeedsInput)
+        .map(|view| view.session)
+        .chain(session)
+        .collect();
+    rung.sort_unstable();
+    rung.dedup();
+    for name in rung {
+        m.sessions.clear_bell(&name).await;
+    }
 }
 
 fn handle_redraw(m: &App, cap: &Cap, shape: Option<(u16, u16)>) {
@@ -214,10 +232,8 @@ async fn handle_sub(
             .await
             .insert(name.clone(), m.sessions.watching(&name));
         m.sessions.clear_bell(&name).await;
-        // Opening a session is seeing what it raised. Scoped grants watch without the user.
-        if cap.may_create() {
-            m.sessions.notifications().clear_session(&name);
-        }
+        // Pending notices stay: a subscription is a visible pane, not a seen one. The
+        // client dismisses them when the user focuses the session.
         m.sessions.screen(&name).await
     };
     let screen = if cap.may_create() {

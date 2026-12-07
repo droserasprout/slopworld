@@ -16,9 +16,14 @@ unfocused window is when system notifications matter; disconnecting releases it.
 
 Traps:
 
-- A root `sub` counts as seeing a session, like the bell latch. Visible panes
-  resubscribe on reconnect, so reconnecting clears their pending entries. A pane that
-  was already subscribed clears through the client's `dismiss` when it gains focus.
+- Seen means the focused pane of a focused window, decided by the client, which sends
+  `dismiss`. A root `sub` clears only the bell latch, not pending entries: visible
+  panes resubscribe on reconnect and tab re-show without the user looking at them.
+- The bell latch gates needs-input: only a newly latched bell raises one. `dismiss`
+  therefore clears the bell of every session whose needs-input entry it removed, and of
+  the named session; otherwise an open pane would notify once and never again.
+- The pending list and id counter persist in `notifications.json` in the data
+  directory, written under the state lock. An unreadable file starts empty.
 - The focused session's failures still alert in the client: a dead pane does not say why.
 - Turn end follows activity decay, so it fires about ten seconds after the last output.
   Worked time is `last_change - state_since`, read before `set_state` replaces it.

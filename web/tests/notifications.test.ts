@@ -79,13 +79,14 @@ function fakeHost() {
 
 function setup(showAlerts?: boolean) {
   const { hub, emit, connect, sent } = fakeHub();
+  const sessions = (hub as unknown as { sessions: Value<readonly SessionView[]> }).sessions;
   const notifications = new NotificationsService(hub);
   const workspace = new Workspace(() => true);
   const preferences = { layers: new Value({ device: { showAlerts } }) };
   const app = { hub, workspace, services: { notifications, preferences } } as unknown as AppContext;
   const { host, shown, setFocused } = fakeHost();
   bindNotifications(app, host);
-  return { emit, connect, sent, notifications, workspace, shown, setFocused };
+  return { emit, connect, sent, notifications, workspace, shown, setFocused, sessions };
 }
 
 const dismissals = (sent: ClientPayload[]) => sent.filter((payload) => payload?.case === "dismiss").map((p) => p.value);
@@ -188,6 +189,15 @@ describe("notification presentation", () => {
     workspace.open("terminal", { session: "a" });
     expect(dismissals(sent)).toEqual([]);
     setFocused(true);
+    expect(dismissals(sent)).toEqual([{ ids: [], session: "a" }]);
+  });
+
+  it("clears a latched bell with no notice behind it when its pane is focused", () => {
+    const { sent, workspace, sessions } = setup();
+    workspace.open("terminal", { session: "a" });
+    expect(dismissals(sent)).toEqual([]);
+    // Needs-input notifications are off, so only the bell latch marks the session.
+    sessions.set([create(SessionViewSchema, { name: "a", runtime: { bell: true } }), sessions.get()[1]!]);
     expect(dismissals(sent)).toEqual([{ ids: [], session: "a" }]);
   });
 

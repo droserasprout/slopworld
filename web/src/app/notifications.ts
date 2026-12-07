@@ -74,10 +74,14 @@ export function bindNotifications(app: AppContext, host: NotificationHost = brow
     if (known(name)) openTerminal(app, name);
   };
 
-  // A focused pane counts as seen even when it was already subscribed (opened) before.
+  // The focused pane of a focused window is the only thing that counts as seen; the
+  // daemon keeps notices of merely visible panes. Dismissing also clears a latched bell,
+  // so the next one notifies again.
+  const rung = (name: string) =>
+    app.hub.sessions.get().some((session) => session.name === name && session.runtime?.bell);
   const seen = () => {
     const name = host.focused() ? focusedSession(app) : null;
-    if (name && notifications.forSession(name).length) notifications.dismiss([], name);
+    if (name && (notifications.forSession(name).length || rung(name))) notifications.dismiss([], name);
   };
   const reportFocus = () => {
     notifications.focus(host.focused());
@@ -87,6 +91,7 @@ export function bindNotifications(app: AppContext, host: NotificationHost = brow
   app.workspace.focused.subscribe(seen);
   app.workspace.layout.subscribe(seen);
   notifications.pending.subscribe(seen);
+  app.hub.sessions.subscribe(seen);
   reportFocus();
 
   notifications.onDelivery((delivery: Delivery) => {

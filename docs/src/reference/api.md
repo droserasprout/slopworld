@@ -86,7 +86,7 @@ Catalogs arrive on connect and again when changed.
 | `paste_prompt` | Expand a saved Prompt in the target session context and paste without submitting. |
 | `audio` | Set volume, select a source, stop playback, or operate the shared player. See [Audio state](#audio-state). |
 | `focus` | Report that the client window gained or lost focus (root only). |
-| `dismiss` | Clear pending notifications by `ids`, and every one of `session` when given (root only). A root `sub` also clears the session's. |
+| `dismiss` | Clear pending notifications by `ids`, and every one of `session` when given (root only). Clearing a needs-input notification, or a whole session, also clears its terminal bell. |
 
 ### Audio state
 

@@ -58,6 +58,18 @@ impl SessionRuntime {
         self.live.read().await.get(name)?.screen.clone()
     }
 
+    #[cfg(test)]
+    pub(crate) async fn set_bell_for_test(&self, name: &str, bell: bool) {
+        if let Some(l) = self.live.write().await.get_mut(name) {
+            l.bell = bell;
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn bell_for_test(&self, name: &str) -> bool {
+        self.live.read().await.get(name).is_some_and(|l| l.bell)
+    }
+
     pub async fn clear_bell(self: &Arc<Self>, name: &str) {
         {
             let mut live = self.live.write().await;

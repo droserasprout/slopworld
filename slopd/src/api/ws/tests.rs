@@ -2702,10 +2702,10 @@ async fn only_the_focused_root_connection_raises_system_notifications() {
     std::fs::remove_dir_all(manager.sessions.cfg_path().parent().unwrap()).unwrap();
 }
 
-/// Opening a session is seeing what it raised; dismissal clears single entries, and
-/// a scoped grant can do neither.
+/// Opening a session leaves its notices for the client's focus rule; dismissal clears
+/// single entries, and a scoped grant cannot.
 #[tokio::test]
-async fn opening_a_session_or_dismissing_clears_pending_notifications() {
+async fn dismissing_clears_pending_notifications() {
     use crate::application::notifications::{NotificationDraft, NotificationKind};
     let manager = crate::application::test_application(crate::config::Config {
         sessions: vec![crate::config::SessionCfg {
@@ -2731,7 +2731,7 @@ async fn opening_a_session_or_dismissing_clears_pending_notifications() {
             )
             .unwrap()
     };
-    raise(NotificationKind::NeedsInput, "a");
+    let input = raise(NotificationKind::NeedsInput, "a");
     let failed = raise(NotificationKind::TaskFailed, "b");
     let socket = socket_pair_for(&manager).await;
     let pending = |notifications: &crate::application::notifications::Notifications| {
@@ -2779,11 +2779,11 @@ async fn opening_a_session_or_dismissing_clears_pending_notifications() {
         &subs,
     )
     .await;
-    assert_eq!(pending(&notifications), vec!["b"]);
+    assert_eq!(pending(&notifications), vec!["a", "b"]);
 
     handle_client_msg(
         ClientMsg::Dismiss {
-            ids: vec![failed],
+            ids: vec![input, failed],
             session: None,
         },
         &manager,
@@ -2793,5 +2793,69 @@ async fn opening_a_session_or_dismissing_clears_pending_notifications() {
     )
     .await;
     assert!(notifications.pending().is_empty());
+    std::fs::remove_dir_all(manager.sessions.cfg_path().parent().unwrap()).unwrap();
+}
+
+/// The bell latch gates needs-input notices, so seeing one must unlatch the bell, or an
+/// open pane would notify once and never again.
+#[tokio::test]
+async fn dismissing_needs_input_clears_the_bell() {
+    use crate::application::notifications::{NotificationDraft, NotificationKind};
+    let manager = crate::application::test_application(crate::config::Config {
+        sessions: vec![crate::config::SessionCfg {
+            name: "a".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    manager.sessions.sync_from_config().await;
+    let input = manager
+        .sessions
+        .notifications()
+        .raise(
+            &crate::config::NotificationSettings::default(),
+            NotificationDraft {
+                kind: NotificationKind::NeedsInput,
+                session: "a".into(),
+                title: String::new(),
+                body: String::new(),
+                task_id: String::new(),
+            },
+        )
+        .unwrap();
+    let socket = socket_pair_for(&manager).await;
+    let subs = WsSubs::default();
+
+    // Dismissing a needs-input notice unlatches the bell, so the next bell notifies.
+    manager.sessions.set_bell_for_test("a", true).await;
+    handle_client_msg(
+        ClientMsg::Dismiss {
+            ids: vec![input],
+            session: None,
+        },
+        &manager,
+        &Cap::Root,
+        &socket.tx,
+        &subs,
+    )
+    .await;
+    assert!(manager.sessions.notifications().pending().is_empty());
+    assert!(!manager.sessions.bell_for_test("a").await);
+
+    // A session dismissal clears its bell even with no notice (needs-input turned off).
+    manager.sessions.set_bell_for_test("a", true).await;
+    handle_client_msg(
+        ClientMsg::Dismiss {
+            ids: Vec::new(),
+            session: Some("a".into()),
+        },
+        &manager,
+        &Cap::Root,
+        &socket.tx,
+        &subs,
+    )
+    .await;
+    assert!(!manager.sessions.bell_for_test("a").await);
+
     std::fs::remove_dir_all(manager.sessions.cfg_path().parent().unwrap()).unwrap();
 }

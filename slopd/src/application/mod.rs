@@ -103,7 +103,10 @@ impl Services {
                 data.join("client-preferences.json"),
                 events.clone(),
             ),
-            notifications: notifications::Notifications::new(events.clone()),
+            notifications: notifications::Notifications::persisted(
+                data.join("notifications.json"),
+                events.clone(),
+            ),
             events,
             radio_listeners: Arc::default(),
             music: crate::music::Music::new(tmux),

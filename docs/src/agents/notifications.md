@@ -15,9 +15,10 @@ notice in the workspace, a system notification, or both.
 
 Tasks that agents send to each other do not notify you. Host terminals do not notify.
 
-An event that stays until seen keeps a mark on the session's row in the sidebar.
-Opening the session or focusing its pane clears it. Stopping an agent clears its
-input request, and starting it again clears its exit notice.
+An event that stays until seen keeps a mark on the session's row in the sidebar,
+also across daemon restarts. Focusing the session's pane while the window is in the
+foreground clears it; a pane that is only visible does not. Stopping an agent clears
+its input request, and starting it again clears its exit notice.
 
 ## Where notifications appear
 

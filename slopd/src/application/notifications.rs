@@ -6,7 +6,8 @@
 use super::{Event, EventPublisher};
 use crate::config::{NotificationSettings, NotifyChannels};
 use crate::session::ConnectionId;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 /// Most pending notifications kept; the oldest give way.
@@ -59,7 +60,7 @@ pub(crate) struct NotificationDraft {
     pub(crate) task_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct NotificationView {
     pub(crate) id: u64,
     pub(crate) kind: NotificationKind,
@@ -89,13 +90,41 @@ pub(crate) struct Notifications(Arc<Inner>);
 struct Inner {
     events: EventPublisher,
     state: Mutex<State>,
+    /// Pending notifications survive daemon restarts here; None keeps them in memory.
+    store: Option<PathBuf>,
+}
+
+/// What `store` holds: the pending list and the id counter, so ids stay unique.
+#[derive(Default, Serialize, Deserialize)]
+struct Stored {
+    next_id: u64,
+    pending: Vec<NotificationView>,
 }
 
 impl Notifications {
+    /// In memory only, for tests.
+    #[cfg(test)]
     pub(crate) fn new(events: EventPublisher) -> Self {
+        Self::build(events, None)
+    }
+
+    /// Load the pending list kept at `path`, and keep it there after each change. An
+    /// unreadable file starts empty: notifications are not worth refusing to start over.
+    pub(crate) fn persisted(path: PathBuf, events: EventPublisher) -> Self {
+        Self::build(events, Some(path))
+    }
+
+    fn build(events: EventPublisher, store: Option<PathBuf>) -> Self {
+        let stored = store.as_deref().map(load).unwrap_or_default();
+        let state = State {
+            next_id: stored.next_id,
+            pending: stored.pending,
+            os_owner: None,
+        };
         Self(Arc::new(Inner {
             events,
-            state: Mutex::default(),
+            state: Mutex::new(state),
+            store,
         }))
     }
 
@@ -151,13 +180,9 @@ impl Notifications {
     }
 
     /// Remove the given ids, and every notification of `session` when it is given.
-    pub(crate) fn dismiss(&self, ids: &[u64], session: Option<&str>) {
-        self.remove(|view| ids.contains(&view.id) || session == Some(view.session.as_str()));
-    }
-
-    /// Opening a session counts as seeing everything it raised.
-    pub(crate) fn clear_session(&self, session: &str) {
-        self.dismiss(&[], Some(session));
+    /// Returns what was removed.
+    pub(crate) fn dismiss(&self, ids: &[u64], session: Option<&str>) -> Vec<NotificationView> {
+        self.remove(|view| ids.contains(&view.id) || session == Some(view.session.as_str()))
     }
 
     /// Session states that ended: a restarted session is no longer dead, a stopped one
@@ -166,16 +191,23 @@ impl Notifications {
         self.remove(|view| view.session == session && kinds.contains(&view.kind));
     }
 
-    fn remove(&self, matches: impl Fn(&NotificationView) -> bool) {
+    /// Returns what was removed.
+    fn remove(&self, matches: impl Fn(&NotificationView) -> bool) -> Vec<NotificationView> {
         let mut state = self.state();
-        let before = state.pending.len();
-        state.pending.retain(|view| !matches(view));
-        if state.pending.len() != before {
+        let (removed, kept) = std::mem::take(&mut state.pending)
+            .into_iter()
+            .partition::<Vec<_>, _>(|view| matches(view));
+        state.pending = kept;
+        if !removed.is_empty() {
             self.publish_pending(&state);
         }
+        removed
     }
 
     fn publish_pending(&self, state: &State) {
+        if let Some(path) = &self.0.store {
+            save(path, state);
+        }
         self.0.events.emit(Event::Attention {
             pending: state.pending.clone(),
         });
@@ -204,6 +236,35 @@ impl Notifications {
         self.state()
             .os_owner
             .is_none_or(|owner| owner == connection)
+    }
+}
+
+fn load(path: &std::path::Path) -> Stored {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Stored::default(),
+        Err(error) => {
+            tracing::warn!("reading {}: {error}", path.display());
+            return Stored::default();
+        }
+    };
+    serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+        tracing::warn!("reading {}: {error}", path.display());
+        Stored::default()
+    })
+}
+
+/// Under the state lock, so writes land in commit order. Failure keeps the memory copy.
+fn save(path: &std::path::Path, state: &State) {
+    let stored = Stored {
+        next_id: state.next_id,
+        pending: state.pending.clone(),
+    };
+    let written = serde_json::to_string(&stored)
+        .map_err(anyhow::Error::from)
+        .and_then(|text| crate::paths::write_atomic(path, &text, Some(0o600)));
+    if let Err(error) = written {
+        tracing::warn!("saving {}: {error:#}", path.display());
     }
 }
 

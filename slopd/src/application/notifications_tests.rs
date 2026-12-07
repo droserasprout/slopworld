@@ -138,7 +138,9 @@ fn dismissal_and_session_clearing_publish_only_real_changes() {
     notifications.clear_kinds("b", &[NotificationKind::NeedsInput]);
     assert!(drain(&mut events).is_empty());
 
-    notifications.clear_session("a");
+    let removed = notifications.dismiss(&[], Some("a"));
+    assert_eq!(removed.len(), 1);
+    assert_eq!(removed[0].kind, NotificationKind::SessionDied);
     assert_eq!(
         pending_sessions(&drain(&mut events)).unwrap(),
         vec![("b".into(), NotificationKind::TaskFailed)]
@@ -179,4 +181,37 @@ fn the_last_focused_connection_owns_system_notifications_until_it_leaves() {
 
     notifications.disconnected(b);
     assert!(notifications.delivers_os(a) && notifications.delivers_os(b));
+}
+
+#[test]
+fn pending_notifications_survive_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notifications.json");
+    let settings = NotificationSettings::default();
+
+    let first = Notifications::persisted(path.clone(), EventPublisher::new(4));
+    let input = first
+        .raise(&settings, draft(NotificationKind::NeedsInput, "a"))
+        .unwrap();
+    first.raise(&settings, draft(NotificationKind::TaskFailed, "b"));
+    // Shown-only notifications are not kept.
+    first.raise(&settings, draft(NotificationKind::TurnEnded, "c"));
+    first.dismiss(&[input], None);
+
+    let restarted = Notifications::persisted(path.clone(), EventPublisher::new(4));
+    let pending = restarted.pending();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].kind, NotificationKind::TaskFailed);
+    // Ids continue past the stored ones, so a client never confuses old and new.
+    let next = restarted
+        .raise(&settings, draft(NotificationKind::NeedsInput, "a"))
+        .unwrap();
+    assert!(next > pending[0].id);
+
+    std::fs::write(&path, "not json").unwrap();
+    assert!(
+        Notifications::persisted(path, EventPublisher::new(4))
+            .pending()
+            .is_empty()
+    );
 }
