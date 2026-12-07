@@ -128,16 +128,27 @@ function BoardView(props: ViewProps) {
     if (!current) return;
     const next: PendingMove =
       move.kind === "card"
-        ? { kind: "card", card: move.id, column: move.column, before: move.before }
+        ? { kind: "card", cards: move.group, column: move.column, before: move.before }
         : { kind: "column", column: move.id, before: move.before };
     // One move saves at a time: a concurrent drop would clobber the optimistic view.
     if (unchanged(next) || service.busy.get()) return;
     setPending(next);
-    const body: BoardChange =
-      move.kind === "card"
-        ? { action: "move-card", board: current.id, card: move.id, column: move.column, before: move.before }
-        : { action: "move-column", board: current.id, column: move.id, before: move.before };
-    void edit(body)
+    // Each card goes before the same neighbour, in board order, so the group keeps its order.
+    const save = async () => {
+      if (move.kind === "column") {
+        await edit({ action: "move-column", board: current.id, column: move.id, before: move.before });
+        return;
+      }
+      const generation = app.hub.generation;
+      for (const card of move.group) {
+        if (generation !== app.hub.generation) {
+          setError("Connection changed. Some selected cards were not moved.");
+          return;
+        }
+        await edit({ action: "move-card", board: current.id, card, column: move.column, before: move.before });
+      }
+    };
+    void save()
       .catch(() => {})
       .finally(() => setPending((shown) => (shown === next ? null : shown)));
   };
@@ -148,9 +159,12 @@ function BoardView(props: ViewProps) {
       const index = shown.findIndex((column) => column.id === move.column);
       return (shown[index + 1]?.id ?? "") === move.before;
     }
-    const column = shown.find((each) => each.cards.some((card) => card.id === move.card));
+    // A group already in place may still be scattered; only a lone card is checked.
+    if (move.cards.length !== 1) return false;
+    const [id] = move.cards;
+    const column = shown.find((each) => each.cards.some((card) => card.id === id));
     if (!column || column.id !== move.column) return false;
-    const index = column.cards.findIndex((card) => card.id === move.card);
+    const index = column.cards.findIndex((card) => card.id === id);
     return (column.cards[index + 1]?.id ?? "") === move.before;
   };
 
@@ -166,6 +180,15 @@ function BoardView(props: ViewProps) {
       showCard(board()!.id, id);
     },
     drop,
+    // A grabbed card of a selection carries the whole selection along.
+    (_kind, id) => {
+      const picked = selected();
+      const current = board();
+      if (picked.size < 2 || !picked.has(id) || !current) return [id];
+      return current.columns.flatMap((column) =>
+        column.cards.flatMap((card) => (picked.has(card.id) ? [card.id] : [])),
+      );
+    },
   );
 
   // The board changed under a drag (`Accept`): the moved item is gone or no longer writable.

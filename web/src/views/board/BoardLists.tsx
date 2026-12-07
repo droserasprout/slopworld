@@ -132,7 +132,7 @@ function List(props: {
   const cards = createMemo(() => {
     const state = props.state;
     if (state?.kind !== "card") return props.column.cards;
-    const rest = props.column.cards.filter((card) => card.id !== state.id);
+    const rest = props.column.cards.filter((card) => !state.group.includes(card.id));
     return state.column !== props.column.id || state.before === null ? rest : withPlaceholder(rest, state.before);
   });
   const filtered = () => props.column.cards.length !== props.column.total;
@@ -374,9 +374,14 @@ function DragGhost(props: { state: DragState; columns: readonly ColumnView[] }):
     >
       <Show when={card()}>
         {(each) => (
-          <ol class="board-cards">
-            <CardTile card={each()} draggable={false} ghost />
-          </ol>
+          <>
+            <ol class="board-cards">
+              <CardTile card={each()} draggable={false} ghost />
+            </ol>
+            <Show when={props.state.group.length > 1}>
+              <span class="board-ghost-count">{props.state.group.length} cards</span>
+            </Show>
+          </>
         )}
       </Show>
       <Show when={column()}>

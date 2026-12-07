@@ -83,7 +83,7 @@ describe("pending moves", () => {
   const sample = board("b", { todo: [card("a"), card("b"), card("c")], done: [card("d")] });
 
   it("shows a card move before the daemon answers", () => {
-    const columns = boardColumns(sample, "", null, { kind: "card", card: "a", column: "done", before: "d" });
+    const columns = boardColumns(sample, "", null, { kind: "card", cards: ["a"], column: "done", before: "d" });
     expect(columns.map((column) => ids(column.cards))).toEqual([
       ["b", "c"],
       ["a", "d"],
@@ -92,11 +92,16 @@ describe("pending moves", () => {
 
   it("appends a card when before is empty, and reorders within a list", () => {
     expect(
-      ids(boardColumns(sample, "", null, { kind: "card", card: "a", column: "todo", before: "" })[0]!.cards),
+      ids(boardColumns(sample, "", null, { kind: "card", cards: ["a"], column: "todo", before: "" })[0]!.cards),
     ).toEqual(["b", "c", "a"]);
     expect(
-      ids(boardColumns(sample, "", null, { kind: "card", card: "c", column: "todo", before: "a" })[0]!.cards),
+      ids(boardColumns(sample, "", null, { kind: "card", cards: ["c"], column: "todo", before: "a" })[0]!.cards),
     ).toEqual(["c", "a", "b"]);
+  });
+
+  it("lands a selection together, in the given order, before the same card", () => {
+    const columns = boardColumns(sample, "", null, { kind: "card", cards: ["a", "c"], column: "done", before: "d" });
+    expect(columns.map((column) => ids(column.cards))).toEqual([["b"], ["a", "c", "d"]]);
   });
 
   it("moves a list before another or to the end", () => {
@@ -109,7 +114,7 @@ describe("pending moves", () => {
   });
 
   it("ignores a move whose card has gone", () => {
-    const columns = boardColumns(sample, "", null, { kind: "card", card: "zz", column: "done", before: "" });
+    const columns = boardColumns(sample, "", null, { kind: "card", cards: ["zz"], column: "done", before: "" });
     expect(columns.map((column) => ids(column.cards))).toEqual([["a", "b", "c"], ["d"]]);
   });
 });

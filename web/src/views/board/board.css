@@ -372,6 +372,15 @@ button.board-tag:hover:not(:disabled) {
   overflow: hidden;
 }
 /* Theme surfaces are translucent overlays; the ghost floats, so it needs an opaque base. */
+.board-ghost-count {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: var(--text-xs);
+}
 .board-card.ghost {
   cursor: grabbing;
   background: linear-gradient(var(--surface-2), var(--surface-2)), var(--bg);

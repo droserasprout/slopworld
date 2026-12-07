@@ -12,6 +12,8 @@ export type DragKind = "card" | "column";
 export interface DragState {
   readonly kind: DragKind;
   readonly id: string;
+  /** Every card that moves: the grabbed one, or the selection it belongs to, in board order. */
+  readonly group: readonly string[];
   /** Pointer position and the grab offset inside the dragged element. */
   readonly x: number;
   readonly y: number;
@@ -27,6 +29,7 @@ export interface DragState {
 export interface DragDrop {
   readonly kind: DragKind;
   readonly id: string;
+  readonly group: readonly string[];
   readonly column: string;
   readonly before: string;
 }
@@ -62,6 +65,8 @@ export class BoardDrag {
     /** `toggle`: Ctrl (Cmd on macOS) was held, which adds or removes the card from the selection. */
     private readonly onClick: (kind: DragKind, id: string, toggle: boolean) => void,
     private readonly onDrop: (drop: DragDrop) => void,
+    /** The cards that travel with a grabbed card; just the card by default. */
+    private readonly group: (kind: DragKind, id: string) => readonly string[] = (_kind, id) => [id],
   ) {}
 
   get active(): boolean {
@@ -177,6 +182,7 @@ export class BoardDrag {
     this.state.set({
       kind: press.kind,
       id: press.id,
+      group: press.kind === "card" ? this.group(press.kind, press.id) : [press.id],
       x,
       y,
       offsetX: x - box.left,
@@ -202,7 +208,7 @@ export class BoardDrag {
     this.#move(x, y);
     const state = this.state.get();
     if (!state?.column || state.before === null) return;
-    this.onDrop({ kind: state.kind, id: state.id, column: state.column, before: state.before });
+    this.onDrop({ kind: state.kind, id: state.id, group: state.group, column: state.column, before: state.before });
   }
 
   #release(): void {
@@ -245,7 +251,7 @@ export class BoardDrag {
       return;
     }
     const cards = [...column.querySelectorAll<HTMLElement>("[data-card]")].filter(
-      (card) => card.dataset.card !== state.id,
+      (card) => !state.group.includes(card.dataset.card!),
     );
     const at = cards.filter((card) => {
       const box = card.getBoundingClientRect();

@@ -129,7 +129,8 @@ export function checklistProgress(card: BoardCard): { done: number; total: numbe
 
 /** A move waiting on the daemon. `before` is the card or column it lands before; empty appends. */
 export type PendingMove =
-  | { readonly kind: "card"; readonly card: string; readonly column: string; readonly before: string }
+  /** `cards`: the dragged card, or a whole selection in board order; they land together. */
+  | { readonly kind: "card"; readonly cards: readonly string[]; readonly column: string; readonly before: string }
   | { readonly kind: "column"; readonly column: string; readonly before: string };
 
 /** The columns to draw: the pending move applied, then the filters. */
@@ -148,13 +149,13 @@ export function boardColumns(
       columns.splice(at < 0 ? columns.length : at, 0, moved);
     }
   } else if (pending?.kind === "card") {
-    const source = columns.find((column) => column.cards.some((card) => card.id === pending.card));
     const target = columns.find((column) => column.id === pending.column);
-    if (source && target) {
-      const card = source.cards.find((each) => each.id === pending.card)!;
-      source.cards = source.cards.filter((each) => each !== card);
+    const all = columns.flatMap((column) => column.cards);
+    const moving = pending.cards.flatMap((id) => all.filter((card) => card.id === id));
+    if (target && moving.length) {
+      for (const column of columns) column.cards = column.cards.filter((card) => !moving.includes(card));
       const at = pending.before ? target.cards.findIndex((each) => each.id === pending.before) : -1;
-      target.cards.splice(at < 0 ? target.cards.length : at, 0, card);
+      target.cards.splice(at < 0 ? target.cards.length : at, 0, ...moving);
     }
   }
   return columns.map((column) => ({

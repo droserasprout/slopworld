@@ -149,6 +149,14 @@ test("Ctrl-click selects cards for one change to all of them", async ({ page }) 
   await expect(list("Done").getByRole("button", { name: /Second pick$/ })).toBeVisible();
   await expect(list("Backlog").getByRole("button", { name: /Left alone$/ })).toBeVisible();
 
+  // Dragging one card of the selection carries the others along, in board order.
+  await drag(page, card("Second pick"), list("Backlog").getByRole("button", { name: /Left alone$/ }), "top");
+  await expect(list("Backlog").getByRole("button", { name: /pick$|alone$/ })).toHaveText([
+    /First pick/,
+    /Second pick/,
+    /Left alone/,
+  ]);
+
   // Escape drops the selection; a plain click opens the card as before.
   await card("First pick").focus();
   await page.keyboard.press("Escape");
