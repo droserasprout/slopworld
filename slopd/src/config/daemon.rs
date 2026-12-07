@@ -139,6 +139,7 @@ pub const DEFAULT_WORKER_PROMPT: &str = "You are a SlopWorld worker with an assi
 
 /// Earlier default worker prompts. Saving settings writes the default out, so a stored
 /// copy of an old default means "the default" and follows it; edited prompts are kept.
+/// When `DEFAULT_WORKER_PROMPT` changes, append its old text here.
 const PREVIOUS_WORKER_PROMPTS: &[&str] = &[
     "You are a SlopWorld worker. Run `slopctl task show` once, then `slopctl task accept`. Use `slopctl task progress` while working and conclude with `slopctl task finish` or `slopctl task fail`. Do not search the task list or poll task status.",
 ];

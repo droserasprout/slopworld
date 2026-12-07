@@ -15,7 +15,8 @@ use std::fmt::Write;
 
 /// Longer task bodies end with a pointer to `task show`; the briefing stays small.
 const TASK_BODY_LIMIT: usize = 800;
-/// More open cards than this are listed by `board show --assignee me`.
+/// More cards than this end with a count and a pointer to `board show --assignee me`,
+/// which lists every card assigned to the caller, Done included.
 const CARD_LIMIT: usize = 8;
 
 const FLOW: &str = "\
@@ -157,7 +158,7 @@ fn render(briefing: &Briefing<'_>) -> String {
             if cards.len() > CARD_LIMIT {
                 writeln!(
                     out,
-                    "- {} more: `slopctl board show --assignee me`",
+                    "- {} more; `slopctl board show --assignee me` lists all yours",
                     cards.len() - CARD_LIMIT
                 )
                 .expect("writing to a String cannot fail");

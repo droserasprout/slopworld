@@ -96,8 +96,8 @@ The supplied `codex` and `claude` apps carry SlopWorld tuning as features:
   `--no-daemon` because SlopWorld owns the session lifecycle. `briefing` runs
   `slopctl prime` as a session-start hook. Codex skips hooks it has not been told to
   trust, so this feature also passes `--dangerously-bypass-hook-trust`, which runs
-  every enabled hook for that launch without review, including hooks in the shared
-  `~/.codex` configuration.
+  every enabled hook for that launch without review, including hooks any agent added
+  to the agent's [profile](#agent-configuration).
 - **Claude Code**: `inline-transcript` selects the classic renderer, `calm-ui` sets
   reduced motion and no spinner tips, `privacy` turns off telemetry, error reporting,
   and session quality surveys, and `no-attribution` removes Claude attribution
@@ -181,22 +181,23 @@ for state locations and [Backup and recovery](../maintenance/backup-and-recovery
 
 ### Agent configuration
 
-The `claude` and `codex` presets mount `~/.claude`, `~/.claude.json`, and `~/.codex`
-read-write from the host. Logins, settings, skills, plugins, prompts, and MCP servers
-are shared by the host and every agent: renew a login once, on the host or in any
-agent, and edits made in one agent apply to the others. The directories, and an
-empty `~/.claude.json`, are created on first launch, so setup completed inside an
-agent is kept.
+Agents never use this computer's own `~/.claude`, `~/.claude.json`, or `~/.codex`.
+The `claude` and `codex` presets list them as `profile` paths, and each agent gets
+them from its SlopWorld profile: a named copy of the app's configuration home, chosen
+in the agent editor (`default` unless it names another). Manage profiles under
+**Settings > Storage > App profiles**, either empty or imported from this computer;
+import skips logins, transcripts, and per-machine state. Logins, settings, skills,
+plugins, prompts, and MCP servers are shared by the agents on one profile: renew a
+login once in any of them, and edits made in one apply to the others.
 
 Conversations stay private per agent, so resume picks the agent's own conversation:
 `~/.claude/projects` for Claude, and `~/.codex/sessions`, `~/.codex/archived_sessions`
 and the thread index (`CODEX_SQLITE_HOME`) for Codex. Claude Code's auto memory lives
 under `projects` and is private too.
 
-Both presets carry a **Host control** warning. Hooks, MCP servers and notify commands
-are commands that agents can edit; they run in every agent and in host CLIs outside
-the sandbox. To isolate an agent's configuration, copy the preset and use `private`
-for those paths instead.
+Hooks, MCP servers and notify commands are commands that agents can edit; they run
+in every agent on the same profile, inside its sandbox, never on the host. Give an
+agent its own profile to keep it apart.
 
 `shared` mounts existing host credential files read-write inside private directories.
 Host updates reach the sandboxes, and agents can overwrite those files in place.

@@ -16,11 +16,13 @@ Test preset parsing and sandbox mechanisms, not the contents of individual shipp
 
 The `briefing` features add a SessionStart hook running `slopctl prime`; both apps
 fire it again after compaction. Codex skips untrusted hooks, and a `-c` hook is never
-trusted, so its feature bypasses hook trust for the whole launch.
+trusted, so its feature bypasses hook trust for the whole launch, which also runs
+hooks other agents added to the same profile.
 
-Claude and Codex configuration roots are shared read-write with the host so logins
-and edits reach every agent; this deliberately accepts host-control risk from hooks
-and MCP definitions. Only conversation state stays private: resume discovery reads
+Claude and Codex configuration roots are `profile` paths: each agent mounts its
+SlopWorld profile over them (`profiles.rs`), never the host's own. Agents on one
+profile share logins, hooks and MCP definitions, so one agent's edit runs in the
+others' sandboxes but not on the host. Only conversation state stays private: resume discovery reads
 `home/.claude/projects` and `home/.codex/sessions` in private state, and Codex's
 thread index moves to private `/tmp/codex-state` through `CODEX_SQLITE_HOME`.
 A shared index would list rollouts that this agent cannot open.

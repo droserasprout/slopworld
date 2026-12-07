@@ -50,8 +50,8 @@ args = "-c tui.animations=true -c tui.effects.starfield=false -c tui.effects.shi
 # SessionStart also fires after compaction (source "compact"); plain stdout from the
 # hook becomes developer context. Codex skips hooks without persisted trust, and a
 # `-c` hook has none, so the feature bypasses hook trust for this launch. That also
-# runs hooks from the shared `~/.codex` configuration unreviewed, the same exposure
-# as its MCP servers and notify commands.
+# runs hooks from the agent's profile unreviewed, the same exposure as its MCP
+# servers and notify commands.
 [[command.features]]
 name = "briefing"
 description = "Brief the agent with `slopctl prime` at session start and after compaction"
