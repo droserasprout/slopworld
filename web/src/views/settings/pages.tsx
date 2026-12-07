@@ -9,7 +9,6 @@ import { AppPresetsSettings } from "./pages/apps";
 import { AudioSettings } from "./pages/audio";
 import { BinariesSettings } from "./pages/binaries";
 import { Reader } from "./pages/code";
-import { CredentialsSettings } from "./pages/credentials";
 import { CommandDefaultsSettings } from "./pages/defaults";
 import { DisplaySettings } from "./pages/display";
 import { GeneralSettings } from "./pages/general";
@@ -33,7 +32,6 @@ export type PageId =
   | "terminal"
   | "code"
   | "integrations"
-  | "credentials"
   | "usage"
   | "agents"
   | "workers"
@@ -75,7 +73,6 @@ export const settingsPages: readonly SettingsPage[] = [
   { id: "terminal", label: "Terminal", parent: "appearance", component: Terminal },
   { id: "code", label: "Code", parent: "appearance", component: Reader },
   { id: "integrations", label: "Integrations" },
-  { id: "credentials", label: "Credentials", parent: "integrations", component: CredentialsSettings },
   { id: "usage", label: "Usage", parent: "integrations", component: UsageSettings },
   { id: "agents", label: "Agents" },
   { id: "workers", label: "Workers", parent: "agents", component: WorkersSettings },

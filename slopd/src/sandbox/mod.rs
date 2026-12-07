@@ -3,7 +3,6 @@
 
 mod bind;
 pub(crate) mod cache;
-mod claude;
 mod codex;
 mod host;
 pub(crate) mod images;
@@ -91,10 +90,6 @@ fn prepare_launch_blocking(
 ) -> Result<LaunchPlan> {
     let presets = presets_with_environment(cfg, s, p, table, environment)?;
     network::prepare(cfg, s, p, &presets, environment)?;
-    // Before planning: read-write binds skip sources that do not exist yet.
-    if let Some(home) = dirs::home_dir() {
-        claude::prepare_state_file(&presets, &home, environment)?;
-    }
     let plan = build_plan(cfg, s, p, &presets, environment)?;
     prepare_empty_file(s)?;
     Ok(plan)

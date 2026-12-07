@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 pub const DEFAULT_BIND: &str = "127.0.0.1:7717";
 /// Global usage polling interval before provider minimums.
 pub const DEFAULT_USAGE_POLL_SECS: u64 = 120;
-/// Claude credential file, expanded when read.
+/// This computer's own Claude Code login; usage falls back to it.
 pub const DEFAULT_CLAUDE_CREDENTIALS: &str = "~/.claude/.credentials.json";
-/// Codex credential file, expanded when read.
+/// This computer's own Codex login; usage falls back to it.
 pub const DEFAULT_OPENAI_CREDENTIALS: &str = "~/.codex/auth.json";
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Daemon {
@@ -27,14 +27,16 @@ pub struct Daemon {
     /// Polling is disabled until individual rows are explicitly enabled.
     #[serde(default)]
     pub usage_items: BTreeMap<String, UsageItem>,
-    /// Credential path; reread for each request to pick up token rotation.
-    #[serde(default = "default_credentials")]
+    /// Settings-file override for the Claude login usage reads; reread per request to pick
+    /// up token rotation. Empty: the default profile's login, else this computer's.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub claude_credentials: String,
     /// Reread this key file per request; empty selects `OPENROUTER_API_KEY`.
     #[serde(default)]
     pub openrouter_key_file: String,
-    /// Codex credential path; reread per request. Credential contents stay off the API.
-    #[serde(default = "default_openai_credentials")]
+    /// Settings-file override for the Codex login usage reads; see `claude_credentials`.
+    /// Credential contents stay off the API.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub openai_credentials: String,
 
     /// Radio output preference. Empty device follows the selected backend.
@@ -88,34 +90,35 @@ fn default_usage_poll() -> u64 {
 }
 
 impl Daemon {
-    /// The Claude login to read usage with: the configured file, else the default
-    /// SlopWorld profile's once agents stopped sharing the host's.
+    /// The Claude login to read usage with: an override, else the default profile's
+    /// (the login agents use), else this computer's own.
     pub(crate) fn claude_credentials_path(&self) -> std::path::PathBuf {
-        credentials_or_profile(&self.claude_credentials, "claude")
+        credentials_path(
+            &self.claude_credentials,
+            DEFAULT_CLAUDE_CREDENTIALS,
+            "claude",
+        )
     }
 
     /// The Codex login to read usage with; see [`Self::claude_credentials_path`].
     pub(crate) fn openai_credentials_path(&self) -> std::path::PathBuf {
-        credentials_or_profile(&self.openai_credentials, "codex")
+        credentials_path(
+            &self.openai_credentials,
+            DEFAULT_OPENAI_CREDENTIALS,
+            "codex",
+        )
     }
 }
 
-fn credentials_or_profile(configured: &str, app: &str) -> std::path::PathBuf {
-    let path = std::path::PathBuf::from(super::expand(configured));
-    if path.exists() {
-        return path;
+fn credentials_path(configured: &str, host: &str, app: &str) -> std::path::PathBuf {
+    // Settings saved before profiles spell the host default out; it is no override.
+    let configured = configured.trim();
+    if !configured.is_empty() && configured != host {
+        return super::expand(configured).into();
     }
     crate::profiles::default_credentials(app)
         .filter(|profile| profile.exists())
-        .unwrap_or(path)
-}
-
-fn default_credentials() -> String {
-    DEFAULT_CLAUDE_CREDENTIALS.into()
-}
-
-fn default_openai_credentials() -> String {
-    DEFAULT_OPENAI_CREDENTIALS.into()
+        .unwrap_or_else(|| super::expand(host).into())
 }
 
 impl Default for Daemon {
@@ -125,9 +128,9 @@ impl Default for Daemon {
             token: String::new(),
             usage_poll_secs: default_usage_poll(),
             usage_items: BTreeMap::new(),
-            claude_credentials: default_credentials(),
+            claude_credentials: String::new(),
             openrouter_key_file: String::new(),
-            openai_credentials: default_openai_credentials(),
+            openai_credentials: String::new(),
             instructions: InstructionsCfg::default(),
             audio_output: AudioOutputSettings::default(),
         }
