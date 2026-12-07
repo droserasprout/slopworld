@@ -45,10 +45,6 @@ Do not read every note. User workflows live in the [book index](docs/src/SUMMARY
 
 ## Delegation
 
-Delegate only when the user clearly implies that they want you to delegate.
-
-Use `slopctl worker spawn ...` to assign work to another agent. Keep the task ID.
-Run `slopctl task wait ID` until the task ends. Do not poll `task list` or `task status`.
-Do not use short timeouts.
-For assigned work, run `task show ID`, then `task accept`, then `task progress`.
-When work ends, run `task finish` or `task fail`.
+Delegate only when the user clearly implies that they want you to delegate. How to
+delegate, take tasks, and use worktrees and the board comes from the SlopWorld briefing;
+run `slopctl prime` if it is not in your context.

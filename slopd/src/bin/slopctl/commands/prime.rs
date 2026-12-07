@@ -21,14 +21,23 @@ const CARD_LIMIT: usize = 8;
 
 const FLOW: &str = "\
 ## How work is done in SlopWorld
-- Worktrees: `slopctl worktree create --name NAME --base BRANCH`, then `slopctl worktree list` \
-and `slopctl worktree remove ID`. Do not use `git worktree` or your app's own worktree tools.
-- Delegation: hand work to another agent with `slopctl worker spawn`, rather than your app's \
-built-in subagents. Keep the task ID and run `slopctl task wait ID`; do not poll task status.
+- Worktrees: work in a worktree, never in the project's main checkout. Create one with \
+`slopctl worktree create --name NAME --base BRANCH`; remove it with `slopctl worktree remove ID`, \
+the ID from `slopctl worktree list` (if it refuses, clear ignored build output with \
+`git clean -fdX` first). Do not use `git worktree` or your app's own worktree tools. One \
+worktree may serve several related cards.
+- Delegation: hand work to another agent with `slopctl worker spawn`, not your app's \
+built-in subagents. Keep the task ID and run `slopctl task wait ID` until the task ends, \
+without short timeouts; do not poll `task list` or `task status`.
 - Assigned task: `slopctl task show`, then `slopctl task accept`. Report with `slopctl task \
 progress NOTE` and end with `slopctl task finish RESULT` or `slopctl task fail REASON`.
-- Board: read a card with `slopctl board card KEY`. Plan with `board check-add`, tick items \
-with `board check`, comment decisions and findings, and keep links current.
+- Board: read a card with `slopctl board card KEY`; take one with `slopctl board assign KEY` \
+(one assignee per card) and move it to the board's in-progress column. Plan as checklist \
+items (`board check-add`) and tick them as they land (`board check`). Link the worktree, \
+related cards and tasks as soon as they exist. Comment only what a later reader needs: \
+decisions, findings that change the plan, what was left out; no narration, no restating the \
+diff. A finding outside the card's scope is a new card. Blocked or needing a decision: \
+comment the question and move the card to the board's blocked column; do not guess.
 
 Details: `slopctl COMMAND --help`. Run `slopctl prime` again to refresh this briefing.
 ";
