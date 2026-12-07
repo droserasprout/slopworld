@@ -1,4 +1,8 @@
 use super::*;
+
+fn record(line: &[u8]) -> PaneEvent {
+    PaneEvent::decode(line).expect("pane event")
+}
 use crate::session::{AgentLifetime, SessionRole};
 
 #[tokio::test]
@@ -23,8 +27,8 @@ async fn due_output_reaches_the_screen_for_watched_and_unwatched_panes() {
         let mut events = manager.application.subscribe();
         let mut schedule = DrawSchedule::default();
         assert!(matches!(
-            handle_control_line(&emu, b"%output %1 hello"),
-            ControlLine::Output {
+            feed_event(&emu, &record(b"%output %1 hello")),
+            Fed::Output {
                 redraw_clear: false,
                 ..
             }
@@ -189,7 +193,7 @@ async fn queued_clear_reschedules_a_due_draw_until_replacement_settles() {
     tx.send(b"%output %1 \\033[H\\033[Jfirst row\n%output %1 \\015\\012partial".to_vec())
         .await
         .unwrap();
-    let mut rx = ControlLineReceiver::new(rx);
+    let mut rx = PaneOutput::from_chunks(rx);
     assert!(
         manager
             .draw_control_output("agent", &emu, &mut rx, &mut schedule)
@@ -202,8 +206,8 @@ async fn queued_clear_reschedules_a_due_draw_until_replacement_settles() {
     // Cancelling the nonblocking receive retains a split control record.
     tx.send(b" row\n".to_vec()).await.unwrap();
     assert_eq!(
-        rx.recv().await.as_deref(),
-        Some(b"%output %1 \\015\\012partial row".as_slice())
+        rx.recv().await,
+        Some(record(b"%output %1 \\015\\012partial row"))
     );
 }
 
@@ -211,22 +215,22 @@ async fn queued_clear_reschedules_a_due_draw_until_replacement_settles() {
 fn control_reader_recognizes_a_pager_clear_split_across_output_records() {
     let emu = Mutex::new(SessionEmu::new(80, 24));
     assert!(matches!(
-        handle_control_line(&emu, b"%output %1 \\033[H\\033["),
-        ControlLine::Output {
+        feed_event(&emu, &record(b"%output %1 \\033[H\\033[")),
+        Fed::Output {
             redraw_clear: false,
             ..
         }
     ));
     assert!(matches!(
-        handle_control_line(&emu, b"%output %1 Jfirst row"),
-        ControlLine::Output {
+        feed_event(&emu, &record(b"%output %1 Jfirst row")),
+        Fed::Output {
             redraw_clear: true,
             ..
         }
     ));
     assert!(matches!(
-        handle_control_line(&emu, b"%output %1 second row"),
-        ControlLine::Output {
+        feed_event(&emu, &record(b"%output %1 second row")),
+        Fed::Output {
             redraw_clear: false,
             ..
         }
@@ -526,13 +530,13 @@ async fn exit_and_eof_flush_output_received_before_the_last_draw() {
         manager.live.write().await.insert("agent".into(), row);
         let _watch = manager.watching("agent");
         let (tx, rx) = mpsc::channel(2);
-        let mut pending = vec![b"%output %1 \\033[H\\033[Jfinal output".to_vec()];
+        let mut pending = vec![record(b"%output %1 \\033[H\\033[Jfinal output")];
         if exit {
-            pending.push(b"%exit".to_vec());
+            pending.push(PaneEvent::Exit);
         }
         drop(tx);
         manager
-            .run_control_loop("agent", emu, ControlLineReceiver::new(rx), pending)
+            .run_control_loop("agent", emu, PaneOutput::from_chunks(rx), pending)
             .await;
         assert!(
             manager
@@ -630,30 +634,32 @@ async fn reattached_mirror_neither_loses_nor_repeats_output_around_its_snapshot(
     tokio::time::sleep(Duration::from_millis(100)).await;
 
     // Output keeps arriving while the snapshot is taken; the seam must be continuous.
-    let AttachedControl {
-        mut child,
-        mut lines,
+    let Subscription {
+        mut client,
+        mut output,
         snapshot,
-        pending,
+        replay,
     } = manager.attach_control(name, 20, rows).await.unwrap();
     let mut emu = SessionEmu::new(20, rows);
     seed_emulator(&mut emu, &snapshot.expect("tmux answers the capture"), rows);
     let mut replayed = 0;
-    for line in pending.into_iter() {
-        replayed += usize::from(crate::tmux::control::parse_output(&line).is_some());
-        emu.feed(&crate::tmux::control::parse_output(&line).unwrap_or_default());
-    }
-    while replayed < 3 {
-        let line = tokio::time::timeout(Duration::from_secs(5), lines.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        if let Some(bytes) = crate::tmux::control::parse_output(&line) {
+    for event in replay {
+        if let PaneEvent::Output(bytes) = event {
             replayed += 1;
             emu.feed(&bytes);
         }
     }
-    child.kill().await.unwrap();
+    while replayed < 3 {
+        let event = tokio::time::timeout(Duration::from_secs(5), output.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        if let PaneEvent::Output(bytes) = event {
+            replayed += 1;
+            emu.feed(&bytes);
+        }
+    }
+    client.stop().await.unwrap();
 
     let screen = emu.render().lines;
     let mut numbers: Vec<u64> = screen

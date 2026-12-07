@@ -1,4 +1,4 @@
-//! tmux control-mode reader attachment and transport lifetime.
+//! Pane output reader attachment and transport lifetime.
 //! The attachment caller owns failed-start cleanup, with a runtime cancellation handoff.
 //! Transport owns the handshake and child reaping; exit handling owns recovery.
 
@@ -8,7 +8,7 @@ use super::super::lifecycle::stop::{
 use super::*;
 use tokio::time::Instant;
 
-use crate::tmux::control::parse_output;
+use crate::tmux::{PaneEvent, PaneOutput, Subscription};
 use anyhow::anyhow;
 use futures::FutureExt;
 
@@ -87,16 +87,8 @@ impl Drop for PendingAttachment {
     }
 }
 
-/// Successful handshake transfers the child, its fenced snapshot and the output after it together.
-struct AttachedControl {
-    child: tokio::process::Child,
-    lines: ControlLineReceiver,
-    snapshot: Option<crate::tmux::Screen>,
-    pending: Vec<Vec<u8>>,
-}
-
-async fn reap_control_child(child: &mut tokio::process::Child, name: &str) {
-    if let Err(error) = child.kill().await {
+async fn reap_control_child(client: &mut crate::tmux::Client, name: &str) {
+    if let Err(error) = client.stop().await {
         tracing::debug!("stopping control client for {name}: {error}");
     }
 }
@@ -271,37 +263,35 @@ fn seed_emulator(e: &mut SessionEmu, cap: &crate::tmux::Screen, rows: u16) {
     e.feed(seed.as_bytes());
 }
 
-fn handle_control_line(emu: &Mutex<SessionEmu>, line: &[u8]) -> ControlLine {
-    if let Some(bytes) = parse_output(line) {
-        if let Ok(mut e) = emu.lock() {
-            e.feed(&bytes);
-            return ControlLine::Output {
-                redraw_clear: e.take_redraw_clear(),
-            };
+fn feed_event(emu: &Mutex<SessionEmu>, event: &PaneEvent) -> Fed {
+    match event {
+        PaneEvent::Output(bytes) => {
+            if let Ok(mut e) = emu.lock() {
+                e.feed(bytes);
+                return Fed::Output {
+                    redraw_clear: e.take_redraw_clear(),
+                };
+            }
+            Fed::Output {
+                redraw_clear: false,
+            }
         }
-        ControlLine::Output {
-            redraw_clear: false,
-        }
-    } else if line.starts_with(b"%exit") {
-        ControlLine::Exit
-    } else {
-        ControlLine::Ignore
+        PaneEvent::Exit => Fed::Exit,
     }
 }
 
-// Return false on exit so buffered and newly received lines stop the reader identically.
-fn process_control_line(
+// Return false on exit so replayed and newly received events stop the reader identically.
+fn process_event(
     emu: &Mutex<SessionEmu>,
-    line: &[u8],
+    event: &PaneEvent,
     schedule: &mut DrawSchedule,
     watched: bool,
 ) -> bool {
-    match handle_control_line(emu, line) {
-        ControlLine::Output { redraw_clear } => {
+    match feed_event(emu, event) {
+        Fed::Output { redraw_clear } => {
             schedule.output(Instant::now(), watched, redraw_clear);
         }
-        ControlLine::Exit => return false,
-        ControlLine::Ignore => {}
+        Fed::Exit => return false,
     }
     true
 }
@@ -477,54 +467,25 @@ impl SessionRuntime {
     }
 
     /// Prepare transport without taking lifecycle locks. Failure is reported only
-    /// after the child is reaped, so caller-owned cleanup can safely release capture.
+    /// after the client is reaped, so caller-owned cleanup can safely release capture.
     async fn attach_control(
         &self,
         name: &str,
         cols: u16,
         rows: u16,
-    ) -> Result<AttachedControl, String> {
-        let diagnostic = |error: anyhow::Error| {
-            format!(
-                "control attach {name}: {}",
-                crate::sandbox::sanitize_diagnostic(&error.to_string())
-            )
-        };
-        let (mut child, master) = self
-            .tmux
-            .control_attach(name, cols, rows)
-            .map_err(diagnostic)?;
-        let writer = master.try_clone();
-        let mut lines = spawn_control_reader(master);
-        let handshake = async {
-            let pending = wait_for_control_attach(&mut lines).await?;
-            let command = crate::tmux::Tmux::capture_command(name, crate::tmux::SCROLLBACK_LINES);
-            let mut writer = writer?;
-            tokio::task::spawn_blocking(move || {
-                use std::io::Write;
-                writer.write_all(command.as_bytes())
+    ) -> Result<Subscription, String> {
+        self.tmux
+            .subscribe(name, cols, rows)
+            .await
+            .map_err(|error| {
+                if let Some(timeout) = error.downcast_ref::<crate::tmux::AttachTimeout>() {
+                    return format!("control attach {name} {timeout}");
+                }
+                format!(
+                    "control attach {name}: {}",
+                    crate::sandbox::sanitize_diagnostic(&error.to_string())
+                )
             })
-            .await??;
-            fence_snapshot(&mut lines, pending).await
-        };
-        let handshake = match tokio::time::timeout(CONTROL_ATTACH_TIMEOUT, handshake).await {
-            Ok(result) => result.map_err(diagnostic),
-            Err(_) => Err(format!(
-                "control attach {name} did not become ready within {CONTROL_ATTACH_TIMEOUT:?}"
-            )),
-        };
-        match handshake {
-            Ok(FencedSnapshot { screen, pending }) => Ok(AttachedControl {
-                child,
-                lines,
-                snapshot: screen,
-                pending,
-            }),
-            Err(error) => {
-                reap_control_child(&mut child, name).await;
-                Err(error)
-            }
-        }
     }
 
     async fn run_control(
@@ -544,11 +505,11 @@ impl SessionRuntime {
             Some((cols, rows)) => self.attach_control(&name, cols, rows).await,
             None => Err(format!("session {name} disappeared before control attach")),
         };
-        let AttachedControl {
-            mut child,
-            lines,
+        let Subscription {
+            mut client,
+            output,
             snapshot,
-            pending,
+            replay,
         } = match attached {
             Ok(control) => control,
             Err(error) => {
@@ -569,15 +530,15 @@ impl SessionRuntime {
         // attachment. The death hook is not replayed for an already-dead pane.
         // Inspect after the handshake: later deaths will wake this attached client.
         if matches!(self.tmux.pane_exit(&name).await, Ok(Some(_))) {
-            reap_control_child(&mut child, &name).await;
+            reap_control_child(&mut client, &name).await;
         }
         // Drain queued output and perform the ordinary frame/clipboard handoff
         // even when attachment discovers an exit instead of receiving its hook.
-        self.run_control_loop(&name, emu, lines, pending).await;
+        self.run_control_loop(&name, emu, output, replay).await;
 
         // Reap before recovery so the client releases the PTY slave.
         // kill_on_drop does not wait; cleanup can race and stall Ctrl+D exit.
-        reap_control_child(&mut child, &name).await;
+        reap_control_child(&mut client, &name).await;
         self.reader_ended(name, reader_token).await;
     }
 
@@ -585,16 +546,16 @@ impl SessionRuntime {
         &self,
         name: &str,
         emu: Arc<Mutex<SessionEmu>>,
-        mut rx: ControlLineReceiver,
-        pending: Vec<Vec<u8>>,
+        mut rx: PaneOutput,
+        replay: Vec<PaneEvent>,
     ) {
         let mut watchers_changed = self.signals.watchers_changed.subscribe();
         let mut schedule = DrawSchedule::default();
         schedule.wake(Instant::now(), self.watched(name));
 
         // Replay handshake output before reading newer bytes from the transport.
-        for line in pending {
-            if !process_control_line(&emu, &line, &mut schedule, self.watched(name)) {
+        for event in replay {
+            if !process_event(&emu, &event, &mut schedule, self.watched(name)) {
                 self.flush_control_exit(name, &emu, &schedule).await;
                 return;
             }
@@ -602,9 +563,9 @@ impl SessionRuntime {
 
         loop {
             tokio::select! {
-                line = rx.recv() => match line {
-                    Some(line) => {
-                        if !process_control_line(&emu, &line, &mut schedule, self.watched(name)) {
+                event = rx.recv() => match event {
+                    Some(event) => {
+                        if !process_event(&emu, &event, &mut schedule, self.watched(name)) {
                             break;
                         }
                     }
@@ -635,7 +596,7 @@ impl SessionRuntime {
         &self,
         name: &str,
         emu: &Mutex<SessionEmu>,
-        rx: &mut ControlLineReceiver,
+        rx: &mut PaneOutput,
         schedule: &mut DrawSchedule,
     ) -> bool {
         // select! may choose an expired timer while replacement rows are ready,
@@ -643,8 +604,8 @@ impl SessionRuntime {
         // before capturing rather than publishing an avoidable partial redraw.
         for _ in 0..DRAW_DRAIN_LINES {
             match rx.recv().now_or_never() {
-                Some(Some(line)) => {
-                    if !process_control_line(emu, &line, schedule, self.watched(name)) {
+                Some(Some(event)) => {
+                    if !process_event(emu, &event, schedule, self.watched(name)) {
                         return false;
                     }
                 }

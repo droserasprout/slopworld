@@ -1,10 +1,13 @@
 //! tmux session transport and recovery metadata. `server` owns startup and readiness.
 
 mod commands;
-pub(crate) mod control;
+mod control;
 mod ncspot;
 mod server;
+mod stream;
 mod titles;
+
+pub(crate) use stream::{AttachTimeout, Client, PaneEvent, PaneOutput, Subscription};
 
 use std::collections::HashMap;
 use std::process::Stdio;
@@ -965,7 +968,7 @@ impl Tmux {
 
     /// The same snapshot as `capture`, as one control-client command line. Its two reply
     /// blocks (rows, then `display-message` metadata) feed `Screen::from_capture`.
-    pub(crate) fn capture_command(name: &str, history: u32) -> String {
+    fn capture_command(name: &str, history: u32) -> String {
         // tmux parses single quotes like a shell; `'\''` keeps a quote in the name.
         let quote = |text: &str| format!("'{}'", text.replace('\'', r"'\''"));
         let target = quote(&pane_target(name));
@@ -983,12 +986,7 @@ impl Tmux {
     /// Use a PTY so the control client's standard streams pass `isatty`.
     /// tmux detaches clients whose streams are not terminals, which would make live sessions appear stopped.
     /// Return the child to keep the connection active. `kill_on_drop` terminates it with the reader task.
-    pub fn control_attach(
-        &self,
-        name: &str,
-        cols: u16,
-        rows: u16,
-    ) -> Result<(Child, std::fs::File)> {
+    fn control_attach(&self, name: &str, cols: u16, rows: u16) -> Result<(Child, std::fs::File)> {
         #[cfg(test)]
         anyhow::ensure!(
             !self
