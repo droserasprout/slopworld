@@ -69,13 +69,8 @@ fn persisted_credentials_bind_identity_and_revocation_reaches_resolved_copies() 
 }
 
 #[test]
-fn old_grants_are_never_restored_and_absent_processes_lose_credentials() {
-    let root = crate::test_support::fixture("retired-grants");
-    fs::write(
-        root.join("grants.toml"),
-        "old grant data is deliberately not read",
-    )
-    .unwrap();
+fn absent_processes_lose_credentials() {
+    let root = crate::test_support::fixture("absent-launches");
     let mut store = CredentialStore::load_data(&root).unwrap();
     assert_eq!(store.count(), 0);
     let token = store.mint_launch("g", "identity").unwrap();

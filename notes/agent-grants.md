@@ -25,10 +25,9 @@ completion and cleanup.
 
 The CLI refuses HTTP redirects so bearer headers cannot reach another endpoint.
 
-Credentials live in `credentials.toml`, independently of the retired `grants.toml`.
-No old tokens are restored. Launch, adoption, stop/exit, and identity invalidation own
-credential lifetime. Credentials never enter saved agent records or tmux snapshots.
-Both credential stores are excluded from sandbox mounts. Store writes remain private,
+Credentials live in `credentials.toml`. Launch, adoption, stop/exit, and identity
+invalidation own credential lifetime. Credentials never enter saved agent records or
+tmux snapshots. The credential store is excluded from sandbox mounts. Store writes remain private,
 and revocation propagates to previously resolved credentials.
 `ConfigAuthority` mutates a copy under a separate persist gate, writes it on a
 blocking thread, then swaps it in, so a slow disk cannot stall auth. New tokens work

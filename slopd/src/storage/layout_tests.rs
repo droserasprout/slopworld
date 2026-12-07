@@ -72,10 +72,10 @@ async fn inline_workspace_is_rejected_and_settings_bytes_are_retained() {
 }
 
 #[tokio::test]
-async fn colocated_config_and_data_roots_accept_grants() {
+async fn colocated_config_and_data_roots_accept_credentials() {
     let f = Fixture::new();
     let binding = StorageBinding::new(&f.root, &f.root, &f.root.join("settings.toml")).unwrap();
-    crate::paths::write_private_toml(&binding.data.join("grants.toml"), "grants=[]\n").unwrap();
+    crate::paths::write_private_toml(&binding.data.join("credentials.toml"), "").unwrap();
     load(&binding).await.unwrap();
 }
 

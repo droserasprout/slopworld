@@ -131,7 +131,7 @@ pub struct CredentialStore {
 impl CredentialStore {
     #[cfg(test)]
     pub fn load(config: &Path) -> Result<Self> {
-        Self::load_path(config.with_file_name("grants.toml"))
+        Self::load_path(config.with_file_name("credentials.toml"))
     }
 
     pub(crate) fn load_data(data: &Path) -> Result<Self> {

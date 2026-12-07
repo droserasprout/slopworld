@@ -51,7 +51,8 @@ async fn initialization_retains_loaded_records_and_prunes_credentials_after_reco
     // Seed current stores directly; initialization must not depend on a converter.
     let data = crate::paths::data_root();
     seed_startup_records(&cfg, &path, &data);
-    std::fs::rename(path.with_file_name("grants.toml"), data.join("grants.toml")).unwrap();
+    // Credentials are never restored across a restart.
+    std::fs::remove_file(path.with_file_name("credentials.toml")).unwrap();
     let binding = crate::storage::target::StorageBinding::resolved(&path).unwrap();
     let loaded = crate::storage::layout::load(&binding).await.unwrap();
     let kept_path = data

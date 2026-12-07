@@ -70,10 +70,6 @@ pub(crate) fn protected_paths() -> Vec<(&'static str, PathBuf)> {
         ),
         ("task records", crate::paths::data_root().join("tasks")),
         (
-            "scoped grants",
-            crate::paths::data_root().join("grants.toml"),
-        ),
-        (
             "agent credentials",
             crate::paths::data_root().join("credentials.toml"),
         ),
