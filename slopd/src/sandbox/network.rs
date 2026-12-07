@@ -43,6 +43,7 @@ pub(super) fn prepare(
     // Use the same saved preset definitions for preparation and launch-plan construction.
     // A preset can change from private copies to shared mounts.
     // Different tables can leave a session without either the initial copy or the shared mount.
+    crate::profiles::prepare(s, presets, environment)?;
     for pr in presets {
         for path in &pr.private {
             let host = environment.expand(path);
@@ -53,10 +54,13 @@ pub(super) fn prepare(
             if std::fs::symlink_metadata(&copy).is_ok() {
                 continue;
             }
-            match std::fs::symlink_metadata(&host) {
+            // Inside a profile path, the agent's copy starts from the profile, not the host.
+            let source = crate::profiles::seed_source(s, presets, environment, &host)
+                .unwrap_or_else(|| host.clone());
+            match std::fs::symlink_metadata(&source) {
                 Ok(_) => {
                     tracing::info!("session {:?} gets its own {host}", s.name);
-                    seed_into(pr, &host, &copy, environment)?;
+                    seed_into(pr, &source, &copy, environment)?;
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                     // Nothing to seed from, but the path is still private: mount an empty

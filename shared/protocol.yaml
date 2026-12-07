@@ -332,6 +332,25 @@ http:
       path: "/api/presets/:kind/:name/copy"
       methods: [POST]
       scope: root
+    profiles:
+      protobuf:
+        GET: [Empty, ProfilesReply]
+        POST: [CreateProfileReq, Ack]
+      path: "/api/profiles"
+      methods: [GET, POST]
+      scope: root
+    profile:
+      protobuf:
+        DELETE: [Empty, Ack]
+      path: "/api/profiles/:app/:name"
+      methods: [DELETE]
+      scope: root
+    profile_import:
+      protobuf:
+        POST: [Empty, Ack]
+      path: "/api/profiles/:app/:name/import"
+      methods: [POST]
+      scope: root
     config:
       protobuf:
         GET: [Empty, ConfigResult]

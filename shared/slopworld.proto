@@ -111,6 +111,8 @@ message SessionConfig {
   repeated string sandbox = 8;
   // Sandbox switches this agent overrides, by switch id; absent follows Defaults.allow.
   map<string, bool> allow = 25;
+  // The app profile this agent uses; empty means "default".
+  optional string profile = 26;
   optional bool persistent_tmp = 10;
   optional string network = 11;
   DnsConfig dns = 12;
@@ -310,6 +312,8 @@ message SandboxPreset {
   repeated string hide = 19;
   // Host variables the sandbox does not inherit; `*` matches any run of characters.
   repeated string hide_env = 20;
+  // Home paths taken from the agent's SlopWorld profile instead of the host.
+  repeated string profile = 21;
 }
 
 message CommandPreset {
@@ -645,6 +649,40 @@ message FileActionReq {
 
 message CopyPresetReq {
   optional string name = 1;
+}
+
+// An app whose agents read their configuration from a SlopWorld profile.
+message ProfileApp {
+  string name = 1;
+  string label = 2;
+  // Home paths a profile replaces, as the app preset lists them.
+  repeated string paths = 3;
+}
+
+// A named copy of an app's configuration home.
+message AgentProfile {
+  string app = 1;
+  string name = 2;
+  string path = 3;
+  bool logged_in = 4;
+  uint64 modified = 5;
+  // Configured agents that use it, and those running now.
+  repeated string used_by = 6;
+  repeated string running = 7;
+}
+
+message ProfilesReply {
+  string dir = 1;
+  string default_name = 2;
+  repeated ProfileApp apps = 3;
+  repeated AgentProfile profiles = 4;
+}
+
+message CreateProfileReq {
+  string app = 1;
+  string name = 2;
+  // Copy this computer's configuration in; logins and transcripts are never copied.
+  bool from_host = 3;
 }
 
 message ReplaceConfigRequest {

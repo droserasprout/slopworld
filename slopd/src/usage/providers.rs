@@ -210,7 +210,7 @@ impl From<PollErr> for ProviderError {
 pub(super) type ProviderPipeline = fn(&crate::config::Daemon) -> Result<Snapshot, ProviderError>;
 
 pub(super) fn poll_anthropic(d: &crate::config::Daemon) -> Result<Snapshot, ProviderError> {
-    let path = PathBuf::from(crate::config::expand(&d.claude_credentials));
+    let path = d.claude_credentials_path();
     let creds = read_anthropic_creds(&path)?;
     let (body, fetched_ms) = super::anthropic_cache::fetch(&creds)?;
     Ok(super::parsing::parse_at(&body, creds.plan, fetched_ms))
@@ -223,7 +223,7 @@ pub(super) fn poll_openrouter(d: &crate::config::Daemon) -> Result<Snapshot, Pro
 }
 
 pub(super) fn poll_openai(d: &crate::config::Daemon) -> Result<Snapshot, ProviderError> {
-    let path = PathBuf::from(crate::config::expand(&d.openai_credentials));
+    let path = d.openai_credentials_path();
     let creds = read_openai_creds(&path)?;
     let body = fetch_openai_usage(&creds)?;
     Ok(super::parsing::parse_openai(&body))

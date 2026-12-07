@@ -8,7 +8,6 @@ use super::publication::{merge, report_poll};
 use super::rows::provider_enabled;
 use super::schedule::{Poller, filter_snapshot};
 use std::{
-    path::PathBuf,
     time::{Duration, Instant, SystemTime},
 };
 
@@ -41,7 +40,7 @@ fn watch_anthropic_stamp(
     anthropic_creds_stamp: &mut Option<Option<SystemTime>>,
     now: Instant,
 ) {
-    let creds_path = PathBuf::from(crate::config::expand(&d.claude_credentials));
+    let creds_path = d.claude_credentials_path();
     let stamp = std::fs::metadata(&creds_path)
         .and_then(|md| md.modified())
         .ok();

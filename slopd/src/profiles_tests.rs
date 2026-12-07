@@ -1,0 +1,118 @@
+use super::*;
+use crate::config::SessionCfg;
+
+/// An isolated run with its own home directory.
+fn isolated_home() -> Option<PathBuf> {
+    let root = crate::test_support::isolated_with_env(|command, root| {
+        std::fs::create_dir_all(root.join("home")).unwrap();
+        command.env("HOME", root.join("home"));
+    })?;
+    Some(root.join("home"))
+}
+
+fn write(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+#[test]
+fn names_are_one_plain_component() {
+    for good in ["default", "work-2", "a_b.c"] {
+        assert!(check_name(good).is_ok(), "{good}");
+    }
+    for bad in ["", ".hidden", "../up", "a/b", "sp ace"] {
+        assert!(check_name(bad).is_err(), "{bad}");
+    }
+    assert!(dir("vim", "default").is_err());
+}
+
+#[test]
+fn an_empty_profile_has_every_path_and_no_login() {
+    let Some(home) = isolated_home() else { return };
+    let table = Table::builtins();
+    create(&table, "claude", "default", false).unwrap();
+    let profile = dir("claude", "default").unwrap();
+    assert!(profile.join(".claude").is_dir());
+    assert_eq!(std::fs::read_to_string(profile.join(".claude.json")).unwrap(), "{}");
+    let listed = list(&table);
+    assert_eq!(listed.len(), 1);
+    assert!(!listed[0].logged_in);
+    assert!(create(&table, "claude", "default", false).is_err());
+    assert!(!home.join(".claude").exists(), "the host's own home is untouched");
+}
+
+#[test]
+fn import_copies_configuration_but_never_logins_transcripts_or_databases() {
+    let Some(home) = isolated_home() else { return };
+    write(&home.join(".claude/settings.json"), r#"{"model":"x"}"#);
+    write(&home.join(".claude/skills/a/SKILL.md"), "skill");
+    write(&home.join(".claude/.credentials.json"), "host login");
+    write(&home.join(".claude/projects/p/t.jsonl"), "transcript");
+    write(&home.join(".claude/history.jsonl"), "history");
+    write(
+        &home.join(".claude.json"),
+        r#"{"mcpServers":{"m":{}},"projects":{"/x":{}},"userID":"u"}"#,
+    );
+    write(&home.join(".codex/config.toml"), "model = 'x'");
+    write(&home.join(".codex/auth.json"), "host login");
+    write(&home.join(".codex/state_5.sqlite"), "db");
+    let table = Table::builtins();
+    create(&table, "claude", "work", false).unwrap();
+    let profile = dir("claude", "work").unwrap();
+    // The profile's own login survives a re-import.
+    write(&profile.join(".claude/.credentials.json"), "profile login");
+    import(&table, "claude", "work").unwrap();
+    assert!(profile.join(".claude/settings.json").is_file());
+    assert!(profile.join(".claude/skills/a/SKILL.md").is_file());
+    assert!(!profile.join(".claude/projects").exists());
+    assert!(!profile.join(".claude/history.jsonl").exists());
+    assert_eq!(
+        std::fs::read_to_string(profile.join(".claude/.credentials.json")).unwrap(),
+        "profile login"
+    );
+    let state: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(profile.join(".claude.json")).unwrap())
+            .unwrap();
+    assert!(state.get("mcpServers").is_some());
+    assert!(state.get("projects").is_none() && state.get("userID").is_none());
+
+    create(&table, "codex", "default", true).unwrap();
+    let codex = dir("codex", "default").unwrap();
+    assert!(codex.join(".codex/config.toml").is_file());
+    assert!(!codex.join(".codex/auth.json").exists());
+    assert!(!codex.join(".codex/state_5.sqlite").exists());
+}
+
+#[test]
+fn an_agent_mounts_its_chosen_profile_and_refuses_a_missing_one() {
+    let Some(home) = isolated_home() else { return };
+    let table = Table::builtins();
+    let claude = table.sandbox("claude").unwrap();
+    let environment = crate::desktop::Environment::inherited();
+    let session = SessionCfg {
+        profile: "work".into(),
+        ..Default::default()
+    };
+    let error = binds(&session, &[claude], &environment).unwrap_err().to_string();
+    assert!(error.contains("\"work\""), "{error}");
+    create(&table, "claude", "work", false).unwrap();
+    let mounts = binds(&session, &[claude], &environment).unwrap();
+    let profile = dir("claude", "work").unwrap();
+    assert_eq!(
+        mounts,
+        [
+            (
+                profile.join(".claude").to_string_lossy().into_owned(),
+                home.join(".claude").to_string_lossy().into_owned()
+            ),
+            (
+                profile.join(".claude.json").to_string_lossy().into_owned(),
+                home.join(".claude.json").to_string_lossy().into_owned()
+            ),
+        ]
+    );
+    // An agent naming no profile uses the default one.
+    assert!(binds(&SessionCfg::default(), &[claude], &environment).is_err());
+    delete("claude", "work").unwrap();
+    assert!(binds(&session, &[claude], &environment).is_err());
+}

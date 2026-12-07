@@ -87,6 +87,29 @@ fn default_usage_poll() -> u64 {
     DEFAULT_USAGE_POLL_SECS
 }
 
+impl Daemon {
+    /// The Claude login to read usage with: the configured file, else the default
+    /// SlopWorld profile's once agents stopped sharing the host's.
+    pub(crate) fn claude_credentials_path(&self) -> std::path::PathBuf {
+        credentials_or_profile(&self.claude_credentials, "claude")
+    }
+
+    /// The Codex login to read usage with; see [`Self::claude_credentials_path`].
+    pub(crate) fn openai_credentials_path(&self) -> std::path::PathBuf {
+        credentials_or_profile(&self.openai_credentials, "codex")
+    }
+}
+
+fn credentials_or_profile(configured: &str, app: &str) -> std::path::PathBuf {
+    let path = std::path::PathBuf::from(super::expand(configured));
+    if path.exists() {
+        return path;
+    }
+    crate::profiles::default_credentials(app)
+        .filter(|profile| profile.exists())
+        .unwrap_or(path)
+}
+
 fn default_credentials() -> String {
     DEFAULT_CLAUDE_CREDENTIALS.into()
 }

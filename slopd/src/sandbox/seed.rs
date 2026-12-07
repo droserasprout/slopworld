@@ -114,6 +114,11 @@ fn copy_selected(
     Ok(())
 }
 
+/// Copy a tree without following links, leaving out `skip`; existing files are overwritten.
+pub(crate) fn copy_tree(from: &Path, to: &Path, skip: &[PathBuf]) -> Result<()> {
+    seed(from, to, skip, 0)
+}
+
 fn seed(from: &Path, to: &Path, skip: &[PathBuf], depth: usize) -> Result<()> {
     let Some(meta) = metadata(from)? else {
         return Ok(());

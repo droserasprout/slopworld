@@ -82,6 +82,10 @@ pub struct SandboxPreset {
     /// Agent writes to these copies do not change host state. See `sandbox::private_binds`.
     #[serde(default)]
     pub private: Vec<String>,
+    /// Home paths an app keeps its configuration in. Each agent gets them from its chosen
+    /// SlopWorld profile instead of the host (`profiles`), so agents never change the host's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profile: Vec<String>,
     /// Paths to copy into a new `private` directory.
     /// The daemon copies top-level files, such as credentials, automatically.
     /// This list selects subdirectories or individual files.

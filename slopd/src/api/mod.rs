@@ -57,6 +57,7 @@ pub(super) fn parse_session(value: Value) -> Result<crate::config::SessionCfg, A
             "args",
             "sandbox",
             "allow",
+            "profile",
             "persistent_tmp",
             "network",
             "dns",

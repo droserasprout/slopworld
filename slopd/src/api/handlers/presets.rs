@@ -60,6 +60,7 @@ pub(crate) fn sandbox_json(
         "rw": p.rw,
         "dev": p.dev,
         "private": p.private,
+        "profile": p.profile,
         "seed": p.seed,
         "skip": p.skip,
         "shared": p.shared,

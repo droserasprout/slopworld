@@ -26,6 +26,7 @@ pub(super) const AGENT: &[&str] = &[
     "args",
     "sandbox",
     "allow",
+    "profile",
     "persistent_tmp",
     "network",
     "dns",

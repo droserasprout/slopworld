@@ -25,6 +25,7 @@ mod music;
 mod paths;
 mod perf;
 mod presets;
+mod profiles;
 mod process;
 mod prompt;
 mod request_timing;

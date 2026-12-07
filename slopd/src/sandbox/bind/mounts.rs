@@ -121,6 +121,11 @@ pub(super) fn push_private_binds(
     a: &mut Vec<String>,
     bind: &BindContext<'_>,
 ) -> anyhow::Result<()> {
+    // App profiles replace the host's configuration first; private copies may sit inside them.
+    for (source, host) in crate::profiles::binds(bind.s, bind.presets, bind.environment)? {
+        push_args(a, &["--bind", &source, &host]);
+    }
+
     // Mount private copies after preset and project mounts.
     // Each copy hides earlier mounts at the same target and blocks access to the original.
     for (copy, host) in private_bind_paths(bind.s, bind.presets, bind.environment)? {

@@ -12,6 +12,7 @@ mod observe;
 mod paths;
 mod plan;
 mod seed;
+pub(crate) use seed::copy_tree;
 mod state;
 
 use std::path::Path;

@@ -358,6 +358,12 @@ pub(crate) fn validate_config(cfg: &Config) -> Result<()> {
             anyhow::bail!("{owner} names an unknown sandbox switch {id:?}.");
         }
     }
+    for s in &cfg.sessions {
+        if !s.profile.is_empty() {
+            crate::profiles::check_name(&s.profile)
+                .with_context(|| format!("agent {:?} profile {:?}", s.name, s.profile))?;
+        }
+    }
     let max_poll = crate::config::MAX_USAGE_POLL_SECS;
     for (field, seconds) in std::iter::once(("usage_poll_secs", Some(cfg.daemon.usage_poll_secs)))
         .chain(

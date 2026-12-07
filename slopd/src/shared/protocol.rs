@@ -58,6 +58,9 @@ pub(crate) mod routes {
     pub(crate) const PRESETS: &str = "/api/presets";
     pub(crate) const PRESET: &str = "/api/presets/:kind/:name";
     pub(crate) const PRESET_COPY: &str = "/api/presets/:kind/:name/copy";
+    pub(crate) const PROFILES: &str = "/api/profiles";
+    pub(crate) const PROFILE: &str = "/api/profiles/:app/:name";
+    pub(crate) const PROFILE_IMPORT: &str = "/api/profiles/:app/:name/import";
     pub(crate) const CONFIG: &str = "/api/config";
     pub(crate) const CONFIG_PATCH: &str = "/api/config/patch";
     pub(crate) const USAGE: &str = "/api/usage";

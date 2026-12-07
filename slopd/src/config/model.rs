@@ -103,6 +103,9 @@ pub struct SessionCfg {
     /// Sandbox switches this agent turns on or off; an absent switch follows the global setting.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub allow: std::collections::BTreeMap<String, bool>,
+    /// The SlopWorld app profile this agent uses; empty means `default`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub profile: String,
     /// Give this agent a durable, private `/tmp` instead of the sandbox's per-run tmpfs.
     #[serde(default, skip_serializing_if = "is_false")]
     pub persistent_tmp: bool,
@@ -193,6 +196,7 @@ impl Default for SessionCfg {
             args: None,
             sandbox: Vec::new(),
             allow: Default::default(),
+            profile: String::new(),
             persistent_tmp: false,
             network: NetworkMode::default(),
             dns: DnsConfig::default(),

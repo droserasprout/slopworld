@@ -1,0 +1,416 @@
+//! SlopWorld's own app profiles: named copies of an agent CLI's configuration home.
+//!
+//! An app preset lists its profile paths (`~/.claude`, `~/.claude.json`); each agent of that
+//! app gets the paths of its chosen profile mounted over them, so agents never share the
+//! host's own configuration. Hooks and MCP servers an agent adds stay inside SlopWorld.
+//! A profile lives under `<data>/profiles/<app>/<name>/`, laid out like a home directory.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use serde::Serialize;
+
+use crate::presets::{SandboxPreset, Table};
+
+/// The profile an agent uses when it names none.
+pub(crate) const DEFAULT: &str = "default";
+
+/// What SlopWorld knows about an app with profiles.
+pub(crate) struct App {
+    pub(crate) name: &'static str,
+    pub(crate) label: &'static str,
+    /// The login, relative to the profile directory.
+    pub(crate) credentials: &'static str,
+    /// Import never copies these, relative to the home directory: logins, transcripts,
+    /// history and per-machine state.
+    pub(crate) never_import: &'static [&'static str],
+    /// Keys of a JSON state file worth importing; the rest is per-machine state.
+    pub(crate) state_keys: &'static [(&'static str, &'static [&'static str])],
+}
+
+pub(crate) const APPS: &[App] = &[
+    App {
+        name: "claude",
+        label: "Claude Code",
+        credentials: ".claude/.credentials.json",
+        never_import: &[
+            ".claude/.credentials.json",
+            ".claude/projects",
+            ".claude/sessions",
+            ".claude/session-env",
+            ".claude/shell-snapshots",
+            ".claude/file-history",
+            ".claude/paste-cache",
+            ".claude/todos",
+            ".claude/backups",
+            ".claude/cache",
+            ".claude/statsig",
+            ".claude/ide",
+            ".claude/debug",
+            ".claude/history.jsonl",
+            ".claude/.last-cleanup",
+        ],
+        state_keys: &[(
+            ".claude.json",
+            &[
+                "mcpServers",
+                "hasCompletedOnboarding",
+                "lastOnboardingVersion",
+                "lastReleaseNotesSeen",
+            ],
+        )],
+    },
+    App {
+        name: "codex",
+        label: "Codex",
+        credentials: ".codex/auth.json",
+        never_import: &[
+            ".codex/auth.json",
+            ".codex/sessions",
+            ".codex/archived_sessions",
+            ".codex/log",
+            ".codex/history.jsonl",
+            ".codex/.tmp",
+            ".codex/tmp",
+            ".codex/cache",
+            ".codex/installation_id",
+            ".codex/version.json",
+        ],
+        state_keys: &[],
+    },
+];
+
+pub(crate) fn app(name: &str) -> Option<&'static App> {
+    APPS.iter().find(|app| app.name == name)
+}
+
+pub(crate) fn root() -> PathBuf {
+    crate::paths::data_root().join("profiles")
+}
+
+/// A profile name: one path component a person can type.
+pub(crate) fn check_name(name: &str) -> Result<()> {
+    anyhow::ensure!(
+        !name.is_empty()
+            && name.len() <= 64
+            && !name.starts_with('.')
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')),
+        "A profile name uses letters, digits, '-', '_' and '.', and does not start with '.'."
+    );
+    Ok(())
+}
+
+/// The profile an agent asked for, or the default one.
+pub(crate) fn name_of(s: &crate::config::SessionCfg) -> &str {
+    let name = s.profile.trim();
+    if name.is_empty() { DEFAULT } else { name }
+}
+
+pub(crate) fn dir(app: &str, name: &str) -> Result<PathBuf> {
+    anyhow::ensure!(self::app(app).is_some(), "{app:?} has no profiles.");
+    check_name(name)?;
+    Ok(root().join(app).join(name))
+}
+
+/// Where a home path lives inside a profile directory.
+pub(crate) fn path_in(profile: &Path, host: &str) -> Result<PathBuf> {
+    let home = dirs::home_dir().context("no home directory")?;
+    let rel = Path::new(host)
+        .strip_prefix(&home)
+        .with_context(|| format!("profile path {host} is not in the home directory"))?;
+    anyhow::ensure!(
+        rel.components()
+            .all(|part| matches!(part, std::path::Component::Normal(_))),
+        "profile path {host} must be a plain path"
+    );
+    Ok(profile.join(rel))
+}
+
+/// A profile path whose name has an extension (`.claude.json`) is a file; others are directories.
+fn is_file(host: &str) -> bool {
+    Path::new(host).extension().is_some()
+}
+
+/// The app presets that declare profile paths, in catalog order.
+pub(crate) fn presets(table: &Table) -> impl Iterator<Item = &SandboxPreset> {
+    table
+        .sandbox
+        .iter()
+        .filter(|preset| !preset.profile.is_empty() && app(&preset.name).is_some())
+}
+
+fn expanded(preset: &SandboxPreset, environment: &crate::desktop::Environment) -> Vec<String> {
+    preset
+        .profile
+        .iter()
+        .map(|raw| environment.expand(raw))
+        .filter(|path| !path.is_empty())
+        .collect()
+}
+
+/// Mounts for a launch: each profile path of each app preset, from the agent's profile.
+/// Shallow paths first, so a file inside a profile directory lands on top of it.
+pub(crate) fn binds(
+    s: &crate::config::SessionCfg,
+    presets: &[&SandboxPreset],
+    environment: &crate::desktop::Environment,
+) -> Result<Vec<(String, String)>> {
+    let mut out = Vec::new();
+    for preset in presets
+        .iter()
+        .filter(|preset| !preset.profile.is_empty())
+    {
+        let Some(app) = app(&preset.name) else {
+            continue;
+        };
+        let name = name_of(s);
+        let profile = dir(app.name, name)?;
+        anyhow::ensure!(
+            profile.is_dir(),
+            "The {} profile {name:?} does not exist. Create it in Settings › Storage, empty or imported from this computer.",
+            app.label
+        );
+        for host in expanded(preset, environment) {
+            let source = path_in(&profile, &host)?;
+            out.push((source.to_string_lossy().into_owned(), host));
+        }
+    }
+    out.sort_by_key(|(_, host)| Path::new(host).components().count());
+    Ok(out)
+}
+
+/// Launch only: make the profile's paths exist, so a mount never falls back to the
+/// sandbox's throwaway home. A JSON file starts as `{}`, which the CLIs accept as empty.
+pub(crate) fn prepare(
+    s: &crate::config::SessionCfg,
+    presets: &[&SandboxPreset],
+    environment: &crate::desktop::Environment,
+) -> Result<()> {
+    for (source, host) in binds(s, presets, environment)? {
+        create_entry(Path::new(&source), &host)?;
+    }
+    Ok(())
+}
+
+fn create_entry(source: &Path, host: &str) -> Result<()> {
+    if std::fs::symlink_metadata(source).is_ok() {
+        return Ok(());
+    }
+    if let Some(parent) = source.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    if is_file(host) {
+        let empty = if host.ends_with(".json") { "{}" } else { "" };
+        std::fs::write(source, empty).with_context(|| format!("creating {}", source.display()))
+    } else {
+        std::fs::create_dir_all(source).with_context(|| format!("creating {}", source.display()))
+    }
+}
+
+/// The profile copy a private path inside a profile path is seeded from, so an agent's own
+/// transcripts start from the profile rather than from the host.
+pub(crate) fn seed_source(
+    s: &crate::config::SessionCfg,
+    presets: &[&SandboxPreset],
+    environment: &crate::desktop::Environment,
+    host: &str,
+) -> Option<String> {
+    let binds = binds(s, presets, environment).ok()?;
+    binds.iter().rev().find_map(|(source, root)| {
+        let rel = Path::new(host).strip_prefix(root).ok()?;
+        Some(Path::new(source).join(rel).to_string_lossy().into_owned())
+    })
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct Profile {
+    pub(crate) app: String,
+    pub(crate) name: String,
+    pub(crate) path: String,
+    pub(crate) logged_in: bool,
+    pub(crate) modified: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct AppInfo {
+    pub(crate) name: String,
+    pub(crate) label: String,
+    pub(crate) paths: Vec<String>,
+}
+
+pub(crate) fn apps(table: &Table) -> Vec<AppInfo> {
+    presets(table)
+        .filter_map(|preset| {
+            let app = app(&preset.name)?;
+            Some(AppInfo {
+                name: app.name.into(),
+                label: app.label.into(),
+                paths: preset.profile.clone(),
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn list(table: &Table) -> Vec<Profile> {
+    let mut out = Vec::new();
+    for info in apps(table) {
+        let Some(app) = app(&info.name) else { continue };
+        let Ok(entries) = std::fs::read_dir(root().join(app.name)) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if check_name(&name).is_err() || !entry.path().is_dir() {
+                continue;
+            }
+            let modified = entry
+                .metadata()
+                .and_then(|meta| meta.modified())
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |since| since.as_secs());
+            out.push(Profile {
+                app: app.name.into(),
+                logged_in: entry.path().join(app.credentials).is_file(),
+                path: entry.path().to_string_lossy().into_owned(),
+                name,
+                modified,
+            });
+        }
+    }
+    out.sort_by(|a, b| (&a.app, &a.name).cmp(&(&b.app, &b.name)));
+    out
+}
+
+/// A new profile, empty or with this computer's configuration copied in.
+pub(crate) fn create(table: &Table, app_name: &str, name: &str, from_host: bool) -> Result<()> {
+    let preset = preset_of(table, app_name)?;
+    let profile = dir(app_name, name)?;
+    anyhow::ensure!(
+        std::fs::symlink_metadata(&profile).is_err(),
+        "A profile named {name:?} already exists."
+    );
+    std::fs::create_dir_all(&profile)?;
+    let environment = crate::desktop::Environment::inherited();
+    for host in expanded(preset, &environment) {
+        create_entry(&path_in(&profile, &host)?, &host)?;
+    }
+    if from_host {
+        import(table, app_name, name)?;
+    }
+    Ok(())
+}
+
+fn preset_of<'a>(table: &'a Table, app_name: &str) -> Result<&'a SandboxPreset> {
+    presets(table)
+        .find(|preset| preset.name == app_name)
+        .with_context(|| format!("{app_name:?} has no profiles."))
+}
+
+/// Copy this computer's configuration into a profile: settings, instructions, skills,
+/// plugins and MCP servers. Logins, transcripts and history are never copied, and the
+/// profile's own login stays. Files are rewritten in place, so running agents keep
+/// their mounts.
+pub(crate) fn import(table: &Table, app_name: &str, name: &str) -> Result<()> {
+    let preset = preset_of(table, app_name)?;
+    let app = app(app_name).context("unknown app")?;
+    let profile = dir(app_name, name)?;
+    anyhow::ensure!(profile.is_dir(), "The profile {name:?} does not exist.");
+    let home = dirs::home_dir().context("no home directory")?;
+    let skip: Vec<PathBuf> = app
+        .never_import
+        .iter()
+        .map(|rel| home.join(rel))
+        .collect();
+    let environment = crate::desktop::Environment::inherited();
+    for host in expanded(preset, &environment) {
+        let target = path_in(&profile, &host)?;
+        let rel = Path::new(&host).strip_prefix(&home)?.to_string_lossy().into_owned();
+        if let Some((_, keys)) = app.state_keys.iter().find(|(file, _)| *file == rel) {
+            merge_state(Path::new(&host), &target, keys)?;
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(&host) else {
+            continue;
+        };
+        if !meta.is_dir() {
+            continue;
+        }
+        let mut skip = skip.clone();
+        // Databases hold per-machine state, conversations and memories.
+        for entry in std::fs::read_dir(&host)?.flatten() {
+            if entry.file_name().to_string_lossy().contains(".sqlite") {
+                skip.push(entry.path());
+            }
+        }
+        crate::sandbox::copy_tree(Path::new(&host), &target, &skip)
+            .with_context(|| format!("importing {host}"))?;
+    }
+    Ok(())
+}
+
+/// Copy only `keys` of a JSON state file into the profile's copy, keeping its other keys.
+fn merge_state(host: &Path, target: &Path, keys: &[&str]) -> Result<()> {
+    let Ok(text) = std::fs::read_to_string(host) else {
+        return Ok(());
+    };
+    let source: serde_json::Value = serde_json::from_str(&text)
+        .with_context(|| format!("reading {}", host.display()))?;
+    let mut merged: serde_json::Map<String, serde_json::Value> = std::fs::read_to_string(target)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    for key in keys {
+        if let Some(value) = source.get(*key) {
+            merged.insert((*key).to_string(), value.clone());
+        }
+    }
+    let text = serde_json::to_string_pretty(&merged)?;
+    // In place: a running agent's mount keeps this inode.
+    std::fs::write(target, text).with_context(|| format!("writing {}", target.display()))
+}
+
+/// Delete a profile. Agents choosing it cannot start until it exists again.
+pub(crate) fn delete(app_name: &str, name: &str) -> Result<()> {
+    let profile = dir(app_name, name)?;
+    anyhow::ensure!(profile.is_dir(), "The profile {name:?} does not exist.");
+    std::fs::remove_dir_all(&profile).with_context(|| format!("deleting {}", profile.display()))
+}
+
+/// The apps with profiles an agent runs, by its resolved sandbox presets.
+pub(crate) fn apps_of(
+    cfg: &crate::config::Config,
+    s: &crate::config::SessionCfg,
+    table: &Table,
+) -> Vec<&'static str> {
+    cfg.sandbox_in(s, table)
+        .iter()
+        .filter_map(|name| table.sandbox(name))
+        .filter(|preset| !preset.profile.is_empty())
+        .filter_map(|preset| app(&preset.name).map(|app| app.name))
+        .collect()
+}
+
+/// The configured agents on each profile: `(app, profile, agent)`.
+pub(crate) fn users(cfg: &crate::config::Config, table: &Table) -> Vec<(&'static str, String, String)> {
+    cfg.sessions
+        .iter()
+        .flat_map(|s| {
+            apps_of(cfg, s, table)
+                .into_iter()
+                .map(|app| (app, name_of(s).to_string(), s.name.clone()))
+        })
+        .collect()
+}
+
+/// The default profile's login for an app, for readers that find no configured one.
+pub(crate) fn default_credentials(app_name: &str) -> Option<PathBuf> {
+    let app = app(app_name)?;
+    Some(root().join(app.name).join(DEFAULT).join(app.credentials))
+}
+
+#[cfg(test)]
+#[path = "profiles_tests.rs"]
+mod tests;

@@ -1,20 +1,20 @@
-# Claude Code configuration, credentials, skills, plugins, and MCP servers are
-# shared with the host and every Claude agent. A login refreshed on the host or in
-# any agent reaches all of them, and configuration edits apply everywhere.
+# Claude Code configuration, credentials, skills, plugins, and MCP servers come from
+# the agent's SlopWorld profile (Settings > Storage), never from the host's own
+# ~/.claude. Agents on one profile share its login and configuration.
 #
 # Trade-off: settings hooks and MCP servers are commands. An agent that edits them
-# runs code in other agents and in host Claude Code outside the sandbox.
+# runs code in the other agents on its profile, inside their sandboxes.
 #
 # Transcripts stay private per agent so `/resume` and auto-resume pick this agent's
 # conversation and agents cannot read each other's transcripts.
 [[sandbox]]
 name = "claude"
-description = "Claude Code configuration and credentials shared with the host; private transcripts"
-warning_level = "host_control"
-escapes = "Agents can change Claude Code hooks and MCP servers, which run in other agents and in host Claude Code"
-# Re-exposes what hide-agents hides. Claude Code rewrites ~/.claude.json in place when it
-# is a bind mount; launch creates it as `{}` when missing (`sandbox/claude.rs`).
-rw = ["~/.claude", "~/.claude.json"]
+description = "Claude Code configuration and login from a SlopWorld profile; private transcripts"
+warning_level = "sensitive"
+escapes = "Agents on one profile can change its Claude Code hooks and MCP servers, which run in the other agents on it"
+# Claude Code rewrites ~/.claude.json in place when it is a bind mount; a new profile
+# starts it as `{}`.
+profile = ["~/.claude", "~/.claude.json"]
 # Claude Code stores temporary work in /tmp/claude-0/; keep it across restarts.
 private = ["~/.claude/projects", "/tmp/claude-0"]
 env = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]

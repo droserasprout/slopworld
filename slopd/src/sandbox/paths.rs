@@ -85,6 +85,7 @@ pub(crate) fn protected_paths() -> Vec<(&'static str, PathBuf)> {
         ("daemon endpoint file and token", crate::endpoint::path()),
         ("the preset files", Table::dir()),
         ("session private state", state_root()),
+        ("app profiles", crate::profiles::root()),
     ]
 }
 
@@ -298,6 +299,7 @@ fn validate_preset_paths(
         ("cache", p.cache.as_slice()),
         ("device", p.dev.as_slice()),
         ("private", p.private.as_slice()),
+        ("profile", p.profile.as_slice()),
         ("seed", p.seed.as_slice()),
         ("skip", p.skip.as_slice()),
         ("shared", p.shared.as_slice()),
@@ -321,8 +323,16 @@ fn validate_preset_paths(
                         p.name
                     );
                 }
+                if kind == "profile" {
+                    let home = dirs::home_dir().unwrap_or_default();
+                    anyhow::ensure!(
+                        Path::new(&expanded).starts_with(&home),
+                        "Sandbox preset {:?} profile path {raw:?} must be in the home directory.",
+                        p.name
+                    );
+                }
                 // Private copies mirror the literal spelling, so `..` cannot be overlaid.
-                if kind == "private"
+                if matches!(kind, "private" | "profile")
                     && Path::new(&expanded)
                         .components()
                         .any(|part| part == std::path::Component::ParentDir)

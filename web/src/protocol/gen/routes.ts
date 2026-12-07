@@ -20,6 +20,7 @@ import {
   ConfigResultSchema,
   CopyPresetReqSchema,
   CreateAgentTemplateReqSchema,
+  CreateProfileReqSchema,
   CreateTaskReqSchema,
   CreateWorktreeReqSchema,
   EmptySchema,
@@ -43,6 +44,7 @@ import {
   PathResultSchema,
   PresetRequestSchema,
   PresetsReplySchema,
+  ProfilesReplySchema,
   ProjectSchema,
   ProjectPreviewReqSchema,
   ProjectPreviewResultSchema,
@@ -364,6 +366,22 @@ export const routes = {
     path: "/api/presets/:kind/:name/copy",
     scope: "root",
     POST: [CopyPresetReqSchema, AckSchema],
+  },
+  profiles: {
+    path: "/api/profiles",
+    scope: "root",
+    GET: [EmptySchema, ProfilesReplySchema],
+    POST: [CreateProfileReqSchema, AckSchema],
+  },
+  profile: {
+    path: "/api/profiles/:app/:name",
+    scope: "root",
+    DELETE: [EmptySchema, AckSchema],
+  },
+  profileImport: {
+    path: "/api/profiles/:app/:name/import",
+    scope: "root",
+    POST: [EmptySchema, AckSchema],
   },
   config: {
     path: "/api/config",
