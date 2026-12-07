@@ -11,6 +11,7 @@ use crate::worktrees::directories::CreatedDirectories;
 use crate::worktrees::relocation::Persistence;
 use crate::worktrees::{Store, Worktree, WorktreePhase, git};
 use anyhow::{Context, Result, anyhow, bail};
+use futures::StreamExt;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -50,6 +51,9 @@ pub(crate) trait Catalog: Sync {
 struct Coordinator<'a> {
     runtime: &'a Worktrees,
 }
+/// Concurrent worktree inspections per listing; each runs two short Git children.
+const INSPECTION_CONCURRENCY: usize = 8;
+
 impl<'a> Coordinator<'a> {
     fn new(runtime: &'a Worktrees) -> Self {
         Self { runtime }
@@ -74,9 +78,18 @@ impl<'a> Coordinator<'a> {
                 .into_iter()
                 .filter(|w| !p.id.is_empty() && w.project_id == p.id),
         );
+        // Each inspection runs Git children; a project with many worktrees must not pay for
+        // them one after another. `buffered` keeps the catalog order.
+        let inspected: Vec<_> = futures::stream::iter(rows)
+            .map(|mut w| async move {
+                let (branch, head) = Box::pin(crate::worktrees::inspection::inspect(&mut w)).await;
+                (w, branch, head)
+            })
+            .buffered(INSPECTION_CONCURRENCY)
+            .collect()
+            .await;
         let mut result = Vec::new();
-        for mut w in rows {
-            let (branch, head) = crate::worktrees::inspection::inspect(&mut w).await;
+        for (w, branch, head) in inspected {
             let path = Path::new(&w.path);
             let mut attachments = self.runtime.sessions.worktree_attachments(&w).await;
             if w.id == "main" {
