@@ -1,6 +1,7 @@
 # Every sandbox starts from the whole host, writable as far as the user's own
 # permissions allow. `global` holds what no setting turns off: agent CLI state
-# (each app's preset exposes its own) and the host's runtime sockets.
+# (each app's preset exposes its own), the host's runtime sockets, and SSH and
+# GnuPG keys (the SSH and GPG switches expose only the agent and public files).
 #
 # Everything else is a sandbox switch (Settings > Sandbox). A switch that is
 # off applies its hide or protect preset; one that is on applies its access
@@ -8,5 +9,5 @@
 # every sandbox outside the preset mechanism.
 [[sandbox]]
 name = "global"
-description = "Fixed protections: agent CLI state and host runtime sockets"
-requires = ["hide-agents", "hide-sockets"]
+description = "Fixed protections: agent CLI state, host runtime sockets, SSH and GnuPG keys"
+requires = ["hide-agents", "hide-sockets", "hide-ssh", "hide-gpg"]

@@ -1,5 +1,4 @@
-# Applied while the GPG switch is off, and still while it is on, under the `gpg` preset:
-# private keys stay hidden either way.
+# Part of `global`: private keys stay hidden whatever the GPG switch.
 [[sandbox]]
 name = "hide-gpg"
 description = "Hides GnuPG keys and agent sockets"

@@ -1,6 +1,6 @@
-# What the GPG switch allows: the agent sockets and the public keyring. The switch also
-# keeps hide-gpg on, which hides the private keys and leaves an empty writable ~/.gnupg
-# for gpg's lock files; these narrower paths show through it.
+# What the GPG switch allows: the agent sockets and the public keyring. `global` hides
+# ~/.gnupg through hide-gpg, leaving an empty writable directory for gpg's lock files;
+# these narrower paths show through it.
 [[sandbox]]
 name = "gpg"
 description = "GnuPG agent sockets, configuration and public keyring; private keys stay hidden"

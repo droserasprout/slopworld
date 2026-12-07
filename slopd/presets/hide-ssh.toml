@@ -1,5 +1,4 @@
-# Applied while the SSH switch is off, and still while it is on, under the `ssh` preset:
-# private keys and authorized_keys stay hidden either way.
+# Part of `global`: private keys and authorized_keys stay hidden whatever the SSH switch.
 [[sandbox]]
 name = "hide-ssh"
 description = "Hides SSH keys and configuration"

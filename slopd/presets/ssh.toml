@@ -1,5 +1,5 @@
-# What the SSH switch allows: the agent socket and the files ssh needs. The switch also
-# keeps hide-ssh on, which hides the keys; these narrower paths show through it.
+# What the SSH switch allows: the agent socket and the files ssh needs. `global` hides
+# ~/.ssh through hide-ssh; these narrower paths show through it.
 [[sandbox]]
 name = "ssh"
 description = "SSH agent socket, configuration and known hosts; keys stay hidden"

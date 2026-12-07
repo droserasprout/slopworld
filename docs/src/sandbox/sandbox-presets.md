@@ -106,24 +106,32 @@ scrolls, selects, and copies it. Restart running agents to apply a changed comma
 
 ## Global preset and composition
 
-Every sandbox starts from the whole host. The implicit `global` preset protects
-shell startup files and zsh frameworks, `~/.gitconfig`, `~/.hgrc`, `~/.config`, `~/.local/bin`, and user
-services and desktop entries, and requires the default hidden lists:
+Every sandbox starts from the whole host. The implicit `global` preset holds what
+no setting turns off:
 
 | Preset | Hides |
 | --- | --- |
+| `hide-agents` | Claude Code, Codex, OpenCode and pi state |
+| `hide-sockets` | `$XDG_RUNTIME_DIR` (session bus, agent sockets), the system bus and the Docker socket; `DISPLAY`, `XAUTHORITY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS`, `DOCKER_HOST`, `CONTAINER_HOST` |
 | `hide-ssh` | `~/.ssh`, `SSH_AUTH_SOCK` |
 | `hide-gpg` | `~/.gnupg`, `GPG_AGENT_INFO` |
-| `hide-secrets` | Password stores, keyrings, `.netrc`, Git, PostgreSQL, PyPI, npm and Cargo credentials; `*_TOKEN`, `*_API_KEY`, `*_SECRET`, `*PASSWORD*` and similar variables, `DATABASE_URL` |
-| `hide-cloud` | AWS, Azure, Google Cloud, Kubernetes, Docker, DigitalOcean and Terraform credentials, and their variables (`AWS_*`, `KUBECONFIG`, ...) |
-| `hide-dev-tokens` | GitHub, GitLab and 1Password CLI state, 1Password session variables |
-| `hide-agents` | Claude Code, Codex, OpenCode and pi state |
-| `hide-browsers` | Browser and mail profiles |
-| `hide-sockets` | `$XDG_RUNTIME_DIR` (session bus, agent sockets), the system bus and the Docker socket; `DISPLAY`, `XAUTHORITY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS`, `DOCKER_HOST`, `CONTAINER_HOST` |
+
+Sandbox switches add the rest. A switch that is off applies its protection, one
+that is on applies its access instead:
+
+| Switch | Off | On |
+| --- | --- | --- |
+| SSH, GPG | (keys stay hidden by `global`) | `ssh`, `gpg`: agent socket and public files |
+| GitHub and GitLab | `hide-forges` | `forges` |
+| Cloud | `hide-cloud` | `cloud` |
+| Secrets and tokens | `hide-secrets`: password stores, keyrings, `.netrc`, registry tokens, `*_TOKEN`, `*_API_KEY` and similar variables | nothing |
+| Browser profiles | `hide-browsers` | nothing |
+| Startup files | `protect-startup`: shell, session, window manager, git and tmux startup files read-only | nothing |
+| Containers, desktop services, X11, Wayland, audio, devices, SlopWorld control | nothing | the matching preset |
 
 Each app and capability preset exposes what it needs again: `claude` exposes
 `~/.claude` and `ANTHROPIC_API_KEY`, `ssh` exposes `~/.ssh/config` and known hosts,
-`wayland` its socket and `WAYLAND_DISPLAY`, `dbus` the session bus.
+`wayland` its socket and `WAYLAND_DISPLAY`, `desktop` the session bus.
 
 For each path, the narrowest rule wins: hiding `~/.ssh` and exposing
 `~/.ssh/config` leaves only the config visible. For the same path, the later preset

@@ -26,8 +26,8 @@ until the agent restarts. See [Global preset and composition](sandbox-presets.md
 
 Each agent has its own process namespace, so it cannot read other agents' tokens
 from `/proc`. Hiding the session bus keeps agents from asking systemd or the
-secret service to run commands outside the sandbox; the `dbus` and `systemd`
-presets expose it deliberately.
+secret service to run commands outside the sandbox; the Desktop services switch
+exposes it deliberately.
 
 Network mode determines whether an agent has no access, private outbound access,
 or the host network. Only private mode uses `pasta`. See

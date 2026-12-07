@@ -53,11 +53,11 @@ fn with_every_switch_off_only_the_protections_apply() {
 }
 
 #[test]
-fn a_global_switch_replaces_its_protection_with_its_access() {
+fn a_global_switch_adds_its_access_while_the_keys_stay_hidden() {
     let mut cfg = Config::default();
     cfg.settings.defaults.allow.insert("ssh".into(), true);
     let names = resolved(&cfg, &SessionCfg::default());
-    // The keys stay hidden: the switch keeps hide-ssh, and `ssh` shows only what ssh needs.
+    // The keys stay hidden: `global` keeps hide-ssh, and `ssh` shows only what ssh needs.
     let hide = names.iter().position(|name| name == "hide-ssh").unwrap();
     let access = names.iter().position(|name| name == "ssh").unwrap();
     assert!(hide < access, "{names:?}");
@@ -104,7 +104,7 @@ fn an_agent_choice_overrides_the_global_one_both_ways() {
     session.allow.insert("ssh".into(), false);
     session.allow.insert("audio".into(), true);
     let names = resolved(&cfg, &session);
-    assert!(names.iter().any(|name| name == "hide-ssh"));
+    assert!(!names.iter().any(|name| name == "ssh"));
     assert!(names.iter().any(|name| name == "audio"));
 }
 
