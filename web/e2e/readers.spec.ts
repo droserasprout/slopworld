@@ -212,3 +212,30 @@ test("a code pane views, diffs and saves edits only against the file the user re
     await writeFile(file, original);
   }
 });
+
+test("a code pane has its own text menu and a legible search panel", async ({ page }) => {
+  if (!(await page.getByRole("region", { name: "Files" }).count())) await page.keyboard.press("F2");
+  const files = page.getByRole("region", { name: "Files" });
+  const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
+  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
+  await files.locator(".browse-row").filter({ hasText: "editable.txt" }).click();
+  const visible = page.locator(".pane-host:not(.hidden)");
+  const editor = visible.locator(".cm-content");
+  await expect(editor).toHaveAttribute("contenteditable", "false");
+  // A read-only pane still offers copying, which the browser would not.
+  await editor.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Copy", exact: true })).toBeDisabled();
+  await expect(page.getByRole("menuitem", { name: "Paste", exact: true })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Select all", exact: true }).click();
+  await editor.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Copy", exact: true })).toBeEnabled();
+  await page.getByRole("menuitem", { name: "Find", exact: true }).click();
+  const field = visible.locator(".cm-panels .cm-textfield").first();
+  await expect(field).toBeFocused();
+  const colors = await field.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return [style.color, style.backgroundColor];
+  });
+  expect(colors[0]).not.toBe(colors[1]);
+  expect(colors[1]).not.toBe("rgb(255, 255, 255)");
+});

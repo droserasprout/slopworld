@@ -2,8 +2,11 @@
 import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
 import { useApp } from "../../app/context";
 import { baseName, checkoutPath } from "../../app/services/files";
+import { readClipboard, writeClipboard } from "../../platform/clipboard";
 import { describeError } from "../../protocol/wire";
 import { Button, Status } from "../../ui/kit/Fields";
+import { showNotice } from "../../ui/kit/notice";
+import { type MenuItem, openMenu } from "../../ui/kit/overlay";
 import { confirmDialog } from "../../ui/kit/prompts";
 import { useValue } from "../../ui/reactive";
 import type { ViewDefinition, ViewProps } from "../registry";
@@ -91,17 +94,20 @@ function CodeView(props: ViewProps) {
       let active = true;
       // Reconnection or a refreshed catalog must never throw away a draft.
       if (intent === "edit" && untrack(dirty)) return;
-      // A reload of the same file keeps the reader's place.
-      const previous = untrack(widget);
-      const scroll = previous && loaded === path ? previous.scrollTop() : undefined;
-      previous?.destroy();
-      setWidget(undefined);
+      // A reload keeps the current view until its replacement is ready, so the pane
+      // neither blanks nor jumps while the file travels; only a first load shows progress.
+      const replace = (next?: ReturnType<typeof mountCode>) => {
+        untrack(widget)?.destroy();
+        setWidget(next);
+      };
       setError("");
       setBusy(false);
-      if (!scope || generation !== hub.generation || !hub.connected) return;
-      setBusy(true);
+      if (!scope || generation !== hub.generation || !hub.connected) return replace();
+      // Another file never shows through while this one loads.
+      if (loaded !== path) replace();
+      setBusy(!untrack(widget));
       const load = async () => {
-        const current = projects.current(scope);
+        const current = untrack(() => projects.current(scope));
         if (intent === "diff" && checkout !== current.root)
           throw new Error("The checkout moved. Reopen this diff from Git.");
         const content =
@@ -110,10 +116,16 @@ function CodeView(props: ViewProps) {
             : await files.text({ scope: current, path: path ?? "" });
         const { mountCode } = await import("./codeMirror");
         if (!active || generation !== hub.generation) return;
+        // Typing into the still-shown view while the reload travelled makes it a draft.
+        if (intent === "edit" && untrack(dirty)) return;
+        // A reload of the same file keeps the reader's place.
+        const previous = untrack(widget);
+        const scroll = previous && loaded === path ? previous.scrollTop() : undefined;
+        replace();
         baseline = content;
         loaded = path;
         owner = { root: current.root, endpoint };
-        setWidget(
+        replace(
           mountCode(host, {
             text: content,
             path: path ?? "",
@@ -126,7 +138,9 @@ function CodeView(props: ViewProps) {
       };
       void load()
         .catch((e) => {
-          if (active) setError(describeError(e));
+          if (!active) return;
+          replace();
+          setError(describeError(e));
         })
         .finally(() => {
           if (active) setBusy(false);
@@ -140,9 +154,9 @@ function CodeView(props: ViewProps) {
   // A hidden pane cannot measure, so the jump waits until it is shown; showing the
   // pane again later keeps wherever the reader scrolled.
   createEffect(
-    () => [widget(), props.pane.props.line, props.visible()] as const,
-    ([view, line, visible]) => {
-      const key = `${props.pane.props.path ?? ""}\n${line ?? ""}`;
+    () => [widget(), props.pane.props.path, props.pane.props.line, props.visible()] as const,
+    ([view, path, line, visible]) => {
+      const key = `${path ?? ""}\n${line ?? ""}`;
       if (view && key !== jumped) {
         jumped = key;
         pendingLine = Number(line);
@@ -178,6 +192,41 @@ function CodeView(props: ViewProps) {
       setSaving(false);
     }
   }
+  /** Our menu in place of the browser's, which a read-only pane would not get at all. */
+  function textMenu(event: MouseEvent) {
+    const view = widget();
+    // The search panel's fields keep the browser's menu (paste, spelling).
+    if (!view || (event.target as Element | null)?.closest?.(".cm-panels")) return;
+    event.preventDefault();
+    const clipboard = hub.transport.kind;
+    const selected = view.selection();
+    const copy = () =>
+      writeClipboard(clipboard, "clipboard", selected).catch(() =>
+        showNotice("Could not copy to the clipboard", "danger"),
+      );
+    const items: MenuItem[] = [];
+    if (view.editable)
+      items.push({
+        label: "Cut",
+        disabled: !selected,
+        run: () => void copy().then(() => view.replaceSelection("")),
+      });
+    items.push({ label: "Copy", disabled: !selected, run: () => void copy() });
+    if (view.editable)
+      items.push({
+        label: "Paste",
+        run: () =>
+          void readClipboard(clipboard, "clipboard")
+            .then((text) => view.replaceSelection(text))
+            .catch(() => showNotice("Could not read the clipboard", "danger")),
+      });
+    items.push(
+      { label: "", separator: true },
+      { label: "Select all", run: () => view.selectAll() },
+      { label: "Find", run: () => view.find() },
+    );
+    openMenu(event.clientX, event.clientY, items);
+  }
   function refresh() {
     const read = () => {
       setDirty(false);
@@ -201,7 +250,11 @@ function CodeView(props: ViewProps) {
         </Button>
       </header>
       <Status busy={busy() || saving()} error={error()} />
-      <div class={["code-reader", { "hide-numbers": layers().shared.codeLineNumbers === false }]} ref={host} />
+      <div
+        class={["code-reader", { "hide-numbers": layers().shared.codeLineNumbers === false }]}
+        ref={host}
+        onContextMenu={textMenu}
+      />
     </section>
   );
 }

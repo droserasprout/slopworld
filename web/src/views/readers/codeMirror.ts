@@ -2,7 +2,8 @@
 
 import { StreamLanguage, syntaxHighlighting } from "@codemirror/language";
 import { diff } from "@codemirror/legacy-modes/mode/diff";
-import { Compartment, EditorState } from "@codemirror/state";
+import { openSearchPanel } from "@codemirror/search";
+import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { codeHighlighter, findLanguage } from "./codeHighlight";
@@ -70,7 +71,27 @@ export function mountCode(parent: HTMLElement, options: CodeOptions) {
       })
       .catch(() => {});
   return {
+    editable,
     text: () => view.state.sliceDoc(),
+    /** The selected text, ranges joined by line breaks. */
+    selection: () =>
+      view.state.selection.ranges
+        .filter((range) => !range.empty)
+        .map((range) => view.state.sliceDoc(range.from, range.to))
+        .join(view.state.lineBreak),
+    selectAll() {
+      view.dispatch({ selection: EditorSelection.single(0, view.state.doc.length) });
+      view.focus();
+    },
+    /** Replace the selection, as typing or pasting would; nothing in a read-only pane. */
+    replaceSelection(text: string) {
+      if (!editable) return;
+      view.dispatch(view.state.replaceSelection(text), { scrollIntoView: true, userEvent: "input.paste" });
+      view.focus();
+    },
+    find() {
+      openSearchPanel(view);
+    },
     scrollTop: () => view.scrollDOM.scrollTop,
     jump(line: number) {
       if (!Number.isSafeInteger(line) || line < 1) return;
