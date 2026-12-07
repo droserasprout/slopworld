@@ -11,7 +11,8 @@ Templates copy launch settings once, with no source agent/project relationship, 
 name their command and sandbox presets; no definition is copied. Every launch resolves
 names against the live catalog (`config/resolution.rs`, `sandbox::presets_for`), so a
 preset edit reaches every agent at its next start. Unknown names reject the launch;
-`presets::RETIRED_SANDBOX` lists removed built-ins that resolve to nothing instead.
+`presets::RETIRED_SANDBOX` lists removed built-ins that resolve to nothing instead,
+and a pre-features `app/variant` command name resolves to its app (`Table::app`).
 Identity, credentials, runtime state, and project context are excluded; the destination
 supplies mounts. Older template files embedding definitions still load: the command
 table keeps its name, `sandbox_presets` is ignored. Older agent files' `command_snapshot`

@@ -484,7 +484,10 @@ impl Table {
 
     /// The stored app definition with its features, as files and editors see it.
     pub fn app(&self, name: &str) -> Option<&CommandPreset> {
-        self.commands.iter().find(|c| c.name == name)
+        let find = |name: &str| self.commands.iter().find(|c| c.name == name);
+        // Agents saved before app variants became features name `app/variant`; preset
+        // names cannot contain '/', so such a name only ever meant its app.
+        find(name).or_else(|| find(name.split_once('/')?.0))
     }
 
     /// Resolve a launchable command: the app with its enabled features flattened
