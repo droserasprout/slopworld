@@ -7,6 +7,7 @@ import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { codeHighlighter, findLanguage } from "./codeHighlight";
+import { codeTheme } from "./codeTheme";
 
 /**
  * The one separator CodeMirror splits and joins on. With it set, other line breaks stay
@@ -48,6 +49,7 @@ export function mountCode(parent: HTMLElement, options: CodeOptions) {
         },
       ]),
       basicSetup,
+      codeTheme(),
       syntaxHighlighting(codeHighlighter),
       language.of(intent === "diff" ? StreamLanguage.define(diff) : []),
       EditorView.updateListener.of((update) => {
