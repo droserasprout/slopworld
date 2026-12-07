@@ -678,3 +678,18 @@ impl Config {
         self.session_for_command(item.kind, item.command.as_deref(), name, project)
     }
 }
+
+#[test]
+fn a_shell_name_runs_that_shell_without_a_preset() {
+    let cfg = Config::default();
+    let shell = SessionCfg {
+        command: "zsh".into(),
+        ..Default::default()
+    };
+    assert_eq!(cfg.command_of(&shell), "zsh");
+    let unknown = SessionCfg {
+        command: "no-such-app".into(),
+        ..Default::default()
+    };
+    assert_eq!(cfg.command_of(&unknown), "");
+}

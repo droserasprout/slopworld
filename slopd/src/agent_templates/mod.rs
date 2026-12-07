@@ -298,7 +298,9 @@ impl AgentTemplate {
         let command = if command.is_empty() {
             None
         } else {
-            if crate::presets::table().command(command).is_none() {
+            if crate::presets::table().command(command).is_none()
+                && !crate::sandbox::is_shell_command(command)
+            {
                 bail!("command preset {command:?} is unavailable");
             }
             Some(command.to_string())

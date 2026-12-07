@@ -37,6 +37,7 @@ mod session;
     reason = "the daemon shares path query helpers with the CLIs"
 )]
 mod shared;
+mod shells;
 mod storage;
 mod storage_id;
 mod tasks;

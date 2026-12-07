@@ -918,6 +918,8 @@ message PresetsReply {
   repeated SandboxPreset presets = 1;
   repeated CommandPreset commands = 2;
   repeated SandboxSwitch switches = 4;
+  // Shells from /etc/shells that exist here, by name: choices for the shell settings.
+  repeated string shells = 5;
 }
 
 message DesktopApp {

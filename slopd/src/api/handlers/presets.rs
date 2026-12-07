@@ -42,6 +42,7 @@ pub(crate) async fn presets(State(_m): State<App>) -> ApiResult<wire::PresetsRep
             "off": switch.off,
         })).collect::<Vec<_>>(),
         "dir": crate::presets::Table::dir(),
+        "shells": crate::shells::list(),
     }))
 }
 

@@ -262,12 +262,6 @@ const BUILTIN: &[(&str, &str)] = &[
     ("codex", include_str!("../presets/codex.toml")),
     ("opencode", include_str!("../presets/opencode.toml")),
     ("pi", include_str!("../presets/pi.toml")),
-    ("bash", include_str!("../presets/bash.toml")),
-    ("zsh", include_str!("../presets/zsh.toml")),
-    ("fish", include_str!("../presets/fish.toml")),
-    ("nu", include_str!("../presets/nu.toml")),
-    ("pwsh", include_str!("../presets/pwsh.toml")),
-    ("sh", include_str!("../presets/sh.toml")),
     (
         "slopworld-dev",
         include_str!("../presets/slopworld-dev.toml"),

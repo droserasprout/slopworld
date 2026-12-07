@@ -114,7 +114,8 @@ impl SessionRuntime {
             requires_paste_mode: !live.role.is_host()
                 && !crate::presets::table()
                     .command(&cfg.command_name(&live.cfg))
-                    .is_some_and(|command| command.kind == crate::presets::CommandKind::Shell),
+                    .is_some_and(|command| command.kind == crate::presets::CommandKind::Shell)
+                && !crate::sandbox::is_shell_command(&cfg.command_name(&live.cfg)),
         })
     }
 

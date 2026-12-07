@@ -60,9 +60,7 @@ fn load_builtin_table() -> Table {
 }
 
 fn assert_standard_commands(table: &Table) {
-    for name in [
-        "claude", "opencode", "pi", "bash", "zsh", "fish", "nu", "pwsh", "sh",
-    ] {
+    for name in ["claude", "opencode", "pi"] {
         assert!(table.command(name).is_some(), "no {name} command preset");
     }
     assert!(
@@ -74,8 +72,9 @@ fn assert_standard_commands(table: &Table) {
     for name in ["claude", "codex", "opencode", "pi"] {
         assert_eq!(table.command(name).unwrap().kind, CommandKind::Agent);
     }
+    // Shells are this computer's (`/etc/shells`), not presets.
     for name in ["bash", "zsh", "fish", "nu", "pwsh", "sh"] {
-        assert_eq!(table.command(name).unwrap().kind, CommandKind::Shell);
+        assert!(table.command(name).is_none(), "{name} is still a preset");
     }
 }
 

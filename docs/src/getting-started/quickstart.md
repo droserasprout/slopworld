@@ -14,7 +14,7 @@ Common choices include the following tools.
 
 - Agents: `codex`, `claude`, `pi`, `opencode`.
 - VCS, search: `git`, `rg`.
-- Shells: `bash`, `zsh`, `fish`, `nu`, `pwsh`.
+- Shells: any listed in `/etc/shells`, such as `bash`, `zsh`, `fish`, `nu`, `pwsh`.
 
 To launch another CLI, add a [custom command preset](../workspace/command-presets.md#custom-presets).
 
