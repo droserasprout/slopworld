@@ -262,14 +262,6 @@ const BUILTIN: &[(&str, &str)] = &[
     ("codex", include_str!("../presets/codex.toml")),
     ("opencode", include_str!("../presets/opencode.toml")),
     ("pi", include_str!("../presets/pi.toml")),
-    (
-        "slopworld-dev",
-        include_str!("../presets/slopworld-dev.toml"),
-    ),
-    (
-        "slopworld-debug",
-        include_str!("../presets/slopworld-debug.toml"),
-    ),
 ];
 
 #[derive(Debug, Clone, Default)]
@@ -564,6 +556,9 @@ const RETIRED_SANDBOX: &[&str] = &[
     "zsh-userdata",
     "nu-userdata",
     "pwsh-userdata",
+    // SlopWorld's own builds: just sets RUSTC_WRAPPER and the aws-lc build itself.
+    "slopworld-dev",
+    "slopworld-debug",
 ];
 
 fn cell() -> &'static RwLock<Arc<Table>> {

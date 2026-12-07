@@ -13,6 +13,9 @@ export SLOPCTL := TARGET + '/slopctl'
 # Share eligible compiler results while retaining per-checkout Cargo build state.
 # An explicit wrapper (including an empty value) takes precedence.
 export RUSTC_WRAPPER := env("RUSTC_WRAPPER", `command -v sccache || true`)
+# aws-lc-sys otherwise links a system aws-lc when it finds one, which can lack symbols
+# its bindings need; build the bundled copy unless told otherwise.
+export AWS_LC_SYS_USE_SYSTEM := env("AWS_LC_SYS_USE_SYSTEM", "0")
 export SCCACHE_DIR := env("SCCACHE_DIR", env("HOME") + '/.cache/sccache')
 export COVERAGE_DIR := env("COVERAGE_DIR", 'coverage')
 # Shared version override.

@@ -209,7 +209,7 @@ without changing that level. The `tmux` and `daemon_config` capabilities
 always show host control, regardless of the declared warning level.
 
 For example, `aws`, `gh`, `kube`, and `psql` expose credentials and show sensitive
-access. Docker, Podman, D-Bus, systemd, X11, and `slopworld-debug` show host control.
+access. Docker, Podman, D-Bus, systemd and X11 show host control.
 `android-debug` inherits host control through X11. Warnings describe capabilities;
 they do not add or remove sandbox permissions.
 
@@ -228,15 +228,10 @@ mounts.
 
 ## SlopWorld development
 
-Use `slopworld-dev` for editing, builds, and tests. It sets `RUSTC_WRAPPER=sccache`,
-so install `sccache` on the host. Toolchains, caches, fonts and build variables come
-from the host as they are.
-
-`slopworld-debug` depends on `slopworld-dev` and adds installation and live debugging:
-writable host installation directories, desktop services,
-Docker, host terminals, and the daemon root credential. Select it only when those
-host-control capabilities are needed. The base preset does not grant them;
-other selected presets and the implicit global preset still contribute access.
+No preset is needed. Toolchains, caches, fonts and build variables come from the host
+as they are, and `just` sets `RUSTC_WRAPPER=sccache` when `sccache` is installed. Live
+debugging needs the host switches it uses: Containers, Desktop services and SlopWorld
+control. With any of them on, the agent is not sandboxed.
 
 ## Tool configuration
 

@@ -348,14 +348,25 @@ fn library_become_sessions() {
 #[test]
 fn preset_dependencies_arrive_before_the_preset_that_needs_them() {
     let cfg = Config::default();
+    let table = crate::test_support::table_with([
+        crate::presets::SandboxPreset {
+            name: "base".into(),
+            ..Default::default()
+        },
+        crate::presets::SandboxPreset {
+            name: "tool".into(),
+            requires: vec!["base".into()],
+            ..Default::default()
+        },
+    ]);
     let session = SessionCfg {
         command: "bash".into(),
-        sandbox: vec!["slopworld-debug".into()],
+        sandbox: vec!["tool".into()],
         ..Default::default()
     };
     assert_eq!(
-        crate::test_support::without_default_hides(cfg.sandbox_of(&session, &Default::default())),
-        vec!["global", "slopworld-dev", "slopworld-debug"]
+        crate::test_support::without_default_hides(cfg.sandbox_in(&session, &table)),
+        vec!["global", "base", "tool"]
     );
 }
 

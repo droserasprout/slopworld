@@ -407,7 +407,7 @@ async fn replacing_session_configuration_is_root_only_and_root_can_change_sandbo
     let replacement = crate::config::SessionCfg {
         name: "renamed".into(),
         project: "other".into(),
-        sandbox: vec!["slopworld-debug".into()],
+        sandbox: vec!["codex".into()],
         ..Default::default()
     };
     let original = manager.sessions.config().await;
@@ -452,6 +452,6 @@ async fn replacing_session_configuration_is_root_only_and_root_can_change_sandbo
     let saved = manager.sessions.config().await;
     assert_eq!(saved.sessions[0].name, "renamed");
     assert_eq!(saved.sessions[0].project, "other");
-    assert_eq!(saved.sessions[0].sandbox, ["slopworld-debug"]);
+    assert_eq!(saved.sessions[0].sandbox, ["codex"]);
     std::fs::remove_dir_all(directory).unwrap();
 }

@@ -164,7 +164,7 @@ async fn preset_routes_persist_reload_notify_and_reject_failed_mutations() {
         ("DELETE", path.to_string(), vec![]),
         (
             "POST",
-            "/api/presets/sandbox_presets/slopworld-dev/copy".into(),
+            "/api/presets/sandbox_presets/hide-gpg/copy".into(),
             vec![],
         ),
     ] {
@@ -206,7 +206,7 @@ async fn copied_sandbox_can_be_updated_but_rejects_wrong_definition_kind() {
         request(
             &app,
             "POST",
-            "/api/presets/sandbox_presets/slopworld-dev/copy",
+            "/api/presets/sandbox_presets/hide-gpg/copy",
             copy
         )
         .await,

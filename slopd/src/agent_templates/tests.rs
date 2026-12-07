@@ -40,12 +40,12 @@ fn template_instantiation_mints_fresh_session_identity() {
 fn presets_resolve_from_the_live_catalog() {
     let mut instance = template().instantiate("agent".into(), "repo".into());
     instance.command = "codex".into();
-    instance.sandbox = vec!["slopworld-dev".into()];
+    instance.sandbox = vec!["claude".into()];
     assert_eq!(
         crate::test_support::without_default_hides(
             Config::default().sandbox_of(&instance, &ProjectCfg::default())
         ),
-        ["global", "codex", "slopworld-dev"]
+        ["global", "codex", "claude"]
     );
 }
 
@@ -55,12 +55,12 @@ fn older_template_files_keep_only_preset_names() {
         r#"
 name = "old"
 [defaults]
-sandbox = ["slopworld-dev"]
+sandbox = ["claude"]
 [defaults.command]
 name = "bash"
 cmd = "bash --old"
 [[defaults.sandbox_presets]]
-name = "slopworld-dev"
+name = "claude"
 ro = ["/old"]
 "#,
     )
@@ -85,7 +85,7 @@ async fn template_store_round_trips_preset_names() {
     std::fs::create_dir_all(&root).unwrap();
     let path = root.join("agent_templates");
     let mut saved = template();
-    saved.defaults.sandbox = vec!["slopworld-dev".into()];
+    saved.defaults.sandbox = vec!["claude".into()];
 
     let mut store = AgentTemplateStore::default();
     store.create(saved).unwrap();
@@ -93,7 +93,7 @@ async fn template_store_round_trips_preset_names() {
     let loaded = AgentTemplateStore::load(&path).await.unwrap();
     let loaded = loaded.get("reviewer").unwrap();
     assert!(loaded.version > 0);
-    assert_eq!(loaded.defaults.sandbox, ["slopworld-dev"]);
+    assert_eq!(loaded.defaults.sandbox, ["claude"]);
     assert_eq!(loaded.defaults.command.as_deref(), Some("bash"));
     drop(std::fs::remove_dir_all(root));
 }

@@ -461,7 +461,7 @@ fn a_command_brings_its_own_presets() {
         name: "a".into(),
         project: "p".into(),
         command: "claude".into(),
-        sandbox: vec!["slopworld-dev".into()],
+        sandbox: vec!["codex".into()],
         ..Default::default()
     };
     let p = ProjectCfg {
@@ -476,10 +476,7 @@ fn a_command_brings_its_own_presets() {
         .map(|pr| pr.name.as_str())
         .collect();
     assert!(names.contains(&"claude"), "no claude preset in {names:?}");
-    assert!(
-        names.contains(&"slopworld-dev"),
-        "no slopworld-dev preset in {names:?}"
-    );
+    assert!(names.contains(&"codex"), "no codex preset in {names:?}");
 }
 
 #[test]

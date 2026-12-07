@@ -151,7 +151,7 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
     let dev = policy::paths(presets, |pr| &pr.dev, host_environment);
     policy::validate_private_sources(presets, ro.iter().chain(&rw).chain(&dev), host_environment)?;
     let tmux = presets.iter().any(|pr| pr.tmux);
-    // A worker can use a broad preset such as slopworld-debug.
+    // A worker can be given broad host access, such as the SlopWorld control switch.
     // Its task credential must remain its only daemon access.
     // Do not permit workers to mount root configuration or endpoint files through any preset.
     let daemon_config = !s.worker && presets.iter().any(|pr| pr.daemon_config);

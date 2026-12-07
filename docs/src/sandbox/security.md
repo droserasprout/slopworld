@@ -49,11 +49,10 @@ Recursive deletion of their parent directory can still remove neighboring privat
 files before failing at a mountpoint. Restart does not reseed an existing private
 copy. Repair the missing files or [reset the agent's private state](../agents/configuring-agents.md#private-state).
 
-Presets can expose host capabilities. The `slopworld-debug` preset deliberately
-permits broad host access for SlopWorld development. In non-worker sessions its
-read-only endpoint bind exposes the root token; read-only access does not restrict
-credential use. Workers instead receive scoped credentials. Escape warnings do
-not enumerate every secret exposure.
+Presets and switches can expose host capabilities. The SlopWorld control switch
+exposes the root token in non-worker sessions through a read-only endpoint bind;
+read-only access does not restrict credential use. Workers instead receive scoped
+credentials. Escape warnings do not enumerate every secret exposure.
 
 ## Daemon API authority
 

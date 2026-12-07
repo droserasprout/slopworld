@@ -25,10 +25,10 @@ OpenCode configuration is private and writable because its background server wri
 `service.json` there. Seed configuration subdirectories but exclude the host server
 descriptor so each agent starts its own server.
 
-`slopworld-dev` sets `RUSTC_WRAPPER=sccache`; toolchains, caches and build variables
-come from the visible host. `slopworld-debug` adds writable installation
-paths and host capabilities. Its read-only endpoint mount exposes the root credential;
-read-only access does not limit credential use. See [sandbox isolation](sandbox-isolation.md).
+SlopWorld development needs no preset: toolchains, caches and build variables come from
+the visible host, and `just` sets `RUSTC_WRAPPER=sccache`. The SlopWorld control switch's
+read-only endpoint mount exposes the root credential; read-only access does not limit
+credential use. See [sandbox isolation](sandbox-isolation.md).
 
 Install on the host or into a dedicated prefix beneath the writable project; never
 expose the whole home or application data root to make installation work. Named peer

@@ -424,5 +424,10 @@ fn variant_names_from_before_features_resolve_to_their_app() {
     assert_eq!(table.app("codex/recommended").unwrap().name, "codex");
     assert!(table.command("codex/recommended").is_some());
     assert!(table.app("missing/recommended").is_none());
-    assert!(table.retired("rust-cache") && table.retired("gh") && !table.retired("slopworld-dev"));
+    assert!(
+        table.retired("rust-cache")
+            && table.retired("gh")
+            && table.retired("slopworld-dev")
+            && !table.retired("codex")
+    );
 }
