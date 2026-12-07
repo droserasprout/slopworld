@@ -74,6 +74,26 @@ impl HostRecords {
         name: &str,
         path: &str,
     ) -> Result<SavedHostPath> {
+        // Skip the transaction (persist lock, journal recovery, config clone) when accepted
+        // state already agrees. A concurrent edit after this read orders after this call.
+        {
+            let cfg = self.authority.read_config().await;
+            match cfg.host_terminals.iter().find(|tab| tab.name == name) {
+                Some(tab) if tab.path == path => {
+                    return Ok(SavedHostPath {
+                        project: Some(tab.project.clone()),
+                        changed: false,
+                    });
+                }
+                None => {
+                    return Ok(SavedHostPath {
+                        project: None,
+                        changed: false,
+                    });
+                }
+                Some(_) => {}
+            }
+        }
         self.update(sessions, |cfg| {
             let mut outcome = SavedHostPath {
                 project: None,
@@ -90,6 +110,18 @@ impl HostRecords {
             Ok((outcome, changed))
         })
         .await
+    }
+
+    /// Whether the saved record for `name` already holds `path`, or there is no record to
+    /// update. Read-only: metadata polls check this before taking the session boundary.
+    pub(crate) async fn saved_path_matches(&self, name: &str, path: &str) -> bool {
+        self.authority
+            .read_config()
+            .await
+            .host_terminals
+            .iter()
+            .find(|tab| tab.name == name)
+            .is_none_or(|tab| tab.path == path)
     }
 
     /// Rename host tabs that `check_name` rejects, moving their tmux sessions first. Each moved

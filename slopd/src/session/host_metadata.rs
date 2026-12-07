@@ -100,6 +100,10 @@ impl SessionRuntime {
             .collect()
     }
 
+    /// Apply one poll. Most polls change nothing, so each target is first checked against
+    /// live and saved state without the session boundary. A target that did change is
+    /// applied under the exclusive boundary on its own: readers interleave between targets,
+    /// and no reader waits behind a poll that only confirmed what was known.
     async fn apply_host_metadata(
         self: &Arc<Self>,
         targets: Vec<(String, u64)>,
@@ -110,22 +114,73 @@ impl SessionRuntime {
             let Some(metadata) = metadata.get(&name) else {
                 continue;
             };
-            if let Some(path) = metadata.path.as_deref() {
-                changed |= self.remember_host_path_for_run(&name, run_id, path).await;
+            if !self.host_metadata_differs(&name, run_id, metadata).await {
+                continue;
             }
-            if let Some(command) = metadata.command.as_deref() {
-                let mut live = self.live.write().await;
-                if let Some(l) = live
-                    .get_mut(&name)
-                    .filter(|l| l.role.is_host() && l.state != State::Down && l.run_id == run_id)
-                {
-                    changed |= update_host_process(l, command);
-                }
-            }
+            changed |= self
+                .session_operation(self.apply_target_metadata(&name, run_id, metadata))
+                .await;
         }
         if changed {
             self.announce_sessions().await;
         }
+    }
+
+    /// Whether applying `metadata` could change live or saved state. Stale runs and
+    /// non-host sessions report no difference; the apply would reject them anyway.
+    async fn host_metadata_differs(
+        &self,
+        name: &str,
+        run_id: u64,
+        metadata: &crate::tmux::HostMetadata,
+    ) -> bool {
+        let path = metadata
+            .path
+            .as_deref()
+            .filter(|path| !path.trim().is_empty());
+        {
+            let live = self.live.read().await;
+            let Some(l) = live
+                .get(name)
+                .filter(|l| l.role.is_host() && l.state != State::Down && l.run_id == run_id)
+            else {
+                return false;
+            };
+            if path.is_some_and(|path| l.host_path != path)
+                || metadata.command.as_deref().is_some_and(|command| {
+                    l.process_running != !crate::sandbox::is_shell_command(command)
+                })
+            {
+                return true;
+            }
+        }
+        // A failed save leaves live state ahead of the record; retry it.
+        match path {
+            Some(path) => !self.host_records.saved_path_matches(name, path).await,
+            None => false,
+        }
+    }
+
+    async fn apply_target_metadata(
+        self: &Arc<Self>,
+        name: &str,
+        run_id: u64,
+        metadata: &crate::tmux::HostMetadata,
+    ) -> bool {
+        let mut changed = false;
+        if let Some(path) = metadata.path.as_deref() {
+            changed |= self.remember_host_path_for_run(name, run_id, path).await;
+        }
+        if let Some(command) = metadata.command.as_deref() {
+            let mut live = self.live.write().await;
+            if let Some(l) = live
+                .get_mut(name)
+                .filter(|l| l.role.is_host() && l.state != State::Down && l.run_id == run_id)
+            {
+                changed |= update_host_process(l, command);
+            }
+        }
+        changed
     }
 
     pub(super) async fn start_host_metadata_poll(self: &Arc<Self>) {
@@ -162,14 +217,7 @@ impl SessionRuntime {
         *poll = Some(tokio::spawn(async move {
             let started = std::time::Instant::now();
             match inspection.await {
-                Ok(metadata) => {
-                    let apply_manager = manager.clone();
-                    manager
-                        .session_operation(async move {
-                            apply_manager.apply_host_metadata(targets, metadata).await;
-                        })
-                        .await;
-                }
+                Ok(metadata) => manager.apply_host_metadata(targets, metadata).await,
                 Err(error) => {
                     tracing::debug!(error = %error, "Host metadata poll failed. Retaining known state.");
                 }

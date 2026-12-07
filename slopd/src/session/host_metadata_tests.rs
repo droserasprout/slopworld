@@ -364,3 +364,49 @@ async fn failed_path_save_retries_even_when_live_path_already_matches() {
             .await
     );
 }
+
+#[tokio::test]
+async fn unchanged_metadata_applies_without_waiting_for_the_session_boundary() {
+    let manager = metadata_fixture().await;
+    let target = || vec![("shell".to_string(), 17)];
+    manager
+        .apply_host_metadata(target(), shell_metadata("/old", "/bin/bash"))
+        .await;
+    let (held_tx, held_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
+    let holder = tokio::spawn({
+        let manager = manager.clone();
+        async move {
+            manager
+                .session_operation(async {
+                    held_tx.send(()).unwrap();
+                    release_rx.await.unwrap();
+                })
+                .await;
+        }
+    });
+    held_rx.await.unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        manager.apply_host_metadata(target(), shell_metadata("/old", "/bin/bash")),
+    )
+    .await
+    .expect("a poll that changes nothing must not queue behind the boundary");
+    // A real change still waits for the boundary and applies once it is free.
+    let changing = tokio::spawn({
+        let manager = manager.clone();
+        async move {
+            manager
+                .apply_host_metadata(target(), shell_metadata("/moved", "/bin/bash"))
+                .await;
+        }
+    });
+    tokio::task::yield_now().await;
+    assert_eq!(manager.live.read().await["shell"].host_path, "/old");
+    release_tx.send(()).unwrap();
+    holder.await.unwrap();
+    changing.await.unwrap();
+    assert_eq!(manager.live.read().await["shell"].host_path, "/moved");
+    assert_eq!(manager.config().await.host_terminals[0].path, "/moved");
+    std::fs::remove_dir_all(manager.cfg_path().parent().unwrap()).unwrap();
+}
