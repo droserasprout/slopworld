@@ -461,7 +461,7 @@ fn a_command_brings_its_own_presets() {
         name: "a".into(),
         project: "p".into(),
         command: "claude".into(),
-        sandbox: vec!["docker".into()],
+        sandbox: vec!["slopworld-dev".into()],
         ..Default::default()
     };
     let p = ProjectCfg {
@@ -476,7 +476,10 @@ fn a_command_brings_its_own_presets() {
         .map(|pr| pr.name.as_str())
         .collect();
     assert!(names.contains(&"claude"), "no claude preset in {names:?}");
-    assert!(names.contains(&"docker"), "no docker preset in {names:?}");
+    assert!(
+        names.contains(&"slopworld-dev"),
+        "no slopworld-dev preset in {names:?}"
+    );
 }
 
 #[test]
@@ -529,7 +532,7 @@ fn launch_argv_never_carries_the_agent_token() {
         project: "p".into(),
         command: "bash".into(),
         state_id: "token-test".into(),
-        sandbox: vec!["gh".into(), "psql".into()],
+        allow: [("forges".to_string(), true), ("secrets".to_string(), true)].into(),
         daemon_token: Some("agent-secret-token".into()),
         ..Default::default()
     };

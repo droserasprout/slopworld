@@ -25,7 +25,7 @@ fn with_every_switch_off_only_the_protections_apply() {
     for protection in [
         "hide-ssh",
         "hide-gpg",
-        "hide-dev-tokens",
+        "hide-forges",
         "hide-cloud",
         "hide-secrets",
         "hide-browsers",
@@ -57,8 +57,43 @@ fn a_global_switch_replaces_its_protection_with_its_access() {
     let mut cfg = Config::default();
     cfg.settings.defaults.allow.insert("ssh".into(), true);
     let names = resolved(&cfg, &SessionCfg::default());
-    assert!(!names.iter().any(|name| name == "hide-ssh"));
-    assert!(names.iter().any(|name| name == "ssh-agent"));
+    // The keys stay hidden: `ssh` requires hide-ssh and re-exposes only what ssh needs.
+    let hide = names.iter().position(|name| name == "hide-ssh").unwrap();
+    let access = names.iter().position(|name| name == "ssh").unwrap();
+    assert!(hide < access, "{names:?}");
+}
+
+#[test]
+fn an_allowed_path_wins_over_another_switch_hide_list() {
+    // hide-secrets hides ~/.1password; the SSH switch mounts it for the 1Password agent.
+    let mut cfg = Config::default();
+    cfg.settings.defaults.allow.insert("ssh".into(), true);
+    let names = resolved(&cfg, &SessionCfg::default());
+    let secrets = names
+        .iter()
+        .position(|name| name == "hide-secrets")
+        .unwrap();
+    let access = names.iter().position(|name| name == "ssh").unwrap();
+    assert!(secrets < access, "{names:?}");
+}
+
+#[test]
+fn app_and_agent_presets_cannot_apply_what_a_switch_owns() {
+    let session = SessionCfg {
+        sandbox: vec![
+            "containers".into(),
+            "slopworld-control".into(),
+            "slopworld-dev".into(),
+        ],
+        ..Default::default()
+    };
+    let names = resolved(&Config::default(), &session);
+    assert!(
+        !names
+            .iter()
+            .any(|name| name == "containers" || name == "slopworld-control")
+    );
+    assert!(names.iter().any(|name| name == "slopworld-dev"));
 }
 
 #[test]

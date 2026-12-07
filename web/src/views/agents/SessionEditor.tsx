@@ -17,7 +17,7 @@ import { useSubmission } from "../../ui/kit/submission";
 import { useValue } from "../../ui/reactive";
 import { editProject } from "../projects/ProjectEditor";
 import { daemonSettings } from "../settings/ConfigPage";
-import { SwitchHelpButton, switchGroups } from "../settings/pages/sandboxAccess";
+import { hostControlPresets, SwitchHelpButton, switchGroups, switchOwned } from "../settings/pages/sandboxAccess";
 import { presetWarning } from "../settings/presetWarnings";
 import { AgentPermissionsForm } from "./AgentPermissionsForm";
 import { ProjectField, ProjectMounts, useResource, WorktreeField } from "./forms";
@@ -188,6 +188,18 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
   const switches = () => presets()?.switches ?? [];
   const globalAllow = (id: string) => !!config()?.values?.defaults?.allow[id];
   const switchOn = (id: string) => draft().allow?.[id] ?? globalAllow(id);
+  const owned = () => switchOwned(switches(), sandboxCatalog());
+  // What makes this agent not sandboxed: host switches that are on, and presets that reach the host.
+  const hostReach = () => [
+    ...switches()
+      .filter((entry) => entry.group === "host" && switchOn(entry.id))
+      .map((entry) => entry.label),
+    ...hostControlPresets(
+      [...(selectedCommand()?.sandbox ?? []), ...(draft().sandbox ?? [])],
+      sandboxCatalog(),
+      owned(),
+    ).map((preset) => `the ${preset.name} preset`),
+  ];
   const setSwitch = (id: string, value: string) => {
     const allow = { ...(draft().allow ?? {}) };
     if (value === "") delete allow[id];
@@ -251,9 +263,14 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
     for (const name of names) {
       const definition = definitions.get(name);
       const warning = definition && presetWarning(definition, catalog);
+      const switchControlled = owned().has(name);
       const base = {
         key: name,
-        label: definition ? name : `${name} (missing)`,
+        label: switchControlled
+          ? `${name} (ignored: use the Access switches)`
+          : definition
+            ? name
+            : `${name} (missing)`,
         tip: [warning?.details, definition?.description].filter(Boolean).join("\n"),
         warn: !definition || !!warning?.tone,
       };
@@ -521,13 +538,8 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
                 </Field>
               </Show>
               <h3>Access</h3>
-              <Show when={switches().some((entry) => entry.group === "host" && switchOn(entry.id))}>
-                <Status
-                  error={`Not sandboxed: ${switches()
-                    .filter((entry) => entry.group === "host" && switchOn(entry.id))
-                    .map((entry) => entry.label)
-                    .join(", ")} on.`}
-                />
+              <Show when={hostReach().length}>
+                <Status error={`Not sandboxed: ${hostReach().join(", ")}.`} />
               </Show>
               <For each={switchGroups}>
                 {(group) => (

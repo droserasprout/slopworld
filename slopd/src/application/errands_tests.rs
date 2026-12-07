@@ -7,7 +7,7 @@ fn template() -> AgentTemplate {
         "defaults": {
             "cmd": "review-agent", "network": "none", "persistent_tmp": true,
             "limits": {"memory_mb": 256}, "autostart": true, "auto_resume": true,
-            "sandbox": ["gh"]
+            "sandbox": ["slopworld-dev"]
         }
     }))
     .unwrap()
@@ -52,7 +52,7 @@ fn explicit_executable_overrides_template_without_losing_portable_settings() {
         assert_eq!(session.project, "destination");
         assert_eq!(session.network, crate::config::NetworkMode::None);
         assert_eq!(session.limits.memory_mb, Some(256));
-        assert!(session.sandbox.iter().any(|name| name == "gh"));
+        assert!(session.sandbox.iter().any(|name| name == "slopworld-dev"));
         assert!(session.persistent_tmp);
         assert!(!session.autostart && !session.auto_resume);
     }

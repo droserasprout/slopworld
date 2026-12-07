@@ -1,0 +1,15 @@
+# The GitHub and GitLab switch. Without hide-forges the CLI logins are the host's own,
+# shared like every other login; this preset passes their tokens through hide-secrets.
+[[sandbox]]
+name = "forges"
+description = "GitHub and GitLab CLI logins and tokens"
+warning_level = "sensitive"
+escapes = "Can use your GitHub and GitLab logins: push, open pull requests, change repository and account settings"
+env = [
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "GITLAB_TOKEN",
+    "GLAB_TOKEN",
+]

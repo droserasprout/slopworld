@@ -1,6 +1,5 @@
-# One of the default hidden lists that `global` requires. Override a `hide-*`
-# preset with an empty `hide` list to drop it; presets that need a path expose it
-# again with `ro`, `rw` or `private`.
+# Applied while the SSH switch is off, and under the `ssh` preset while it is on:
+# private keys and authorized_keys stay hidden either way.
 [[sandbox]]
 name = "hide-ssh"
 description = "Hides SSH keys and configuration"

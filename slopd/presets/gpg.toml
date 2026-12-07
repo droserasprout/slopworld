@@ -1,9 +1,17 @@
+# The GPG switch: the agent sockets and the public keyring, never the private keys.
+# hide-gpg leaves an empty writable ~/.gnupg, so gpg can create its lock files there.
 [[sandbox]]
 name = "gpg"
-description = "GnuPG configuration and public keyring"
+description = "GnuPG agent sockets, configuration and public keyring; private keys stay hidden"
+warning_level = "sensitive"
+escapes = "Can sign and decrypt with every key in your GnuPG agent"
+requires = ["hide-gpg"]
 ro = [
     "~/.gnupg/gpg.conf",
     "~/.gnupg/dirmngr.conf",
     "~/.gnupg/pubring.kbx",
     "~/.gnupg/trustdb.gpg",
 ]
+# The agent's sockets live in ~/.gnupg on some systems and under the runtime directory on
+# systemd ones. The directory is mounted: gpg-agent recreates its sockets on restart.
+rw = ["~/.gnupg/S.gpg-agent", "$XDG_RUNTIME_DIR/gnupg"]

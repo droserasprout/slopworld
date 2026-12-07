@@ -1,7 +1,0 @@
-[[sandbox]]
-name = "podman"
-description = "Rootless Podman"
-warning_level = "host_control"
-escapes = "Containers started through Podman run outside this sandbox"
-rw = ["$XDG_RUNTIME_DIR/podman"]
-env = ["CONTAINER_HOST"]

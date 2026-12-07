@@ -1,5 +1,0 @@
-# fish rewrites universal variables inside ~/.config/fish, which global keeps read-only.
-[[sandbox]]
-name = "fish-userdata"
-description = "Writable fish universal variables"
-rw = ["~/.config/fish/fish_variables"]

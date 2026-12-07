@@ -83,7 +83,20 @@ fn resolve(ordered: Vec<(PathBuf, Access)>) -> Vec<Rule> {
     }
     // Stable: equal depths keep their order, which no longer matters once paths are unique.
     out.sort_by_key(|rule| rule.path.components().count());
-    out
+    // A rule inside a directory that already has the same access changes nothing; mounting it
+    // anyway would pin its inode, which breaks a socket its service later replaces.
+    let mut kept: Vec<Rule> = Vec::new();
+    for rule in out {
+        let enclosing = kept
+            .iter()
+            .filter(|outer| outer.dir && rule.path.starts_with(&outer.path))
+            .max_by_key(|outer| outer.path.components().count());
+        if enclosing.is_some_and(|outer| outer.access == rule.access) {
+            continue;
+        }
+        kept.push(rule);
+    }
+    kept
 }
 
 /// Every configured project's checkout and worktrees, except the agent's own directory

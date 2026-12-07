@@ -1,5 +1,0 @@
-# ROCm compute needs /dev/kfd as well as the render nodes under /dev/dri.
-[[sandbox]]
-name = "gpu"
-description = "Graphics devices under /dev/dri and the ROCm compute device"
-dev = ["/dev/dri", "/dev/kfd"]

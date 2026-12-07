@@ -1,7 +1,0 @@
-[[sandbox]]
-name = "psql"
-description = "PostgreSQL password file and password variables"
-warning_level = "sensitive"
-escapes = "Can use database credentials to read or change data permitted by those credentials"
-ro = ["~/.pgpass"]
-env = ["PGPASSWORD", "DATABASE_URL"]

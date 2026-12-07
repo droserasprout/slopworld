@@ -1,0 +1,14 @@
+# The Containers switch: Docker and Podman sockets and their registry logins.
+[[sandbox]]
+name = "containers"
+description = "Host Docker daemon, rootless Podman and container registry logins"
+warning_level = "host_control"
+escapes = "Containers start outside the sandbox. The Docker daemon runs as root, so a container can take the whole host"
+rw = [
+    "/var/run/docker.sock",
+    "$XDG_RUNTIME_DIR/podman",
+    # Registry logins: Docker's (hidden by hide-cloud) and Podman's (under the runtime directory).
+    "~/.docker",
+    "$XDG_RUNTIME_DIR/containers",
+]
+env = ["DOCKER_HOST", "CONTAINER_HOST"]

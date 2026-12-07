@@ -24,10 +24,43 @@ const fixedProtections = [
   "SlopWorld's settings, records and tokens",
   "Other agents' private state and credentials",
   "Agent CLI logins and transcripts: each app sees only its own",
+  "Other projects' checkouts and worktrees",
   "Host runtime sockets, except those a switch opens",
 ] as const;
 
 const switchPath = (id: string) => `defaults.allow.${id}`;
+
+/** Presets only switches apply: app and agent lists naming them are ignored by the daemon. */
+export function switchOwned(switches: readonly SandboxSwitch[], catalog: readonly SandboxPreset[]): Set<string> {
+  const owned = new Set<string>();
+  const pending = switches.flatMap((entry) => [...entry.off, ...entry.on]);
+  for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
+    if (owned.has(name)) continue;
+    owned.add(name);
+    pending.push(...(catalog.find((preset) => preset.name === name)?.requires ?? []));
+  }
+  return owned;
+}
+
+/** The presets among these (and what they require) that reach the host, as the daemon applies them. */
+export function hostControlPresets(
+  names: readonly string[],
+  catalog: readonly SandboxPreset[],
+  owned: ReadonlySet<string>,
+): SandboxPreset[] {
+  const found: SandboxPreset[] = [];
+  const seen = new Set<string>();
+  const pending = [...names];
+  for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
+    if (seen.has(name) || owned.has(name)) continue;
+    seen.add(name);
+    const preset = catalog.find((entry) => entry.name === name);
+    if (!preset) continue;
+    if (preset.warningLevel === "host_control" || preset.tmux || preset.daemonConfig) found.push(preset);
+    pending.push(...preset.requires);
+  }
+  return found;
+}
 
 const ruleLists = [
   ["hide", "Hidden paths"],
@@ -177,6 +210,16 @@ export function SandboxAccessSettings() {
   const catalog = useValue(resource.value);
   onSettled(() => resource.retain());
   const switches = () => catalog()?.switches ?? [];
+  // Agent apps whose own preset reaches the host whatever the switches say.
+  const hostApps = () => {
+    const presets = catalog()?.presets ?? [];
+    const owned = switchOwned(switches(), presets);
+    return (catalog()?.commands ?? []).flatMap((command) => {
+      if (command.kind !== "agent") return [];
+      const reach = hostControlPresets(command.sandbox, presets, owned);
+      return reach.length ? [{ command, reach }] : [];
+    });
+  };
   const fields = (): readonly ConfigField[] =>
     switches().map((entry) => ({
       path: switchPath(entry.id),
@@ -216,6 +259,16 @@ export function SandboxAccessSettings() {
                     >
                       <h3>{group.title}</h3>
                       <small class="field-hint">{group.note}</small>
+                      <Show when={group.id === "host" && hostApps().length}>
+                        <Status
+                          error={`Not sandboxed whatever these say: ${hostApps()
+                            .map(
+                              ({ command, reach }) =>
+                                `${command.description || command.name} (${reach.map((preset) => preset.escapes || preset.name).join("; ")})`,
+                            )
+                            .join(". ")}.`}
+                        />
+                      </Show>
                       <For each={switches().filter((entry) => entry.group === group.id)}>
                         {(entry) => {
                           const binding = bind(switchPath(entry.id));

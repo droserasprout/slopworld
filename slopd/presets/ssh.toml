@@ -1,11 +1,23 @@
+# The SSH switch: the agent socket and the files ssh needs, never the private keys.
+# hide-ssh still covers ~/.ssh; these narrower paths show through it.
 [[sandbox]]
 name = "ssh"
-description = "SSH configuration and known hosts"
-ro = [
-    "~/.ssh/config",
+description = "SSH agent socket, configuration and known hosts; keys stay hidden"
+warning_level = "host_control"
+escapes = "Can sign with every key in your SSH agent and log in wherever those keys are trusted, this computer included"
+requires = ["hide-ssh"]
+# config is read-only: ProxyCommand and LocalCommand run commands.
+ro = ["~/.ssh/config", "~/.ssh/config.d"]
+# New hosts are added as they are first reached.
+rw = [
     "~/.ssh/known_hosts",
     "~/.ssh/known_hosts.old",
+    "$SSH_AUTH_SOCK",
+    # 1Password replaces agent.sock when it restarts or locks; a socket mount would keep
+    # the dead inode, so the directory is mounted. hide-secrets hides it otherwise.
+    "~/.1password",
 ]
-# OpenSSH checks the ownership of included system files.
-# Host root is unmapped for non-root daemons; private copies have the session's UID.
+# OpenSSH checks the ownership of included system files. Host root is unmapped for
+# non-root daemons; private copies have the session's UID.
 private = ["/etc/ssh/ssh_config.d"]
+env = ["SSH_AUTH_SOCK"]

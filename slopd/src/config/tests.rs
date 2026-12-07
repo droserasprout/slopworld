@@ -350,12 +350,12 @@ fn preset_dependencies_arrive_before_the_preset_that_needs_them() {
     let cfg = Config::default();
     let session = SessionCfg {
         command: "bash".into(),
-        sandbox: vec!["systemd".into()],
+        sandbox: vec!["slopworld-debug".into()],
         ..Default::default()
     };
     assert_eq!(
         crate::test_support::without_default_hides(cfg.sandbox_of(&session, &Default::default())),
-        vec!["global", "dbus", "systemd"]
+        vec!["global", "slopworld-dev", "slopworld-debug"]
     );
 }
 

@@ -1,0 +1,18 @@
+# The Cloud switch. Without hide-cloud the credential files are visible; this preset
+# passes the credential variables through hide-secrets too (AWS_SECRET_ACCESS_KEY,
+# AZURE_CLIENT_SECRET, DIGITALOCEAN_ACCESS_TOKEN, HCLOUD_TOKEN, ...).
+[[sandbox]]
+name = "cloud"
+description = "AWS, Azure, Google Cloud, Kubernetes, DigitalOcean and Hetzner credentials"
+warning_level = "sensitive"
+escapes = "Can use your cloud and cluster credentials to read, change or delete what they permit"
+env = [
+    "AWS_*",
+    "AZURE_*",
+    "ARM_*",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "CLOUDSDK_*",
+    "KUBECONFIG",
+    "DIGITALOCEAN_*",
+    "HCLOUD_*",
+]

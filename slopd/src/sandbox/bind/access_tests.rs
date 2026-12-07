@@ -43,6 +43,29 @@ fn narrower_rules_come_last_whatever_the_preset_order() {
 }
 
 #[test]
+fn a_rule_inside_a_directory_with_the_same_access_is_dropped() {
+    let t = tree();
+    let ssh = t.0.join("home/.ssh");
+    let known = ssh.join("known_hosts");
+    // A socket inside a mounted directory stays reachable through the directory, so the
+    // daemon never pins the inode of one its service replaces.
+    let rules = resolve(vec![
+        rule(&ssh, Access::Hide),
+        rule(&ssh, Access::Rw),
+        rule(&known, Access::Rw),
+    ]);
+    assert_eq!(
+        rules
+            .iter()
+            .map(|r| (&r.path, r.access))
+            .collect::<Vec<_>>(),
+        [(&ssh, Access::Rw)]
+    );
+    let rules = resolve(vec![rule(&ssh, Access::Ro), rule(&known, Access::Rw)]);
+    assert_eq!(rules.len(), 2);
+}
+
+#[test]
 fn a_later_rule_for_the_same_path_wins() {
     let t = tree();
     let ssh = t.0.join("home/.ssh");

@@ -35,17 +35,17 @@ pub const SWITCHES: &[Switch] = &[
         id: "ssh",
         group: SwitchGroup::Host,
         label: "SSH",
-        allows: "Your SSH keys and agent. Reaches every machine they open, this one included.",
+        allows: "Your SSH agent, config and known hosts; keys stay hidden. Logs in wherever the agent's keys are trusted, this computer included.",
         off: &["hide-ssh"],
-        on: &["ssh-agent"],
+        on: &["ssh"],
     },
     Switch {
         id: "containers",
         group: SwitchGroup::Host,
         label: "Containers",
-        allows: "Docker and Podman. Containers start outside the sandbox; Docker's run as root.",
+        allows: "Docker, Podman and registry logins. Containers start outside the sandbox; Docker's run as root.",
         off: &[],
-        on: &["docker", "podman"],
+        on: &["containers"],
     },
     Switch {
         id: "desktop",
@@ -53,7 +53,7 @@ pub const SWITCHES: &[Switch] = &[
         label: "Desktop services",
         allows: "The session bus and systemd --user. Both start programs on the host.",
         off: &[],
-        on: &["systemd"],
+        on: &["desktop"],
     },
     Switch {
         id: "x11",
@@ -75,25 +75,25 @@ pub const SWITCHES: &[Switch] = &[
         id: "gpg",
         group: SwitchGroup::Accounts,
         label: "GPG",
-        allows: "Your GnuPG keys and agent: signing and decryption.",
+        allows: "Your GnuPG agent and public keyring: signing and decryption. Private keys stay hidden.",
         off: &["hide-gpg"],
-        on: &["gpg-agent"],
+        on: &["gpg"],
     },
     Switch {
         id: "forges",
         group: SwitchGroup::Accounts,
         label: "GitHub and GitLab",
-        allows: "The gh and glab logins: push, open pull requests, change repository settings.",
-        off: &["hide-dev-tokens"],
-        on: &["gh"],
+        allows: "The gh and glab logins and tokens: push, open pull requests, change repository settings.",
+        off: &["hide-forges"],
+        on: &["forges"],
     },
     Switch {
         id: "cloud",
         group: SwitchGroup::Accounts,
         label: "Cloud",
-        allows: "AWS, Google Cloud, Azure and Kubernetes credentials.",
+        allows: "AWS, Azure, Google Cloud, Kubernetes, DigitalOcean and Hetzner credentials.",
         off: &["hide-cloud"],
-        on: &["aws", "kube"],
+        on: &["cloud"],
     },
     Switch {
         id: "secrets",
@@ -128,12 +128,12 @@ pub const SWITCHES: &[Switch] = &[
         on: &["audio"],
     },
     Switch {
-        id: "gpu",
+        id: "devices",
         group: SwitchGroup::Computer,
-        label: "GPU",
-        allows: "Graphics and compute devices.",
+        label: "Devices",
+        allows: "GPU, USB devices (phones, security keys, debug probes) and KVM for emulators.",
         off: &[],
-        on: &["gpu"],
+        on: &["devices"],
     },
     Switch {
         id: "startup",
@@ -154,22 +154,38 @@ pub fn allowed(id: &str, global: &BTreeMap<String, bool>, agent: &BTreeMap<Strin
         .unwrap_or(false)
 }
 
-/// The presets the switches add, in table order: `off` for a switch that is off, `on` otherwise.
+/// The presets the switches add: every `off` preset of a switch that is off, then every
+/// `on` preset of one that is on, so an allowed path wins over another switch's hide list.
 pub fn switch_presets(
     global: &BTreeMap<String, bool>,
     agent: &BTreeMap<String, bool>,
 ) -> Vec<&'static str> {
-    SWITCHES
+    let (on, off): (Vec<&Switch>, Vec<&Switch>) = SWITCHES
         .iter()
-        .flat_map(|switch| {
-            if allowed(switch.id, global, agent) {
-                switch.on
-            } else {
-                switch.off
-            }
-        })
+        .partition(|switch| allowed(switch.id, global, agent));
+    off.iter()
+        .flat_map(|switch| switch.off)
+        .chain(on.iter().flat_map(|switch| switch.on))
         .copied()
         .collect()
+}
+
+/// Presets only switches may apply: every `off` and `on` preset and what they require.
+/// App and agent preset lists cannot name them, so a preset never grants what a switch denies.
+pub fn switch_owned(table: &crate::presets::Table) -> std::collections::BTreeSet<String> {
+    let mut owned = std::collections::BTreeSet::new();
+    let mut pending: Vec<String> = SWITCHES
+        .iter()
+        .flat_map(|switch| switch.off.iter().chain(switch.on))
+        .map(|name| (*name).to_string())
+        .collect();
+    while let Some(name) = pending.pop() {
+        if let Some(preset) = table.sandbox(&name) {
+            pending.extend(preset.requires.iter().cloned());
+        }
+        owned.insert(name);
+    }
+    owned
 }
 
 /// The switch an id names, if any.

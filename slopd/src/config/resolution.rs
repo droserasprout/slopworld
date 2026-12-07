@@ -104,19 +104,27 @@ impl Config {
             .map(|c| c.sandbox.clone())
             .unwrap_or_default();
         let switches = super::switches::switch_presets(&self.defaults.allow, &s.allow);
-        let asked: Vec<String> = std::iter::once("global".to_string())
-            .chain(switches.into_iter().map(str::to_string))
-            .chain(command_sandbox)
-            .chain(s.sandbox.iter().cloned())
-            .collect();
+        let owned = super::switches::switch_owned(t);
+        // Global and the switches may apply switch-owned presets; app and agent lists may not.
+        let asked = std::iter::once(("global".to_string(), false))
+            .chain(switches.into_iter().map(|name| (name.to_string(), false)))
+            .chain(command_sandbox.into_iter().map(|name| (name, true)))
+            .chain(s.sandbox.iter().map(|name| (name.clone(), true)));
 
         fn add(
             name: &str,
             table: &crate::presets::Table,
+            owned: Option<&std::collections::BTreeSet<String>>,
             out: &mut Vec<String>,
             visiting: &mut Vec<String>,
         ) {
             if out.iter().any(|seen| seen == name) || table.retired(name) {
+                return;
+            }
+            if owned.is_some_and(|owned| owned.contains(name)) {
+                tracing::warn!(
+                    "ignoring sandbox preset {name:?}: only its sandbox switch applies it"
+                );
                 return;
             }
             if visiting.iter().any(|seen| seen == name) {
@@ -128,7 +136,7 @@ impl Config {
             visiting.push(name.to_string());
             if let Some(preset) = table.sandbox(name) {
                 for required in &preset.requires {
-                    add(required, table, out, visiting);
+                    add(required, table, owned, out, visiting);
                 }
             }
             visiting.pop();
@@ -138,8 +146,14 @@ impl Config {
         }
 
         let mut names = Vec::new();
-        for name in asked {
-            add(&name, t, &mut names, &mut Vec::new());
+        for (name, restricted) in asked {
+            add(
+                &name,
+                t,
+                restricted.then_some(&owned),
+                &mut names,
+                &mut Vec::new(),
+            );
         }
         names
     }
@@ -273,6 +287,18 @@ impl Config {
                 owners.push("dependency");
             }
             selections.push(format!("{name} — {}", owners.join(" + ")));
+        }
+        let owned = super::switches::switch_owned(table);
+        for name in command_presets.iter().chain(&s.sandbox) {
+            if owned.contains(name) && !table.retired(name) {
+                selections.push(format!(
+                    "{name} — ignored: only its sandbox switch applies it"
+                ));
+            } else if table.retired(name) {
+                selections.push(format!(
+                    "{name} — ignored: this built-in preset no longer exists"
+                ));
+            }
         }
         Self::preview_field(fields, "Sandbox contributions", selections);
         let mut allowed = Vec::new();

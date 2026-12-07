@@ -5,14 +5,14 @@ use crate::config::{Limits, Mount, MountMode, NetworkMode};
 #[test]
 fn retired_presets_resolve_to_nothing() {
     let session = SessionCfg {
-        sandbox: vec!["rust-cache".into(), "gh".into()],
+        sandbox: vec!["rust-cache".into(), "slopworld-dev".into()],
         ..Default::default()
     };
     let names = crate::test_support::without_default_hides(
         Config::default().sandbox_of(&session, &ProjectCfg::default()),
     );
     assert!(!names.iter().any(|name| name == "rust-cache"));
-    assert!(names.iter().any(|name| name == "gh"));
+    assert!(names.iter().any(|name| name == "slopworld-dev"));
 }
 
 #[test]

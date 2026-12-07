@@ -1,0 +1,8 @@
+# The Devices switch. /dev/kfd is the ROCm compute device; /dev/bus/usb reaches phones,
+# security keys and debug probes; /dev/kvm runs accelerated emulators. Missing ones are skipped.
+[[sandbox]]
+name = "devices"
+description = "GPU, USB and KVM devices"
+warning_level = "sensitive"
+escapes = "Can use graphics devices, talk to USB devices directly (phones, security keys, debug probes) and run virtual machines"
+dev = ["/dev/dri", "/dev/kfd", "/dev/bus/usb", "/dev/kvm"]

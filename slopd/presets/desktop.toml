@@ -1,0 +1,14 @@
+# The Desktop services switch: the session and system buses and systemd --user.
+[[sandbox]]
+name = "desktop"
+description = "Session and system message buses, systemctl --user and journalctl"
+warning_level = "host_control"
+escapes = "Bus services and systemd --user start programs on the host when asked"
+ro = ["/run/dbus/system_bus_socket"]
+rw = ["$XDG_RUNTIME_DIR/bus", "$XDG_RUNTIME_DIR/systemd"]
+env = ["DBUS_SESSION_BUS_ADDRESS"]
+# systemctl first connects to $XDG_RUNTIME_DIR/systemd/private. That handshake fails in
+# the bwrap user namespace (AUTHENTICATING -> CLOSED); the session bus reaches the same
+# manager.
+[sandbox.setenv]
+SYSTEMCTL_FORCE_BUS = "1"
