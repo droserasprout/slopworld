@@ -10,7 +10,7 @@ options take precedence where available. Build recipe settings belong to
 
 | Variable | Read by | Default | Effect |
 | --- | --- | --- | --- |
-| `OPENROUTER_API_KEY` | Daemon | None | Key for prompt summaries and OpenRouter balance polling when no key file is configured. |
+| `OPENROUTER_API_KEY` | Daemon | None | Key for OpenRouter balance polling when no key file is configured. |
 | `SLOPD_CACHE` | Daemon, CLI | XDG cache directory | Application cache root.[^paths] |
 | `SLOPD_CONTAINER` | `slopctl --sidecar logs`, compose | `slopd` | Sidecar container name. |
 | `SLOPD_CONFIG_ROOT` | Daemon, CLI | XDG config directory | Configuration root for settings, catalogs, and endpoint discovery.[^paths] |
@@ -19,7 +19,6 @@ options take precedence where available. Build recipe settings belong to
 | `SLOPD_ENDPOINT` | Daemon, `slopctl` | `<CONFIG>/endpoints/local.toml` | Explicit descriptor path; clients default to `endpoints/local.toml`.[^connection] |
 | `SLOPD_LOG` | Daemon | `slopd=info` | Tracing filter; use `slopd=debug` for more detail. |
 | `SLOPD_OPENAI_USAGE_URL` | Daemon | `https://chatgpt.com/backend-api/wham/usage` | OpenAI usage endpoint. |
-| `SLOPD_TITLE_URL` | Daemon | `https://openrouter.ai/api/v1/chat/completions` | Prompt summary endpoint. |
 | `SLOPD_TMUX_SOCKET` | Daemon | `slopworld` | Private tmux socket name. |
 | `SLOPD_TOKEN` | `slopctl` | Descriptor token | Root or scoped token paired with `SLOPD_URL`.[^connection] |
 | `SLOPD_URL` | `slopctl` | Descriptor URL | Daemon URL override; requires `SLOPD_TOKEN`.[^connection] |

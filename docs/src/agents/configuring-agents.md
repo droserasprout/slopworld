@@ -26,7 +26,7 @@ For example, `args = '--model "my model"'` adds two arguments to the preset comm
 Templates copy these arguments into both agents and workers. Blank arguments leave the command unchanged.
 
 See [Command presets](../workspace/command-presets.md),
-[Agent shells](../terminals/agent-shells.md), and [Prompt summaries](../agents/usage-and-summaries.md#prompt-summaries). [Sandbox presets](../sandbox/sandbox-presets.md#network)
+and [Agent shells](../terminals/agent-shells.md). [Sandbox presets](../sandbox/sandbox-presets.md#network)
 explains network, DNS, sandbox additions, and resource limits.
 
 ## Templates

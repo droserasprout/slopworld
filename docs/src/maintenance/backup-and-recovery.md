@@ -23,7 +23,7 @@ machines, also back up saved connections in
 Preserve `config.toml`, which contains the authoritative daemon token.
 The daemon recreates its `endpoints/local.toml` descriptor; it cannot replace that
 configuration. Saved client connections in `endpoints/NAME.toml` must be backed up.
-Daemon caches, including activity and prompt summaries, are disposable.
+Daemon caches, including activity, are disposable.
 `<DATA>/browser-sessions.json` may be left out; browsers then pair again.
 
 ## Backup procedure

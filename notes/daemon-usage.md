@@ -23,4 +23,4 @@ separate from display filtering, and retain absolute reset deadlines when rebasi
 countdowns to a new poll timestamp.
 
 The web client owns client ages and row editing. Setup belongs to
-[Usage polling](../docs/src/agents/usage-and-summaries.md#usage-polling).
+[Usage polling](../docs/src/agents/usage.md#usage-polling).

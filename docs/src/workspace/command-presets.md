@@ -41,7 +41,6 @@ rules and additional tools.
 
 <a id="related-workflows"></a>
 <a id="usage-polling"></a>
-<a id="prompt-summaries"></a>
 <a id="library-items-and-errands"></a>
 <a id="host-terminals"></a>
 <a id="host-shells"></a>

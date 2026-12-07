@@ -15,9 +15,8 @@ can read only participating tasks. Mutation authority is separate.
 
 Application and runtime share one store. Its I/O worker retains the authorization
 lease through disk writes and publication after requester cancellation. Failed writes
-leave accepted state unchanged. Summary and worker-exit completions check task and
-session identity and cannot recreate deleted records. Summaries cannot replace accepted
-summaries; exit updates preserve terminal results.
+leave accepted state unchanged. Worker-exit completions check task and session
+identity and cannot recreate deleted records; exit updates preserve terminal results.
 See [I/O tests](../slopd/src/tasks/io_tests.rs).
 
 Bulk changes validate the whole selection before writing, then stop at the first I/O
@@ -26,8 +25,7 @@ and can retry. Task batches are not one workspace transaction. History follows c
 order, independently of timestamps, with sender labels captured at update time.
 Every task record requires a history array, empty when there are no updates.
 
-`application/task_summaries.rs` uses the shared [title provider](agent-titles.md) with
-separate task policy. See [workers](daemon-workers.md) for startup and failure,
+See [workers](daemon-workers.md) for startup and failure,
 [slopctl](../docs/src/reference/slopctl.md) for commands. Open task readers register polling demand with `TaskStore` and release it on close.
 
 Project planning and informational assignments belong to [Board](project-boards.md).

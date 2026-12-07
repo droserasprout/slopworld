@@ -33,6 +33,7 @@ SlopWorld is now a standalone web application. The RimWorld mod is gone; 0.2.1 i
 - Game: Removed the RimWorld mod, the game launcher, and all game-only features.
 - Packaging: Removed the `slopweb` and `slopcar` packages; uninstall them before installing 0.3.0. The `slopworld` package is now the desktop app.
 - Agents: Removed built-in prompts and the 8 Ball.
+- Agents: Removed OpenRouter prompt summaries: automatic Codex and Pi session titles, task summaries, and Settings > Agents > Summaries. Old summary settings in `config.toml` are ignored.
 - UI: Removed the top bar clock.
 
 ## [0.2.1] - 2026-12-02

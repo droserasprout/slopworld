@@ -65,7 +65,7 @@ any decoding error. Client messages stay uncompressed. A client that offers only
 | `capabilities` | Integration flags and terminal limits, including `scrollback_lines` and dimension bounds; sent on connect. |
 | `sessions` | Session state, title, and bell. |
 | `screen` | Terminal content; scroll replies include `off`, `request_id`, and total scrollback rows in `history`. |
-| `usage` | Quotas, catalog metadata, and resolved rows; `window` is optional. See [Usage polling](../agents/usage-and-summaries.md#usage-polling). |
+| `usage` | Quotas, catalog metadata, and resolved rows; `window` is optional. See [Usage polling](../agents/usage.md#usage-polling). |
 | `projects`, `library`, `jukebox` | Project and library catalogs, and jukebox state. |
 | `audio` | Audio state, included in the initial snapshot. |
 | `clipboard` | OSC 52 copy: `name`, `run_id`, and `text`. Sent only to root clients subscribed to that terminal. |

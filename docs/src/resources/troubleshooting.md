@@ -56,4 +56,4 @@ See the [Security model](../sandbox/security.md) for sandbox limits.
 Inspect daemon logs and correct the fields named in the error. Machine settings
 belong in `config.toml`; workspace records use the locations in
 [Paths and files](../reference/paths.md). Usage polling uses `[daemon.usage_items.*]` rows;
-see [Usage polling](../agents/usage-and-summaries.md#usage-polling).
+see [Usage polling](../agents/usage.md#usage-polling).

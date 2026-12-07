@@ -19,7 +19,7 @@ Git configuration and install hooks. Configure read-only mounts where appropriat
 Shared credentials are writable host files when the selected preset includes the
 mount and the source exists. Refreshes and in-place writes reach other sandboxes
 using that file. See [Credential mounts](sandbox-presets.md#credentials).
-Usage polling reads host credentials separately; see [Usage polling](../agents/usage-and-summaries.md#usage-polling).
+Usage polling reads host credentials separately; see [Usage polling](../agents/usage.md#usage-polling).
 
 Shared credential mountpoints cannot be unlinked from inside the sandbox.
 Recursive deletion of their parent directory can still remove neighboring private
