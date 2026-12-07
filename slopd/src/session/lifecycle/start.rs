@@ -387,14 +387,10 @@ impl SessionRuntime {
         }
         if plan.launch.is_some() {
             // Publish the import capability only for a successfully launched sandbox.
-            // This tmux session option preserves the capability through daemon adoption.
+            // The session metadata preserves the capability through daemon adoption.
             if let Err(error) = self
                 .tmux
-                .set_option(
-                    name,
-                    crate::sandbox::images::MOUNT_STATE,
-                    &plan.session.state_id,
-                )
+                .set_image_mount_state(name, &plan.session.state_id)
                 .await
             {
                 tracing::warn!("host image imports unavailable for {name}: {error:#}");

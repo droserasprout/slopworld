@@ -24,8 +24,17 @@ impl crate::tmux::Tmux {
             .await?;
         Ok(())
     }
+
+    pub(crate) async fn mark_librespot(&self, name: &str) -> Result<()> {
+        self.set_option(name, "@slopworld_librespot", "1").await?;
+        Ok(())
+    }
+
+    pub(crate) async fn is_librespot(&self, name: &str) -> bool {
+        self.option(name, "@slopworld_librespot").await.as_deref() == Some("1")
+    }
 }
 
 #[cfg(test)]
-#[path = "ncspot_tests.rs"]
+#[path = "music_tests.rs"]
 mod tests;

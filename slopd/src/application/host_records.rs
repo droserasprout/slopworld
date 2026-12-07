@@ -139,7 +139,7 @@ impl HostRecords {
             .context("listing tmux sessions for legacy host terminal names")?;
         let mut moved_earlier: Vec<(String, String)> = Vec::new();
         for name in listed.iter().filter(|name| !name_saved(&cfg, name)) {
-            let Some(old) = sessions.tmux.option(name, LEGACY_NAME_OPTION).await else {
+            let Some(old) = sessions.tmux.legacy_host_name(name).await else {
                 continue;
             };
             if !listed.contains(&old)
@@ -158,7 +158,7 @@ impl HostRecords {
                 // Stamp before moving, so a crash before the commit can find this session.
                 let moved_session = match sessions
                     .tmux
-                    .set_option(&rename.old, LEGACY_NAME_OPTION, &rename.old)
+                    .set_legacy_host_name(&rename.old, &rename.old)
                     .await
                 {
                     Ok(()) => sessions.tmux.rename(&rename.old, &rename.new).await,
@@ -248,8 +248,6 @@ impl HostRecords {
             .await
     }
 }
-
-const LEGACY_NAME_OPTION: &str = "@slopworld_legacy_host_name";
 
 fn legacy_name(name: &str) -> bool {
     crate::session::check_name(name).is_err()

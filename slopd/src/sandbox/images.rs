@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use crate::config::SessionCfg;
 use anyhow::{Context, Result, bail, ensure};
 
-pub(crate) const MOUNT_STATE: &str = "@slopworld-image-state-v1";
 /// Under the sandbox's own /tmp: bwrap must create the mount point, and the host root it
 /// binds (`/mnt` and the like) is not writable.
 pub(crate) const GUEST: &str = "/tmp/slopworld-images";

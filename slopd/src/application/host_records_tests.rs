@@ -232,7 +232,7 @@ async fn legacy_host_tabs_keep_shells_moved_before_an_interrupted_commit() {
         if let Some(legacy) = legacy {
             manager
                 .tmux
-                .set_option(name, "@slopworld_legacy_host_name", legacy)
+                .set_legacy_host_name(name, legacy)
                 .await
                 .unwrap();
         }

@@ -504,7 +504,7 @@ async fn malformed_temporary_identity_is_not_adopted_or_deleted() {
     for value in ["{", invalid.as_str()] {
         manager
             .tmux
-            .set_option("temporary", "@slopworld_temporary_agent_config", value)
+            .set_option_for_test("temporary", "@slopworld_temporary_agent_config", value)
             .await
             .unwrap();
         manager.sync_from_config().await;
@@ -845,7 +845,7 @@ async fn successfully_read_worker_metadata_with_missing_relationship_retires_the
             .unwrap();
         manager
             .tmux
-            .set_option("worker", option, " ")
+            .set_option_for_test("worker", option, " ")
             .await
             .unwrap();
         assert!(

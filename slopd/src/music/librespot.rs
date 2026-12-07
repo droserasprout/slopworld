@@ -8,8 +8,6 @@ use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const MARKER: &str = "@slopworld_librespot";
-
 /// Runtime files: the FIFO, the onevent script and the track details it writes.
 pub(crate) struct Layout {
     pub dir: PathBuf,
@@ -98,17 +96,6 @@ impl Layout {
 
 fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
-}
-
-impl crate::tmux::Tmux {
-    pub(crate) async fn mark_librespot(&self, name: &str) -> Result<()> {
-        self.set_option(name, MARKER, "1").await?;
-        Ok(())
-    }
-
-    pub(crate) async fn is_librespot(&self, name: &str) -> bool {
-        self.option(name, MARKER).await.as_deref() == Some("1")
-    }
 }
 
 /// The opened device: its terminal, and whether it still needs a sign-in there.

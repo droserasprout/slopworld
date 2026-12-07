@@ -56,8 +56,7 @@ impl SessionRuntime {
             );
         anyhow::ensure!(accepts, "image paste requires a Codex or Claude agent");
         anyhow::ensure!(
-            self.tmux.option(name, images::MOUNT_STATE).await.as_deref()
-                == Some(session.state_id.as_str()),
+            self.tmux.image_mount_state(name).await.as_deref() == Some(session.state_id.as_str()),
             "restart this agent to enable image imports"
         );
         Ok(ImagePasteTarget { session, run_id })

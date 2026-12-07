@@ -61,11 +61,7 @@ impl Fixture {
     async fn publish_mount(&self) {
         self.manager
             .tmux
-            .set_option(
-                &self.session.name,
-                images::MOUNT_STATE,
-                &self.session.state_id,
-            )
+            .set_image_mount_state(&self.session.name, &self.session.state_id)
             .await
             .unwrap();
     }
@@ -211,11 +207,7 @@ async fn mismatched_mount_identity_rejects_upload_before_staging() {
     fixture
         .manager
         .tmux
-        .set_option(
-            &fixture.session.name,
-            images::MOUNT_STATE,
-            "0000000000000000",
-        )
+        .set_image_mount_state(&fixture.session.name, "0000000000000000")
         .await
         .unwrap();
     fixture
