@@ -36,8 +36,9 @@ pub const SWITCHES: &[Switch] = &[
         group: SwitchGroup::Host,
         label: "SSH",
         allows: "Your SSH agent, config and known hosts; keys stay hidden. Logs in wherever the agent's keys are trusted, this computer included.",
+        // The keys stay hidden either way; `ssh` only shows what ssh needs through it.
         off: &["hide-ssh"],
-        on: &["ssh"],
+        on: &["hide-ssh", "ssh"],
     },
     Switch {
         id: "containers",
@@ -77,7 +78,7 @@ pub const SWITCHES: &[Switch] = &[
         label: "GPG",
         allows: "Your GnuPG agent and public keyring: signing and decryption. Private keys stay hidden.",
         off: &["hide-gpg"],
-        on: &["gpg"],
+        on: &["hide-gpg", "gpg"],
     },
     Switch {
         id: "forges",

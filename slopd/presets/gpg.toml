@@ -1,11 +1,11 @@
-# The GPG switch: the agent sockets and the public keyring, never the private keys.
-# hide-gpg leaves an empty writable ~/.gnupg, so gpg can create its lock files there.
+# What the GPG switch allows: the agent sockets and the public keyring. The switch also
+# keeps hide-gpg on, which hides the private keys and leaves an empty writable ~/.gnupg
+# for gpg's lock files; these narrower paths show through it.
 [[sandbox]]
 name = "gpg"
 description = "GnuPG agent sockets, configuration and public keyring; private keys stay hidden"
 warning_level = "sensitive"
 escapes = "Can sign and decrypt with every key in your GnuPG agent"
-requires = ["hide-gpg"]
 ro = [
     "~/.gnupg/gpg.conf",
     "~/.gnupg/dirmngr.conf",

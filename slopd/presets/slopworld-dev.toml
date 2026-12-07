@@ -1,8 +1,0 @@
-[[sandbox]]
-name = "slopworld-dev"
-description = "SlopWorld builds and tests with sccache"
-# Installation and live debugging belong to slopworld-debug.
-
-# Rust builds share compiler results through the host sccache.
-[sandbox.setenv]
-RUSTC_WRAPPER = "sccache"

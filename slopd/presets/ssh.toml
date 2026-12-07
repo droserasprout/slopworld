@@ -1,11 +1,10 @@
-# The SSH switch: the agent socket and the files ssh needs, never the private keys.
-# hide-ssh still covers ~/.ssh; these narrower paths show through it.
+# What the SSH switch allows: the agent socket and the files ssh needs. The switch also
+# keeps hide-ssh on, which hides the keys; these narrower paths show through it.
 [[sandbox]]
 name = "ssh"
 description = "SSH agent socket, configuration and known hosts; keys stay hidden"
 warning_level = "host_control"
 escapes = "Can sign with every key in your SSH agent and log in wherever those keys are trusted, this computer included"
-requires = ["hide-ssh"]
 # config is read-only: ProxyCommand and LocalCommand run commands.
 ro = ["~/.ssh/config", "~/.ssh/config.d"]
 # New hosts are added as they are first reached.

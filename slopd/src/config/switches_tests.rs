@@ -57,7 +57,7 @@ fn a_global_switch_replaces_its_protection_with_its_access() {
     let mut cfg = Config::default();
     cfg.settings.defaults.allow.insert("ssh".into(), true);
     let names = resolved(&cfg, &SessionCfg::default());
-    // The keys stay hidden: `ssh` requires hide-ssh and re-exposes only what ssh needs.
+    // The keys stay hidden: the switch keeps hide-ssh, and `ssh` shows only what ssh needs.
     let hide = names.iter().position(|name| name == "hide-ssh").unwrap();
     let access = names.iter().position(|name| name == "ssh").unwrap();
     assert!(hide < access, "{names:?}");
@@ -83,7 +83,7 @@ fn app_and_agent_presets_cannot_apply_what_a_switch_owns() {
         sandbox: vec![
             "containers".into(),
             "slopworld-control".into(),
-            "slopworld-dev".into(),
+            "codex".into(),
         ],
         ..Default::default()
     };
@@ -93,7 +93,7 @@ fn app_and_agent_presets_cannot_apply_what_a_switch_owns() {
             .iter()
             .any(|name| name == "containers" || name == "slopworld-control")
     );
-    assert!(names.iter().any(|name| name == "slopworld-dev"));
+    assert!(names.iter().any(|name| name == "codex"));
 }
 
 #[test]
