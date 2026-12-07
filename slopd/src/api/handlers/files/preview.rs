@@ -71,6 +71,15 @@ pub(crate) async fn read_image(
     }))
 }
 
+pub(crate) async fn save_text(Proto(q): Proto<wire::SaveTextReq>) -> ApiResult {
+    let result = tokio::task::spawn_blocking(move || {
+        crate::files::edit::save(q.root.as_ref(), q.path.as_ref(), &q.original, &q.text)
+    })
+    .await
+    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    super::super::ack_result(result)
+}
+
 #[cfg(test)]
 #[path = "preview_read_tests.rs"]
 mod read_tests;

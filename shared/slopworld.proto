@@ -683,6 +683,20 @@ message HighlightThemes {
   repeated string themes = 2;
 }
 
+message SaveTextReq {
+  string root = 1;
+  string path = 2;
+  string original = 3;
+  string text = 4;
+}
+
+message GitPatchReq {
+  string root = 1;
+  string mode = 2;
+  repeated string paths = 3;
+  string base = 4;
+}
+
 message FileReq {
   optional string path = 1;
   optional string name = 2;

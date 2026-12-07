@@ -34,6 +34,7 @@ enum RequestKind {
     FileActionReq,
     FileReq,
     GitMutationReq,
+    GitPatchReq,
     HighlightReq,
     JukeboxLike,
     JukeboxLikesEdit,
@@ -50,6 +51,7 @@ enum RequestKind {
     RunReq,
     RunWhere,
     SaveTemplateRequest,
+    SaveTextReq,
     SessionConfig,
     SettingsPreviewRequest,
     SpawnWorkerReq,
@@ -207,6 +209,8 @@ const ROUTES: &[Route] = &[
     ("GET /api/browse", Req::Empty, Resp::BrowseResult),
     ("GET /api/files/stat", Req::Empty, Resp::FileStatResult),
     ("GET /api/read", Req::Empty, Resp::TextResult),
+    ("PUT /api/files/text", Req::SaveTextReq, Resp::Ack),
+    ("POST /api/git/patch", Req::GitPatchReq, Resp::TextResult),
     ("POST /api/highlight", Req::HighlightReq, Resp::TextResult),
     (
         "GET /api/highlight/themes",
@@ -348,6 +352,7 @@ pub(crate) fn encode_request(method: &str, path: &str, value: Value) -> anyhow::
         RequestKind::FileActionReq => encode_wire::<wire::FileActionReq>(value),
         RequestKind::FileReq => encode_wire::<wire::FileReq>(value),
         RequestKind::GitMutationReq => encode_wire::<wire::GitMutationReq>(value),
+        RequestKind::GitPatchReq => encode_wire::<wire::GitPatchReq>(value),
         RequestKind::HighlightReq => encode_wire::<wire::HighlightReq>(value),
         RequestKind::JukeboxLike => encode_wire::<wire::JukeboxLike>(value),
         RequestKind::JukeboxLikesEdit => encode_wire::<wire::JukeboxLikesEdit>(value),
@@ -364,6 +369,7 @@ pub(crate) fn encode_request(method: &str, path: &str, value: Value) -> anyhow::
         RequestKind::RunReq => encode_wire::<wire::RunReq>(value),
         RequestKind::RunWhere => encode_wire::<wire::RunWhere>(value),
         RequestKind::SaveTemplateRequest => encode_wire::<wire::SaveTemplateRequest>(value),
+        RequestKind::SaveTextReq => encode_wire::<wire::SaveTextReq>(value),
         RequestKind::SessionConfig => encode_wire::<wire::SessionConfig>(value),
         RequestKind::SettingsPreviewRequest => encode_wire::<wire::SettingsPreviewRequest>(value),
         RequestKind::SpawnWorkerReq => encode_wire::<wire::SpawnWorkerReq>(value),
@@ -501,6 +507,7 @@ pub(crate) fn decode_request(method: &str, path: &str, value: &[u8]) -> anyhow::
         RequestKind::GitMutationReq => {
             Ok(serde_json::to_value(wire::GitMutationReq::decode(value)?)?)
         }
+        RequestKind::GitPatchReq => Ok(serde_json::to_value(wire::GitPatchReq::decode(value)?)?),
         RequestKind::HighlightReq => Ok(serde_json::to_value(wire::HighlightReq::decode(value)?)?),
         RequestKind::JukeboxLike => Ok(serde_json::to_value(wire::JukeboxLike::decode(value)?)?),
         RequestKind::JukeboxLikesEdit => Ok(serde_json::to_value(wire::JukeboxLikesEdit::decode(
@@ -531,6 +538,7 @@ pub(crate) fn decode_request(method: &str, path: &str, value: &[u8]) -> anyhow::
         RequestKind::SaveTemplateRequest => Ok(serde_json::to_value(
             wire::SaveTemplateRequest::decode(value)?,
         )?),
+        RequestKind::SaveTextReq => Ok(serde_json::to_value(wire::SaveTextReq::decode(value)?)?),
         RequestKind::SessionConfig => {
             Ok(serde_json::to_value(wire::SessionConfig::decode(value)?)?)
         }

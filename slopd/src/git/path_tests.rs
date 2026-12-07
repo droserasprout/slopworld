@@ -152,3 +152,26 @@ async fn repository_root_preserves_carriage_return_and_rejects_invalid_utf8() {
         }
     }
 }
+
+#[tokio::test]
+async fn browser_patches_keep_staged_and_working_versions_of_a_literal_path() {
+    let repo = Repository::new();
+    let paths = vec!["[draft]".to_owned()];
+    let file = repo.0.join(&paths[0]);
+    std::fs::write(&file, "first\n").unwrap();
+    repo.git(&["add", "[draft]"]);
+    assert!(
+        patch::read(&repo.0, "working", &paths, "")
+            .await
+            .unwrap()
+            .contains("+first")
+    );
+    repo.commit();
+    std::fs::write(&file, "staged\n").unwrap();
+    repo.git(&["add", "[draft]"]);
+    std::fs::write(file, "working\n").unwrap();
+    let staged = patch::read(&repo.0, "staged", &paths, "").await.unwrap();
+    let unstaged = patch::read(&repo.0, "unstaged", &paths, "").await.unwrap();
+    assert!(staged.contains("-first\n+staged"));
+    assert!(unstaged.contains("-staged\n+working"));
+}

@@ -71,3 +71,10 @@ Directory listings and search results are bounded. If the view reports truncatio
 the visible entries are only part of the result. Narrow the search query or select
 fewer checkouts. Use a [host shell](../terminals/host-shells.md) when you need a complete
 listing or a more specialized search.
+
+To try the browser editor, enable **Use CodeMirror for View, Diff and Edit** under
+**Settings > Appearance > Code** and save the setting. Open a source file or a
+search result to view highlighted text. **Diff** displays the selected Git patch.
+**Edit** opens a pinned buffer. Use **Save** or Ctrl/Cmd+S to write it back.
+If the file changed on disk, copy the edits you want to keep before reloading.
+The trial accepts UTF-8 files and unified patches up to 512 KiB.

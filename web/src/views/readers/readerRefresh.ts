@@ -25,7 +25,7 @@ interface Probe {
 }
 
 const identityOf = (pane: PaneRef) =>
-  JSON.stringify([pane.view, pane.props.scope, pane.props.path, pane.props.session ?? ""]);
+  JSON.stringify([pane.view, pane.props.scope, pane.props.path, pane.props.intent, pane.props.session ?? ""]);
 
 function probes(app: AppContext): Probe[] {
   const layout = app.workspace.layout.get();
@@ -38,7 +38,7 @@ function probes(app: AppContext): Probe[] {
         pane.view === "terminal" &&
         !!pane.props.reader &&
         (pane.props.intent === "view" || pane.props.intent === "search");
-      if (pane.view !== "reader" && !pager) continue;
+      if (pane.view !== "reader" && !(pane.view === "code" && pane.props.intent === "view") && !pager) continue;
       const scope = scopes.find(({ key }) => key === pane.props.scope);
       if (!scope || !pane.props.path) continue;
       found.push({

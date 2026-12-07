@@ -27,6 +27,7 @@ import {
   FileReqSchema,
   FileStatResultSchema,
   GitMutationReqSchema,
+  GitPatchReqSchema,
   GitResultSchema,
   HealthSchema,
   HighlightReqSchema,
@@ -58,6 +59,7 @@ import {
   RunWhereSchema,
   SandboxReportSchema,
   SaveTemplateRequestSchema,
+  SaveTextReqSchema,
   SearchResultSchema,
   SessionConfigSchema,
   SessionResultSchema,
@@ -450,6 +452,16 @@ export const routes = {
     path: "/api/read",
     scope: "root",
     GET: [EmptySchema, TextResultSchema],
+  },
+  saveText: {
+    path: "/api/files/text",
+    scope: "root",
+    PUT: [SaveTextReqSchema, AckSchema],
+  },
+  gitPatch: {
+    path: "/api/git/patch",
+    scope: "root",
+    POST: [GitPatchReqSchema, TextResultSchema],
   },
   highlight: {
     path: "/api/highlight",

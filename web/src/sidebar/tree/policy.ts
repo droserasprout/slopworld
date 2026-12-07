@@ -181,7 +181,7 @@ export function agentTree({
 
 /** Views that appear as open-file rows, and their preview collection. */
 export function viewCollection(view: string, props: Readonly<Record<string, string>>): string | null {
-  if (view === "reader") return props.source === "search" ? "search" : "files";
+  if (view === "reader" || view === "code") return props.source === "search" ? "search" : "files";
   // Host pager, editor and diff terminals (`views/readers/hostReaders.ts`).
   if (view === "terminal" && props.reader) return props.reader === "search" ? "search" : "files";
   return null;

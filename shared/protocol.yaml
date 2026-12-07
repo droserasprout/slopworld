@@ -433,6 +433,18 @@ http:
       path: "/api/read"
       methods: [GET]
       scope: root
+    save_text:
+      protobuf:
+        PUT: [SaveTextReq, Ack]
+      path: "/api/files/text"
+      methods: [PUT]
+      scope: root
+    git_patch:
+      protobuf:
+        POST: [GitPatchReq, TextResult]
+      path: "/api/git/patch"
+      methods: [POST]
+      scope: root
     highlight:
       protobuf:
         POST: [HighlightReq, TextResult]

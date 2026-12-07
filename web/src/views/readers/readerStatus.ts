@@ -27,6 +27,7 @@ const join = (separator: string, ...parts: (string | undefined)[]) => parts.filt
 
 /** The reader action of a pane, or null for panes that are not file readers. */
 export function readerAction(view: string, props: Readonly<Record<string, string>>): ReaderAction | null {
+  if (view === "code") return props.intent === "edit" || props.intent === "diff" ? props.intent : "view";
   if (view === "reader") return "view";
   if (view !== "terminal" || !props.reader) return null;
   if (props.intent === "edit") return "edit";

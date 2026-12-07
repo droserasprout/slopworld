@@ -2,7 +2,7 @@ import { appendFile, readFile, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ConfigPatchSchema, ConfigResultSchema } from "../src/protocol/gen/slopworld_pb";
-import { expect, type Page, runPaletteCommand, test } from "./fixtures";
+import { expect, keepSharedPreferences, type Page, runPaletteCommand, test } from "./fixtures";
 
 // The native Markdown and image readers.
 
@@ -331,4 +331,55 @@ test("a restored reader pane whose session ended while away closes on connect", 
   await page.reload();
   await expect(page.locator(".status")).toHaveText("connected");
   await expect.poll(holds).toBe(false);
+});
+
+test("CodeMirror opens a patch and saves edits only against the file the user read", async ({ page, pageErrors }) => {
+  pageErrors.allow(/status of 400/);
+  const restore = await keepSharedPreferences(page);
+  try {
+    await runPaletteCommand(page, "Settings: Appearance - Code");
+    const settings = page.locator(".settings-page");
+    await settings.getByRole("checkbox", { name: "Use CodeMirror for View, Diff and Edit" }).check();
+    await settings.getByRole("button", { name: "Save" }).click();
+    if (!(await page.getByRole("region", { name: "Files" }).count())) await page.keyboard.press("F2");
+    const files = page.getByRole("region", { name: "Files" });
+    const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
+    if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
+    const row = files.locator(".browse-row").filter({ hasText: "editable.txt" });
+    await row.click();
+    const visible = page.locator(".pane-host:not(.hidden)");
+    const editor = visible.locator(".cm-content");
+    await expect(editor).toHaveAttribute("contenteditable", "false");
+    await row.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+    await expect(editor).toHaveAttribute("contenteditable", "true");
+    const file = process.env.SLOPWORLD_E2E_EDIT_FILE!;
+    const original = await readFile(file, "utf8");
+    try {
+      await editor.press("Control+a");
+      await page.keyboard.insertText("saved draft");
+      await visible.getByRole("button", { name: "Save", exact: true }).click();
+      await expect.poll(() => readFile(file, "utf8")).toBe("saved draft");
+      await expect(visible.getByText("Unsaved changes")).toHaveCount(0);
+      await editor.press("Control+a");
+      await page.keyboard.insertText("new draft");
+      await writeFile(file, "agent edit");
+      await editor.press("Control+s");
+      await expect(visible).toContainText("File changed on disk");
+      await expect(editor).toHaveText("new draft");
+      expect(await readFile(file, "utf8")).toBe("agent edit");
+      await page.keyboard.press("F3");
+      const git = page.getByRole("region", { name: "Git" });
+      const heading = git.locator(".browse-heading").filter({ hasText: "E2E-Checkout" }).first();
+      if ((await heading.getAttribute("aria-expanded")) !== "true") await heading.click();
+      const changed = git.locator(".browse-row").filter({ hasText: "editable.txt" }).first();
+      await changed.click();
+      await expect(editor).toContainText("+agent edit");
+      await expect(editor).toHaveAttribute("contenteditable", "false");
+    } finally {
+      await writeFile(file, original);
+    }
+  } finally {
+    await restore();
+  }
 });

@@ -1,0 +1,189 @@
+//! Browser file panes. A pinned editor owns its draft until saved or explicitly discarded.
+import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
+import { useApp } from "../../app/context";
+import { baseName, checkoutPath } from "../../app/services/files";
+import { describeError } from "../../protocol/wire";
+import { Button, Status } from "../../ui/kit/Fields";
+import { confirmDialog } from "../../ui/kit/prompts";
+import { useValue } from "../../ui/reactive";
+import type { ViewDefinition, ViewProps } from "../registry";
+import type { mountCode } from "./codeMirror";
+import { readerRevisions } from "./readerRefresh";
+import "./reader.css";
+
+export const codeView: ViewDefinition = {
+  id: "code",
+  icon: "edit",
+  title: (p) => p.label || baseName(p.path ?? "") || "File",
+  component: CodeView,
+};
+
+function CodeView(props: ViewProps) {
+  const {
+    hub,
+    workspace,
+    services: { projects, files, git, preferences },
+  } = useApp();
+  const scopes = useValue(projects.knownScopes);
+  const layers = useValue(preferences.layers);
+  const accepted = useValue(projects.acceptedGeneration);
+  const revisions = useValue(readerRevisions);
+  const endpoint = useValue(hub.endpointIdentity);
+  const target = createMemo(() => scopes().find((s) => s.key === props.pane.props.scope), {
+    equals: (a, b) => a?.root === b?.root && a?.key === b?.key,
+  });
+  const edit = () => props.pane.props.intent === "edit";
+  const [reload, setReload] = createSignal(0);
+  const [dirty, setDirty] = createSignal(false);
+  const [busy, setBusy] = createSignal(false);
+  const [saving, setSaving] = createSignal(false);
+  const [error, setError] = createSignal("");
+  const [widget, setWidget] = createSignal<ReturnType<typeof mountCode>>();
+  let baseline = "";
+  let owner: { root: string; endpoint: number | undefined } | undefined;
+  let host!: HTMLDivElement;
+  createEffect(
+    () => dirty() || saving(),
+    (guard) => {
+      if (!guard) return;
+      const id = untrack(() => props.pane.id);
+      workspace.closeGuards.set(id, () => {
+        if (!saving())
+          confirmDialog(
+            "Close this editor and discard unsaved changes?",
+            () => {
+              workspace.closeGuards.delete(id);
+              workspace.close(id);
+            },
+            true,
+          );
+        return false;
+      });
+      const beforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+      window.addEventListener("beforeunload", beforeUnload);
+      return () => {
+        workspace.closeGuards.delete(id);
+        window.removeEventListener("beforeunload", beforeUnload);
+      };
+    },
+  );
+  onCleanup(() => untrack(widget)?.destroy());
+
+  createEffect(
+    () =>
+      [
+        target(),
+        props.pane.props.path,
+        props.pane.props.intent,
+        props.pane.props.patch,
+        props.pane.props.root,
+        props.pane.props.checkout,
+        accepted(),
+        endpoint(),
+        reload(),
+        revisions().get(props.pane.id),
+      ] as const,
+    ([scope, path, intent, patch, repo, checkout, generation, endpoint]) => {
+      let active = true;
+      // Reconnection or a refreshed catalog must never throw away a draft.
+      if (intent === "edit" && untrack(dirty)) return;
+      untrack(widget)?.destroy();
+      setWidget(undefined);
+      setError("");
+      setBusy(false);
+      if (!scope || generation !== hub.generation || !hub.connected) return;
+      setBusy(true);
+      const load = async () => {
+        const current = projects.current(scope);
+        if (intent === "diff" && checkout !== current.root)
+          throw new Error("The checkout moved. Reopen this diff from Git.");
+        const content =
+          intent === "diff"
+            ? (await hub.call("gitPatch", "POST", { body: { ...JSON.parse(patch ?? "{}"), root: repo } })).text
+            : await files.text({ scope: current, path: path ?? "" });
+        const { mountCode } = await import("./codeMirror");
+        if (!active || generation !== hub.generation) return;
+        baseline = content;
+        owner = { root: current.root, endpoint };
+        setWidget(
+          mountCode(
+            host,
+            content,
+            path ?? "",
+            intent ?? "view",
+            () => setDirty(widget()?.text() !== baseline),
+            () => void save(),
+          ),
+        );
+      };
+      void load()
+        .catch((e) => {
+          if (active) setError(describeError(e));
+        })
+        .finally(() => {
+          if (active) setBusy(false);
+        });
+      return () => {
+        active = false;
+      };
+    },
+  );
+  createEffect(
+    () => [widget(), props.pane.props.line, props.visible()] as const,
+    ([view, line, visible]) => {
+      if (visible) view?.jump(Number(line));
+    },
+  );
+  async function save() {
+    const view = widget(),
+      scope = target();
+    if (!view || !scope || !edit() || !dirty() || saving()) return;
+    setSaving(true);
+    setError("");
+    try {
+      const current = projects.current(scope);
+      if (!owner || owner.root !== current.root || owner.endpoint !== endpoint())
+        throw new Error("The checkout changed. Copy your edits before reopening this file.");
+      const path = checkoutPath(current.root, props.pane.props.path ?? "");
+      if (!path) throw new Error("Invalid file path.");
+      const text = view.text();
+      await hub.call("saveText", "PUT", { body: { path, root: current.root, original: baseline, text } });
+      if (view === widget()) {
+        baseline = text;
+        setDirty(view.text() !== text);
+      }
+      files.refresh();
+      git.requestRefresh();
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+  function refresh() {
+    const read = () => {
+      setDirty(false);
+      setReload((n) => n + 1);
+    };
+    if (dirty()) confirmDialog("Discard unsaved edits and reload this file?", read, true);
+    else read();
+  }
+  return (
+    <section class="file-reader">
+      <header class="browse-toolbar reader-toolbar">
+        <span class="reader-path">{props.pane.props.label || props.pane.props.path}</span>
+        <Show when={dirty()}>Unsaved changes</Show>
+        <Show when={edit()}>
+          <Button kind="primary" onClick={() => void save()} disabled={!dirty() || saving()}>
+            Save
+          </Button>
+        </Show>
+        <Button disabled={saving()} onClick={refresh}>
+          Reload
+        </Button>
+      </header>
+      <Status busy={busy() || saving()} error={error()} />
+      <div class={["code-reader", { "hide-numbers": layers().shared.codeLineNumbers === false }]} ref={host} />
+    </section>
+  );
+}

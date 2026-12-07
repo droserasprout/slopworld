@@ -12,6 +12,7 @@ import type { MenuItem } from "../../ui/kit/overlay";
 import { confirmDialog, promptFileName, showAlert } from "../../ui/kit/prompts";
 import { groups } from "../../workspace/layout";
 import { openFileDiff } from "../git/gitDiffs";
+import { codeMirrorEnabled, openCodeFile } from "../readers/codePanes";
 import { editFile, type ReaderCollection, viewInPager } from "../readers/hostReaders";
 import { fileActionCommand, quote } from "../readers/pagerCommands";
 import { openReader } from "../readers/targets";
@@ -48,6 +49,10 @@ export function viewFile(
     openReader(app, target, line || undefined, collection, pinned);
     return;
   }
+  if (codeMirrorEnabled(app)) {
+    openCodeFile(app, target, "view", line, collection, pinned);
+    return;
+  }
   attempt("Could not open the reader", () => viewInPager(app, target, { line, collection, pinned }))();
 }
 
@@ -57,6 +62,10 @@ export function openFile(app: AppContext, target: FileTarget, pinned = false): v
 }
 
 export function editInEditor(app: AppContext, target: FileTarget, line = 0): void {
+  if (codeMirrorEnabled(app)) {
+    openCodeFile(app, target, "edit", line, "files", true);
+    return;
+  }
   attempt("Could not open the editor", () => editFile(app, target, line))();
 }
 
@@ -296,11 +305,13 @@ function followReaders(app: AppContext, target: FileTarget, renamed?: string): v
   if (!layout) return;
   for (const { panes } of groups(layout)) {
     for (const pane of panes) {
-      const fileView = pane.view === "reader" || (pane.view === "terminal" && !!pane.props.reader);
+      const fileView =
+        pane.view === "code" || pane.view === "reader" || (pane.view === "terminal" && !!pane.props.reader);
       if (!fileView || pane.props.scope !== target.scope.key) continue;
       const path = pane.props.path ?? "";
       if (path !== target.path && !path.startsWith(target.path + "/")) continue;
-      if (renamed === undefined || pane.view === "terminal") app.workspace.close(pane.id);
+      if (renamed === undefined || pane.view === "terminal" || pane.props.intent === "diff")
+        app.workspace.close(pane.id);
       else {
         const parent = target.path.slice(0, -baseName(target.path).length);
         app.workspace.setProps(pane.id, { ...pane.props, path: parent + renamed + path.slice(target.path.length) });

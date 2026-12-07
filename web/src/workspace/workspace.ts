@@ -69,6 +69,8 @@ export class Workspace {
   /** The command palette is open; global chords other than its toggle are suspended. */
   readonly paletteOpen = new Value(false);
 
+  readonly closeGuards = new Map<string, () => boolean>();
+
   #selection: Selection = { active: {}, focused: null };
   #overlay: DeviceLayout = {
     sidebarTab: "files",
@@ -136,6 +138,7 @@ export class Workspace {
     if (!root) return;
     const found = findPane(root, paneId);
     if (!found) return;
+    if (this.closeGuards.get(paneId)?.() === false) return;
     const next = closePane(root, paneId);
     this.#set(next);
     if (this.focused.get() === paneId) {

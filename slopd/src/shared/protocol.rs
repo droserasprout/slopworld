@@ -74,6 +74,8 @@ pub(crate) mod routes {
     pub(crate) const BROWSE: &str = "/api/browse";
     pub(crate) const FILE_STAT: &str = "/api/files/stat";
     pub(crate) const READ: &str = "/api/read";
+    pub(crate) const SAVE_TEXT: &str = "/api/files/text";
+    pub(crate) const GIT_PATCH: &str = "/api/git/patch";
     pub(crate) const HIGHLIGHT: &str = "/api/highlight";
     pub(crate) const HIGHLIGHT_THEMES: &str = "/api/highlight/themes";
     pub(crate) const IMAGE: &str = "/api/image";

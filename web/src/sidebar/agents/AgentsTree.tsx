@@ -588,7 +588,8 @@ export function viewMenuItems(app: AppContext, node: ViewNode, title: string): M
   const preview = node.collection !== null && !node.pinned;
   const dismiss = () => dismissView(app, node);
   const scope = app.services.projects.knownScopes.get().find(({ key }) => key === node.props.scope);
-  const isFileView = node.view === "reader" || (node.view === "terminal" && !!node.props.reader);
+  const isFileView =
+    node.view === "code" || node.view === "reader" || (node.view === "terminal" && !!node.props.reader);
   /** Session controls after the file actions. */
   const sessionTail = (): MenuItem[] => {
     if (!editor) {

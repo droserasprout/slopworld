@@ -4,10 +4,21 @@ import { boardView } from "./board/BoardView";
 import { helpView } from "./help/ShortcutHelpView";
 import { jukeboxView } from "./jukebox/JukeboxView";
 import { projectsView } from "./projects/ProjectsView";
+import { codeView } from "./readers/CodeView";
 import { readerView } from "./readers/ReaderView";
 import { registerViews } from "./registry";
 import { settingsView } from "./settings/SettingsView";
 import { taskView } from "./tasks/TaskDetailView";
 import { terminalView } from "./terminal/TerminalView";
 
-registerViews([terminalView, settingsView, boardView, helpView, jukeboxView, projectsView, readerView, taskView]);
+registerViews([
+  terminalView,
+  settingsView,
+  boardView,
+  helpView,
+  jukeboxView,
+  projectsView,
+  codeView,
+  readerView,
+  taskView,
+]);

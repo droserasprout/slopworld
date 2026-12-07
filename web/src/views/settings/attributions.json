@@ -3539,6 +3539,300 @@
       "url": "https://www.npmjs.com/package/@bufbuild/protobuf/v/2.17.0"
     },
     {
+      "name": "@codemirror/autocomplete",
+      "version": "6.20.4",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/autocomplete/v/6.20.4"
+    },
+    {
+      "name": "@codemirror/commands",
+      "version": "6.11.2",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/commands/v/6.11.2"
+    },
+    {
+      "name": "@codemirror/lang-angular",
+      "version": "0.1.4",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-angular/v/0.1.4"
+    },
+    {
+      "name": "@codemirror/lang-cpp",
+      "version": "6.0.3",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-cpp/v/6.0.3"
+    },
+    {
+      "name": "@codemirror/lang-css",
+      "version": "6.3.1",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-css/v/6.3.1"
+    },
+    {
+      "name": "@codemirror/lang-go",
+      "version": "6.0.1",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-go/v/6.0.1"
+    },
+    {
+      "name": "@codemirror/lang-html",
+      "version": "6.4.12",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-html/v/6.4.12"
+    },
+    {
+      "name": "@codemirror/lang-java",
+      "version": "6.0.2",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-java/v/6.0.2"
+    },
+    {
+      "name": "@codemirror/lang-javascript",
+      "version": "6.2.5",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-javascript/v/6.2.5"
+    },
+    {
+      "name": "@codemirror/lang-jinja",
+      "version": "6.0.1",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-jinja/v/6.0.1"
+    },
+    {
+      "name": "@codemirror/lang-json",
+      "version": "6.0.2",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-json/v/6.0.2"
+    },
+    {
+      "name": "@codemirror/lang-less",
+      "version": "6.0.2",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-less/v/6.0.2"
+    },
+    {
+      "name": "@codemirror/lang-liquid",
+      "version": "6.3.4",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-liquid/v/6.3.4"
+    },
+    {
+      "name": "@codemirror/lang-markdown",
+      "version": "6.5.3",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-markdown/v/6.5.3"
+    },
+    {
+      "name": "@codemirror/lang-php",
+      "version": "6.0.2",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-php/v/6.0.2"
+    },
+    {
+      "name": "@codemirror/lang-python",
+      "version": "6.2.1",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-python/v/6.2.1"
+    },
+    {
+      "name": "@codemirror/lang-rust",
+      "version": "6.0.2",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-rust/v/6.0.2"
+    },
+    {
+      "name": "@codemirror/lang-sass",
+      "version": "6.0.2",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-sass/v/6.0.2"
+    },
+    {
+      "name": "@codemirror/lang-sql",
+      "version": "6.10.0",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-sql/v/6.10.0"
+    },
+    {
+      "name": "@codemirror/lang-vue",
+      "version": "0.1.3",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-vue/v/0.1.3"
+    },
+    {
+      "name": "@codemirror/lang-wast",
+      "version": "6.0.2",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-wast/v/6.0.2"
+    },
+    {
+      "name": "@codemirror/lang-xml",
+      "version": "6.1.0",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-xml/v/6.1.0"
+    },
+    {
+      "name": "@codemirror/lang-yaml",
+      "version": "6.1.3",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lang-yaml/v/6.1.3"
+    },
+    {
+      "name": "@codemirror/language",
+      "version": "6.13.1",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/language/v/6.13.1"
+    },
+    {
+      "name": "@codemirror/language-data",
+      "version": "6.5.2",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/language-data/v/6.5.2"
+    },
+    {
+      "name": "@codemirror/legacy-modes",
+      "version": "6.5.5",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/legacy-modes/v/6.5.5"
+    },
+    {
+      "name": "@codemirror/lint",
+      "version": "6.9.8",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/lint/v/6.9.8"
+    },
+    {
+      "name": "@codemirror/search",
+      "version": "6.7.3",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/search/v/6.7.3"
+    },
+    {
+      "name": "@codemirror/state",
+      "version": "6.7.6",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/state/v/6.7.6"
+    },
+    {
+      "name": "@codemirror/streamparser",
+      "version": "6.0.0",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/streamparser/v/6.0.0"
+    },
+    {
+      "name": "@codemirror/view",
+      "version": "6.44.2",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@codemirror/view/v/6.44.2"
+    },
+    {
+      "name": "@lezer/common",
+      "version": "1.5.7",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@lezer/common/v/1.5.7"
+    },
+    {
+      "name": "@lezer/cpp",
+      "version": "1.1.6",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@lezer/cpp/v/1.1.6"
+    },
+    {
+      "name": "@lezer/css",
+      "version": "1.3.9",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@lezer/css/v/1.3.9"
+    },
+    {
+      "name": "@lezer/go",
+      "version": "1.0.2",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@lezer/go/v/1.0.2"
+    },
+    {
+      "name": "@lezer/highlight",
+      "version": "1.2.5",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@lezer/highlight/v/1.2.5"
+    },
+    {
+      "name": "@lezer/html",
+      "version": "1.3.13",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@lezer/html/v/1.3.13"
+    },
+    {
+      "name": "@lezer/java",
+      "version": "1.2.2",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@lezer/java/v/1.2.2"
+    },
+    {
+      "name": "@lezer/javascript",
+      "version": "1.5.7",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@lezer/javascript/v/1.5.7"
+    },
+    {
+      "name": "@lezer/json",
+      "version": "1.0.3",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@lezer/json/v/1.0.3"
+    },
+    {
+      "name": "@lezer/lr",
+      "version": "1.4.13",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@lezer/lr/v/1.4.13"
+    },
+    {
+      "name": "@lezer/markdown",
+      "version": "1.8.3",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@lezer/markdown/v/1.8.3"
+    },
+    {
+      "name": "@lezer/php",
+      "version": "1.0.6",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@lezer/php/v/1.0.6"
+    },
+    {
+      "name": "@lezer/python",
+      "version": "1.1.21",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@lezer/python/v/1.1.21"
+    },
+    {
+      "name": "@lezer/rust",
+      "version": "1.0.3",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@lezer/rust/v/1.0.3"
+    },
+    {
+      "name": "@lezer/sass",
+      "version": "1.1.0",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@lezer/sass/v/1.1.0"
+    },
+    {
+      "name": "@lezer/xml",
+      "version": "1.0.6",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@lezer/xml/v/1.0.6"
+    },
+    {
+      "name": "@lezer/yaml",
+      "version": "1.0.4",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@lezer/yaml/v/1.0.4"
+    },
+    {
+      "name": "@marijn/find-cluster-break",
+      "version": "1.0.4",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/@marijn/find-cluster-break/v/1.0.4"
+    },
+    {
       "name": "@solidjs/signals",
       "version": "2.0.4",
       "license": "MIT",
@@ -3567,6 +3861,18 @@
       "version": "3.0.4",
       "license": "PSF-2.0",
       "url": "https://www.npmjs.com/package/argparse/v/3.0.4"
+    },
+    {
+      "name": "codemirror",
+      "version": "6.0.2",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/codemirror/v/6.0.2"
+    },
+    {
+      "name": "crelt",
+      "version": "1.0.7",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/crelt/v/1.0.7"
     },
     {
       "name": "csstype",
@@ -3635,10 +3941,22 @@
       "url": "https://www.npmjs.com/package/solid-js/v/2.0.4"
     },
     {
+      "name": "style-mod",
+      "version": "4.1.5",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/style-mod/v/4.1.5"
+    },
+    {
       "name": "uc.micro",
       "version": "3.0.0",
       "license": "MIT",
       "url": "https://www.npmjs.com/package/uc.micro/v/3.0.0"
+    },
+    {
+      "name": "w3c-keyname",
+      "version": "2.2.8",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/w3c-keyname/v/2.2.8"
     }
   ],
   "assets": [

@@ -89,6 +89,14 @@ export function Reader() {
   };
   const fields = (): readonly ConfigField[] => [
     {
+      path: "codeMirror",
+      label: "Use CodeMirror for View, Diff and Edit",
+      kind: "boolean",
+      local: true,
+      factoryValue: () => "false",
+      read: () => String(layers().shared.codeMirror === true),
+    },
+    {
       path: "commands.pager",
       label: "Pager",
       custom: true,
@@ -142,7 +150,8 @@ export function Reader() {
         fields={fields()}
         afterSave={(changes) => {
           for (const [key, value] of Object.entries(changes)) {
-            if (key === "codeLineNumbers") {
+            if (key === "codeMirror") preferences.set("shared", key, value === "true");
+            else if (key === "codeLineNumbers") {
               if (value === "true") preferences.reset("shared", key);
               else preferences.set("shared", key, false);
             } else if (key.startsWith("codeTheme/")) {
@@ -152,7 +161,7 @@ export function Reader() {
           }
           if (Object.hasOwn(changes, "commands.highlighter")) void files.themes.refresh();
           // Running pagers keep the commands they started with.
-          if (Object.keys(changes).length) offerReaderRestart(app);
+          if (Object.keys(changes).some((key) => key !== "codeMirror")) offerReaderRestart(app);
         }}
       />
       <Preview>

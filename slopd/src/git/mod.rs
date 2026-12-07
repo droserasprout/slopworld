@@ -8,6 +8,7 @@ use std::process::Stdio;
 mod exec;
 pub(crate) mod mutation;
 mod parent;
+pub(crate) mod patch;
 
 pub use parent::Parent;
 

@@ -84,3 +84,36 @@
   font-size: var(--text-sm);
   color: var(--fg-muted);
 }
+
+.code-reader {
+  flex: 1;
+  min-height: 0;
+  user-select: text;
+}
+.code-reader .cm-editor {
+  height: 100%;
+}
+.code-reader .cm-scroller {
+  overflow: auto;
+  font-family: var(--font-mono);
+}
+.code-reader .cm-gutters,
+.code-reader .cm-panels {
+  background: var(--surface-2);
+  color: var(--fg-muted);
+}
+.code-reader .cm-activeLine,
+.code-reader .cm-activeLineGutter {
+  background: var(--surface-2);
+}
+
+.code-reader.hide-numbers .cm-lineNumbers {
+  display: none;
+}
+
+.code-reader .cm-cursor {
+  border-left-color: var(--fg);
+}
+.code-reader .cm-focused .cm-selectionBackground {
+  background: var(--selection);
+}

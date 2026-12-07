@@ -183,6 +183,8 @@ fn root_routes(m: App) -> Router<App> {
         )
         .route(routes::BROWSE, get(browse))
         .route(routes::READ, get(read_file))
+        .route(routes::SAVE_TEXT, axum::routing::put(save_text))
+        .route(routes::GIT_PATCH, post(git_patch))
         .route(routes::FILE_STAT, get(file_stat))
         .route(routes::HIGHLIGHT_THEMES, get(highlight_themes))
         .route(routes::IMAGE, get(read_image))

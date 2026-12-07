@@ -73,6 +73,21 @@ pub(super) fn reopen_regular(located: &File) -> Result<File> {
         .open(format!("/proc/self/fd/{}", located.as_raw_fd()))?)
 }
 
+/// Hold the resolved parent directory by descriptor through an editor's atomic replacement.
+pub(super) fn parent<'a>(root: &Path, resolved: &'a Path) -> Result<(File, &'a std::ffi::OsStr)> {
+    let relative = resolved.strip_prefix(root.canonicalize()?)?;
+    let name = relative
+        .file_name()
+        .context("Expected a file beneath the checkout.")?;
+    let parent = resolved.parent().context("Expected a parent directory.")?;
+    let directory = if parent == Path::new("/") {
+        File::open("/")?
+    } else {
+        walk(File::open("/")?, parent.strip_prefix("/")?, true)?
+    };
+    Ok((directory, name))
+}
+
 #[cfg(test)]
 #[path = "preview_scope_tests.rs"]
 mod tests;

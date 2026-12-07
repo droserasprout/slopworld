@@ -36,3 +36,7 @@ Reset removes web preference overrides by key.
 Daemon form resets edit the draft using the defaults in config metadata. The sidebar
 owns its width through the edge handle and persists it in the device overlay.
 The About inventory comes from `just generate-client-attributions`.
+
+Appearance > Code stores the CodeMirror trial switch in shared client preferences.
+New source, edit and diff panes read through the scoped file and Git routes.
+Editor saves compare the original file contents before atomic replacement.

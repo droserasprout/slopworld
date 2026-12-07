@@ -81,6 +81,17 @@ pub(crate) async fn git_mutation(
     super::super::ack_result(result)
 }
 
+pub(crate) async fn git_patch(Proto(q): Proto<wire::GitPatchReq>) -> ApiResult<wire::TextResult> {
+    let text = crate::git::patch::read(q.root.as_ref(), &q.mode, &q.paths, &q.base)
+        .await
+        .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    Ok(Proto(wire::TextResult {
+        bytes: text.len() as u64,
+        text,
+        path: q.root,
+    }))
+}
+
 #[cfg(test)]
 #[path = "git_tests.rs"]
 mod tests;
