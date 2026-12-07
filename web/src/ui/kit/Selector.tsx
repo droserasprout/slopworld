@@ -189,12 +189,15 @@ export function FormRow(props: {
   label: string;
   hint?: string;
   disabled?: boolean;
+  /** Shown after the label text, e.g. a help button. */
+  labelExtra?: JSX.Element;
   children: JSX.Element;
 }) {
   return (
     <div class={["form-row", props.class, { disabled: props.disabled }]}>
       <span class="form-row-label" title={props.hint}>
         {props.label}
+        {props.labelExtra}
       </span>
       <div class="form-row-control">{props.children}</div>
     </div>

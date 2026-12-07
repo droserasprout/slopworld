@@ -33,10 +33,11 @@ export function SettingRow(props: {
   hint?: string;
   error?: string | null;
   reset?: () => void;
+  labelExtra?: JSX.Element;
   children: JSX.Element;
 }) {
   return (
-    <FormRow class="settings-form-row" label={props.label} hint={props.hint}>
+    <FormRow class="settings-form-row" label={props.label} hint={props.hint} labelExtra={props.labelExtra}>
       <div class="settings-row-input">
         <div class="settings-control">
           {props.children}

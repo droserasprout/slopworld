@@ -2,8 +2,9 @@
 
 import { For, onSettled, Show } from "solid-js";
 import { useApp } from "../../../app/context";
-import type { SandboxSwitch } from "../../../protocol/gen/slopworld_pb";
-import { Checkbox, Status } from "../../../ui/kit/Fields";
+import type { SandboxPreset, SandboxSwitch } from "../../../protocol/gen/slopworld_pb";
+import { Button, Checkbox, Status } from "../../../ui/kit/Fields";
+import { openDialog } from "../../../ui/kit/overlay";
 import { useValue } from "../../../ui/reactive";
 import { type ConfigField, DaemonForm } from "../ConfigPage";
 import { SettingRow } from "../controls";
@@ -28,6 +29,149 @@ const fixedProtections = [
 
 const switchPath = (id: string) => `defaults.allow.${id}`;
 
+const ruleLists = [
+  ["hide", "Hidden paths"],
+  ["hideEnv", "Hidden variables"],
+  ["ro", "Read-only paths"],
+  ["rw", "Writable paths"],
+  ["dev", "Devices"],
+  ["private", "Private copy per agent"],
+  ["env", "Variables passed through"],
+] as const;
+
+/** One preset's rules, then those of the presets it requires. */
+function PresetRules(props: { name: string; catalog: readonly SandboxPreset[]; seen?: Set<string> }) {
+  const seen = props.seen ?? new Set<string>();
+  seen.add(props.name);
+  const preset = () => props.catalog.find((entry) => entry.name === props.name);
+  return (
+    <Show when={preset()} fallback={<p class="switch-rules-missing">Preset {props.name} is missing.</p>}>
+      {(found) => (
+        <div class="switch-rules">
+          <h4>
+            {props.name}
+            <small> — {found().description}</small>
+          </h4>
+          <dl>
+            <For each={ruleLists.filter(([key]) => found()[key].length)}>
+              {([key, label]) => (
+                <>
+                  <dt>{label}</dt>
+                  <dd>
+                    <For each={found()[key]}>{(rule) => <code>{rule}</code>}</For>
+                  </dd>
+                </>
+              )}
+            </For>
+            <Show when={Object.keys(found().setenv).length}>
+              <dt>Variables set</dt>
+              <dd>
+                <For each={Object.entries(found().setenv)}>
+                  {([key, value]) => (
+                    <code>
+                      {key}={value}
+                    </code>
+                  )}
+                </For>
+              </dd>
+            </Show>
+            <Show when={found().tmux}>
+              <dt>tmux</dt>
+              <dd>The daemon's tmux server: every agent and host shell</dd>
+            </Show>
+            <Show when={found().daemonConfig}>
+              <dt>Daemon</dt>
+              <dd>The daemon's settings file and root credential</dd>
+            </Show>
+            <Show when={found().escapes}>
+              <dt>Warning</dt>
+              <dd>{found().escapes}</dd>
+            </Show>
+          </dl>
+          <For each={found().requires.filter((name) => !seen.has(name))}>
+            {(name) => <PresetRules name={name} catalog={props.catalog} seen={seen} />}
+          </For>
+        </div>
+      )}
+    </Show>
+  );
+}
+
+function SwitchHelp(props: { entry: SandboxSwitch; catalog: readonly SandboxPreset[] }) {
+  return (
+    <div class="switch-help">
+      <p>
+        <strong>On allows:</strong> {props.entry.allows}
+      </p>
+      <h3>While off</h3>
+      <Show
+        when={props.entry.off.length}
+        fallback={<p class="field-hint">No extra rule: the fixed protections already keep it out.</p>}
+      >
+        <For each={props.entry.off}>{(name) => <PresetRules name={name} catalog={props.catalog} />}</For>
+      </Show>
+      <h3>While on</h3>
+      <Show
+        when={props.entry.on.length}
+        fallback={<p class="field-hint">No extra rule: the protection above is simply not applied.</p>}
+      >
+        <For each={props.entry.on}>{(name) => <PresetRules name={name} catalog={props.catalog} />}</For>
+      </Show>
+    </div>
+  );
+}
+
+/** A small "?" that opens what a switch allows and the exact rules behind it. */
+export function SwitchHelpButton(props: { entry: SandboxSwitch; catalog: readonly SandboxPreset[] }) {
+  return (
+    <button
+      type="button"
+      class="switch-help-button"
+      aria-label={`About ${props.entry.label}`}
+      title={`About ${props.entry.label}`}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const { entry, catalog } = props;
+        openDialog(entry.label, () => <SwitchHelp entry={entry} catalog={catalog} />, { resizable: true });
+      }}
+    >
+      ?
+    </button>
+  );
+}
+
+function ReadMe() {
+  return (
+    <div class="switch-help">
+      <h3>What the sandbox is for</h3>
+      <p>
+        It keeps an agent from doing damage by accident: reading a token into a transcript, rewriting your shell startup
+        files, pushing with your SSH key, poking your desktop. It is a convenience that makes mistakes cheap, not a
+        security boundary.
+      </p>
+      <h3>What it does not do</h3>
+      <ul>
+        <li>
+          Stop a hostile agent, or instructions planted in a repository, issue or web page. Agents run as your user on
+          your kernel; a kernel bug or a path nobody thought of is enough to get out.
+        </li>
+        <li>Keep secret what an agent can read. With network access, anything readable can leave.</li>
+        <li>
+          Check what an agent writes into a project. Build scripts, git hooks, editor settings and virtualenvs run
+          later, outside the sandbox, when you build, commit or open the project. Review before you run.
+        </li>
+        <li>Survive a Host access switch. Each one gives the agent a way out; the rest stops mattering.</li>
+      </ul>
+      <h3>When it matters</h3>
+      <p>
+        Untrusted code, repositories you did not write, or credentials that must not leak belong in a container or a
+        virtual machine with only the project inside and no host sockets, or on a machine you can throw away.
+      </p>
+    </div>
+  );
+}
+
 export function SandboxAccessSettings() {
   const resource = useApp().services.launchCatalog.presets;
   const catalog = useValue(resource.value);
@@ -42,6 +186,9 @@ export function SandboxAccessSettings() {
     }));
   return (
     <>
+      <div class="sandbox-readme">
+        <Button onClick={() => openDialog("About the sandbox", () => <ReadMe />, { resizable: true })}>Read me!</Button>
+      </div>
       <p class="settings-scope">
         Agents run on your whole computer, minus what is turned off here. Every switch allows something; all are off
         until you turn them on. An agent can override any switch in its editor.
@@ -73,7 +220,12 @@ export function SandboxAccessSettings() {
                         {(entry) => {
                           const binding = bind(switchPath(entry.id));
                           return (
-                            <SettingRow label={entry.label} hint={entry.allows} error={binding.error()}>
+                            <SettingRow
+                              label={entry.label}
+                              hint={entry.allows}
+                              error={binding.error()}
+                              labelExtra={<SwitchHelpButton entry={entry} catalog={catalog()?.presets ?? []} />}
+                            >
                               <Checkbox
                                 bare
                                 label={entry.label}

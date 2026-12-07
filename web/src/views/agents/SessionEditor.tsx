@@ -17,7 +17,7 @@ import { useSubmission } from "../../ui/kit/submission";
 import { useValue } from "../../ui/reactive";
 import { editProject } from "../projects/ProjectEditor";
 import { daemonSettings } from "../settings/ConfigPage";
-import { switchGroups } from "../settings/pages/sandboxAccess";
+import { SwitchHelpButton, switchGroups } from "../settings/pages/sandboxAccess";
 import { presetWarning } from "../settings/presetWarnings";
 import { AgentPermissionsForm } from "./AgentPermissionsForm";
 import { ProjectField, ProjectMounts, useResource, WorktreeField } from "./forms";
@@ -267,7 +267,8 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
           group: props.recipe ? "Added by template" : "Added by this agent",
           on: true,
         });
-      else if (!inherited.includes(name) && !required.has(name))
+      // Built-in presets are reached through the switches and app presets; only custom ones are offered.
+      else if (!inherited.includes(name) && !required.has(name) && definition?.source === "user")
         available.push({ ...base, group: "Available additions", on: false });
     }
     const warnings = [
@@ -534,7 +535,11 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
                     <h4>{group.title}</h4>
                     <For each={switches().filter((entry) => entry.group === group.id)}>
                       {(entry) => (
-                        <Field label={entry.label} hint={entry.allows}>
+                        <div class="field">
+                          <span class="field-label">
+                            {entry.label}
+                            <SwitchHelpButton entry={entry} catalog={sandboxCatalog()} />
+                          </span>
                           <Select
                             value={() => {
                               const own = draft().allow?.[entry.id];
@@ -547,17 +552,18 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
                               { value: "off", label: "Off" },
                             ]}
                           />
-                        </Field>
+                          <span class="field-hint">{entry.allows}</span>
+                        </div>
                       )}
                     </For>
                   </>
                 )}
               </For>
-              <h3>Additional sandbox presets</h3>
+              <h3>Presets</h3>
               <For each={sandboxChoices().warnings}>{(warning) => <Status error={warning} />}</For>
               <ChoiceList
                 choices={sandboxChoices().choices}
-                empty="No optional presets are available."
+                empty="No custom presets. Add one in Settings › Sandbox › Presets."
                 onChange={(name, checked) =>
                   patch({
                     sandbox: checked
