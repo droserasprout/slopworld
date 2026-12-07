@@ -11,6 +11,10 @@ ExecStart=/usr/bin/env "PATH=%h/.local/bin:${PATH}" %h/.local/bin/slopd
 Restart=on-failure
 RestartSec=2
 Environment=SLOPD_LOG=slopd=info
+# Agents run under the tmux service at the default weight (100). Under CPU pressure the
+# daemon, and the Git children behind the Git sidebar, take a larger share, so requests
+# stay responsive while agents build. An idle daemon costs nothing for this.
+CPUWeight=400
 
 # Stop slopd, not everything under it. Any tmux command forks the server if it is
 # not up, into this cgroup, where the default KillMode=control-group would SIGTERM
