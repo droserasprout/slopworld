@@ -175,3 +175,43 @@ async fn browser_patches_keep_staged_and_working_versions_of_a_literal_path() {
     assert!(staged.contains("-first\n+staged"));
     assert!(unstaged.contains("-staged\n+working"));
 }
+
+#[tokio::test]
+async fn browser_patches_explain_git_failures_and_stay_inside_the_repository() {
+    let repo = Repository::new();
+    std::fs::write(repo.0.join("tracked"), "one\n").unwrap();
+    repo.git(&["add", "tracked"]);
+    repo.commit();
+    // A merge base Git does not know: the pane shows Git's reason, not only its exit code.
+    let missing = "0".repeat(40);
+    let error = patch::read(&repo.0, "committed", &[], &missing)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("Git could not read this patch:"), "{error}");
+    assert!(
+        error.len() > "Git could not read this patch: ".len(),
+        "{error}"
+    );
+
+    // An untracked path through a symlinked directory would let --no-index read elsewhere.
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("secret"), "secret\n").unwrap();
+    std::os::unix::fs::symlink(outside.path(), repo.0.join("escape")).unwrap();
+    let error = patch::read(&repo.0, "untracked", &["escape/secret".to_owned()], "")
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("outside the repository"), "{error}");
+    // A file inside, and a symlink file itself, still diff.
+    std::fs::write(repo.0.join("fresh"), "fresh\n").unwrap();
+    std::os::unix::fs::symlink(outside.path().join("secret"), repo.0.join("link")).unwrap();
+    let fresh = patch::read(&repo.0, "untracked", &["fresh".to_owned()], "")
+        .await
+        .unwrap();
+    assert!(fresh.contains("+fresh"), "{fresh}");
+    let link = patch::read(&repo.0, "untracked", &["link".to_owned()], "")
+        .await
+        .unwrap();
+    assert!(!link.contains("+secret"), "{link}");
+}

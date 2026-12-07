@@ -1,10 +1,14 @@
 //! Bounded, plain unified patches for the browser's diff reader.
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Result, bail, ensure};
 use std::{
     path::{Component, Path},
-    process::Stdio,
+    time::Duration,
 };
-use tokio::io::AsyncReadExt;
+
+/// A patch larger than the preview limit is refused; Git gets this long to produce it.
+const PATCH_TIMEOUT: Duration = Duration::from_secs(10);
+/// Enough of Git's complaint to explain a failure in the pane.
+const STDERR_LIMIT: usize = 4096;
 
 pub(crate) async fn read(root: &Path, mode: &str, paths: &[String], base: &str) -> Result<String> {
     ensure!(root.is_absolute(), "Choose a repository.");
@@ -34,7 +38,7 @@ pub(crate) async fn read(root: &Path, mode: &str, paths: &[String], base: &str) 
             if super::head_exists(root).await? {
                 cmd.arg("HEAD");
             } else {
-                let empty = super::run(root, &["hash-object", "-t", "tree", "--stdin"]).await?;
+                let empty = super::run(root, &["hash-object", "-t", "tree", "/dev/null"]).await?;
                 cmd.arg(empty.trim());
             }
         }
@@ -49,12 +53,7 @@ pub(crate) async fn read(root: &Path, mode: &str, paths: &[String], base: &str) 
             let [path] = paths else {
                 bail!("Choose one untracked file.");
             };
-            ensure!(
-                tokio::fs::symlink_metadata(root.join(path))
-                    .await
-                    .is_ok_and(|meta| meta.is_file() || meta.is_symlink()),
-                "Choose one untracked file."
-            );
+            untracked_inside(root, path).await?;
             cmd.args(["--no-index", "--", "/dev/null"]);
         }
         _ => bail!("Unknown diff mode."),
@@ -62,29 +61,51 @@ pub(crate) async fn read(root: &Path, mode: &str, paths: &[String], base: &str) 
     if mode != "untracked" {
         cmd.arg("--");
     }
-    let mut child = cmd
-        .args(paths)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
-    let mut bytes = Vec::new();
-    let limit = crate::files::preview::READ_LIMIT;
-    child
-        .stdout
-        .take()
-        .context("Missing Git output")?
-        .take(limit + 1)
-        .read_to_end(&mut bytes)
-        .await?;
+    cmd.args(paths);
+    let output = crate::process::run_bounded(
+        &mut cmd,
+        PATCH_TIMEOUT,
+        crate::process::CaptureLimits {
+            stdout: crate::files::preview::READ_LIMIT_BYTES,
+            stderr: STDERR_LIMIT,
+        },
+    )
+    .await?;
+    // `--no-index` exits 1 when the files differ, which an untracked file always does.
+    let status = output.status;
+    if !(status.success() || (mode == "untracked" && status.code() == Some(1))) {
+        let reason = String::from_utf8_lossy(&output.stderr);
+        let reason = reason.trim();
+        if reason.is_empty() {
+            bail!("Git could not read this patch ({status}).");
+        }
+        bail!("Git could not read this patch: {reason}");
+    }
     ensure!(
-        bytes.len() as u64 <= limit,
+        !output.stdout_truncated,
         "Patch exceeds the 512 KiB preview limit."
     );
-    let status = child.wait().await?;
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// `--no-index` reads any path it is given, so an untracked file must resolve inside the
+/// repository: its directories may not lead elsewhere through a symlink. The file itself
+/// may be a symlink; Git shows its target text, never the file it points to.
+async fn untracked_inside(root: &Path, path: &str) -> Result<()> {
+    let file = root.join(path);
+    let meta = tokio::fs::symlink_metadata(&file).await;
     ensure!(
-        status.success() || (mode == "untracked" && status.code() == Some(1)),
-        "Git could not read this patch ({status})."
+        meta.is_ok_and(|meta| meta.is_file() || meta.is_symlink()),
+        "Choose one untracked file."
     );
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    let parent = file.parent().unwrap_or(root);
+    let (root, parent) = tokio::try_join!(
+        tokio::fs::canonicalize(root),
+        tokio::fs::canonicalize(parent)
+    )?;
+    ensure!(
+        parent.starts_with(&root),
+        "This untracked file is outside the repository."
+    );
+    Ok(())
 }
