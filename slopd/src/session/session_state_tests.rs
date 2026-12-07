@@ -98,10 +98,10 @@ async fn retick_does_not_overwrite_fresh_terminal_activity() {
     // Retick holds the old frame snapshot. Commit new output before its classification resumes.
     emu.feed(b"\r\nnew output");
     manager.apply_frame("agent", emu.render()).await;
-    assert_eq!(
+    assert!(matches!(
         manager.commit_retick(previous, State::Idle).await,
-        (false, None)
-    );
+        (false, None, None)
+    ));
 
     {
         let live = manager.live.read().await;
@@ -130,10 +130,10 @@ async fn retick_does_not_revive_a_stopped_session() {
         .get_mut("agent")
         .unwrap()
         .set_state(State::Down);
-    assert_eq!(
+    assert!(matches!(
         manager.commit_retick(previous, State::Idle).await,
-        (false, None)
-    );
+        (false, None, None)
+    ));
 
     let live = manager.live.read().await;
     assert_eq!(live["agent"].state, State::Down);
@@ -152,10 +152,10 @@ async fn retick_does_not_classify_a_replacement_run_with_the_same_sequence() {
         live.last_change = unix_ms();
         live.activity_at = Some(Instant::now());
     }
-    assert_eq!(
+    assert!(matches!(
         manager.commit_retick(previous, State::Idle).await,
-        (false, None)
-    );
+        (false, None, None)
+    ));
 
     let live = manager.live.read().await;
     assert_eq!(live["agent"].state, State::Working);
@@ -277,9 +277,45 @@ async fn retick_does_not_classify_a_replacement_identity_with_matching_counters(
         .unwrap()
         .cfg
         .state_id = crate::storage_id::draft_identity();
-    assert_eq!(
+    assert!(matches!(
         manager.commit_retick(&previous, State::Idle).await,
-        (false, None)
-    );
+        (false, None, None)
+    ));
     assert_eq!(manager.live.read().await["agent"].state, State::Working);
+}
+
+/// Decay ends the turn; the notification waits for the turn to be long enough.
+#[tokio::test]
+async fn decay_notifies_a_finished_turn_only_after_the_minimum_work_time() {
+    let (manager, _) = quiet_session().await;
+    let mut events = manager.application.subscribe();
+    let decay = |since: u64, last: u64| {
+        let manager = manager.clone();
+        async move {
+            {
+                let mut live = manager.live.write().await;
+                let row = live.get_mut("agent").unwrap();
+                row.state = State::Working;
+                row.state_since = since;
+                row.last_change = last;
+                row.activity_at = Some(Instant::now() - Duration::from_millis(IDLE_MS));
+                row.retick_seq = row.seq;
+            }
+            manager.retick().await;
+            assert_eq!(manager.live.read().await["agent"].state, State::Idle);
+        }
+    };
+    let turn_ends = |events: &mut tokio::sync::broadcast::Receiver<_>| {
+        std::iter::from_fn(|| events.try_recv().ok())
+            .filter(|message: &Arc<crate::application::EventMessage>| {
+                matches!(message.event(), Event::Notification { notification } if notification.session == "agent")
+            })
+            .count()
+    };
+
+    // The default minimum is thirty seconds.
+    decay(1_000, 20_000).await;
+    assert_eq!(turn_ends(&mut events), 0);
+    decay(1_000, 41_000).await;
+    assert_eq!(turn_ends(&mut events), 1);
 }

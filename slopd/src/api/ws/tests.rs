@@ -709,6 +709,7 @@ async fn initial_snapshots_send_binary_host_state_only_to_root() {
     // The catalog must precede playback: restoring the selection clears old metadata.
     assert!(matches!(receive(&mut socket.client).await, P::Jukebox(_)));
     assert!(matches!(receive(&mut socket.client).await, P::Audio(_)));
+    assert!(matches!(receive(&mut socket.client).await, P::Attention(a) if a.pending.is_empty()));
     assert!(send_initial_snapshot(&socket.tx, &manager, &scoped(&["a"], Level::Ro)).await);
     // A subsequent marker proves no host-wide events were queued after the scoped list.
     send(
@@ -2621,4 +2622,171 @@ async fn broadcast_lag_close_gives_up_on_a_stalled_peer() {
         .expect("the lag close waited on a stalled peer")
         .unwrap();
     drop(socket);
+}
+
+fn notification(os: bool) -> crate::application::notifications::NotificationView {
+    crate::application::notifications::NotificationView {
+        id: 1,
+        kind: crate::application::notifications::NotificationKind::TurnEnded,
+        session: "a".into(),
+        title: "a finished".into(),
+        body: String::new(),
+        persistent: false,
+        in_app: true,
+        os,
+        at_ms: 0,
+        task_id: String::new(),
+    }
+}
+
+/// Notifications reach root connections only, and only the most recently focused one
+/// raises system notifications, so several open clients do not alert together.
+#[tokio::test]
+async fn only_the_focused_root_connection_raises_system_notifications() {
+    use crate::shared::wire::event::Payload as P;
+    let manager = crate::application::test_application(crate::config::Config::default());
+    let mut focused = socket_pair_for(&manager).await;
+    let mut other = socket_pair_for(&manager).await;
+    let event = message(Event::Notification {
+        notification: notification(true),
+    });
+
+    // Before any client reports focus, every connection may notify.
+    send(&other.tx, &Cap::Root, &event).await.unwrap();
+    assert!(matches!(receive(&mut other.client).await, P::Notification(n) if n.os));
+
+    assert!(
+        handle_client_msg(
+            ClientMsg::Focus { focused: true },
+            &manager,
+            &Cap::Root,
+            &focused.tx,
+            &WsSubs::default(),
+        )
+        .await
+    );
+    send(&focused.tx, &Cap::Root, &event).await.unwrap();
+    send(&other.tx, &Cap::Root, &event).await.unwrap();
+    assert!(matches!(receive(&mut focused.client).await, P::Notification(n) if n.os));
+    assert!(matches!(receive(&mut other.client).await, P::Notification(n) if !n.os && n.in_app));
+
+    // A scoped grant never sees notifications and cannot claim system delivery.
+    let agent = scoped(&["a"], Level::Rw);
+    assert!(scope_event(&agent, event.clone()).await.is_none());
+    assert!(
+        scope_event(
+            &agent,
+            message(Event::Attention {
+                pending: Vec::new()
+            })
+        )
+        .await
+        .is_none()
+    );
+    assert!(
+        handle_client_msg(
+            ClientMsg::Focus { focused: true },
+            &manager,
+            &agent,
+            &other.tx,
+            &WsSubs::default(),
+        )
+        .await
+    );
+    assert!(!manager.sessions.notifications().delivers_os(other.tx.connection));
+    std::fs::remove_dir_all(manager.sessions.cfg_path().parent().unwrap()).unwrap();
+}
+
+/// Opening a session is seeing what it raised; dismissal clears single entries, and
+/// a scoped grant can do neither.
+#[tokio::test]
+async fn opening_a_session_or_dismissing_clears_pending_notifications() {
+    use crate::application::notifications::{NotificationDraft, NotificationKind};
+    let manager = crate::application::test_application(crate::config::Config {
+        sessions: vec![crate::config::SessionCfg {
+            name: "a".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    manager.sessions.sync_from_config().await;
+    let notifications = manager.sessions.notifications().clone();
+    let settings = crate::config::NotificationSettings::default();
+    let raise = |kind, session: &str| {
+        notifications
+            .raise(
+                &settings,
+                NotificationDraft {
+                    kind,
+                    session: session.into(),
+                    title: String::new(),
+                    body: String::new(),
+                    task_id: String::new(),
+                },
+            )
+            .unwrap()
+    };
+    raise(NotificationKind::NeedsInput, "a");
+    let failed = raise(NotificationKind::TaskFailed, "b");
+    let socket = socket_pair_for(&manager).await;
+    let pending = |notifications: &crate::application::notifications::Notifications| {
+        notifications
+            .pending()
+            .into_iter()
+            .map(|view| view.session)
+            .collect::<Vec<_>>()
+    };
+
+    let agent = scoped(&["a"], Level::Rw);
+    let subs = WsSubs::default();
+    handle_client_msg(
+        ClientMsg::Sub {
+            name: "a".into(),
+            row_delta: false,
+        },
+        &manager,
+        &agent,
+        &socket.tx,
+        &subs,
+    )
+    .await;
+    handle_client_msg(
+        ClientMsg::Dismiss {
+            ids: vec![failed],
+            session: None,
+        },
+        &manager,
+        &agent,
+        &socket.tx,
+        &subs,
+    )
+    .await;
+    assert_eq!(pending(&notifications), vec!["a", "b"]);
+
+    handle_client_msg(
+        ClientMsg::Sub {
+            name: "a".into(),
+            row_delta: false,
+        },
+        &manager,
+        &Cap::Root,
+        &socket.tx,
+        &subs,
+    )
+    .await;
+    assert_eq!(pending(&notifications), vec!["b"]);
+
+    handle_client_msg(
+        ClientMsg::Dismiss {
+            ids: vec![failed],
+            session: None,
+        },
+        &manager,
+        &Cap::Root,
+        &socket.tx,
+        &subs,
+    )
+    .await;
+    assert!(notifications.pending().is_empty());
+    std::fs::remove_dir_all(manager.sessions.cfg_path().parent().unwrap()).unwrap();
 }

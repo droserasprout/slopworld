@@ -83,6 +83,7 @@ pub(crate) fn test_manager_with_socket(
         tasks: services.tasks,
         worker_failures: worker_failures::PendingWorkerFailures::default(),
         events: services.events,
+        notifications: services.notifications,
         application,
         session_boundary: Arc::new(tokio::sync::RwLock::new(())),
         terminal_boundaries: Mutex::new(HashMap::new()),

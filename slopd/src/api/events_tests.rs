@@ -101,6 +101,18 @@ fn every_event_encodes_its_protobuf_payload() {
             Event::ClientPreferencesChanged { revision: 1 },
             "client_preferences_changed",
         ),
+        (
+            Event::Notification {
+                notification: notification_view(),
+            },
+            "notification",
+        ),
+        (
+            Event::Attention {
+                pending: vec![notification_view()],
+            },
+            "attention",
+        ),
     ];
 
     for (event, expected) in events {
@@ -121,7 +133,31 @@ fn every_event_encodes_its_protobuf_payload() {
             Payload::Audio(_) => "audio",
             Payload::Jukebox(_) => "jukebox",
             Payload::ClientPreferencesChanged(_) => "client_preferences_changed",
+            Payload::Notification(notification) => {
+                assert_eq!(notification.kind, "needs_input");
+                assert!(notification.persistent && notification.os);
+                "notification"
+            }
+            Payload::Attention(attention) => {
+                assert_eq!(attention.pending.len(), 1);
+                "attention"
+            }
         };
         assert_eq!(actual, expected);
+    }
+}
+
+fn notification_view() -> crate::application::notifications::NotificationView {
+    crate::application::notifications::NotificationView {
+        id: 7,
+        kind: crate::application::notifications::NotificationKind::NeedsInput,
+        session: "agent".into(),
+        title: "agent needs input".into(),
+        body: String::new(),
+        persistent: true,
+        in_app: true,
+        os: true,
+        at_ms: 1,
+        task_id: String::new(),
     }
 }

@@ -1,0 +1,180 @@
+use super::*;
+use tokio::sync::broadcast::Receiver;
+
+fn draft(kind: NotificationKind, session: &str) -> NotificationDraft {
+    NotificationDraft {
+        kind,
+        session: session.into(),
+        title: format!("{session} title"),
+        body: String::new(),
+        task_id: String::new(),
+    }
+}
+
+fn drain(events: &mut Receiver<Arc<super::super::EventMessage>>) -> Vec<Event> {
+    std::iter::from_fn(|| events.try_recv().ok())
+        .map(|message| message.event().clone())
+        .collect()
+}
+
+fn pending_sessions(events: &[Event]) -> Option<Vec<(String, NotificationKind)>> {
+    events.iter().rev().find_map(|event| match event {
+        Event::Attention { pending } => Some(
+            pending
+                .iter()
+                .map(|view| (view.session.clone(), view.kind))
+                .collect(),
+        ),
+        _ => None,
+    })
+}
+
+#[test]
+fn completions_are_shown_without_persisting() {
+    let publisher = EventPublisher::new(16);
+    let mut events = publisher.subscribe();
+    let notifications = Notifications::new(publisher);
+    let settings = NotificationSettings::default();
+
+    notifications.raise(&settings, draft(NotificationKind::TurnEnded, "a"));
+    notifications.raise(&settings, draft(NotificationKind::TaskDone, "a"));
+
+    let events = drain(&mut events);
+    assert_eq!(events.len(), 2);
+    assert!(events.iter().all(|event| matches!(
+        event,
+        Event::Notification { notification } if !notification.persistent && notification.in_app && notification.os
+    )));
+    assert!(notifications.pending().is_empty());
+}
+
+#[test]
+fn waiting_events_persist_and_replace_their_own_kind_per_session() {
+    let publisher = EventPublisher::new(16);
+    let mut events = publisher.subscribe();
+    let notifications = Notifications::new(publisher);
+    let settings = NotificationSettings::default();
+
+    let first = notifications.raise(&settings, draft(NotificationKind::NeedsInput, "a"));
+    notifications.raise(&settings, draft(NotificationKind::SessionDied, "a"));
+    let newer = notifications.raise(&settings, draft(NotificationKind::NeedsInput, "a"));
+    notifications.raise(&settings, draft(NotificationKind::TaskFailed, "b"));
+
+    assert_ne!(first, newer);
+    let events = drain(&mut events);
+    assert_eq!(
+        pending_sessions(&events).unwrap(),
+        vec![
+            ("a".into(), NotificationKind::SessionDied),
+            ("a".into(), NotificationKind::NeedsInput),
+            ("b".into(), NotificationKind::TaskFailed),
+        ]
+    );
+    assert_eq!(notifications.pending()[1].id, newer.unwrap());
+}
+
+#[test]
+fn settings_choose_channels_and_disable_events() {
+    let publisher = EventPublisher::new(16);
+    let mut events = publisher.subscribe();
+    let notifications = Notifications::new(publisher);
+    let mut settings = NotificationSettings::default();
+    settings.needs_input = NotifyChannels {
+        in_app: false,
+        os: true,
+    };
+    settings.session_died = NotifyChannels {
+        in_app: false,
+        os: false,
+    };
+
+    assert!(
+        notifications
+            .raise(&settings, draft(NotificationKind::SessionDied, "a"))
+            .is_none()
+    );
+    assert!(
+        notifications
+            .raise(&settings, draft(NotificationKind::NeedsInput, "a"))
+            .is_some()
+    );
+
+    // Without the in-app channel there is no badge, so nothing persists.
+    let events = drain(&mut events);
+    assert!(pending_sessions(&events).is_none());
+    assert!(matches!(
+        events.as_slice(),
+        [Event::Notification { notification }] if !notification.in_app && notification.os && !notification.persistent
+    ));
+}
+
+#[test]
+fn dismissal_and_session_clearing_publish_only_real_changes() {
+    let publisher = EventPublisher::new(16);
+    let mut events = publisher.subscribe();
+    let notifications = Notifications::new(publisher);
+    let settings = NotificationSettings::default();
+    let input = notifications
+        .raise(&settings, draft(NotificationKind::NeedsInput, "a"))
+        .unwrap();
+    notifications.raise(&settings, draft(NotificationKind::SessionDied, "a"));
+    notifications.raise(&settings, draft(NotificationKind::TaskFailed, "b"));
+    drain(&mut events);
+
+    notifications.dismiss(&[input], None);
+    assert_eq!(
+        pending_sessions(&drain(&mut events)).unwrap(),
+        vec![
+            ("a".into(), NotificationKind::SessionDied),
+            ("b".into(), NotificationKind::TaskFailed),
+        ]
+    );
+
+    notifications.dismiss(&[input], Some("missing"));
+    assert!(drain(&mut events).is_empty());
+
+    notifications.clear_kinds("b", &[NotificationKind::NeedsInput]);
+    assert!(drain(&mut events).is_empty());
+
+    notifications.clear_session("a");
+    assert_eq!(
+        pending_sessions(&drain(&mut events)).unwrap(),
+        vec![("b".into(), NotificationKind::TaskFailed)]
+    );
+}
+
+#[test]
+fn pending_list_is_bounded_oldest_first() {
+    let notifications = Notifications::new(EventPublisher::new(4));
+    let settings = NotificationSettings::default();
+    for index in 0..MAX_PENDING + 3 {
+        notifications.raise(
+            &settings,
+            draft(NotificationKind::NeedsInput, &format!("s{index}")),
+        );
+    }
+    let pending = notifications.pending();
+    assert_eq!(pending.len(), MAX_PENDING);
+    assert_eq!(pending[0].session, "s3");
+}
+
+#[test]
+fn the_last_focused_connection_owns_system_notifications_until_it_leaves() {
+    let notifications = Notifications::new(EventPublisher::new(4));
+    let (a, b) = (ConnectionId::next(), ConnectionId::next());
+    assert!(notifications.delivers_os(a) && notifications.delivers_os(b));
+
+    notifications.focus(a, true);
+    assert!(notifications.delivers_os(a) && !notifications.delivers_os(b));
+
+    // Blurring keeps ownership: the user left the window, which is when alerts matter.
+    notifications.focus(a, false);
+    assert!(notifications.delivers_os(a));
+
+    notifications.focus(b, true);
+    notifications.disconnected(a);
+    assert!(!notifications.delivers_os(a) && notifications.delivers_os(b));
+
+    notifications.disconnected(b);
+    assert!(notifications.delivers_os(a) && notifications.delivers_os(b));
+}
