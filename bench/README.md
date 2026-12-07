@@ -24,6 +24,10 @@ six keep-alive connections, like a browser over HTTP/1.1. Scenarios:
   sped up by `BENCH_HTTP_SPEED` (default 5) for `BENCH_HTTP_SECONDS` (default 15).
 - `polling-writes`: the same plus Git stage/unstage and preference saves, which hold the
   exclusive session boundary.
+- `busy-output`: polling while four host shells print about a megabyte per second each
+  (`BENCH_HTTP_NOISY_SHELLS`).
+- `busy-cpu`: polling while one busy-loop process per CPU runs. It occupies the whole host
+  for `BENCH_HTTP_SECONDS`; do not run it on a machine someone is using.
 
 Each route reports, in milliseconds:
 
