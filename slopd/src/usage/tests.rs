@@ -9,7 +9,7 @@ fn a_source_switched_off_is_not_the_same_readout() {
         ok: true,
         plan: "max".into(),
         fetched_ms: 1_000,
-        sources: vec!["anthropic".into(), "openrouter".into()],
+        sources: vec!["anthropic".into(), "openai".into()],
         windows: vec![Window {
             key: "five_hour".into(),
             label: "5h".into(),
@@ -31,7 +31,7 @@ fn a_source_switched_off_is_not_the_same_readout() {
     dropped.sources = vec!["anthropic".into()];
     assert!(
         !base.same_readout(&dropped),
-        "openrouter was switched off and the readout must be told"
+        "openai was switched off and the readout must be told"
     );
 }
 

@@ -18,13 +18,12 @@ pub use rows::catalog;
 #[cfg(test)]
 mod test_http;
 #[cfg(test)]
-use parsing::{parse, parse_credits, parse_openai};
+use parsing::{parse, parse_openai};
 pub const CLAUDE_SESSION: &str = "claude_session";
 pub const CLAUDE_WEEK: &str = "claude_week";
 pub const CLAUDE_SPEND: &str = "claude_spend";
 pub const OPENAI_SESSION: &str = "openai_session";
 pub const OPENAI_WEEK: &str = "openai_week";
-pub const OPENROUTER_BALANCE: &str = "openrouter_balance";
 
 /// Include units in the protocol so clients can distinguish percentages from monetary amounts without interpreting keys.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]

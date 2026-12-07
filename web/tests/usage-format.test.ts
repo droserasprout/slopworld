@@ -18,7 +18,7 @@ import { UsageRowSchema, UsageSnapshotSchema, UsageWindowSchema } from "../src/p
 const pct = (value: number) =>
   create(UsageWindowSchema, { key: "claude_session", label: "session", pct: value, unit: "pct" });
 const usd = (amount: number, limit?: number) =>
-  create(UsageWindowSchema, { key: "openrouter_balance", label: "balance", pct: 0, unit: "usd", amount, limit });
+  create(UsageWindowSchema, { key: "claude_spend", label: "extra usage", pct: 0, unit: "usd", amount, limit });
 
 describe("usage figures", () => {
   it("shows what is left by default and what is spent on request", () => {

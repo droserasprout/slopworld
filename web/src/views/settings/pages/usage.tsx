@@ -33,7 +33,6 @@ export function UsageSettings() {
   };
   const fields = (): readonly ConfigField[] => [
     { path: "daemon.usage_poll_secs", label: "Global polling interval (seconds)", kind: "number", validate: seconds },
-    { path: "daemon.openrouter_key_file", label: "OpenRouter key file" },
     ...rows().flatMap(({ key, label, defaultPoll }): ConfigField[] => {
       const path = `daemon.usage_items.${configKey(key)}`;
       return [
@@ -74,7 +73,6 @@ export function UsageSettings() {
   const path = (key: string) => `daemon.usage_items.${configKey(key)}`;
   const table = (bind: (path: string) => FieldBinding) => {
     const global = bind("daemon.usage_poll_secs");
-    const openrouter = bind("daemon.openrouter_key_file");
     const columns: readonly Column<Row>[] = [
       {
         label: "Name",
@@ -160,13 +158,7 @@ export function UsageSettings() {
           Claude and Codex usage is read with the login of their “default” profile (Settings › Storage), or with this
           computer's own login when that profile has none.
         </p>
-        <SettingRow
-          label="OpenRouter key file"
-          error={openrouter.error()}
-          hint="Read for each request. Leave blank to use OPENROUTER_API_KEY."
-        >
-          <TextInput label="OpenRouter key file" value={openrouter.value()} onInput={openrouter.edit} monospace />
-        </SettingRow>
+
         <Table<Row>
           rows={rows()}
           columns={columns}

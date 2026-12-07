@@ -2,8 +2,8 @@
 //! Provider polling applies this policy; provider adapters supply normalized windows.
 
 use super::{
-    CLAUDE_SESSION, CLAUDE_SPEND, CLAUDE_WEEK, CatalogEntry, OPENAI_SESSION, OPENAI_WEEK,
-    OPENROUTER_BALANCE, Snapshot, Unit, UsageRow, Window,
+    CLAUDE_SESSION, CLAUDE_SPEND, CLAUDE_WEEK, CatalogEntry, OPENAI_SESSION, OPENAI_WEEK, Snapshot,
+    Unit, UsageRow, Window,
 };
 
 pub fn catalog() -> Vec<CatalogEntry> {
@@ -12,13 +12,6 @@ pub fn catalog() -> Vec<CatalogEntry> {
         (CLAUDE_WEEK, "Claude weekly", "anthropic", Unit::Pct, 1),
         (OPENAI_SESSION, "OpenAI session", "openai", Unit::Pct, 2),
         (OPENAI_WEEK, "OpenAI weekly", "openai", Unit::Pct, 3),
-        (
-            OPENROUTER_BALANCE,
-            "OpenRouter balance",
-            "openrouter",
-            Unit::Usd,
-            4,
-        ),
         (
             CLAUDE_SPEND,
             "Claude extra usage",
@@ -42,8 +35,6 @@ pub fn catalog() -> Vec<CatalogEntry> {
 pub(super) fn source_for_key(key: &str) -> Option<&'static str> {
     if key.starts_with("claude_") {
         Some("anthropic")
-    } else if key.starts_with("openrouter_") {
-        Some("openrouter")
     } else if key.starts_with("openai_") {
         Some("openai")
     } else {

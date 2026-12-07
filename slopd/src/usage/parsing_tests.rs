@@ -214,53 +214,6 @@ fn rfc3339_rejects_out_of_range_fields_and_trailing_zone_text() {
     assert!(epoch_from_rfc3339("2024-02-29T00:00:00Z").is_some());
 }
 
-/// Represent purchased and used credits as monetary values in the shared usage format.
-#[test]
-fn credits_are_a_balance_in_money() {
-    let v: Value = serde_json::from_str(
-        r#"{"data":{"total_credits":25.0,"total_usage":10.0,"total_usage_bkt":0}}"#,
-    )
-    .unwrap();
-
-    let s = parse_credits(&v);
-    assert!(s.ok);
-    let w = &s.windows[0];
-    assert_eq!(w.key, "openrouter_balance");
-    assert_eq!(w.unit, Unit::Usd);
-    assert_eq!(w.amount, Some(10.0));
-    assert_eq!(w.limit, Some(25.0));
-    assert_eq!(w.pct.to_bits(), 40.0_f32.to_bits());
-    // Purchased credits have no scheduled reset.
-    assert!(w.resets_in.is_none());
-}
-
-/// Report an account with no purchased credits as fully used.
-/// Reporting zero usage would incorrectly suggest available credit.
-#[test]
-fn no_credits_is_spent_rather_than_untouched() {
-    let v: Value = serde_json::from_str(r#"{"data":{"total_credits":0,"total_usage":0}}"#).unwrap();
-    assert_eq!(
-        parse_credits(&v).windows[0].pct.to_bits(),
-        100.0_f32.to_bits()
-    );
-}
-
-#[test]
-fn an_unknown_credits_payload_is_not_a_full_wallet() {
-    let v: Value = serde_json::from_str(r#"{"data":{"nope":1}}"#).unwrap();
-    let s = parse_credits(&v);
-    assert!(!s.ok);
-    assert!(s.windows.is_empty());
-}
-
-#[test]
-fn credits_require_the_current_nested_payload() {
-    let v: Value = serde_json::from_str(r#"{"total_credits":10.0,"total_usage":3.5}"#).unwrap();
-    let s = parse_credits(&v);
-    assert!(!s.ok);
-    assert!(s.windows.is_empty());
-}
-
 #[test]
 fn openai_primary_and_secondary_windows_stay_separate_from_anthropic() {
     let v: Value = serde_json::from_str(

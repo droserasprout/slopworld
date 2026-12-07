@@ -39,7 +39,6 @@ const KNOWN: Readonly<Record<string, string>> = {
   claude_spend: "claude",
   openai_session: "openai",
   openai_week: "openai",
-  openrouter_balance: "briefcase",
 };
 
 /** Fallbacks for other windows, only so no two rows share an icon. */

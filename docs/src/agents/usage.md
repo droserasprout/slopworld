@@ -1,26 +1,23 @@
 # Usage
 
-SlopWorld can poll provider quotas and balances.
+SlopWorld can poll Claude and Codex subscription limits.
 
 ## Credentials
 
-Set credential paths in **Settings > Integrations > Credentials**. These are files
-on the daemon host.
+Usage is read with the login of the app's `default` profile (**Settings > Storage**),
+re-read each poll, or with this computer's own login when that profile has none:
 
-| Provider | Credential |
+| Provider | Login |
 | --- | --- |
-| Anthropic | `~/.claude/.credentials.json`, re-read each poll |
-| OpenAI / Codex | `~/.codex/auth.json` |
-| OpenRouter | Configured key file, or the daemon's `OPENROUTER_API_KEY` when the path is blank |
+| Anthropic | `.claude/.credentials.json` in the profile, else `~/.claude/.credentials.json` |
+| OpenAI / Codex | `.codex/auth.json` in the profile, else `~/.codex/auth.json` |
 
-These settings do not control sandbox credential mounts. CLI presets can
-separately share credential files with agents; enabling polling does not make
-those mounts read-only. The OpenRouter key file is not automatically shared with
-agents, though the Pi preset forwards `OPENROUTER_API_KEY` when set.
+`claude_credentials` and `openai_credentials` under `[daemon]` in the settings file
+override the path. Polling only reads the login; it never refreshes or writes it.
 
 ## Usage polling
 
-Open **Settings > Integrations > Usage** to choose which quota windows and balances
+Open **Settings > Integrations > Usage** to choose which quota windows
 to poll. Each row has a poll toggle and an optional interval; leave the interval
 blank to use the global value, which defaults to 120 seconds. Provider minimum
 intervals still apply. The daemon polls only while a client is connected.
@@ -37,4 +34,3 @@ during a poll become available in Usage settings but start with polling disabled
 | --- | --- | --- |
 | Anthropic | Session and weekly windows, Claude extra usage | Disabled |
 | OpenAI / Codex | Account windows; free plans may expose only weekly usage | Disabled |
-| OpenRouter | Balance | Disabled; enable `openrouter_balance` |

@@ -9,7 +9,7 @@ message Daemon {
   uint64 usage_poll_secs = 3;
   map<string, UsageItem> usage_items = 4;
   string claude_credentials = 5;
-  string openrouter_key_file = 6;
+  reserved 6;
   string openai_credentials = 7;
   Instructions instructions = 14;
   AudioOutputSettings audio_output = 20;

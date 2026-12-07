@@ -31,9 +31,6 @@ pub struct Daemon {
     /// up token rotation. Empty: the default profile's login, else this computer's.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub claude_credentials: String,
-    /// Reread this key file per request; empty selects `OPENROUTER_API_KEY`.
-    #[serde(default)]
-    pub openrouter_key_file: String,
     /// Settings-file override for the Codex login usage reads; see `claude_credentials`.
     /// Credential contents stay off the API.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -129,7 +126,6 @@ impl Default for Daemon {
             usage_poll_secs: default_usage_poll(),
             usage_items: BTreeMap::new(),
             claude_credentials: String::new(),
-            openrouter_key_file: String::new(),
             openai_credentials: String::new(),
             instructions: InstructionsCfg::default(),
             audio_output: AudioOutputSettings::default(),
@@ -184,7 +180,6 @@ impl std::fmt::Debug for Daemon {
             .field("usage_poll_secs", &self.usage_poll_secs)
             .field("usage_items", &self.usage_items)
             .field("claude_credentials", &self.claude_credentials)
-            .field("openrouter_key_file", &self.openrouter_key_file)
             .field("openai_credentials", &self.openai_credentials)
             .field("audio_output", &self.audio_output)
             .field("instructions", &self.instructions)

@@ -40,32 +40,6 @@ fn openai_credentials_require_access_token_and_accept_optional_account() {
 }
 
 #[test]
-fn openrouter_keys_are_trimmed_reread_and_file_selection_overrides_environment() {
-    let Some(root) = crate::test_support::isolated() else {
-        return;
-    };
-    read_openrouter_key("").unwrap_err();
-    crate::test_support::set_env(OPENROUTER_KEY_ENV, " \n ");
-    read_openrouter_key("").unwrap_err();
-    crate::test_support::set_env(OPENROUTER_KEY_ENV, " env-token \n");
-    assert_eq!(read_openrouter_key(" \t ").unwrap(), "env-token");
-    let path = root.join("key");
-    let name = path.to_str().unwrap();
-    read_openrouter_key(name).unwrap_err();
-    std::fs::write(&path, "  ").unwrap();
-    assert!(
-        read_openrouter_key(name)
-            .unwrap_err()
-            .to_string()
-            .contains("holds no key")
-    );
-    for token in ["first", "rotated"] {
-        std::fs::write(&path, format!(" {token}\n")).unwrap();
-        assert_eq!(read_openrouter_key(name).unwrap(), token);
-    }
-}
-
-#[test]
 fn provider_requests_send_expected_headers_and_decode_json() {
     let Some(root) = crate::test_support::isolated() else {
         return;
@@ -96,17 +70,6 @@ fn provider_requests_send_expected_headers_and_decode_json() {
         Some("application/json")
     );
 
-    let (url, handle) = server(200, "", &body.to_string());
-    crate::test_support::set_env("SLOPD_CREDITS_URL", url);
-    let response = fetch_openrouter_credits("router-token").unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(response, body);
-    let request = handle.join().unwrap();
-    assert_eq!(
-        header(&request, "authorization").as_deref(),
-        Some("Bearer router-token")
-    );
-    assert!(header(&request, "anthropic-beta").is_none());
-
     for account in [None, Some("account-123".to_string())] {
         let (url, handle) = server(200, "", &body.to_string());
         crate::test_support::set_env("SLOPD_OPENAI_USAGE_URL", url);
@@ -131,7 +94,7 @@ fn provider_http_errors_preserve_rate_limits_and_do_not_expose_credentials() {
     let Some(root) = crate::test_support::isolated() else {
         return;
     };
-    for provider in ["anthropic", "openrouter", "openai"] {
+    for provider in ["anthropic", "openai"] {
         for (status, headers, expected_delay) in [
             (401, "", None),
             (403, "", None),
@@ -147,10 +110,6 @@ fn provider_http_errors_preserve_rate_limits_and_do_not_expose_credentials() {
                     crate::test_support::set_env("SLOPD_USAGE_URL", url);
                     fetch_anthropic_usage(&credentials(&root.join("creds")))
                 }
-                "openrouter" => {
-                    crate::test_support::set_env("SLOPD_CREDITS_URL", url);
-                    fetch_openrouter_credits("router-token")
-                }
                 _ => {
                     crate::test_support::set_env("SLOPD_OPENAI_USAGE_URL", url);
                     fetch_openai_usage(&OpenAiCreds {
@@ -165,17 +124,11 @@ fn provider_http_errors_preserve_rate_limits_and_do_not_expose_credentials() {
             if status == 403 {
                 let expected = match provider {
                     "anthropic" => "usage endpoint returned 403",
-                    "openrouter" => "OpenRouter rejected the key (403). Is the key still valid?",
                     _ => "OpenAI rejected the Codex login (403). Sign in with `codex login`.",
                 };
                 assert_eq!(error.msg, expected);
             }
-            for secret in [
-                "test-anthropic-token",
-                "router-token",
-                "openai-token",
-                "secret upstream",
-            ] {
+            for secret in ["test-anthropic-token", "openai-token", "secret upstream"] {
                 assert!(!error.to_string().contains(secret));
             }
             handle.join().unwrap();
@@ -188,16 +141,12 @@ fn successful_http_status_with_invalid_json_is_a_non_rate_limit_error() {
     let Some(root) = crate::test_support::isolated() else {
         return;
     };
-    for provider in ["anthropic", "openrouter", "openai"] {
+    for provider in ["anthropic", "openai"] {
         let (url, handle) = server(200, "", "not json");
         let result = match provider {
             "anthropic" => {
                 crate::test_support::set_env("SLOPD_USAGE_URL", url);
                 fetch_anthropic_usage(&credentials(&root.join("creds")))
-            }
-            "openrouter" => {
-                crate::test_support::set_env("SLOPD_CREDITS_URL", url);
-                fetch_openrouter_credits("router-token")
             }
             _ => {
                 crate::test_support::set_env("SLOPD_OPENAI_USAGE_URL", url);
@@ -323,14 +272,9 @@ fn missing_credentials_are_distinct_from_invalid_or_expired_credentials() {
     let config = crate::config::Daemon {
         claude_credentials: path.to_str().unwrap().into(),
         openai_credentials: path.to_str().unwrap().into(),
-        openrouter_key_file: path.to_str().unwrap().into(),
         ..Default::default()
     };
-    for read in [
-        poll_anthropic as ProviderPipeline,
-        poll_openai,
-        poll_openrouter,
-    ] {
+    for read in [poll_anthropic as ProviderPipeline, poll_openai] {
         let ProviderError::Credentials(error) = read(&config).err().unwrap() else {
             panic!("expected credential error")
         };
@@ -345,14 +289,6 @@ fn missing_credentials_are_distinct_from_invalid_or_expired_credentials() {
             assert!(pipeline_credentials_missing(read, &config));
         }
     }
-    std::fs::write(&path, " \n").unwrap();
-    assert!(credentials_missing(
-        &read_openrouter_key(&config.openrouter_key_file)
-            .err()
-            .unwrap()
-    ));
-    crate::test_support::set_env(OPENROUTER_KEY_ENV, "");
-    assert!(credentials_missing(&read_openrouter_key("").unwrap_err()));
 
     std::fs::write(&path, "not json").unwrap();
     for read in [poll_anthropic as ProviderPipeline, poll_openai] {
@@ -386,7 +322,6 @@ fn pipelines_use_configured_credentials_requests_and_matching_parsers() {
     };
     let claude = root.join("claude.json");
     let openai = root.join("openai.json");
-    let router = root.join("router.key");
     std::fs::write(
         &claude,
         json!({"claudeAiOauth":{"accessToken":"claude-token","subscriptionType":"max"}})
@@ -398,11 +333,9 @@ fn pipelines_use_configured_credentials_requests_and_matching_parsers() {
         json!({"tokens":{"access_token":"openai-token","account_id":"account-123"}}).to_string(),
     )
     .unwrap();
-    std::fs::write(&router, " router-token\n").unwrap();
     let config = crate::config::Daemon {
         claude_credentials: claude.to_str().unwrap().into(),
         openai_credentials: openai.to_str().unwrap().into(),
-        openrouter_key_file: router.to_str().unwrap().into(),
         ..Default::default()
     };
     for (pipeline, variable, body, token, key, plan) in [
@@ -413,14 +346,6 @@ fn pipelines_use_configured_credentials_requests_and_matching_parsers() {
             "claude-token",
             super::super::CLAUDE_SESSION,
             "max",
-        ),
-        (
-            poll_openrouter,
-            "SLOPD_CREDITS_URL",
-            json!({"data":{"total_usage":20,"total_credits":100}}),
-            "router-token",
-            super::super::OPENROUTER_BALANCE,
-            "",
         ),
         (
             poll_openai,

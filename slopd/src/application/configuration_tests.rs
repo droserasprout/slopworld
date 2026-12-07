@@ -145,14 +145,14 @@ async fn concurrent_structured_writes_keep_both_changes() {
     let left = manager.configuration();
     let right = manager.configuration();
     let (left, right) = tokio::join!(
-        left.patch_config(serde_json::json!({"daemon": {"openrouter_key_file": "left-model"}})),
+        left.patch_config(serde_json::json!({"daemon": {"claude_credentials": "left-model"}})),
         right.patch_config(serde_json::json!({"daemon": {"openai_credentials": "right-prompt"}})),
     );
     left.expect("left config write");
     right.expect("right config write");
 
     let cfg = manager.config().await;
-    assert_eq!(cfg.daemon.openrouter_key_file, "left-model");
+    assert_eq!(cfg.daemon.claude_credentials, "left-model");
     assert_eq!(cfg.daemon.openai_credentials, "right-prompt");
     drop(std::fs::remove_file(manager.cfg_path()));
 }
@@ -263,7 +263,7 @@ async fn configuration_entry_points_preserve_notification_scope() {
     // External root edits are ignored; library reloads announce only the library.
     std::fs::write(
         manager.cfg_path(),
-        "[daemon]\nopenrouter_key_file = 'external'",
+        "[daemon]\nclaude_credentials = 'external'",
     )
     .unwrap();
     assert!(!manager.configuration().reload_if_changed().await);
@@ -298,7 +298,7 @@ async fn document_save_does_not_acknowledge_an_external_library_revision() {
     .unwrap();
     manager
         .configuration()
-        .patch_config(serde_json::json!({"daemon": {"openrouter_key_file": "changed"}}))
+        .patch_config(serde_json::json!({"daemon": {"claude_credentials": "changed"}}))
         .await
         .unwrap();
     assert_eq!(

@@ -4,8 +4,7 @@ use crate::clock::unix_ms;
 use serde_json::Value;
 
 use super::{
-    CLAUDE_SESSION, CLAUDE_SPEND, CLAUDE_WEEK, OPENAI_SESSION, OPENAI_WEEK, OPENROUTER_BALANCE,
-    Snapshot, Unit, Window,
+    CLAUDE_SESSION, CLAUDE_SPEND, CLAUDE_WEEK, OPENAI_SESSION, OPENAI_WEEK, Snapshot, Unit, Window,
 };
 
 pub(super) fn parse_openai(v: &Value) -> Snapshot {
@@ -55,54 +54,6 @@ pub(super) fn parse_openai(v: &Value) -> Snapshot {
         plan,
         fetched_ms: unix_ms(),
         windows,
-        ..Default::default()
-    }
-}
-
-/// Parse one monetary row. Require both figures to calculate the balance.
-/// Return no values if the response is incomplete or unrecognized, as in `parse`.
-pub(super) fn parse_credits(v: &Value) -> Snapshot {
-    let d = v.get("data").and_then(Value::as_object);
-    let used = d.and_then(|d| d.get("total_usage")).and_then(Value::as_f64);
-    let credits = d
-        .and_then(|d| d.get("total_credits"))
-        .and_then(Value::as_f64);
-
-    let (Some(used), Some(credits)) = (used, credits) else {
-        tracing::debug!("unrecognised credits payload: {v}");
-        return Snapshot {
-            ok: false,
-            error: Some(match used {
-                // This key has no spending limit. Show its value without implying a remaining balance.
-                Some(_) => "OpenRouter reports no credit limit on this key".into(),
-                None => "OpenRouter answered in a shape slopd does not know".into(),
-            }),
-            ..Default::default()
-        };
-    };
-
-    Snapshot {
-        ok: true,
-        error: None,
-        plan: String::new(),
-        fetched_ms: unix_ms(),
-        windows: vec![Window {
-            key: OPENROUTER_BALANCE.into(),
-            label: "OpenRouter balance".into(),
-            // With no purchased credits, the remaining balance is zero.
-            // Show 100% spent so an empty account does not appear full.
-            pct: if credits > 0.0 {
-                wire_number(((used / credits) * 100.0).clamp(0.0, 100.0))
-            } else {
-                100.0
-            },
-            unit: Unit::Usd,
-            amount: Some(wire_number(used)),
-            limit: Some(wire_number(credits)),
-            // Credits are bought rather than granted, so there is no reset to count to.
-            resets_in: None,
-            period_secs: None,
-        }],
         ..Default::default()
     }
 }

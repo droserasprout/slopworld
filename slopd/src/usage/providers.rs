@@ -20,19 +20,13 @@ use std::env;
 mod tests;
 
 const ANTHROPIC_USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
-const OPENROUTER_CREDITS_URL: &str = "https://openrouter.ai/api/v1/credits";
 const OPENAI_USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 const ANTHROPIC_USER_AGENT: &str = concat!("claude-code/", env!("SLOPWORLD_VERSION"));
-const OPENROUTER_KEY_ENV: &str = "OPENROUTER_API_KEY";
 const ANTHROPIC_OAUTH_BETA: &str = "oauth-2025-04-20";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 
 pub(super) fn anthropic_usage_url() -> String {
     env::var("SLOPD_USAGE_URL").unwrap_or_else(|_| ANTHROPIC_USAGE_URL.to_string())
-}
-
-fn openrouter_credits_url() -> String {
-    env::var("SLOPD_CREDITS_URL").unwrap_or_else(|_| OPENROUTER_CREDITS_URL.to_string())
 }
 
 fn openai_usage_url() -> String {
@@ -216,12 +210,6 @@ pub(super) fn poll_anthropic(d: &crate::config::Daemon) -> Result<Snapshot, Prov
     Ok(super::parsing::parse_at(&body, creds.plan, fetched_ms))
 }
 
-pub(super) fn poll_openrouter(d: &crate::config::Daemon) -> Result<Snapshot, ProviderError> {
-    let key = read_openrouter_key(&d.openrouter_key_file)?;
-    let body = fetch_openrouter_credits(&key)?;
-    Ok(super::parsing::parse_credits(&body))
-}
-
 pub(super) fn poll_openai(d: &crate::config::Daemon) -> Result<Snapshot, ProviderError> {
     let path = d.openai_credentials_path();
     let creds = read_openai_creds(&path)?;
@@ -280,46 +268,6 @@ pub(super) fn fetch_anthropic_usage(creds: &AnthropicCreds) -> Result<Value, Pol
                 401 => "Claude rejected the login (401). Is the host still signed in?".into(),
                 _ => format!("usage endpoint returned {status}"),
             }
-        },
-    )
-}
-
-/// An empty path selects OPENROUTER_API_KEY from the slopd environment, as used by the pi preset.
-/// This avoids storing a second copy of the key.
-/// Otherwise, read the file for each poll and trim whitespace.
-/// Do not log, save, or copy the key to another file.
-pub(super) fn read_openrouter_key(file: &str) -> anyhow::Result<String> {
-    if file.trim().is_empty() {
-        let key = env::var(OPENROUTER_KEY_ENV).unwrap_or_default();
-        if key.trim().is_empty() {
-            return Err(MissingCredentials(format!(
-                "${OPENROUTER_KEY_ENV} is missing from slopd's environment. Export it or specify a key file."
-            )).into());
-        }
-        return Ok(key.trim().to_string());
-    }
-
-    let path = crate::config::expand(file);
-    let text = std::fs::read_to_string(&path).with_context(|| path.clone())?;
-    let key = text.trim();
-    if key.is_empty() {
-        return Err(MissingCredentials(format!("{path} holds no key")).into());
-    }
-    Ok(key.to_string())
-}
-
-pub(super) fn fetch_openrouter_credits(key: &str) -> Result<Value, PollErr> {
-    let request = usage_request(
-        openrouter_credits_url(),
-        key,
-        concat!("slopd/", env!("SLOPWORLD_VERSION")),
-    );
-    fetch_json(
-        request,
-        "OpenRouter is rate-limiting credit checks (429)",
-        |status| match status {
-            401 | 403 => format!("OpenRouter rejected the key ({status}). Is the key still valid?"),
-            _ => format!("credits endpoint returned {status}"),
         },
     )
 }

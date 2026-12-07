@@ -1,7 +1,5 @@
 use super::*;
-use crate::usage::{
-    CLAUDE_SESSION, OPENAI_SESSION, OPENAI_WEEK, Window, parse, parse_credits, parse_openai,
-};
+use crate::usage::{CLAUDE_SESSION, OPENAI_SESSION, OPENAI_WEEK, Window, parse, parse_openai};
 
 const REAL: &str = r#"{
         "five_hour": {"utilization": 52.0, "resets_at": "2100-07-26T09:59:59.621619+00:00",
@@ -39,19 +37,12 @@ fn poll_reporting_keeps_retry_wording_and_retained_values() {
 #[test]
 fn sources_merge_into_one_list() {
     let a = parse(&serde_json::from_str(REAL).unwrap(), "max".into());
-    let c = parse_credits(
-        &serde_json::from_str(r#"{"data":{"total_credits":25,"total_usage":10}}"#).unwrap(),
-    );
-
     let o = parse_openai(
         &serde_json::from_str(r#"{"rate_limit":{"primary_window":{"used_percent":20}}}"#).unwrap(),
     );
-    let m = merge(
-        [("anthropic", &a), ("openrouter", &c), ("openai", &o)],
-        &enabled_daemon(),
-    );
+    let m = merge([("anthropic", &a), ("openai", &o)], &enabled_daemon());
     assert!(m.ok);
-    assert_eq!(m.windows.len(), a.windows.len() + 2);
+    assert_eq!(m.windows.len(), a.windows.len() + 1);
     assert_eq!(m.windows.last().unwrap().key, "openai_session");
     // Only one source supplies a subscription plan in this fixture.
     assert_eq!(m.plan, "max");
@@ -61,28 +52,20 @@ fn sources_merge_into_one_list() {
 #[test]
 fn one_source_down_keeps_the_others_rows() {
     let a = parse(&serde_json::from_str(REAL).unwrap(), "max".into());
-    let c = Snapshot::failed(&Snapshot::default(), "OpenRouter rejected the key (401)");
-
-    let m = merge(
-        [
-            ("anthropic", &a),
-            ("openrouter", &c),
-            ("openai", &Snapshot::default()),
-        ],
-        &enabled_daemon(),
+    let c = Snapshot::failed(
+        &Snapshot::default(),
+        "OpenAI rejected the Codex login (401)",
     );
+
+    let m = merge([("anthropic", &a), ("openai", &c)], &enabled_daemon());
     assert!(!m.ok);
     assert_eq!(m.windows.len(), a.windows.len());
-    assert_eq!(m.failed_sources, vec!["openrouter"]);
-    assert!(m.error.unwrap().contains("OpenRouter"));
+    assert_eq!(m.failed_sources, vec!["openai"]);
+    assert!(m.error.unwrap().contains("OpenAI"));
 
     // Disabled sources do not change values from the remaining source.
     let only = merge(
-        [
-            ("anthropic", &a),
-            ("openrouter", &Snapshot::default()),
-            ("openai", &Snapshot::default()),
-        ],
+        [("anthropic", &a), ("openai", &Snapshot::default())],
         &enabled_daemon(),
     );
     assert!(only.ok);
@@ -92,15 +75,11 @@ fn one_source_down_keeps_the_others_rows() {
 #[test]
 fn empty_snapshots_publish_enabled_placeholders_and_disabled_editable_rows() {
     let empty = Snapshot::default();
-    let parts = [
-        ("anthropic", &empty),
-        ("openrouter", &empty),
-        ("openai", &empty),
-    ];
+    let parts = [("anthropic", &empty), ("openai", &empty)];
     let mut config = enabled_daemon();
     let pending = merge(parts, &config);
     assert!(!pending.ok);
-    assert_eq!(pending.sources, ["anthropic", "openrouter", "openai"]);
+    assert_eq!(pending.sources, ["anthropic", "openai"]);
     assert!(
         pending
             .rows

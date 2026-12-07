@@ -10,11 +10,9 @@ options take precedence where available. Build recipe settings belong to
 
 | Variable | Read by | Default | Effect |
 | --- | --- | --- | --- |
-| `OPENROUTER_API_KEY` | Daemon | None | Key for OpenRouter balance polling when no key file is configured. |
 | `SLOPD_CACHE` | Daemon, CLI | XDG cache directory | Application cache root.[^paths] |
 | `SLOPD_CONTAINER` | `slopctl --sidecar logs`, compose | `slopd` | Sidecar container name. |
 | `SLOPD_CONFIG_ROOT` | Daemon, CLI | XDG config directory | Configuration root for settings, catalogs, and endpoint discovery.[^paths] |
-| `SLOPD_CREDITS_URL` | Daemon | `https://openrouter.ai/api/v1/credits` | OpenRouter balance endpoint. |
 | `SLOPD_DATA` | Daemon, CLI | XDG data directory | Data root for workspace state, and jukebox likes.[^paths] |
 | `SLOPD_ENDPOINT` | Daemon, `slopctl` | `<CONFIG>/endpoints/local.toml` | Explicit descriptor path; clients default to `endpoints/local.toml`.[^connection] |
 | `SLOPD_LOG` | Daemon | `slopd=info` | Tracing filter; use `slopd=debug` for more detail. |

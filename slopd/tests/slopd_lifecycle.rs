@@ -65,7 +65,6 @@ impl Daemon {
                 .env("TMUX_TMPDIR", &self.root)
                 .env("SLOPD_TMUX_SOCKET", "lifecycle")
                 .env_remove("SLOPD_RUNTIME")
-                .env_remove("OPENROUTER_API_KEY")
                 .env("NO_PROXY", "*")
                 .env("no_proxy", "*")
                 // Symbolizing a debug-binary backtrace makes startup errors slow.

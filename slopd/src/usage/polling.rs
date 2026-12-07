@@ -2,7 +2,6 @@
 use super::Snapshot;
 use super::providers::{
     ProviderError, ProviderPipeline, credentials_missing, poll_anthropic, poll_openai,
-    poll_openrouter,
 };
 use super::publication::{merge, report_poll};
 use super::rows::provider_enabled;
@@ -108,7 +107,7 @@ const LOOK: Duration = Duration::from_secs(30);
 /// Provider polling state; application owns the background loop and publication.
 /// Log errors without logging each successful poll.
 pub(crate) struct UsagePollers {
-    providers: [Provider; 3],
+    providers: [Provider; 2],
     anthropic_creds_stamp: Option<Option<SystemTime>>,
 }
 
@@ -121,11 +120,6 @@ impl UsagePollers {
                     source: "anthropic",
                     poller: Poller::new("Anthropic", now),
                     pipeline: poll_anthropic,
-                },
-                Provider {
-                    source: "openrouter",
-                    poller: Poller::new("OpenRouter", now),
-                    pipeline: poll_openrouter,
                 },
                 Provider {
                     source: "openai",
