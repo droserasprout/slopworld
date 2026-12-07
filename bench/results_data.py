@@ -104,7 +104,7 @@ def run_environment(directory):
 
 def metric_display(item, suite, metric, stat, unit):
     value, deviation, _, _ = item
-    precision = 0 if unit == "count" or metric == "wire_size" else 3
+    precision = 0 if unit == "count" else 3
     shown = f"{value:.{precision}f}"
     if deviation is not None:
         # Count deviations retain a decimal even when their median is integral.
@@ -154,8 +154,11 @@ def render(directory, baseline=None, mode="absolute", latest=False, fallback=Non
     elif baseline:
         lines.append("Change is (run / baseline − 1) × 100%; negative means a smaller value.")
     lines += ["", "Median is across repetitions of each reported statistic; ± is sample standard deviation when n > 1.", ""]
-    if any(key[0] in ("daemon", "ipc") for key in data):
-        lines.insert(-1, "p50/p95 values describe warmed benchmark batches. They do not measure input-to-display latency.")
+    if any(key[0] == "daemon" for key in data):
+        lines.insert(-1, "Daemon p50/p95 values describe warmed benchmark batches. They do not measure input-to-display latency.")
+    if any(key[0] == "http" for key in data):
+        lines.insert(-1, "HTTP values are per-request milliseconds against a throwaway daemon: client round trip, "
+                         "queueing for one of the pooled connections, and the daemon's Server-Timing phases.")
     if fallback:
         lines += ["This snapshot combines separately captured phases. Each metric uses one source; current phases replace the same phases in the saved fallback run.",
                   "", "| Suite / phase | Source |", "| --- | --- |"]

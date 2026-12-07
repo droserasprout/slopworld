@@ -15,6 +15,7 @@ use crate::emu::{Frame, SessionEmu, benchmark_content_hash as hash_content};
 use crate::perf;
 use crate::session::ScreenView;
 
+mod git;
 mod lookups;
 mod storage;
 
@@ -36,6 +37,7 @@ pub(crate) fn run() -> Result<()> {
     benchmark_websocket_serialization();
     lookups::run();
     storage::run()?;
+    git::run()?;
 
     if let Some(line) = perf::report() {
         println!("{line}");
@@ -217,6 +219,24 @@ fn benchmark_websocket_serialization() {
                 },
             );
         }
+    }
+}
+
+/// A disposable benchmark directory, removed on drop.
+struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+    fn new(lane: &str) -> Result<Self> {
+        let path =
+            std::env::temp_dir().join(format!("slopworld-{lane}-bench-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&path)?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        drop(std::fs::remove_dir_all(&self.0));
     }
 }
 

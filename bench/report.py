@@ -4,11 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import platform
 import shutil
 from statistics import median
-import csv
 import datetime as dt
 import re
 import subprocess
@@ -34,11 +34,8 @@ DAEMON_LINE = re.compile(
 class Sample:
     p50: float
     p95: float
-    bytes_per_op: float | None = None
-    wire_bytes: float | None = None
     p50_range: tuple[float, float] | None = None
     p95_range: tuple[float, float] | None = None
-    bytes_range: tuple[float, float] | None = None
 
 
 def parse_samples(output: str) -> OrderedDict[str, Sample]:
@@ -70,7 +67,7 @@ def run_bench(build: str, run_number: int, raw_path: Path, suite="all") -> Order
             command,
             cwd=ROOT,
             env={**os.environ, "BUILD": build,
-                 "BENCH_IPC_OUTPUT": str(repeat_path / "ipc"), "TMPDIR": str(temporary)},
+                 "BENCH_HTTP_OUTPUT": str(repeat_path / "http"), "TMPDIR": str(temporary)},
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -87,32 +84,28 @@ def run_bench(build: str, run_number: int, raw_path: Path, suite="all") -> Order
         raise RuntimeError(f"benchmark run {run_number} failed with exit status {result}; see {log_path}")
 
     samples = parse_samples("".join(output))
-    if not samples and suite != "ipc":
+    if not samples and suite != "http":
         raise RuntimeError(f"benchmark run {run_number} produced no daemon measurements")
-    if suite not in ("all", "ipc"):
-        shutil.rmtree(temporary)
-        return samples
-    # The IPC lane writes CSV beside the run log instead of printing samples.
-    path = repeat_path / "ipc" / "rust.csv"
-    with path.open() as stream:
-        rows = list(csv.DictReader(stream))
-    lanes = ("protobuf-encode", "protobuf-decode")
-    expected = {(fixture, lane) for fixture in ("plain", "ansi", "unicode", "large") for lane in lanes}
-    actual = {(row["fixture"], row["lane"]) for row in rows}
-    if len(rows) != len(expected) or actual != expected:
-        raise RuntimeError(
-            f"Rust IPC benchmark produced {len(rows)} rows, expected {len(expected)}; "
-            f"missing: {sorted(expected - actual)}; unexpected: {sorted(actual - expected)}"
-        )
-    for row in rows:
-        name = f"IPC/rust/{row['fixture']}/{row['lane']}"
-        if name in samples:
-            raise RuntimeError(f"duplicate benchmark: {name}")
-        samples[name] = Sample(float(row["p50_us"]), float(row["p95_us"]),
-            float(row["allocated_bytes"]) if "allocated_bytes" in row else None,
-            float(row["wire_bytes"]))
+    if suite in ("all", "http"):
+        collect_http(repeat_path / "http" / "metrics.json", raw_path.parent, run_number)
     shutil.rmtree(temporary)
     return samples
+
+
+def collect_http(path: Path, directory: Path, run_number: int) -> None:
+    """Copy the HTTP suite's per-request statistics into the run's shared CSVs."""
+    if not path.exists():
+        raise RuntimeError(f"HTTP benchmark wrote no results: {path}")
+    result = json.loads(path.read_text(encoding="utf-8"))
+    if not result["metrics"]:
+        raise RuntimeError(f"HTTP benchmark produced no measurements: {path}")
+    for row in result["metrics"]:
+        data.add_metric(directory, "http", row["phase"], row["case"], row["metric"], row["stat"],
+                        row["unit"], run_number, row["value"])
+    for row in result["outcomes"]:
+        data.add_outcomes(directory, "http", row["phase"], row["case"], run_number, row["counts"])
+    if run_number == 1:
+        data.add_metadata(directory, "http", "", result["meta"])
 
 
 def summarize_runs(runs: list[OrderedDict[str, Sample]]) -> OrderedDict[str, Sample]:
@@ -132,21 +125,11 @@ def summarize_runs(runs: list[OrderedDict[str, Sample]]) -> OrderedDict[str, Sam
     summarized: OrderedDict[str, Sample] = OrderedDict()
     for name in expected:
         measurements = [run[name] for run in runs]
-        if any(item.wire_bytes != measurements[0].wire_bytes for item in measurements):
-            raise RuntimeError(f"wire size changed between runs: {name}")
-        bytes_values = [item.bytes_per_op for item in measurements]
         summarized[name] = Sample(
             p50=median(item.p50 for item in measurements),
             p50_range=(min(item.p50 for item in measurements), max(item.p50 for item in measurements)),
             p95=median(item.p95 for item in measurements),
             p95_range=(min(item.p95 for item in measurements), max(item.p95 for item in measurements)),
-            wire_bytes=measurements[0].wire_bytes,
-            bytes_per_op=(
-                median(value for value in bytes_values if value is not None)
-                if all(value is not None for value in bytes_values)
-                else None
-            ),
-            bytes_range=(min(bytes_values), max(bytes_values)) if all(value is not None for value in bytes_values) else None,
         )
     return summarized
 
@@ -160,7 +143,7 @@ def commit_hash() -> str:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("run", "report"))
-    parser.add_argument("--suite", choices=("all", "daemon", "ipc"), default="all")
+    parser.add_argument("--suite", choices=("all", "daemon", "http"), default="all")
     parser.add_argument("--run", help="directory name under bench/results (default: UTC timestamp for run)")
     parser.add_argument("--baseline", help="run name for a comparison report")
     parser.add_argument("--mode", choices=("absolute", "relative"), default="absolute")
@@ -215,13 +198,8 @@ def main() -> int:
                 summarize_runs(runs)
             for number, samples in enumerate(runs, start=1):
                 for name, sample in samples.items():
-                    suite = "ipc" if name.startswith("IPC/") else "daemon"
                     for stat, value in (("p50", sample.p50), ("p95", sample.p95)):
-                        data.add_metric(directory, suite, "", name, "duration", stat, "us", number, value)
-                    if sample.bytes_per_op is not None:
-                        data.add_metric(directory, suite, "", name, "allocation", "mean", "B/op", number, sample.bytes_per_op)
-                    if sample.wire_bytes is not None:
-                        data.add_metric(directory, suite, "", name, "wire_size", "total", "B", number, sample.wire_bytes)
+                        data.add_metric(directory, "daemon", "", name, "duration", stat, "us", number, value)
             print(f"Results: {directory}")
         baseline = data.run_directory(args.baseline) if args.baseline else None
         output_path = ROOT / "bench/latest-report.md" if args.latest else args.output or directory / "report.md"

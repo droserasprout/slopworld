@@ -47,7 +47,7 @@ child counters do not survive exec. Child-process enforcement tests still run, a
 the raw report retains the file.
 Rust coverage is reported (job summary and artifacts), not gated.
 
-See [IPC benchmarks](../bench/ipc/README.md) for benchmark scope. Saved reports live
+See [benchmarks](../bench/README.md) for suite scope. Saved reports live
 under `bench/results/`.
 
 `tools/release/staging.py` owns product payloads. Native distribution builds compile

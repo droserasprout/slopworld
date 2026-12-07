@@ -1,4 +1,4 @@
-"""Protect suite isolation, build failure ordering, and IPC scratch ownership."""
+"""Protect suite isolation, build failure ordering, and the HTTP suite's daemon binary."""
 
 import subprocess
 from unittest.mock import patch
@@ -14,7 +14,6 @@ def test_release_build_preserves_command_flags_and_stops_on_failure(monkeypatch)
     monkeypatch.setenv('CARGOFLAGS', '--release --frozen')
     with (
         patch.object(runner, 'run', side_effect=subprocess.CalledProcessError(23, ['cargo'])) as run,
-        patch.object(runner, 'build_ipc') as ipc,
     ):
         with pytest.raises(subprocess.CalledProcessError):
             runner.build()
@@ -27,48 +26,30 @@ def test_release_build_preserves_command_flags_and_stops_on_failure(monkeypatch)
             '--release',
             '--frozen',
         ]
-        ipc.assert_not_called()
 
 
 def test_daemon_suite_uses_custom_target_and_skips_other_lanes(tmp_path, monkeypatch):
     monkeypatch.setenv('BUILD', 'debug')
     monkeypatch.setenv('CARGO_TARGET_DIR', str(tmp_path / 'target with spaces'))
-    with patch.object(runner, 'run') as run, patch.object(runner, 'run_ipc') as ipc:
+    with patch.object(runner, 'run') as run, patch.object(runner, 'run_http') as http:
         runner.run_suite('daemon')
     assert run.call_args.args[0] == [str(tmp_path / 'target with spaces/debug/slopd'), '--perf-bench']
-    ipc.assert_not_called()
+    http.assert_not_called()
 
 
-def test_ipc_fixtures_and_roundtrips_stay_in_scratch(tmp_path, monkeypatch):
+def test_http_suite_drives_the_built_daemon_into_its_output(tmp_path, monkeypatch):
     monkeypatch.setenv('BUILD', 'release')
-    monkeypatch.setenv('BENCH_IPC_OUTPUT', str(tmp_path / 'output'))
-    monkeypatch.setenv('TMPDIR', str(tmp_path / 'scratch'))
+    monkeypatch.setenv('BENCH_HTTP_OUTPUT', str(tmp_path / 'output'))
     monkeypatch.delenv('CARGO_TARGET_DIR', raising=False)
-    before = list((ROOT / 'bench/ipc/fixtures').iterdir())
-    calls = []
-
-    def execute(arguments, **kwargs):
-        calls.append(arguments)
-        if arguments[0] == 'protoc':
-            kwargs['stdout'].write(b'fixture')
-            assert kwargs['stdin'].name.endswith('.textproto')
-        elif 'stdout' in kwargs:
-            kwargs['stdout'].write('csv')
-        return subprocess.CompletedProcess(arguments, 0)
-
-    with patch.object(runner, 'run', side_effect=execute):
-        runner.run_ipc()
-    scratch = tmp_path / 'scratch/ipc-fixtures'
-    assert {path.name for path in scratch.iterdir()} == {'plain.pb', 'ansi.pb', 'unicode.pb', 'large.pb'}
-    assert {path.name for path in (tmp_path / 'output').iterdir()} == {'rust.csv'}
-    assert calls[-1] == [str(ROOT / 'target/release/slopworld-ipc-bench'), str(scratch)]
-    assert list((ROOT / 'bench/ipc/fixtures').iterdir()) == before
+    with patch.object(runner, 'run') as run, patch('bench.http_load.run') as http:
+        runner.run_suite('http')
+    run.assert_not_called()
+    http.assert_called_once_with(ROOT / 'target/release/slopd', tmp_path / 'output')
 
 
-@pytest.mark.parametrize('suite, expected_tools', [('daemon', ['cargo']), ('ipc', [])])
-def test_build_only_prepares_the_selected_suite(monkeypatch, suite, expected_tools):
+@pytest.mark.parametrize('suite', ['daemon', 'http', 'all'])
+def test_every_suite_builds_only_the_daemon(monkeypatch, suite):
     monkeypatch.setenv('BUILD', 'debug')
-    with patch.object(runner, 'run') as run, patch.object(runner, 'build_ipc') as ipc:
+    with patch.object(runner, 'run') as run:
         runner.build(suite)
-    assert [call.args[0][0] for call in run.call_args_list] == expected_tools
-    assert ipc.call_count == (1 if suite == 'ipc' else 0)
+    assert [call.args[0][:5] for call in run.call_args_list] == [['cargo', 'build', '--quiet', '--bin', 'slopd']]

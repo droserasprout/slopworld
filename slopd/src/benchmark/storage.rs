@@ -6,27 +6,14 @@
     reason = "benchmark fixture validation aborts measurements on unexpected storage or serialization failure"
 )]
 
-use std::path::PathBuf;
-
 use anyhow::Result;
 
-use super::measure;
+use super::{Scratch, measure};
 use crate::session::State;
 use crate::tasks::{Status, Task, Tasks};
 
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        drop(std::fs::remove_dir_all(&self.0));
-    }
-}
-
 pub(super) fn run() -> Result<()> {
-    let scratch = Scratch(
-        std::env::temp_dir().join(format!("slopworld-storage-bench-{}", uuid::Uuid::new_v4())),
-    );
-    std::fs::create_dir(&scratch.0)?;
+    let scratch = Scratch::new("storage")?;
     println!("storage fixtures: temporary filesystem, warm cache, task bodies=1024 bytes");
     benchmark_tasks(&scratch)?;
     benchmark_activity(&scratch)?;

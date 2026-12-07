@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check benchmark aggregation and build/measurement ordering."""
 import io
+import json
 import sys
 import tempfile
 import unittest
@@ -11,48 +12,59 @@ from unittest.mock import patch
 from bench import report
 
 
-def run(p50, p95, allocated=10, wire=100):
-    return OrderedDict(case=report.Sample(p50, p95, allocated, wire))
+def run(p50, p95):
+    return OrderedDict(case=report.Sample(p50, p95))
 
 
 class BenchReportTests(unittest.TestCase):
-    def test_ipc_collects_rust_lanes_and_rejects_incomplete_results(self):
-        for incomplete in (False, True):
-            with self.subTest(incomplete=incomplete), tempfile.TemporaryDirectory() as directory:
-                raw = Path(directory)
+    def test_http_results_land_in_shared_csvs_and_missing_results_fail(self):
+        class Process:
+            stdout = io.StringIO("")
+
+            def wait(self):
+                return 0
+
+        for written in (False, True):
+            with self.subTest(written=written), tempfile.TemporaryDirectory() as directory:
+                raw = Path(directory) / "raw"
 
                 def execute(*args, **kwargs):
-                    output = raw / "repeat-1" / "ipc"
-                    output.mkdir()
-                    rows = [
-                        f"{fixture},{lane},100,1,2\n"
-                        for fixture in ("plain", "ansi", "unicode", "large")
-                        for lane in ("protobuf-encode", "protobuf-decode")
-                    ]
-                    if incomplete:
-                        rows.pop()
-                    (output / "rust.csv").write_text(
-                        "fixture,lane,wire_bytes,p50_us,p95_us\n" + "".join(rows)
-                    )
-
-                    class Process:
-                        stdout = io.StringIO("")
-
-                        def wait(self):
-                            return 0
-
+                    if written:
+                        output = raw / "repeat-1" / "http"
+                        output.mkdir(parents=True)
+                        (output / "metrics.json").write_text(json.dumps({
+                            "metrics": [{"phase": "polling", "case": "GET /api/git", "metric": "client",
+                                         "stat": "p99", "unit": "ms", "value": 12.5}],
+                            "outcomes": [{"phase": "polling", "case": "GET /api/git", "counts": {"200": 9}}],
+                            "meta": {"pool": 6},
+                        }))
                     return Process()
 
                 with patch.object(report, "spawn", side_effect=execute):
-                    if incomplete:
-                        with self.assertRaisesRegex(RuntimeError, "Rust IPC benchmark produced 7 rows, expected 8"):
-                            report.run_bench("release", 1, raw, "ipc")
+                    if not written:
+                        with self.assertRaisesRegex(RuntimeError, "HTTP benchmark wrote no results"):
+                            report.run_bench("release", 1, raw, "http")
                         self.assertTrue((raw / "repeat-1/tmp").exists())
-                    else:
-                        samples = report.run_bench("release", 1, raw, "ipc")
-                        self.assertEqual(len(samples), 8)
-                        self.assertEqual(samples["IPC/rust/plain/protobuf-decode"], report.Sample(1, 2, None, 100))
-                        self.assertFalse((raw / "repeat-1/tmp").exists())
+                        continue
+                    self.assertEqual(report.run_bench("release", 1, raw, "http"), OrderedDict())
+                rows = report.data.read(Path(directory) / "metrics.csv")
+                self.assertEqual([(r["suite"], r["phase"], r["case"], r["metric"], r["stat"], r["value"])
+                                  for r in rows], [("http", "polling", "GET /api/git", "client", "p99", "12.5")])
+                self.assertEqual(report.data.read(Path(directory) / "outcomes.csv")[0]["count"], "9")
+                self.assertIn("| http | pool | 6 |", report.data.render(Path(directory)))
+                self.assertFalse((raw / "repeat-1/tmp").exists())
+
+    def test_daemon_suite_still_requires_measurements(self):
+        class Process:
+            stdout = io.StringIO("no samples here\n")
+
+            def wait(self):
+                return 0
+
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(report, "spawn", return_value=Process()):
+            with self.assertRaisesRegex(RuntimeError, "no daemon measurements"):
+                report.run_bench("release", 1, Path(directory) / "raw", "daemon")
 
     def test_saved_csv_report_and_relative_comparison(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -94,13 +106,13 @@ class BenchReportTests(unittest.TestCase):
                 report.data.add_metric(target, "daemon", phase, "case", "duration", "p50", "us", 1, value)
                 report.data.add_metadata(target, "daemon", phase,
                                          {"started": "2026-09-24T23:02:11Z", "runner_revision": "abc"})
-            report.data.add_metric(fallback, "ipc", "", "plain", "duration", "p50", "us", 1, 10)
+            report.data.add_metric(fallback, "http", "idle", "all", "client", "p50", "ms", 1, 10)
             report.data.add_outcomes(fallback, "daemon", "render", "", 1, {"failed": 7})
             report.data.add_outcomes(current, "daemon", "render", "", 1, {"complete": 3000})
             combined = report.data.render(current, latest=True, fallback=fallback)
             self.assertIn("| daemon / render | current |", combined)
             self.assertIn("| daemon / storage | saved fallback |", combined)
-            self.assertIn("ipc / plain / duration", combined)
+            self.assertIn("http / idle / all / client", combined)
             self.assertIn("50.000 us", combined)
             self.assertNotIn("90.000 us", combined)
             self.assertIn("| daemon / render | 1 | complete | 3000 |", combined)
@@ -161,24 +173,14 @@ class BenchReportTests(unittest.TestCase):
             self.assertIn("daemon / removed / duration | p50 | 20.000 us | — | — | 0 | missing", text)
 
     def test_outlier_changes_range_not_median(self):
-        sample = report.summarize_runs([run(1, 4, 10), run(100, 200, 1000), run(2, 3, 20)])["case"]
-        self.assertEqual((2, 4, 20), (sample.p50, sample.p95, sample.bytes_per_op))
+        sample = report.summarize_runs([run(1, 4), run(100, 200), run(2, 3)])["case"]
+        self.assertEqual((2, 4), (sample.p50, sample.p95))
         self.assertEqual((1, 100), sample.p50_range)
         self.assertEqual((3, 200), sample.p95_range)
-        self.assertEqual((10, 1000), sample.bytes_range)
 
     def test_missing_benchmark_rejected(self):
         with self.assertRaisesRegex(RuntimeError, "missing: case"):
             report.summarize_runs([run(1, 2), OrderedDict()])
-
-    def test_wire_changes_rejected(self):
-        with self.assertRaisesRegex(RuntimeError, "wire size changed"):
-            report.summarize_runs([run(1, 2), run(1, 2, wire=101)])
-
-    def test_unmeasured_allocations_stay_absent(self):
-        sample = report.summarize_runs([run(1, 2, None)] * 3)["case"]
-        self.assertIsNone(sample.bytes_per_op)
-        self.assertIsNone(sample.bytes_range)
 
     def test_build_once_before_three_runs(self):
         events = []

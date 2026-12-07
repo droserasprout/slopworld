@@ -4,6 +4,7 @@
 import { SESSION_HEADER } from "../protocol/gen/routes";
 import { clientHeaders, proofProtocols } from "./browserProof";
 import { daemonPath } from "./daemonPath";
+import { recordRequest, requestTimingEnabled } from "./requestTiming";
 import { DEFLATE_PROTOCOL, MessageInflater, PROTOCOL } from "./socketDeflate";
 import { DaemonHttpError, type DaemonSocket, type HttpMethod, type SocketHandlers, type Transport } from "./types";
 
@@ -22,6 +23,7 @@ export class BrowserTransport implements Transport {
   ): Promise<Uint8Array> {
     const headers = new Headers(clientHeaders());
     if (caller) headers.set(SESSION_HEADER, caller);
+    const startedAt = requestTimingEnabled() ? performance.now() : undefined;
     const response = await fetch(daemonPath(path), {
       method,
       keepalive,
@@ -32,6 +34,7 @@ export class BrowserTransport implements Transport {
       signal,
     });
     const bytes = new Uint8Array(await response.arrayBuffer());
+    if (startedAt !== undefined) recordRequest(method, path, startedAt, response);
     if (!response.ok) throw new DaemonHttpError(response.status, bytes, `${method} ${path}: HTTP ${response.status}`);
     return bytes;
   }

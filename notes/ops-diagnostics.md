@@ -13,6 +13,16 @@ thread cannot identify an agent. Tmux, control clients, and sandbox process tree
 separate accounting. Pane PIDs identify agent trees; configured resource limits add
 systemd scopes that account for descendants. Unrestricted sessions lack that boundary.
 
+Every API response carries `Server-Timing` (`request_timing.rs`): `lock` (session boundary
+wait), `reload` (configuration reload), `body` (request buffering), `app` (the rest) and
+`total`. The phases are disjoint. A boundary taken in a spawned task counts as `app`.
+Requests over one second log at info under `slopd::requests`; `SLOPD_LOG=slopd::requests=debug`
+logs every request. With `SLOPWORLD_DEBUG=1`, `perf` aggregates `http` and `http-lock` per route.
+The browser client keeps its own wall times beside these phases
+(`web/src/transport/requestTiming.ts`), on in development builds or with
+`localStorage["slopworld.requestTiming"] = "1"`. Read them with `slopRequests.summary()`. A
+large client-minus-server gap means network or browser connection queueing, not daemon work.
+
 Trace timers measure elapsed time, not thread CPU; counters measure work. Use CPU
 samples and stacks for attribution. [Redeploy](daemon-redeploy.md) owns service
 lifetimes; [sandbox](sandbox-isolation.md) owns resource limits.
