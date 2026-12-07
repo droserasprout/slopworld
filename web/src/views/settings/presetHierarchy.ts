@@ -14,6 +14,8 @@ export function presetHierarchy<T extends Entry>(entries: readonly T[]): { entry
   const byName = new Map(sorted.map((entry) => [entry.name, entry]));
   const directParent = (entry: T): T | undefined => {
     if (entry.name === "global") return undefined;
+    // global's own parts (the hide-* lists) sit under it, not among the optional presets.
+    if (entry.name && byName.get("global")?.requires.includes(entry.name)) return byName.get("global");
     if (entry.requires.length === 1) return byName.get(entry.requires[0]);
     if (entry.name === "slopworld-debug" && entry.requires.includes("slopworld-dev"))
       return byName.get("slopworld-dev");
