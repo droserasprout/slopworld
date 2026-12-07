@@ -11,7 +11,7 @@ type Init = {
   project?: string;
   host?: boolean;
   ephemeral?: boolean;
-  intent?: string;
+  cmd?: string;
   agent?: string;
   parent?: string;
   worker?: boolean;
@@ -25,8 +25,7 @@ function session(init: Init): SessionView {
     project: init.project ?? "",
     host: init.host ?? false,
     ephemeral: init.ephemeral ?? false,
-    intent: init.intent ?? "",
-    launch: { agent: init.host || init.worker ? "" : (init.agent ?? "claude") },
+    launch: { agent: init.host || init.worker ? "" : (init.agent ?? "claude"), cmd: init.cmd },
     runtime: { alive, state: alive ? init.state : "" },
     worker: init.worker ? { enabled: true, parent: init.parent ?? "" } : undefined,
   });
@@ -73,7 +72,7 @@ describe("sidebar tree policy", () => {
       session({ name: "agent10", project: "p" }),
       session({ name: "agent9", project: "p" }),
       session({ name: "zsh", project: "p", host: true }),
-      session({ name: "build", project: "p", ephemeral: true, host: true, intent: "run" }),
+      session({ name: "build", project: "p", ephemeral: true, host: true, cmd: "make" }),
     ]);
     expect(picture(flatten(roots, new Set()))).toEqual(["#p 0/2", "build", "zsh", "agent9", "agent10"]);
   });

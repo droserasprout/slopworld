@@ -32,7 +32,7 @@ export function showActionError(title: string, error: unknown): void {
 export function canAct(session: SessionView, action: SessionAction): boolean {
   const alive = session.runtime?.alive === true;
   const restartable = session.host
-    ? !!session.project && !session.intent && !session.launch?.cmd
+    ? !!session.project && !session.launch?.cmd
     : !session.ephemeral && !session.worker?.enabled;
   switch (action) {
     case "start":
