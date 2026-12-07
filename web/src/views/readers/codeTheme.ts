@@ -3,6 +3,7 @@
 //! specificity (a lavender selection, white search fields).
 
 import { EditorView } from "@codemirror/view";
+import type { Appearance } from "../../ui/themes/themes";
 
 const mix = (color: string, percent: number) => `color-mix(in srgb, ${color} ${percent}%, transparent)`;
 
@@ -17,8 +18,9 @@ const control = {
   verticalAlign: "middle",
 };
 
-/** The theme for the app's current color scheme; `dark` picks CodeMirror's fallbacks. */
-export function codeTheme(dark = getComputedStyle(document.documentElement).colorScheme !== "light") {
+/** The theme for a slot; the slot also picks CodeMirror's own light or dark fallbacks. */
+export function codeTheme(slot: Appearance) {
+  const dark = slot === "dark";
   return EditorView.theme(
     {
       "&": { color: "var(--fg)", backgroundColor: "transparent", height: "100%" },

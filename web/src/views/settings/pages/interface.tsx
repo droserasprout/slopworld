@@ -3,7 +3,7 @@
 import { useApp } from "../../../app/context";
 import { Button, Status } from "../../../ui/kit/Fields";
 import { useValue } from "../../../ui/reactive";
-import { DEFAULT_THEME, palettes, uiPalette } from "../../../ui/themes/themes";
+import { DEFAULT_THEMES, palettes, slotKey } from "../../../ui/themes/themes";
 import { FontPicker, Preview, ThemeImport } from "../AppearanceControls";
 import { controls, Group, options } from "../controls";
 
@@ -15,26 +15,20 @@ export function Appearance() {
       <Group title="Color" scope="shared">
         {c.select(
           "shared",
-          "uiTheme",
-          "UI theme",
-          () => [
-            { value: "default", label: "SlopWorld" },
-            ...palettes(layers().shared, "ui").map(({ id, label }) => ({ value: id, label })),
-          ],
-          DEFAULT_THEME,
-        )}
-        {c.select(
-          "shared",
           "colorMode",
           "Color mode",
           options(["dark", "Dark"], ["light", "Light"], ["system", "System"]),
           "dark",
-          () => {
-            const fixed = uiPalette(layers().shared);
-            return fixed
-              ? `${fixed.label} is always ${fixed.light ? "light" : "dark"}. Color mode changes the SlopWorld theme and the plain terminal colors.`
-              : undefined;
-          },
+          () => "Uses the dark or the light theme below. System follows the device.",
+        )}
+        {(["dark", "light"] as const).map((slot) =>
+          c.select(
+            "shared",
+            slotKey(slot),
+            slot === "dark" ? "Dark theme" : "Light theme",
+            () => palettes(layers().shared, "ui").map(({ id, label }) => ({ value: id, label })),
+            DEFAULT_THEMES[slot],
+          ),
         )}
         <ThemeImport kind="ui" />
       </Group>

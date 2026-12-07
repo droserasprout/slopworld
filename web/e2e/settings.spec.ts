@@ -15,14 +15,19 @@ test("Settings changes reach a second device while the layout and sidebar stay l
 
     await page.getByRole("button", { name: "Settings", exact: true }).click();
 
-    // SlopWorld Calm is the default and always dark; color mode switches the
-    // built-in SlopWorld palette.
+    // Color mode picks the dark or the light theme; each slot has its own choice.
+    const background = () => other.locator("html").evaluate((root) => root.style.getPropertyValue("--bg"));
     await expect(other.locator("html")).toHaveAttribute("data-theme", "dark");
-    await page.getByRole("button", { name: "UI theme", exact: true }).click();
-    await page.getByRole("menuitemcheckbox", { name: "SlopWorld", exact: true }).click();
+    await expect.poll(background).toBe("#1c1c1c");
     await page.getByRole("button", { name: "Color mode", exact: true }).click();
     await page.getByRole("menuitemcheckbox", { name: "Light" }).click();
     await expect(other.locator("html")).toHaveAttribute("data-theme", "light");
+    await expect.poll(background).toBe("#fdf6e3");
+    await page.getByRole("button", { name: "Light theme", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Tango Light", exact: true }).click();
+    await expect.poll(background).toBe("#ffffff");
+    await page.getByRole("button", { name: "Reset Light theme to default", exact: true }).click();
+    await expect.poll(background).toBe("#fdf6e3");
 
     await page.getByRole("button", { name: "Workspace", exact: true }).click();
     const sidebar = page.locator("aside.sidebar");

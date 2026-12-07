@@ -35,7 +35,6 @@ export interface Palette {
   readonly ui?: Readonly<Record<string, string>>;
   readonly terminal?: Theme;
   readonly selection?: string;
-  readonly light: boolean;
 }
 
 function rgb(color: string): Rgb {
@@ -68,7 +67,7 @@ function palette(value: PreferenceLayer): Palette {
       if (!isColor(color)) throw new Error(`Invalid color for ${field}.`);
       ui[token] = color;
     }
-    return { id, label, ui, light: lightBackground(value.viewBg) };
+    return { id, label, ui };
   }
   if (
     !isColor(fg) ||
@@ -84,15 +83,9 @@ function palette(value: PreferenceLayer): Palette {
   return {
     id,
     label,
-    light: lightBackground(bg),
     terminal: { fg: rgb(fg), bg: rgb(bg), cursor: rgb(cursor), cursorText: rgb(cursorText), ansi: ansi.map(rgb) },
     selection: isColor(selection) ? selection : undefined,
   };
-}
-
-function lightBackground(color: string): boolean {
-  const [r, g, b] = rgb(color);
-  return r * 0.2126 + g * 0.7152 + b * 0.0722 > 155;
 }
 
 /** Theme catalogs use a flat TOML record with string values and an ANSI array. */
@@ -137,64 +130,49 @@ export function palettes(shared: PreferenceLayer, kind: "ui" | "terminal"): Pale
   return [...values.values()].sort((a, b) => pinned(a) - pinned(b) || a.label.localeCompare(b.label));
 }
 
-/** The scheme used until someone picks one, for the UI and the terminal alike. */
-export const DEFAULT_THEME = "slopworld-calm";
+/** Each slot's theme until someone picks one. */
+export const DEFAULT_THEMES = { dark: "slopworld-calm", light: "solarized-light" } as const;
+export type Appearance = keyof typeof DEFAULT_THEMES;
+/** The terminal follows the UI theme of the active slot unless it names its own. */
+export const MATCH_UI = "match-ui";
 
-/** The UI scheme id in effect: the stored choice, else the default. */
-function uiThemeId(shared: PreferenceLayer): unknown {
-  return shared.uiTheme ?? DEFAULT_THEME;
+const SLOT_KEYS = { dark: "uiThemeDark", light: "uiThemeLight" } as const;
+
+/** The preference holding the theme of a slot. */
+export function slotKey(slot: Appearance): string {
+  return SLOT_KEYS[slot];
 }
 
-/** The terminal scheme id in effect: the stored choice, the UI's for "match-ui", else the default. */
-function terminalThemeId(shared: PreferenceLayer): unknown {
-  return shared.terminalTheme === "match-ui" ? uiThemeId(shared) : (shared.terminalTheme ?? DEFAULT_THEME);
+function uiThemeId(shared: PreferenceLayer, slot: Appearance): unknown {
+  return shared[SLOT_KEYS[slot]] ?? DEFAULT_THEMES[slot];
 }
 
 function choose(entries: readonly Palette[], id: unknown): Palette | undefined {
   return entries.find((entry) => entry.id === id);
 }
 
-/** The UI palette fixes light or dark; the color mode applies only to the plain scheme. */
-export function uiPalette(shared: PreferenceLayer): Palette | undefined {
-  return choose(palettes(shared, "ui"), uiThemeId(shared));
+/** The UI palette of a slot: its chosen theme, else the slot's default. */
+export function uiPalette(shared: PreferenceLayer, slot: Appearance): Palette | undefined {
+  const entries = palettes(shared, "ui");
+  return choose(entries, uiThemeId(shared, slot)) ?? choose(entries, DEFAULT_THEMES[slot]);
 }
 
-const lightTerminal: Theme = {
-  ...defaultTheme,
-  bg: rgb("#f7f4fa"),
-  fg: rgb("#231d2b"),
-  cursor: rgb("#1f9e6e"),
-  cursorText: rgb("#ffffff"),
-  ansi: [
-    "#231d2b",
-    "#a23532",
-    "#3b6b3a",
-    "#8c5f18",
-    "#325bb2",
-    "#804b99",
-    "#176874",
-    "#b4a9c3",
-    "#675e74",
-    "#b13c42",
-    "#3a753f",
-    "#8f641c",
-    "#375db0",
-    "#85459d",
-    "#146b75",
-    "#ffffff",
-  ].map(rgb),
-};
-
-export function terminalPalette(shared: PreferenceLayer, deviceLight: boolean): { theme: Theme; selection?: string } {
-  const entry = choose(palettes(shared, "terminal"), terminalThemeId(shared));
+/** The terminal palette in effect: its own choice, else the active UI theme's terminal colors. */
+export function terminalPalette(shared: PreferenceLayer, slot: Appearance): { theme: Theme; selection?: string } {
+  const entries = palettes(shared, "terminal");
+  const own = shared.terminalTheme ?? MATCH_UI;
+  const entry =
+    (own === MATCH_UI ? undefined : choose(entries, own)) ??
+    choose(entries, uiThemeId(shared, slot)) ??
+    choose(entries, DEFAULT_THEMES[slot]);
   const cursor = shared.terminalCursorColor;
-  const theme = entry?.terminal ?? (deviceLight ? lightTerminal : defaultTheme);
+  const theme = entry?.terminal ?? defaultTheme;
   return { theme: isColor(cursor) ? { ...theme, cursor: rgb(cursor) } : theme, selection: entry?.selection };
 }
 
 let systemScheme: Value<boolean> | undefined;
 
-export function systemPrefersLight(): Value<boolean> {
+function systemPrefersLight(): Value<boolean> {
   if (!systemScheme) {
     const query = matchMedia("(prefers-color-scheme: light)");
     const value = new Value(query.matches);
@@ -204,9 +182,13 @@ export function systemPrefersLight(): Value<boolean> {
   return systemScheme;
 }
 
-export function lightMode(shared: PreferenceLayer, systemLight: boolean): boolean {
-  return shared.colorMode === "light" || (shared.colorMode === "system" && systemLight);
+/** The slot the color mode selects: always dark or light, or the OS preference for "system". */
+export function activeSlot(shared: PreferenceLayer, systemLight: boolean): Appearance {
+  return shared.colorMode === "light" || (shared.colorMode === "system" && systemLight) ? "light" : "dark";
 }
+
+/** The active slot, for views that draw outside CSS (terminal canvas, CodeMirror). */
+export const appearance = new Value<Appearance>("dark");
 
 export function applyAppearance(preferences: PreferencesService): void {
   const system = systemPrefersLight();
@@ -215,10 +197,9 @@ export function applyAppearance(preferences: PreferencesService): void {
   let fontIdentity = "";
   const update = () => {
     const { shared, device } = preferences.layers.get();
-    const light = lightMode(shared, system.get());
-    const selected = uiPalette(shared);
-    root.dataset.theme = (selected?.light ?? light) ? "light" : "dark";
-    root.dataset.appearance = light ? "light" : "dark";
+    const slot = activeSlot(shared, system.get());
+    const selected = uiPalette(shared, slot);
+    root.dataset.theme = slot;
     root.dataset.sidebarSide = device.sidebarSide === "right" ? "right" : "left";
     root.dataset.density = device.uiDensity === "compact" ? "compact" : "default";
     for (const token of Object.values(tokens)) {
@@ -226,6 +207,7 @@ export function applyAppearance(preferences: PreferencesService): void {
       if (color) root.style.setProperty(token, color);
       else root.style.removeProperty(token);
     }
+    appearance.set(slot);
     const uiSize = bounded(device.uiFontSize, 0, 24, 14) || 14;
     root.style.setProperty("--ui-font-scale", String(uiSize / 14));
     root.style.setProperty("--ui-scale", String(bounded(device.uiScale, 0.75, 1.75, 1)));

@@ -5,7 +5,7 @@ import { useApp } from "../../../app/context";
 import { terminalFontPreference, terminalFontSpec } from "../../../platform/fonts";
 import { css } from "../../../terminal/theme";
 import { useValue } from "../../../ui/reactive";
-import { DEFAULT_THEME, lightMode, palettes, systemPrefersLight, terminalPalette } from "../../../ui/themes/themes";
+import { appearance, MATCH_UI, palettes, terminalPalette } from "../../../ui/themes/themes";
 import { FontPicker, Preview, ThemeImport } from "../AppearanceControls";
 import { controls, Group, options } from "../controls";
 
@@ -14,8 +14,8 @@ export function Terminal() {
   const layers = useValue(useApp().services.preferences.layers);
   const font = useValue(terminalFontPreference);
   // Tracked: under "system" the OS scheme flips the preview without a preference change.
-  const systemLight = useValue(systemPrefersLight());
-  const theme = () => terminalPalette(layers().shared, lightMode(layers().shared, systemLight())).theme;
+  const slot = useValue(appearance);
+  const theme = () => terminalPalette(layers().shared, slot()).theme;
   const cursor = () => c.read("shared", "terminalCursor");
   return (
     <>
@@ -25,11 +25,10 @@ export function Terminal() {
           "terminalTheme",
           "Terminal theme",
           () => [
-            { value: "match-ui", label: "Match UI" },
-            { value: "default", label: "SlopWorld" },
+            { value: MATCH_UI, label: "Match UI" },
             ...palettes(layers().shared, "terminal").map(({ id, label }) => ({ value: id, label })),
           ],
-          DEFAULT_THEME,
+          MATCH_UI,
         )}
         {c.select(
           "shared",

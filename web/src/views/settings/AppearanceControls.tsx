@@ -8,7 +8,7 @@ import { DEFAULT_TERMINAL_FONT, type InstalledFont, installedFonts } from "../..
 import { describeError } from "../../protocol/wire";
 import { Button, Status } from "../../ui/kit/Fields";
 import { useValue } from "../../ui/reactive";
-import { parseTheme } from "../../ui/themes/themes";
+import { appearance, parseTheme, slotKey } from "../../ui/themes/themes";
 import { controls, Group, SettingRow } from "./controls";
 
 import { fontGroups } from "./fontGroups";
@@ -56,7 +56,8 @@ export function ThemeImport(props: { kind: "ui" | "terminal" }) {
               if (!palette[props.kind]) throw new Error(`Choose a ${props.kind === "ui" ? "UI" : "terminal"} theme.`);
               const key = props.kind === "ui" ? "uiThemes" : "terminalThemes";
               c.set("shared", key, { ...object(c.read("shared", key)), [palette.id]: text });
-              c.set("shared", props.kind === "ui" ? "uiTheme" : "terminalTheme", palette.id);
+              // A UI theme fills the slot in use, so the import shows at once.
+              c.set("shared", props.kind === "ui" ? slotKey(appearance.get()) : "terminalTheme", palette.id);
               setMessage(`Applied ${palette.label}.`);
             } catch (failure) {
               if (current()) setError(describeError(failure));

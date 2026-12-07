@@ -9,7 +9,7 @@ import {
   EventSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import { DaemonHttpError, type HttpMethod, type SocketHandlers, type Transport } from "../src/transport/types";
-import { lightMode, parseTheme, uiPalette } from "../src/ui/themes/themes";
+import { activeSlot, parseTheme, terminalPalette, uiPalette } from "../src/ui/themes/themes";
 import { Draft } from "../src/views/settings/draft";
 
 const preference = (revision: bigint, shared: object = {}, device: object = {}) =>
@@ -320,8 +320,24 @@ it("loads legacy UI palettes with hex colors and rejects invalid theme IDs", () 
   expect(() => parseTheme(text.replace("example", "../example"))).toThrow("stable ID");
 });
 
-it("names the default UI palette as fixing the look, so Color mode applies only to the SlopWorld theme", () => {
-  expect(uiPalette({ colorMode: "light" })).toMatchObject({ id: "slopworld-calm", light: false });
-  expect(lightMode({ colorMode: "light" }, false)).toBe(true);
-  expect(uiPalette({ uiTheme: "default", colorMode: "light" })).toBeUndefined();
+it("color mode picks the dark or the light theme, each with its own default", () => {
+  expect(activeSlot({}, true)).toBe("dark");
+  expect(activeSlot({ colorMode: "light" }, false)).toBe("light");
+  expect(activeSlot({ colorMode: "system" }, true)).toBe("light");
+  expect(activeSlot({ colorMode: "system" }, false)).toBe("dark");
+  expect(uiPalette({}, "dark")?.id).toBe("slopworld-calm");
+  expect(uiPalette({}, "light")?.id).toBe("solarized-light");
+  const chosen = { uiThemeDark: "nord", uiThemeLight: "tango-light" };
+  expect(uiPalette(chosen, "dark")?.id).toBe("nord");
+  expect(uiPalette(chosen, "light")?.id).toBe("tango-light");
+  // A theme that no longer exists falls back to the slot's default, never to no theme.
+  expect(uiPalette({ uiThemeLight: "gone" }, "light")?.id).toBe("solarized-light");
+});
+
+it("the terminal matches the active UI theme unless it names its own", () => {
+  const shared = { uiThemeDark: "nord", uiThemeLight: "solarized-light" };
+  const colors = (id: string) => terminalPalette({ terminalTheme: id }, "dark").theme;
+  expect(terminalPalette(shared, "light").theme).toEqual(colors("solarized-light"));
+  expect(terminalPalette(shared, "dark").theme).toEqual(colors("nord"));
+  expect(terminalPalette({ ...shared, terminalTheme: "dracula" }, "light").theme).toEqual(colors("dracula"));
 });

@@ -6,6 +6,7 @@ import { openSearchPanel } from "@codemirror/search";
 import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
+import { appearance } from "../../ui/themes/themes";
 import { codeHighlighter, findLanguage } from "./codeHighlight";
 import { codeTheme } from "./codeTheme";
 
@@ -31,6 +32,7 @@ export function mountCode(parent: HTMLElement, options: CodeOptions) {
   const { text, path, intent } = options;
   const editable = intent === "edit";
   const language = new Compartment();
+  const theme = new Compartment();
   const view = new EditorView({
     parent,
     doc: text,
@@ -49,7 +51,7 @@ export function mountCode(parent: HTMLElement, options: CodeOptions) {
         },
       ]),
       basicSetup,
-      codeTheme(),
+      theme.of(codeTheme(appearance.get())),
       syntaxHighlighting(codeHighlighter),
       language.of(intent === "diff" ? StreamLanguage.define(diff) : []),
       EditorView.updateListener.of((update) => {
@@ -58,6 +60,8 @@ export function mountCode(parent: HTMLElement, options: CodeOptions) {
     ],
   });
   let alive = true;
+  // Follow the color mode while open: the slot sets CodeMirror's light or dark defaults.
+  const offAppearance = appearance.subscribe((slot) => view.dispatch({ effects: theme.reconfigure(codeTheme(slot)) }));
   if (options.scrollTop) {
     const top = options.scrollTop;
     requestAnimationFrame(() => {
@@ -102,6 +106,7 @@ export function mountCode(parent: HTMLElement, options: CodeOptions) {
     },
     destroy() {
       alive = false;
+      offAppearance();
       view.destroy();
     },
   };

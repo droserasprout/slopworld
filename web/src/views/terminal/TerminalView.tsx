@@ -29,7 +29,7 @@ import { PendingScroll, TerminalWheel } from "../../terminal/mouse";
 import { TerminalRenderer } from "../../terminal/renderer";
 import { defaultTheme, tint } from "../../terminal/theme";
 import { useValue } from "../../ui/reactive";
-import { bounded, terminalPalette } from "../../ui/themes/themes";
+import { appearance, bounded, terminalPalette } from "../../ui/themes/themes";
 import { runSessionKey, sessionCommands } from "../agents/sessionActions";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { HistoryBar } from "./HistoryBar";
@@ -360,7 +360,7 @@ function TerminalView(props: ViewProps) {
       });
     };
     const updateTheme = () => {
-      const palette = terminalPalette(shared(), document.documentElement.dataset.appearance === "light");
+      const palette = terminalPalette(shared(), appearance.get());
       // Theme selections are opaque colours meant as a tint (`HexColor.Hex(selection, 0.35f)`).
       selectionColor = palette.selection
         ? tint(palette.selection, 0.35)

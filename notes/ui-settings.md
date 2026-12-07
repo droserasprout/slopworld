@@ -24,9 +24,13 @@ Preset drafts survive selection changes and never mutate the shared catalog. Exp
 reload replaces them. Preserve raw text and whitespace; daemon-normalized lists are
 projections. Missing parents/cycles must leave entries visible in the hierarchy.
 
-Code appearance keeps a local Save/Discard draft. When commands change with the theme,
-commit preferences after daemon acceptance. Replacing readers preserves pins and
-bindings and keeps the old readers on failure.
+Appearance has two UI theme slots, `uiThemeDark` and `uiThemeLight`; `colorMode`
+(dark, light, system) picks one. The active slot alone decides light or dark:
+`data-theme`, the `appearance` value that the terminal canvas and CodeMirror follow, and
+CodeMirror's fallbacks. Nothing infers it from a palette's colors. A missing theme
+falls back to the slot's default (SlopWorld Calm, Solarized Light). The terminal
+matches the active UI theme unless it names its own. `theme.css` holds the two
+defaults' tokens for first paint.
 
 Storage scans publish shallow inventory before sizes and reject replies after
 refresh or disposal. Failure preserves navigation; unknown sizes are not zero.
