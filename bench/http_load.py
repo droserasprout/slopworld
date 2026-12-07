@@ -12,6 +12,12 @@ Scenarios:
 - `polling`: the client's periodic reads for several checkouts, sped up.
 - `polling-writes`: the same, plus Git stage/unstage and preference saves, which take the
   exclusive session boundary.
+- `busy-output`: polling while host shells started through the daemon print output
+  continuously, so the daemon parses it on the threads that also serve requests. No client
+  watches them, so they render at the slow unwatched rate.
+- `busy-cpu`: polling while one busy-loop process per CPU competes for the host, standing in
+  for agent builds. The bench's processes share one cgroup with the daemon, so this measures
+  plain CPU contention, not systemd weights.
 """
 
 from __future__ import annotations
@@ -23,6 +29,7 @@ import queue
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -47,6 +54,9 @@ SECONDS = float(os.environ.get('BENCH_HTTP_SECONDS', '15'))
 SPEED = float(os.environ.get('BENCH_HTTP_SPEED', '5'))
 PHASES = ('lock', 'reload', 'body', 'app', 'total')
 STATS = (('p50', 50), ('p95', 95), ('p99', 99), ('max', 100))
+NOISY_SHELLS = int(os.environ.get('BENCH_HTTP_NOISY_SHELLS', '4'))
+# About a megabyte per second per shell: a build or test log scrolling past.
+NOISY_COMMAND = "/bin/sh -c 'while :; do seq 1 5000; sleep 0.02; done'"
 
 
 @dataclass(frozen=True)
@@ -247,6 +257,50 @@ def stop(daemon: Daemon) -> None:
         shutil.rmtree(daemon.root, ignore_errors=True)
 
 
+def decode(message: str, payload: bytes) -> str:
+    return subprocess.run(
+        ['protoc', '-I', 'shared', f'--decode=slopworld.{message}', 'shared/slopworld.proto'],
+        cwd=ROOT,
+        input=payload,
+        stdout=subprocess.PIPE,
+        check=True,
+    ).stdout.decode()
+
+
+def start_noisy_shells(daemon: Daemon, count: int) -> list[str]:
+    """Launch host shells that print continuously; return their session names."""
+    names = []
+    for index in range(count):
+        body = encode('RunReq', f'host: true label: {quoted(f"noisy-{index}")} command: {quoted(NOISY_COMMAND)}')
+        status, reply = call(daemon, Request('run', 'POST', '/api/run', body))
+        if status != 200:
+            raise RuntimeError(f'starting noisy shell {index} failed: HTTP {status} {reply[:200]!r}')
+        for line in decode('SessionResult', reply).splitlines():
+            key, _, value = line.partition(':')
+            if key.strip() == 'session':
+                names.append(json.loads(value.strip()))
+    if len(names) != count:
+        raise RuntimeError(f'started {len(names)} of {count} noisy shells')
+    return names
+
+
+def stop_noisy_shells(daemon: Daemon, names: list[str]) -> None:
+    for name in names:
+        path = '/api/sessions/' + urllib.parse.quote(name, safe='')
+        call(daemon, Request('destroy', 'DELETE', path))
+
+
+def start_cpu_hogs(count: int) -> list[subprocess.Popen[bytes]]:
+    return [subprocess.Popen([sys.executable, '-c', 'while True: pass']) for _ in range(count)]
+
+
+def stop_processes(processes: list[subprocess.Popen[bytes]]) -> None:
+    for process in processes:
+        process.kill()
+    for process in processes:
+        process.wait()
+
+
 def git_status(checkout: Path, counts: bool = True) -> Request:
     query = urllib.parse.urlencode({'path': str(checkout), **({} if counts else {'counts': '0'})})
     return Request('GET /api/git', 'GET', f'/api/git?{query}')
@@ -410,6 +464,18 @@ def run(binary: Path, output: Path, pool: int = POOL, seconds: float = SECONDS) 
             'polling': drive(daemon, polling_schedule(daemon, seconds, with_writes=False), pool),
             'polling-writes': drive(daemon, polling_schedule(daemon, seconds, with_writes=True), pool),
         }
+        shells = start_noisy_shells(daemon, NOISY_SHELLS)
+        try:
+            time.sleep(1)
+            scenarios['busy-output'] = drive(daemon, polling_schedule(daemon, seconds, with_writes=False), pool)
+        finally:
+            stop_noisy_shells(daemon, shells)
+        hogs = start_cpu_hogs(os.cpu_count() or 1)
+        try:
+            time.sleep(1)
+            scenarios['busy-cpu'] = drive(daemon, polling_schedule(daemon, seconds, with_writes=False), pool)
+        finally:
+            stop_processes(hogs)
         all_metrics: list[dict[str, object]] = []
         all_outcomes: list[dict[str, object]] = []
         for scenario, result in scenarios.items():
@@ -432,6 +498,8 @@ def run(binary: Path, output: Path, pool: int = POOL, seconds: float = SECONDS) 
                         'seconds': seconds,
                         'speed': SPEED,
                         'checkouts': CHECKOUTS,
+                        'noisy_shells': NOISY_SHELLS,
+                        'cpu_hogs': os.cpu_count(),
                         'tracked': TRACKED,
                         'edits': EDITS,
                         'untracked': UNTRACKED,
