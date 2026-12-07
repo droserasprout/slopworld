@@ -200,7 +200,7 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
   const globalAllow = (id: string) => !!config()?.values?.defaults?.allow[id];
   const switchOn = (id: string) => draft().allow?.[id] ?? globalAllow(id);
   const owned = () => switchOwned(switches(), sandboxCatalog());
-  // What makes this agent not sandboxed: host switches that are on, and presets that reach the host.
+  // What lets this agent leave the sandbox: host switches that are on, and presets that reach the host.
   const hostReach = () => [
     ...switches()
       .filter((entry) => entry.group === "host" && switchOn(entry.id))
@@ -604,7 +604,7 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
               </Show>
               <h3>Access</h3>
               <Show when={hostReach().length}>
-                <Status error={`Not sandboxed: ${hostReach().join(", ")}.`} />
+                <Status error={`Can leave the sandbox: ${hostReach().join(", ")}.`} />
               </Show>
               <For each={switchGroups}>
                 {(group) => (

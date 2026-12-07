@@ -13,7 +13,7 @@ export const switchGroups = [
   {
     id: "host",
     title: "Host access",
-    note: "Each of these reaches your computer directly. With any one on, the agent is not sandboxed and the switches below stop mattering.",
+    note: "Each of these reaches your computer directly: with one on, an agent can run commands outside the sandbox when it means to (systemd-run, docker run, ssh to this machine). The switches below still apply to everything else it does.",
   },
   { id: "accounts", title: "Your accounts", note: "Credentials for services outside this computer." },
   { id: "computer", title: "This computer", note: "Devices and files on this computer." },
@@ -247,21 +247,19 @@ export function SandboxAccessSettings() {
               <>
                 <Show when={hostOn().length}>
                   <Status
-                    error={`Agents are not sandboxed: ${hostOn()
+                    error={`Agents can leave the sandbox: ${hostOn()
                       .map((entry) => entry.label)
                       .join(", ")} on.`}
                   />
                 </Show>
                 <For each={switchGroups}>
                   {(group) => (
-                    <section
-                      class={{ "switch-group": true, "switch-group-moot": group.id !== "host" && hostOn().length > 0 }}
-                    >
+                    <section class="switch-group">
                       <h3>{group.title}</h3>
                       <small class="field-hint">{group.note}</small>
                       <Show when={group.id === "host" && hostApps().length}>
                         <Status
-                          error={`Not sandboxed whatever these say: ${hostApps()
+                          error={`Can leave the sandbox whatever these say: ${hostApps()
                             .map(
                               ({ command, reach }) =>
                                 `${command.description || command.name} (${reach.map((preset) => preset.escapes || preset.name).join("; ")})`,

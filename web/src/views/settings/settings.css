@@ -298,9 +298,6 @@
   padding-top: var(--space-4);
   border-top: 1px solid var(--line);
 }
-.switch-group-moot {
-  opacity: 0.55;
-}
 .switch-fixed {
   margin: 0;
   padding-left: var(--space-5);

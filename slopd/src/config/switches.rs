@@ -9,7 +9,8 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SwitchGroup {
-    /// Any one of these reaches the host directly; the other protections stop mattering.
+    /// Any one of these reaches the host directly: an agent can run commands outside the
+    /// sandbox on purpose. The other protections still apply inside it.
     Host,
     /// Credentials for accounts outside this computer.
     Accounts,

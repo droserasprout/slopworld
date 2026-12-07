@@ -4,14 +4,13 @@
 #
 # Trade-off: `config.toml` defines MCP servers and notify commands. An agent that
 # edits them runs code in the other agents on its profile, inside their sandboxes.
+# Give agents their own profiles to keep them apart.
 #
 # Rollouts and the thread index stay private per agent so `/resume` and
 # auto-resume pick this agent's conversation.
 [[sandbox]]
 name = "codex"
 description = "Codex configuration and login from a SlopWorld profile; private conversations"
-warning_level = "sensitive"
-escapes = "Agents on one profile can change its Codex MCP servers and notify commands, which run in the other agents on it"
 # SlopWorld uploads clipboard images from the client; no sandbox display access is needed.
 requires = []
 profile = ["~/.codex"]

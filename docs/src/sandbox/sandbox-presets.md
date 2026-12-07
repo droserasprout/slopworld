@@ -239,7 +239,8 @@ mounts.
 No preset is needed. Toolchains, caches, fonts and build variables come from the host
 as they are, and `just` sets `RUSTC_WRAPPER=sccache` when `sccache` is installed. Live
 debugging needs the host switches it uses: Containers, Desktop services and SlopWorld
-control. With any of them on, the agent is not sandboxed.
+control. With any of them on, the agent can run commands outside the sandbox when
+it means to (`systemd-run`, `docker run`); the other switches still apply inside it.
 
 ## Tool configuration
 

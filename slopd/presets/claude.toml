@@ -3,15 +3,14 @@
 # ~/.claude. Agents on one profile share its login and configuration.
 #
 # Trade-off: settings hooks and MCP servers are commands. An agent that edits them
-# runs code in the other agents on its profile, inside their sandboxes.
+# runs code in the other agents on its profile, inside their sandboxes. Give agents
+# their own profiles to keep them apart.
 #
 # Transcripts stay private per agent so `/resume` and auto-resume pick this agent's
 # conversation and agents cannot read each other's transcripts.
 [[sandbox]]
 name = "claude"
 description = "Claude Code configuration and login from a SlopWorld profile; private transcripts"
-warning_level = "sensitive"
-escapes = "Agents on one profile can change its Claude Code hooks and MCP servers, which run in the other agents on it"
 # Claude Code rewrites ~/.claude.json in place when it is a bind mount; a new profile
 # starts it as `{}`.
 profile = ["~/.claude", "~/.claude.json"]
