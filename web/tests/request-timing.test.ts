@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   parseServerTiming,
-  recordRequest,
   RequestLog,
+  recordRequest,
   requestLog,
   requestTimingEnabled,
   resetRequestTimingForTests,

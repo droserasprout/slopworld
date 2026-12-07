@@ -92,9 +92,24 @@ export class RequestLog {
       };
       const timed = entries.filter((entry) => entry.server.total !== undefined);
       if (timed.length > 0) {
-        row.serverP95 = round(percentile(timed.map((entry) => entry.server.total!), 95));
-        row.lockP95 = round(percentile(timed.map((entry) => entry.server.lock ?? 0), 95));
-        row.gapP95 = round(percentile(timed.map((entry) => entry.clientMs - entry.server.total!), 95));
+        row.serverP95 = round(
+          percentile(
+            timed.map((entry) => entry.server.total!),
+            95,
+          ),
+        );
+        row.lockP95 = round(
+          percentile(
+            timed.map((entry) => entry.server.lock ?? 0),
+            95,
+          ),
+        );
+        row.gapP95 = round(
+          percentile(
+            timed.map((entry) => entry.clientMs - entry.server.total!),
+            95,
+          ),
+        );
       }
       rows.push(row);
     }
