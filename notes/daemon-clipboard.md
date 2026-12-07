@@ -32,7 +32,7 @@ Clients reject PNG uploads larger than 20 MiB.
 `sandbox/images.rs` validates uploaded bytes and stages bounded images. Text paste
 always stays literal, including file URIs; the daemon does not import desktop paths.
 
-The session's private image directory mounts read-only at `/mnt/slopworld-images`
+The session's private image directory mounts read-only at `/tmp/slopworld-images`
 after other overlays. A successful launch records the mounted state identity in a
 private tmux option, which survives adoption and gates imports. Existing runs need
 a restart to gain the mount; redacted diagnostic plans are not capability evidence.
