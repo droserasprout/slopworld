@@ -77,6 +77,6 @@ not change agents' assigned checkouts.
 
 ## Related guides
 
-- [Project mounts](project-mounts.md#shared-cache-mounts) covers shared build caches.
+- [Project access](project-mounts.md#shared-cache-mounts) covers shared build caches.
 - [Using slopctl](../reference/slopctl.md) covers worktree and worker commands.
 - [Interface](../workspace/interface.md) covers browsing and checkout filters.

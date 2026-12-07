@@ -16,7 +16,7 @@ Temporary-agent state is removed instead. See
 
 Cache mounts let checkouts share build data. **Settings > Storage** shows their
 paths and sizes. Removing a cache mount removes checkout links but keeps the
-cached files. See [Project mounts](../workspace/project-mounts.md#shared-cache-mounts) for setup,
+cached files. See [Project access](../workspace/project-mounts.md#shared-cache-mounts) for setup,
 conflicts, and removal.
 
 ## Files and saves

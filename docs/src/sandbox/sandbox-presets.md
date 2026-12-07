@@ -17,9 +17,9 @@ Save one preset definition per file:
 
 ```toml
 name = "my-tools"
-description = "Tools and shared working data"
-ro = ["/opt/my-tools"]
-rw = ["~/shared-data"]
+description = "My tool's credentials hidden, its settings writable"
+hide = ["~/.my-tool/credentials"]
+rw = ["~/.config/my-tool"]
 env = ["MY_TOOL_TOKEN"]
 
 [setenv]
@@ -29,22 +29,24 @@ MY_TOOL_MODE = "local"
 Paths expand `~` and environment variables. An unset variable omits the whole path,
 except in `shared`, where it fails validation.
 Nonempty paths must be absolute after expansion; relative preset paths are rejected.
-Missing ordinary bind sources are skipped; an invalid project directory prevents launch.
-Protected paths, including the daemon's configuration and private state, cannot
-be mounted through ordinary path fields.
+Paths are literal: wildcards such as `*` are rejected, so list each path.
+Missing paths are skipped; an invalid project directory prevents launch.
+The daemon's configuration, records and private state stay hidden whatever the
+presets say, and path fields cannot name them.
 
-In `ro`, `rw`, and `dev`, a whole entry such as `${KUBECONFIG:paths}` expands
+In `hide`, `ro`, `rw`, and `dev`, a whole entry such as `${KUBECONFIG:paths}` expands
 an environment variable containing a colon-separated path list.
 Empty entries are ignored. Each remaining entry must be absolute and pass the
 same protected-path checks as an ordinary bind. Missing files are skipped.
 Ordinary `$VARIABLE` expansion still selects one path, including any literal colons.
 
-## Mount fields
+## Path fields
 
 | Kind | Behavior |
 | --- | --- |
-| `ro` | Mount an existing host path read-only. |
-| `rw` | Mount an existing host path read-write. |
+| `hide` | Hide an existing path: a directory looks empty, a file reads as empty. |
+| `ro` | Show an existing path read-only: protects it, or exposes it inside a hidden path. |
+| `rw` | Show an existing path writable: exposes it inside a hidden or read-only path. |
 | `cache` | Create a shared host directory at launch, then mount it read-write. Creation failures prevent launch. |
 | `dev` | Bind an existing host device node with `--dev-bind`. |
 | `private` | The daemon stores one copy per session under the state root. It mounts the copy at the configured path. |
@@ -52,7 +54,8 @@ Ordinary `$VARIABLE` expansion still selects one path, including any literal col
 | `shared` | Mount a host-owned file read-write inside private state without copying it. Use this mode for rotating credentials. |
 | `skip` | Exclude listed paths from the initial copy into private state. |
 
-The daemon omits ordinary preset binds when their host paths do not exist.
+The daemon omits `hide`, `ro`, `rw` and `dev` rules when their paths do not exist.
+A rule on a symlink applies to its target.
 `cache` directories are created at launch; previewing a preset does not create them. A `private` bind can use
 an existing session copy when its host path is missing.
 
@@ -104,20 +107,51 @@ scrolls, selects, and copies it. Restart running agents to apply a changed comma
 
 ## Global preset and composition
 
-The implicit `global` preset supplies existing `/usr`, `/etc`, `/opt`, and
-`~/.local/bin` read-only. Sandboxes also have `/proc`, `/dev`, and `/tmp`, which uses
-private session state when persistent `/tmp` is enabled.
-To override the global preset with a file, copy the shipped `slopd/presets/global.toml`
-to `~/.config/slopworld/sandbox_presets/global.toml`, remove the `[[sandbox]]`
-header, and edit the fields. Keep `name = "global"` at the top level: user files
-contain one flat definition, so the shipped file cannot be used verbatim.
+Every sandbox starts from the whole host. The implicit `global` preset protects
+shell startup files, `~/.gitconfig`, `~/.config`, `~/.local/bin`, and user
+services and desktop entries, and requires the default hidden lists:
 
-`requires` adds other presets. Missing or cyclic dependencies are rejected when
-saving; required presets appear as disabled controls in the editor.
+| Preset | Hides |
+| --- | --- |
+| `hide-ssh` | `~/.ssh` |
+| `hide-gpg` | `~/.gnupg` |
+| `hide-secrets` | Password stores, keyrings, `.netrc`, Git, PostgreSQL, PyPI, npm and Cargo credentials |
+| `hide-cloud` | AWS, Azure, Google Cloud, Kubernetes, Docker, DigitalOcean and Terraform credentials |
+| `hide-dev-tokens` | GitHub, GitLab and 1Password CLI state |
+| `hide-agents` | Claude Code, Codex, OpenCode and pi state |
+| `hide-browsers` | Browser and mail profiles |
+| `hide-sockets` | `$XDG_RUNTIME_DIR` (session bus, agent sockets), the system bus and the Docker socket |
 
-Overlapping mounts can cover earlier paths. Use the agent editor's Preview tab to
-check the resolved result. See [Sandboxing](sandboxing.md) for preview and
-inspection workflows.
+Each app and capability preset exposes what it needs again: `claude` exposes
+`~/.claude`, `ssh` exposes `~/.ssh/config` and known hosts, `wayland` its socket,
+`dbus` the session bus.
+
+For each path, the narrowest rule wins: hiding `~/.ssh` and exposing
+`~/.ssh/config` leaves only the config visible. For the same path, the later preset
+wins: `global` and its lists first, then the app's presets, then the agent's own.
+Other projects' directories are hidden as well; add one to a project's
+[access rows](../workspace/project-mounts.md) to expose it.
+
+To drop one default list, override that preset with an empty `hide` list, for
+example `~/.config/slopworld/sandbox_presets/hide-cloud.toml`:
+
+```toml
+name = "hide-cloud"
+hide = []
+```
+
+The other lists keep updating with SlopWorld. To change the protected paths,
+override `global` the same way: copy the shipped `slopd/presets/global.toml`,
+remove the `[[sandbox]]` header, keep `name = "global"` at the top level, and keep
+its `requires` list.
+
+Sandboxes have their own `/proc`, `/dev`, and `/tmp`, which uses private session
+state when persistent `/tmp` is enabled. `requires` adds other presets. Missing
+or cyclic dependencies are rejected when saving; required presets appear as
+disabled controls in the editor.
+
+Use the agent editor's Preview tab to check the resolved rules. See
+[Sandboxing](sandboxing.md) for preview and inspection workflows.
 
 ## Private copies and credentials {#credentials}
 

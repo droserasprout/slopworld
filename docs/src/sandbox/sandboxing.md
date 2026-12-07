@@ -1,9 +1,14 @@
 # Sandboxing
 
 SlopWorld runs agents in Linux sandboxes built by the daemon, `slopd`.
-Bubblewrap (`bwrap`) creates isolated namespaces and mounts the filesystem paths
-available to each agent. In private network mode, `pasta` supplies outbound access
-and DNS. Agents can instead use the host network or have no network access.
+Bubblewrap (`bwrap`) creates isolated namespaces and binds the whole host into
+them, writable as far as your own permissions allow. Access rules then hide
+paths (keys, tokens, browser profiles, other projects), make others read-only
+(startup files, `~/.config`), and expose narrower paths again where a tool needs
+them. Toolchains, devices and local services work without extra setup.
+
+In private network mode, `pasta` supplies outbound access and DNS. Agents can
+instead use the host network or have no network access.
 
 Before starting an agent, the daemon builds a launch plan containing its command,
 environment, mounts, network setup, and optional resource limits. It runs the
@@ -15,12 +20,13 @@ process tree. The daemon saves a sanitized version of the plan for inspection.
 
 The launch plan combines settings from three places:
 
-- [Project mounts](../workspace/project-mounts.md) provide the workspace and
-  additional files or directories, with read-only, read-write, or cache access.
+- [Project access](../workspace/project-mounts.md) hides paths for one project,
+  protects or exposes others, mounts folders elsewhere, and shares caches.
 - [Agent settings](../agents/configuring-agents.md) choose the command, network
   mode, DNS, and resource limits.
-- [Sandbox presets](sandbox-presets.md) add tools, environment variables,
-  private configuration copies, shared credentials, and optional host capabilities.
+- [Sandbox presets](sandbox-presets.md) hold the default hidden and protected
+  paths, and add environment variables, private configuration copies, shared
+  credentials, and optional host capabilities.
 
 These settings determine both what the agent can use and what it can change.
 Writable project files and shared credentials remain host data, and some presets

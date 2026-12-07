@@ -9,7 +9,7 @@ runtime settings; templates supply initial agent settings. See
 Choose a project when adding an agent. Create the project first if needed; see
 [Project setup](../workspace/configuring-projects.md#project-setup). The project supplies the
 working directory and shared mounts. Configure access on the project's
-[Mounts tab](../workspace/project-mounts.md).
+[Access tab](../workspace/project-mounts.md).
 
 ## Agent settings
 

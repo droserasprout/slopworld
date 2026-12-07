@@ -10,7 +10,7 @@
 - [Workspace]()
   - [Interface](workspace/interface.md)
   - [Projects](workspace/configuring-projects.md)
-  - [Mounts](workspace/project-mounts.md)
+  - [Access](workspace/project-mounts.md)
   - [Worktrees](workspace/project-worktrees.md)
   - [Files and search](workspace/files-and-search.md)
   - [Git](workspace/review-changes.md)

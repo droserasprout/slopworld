@@ -1,12 +1,13 @@
 # Sandbox boundaries
 
 Threat model: agents are trusted tools that can make mistakes or follow a bad prompt. The
-sandbox keeps them inside their project and away from secrets, other projects and daemon
-authority. It does not try to stop an agent that deliberately engineers an escape through
+sandbox keeps them away from secrets, other projects and daemon authority; the rest of
+the host stays visible and writable so toolchains, devices and local services work. It does not try to stop an agent that deliberately engineers an escape through
 race windows or the operator's own UI actions (Git tab mutations, mount sources it can
 rewrite); run such agents in a VM.
 
-Within `slopd/src/`, `sandbox/bind/` builds mounts, `sandbox/paths.rs` guards paths,
+Within `slopd/src/`, `sandbox/bind/` builds mounts (`access.rs` resolves hide,
+read-only and writable rules), `sandbox/paths.rs` guards paths,
 and `sandbox/state/` owns private storage. `application/stored_state.rs` coordinates
 read-only inventory and trash deletion. Deletion holds an owned session lifecycle
 guard (through requester cancellation) only to recheck the requester's credential and
@@ -31,23 +32,30 @@ Bubblewrap retains the daemon's numeric UID/GID so passwd-based home lookups mat
 mounted user files. Host root stays unmapped for non-root daemons. System SSH includes
 still need private copies for OpenSSH ownership checks.
 
-Missing ordinary bind sources, including paths below dangling symlinks, are omitted.
-Protected paths and other unresolved aliases fail closed. Invalid project roots or selected
-presets stop launch rather than changing the workspace. Expanded preset paths must
-be absolute because validation and Bubblewrap use different working directories.
+Launch binds `/` writable, then a fresh `/proc`, `/dev` and `/tmp`. Preset `hide`,
+`ro`, `rw`, `dev` and `cache` paths become rules resolved to real paths (a rule on a
+symlink applies to its target), and other projects' checkouts and worktree roots
+become hides. Missing paths are dropped, except caches, which launch creates. Rules
+sort by depth so the narrowest lands last; for one path the later preset wins
+(global and its `hide-*` lists, then the app's, then the session's). A hidden
+directory gets a 0700 tmpfs, a hidden file the session's `empty` file: `/dev/null`
+fails with EACCES because the root bind is nodev. Resolution runs at plan time, so a
+concurrent agent with write access can still race a symlink swap.
+Then project mounts (primary checkout, Git metadata, remaps, project hides), then
+persistent `/tmp` (reapplying rules and project mounts below it), then the
+`protected_paths` list hidden unconditionally, pruned of paths inside a hidden
+directory so no placeholder names them. Preset paths may name an ancestor of a
+protected path in place (`~/.config`), since protection comes after; equal or
+descendant paths, and project mount sources, still use the strict `refused` guard.
+After protection come capabilities (which deliberately reveal daemon files for the
+debug preset), private and shared binds, the private-network resolver, image
+imports and a fresh `/proc`. Managed cache destinations cannot nest.
+Invalid project roots or selected presets stop launch rather than changing the
+workspace. Expanded preset paths must be absolute and literal (no wildcards), because
+validation and Bubblewrap use different working directories.
 Private overlays hide earlier host binds; aliases to protected originals reject launch.
-Restore the PID namespace's `/proc` after overlays. Preserve mount precedence:
-preset read-only, read-write, devices, then read-only paths under a writable one (the
-narrower definition wins); then project mounts, persistent `/tmp`,
-capabilities, private/shared files, and the private-network resolver. Image imports
-mount last and read-only; see [clipboard](daemon-clipboard.md). bwrap follows links
-when it mounts, so an agent-writable source can be redirected: a read-only path under
-a writable one is reapplied only while nothing below the writable ancestor is a link
-(a planted `plugins -> ../.ssh` leaves it under the writable bind), and managed cache
-destinations cannot nest. The link check runs at plan time, so a concurrent agent
-with write access can still race it.
-Persistent `/tmp` reapplies preset descendant binds before capabilities and private
-overlays so host display and agent sockets remain reachable.
+Persistent `/tmp` reapplies rules below it before capabilities and private overlays so
+host display and agent sockets remain reachable.
 At each launch, `desktop.rs` refreshes desktop variables from the systemd user
 manager. Preset validation, every preset path (binds, caches, private roots, seed,
 skip and shared entries), and forwarded variables share that snapshot, so a private

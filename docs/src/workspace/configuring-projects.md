@@ -16,8 +16,8 @@ these settings.
 <a id="mounts"></a>
 
 Agents can read and change files in the project directory by default. Use the
-**Mounts** tab to change access, share additional paths, or set up build caches;
-see [Project mounts](project-mounts.md).
+**Access** tab to hide paths, change access, share additional paths, or set up
+build caches; see [Project access](project-mounts.md).
 
 The **Worktrees** tab manages separate checkouts of a Git repository.
 Save the project first, then follow [Project worktrees](project-worktrees.md).

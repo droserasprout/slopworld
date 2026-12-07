@@ -1,11 +1,27 @@
-# Project mounts
+# Project access
 
-Mounts control which files and folders a project's agents can access. Edit them
-on the project's **Mounts** tab, then restart running agents to apply changes.
+Agents see the whole host except [hidden paths](../sandbox/security.md#what-isolation-provides).
+A project's **Access** tab adjusts that for its agents: hide more paths, make a
+path read-only or writable, mount a folder somewhere else, or share a cache.
+Restart running agents to apply changes.
 
 The first row controls the project directory. It defaults to **Read-write**;
 choose **Read-only** to prevent agents from changing its files. This row cannot
 be removed.
+
+<a id="hidden-paths"></a>
+
+## Hidden paths
+
+1. Select **Hide path**.
+2. Set **Path** to an absolute path, or one relative to the project directory,
+   such as `.env` or `/srv/secrets`.
+3. Select **Save** and restart running agents.
+
+A hidden directory looks empty and a hidden file reads as empty. Paths are
+literal; wildcards are rejected. A path that does not exist when the agent starts
+is not hidden, even if it appears later. You cannot hide `/`, your home
+directory, or the project directory itself.
 
 <a id="give-agents-access-to-another-folder"></a>
 
@@ -18,9 +34,14 @@ be removed.
    stays fixed; a relative path such as `docs` is inside the agent's checkout.
 4. Choose **Read-only** or **Read-write**, then **Save**.
 
-**Add project** mounts another project's directory at its original path. Its
-additional mounts are not copied, and later directory changes do not update this
-mount. Select **×** to remove a mount.
+With the same path in **From** and **To**, the row changes access in place: it
+protects a writable path, or makes a path inside a hidden or read-only one visible
+and writable.
+
+Other projects are hidden from a project's agents. **Add project** exposes
+another project's directory at its original path. Its additional rows are not
+copied, and later directory changes do not update this row. Select **Remove** to
+remove a row.
 Use the agent editor's **Preview** tab to check access.
 
 ## Shared cache mounts

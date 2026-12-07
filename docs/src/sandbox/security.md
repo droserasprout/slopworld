@@ -6,15 +6,38 @@ see [Backup and recovery](../maintenance/backup-and-recovery.md).
 
 ## What isolation provides
 
-Bubblewrap isolates namespaces and controls visible filesystem paths.
+The sandbox guards against agent mistakes, not against an agent that deliberately
+works to escape. Run agents you do not trust in a virtual machine.
+
+Agents see the whole host and can write anywhere your account can, except:
+
+- Hidden paths, which look empty: SSH and GnuPG keys, password stores and
+  keyrings, credential files, cloud and forge tokens, other agents' state, browser
+  profiles, other projects, and the user runtime directory with its session bus.
+- Protected paths, which are read-only: shell startup files, `~/.config`,
+  `~/.local/bin`, and user services and desktop entries.
+- The daemon's configuration, records and every agent's private state, which no
+  preset or project setting can expose.
+
+A secret stored anywhere else is visible. Add its path to a preset's `hide` list
+or to the project's [hidden paths](../workspace/project-mounts.md#hidden-paths).
+Rules resolve when the agent starts: a hidden path created later stays visible
+until the agent restarts. See [Global preset and composition](sandbox-presets.md#global-preset-and-composition).
+
+Each agent has its own process namespace, so it cannot read other agents' tokens
+from `/proc`. Hiding the session bus keeps agents from asking systemd or the
+secret service to run commands outside the sandbox; the `dbus` and `systemd`
+presets expose it deliberately.
+
 Network mode determines whether an agent has no access, private outbound access,
 or the host network. Only private mode uses `pasta`. See
 [Network and DNS](sandbox-presets.md#network) for configuration.
 
 ## What can reach host data
 
-Project directories, including `.git`, are writable by default. Agents can change
-Git configuration and install hooks. Configure read-only mounts where appropriate.
+Your home directory and project directories, including `.git`, are writable.
+Agents can change Git configuration and install hooks, or delete files by mistake.
+Protect paths with read-only rows where appropriate, and keep backups.
 
 Shared credentials are writable host files when the selected preset includes the
 mount and the source exists. Refreshes and in-place writes reach other sandboxes
@@ -45,4 +68,4 @@ token when `config.toml` does not exist. Existing files must supply a token.
 Agent sandboxes have no general seccomp policy or per-agent disk quota.
 [Resource limits](../agents/configuring-agents.md) apply only when configured and
 do not create an isolation boundary. See [Sandbox presets](sandbox-presets.md)
-for mounts, environment, and special access.
+for access rules, environment, and special access.

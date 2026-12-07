@@ -42,7 +42,7 @@ See the [Security model](../sandbox/security.md) for limits.
 
 To get some peace of mind using SlopWorld, try this:
 
-- Use narrow read-only mounts.
+- Hide paths that hold secrets the default lists miss, and protect important ones read-only.
 - Carefully read the agent preview.
 - Back up your projects and other data.
 
