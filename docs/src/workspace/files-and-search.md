@@ -14,8 +14,10 @@ Changing this filter does not move an agent to another checkout.
 Text files open in a highlighted code pane in the client. Images open in the native
 reader. **Edit** opens a pinned buffer; use **Save** or Ctrl/Cmd+S to write it back.
 If the file changed on disk, copy the edits you want to keep before reloading.
-Code panes accept UTF-8 files and unified patches up to 512 KiB, and keep each
-file's line endings. Toggle line numbers under
+Code panes accept UTF-8 files and unified patches up to 8 MiB, and keep each
+file's line endings. A larger file opens read-only, showing its first 8 MiB.
+Over a remote connection, the daemon compresses file contents, diffs, listings and
+search results. Toggle line numbers under
 [Settings > Appearance > Code](../customization/settings.md#appearance).
 
 Where desktop integration is available, **Open in** lists associated applications.

@@ -161,9 +161,11 @@ export class FilesService {
     }
   }
 
-  async text(target: FileTarget): Promise<string> {
+  /** A file's text; past the daemon's read limit, its first whole lines and `truncated`. */
+  async text(target: FileTarget): Promise<{ text: string; truncated: boolean }> {
     const { current, path } = this.#path(target);
-    return this.hub.call("read", "GET", { query: { path, root: current.root } }).then((reply) => reply.text);
+    const reply = await this.hub.call("read", "GET", { query: { path, root: current.root } });
+    return { text: reply.text, truncated: reply.truncated };
   }
 
   /** Whether the path is still a file, and its change stamp. */

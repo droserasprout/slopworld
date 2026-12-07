@@ -239,3 +239,22 @@ test("a code pane has its own text menu and a legible search panel", async ({ pa
   expect(colors[0]).not.toBe(colors[1]);
   expect(colors[1]).not.toBe("rgb(255, 255, 255)");
 });
+
+test("a file over the read limit opens as its head, read-only", async ({ page }) => {
+  await openDoc(page, "huge.log");
+  const visible = page.locator(".pane-host:not(.hidden)");
+  await expect(visible.getByRole("status").filter({ hasText: "larger than 8 MiB" })).toBeVisible();
+  const editor = visible.locator(".cm-content");
+  await expect(editor).toHaveAttribute("contenteditable", "false");
+  // 8 MiB holds 83,886 whole 100-byte lines; the last one is whole.
+  await editor.press("Control+End");
+  await expect(visible.locator(".cm-activeLine")).toHaveText("");
+  await expect(visible.locator(".cm-line").filter({ hasText: /^083886 x{92}$/ })).toBeVisible();
+  // Edit cannot save a head over the whole file.
+  const files = page.getByRole("region", { name: "Files" });
+  await files.locator(".browse-row").filter({ hasText: "huge.log" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+  await expect(visible.getByRole("status").filter({ hasText: "larger than 8 MiB" })).toBeVisible();
+  await expect(editor).toHaveAttribute("contenteditable", "false");
+  await expect(visible.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+});

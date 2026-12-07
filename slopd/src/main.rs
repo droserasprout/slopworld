@@ -166,13 +166,17 @@ async fn main() -> Result<()> {
     tracing::info!("listening on http://{bind}");
     endpoint::write(&bind, &m.config_authority.snapshot().await.daemon.token).await?;
 
-    let served = axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            shutdown().await;
-            services.radio_listeners.shutdown();
-            tracing::info!("shutting down (tmux sessions keep running)");
-        })
-        .await;
+    // Peer addresses let remote-only work (reply compression) skip loopback clients.
+    let served = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        shutdown().await;
+        services.radio_listeners.shutdown();
+        tracing::info!("shutting down (tmux sessions keep running)");
+    })
+    .await;
 
     // Withdraw even on failure: the descriptor holds the root token and advertises the daemon.
     endpoint::remove();

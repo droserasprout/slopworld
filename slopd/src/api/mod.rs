@@ -1,5 +1,6 @@
 pub(crate) mod browser_auth;
 mod client_message;
+mod compression;
 mod events;
 mod handlers;
 pub(crate) mod protobuf;

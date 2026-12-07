@@ -9,9 +9,9 @@ pub(crate) struct FileStat {
     pub(crate) stamp: String,
 }
 
-/// Limit preview response size to bound memory use in the daemon and client.
-/// Generated documents can exceed the size needed for a UI preview.
-pub(crate) const READ_LIMIT_BYTES: usize = 512 * 1024;
+/// Limit text replies to bound memory use in the daemon and client. CodeMirror draws only
+/// the viewport, so the cost is the transfer; a larger file is served as its head.
+pub(crate) const READ_LIMIT_BYTES: usize = 8 * 1024 * 1024;
 pub(crate) const READ_LIMIT: u64 = READ_LIMIT_BYTES as u64;
 
 /// Limit image preview size to bound response memory use while permitting screenshots.
@@ -83,12 +83,14 @@ pub(crate) async fn reader_stat(path: &Path) -> std::io::Result<FileStat> {
     }
 }
 
+/// With `head`, a file over `limit` yields its first `limit` bytes and `true` instead of an error.
 async fn read_file_bounded(
     path: &Path,
     limit: u64,
     label: &str,
     root: Option<&str>,
-) -> Result<Vec<u8>> {
+    head: bool,
+) -> Result<(Vec<u8>, bool)> {
     let file = if let Some(root) = root {
         let root = PathBuf::from(root);
         let path = path.to_owned();
@@ -115,12 +117,8 @@ async fn read_file_bounded(
     if !metadata.is_file() {
         bail!("The path does not identify a file.");
     }
-    let (unit, unit_size) = if label == "image" {
-        ("MiB", 1024_u64 * 1024)
-    } else {
-        ("KiB", 1024_u64)
-    };
-    if metadata.len() > limit {
+    let (unit, unit_size) = ("MiB", 1024_u64 * 1024);
+    if metadata.len() > limit && !head {
         bail!(
             "The {label} is larger than the preview limit of {} {}.",
             limit / unit_size,
@@ -133,6 +131,10 @@ async fn read_file_bounded(
     file.take(limit.saturating_add(1))
         .read_to_end(&mut bytes)
         .await?;
+    if head && bytes.len() as u64 > limit {
+        bytes.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+        return Ok((bytes, true));
+    }
     if bytes.len() as u64 > limit {
         bail!(
             "The {label} exceeded the preview limit of {} {} during the read.",
@@ -140,19 +142,39 @@ async fn read_file_bounded(
             unit
         );
     }
-    Ok(bytes)
+    Ok((bytes, false))
 }
 
 /// Read an image with the service's descriptor and allocation limits.
 pub(crate) async fn read_image(path: &Path, root: Option<&str>) -> Result<Vec<u8>> {
-    read_file_bounded(path, IMAGE_LIMIT, "image", root).await
+    Ok(read_file_bounded(path, IMAGE_LIMIT, "image", root, false)
+        .await?
+        .0)
 }
 
-/// Read UTF-8 text with the same containment rules as image previews.
-pub(crate) async fn read_text(path: &Path, root: Option<&str>) -> Result<String> {
-    Ok(String::from_utf8(
-        read_file_bounded(path, READ_LIMIT, "file", root).await?,
-    )?)
+/// UTF-8 text read under the same containment rules as image previews.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct TextHead {
+    pub(crate) text: String,
+    /// Only the first whole lines within the limit were read.
+    pub(crate) truncated: bool,
+}
+
+/// Read UTF-8 text. A file over the limit yields its head, cut back to the last whole
+/// line, so a reader can show it rather than nothing.
+pub(crate) async fn read_text(path: &Path, root: Option<&str>) -> Result<TextHead> {
+    let (mut bytes, truncated) = read_file_bounded(path, READ_LIMIT, "file", root, true).await?;
+    if truncated {
+        let end = bytes
+            .iter()
+            .rposition(|&b| b == b'\n')
+            .map_or(0, |at| at + 1);
+        bytes.truncate(end);
+    }
+    Ok(TextHead {
+        text: String::from_utf8(bytes)?,
+        truncated,
+    })
 }
 
 #[cfg(test)]

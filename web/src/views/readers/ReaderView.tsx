@@ -13,6 +13,7 @@ import { MarkdownPreview } from "../markdown/MarkdownPreview";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { type ImageSize, ReaderImage } from "./ReaderImage";
 import { readerRevisions } from "./readerRefresh";
+import { TruncatedNotice } from "./TruncatedNotice";
 import { parseLineTarget } from "./targets";
 import "./reader.css";
 
@@ -45,7 +46,7 @@ function ReaderView(props: ViewProps) {
     },
     { equals: (a, b) => a.key === b.key },
   );
-  const [data, setData] = createSignal<{ text: string } | { image: Uint8Array }>();
+  const [data, setData] = createSignal<{ text: string; truncated: boolean } | { image: Uint8Array }>();
   const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [revision, setRevision] = createSignal(0);
@@ -109,9 +110,7 @@ function ReaderView(props: ViewProps) {
       }
       setBusy(true);
       const location = { scope, path };
-      const read = isImage(path)
-        ? files.image(location).then((image) => ({ image }))
-        : files.text(location).then((text) => ({ text }));
+      const read = isImage(path) ? files.image(location).then((image) => ({ image })) : files.text(location);
       void read
         .then(
           (result) => {
@@ -210,6 +209,14 @@ function ReaderView(props: ViewProps) {
         <Button onClick={() => setRevision((value) => value + 1)}>Reload</Button>
       </header>
       <Status busy={busy()} error={error() || (catalog() && !scope() ? "Checkout unavailable." : "")} />
+      <Show
+        when={(() => {
+          const content = data();
+          return content && "truncated" in content && content.truncated;
+        })()}
+      >
+        <TruncatedNotice />
+      </Show>
       <div class="reader-body" ref={content} onContextMenu={textMenu}>
         <Show when={imageBytes()}>
           {(bytes) => (

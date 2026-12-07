@@ -10,6 +10,7 @@ use crate::credentials::Cap;
 use crate::fonts::{Store as FontStore, font_catalog, font_object};
 use crate::shared::protocol::routes;
 
+use super::compression::gzip_remote;
 use super::handlers::*;
 use super::radio::{self, radio, radio_title};
 use super::ws::ws_upgrade;
@@ -180,8 +181,14 @@ fn root_routes(m: App) -> Router<App> {
                 .post(add_jukebox_like)
                 .put(edit_jukebox_likes),
         )
-        .route(routes::BROWSE, get(browse))
-        .route(routes::READ, get(read_file))
+        .route(
+            routes::BROWSE,
+            get(browse).layer(middleware::from_fn(gzip_remote)),
+        )
+        .route(
+            routes::READ,
+            get(read_file).layer(middleware::from_fn(gzip_remote)),
+        )
         .route(routes::SAVE_TEXT, axum::routing::put(save_text))
         .route(routes::FILE_STAT, get(file_stat))
         .route(routes::IMAGE, get(read_image))
@@ -189,7 +196,10 @@ fn root_routes(m: App) -> Router<App> {
             routes::FILES,
             post(create_file).put(rename_file).delete(remove_file),
         )
-        .route(routes::SEARCH, get(search))
+        .route(
+            routes::SEARCH,
+            get(search).layer(middleware::from_fn(gzip_remote)),
+        )
         .route(routes::GIT, get(git_status).post(git_mutation))
         .route(
             routes::FONT_CATALOG,
@@ -210,7 +220,10 @@ fn root_io_routes(m: App) -> Router<App> {
         .route(routes::STATE_TRASH, delete(empty_trash))
         .route(routes::STATE_ITEM, delete(delete_stored_state))
         .route(routes::FILE_ACTION, post(file_action))
-        .route(routes::GIT_PATCH, post(git_patch))
+        .route(
+            routes::GIT_PATCH,
+            post(git_patch).layer(middleware::from_fn(gzip_remote)),
+        )
         .route(routes::JUKEBOX_RECOGNIZE, post(recognize_song))
         .layer(middleware::from_fn_with_state(m, require_root_io))
 }

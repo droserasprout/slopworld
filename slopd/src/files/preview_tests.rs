@@ -2,16 +2,28 @@ use super::*;
 
 use crate::test_support::fixture;
 #[tokio::test]
-async fn preview_reads_utf8_and_rejects_oversized_files() {
+async fn text_reads_whole_files_and_the_whole_lines_heading_an_oversized_one() {
     let dir = fixture("preview");
     let path = dir.join("README.md");
     std::fs::write(&path, "# hello\n\nworld\n").unwrap();
-    assert_eq!(read_text(&path, None).await.unwrap(), "# hello\n\nworld\n");
+    let small = read_text(&path, None).await.unwrap();
+    assert_eq!(small.text, "# hello\n\nworld\n");
+    assert!(!small.truncated);
 
+    // The limit falls inside a four-byte emoji on the last line: the head ends at the
+    // line before, never on half a character.
+    let limit = usize::try_from(READ_LIMIT).unwrap();
+    let line = "x".repeat(99) + "\n";
+    let mut content = line.repeat(limit / line.len());
+    while content.len() < limit - 2 {
+        content.push('y');
+    }
+    content.push_str("\u{1F600}\n");
     let large = dir.join("large.md");
-    std::fs::write(&large, vec![b'x'; usize::try_from(READ_LIMIT).unwrap() + 1]).unwrap();
-    let error = read_text(&large, None).await.unwrap_err().to_string();
-    assert!(error.contains("preview limit"));
+    std::fs::write(&large, &content).unwrap();
+    let head = read_text(&large, None).await.unwrap();
+    assert!(head.truncated);
+    assert_eq!(head.text, line.repeat(limit / line.len()));
 }
 
 #[tokio::test]

@@ -83,7 +83,7 @@ pub(crate) async fn read(root: &Path, mode: &str, paths: &[String], base: &str) 
     }
     ensure!(
         !output.stdout_truncated,
-        "Patch exceeds the 512 KiB preview limit."
+        "Patch exceeds the 8 MiB preview limit."
     );
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }

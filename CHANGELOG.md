@@ -27,7 +27,7 @@ SlopWorld is now a standalone web application. The RimWorld mod is gone; 0.2.1 i
 - Tasks: A follow-up reopens a finished task for its sender.
 - Terminal: Faster live output, history scrolling, and input delivery.
 - Sandbox: Agent tokens and preset secrets no longer appear in process arguments.
-- Files: View, Diff, Edit and search results open in CodeMirror code panes in the client. Saving keeps line endings and hard links.
+- Files: View, Diff, Edit and search results open in CodeMirror code panes in the client. Saving keeps line endings and hard links. Files up to 8 MiB open whole; larger ones open read-only as their first 8 MiB. Remote clients get file contents, diffs, listings and search results gzipped.
 
 ### Removed
 

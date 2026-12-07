@@ -89,6 +89,7 @@ pub(crate) async fn git_patch(Proto(q): Proto<wire::GitPatchReq>) -> ApiResult<w
         bytes: text.len() as u64,
         text,
         path: q.root,
+        truncated: false,
     }))
 }
 

@@ -12,6 +12,7 @@ import { useValue } from "../../ui/reactive";
 import type { ViewDefinition, ViewProps } from "../registry";
 import type { mountCode } from "./codeMirror";
 import { readerRevisions } from "./readerRefresh";
+import { TruncatedNotice } from "./TruncatedNotice";
 import "./reader.css";
 
 export const codeView: ViewDefinition = {
@@ -35,12 +36,13 @@ function CodeView(props: ViewProps) {
   const target = createMemo(() => scopes().find((s) => s.key === props.pane.props.scope), {
     equals: (a, b) => a?.root === b?.root && a?.key === b?.key,
   });
-  const edit = () => props.pane.props.intent === "edit";
+  const edit = () => props.pane.props.intent === "edit" && !truncated();
   const [reload, setReload] = createSignal(0);
   const [dirty, setDirty] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal("");
+  const [truncated, setTruncated] = createSignal(false);
   const [widget, setWidget] = createSignal<ReturnType<typeof mountCode>>();
   let baseline = "";
   /** A line to jump to once the pane is visible; set when the file or the target changes. */
@@ -110,9 +112,9 @@ function CodeView(props: ViewProps) {
         const current = untrack(() => projects.current(scope));
         if (intent === "diff" && checkout !== current.root)
           throw new Error("The checkout moved. Reopen this diff from Git.");
-        const content =
+        const { text: content, truncated: head } =
           intent === "diff"
-            ? (await hub.call("gitPatch", "POST", { body: { ...JSON.parse(patch ?? "{}"), root: repo } })).text
+            ? await hub.call("gitPatch", "POST", { body: { ...JSON.parse(patch ?? "{}"), root: repo } })
             : await files.text({ scope: current, path: path ?? "" });
         const { mountCode } = await import("./codeMirror");
         if (!active || generation !== hub.generation) return;
@@ -124,12 +126,14 @@ function CodeView(props: ViewProps) {
         replace();
         baseline = content;
         loaded = path;
+        setTruncated(head);
         owner = { root: current.root, endpoint };
         replace(
           mountCode(host, {
             text: content,
             path: path ?? "",
-            intent: intent ?? "view",
+            // Saving a head would cut the file short: it opens read-only.
+            intent: head && intent === "edit" ? "view" : (intent ?? "view"),
             changed: () => setDirty(widget()?.text() !== baseline),
             save: () => void save(),
             scrollTop: scroll,
@@ -250,6 +254,9 @@ function CodeView(props: ViewProps) {
         </Button>
       </header>
       <Status busy={busy() || saving()} error={error()} />
+      <Show when={truncated()}>
+        <TruncatedNotice />
+      </Show>
       <div
         class={["code-reader", { "hide-numbers": layers().shared.codeLineNumbers === false }]}
         ref={host}

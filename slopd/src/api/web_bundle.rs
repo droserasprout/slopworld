@@ -192,7 +192,7 @@ fn compressible(content_type: &str) -> bool {
         )
 }
 
-fn accepts_gzip(request: &HeaderMap) -> bool {
+pub(super) fn accepts_gzip(request: &HeaderMap) -> bool {
     request
         .get_all(header::ACCEPT_ENCODING)
         .iter()

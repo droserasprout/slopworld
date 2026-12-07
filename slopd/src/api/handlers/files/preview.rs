@@ -40,13 +40,14 @@ pub(crate) async fn read_file(
 
     let path = std::path::PathBuf::from(crate::config::expand_home(path));
     let root = q.root.as_deref().map(crate::config::expand_home);
-    let text = service::read_text(&path, root.as_deref())
+    let head = service::read_text(&path, root.as_deref())
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     Ok(Proto(wire::TextResult {
         path: path_text(&path)?,
-        bytes: text.len() as u64,
-        text,
+        bytes: head.text.len() as u64,
+        text: head.text,
+        truncated: head.truncated,
     }))
 }
 

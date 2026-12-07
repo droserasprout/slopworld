@@ -145,6 +145,11 @@ async function writeCheckout(checkout: string, env: NodeJS.ProcessEnv): Promise<
     ].join("\n"),
   );
   await writeFile(join(checkout, "docs", "live.md"), "# Live\n");
+  // Over the 8 MiB read limit: 90,000 numbered 100-byte lines.
+  await writeFile(
+    join(checkout, "docs", "huge.log"),
+    Array.from({ length: 90_000 }, (_, i) => `${String(i + 1).padStart(6, "0")} ${"x".repeat(92)}\n`).join(""),
+  );
   await writeFile(
     join(checkout, "docs", "pixel.png"),
     Buffer.from(

@@ -820,6 +820,8 @@ message TextResult {
   string text = 1;
   string path = 2;
   uint64 bytes = 3;
+  // The file is over the read limit; `text` holds its first whole lines.
+  bool truncated = 4;
 }
 
 message ImageResult {
