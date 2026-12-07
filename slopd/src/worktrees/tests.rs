@@ -1182,7 +1182,21 @@ async fn worktree_resolution_mounts_metadata_and_keeps_project_scope() {
         std::fs::read_link(Path::new(&w.path).join("target")).unwrap(),
         cache
     );
-    assert!(!args.iter().any(|v| v == root.to_str().unwrap()));
+    // The main checkout is hidden, never bound.
+    let root_arg = root.to_str().unwrap();
+    assert!(
+        args.windows(3)
+            .any(|v| v[0] == "--perms" && v[1] == "0700" && v[2] == "--tmpfs")
+    );
+    assert!(
+        args.windows(2)
+            .any(|v| v[0] == "--tmpfs" && v[1] == root_arg)
+    );
+    assert!(
+        !args
+            .windows(3)
+            .any(|v| v[1] == root_arg && v[2] == root_arg)
+    );
     let mut other = project.clone();
     other.id = uuid::Uuid::new_v4().to_string();
     manager.resolve_worktree(&other, &w.id).await.unwrap_err();

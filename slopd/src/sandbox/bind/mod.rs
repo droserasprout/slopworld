@@ -8,6 +8,7 @@ use crate::presets::SandboxPreset;
 use super::ResolvedMount;
 use super::{LaunchPlan, LaunchSecrets};
 
+pub(crate) mod access;
 mod dotnet;
 mod mounts;
 mod policy;
@@ -40,9 +41,12 @@ pub(super) struct BuildArgs<'a> {
 struct BindContext<'a> {
     s: &'a SessionCfg,
     presets: &'a [&'a SandboxPreset],
+    /// Resolved access rules, narrowest last.
+    rules: &'a [access::Rule],
+    /// A daemon-owned empty file bound over hidden files.
+    empty_file: &'a str,
     ro: &'a [String],
     rw: &'a [String],
-    dev: &'a [String],
     network: NetworkMode,
     resolv: Option<&'a (String, String)>,
     tmux: bool,
@@ -65,8 +69,7 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
         mounts,
         environment: host_environment,
     } = args;
-    // Apply global mounts before resolved presets.
-    // bwrap then receives the most specific definition for each path last.
+    // Global presets come first, so a later preset's rule wins for the same path.
     let ro = policy::paths(presets, |pr| &pr.ro, host_environment);
     let mut rw = policy::paths(presets, |pr| &pr.rw, host_environment);
     let cache_dirs = super::preset_cache::paths(presets, host_environment)?;
@@ -79,13 +82,25 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
     // Do not permit workers to mount root configuration or endpoint files through any preset.
     let daemon_config = !s.worker && presets.iter().any(|pr| pr.daemon_config);
 
+    let rules = access::rules(&access::Requested {
+        other_projects: &access::other_projects(cfg, mounts),
+        presets,
+        ro: &ro,
+        rw: &rw,
+        cache: &cache_dirs,
+        dev: &dev,
+        environment: host_environment,
+    });
+    let empty_file = super::empty_file_path(s)?.to_string_lossy().into_owned();
+
     let resolv = mounts::resolver_bind(network, dns, &s.state_id);
     let bind = BindContext {
         s,
         presets,
+        rules: &rules,
+        empty_file: &empty_file,
         ro: &ro,
         rw: &rw,
-        dev: &dev,
         network,
         resolv: resolv.as_ref(),
         tmux,
@@ -97,9 +112,10 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
     let mut mounts_args = Vec::new();
     let mut environment = Vec::new();
     mounts::push_skeleton(&mut bwrap, network);
-    mounts::push_ro_binds(&mut mounts_args, &bind);
-    mounts::push_mounts(&mut mounts_args, mounts);
+    mounts::push_access(&mut mounts_args, &bind);
+    mounts::push_mounts(&mut mounts_args, mounts, &empty_file);
     mounts::push_persistent_tmp(&mut mounts_args, &bind, mounts)?;
+    mounts::push_protected(&mut mounts_args, &bind);
     mounts::push_capability_binds(&mut mounts_args, &bind);
     mounts::push_private_binds(&mut mounts_args, &bind)?;
     dotnet::push_nuget_binds(&mut mounts_args, &bind, presets, home)?;
@@ -132,9 +148,8 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
         args: descriptor,
     });
 
-    let limits = cfg.limits_of(s, p);
     let pasta = mounts::pasta_prefix(dns, &cfg.daemon.bind, network);
-    let limits = mounts::scope_prefix(&limits);
+    let limits = mounts::scope_prefix(&cfg.limits_of(s, p));
     Ok(LaunchPlan {
         secrets,
         cache_dirs,

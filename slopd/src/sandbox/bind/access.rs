@@ -1,0 +1,177 @@
+//! Access rules over the bound host: hide, protect or re-expose paths, narrowest path last.
+//!
+//! The launch binds the whole host writable. Each rule names one existing path, resolved
+//! to its real location so a symlinked `~/.ssh` hides its target. bwrap applies mounts in
+//! argument order, so rules sort by depth: a narrower rule always lands on top of a wider
+//! one. For the same path, the later rule wins (global, then app, then agent presets).
+
+use std::path::{Component, Path, PathBuf};
+
+#[cfg(test)]
+use crate::config::ProjectCfg;
+use crate::config::{Config, expand};
+use crate::presets::SandboxPreset;
+use crate::sandbox::ResolvedMount;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Access {
+    Hide,
+    Ro,
+    Rw,
+    Dev,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Rule {
+    pub(crate) path: PathBuf,
+    pub(crate) access: Access,
+    /// Hidden files are covered by an empty file; directories by an empty tmpfs.
+    pub(crate) dir: bool,
+}
+
+/// Paths in the order a rule should take effect, before resolution.
+pub(super) struct Requested<'a> {
+    pub(super) other_projects: &'a [PathBuf],
+    pub(super) presets: &'a [&'a SandboxPreset],
+    pub(super) ro: &'a [String],
+    pub(super) rw: &'a [String],
+    /// Created at launch, so they may not exist yet when a preview plans them.
+    pub(super) cache: &'a [String],
+    pub(super) dev: &'a [String],
+    pub(super) environment: &'a crate::desktop::Environment,
+}
+
+pub(super) fn rules(requested: &Requested<'_>) -> Vec<Rule> {
+    let mut ordered: Vec<(PathBuf, Access, bool)> = Vec::new();
+    for path in requested.other_projects {
+        ordered.push((path.clone(), Access::Hide, false));
+    }
+    // Hides come per preset so a later preset can re-expose an earlier one's path.
+    // The bind lists are already validated, expanded and filtered by policy::paths.
+    for preset in requested.presets {
+        for raw in &preset.hide {
+            for path in crate::sandbox::paths::expand_bind_paths(raw, requested.environment) {
+                if Path::new(&path).is_absolute() {
+                    ordered.push((PathBuf::from(path), Access::Hide, false));
+                }
+            }
+        }
+    }
+    for (paths, access, required) in [
+        (requested.ro, Access::Ro, false),
+        (requested.rw, Access::Rw, false),
+        (requested.cache, Access::Rw, true),
+        (requested.dev, Access::Dev, false),
+    ] {
+        ordered.extend(
+            paths
+                .iter()
+                .map(|path| (PathBuf::from(path), access, required)),
+        );
+    }
+    resolve(ordered)
+}
+
+/// Resolve to real paths, keep the last rule per path, sort by depth. Missing paths are
+/// dropped, except required directories, which keep their literal spelling.
+fn resolve(ordered: Vec<(PathBuf, Access, bool)>) -> Vec<Rule> {
+    let mut out: Vec<Rule> = Vec::new();
+    for (path, access, required) in ordered {
+        let (real, dir) = match std::fs::canonicalize(&path) {
+            Ok(real) => {
+                let dir = real.is_dir();
+                (real, dir)
+            }
+            Err(_) if required => (path, true),
+            Err(_) => continue,
+        };
+        out.retain(|rule| rule.path != real);
+        out.push(Rule {
+            path: real,
+            access,
+            dir,
+        });
+    }
+    // Stable: equal depths keep their order, which no longer matters once paths are unique.
+    out.sort_by_key(|rule| rule.path.components().count());
+    out
+}
+
+/// Every configured project's checkout and worktrees, except the agent's own directory
+/// and anything inside it. Project mounts apply later and can re-expose one.
+pub(super) fn other_projects(cfg: &Config, mounts: &[ResolvedMount]) -> Vec<PathBuf> {
+    let own = Path::new(mounts.first().map_or("/", |m| m.host_dir.as_str()));
+    let mut out = Vec::new();
+    for project in &cfg.projects {
+        if project.temp {
+            // Temporary projects live under /tmp, which the sandbox replaces.
+            continue;
+        }
+        let checkout = expand(&project.dir);
+        if checkout.is_empty() {
+            continue;
+        }
+        for path in [
+            PathBuf::from(&checkout),
+            crate::worktrees::project_root(project),
+        ] {
+            if !path.is_absolute() || path.starts_with(own) || out.contains(&path) {
+                continue;
+            }
+            out.push(path);
+        }
+    }
+    out
+}
+
+/// The daemon's own state, hidden after every other host bind so nothing re-exposes it.
+/// A path inside an already hidden directory is skipped: hiding it again would leave an
+/// empty placeholder that names it.
+pub(super) fn protected() -> Vec<Rule> {
+    let rules = resolve(
+        crate::sandbox::paths::protected_paths()
+            .into_iter()
+            .map(|(_, path)| (path, Access::Hide, false))
+            .collect(),
+    );
+    let mut out: Vec<Rule> = Vec::new();
+    for rule in rules {
+        if !out
+            .iter()
+            .any(|outer| outer.dir && rule.path.starts_with(&outer.path))
+        {
+            out.push(rule);
+        }
+    }
+    out
+}
+
+pub(super) fn push(args: &mut Vec<String>, rule: &Rule, empty_file: &str) {
+    let path = rule.path.to_string_lossy().into_owned();
+    match (rule.access, rule.dir) {
+        (Access::Hide, true) => {
+            args.extend(["--perms", "0700", "--tmpfs"].map(String::from));
+            args.push(path);
+        }
+        // /dev/null would fail with EACCES: the host bind is nodev.
+        (Access::Hide, false) => {
+            args.extend(["--ro-bind".into(), empty_file.into(), path]);
+        }
+        (Access::Ro, _) => args.extend(["--ro-bind".into(), path.clone(), path]),
+        (Access::Rw, _) => args.extend(["--bind".into(), path.clone(), path]),
+        (Access::Dev, _) => args.extend(["--dev-bind".into(), path.clone(), path]),
+    }
+}
+
+/// Whether a path lies strictly below `parent`.
+pub(super) fn below(path: &Path, parent: &str) -> bool {
+    path != Path::new(parent)
+        && path.starts_with(parent)
+        && !path
+            .components()
+            .any(|component| component == Component::ParentDir)
+}
+
+#[cfg(test)]
+#[path = "access_tests.rs"]
+mod tests;

@@ -433,9 +433,9 @@ fn private_resolver_binds_to_the_canonical_target() {
 fn binds_come_after_the_skeleton() {
     let plan = launch_plan_fixture();
     assert_eq!(
-        &plan.bwrap[plan.bwrap.len() - 8..],
+        &plan.bwrap[plan.bwrap.len() - 9..],
         [
-            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", "/mnt"
+            "--bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"
         ]
     );
     let args = plan.lower();

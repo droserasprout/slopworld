@@ -14,9 +14,10 @@ fn aliases(presets: &[&SandboxPreset], ro: &[String], rw: &[String]) -> Result<V
     let bind = BindContext {
         s: &session,
         presets,
+        rules: &[],
+        empty_file: "/empty",
         ro,
         rw,
-        dev: &[],
         network: NetworkMode::default(),
         resolv: None,
         tmux: false,

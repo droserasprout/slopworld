@@ -117,11 +117,74 @@ pub(crate) fn validate_loaded(cfg: &Config) -> Result<()> {
 
 /// Validate host sources and sandbox destinations.
 /// Resolve relative destinations from the project's expanded directory.
+fn insert_target(
+    targets: &mut HashSet<std::path::PathBuf>,
+    project: &ProjectCfg,
+    target: std::path::PathBuf,
+) -> Result<()> {
+    if targets.contains(&target) {
+        bail!(
+            "Two mounts in project {:?} use the same destination {}.",
+            project.name,
+            target.display()
+        );
+    }
+    targets.insert(target);
+    Ok(())
+}
+
+/// A hidden path has no source. It must not cover the whole host, the home directory,
+/// or the project directory itself.
+fn validate_hidden_mount(project: &ProjectCfg, mount: &super::Mount) -> Result<std::path::PathBuf> {
+    if !mount.from.trim().is_empty() {
+        bail!(
+            "A hidden path in project {:?} takes no source; set only the path to hide.",
+            project.name
+        );
+    }
+    let raw = super::expand(&mount.to);
+    if mount.to.trim().is_empty()
+        || raw.chars().any(|c| c.is_control())
+        || mount.to.contains(['*', '?', '['])
+        || Path::new(&raw)
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+    {
+        bail!(
+            "Set the hidden path for project {:?} to a literal path without control characters, wildcards or '..' components.",
+            project.name
+        );
+    }
+    let target = std::path::PathBuf::from(mount_target(project, &mount.to));
+    let dir = std::path::PathBuf::from(super::expand(&project.dir));
+    let home = dirs::home_dir();
+    if !target.is_absolute()
+        || target == Path::new("/")
+        || home.as_deref() == Some(target.as_path())
+        || (!dir.as_os_str().is_empty() && dir.starts_with(&target))
+    {
+        bail!(
+            "Hidden path {:?} in project {:?} would hide the host, the home directory or the project itself.",
+            mount.to,
+            project.name
+        );
+    }
+    Ok(target)
+}
+
 /// Check whether paths exist at launch so configuration can include disconnected disks.
 pub(crate) fn validate_mount_paths(project: &ProjectCfg) -> Result<()> {
     let mut targets = HashSet::new();
     let mut relative_cache_targets: Vec<std::path::PathBuf> = Vec::new();
     for mount in &project.mounts {
+        if mount.mode == super::MountMode::Hide {
+            insert_target(
+                &mut targets,
+                project,
+                validate_hidden_mount(project, mount)?,
+            )?;
+            continue;
+        }
         let cache = mount.mode == super::MountMode::Cache;
         let source = if cache && mount.from.trim().is_empty() {
             crate::sandbox::cache::source(project, mount)?
@@ -179,13 +242,7 @@ pub(crate) fn validate_mount_paths(project: &ProjectCfg) -> Result<()> {
                 project.name,
             );
         }
-        if !targets.insert(target.to_path_buf()) {
-            bail!(
-                "Two mounts in project {:?} use the same destination {}.",
-                project.name,
-                target.display()
-            );
-        }
+        insert_target(&mut targets, project, target.to_path_buf())?;
         if relative_cache_targets
             .iter()
             .any(|prior| target.starts_with(prior) || prior.starts_with(target))

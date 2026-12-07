@@ -36,10 +36,11 @@ pub use state::StoredState;
 #[cfg(test)]
 use state::direct_child;
 pub(crate) use state::{
-    Detached, detach_stored_state, detach_trash, finish_restored_state, leftover_detachments,
-    measure_stored_entry, persistent_tmp_path, private_path, purge_trash, remove_ephemeral_state,
-    remove_in_background, restore_stored_state, restore_trashed_state, retained_state_identities,
-    rollback_restored_state, state_dir, state_root, stored_states, trash_state, trashed_session,
+    Detached, detach_stored_state, detach_trash, empty_file_path, finish_restored_state,
+    leftover_detachments, measure_stored_entry, persistent_tmp_path, prepare_empty_file,
+    private_path, purge_trash, remove_ephemeral_state, remove_in_background, restore_stored_state,
+    restore_trashed_state, retained_state_identities, rollback_restored_state, state_dir,
+    state_root, stored_states, trash_state, trashed_session,
 };
 
 const PANE_TERM: &str = "tmux-256color";
@@ -87,6 +88,7 @@ fn prepare_launch_blocking(
     }
     let plan = build_plan(cfg, s, p, &presets, environment)?;
     prepare_preset_caches(&plan.cache_dirs)?;
+    prepare_empty_file(s)?;
     Ok(plan)
 }
 
@@ -134,15 +136,14 @@ pub(crate) fn build_plan(
     })
 }
 
-fn resolve_mounts(
-    cfg: &Config,
+/// Private overlays protect a containing project at its original path.
+/// An alias or a project inside private state could expose the original files at another path.
+fn check_primary_source(
     p: &ProjectCfg,
     dir: &str,
     presets: &[&SandboxPreset],
     environment: &crate::desktop::Environment,
-) -> Result<Vec<ResolvedMount>> {
-    // Private overlays protect a containing project at its original path.
-    // An alias or a project inside private state could expose the original files at another path.
+) -> Result<()> {
     for private in presets.iter().flat_map(|preset| &preset.private) {
         let private = environment.expand(private);
         if !private.is_empty()
@@ -157,6 +158,17 @@ fn resolve_mounts(
             );
         }
     }
+    Ok(())
+}
+
+fn resolve_mounts(
+    cfg: &Config,
+    p: &ProjectCfg,
+    dir: &str,
+    presets: &[&SandboxPreset],
+    environment: &crate::desktop::Environment,
+) -> Result<Vec<ResolvedMount>> {
+    check_primary_source(p, dir, presets, environment)?;
     let mut mounts = vec![ResolvedMount {
         host_dir: dir.to_owned(),
         // Preserve the configured project path inside the sandbox.
@@ -183,6 +195,10 @@ fn resolve_mounts(
     }
     crate::config::validate_mount_paths(p)?;
     for m in &p.mounts {
+        if m.mode == MountMode::Hide {
+            mounts.extend(hidden_mount(p, m));
+            continue;
+        }
         let relative_cache = m.mode == MountMode::Cache && cache::relative(m);
         let source = if m.mode == MountMode::Cache {
             let owner = cfg.project(&p.name).unwrap_or(p);
@@ -245,6 +261,16 @@ fn resolve_mounts(
     }
 
     Ok(mounts)
+}
+
+/// Nothing to hide yet: a path created later stays visible until the agent restarts.
+fn hidden_mount(p: &ProjectCfg, m: &crate::config::Mount) -> Option<ResolvedMount> {
+    let target = mount_target(p, &m.to);
+    Path::new(&target).exists().then(|| ResolvedMount {
+        host_dir: target.clone(),
+        guest_dir: target,
+        mode: MountMode::Hide,
+    })
 }
 
 /// Resolve the configured agent shell to an absolute executable path for agent CLIs.

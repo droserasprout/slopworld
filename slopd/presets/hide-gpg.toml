@@ -1,0 +1,4 @@
+[[sandbox]]
+name = "hide-gpg"
+description = "Hides GnuPG keys and agent sockets"
+hide = ["~/.gnupg"]

@@ -132,6 +132,7 @@ pub(crate) mod enums {
         pub(crate) const RO: &str = "ro";
         pub(crate) const RW: &str = "rw";
         pub(crate) const CACHE: &str = "cache";
+        pub(crate) const HIDE: &str = "hide";
     }
     pub(crate) mod dns_mode {
         pub(crate) const RESOLVED: &str = "resolved";

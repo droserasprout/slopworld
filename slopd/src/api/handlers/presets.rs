@@ -47,6 +47,7 @@ pub(crate) fn sandbox_json(
         "source": builtins.source(PresetKind::SandboxPresets, &p.name, users).as_str(),
         "description": p.description,
         "requires": p.requires,
+        "hide": p.hide,
         "ro": p.ro,
         "rw": p.rw,
         "cache": p.cache,

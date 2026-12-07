@@ -543,7 +543,7 @@ websocket:
 enums:
   agent_state: [down, working, idle]
   network_mode: [none, private, host]
-  mount_mode: [ro, rw, cache]
+  mount_mode: [ro, rw, cache, hide]
   dns_mode: [resolved, servers]
   library_kind: [prompt, shell, fa, timer]
   library_link: [project, temp, ask]

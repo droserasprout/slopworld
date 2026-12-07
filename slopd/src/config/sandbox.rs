@@ -26,12 +26,15 @@ pub enum MountMode {
     #[default]
     Rw,
     Cache,
+    /// Hide `to` from this project's agents; `from` stays empty.
+    Hide,
 }
 
 crate::wire_enum!(MountMode, {
     MountMode::Ro => crate::shared::protocol::enums::mount_mode::RO,
     MountMode::Rw => crate::shared::protocol::enums::mount_mode::RW,
     MountMode::Cache => crate::shared::protocol::enums::mount_mode::CACHE,
+    MountMode::Hide => crate::shared::protocol::enums::mount_mode::HIDE,
 });
 
 /// A literal host path bound at an explicit sandbox path. Project shortcuts copy these values.

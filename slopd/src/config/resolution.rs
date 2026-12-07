@@ -352,16 +352,13 @@ impl Config {
                 p.mounts
                     .iter()
                     .map(|mount| {
-                        format!(
-                            "{} → {} — {}",
-                            mount.from,
-                            mount.to,
-                            match mount.mode {
-                                super::MountMode::Ro => "read-only",
-                                super::MountMode::Rw => "read-write",
-                                super::MountMode::Cache => "shared cache",
-                            }
-                        )
+                        let mode = match mount.mode {
+                            super::MountMode::Ro => "read-only",
+                            super::MountMode::Rw => "read-write",
+                            super::MountMode::Cache => "shared cache",
+                            super::MountMode::Hide => return format!("{} — hidden", mount.to),
+                        };
+                        format!("{} → {} — {mode}", mount.from, mount.to)
                     })
                     .collect()
             },
@@ -374,14 +371,12 @@ impl Config {
     ) {
         for (label, pick) in [
             (
-                "Requested read-only binds",
-                (|v: &crate::presets::SandboxPreset| &v.ro)
+                "Hidden paths",
+                (|v: &crate::presets::SandboxPreset| &v.hide)
                     as fn(&crate::presets::SandboxPreset) -> &Vec<String>,
             ),
-            (
-                "Requested read-write binds",
-                |v: &crate::presets::SandboxPreset| &v.rw,
-            ),
+            ("Read-only paths", |v: &crate::presets::SandboxPreset| &v.ro),
+            ("Writable paths", |v: &crate::presets::SandboxPreset| &v.rw),
             (
                 "Shared cache directories (created at launch)",
                 |v: &crate::presets::SandboxPreset| &v.cache,

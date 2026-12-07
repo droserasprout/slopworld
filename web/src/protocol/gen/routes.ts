@@ -513,7 +513,7 @@ export const media = {
 export const enums = {
   agentState: ["down", "working", "idle"] as const,
   networkMode: ["none", "private", "host"] as const,
-  mountMode: ["ro", "rw", "cache"] as const,
+  mountMode: ["ro", "rw", "cache", "hide"] as const,
   dnsMode: ["resolved", "servers"] as const,
   libraryKind: ["prompt", "shell", "fa", "timer"] as const,
   libraryLink: ["project", "temp", "ask"] as const,

@@ -1,0 +1,10 @@
+[[sandbox]]
+name = "hide-dev-tokens"
+description = "Hides forge CLI tokens and password manager agents"
+hide = [
+    "~/.config/gh",
+    "~/.config/glab-cli",
+    "~/.config/hub",
+    "~/.config/op",
+    "~/.1password",
+]

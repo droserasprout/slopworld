@@ -313,7 +313,7 @@ fn library_become_sessions() {
     assert_eq!(prompt.cmd, None);
     assert_eq!(cfg.command_of(&prompt), "pi");
     assert_eq!(
-        cfg.sandbox_of(&prompt, &Default::default()),
+        crate::test_support::without_default_hides(cfg.sandbox_of(&prompt, &Default::default())),
         vec!["global", "pi"]
     );
     assert_eq!(prompt.project, "slopworld");
@@ -335,7 +335,10 @@ fn library_become_sessions() {
     );
     assert_eq!(custom.command, "");
     assert_eq!(cfg.command_of(&custom), "codex --yolo");
-    assert_eq!(cfg.sandbox_of(&custom, &Default::default()), vec!["global"]);
+    assert_eq!(
+        crate::test_support::without_default_hides(cfg.sandbox_of(&custom, &Default::default())),
+        vec!["global"]
+    );
 
     // Use the caller's project selection instead of the library item's project.
     let anywhere = cfg.session_for(&sc, "review-diff-2".into(), "elsewhere".into());
@@ -351,7 +354,7 @@ fn preset_dependencies_arrive_before_the_preset_that_needs_them() {
         ..Default::default()
     };
     assert_eq!(
-        cfg.sandbox_of(&session, &Default::default()),
+        crate::test_support::without_default_hides(cfg.sandbox_of(&session, &Default::default())),
         vec!["global", "dbus", "systemd"]
     );
 }

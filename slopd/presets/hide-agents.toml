@@ -1,0 +1,12 @@
+[[sandbox]]
+name = "hide-agents"
+description = "Hides agent CLI credentials and transcripts; each agent's own preset exposes its state"
+hide = [
+    "~/.claude",
+    "~/.claude.json",
+    "~/.codex",
+    "~/.config/opencode",
+    "~/.local/share/opencode",
+    "~/.local/state/opencode",
+    "~/.pi",
+]

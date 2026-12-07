@@ -1,0 +1,12 @@
+[[sandbox]]
+name = "hide-cloud"
+description = "Hides cloud, cluster and container registry credentials"
+hide = [
+    "~/.aws",
+    "~/.azure",
+    "~/.config/gcloud",
+    "~/.kube",
+    "~/.docker",
+    "~/.config/doctl",
+    "~/.terraform.d",
+]

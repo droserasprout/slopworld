@@ -1,0 +1,7 @@
+# The session bus reaches systemd and the secret service, so it would let an agent
+# run commands outside the sandbox. Display, audio, bus and agent presets expose
+# their own sockets again.
+[[sandbox]]
+name = "hide-sockets"
+description = "Hides the user runtime directory, the system bus and the Docker socket"
+hide = ["$XDG_RUNTIME_DIR", "/run/dbus", "/run/docker.sock", "/var/run/docker.sock"]

@@ -46,30 +46,18 @@ pub(crate) fn host_tmux_dir() -> PathBuf {
 /// Reject paths that expose daemon credentials, configuration, preset definitions, or private session state.
 /// Also reject ancestors and descendants of these protected paths.
 pub fn refused(path: &str) -> Option<String> {
-    refused_path(path, false)
+    refused_path(path, false, false)
 }
 
-fn refused_path(path: &str, optional_bind: bool) -> Option<String> {
-    let path = match safety_path(Path::new(path)) {
-        Ok(path) => path,
-        // An optional mount can be absent through a dangling parent symlink.
-        Err(_) if optional_bind && matches!(Path::new(path).try_exists(), Ok(false)) => {
-            return None;
-        }
-        Err(error) => return Some(format!("an unresolved safety path: {error:#}")),
-    };
-    if path == Path::new("/") {
-        return Some("the whole filesystem".into());
-    }
-    if let Some(home) = dirs::home_dir() {
-        match safety_path(&home) {
-            Ok(home) if home == path => return Some("the whole home directory".into()),
-            Err(error) => return Some(format!("an unresolved home path: {error:#}")),
-            _ => {}
-        }
-    }
+/// Like `refused`, for a path bound at its own location. The sandbox re-hides every
+/// protected path after such binds, so an ancestor (protecting `~/.config`) is allowed.
+pub(crate) fn refused_in_place(path: &str) -> Option<String> {
+    refused_path(path, true, true)
+}
 
-    let keep = [
+/// Daemon state no sandbox may see. The launch hides each path unconditionally.
+pub(crate) fn protected_paths() -> Vec<(&'static str, PathBuf)> {
+    vec![
         ("daemon configuration stores", crate::paths::config_root()),
         ("agent records", crate::paths::data_root().join("agents")),
         (
@@ -97,17 +85,49 @@ fn refused_path(path: &str, optional_bind: bool) -> Option<String> {
         ("daemon endpoint file and token", crate::endpoint::path()),
         ("the preset files", Table::dir()),
         ("session private state", state_root()),
-    ];
-    for (what, kept) in keep {
+    ]
+}
+
+fn refused_path(path: &str, optional_bind: bool, in_place: bool) -> Option<String> {
+    let path = match safety_path(Path::new(path)) {
+        Ok(path) => path,
+        // An optional mount can be absent through a dangling parent symlink.
+        Err(_) if optional_bind && matches!(Path::new(path).try_exists(), Ok(false)) => {
+            return None;
+        }
+        Err(error) => return Some(format!("an unresolved safety path: {error:#}")),
+    };
+    if path == Path::new("/") {
+        return Some("the whole filesystem".into());
+    }
+    if let Some(home) = dirs::home_dir() {
+        match safety_path(&home) {
+            Ok(home) if home == path => return Some("the whole home directory".into()),
+            Err(error) => return Some(format!("an unresolved home path: {error:#}")),
+            _ => {}
+        }
+    }
+
+    for (what, kept) in protected_paths() {
         let kept = match safety_path(&kept) {
             Ok(kept) => kept,
             Err(error) => return Some(format!("an unresolved protected path: {error:#}")),
         };
-        if kept.starts_with(&path) || path.starts_with(&kept) {
+        if path.starts_with(&kept) || (!in_place && kept.starts_with(&path)) {
             return Some(what.into());
         }
     }
     None
+}
+
+/// Hiding is always safe except for the paths every launch needs.
+fn refused_hide(path: &str) -> Option<&'static str> {
+    let path = safety_path(Path::new(path)).ok()?;
+    if path == Path::new("/") {
+        return Some("the whole filesystem");
+    }
+    let home = dirs::home_dir().and_then(|home| safety_path(&home).ok());
+    (home.as_deref() == Some(path.as_path())).then_some("the whole home directory")
 }
 
 /// Check aliases as well as literal spellings when a source could expose private originals.
@@ -222,6 +242,40 @@ fn validate_preset_fields(
     Ok(())
 }
 
+/// Rule paths are literal: a pattern would silently match nothing. Hiding is safe except
+/// for the whole host or home; in-place binds may cover an ancestor of daemon state.
+fn check_rule_path(
+    p: &SandboxPreset,
+    kind: &str,
+    raw: &str,
+    expanded: &str,
+    ordinary_bind: bool,
+) -> Result<()> {
+    let in_place = ordinary_bind || kind == "cache";
+    if in_place && raw.contains(['*', '?', '[']) {
+        anyhow::bail!(
+            "Sandbox preset {:?} {kind} path {raw:?} contains a wildcard; list each path.",
+            p.name
+        );
+    }
+    if kind == "hidden" {
+        if let Some(what) = refused_hide(expanded) {
+            anyhow::bail!(
+                "Sandbox preset {:?} hidden path {raw:?} would hide {what}.",
+                p.name
+            );
+        }
+        return Ok(());
+    }
+    if let Some(what) = refused_path(expanded, ordinary_bind, in_place) {
+        anyhow::bail!(
+            "Sandbox preset {:?} {kind} path {raw:?} exposes {what}.",
+            p.name
+        );
+    }
+    Ok(())
+}
+
 fn validate_preset_paths(
     p: &SandboxPreset,
     environment: &crate::desktop::Environment,
@@ -235,6 +289,7 @@ fn validate_preset_paths(
     }
 
     for (kind, paths) in [
+        ("hidden", p.hide.as_slice()),
         ("read-only", p.ro.as_slice()),
         ("read-write", p.rw.as_slice()),
         ("cache", p.cache.as_slice()),
@@ -245,7 +300,7 @@ fn validate_preset_paths(
         ("shared", p.shared.as_slice()),
     ] {
         for raw in paths {
-            let ordinary_bind = matches!(kind, "read-only" | "read-write" | "device");
+            let ordinary_bind = matches!(kind, "hidden" | "read-only" | "read-write" | "device");
             let expanded_paths = if ordinary_bind {
                 expand_bind_paths(raw, environment)
             } else {
@@ -274,12 +329,7 @@ fn validate_preset_paths(
                         p.name
                     );
                 }
-                if let Some(what) = refused_path(&expanded, ordinary_bind) {
-                    anyhow::bail!(
-                        "Sandbox preset {:?} {kind} path {raw:?} exposes {what}.",
-                        p.name
-                    );
-                }
+                check_rule_path(p, kind, raw, &expanded, ordinary_bind)?;
             }
         }
     }

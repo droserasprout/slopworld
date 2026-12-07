@@ -171,24 +171,22 @@ fn no_shipped_preset_asks_for_something_refused() {
     };
     let t = Table::builtins();
     for pr in &t.sandbox {
-        for path in pr
-            .ro
-            .iter()
-            .chain(&pr.rw)
-            .chain(&pr.cache)
-            .chain(&pr.dev)
-            .chain(&pr.private)
-            .chain(&pr.seed)
+        // In-place binds may cover an ancestor of daemon state: the launch re-hides it.
+        let in_place = pr.ro.iter().chain(&pr.rw).chain(&pr.cache).chain(&pr.dev);
+        let elsewhere = pr.private.iter().chain(&pr.seed);
+        for (path, guard) in in_place
+            .map(|path| (path, refused_in_place as fn(&str) -> Option<String>))
+            .chain(elsewhere.map(|path| (path, refused as fn(&str) -> Option<String>)))
         {
             let full = crate::config::expand(path);
             if full.is_empty() {
                 continue; // an unset $VAR, which `paths` drops anyway
             }
             assert!(
-                refused(&full).is_none(),
+                guard(&full).is_none(),
                 "preset {} asks for {path}, which the guard refuses: {}",
                 pr.name,
-                refused(&full).unwrap_or_default()
+                guard(&full).unwrap_or_default()
             );
         }
     }
@@ -411,4 +409,26 @@ fn private_storage_overlap_is_rejected_even_when_host_aliases_are_disjoint() {
         validate_private_roots(roots.iter(), &crate::desktop::Environment::inherited()).is_err()
     );
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn hidden_paths_are_literal_and_never_the_host_or_home() {
+    let home = dirs::home_dir().unwrap().to_string_lossy().into_owned();
+    for hide in ["/", home.as_str(), "~/.config/*", "relative"] {
+        let preset = SandboxPreset {
+            name: "h".into(),
+            hide: vec![hide.into()],
+            ..Default::default()
+        };
+        assert!(
+            validate_preset(&preset, &Table::builtins()).is_err(),
+            "accepted hiding {hide}"
+        );
+    }
+    let preset = SandboxPreset {
+        name: "h".into(),
+        hide: vec!["~/.ssh".into(), "/run/dbus".into()],
+        ..Default::default()
+    };
+    validate_preset(&preset, &Table::builtins()).unwrap();
 }

@@ -51,8 +51,8 @@ pub enum WarningLevel {
     HostControl,
 }
 
-/// Resources to supply to a sandbox. Bind each path only if it exists.
-/// Missing paths do not create mounts.
+/// Access rules for a sandbox. The host is visible and writable by default; presets hide,
+/// protect or re-expose paths, and the narrowest path wins. Missing paths create no rule.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SandboxPreset {
@@ -62,9 +62,14 @@ pub struct SandboxPreset {
     /// Presets that this preset requires. Resolve them before this preset to supply its dependencies.
     #[serde(default)]
     pub requires: Vec<String>,
+    /// Paths the sandbox cannot see: directories become empty, files read as empty.
+    #[serde(default)]
+    pub hide: Vec<String>,
+    /// Visible, read-only paths: protects host files, or exposes them under a hidden path.
     #[serde(default)]
     pub ro: Vec<String>,
-    /// Read-write paths. Include sockets here because bus communication requires write access.
+    /// Visible, writable paths: exposes them under a hidden or read-only path.
+    /// Include sockets here because bus communication requires write access.
     #[serde(default)]
     pub rw: Vec<String>,
     /// Shared host cache directories, created at launch before read-write binding.
@@ -215,6 +220,20 @@ struct PresetFile {
 /// Compile built-in presets into the binary to keep their versions consistent after deployment.
 const BUILTIN: &[(&str, &str)] = &[
     ("global", include_str!("../presets/global.toml")),
+    ("hide-ssh", include_str!("../presets/hide-ssh.toml")),
+    ("hide-gpg", include_str!("../presets/hide-gpg.toml")),
+    ("hide-secrets", include_str!("../presets/hide-secrets.toml")),
+    ("hide-cloud", include_str!("../presets/hide-cloud.toml")),
+    (
+        "hide-dev-tokens",
+        include_str!("../presets/hide-dev-tokens.toml"),
+    ),
+    ("hide-agents", include_str!("../presets/hide-agents.toml")),
+    (
+        "hide-browsers",
+        include_str!("../presets/hide-browsers.toml"),
+    ),
+    ("hide-sockets", include_str!("../presets/hide-sockets.toml")),
     ("claude", include_str!("../presets/claude.toml")),
     ("codex", include_str!("../presets/codex.toml")),
     ("opencode", include_str!("../presets/opencode.toml")),

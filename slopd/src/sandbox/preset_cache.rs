@@ -19,7 +19,7 @@ pub(super) fn paths(
             Path::new(&path).is_absolute(),
             "preset cache must be absolute: {path}"
         );
-        if let Some(reason) = super::refused(&path) {
+        if let Some(reason) = super::paths::refused_in_place(&path) {
             anyhow::bail!("preset cache {path} reaches {reason}");
         }
         paths.push(path);

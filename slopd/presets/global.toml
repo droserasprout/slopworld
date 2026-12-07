@@ -1,4 +1,39 @@
+# Every sandbox starts from the whole host, writable as far as the user's own
+# permissions allow. `global` protects startup files and user-level configuration
+# from agent mistakes and requires the default hidden lists below it.
+#
+# To drop one default, override that `hide-*` preset with an empty `hide` list.
+# The others keep updating with SlopWorld. Narrower presets re-expose paths with
+# `ro` or `rw`; the narrowest rule for a path wins.
 [[sandbox]]
 name = "global"
-description = "The base files and user-installed binaries available to every sandbox"
-ro = ["/usr", "/etc", "/opt", "~/.local/bin"]
+description = "Protected startup files and configuration, and the default hidden paths"
+requires = [
+    "hide-ssh",
+    "hide-gpg",
+    "hide-secrets",
+    "hide-cloud",
+    "hide-dev-tokens",
+    "hide-agents",
+    "hide-browsers",
+    "hide-sockets",
+]
+ro = [
+    "~/.config",
+    "~/.local/bin",
+    "~/.local/share/applications",
+    "~/.local/share/systemd",
+    "~/.profile",
+    "~/.pam_environment",
+    "~/.bashrc",
+    "~/.bash_profile",
+    "~/.bash_login",
+    "~/.bash_logout",
+    "~/.zshrc",
+    "~/.zshenv",
+    "~/.zprofile",
+    "~/.zlogin",
+    "~/.zlogout",
+    "~/.inputrc",
+    "~/.gitconfig",
+]

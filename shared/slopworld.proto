@@ -298,6 +298,8 @@ message SandboxPreset {
   repeated string cache = 17;
   // The declared level; tmux and daemon_config raise the effective level to host_control.
   optional string warning_level = 18;
+  // Paths the sandbox cannot see; ro and rw re-expose narrower paths.
+  repeated string hide = 19;
 }
 
 message CommandPreset {

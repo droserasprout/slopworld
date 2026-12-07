@@ -1,0 +1,7 @@
+# One of the default hidden lists that `global` requires. Override a `hide-*`
+# preset with an empty `hide` list to drop it; presets that need a path expose it
+# again with `ro`, `rw` or `private`.
+[[sandbox]]
+name = "hide-ssh"
+description = "Hides SSH keys and configuration"
+hide = ["~/.ssh"]

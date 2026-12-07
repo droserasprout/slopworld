@@ -8,6 +8,7 @@ use crate::sandbox::{
     private_resolver_path,
 };
 
+use super::access;
 use super::policy::{
     daemon_config_binds, private_bind_paths, resolver_target, shared_binds, tmux_socket_bind,
 };
@@ -34,102 +35,35 @@ pub(super) fn push_skeleton(a: &mut Vec<String>, network: NetworkMode) {
         push_args(a, &["--share-net"]);
     }
 
-    // Recreate the host's library and executable paths inside the namespace.
-    // Read the paths from the host because usr-merge layouts differ between systems.
-    // The sandbox runs on the same system as slopd and needs the same layout.
-    for link in ["/lib", "/lib64", "/bin", "/sbin"] {
-        match std::fs::symlink_metadata(link) {
-            Ok(meta) if meta.file_type().is_symlink() => {
-                if let Ok(target) = std::fs::read_link(link) {
-                    a.push("--symlink".to_string());
-                    a.push(target.to_string_lossy().into_owned());
-                    a.push(link.to_string());
-                }
-            }
-            // If this system does not use usr-merge, bind the real directory.
-            Ok(meta) if meta.is_dir() => push_args(a, &["--ro-bind", link, link]),
-            // Skip paths that do not exist, such as `/lib64` on arm64.
-            _ => {}
-        }
-    }
+    // The whole host, writable as far as the user's own permissions allow. Access rules
+    // then hide, protect or re-expose paths on top of it.
+    push_args(a, &["--bind", "/", "/"]);
 
     // Bubblewrap applies mounts in argument order. Create these mounts before user binds.
     // A later /tmp mount could hide /tmp/.X11-unix and block X11 access.
     push_args(a, &["--proc", "/proc"]);
     push_args(a, &["--dev", "/dev"]);
     push_args(a, &["--tmpfs", "/tmp"]);
-    // Create /mnt before applying user mounts that need this directory.
-    push_args(a, &["--dir", "/mnt"]);
 }
 
-/// Add preset and host capability mounts before private state mounts.
-/// In host network mode, mount the resolver after ordinary read-only mounts.
-pub(super) fn push_ro_binds(a: &mut Vec<String>, bind: &BindContext<'_>) {
-    for path in bind.ro {
-        push_args(a, &["--ro-bind", path, path]);
+/// Apply the access rules, narrowest last. In host network mode, mount the resolver after
+/// them so a rule over `/etc` cannot restore a host loopback resolver.
+pub(super) fn push_access(a: &mut Vec<String>, bind: &BindContext<'_>) {
+    for rule in bind.rules {
+        access::push(a, rule, bind.empty_file);
     }
-    // Mount the host resolver after ordinary read-only mounts.
-    // Later preset mounts can still replace it.
     if bind.network == NetworkMode::Host
         && let Some((src, target)) = bind.resolv
     {
         push_args(a, &["--ro-bind", src, target]);
     }
-
-    for path in bind.rw {
-        push_args(a, &["--bind", path, path]);
-    }
-    // Mount devices after /dev so they remain accessible.
-    for path in bind.dev {
-        push_args(a, &["--dev-bind", path, path]);
-    }
-    push_shadowed_ro(a, bind, |_| true);
 }
 
-/// A writable ancestor's bind hides read-only descendants from other presets; reapply them.
-/// bwrap follows links agents could plant, so reapply only while no component below the
-/// outermost writable ancestor is a link.
-fn push_shadowed_ro(a: &mut Vec<String>, bind: &BindContext<'_>, keep: impl Fn(&str) -> bool) {
-    for path in bind.ro.iter().filter(|path| keep(path)) {
-        let outermost = bind
-            .rw
-            .iter()
-            .chain(bind.dev)
-            .map(Path::new)
-            .filter(|writable| {
-                Path::new(path) != *writable && Path::new(path).starts_with(writable)
-            })
-            .min_by_key(|writable| writable.components().count());
-        let Some(writable) = outermost else {
-            continue;
-        };
-        if !plain_below(writable, Path::new(path)) {
-            tracing::warn!(
-                "not reapplying read-only {path}: a link or missing directory lies below writable {}",
-                writable.display()
-            );
-            continue;
-        }
-        push_args(a, &["--ro-bind", path, path]);
+/// Hide the daemon's own state after every host bind that could cover it.
+pub(super) fn push_protected(a: &mut Vec<String>, bind: &BindContext<'_>) {
+    for rule in access::protected() {
+        access::push(a, &rule, bind.empty_file);
     }
-}
-
-fn plain_below(ancestor: &Path, path: &Path) -> bool {
-    let Ok(rest) = path.strip_prefix(ancestor) else {
-        return false;
-    };
-    let mut probe = ancestor.to_path_buf();
-    for component in rest.components() {
-        let std::path::Component::Normal(name) = component else {
-            return false;
-        };
-        probe.push(name);
-        match std::fs::symlink_metadata(&probe) {
-            Ok(meta) if !meta.file_type().is_symlink() => {}
-            _ => return false,
-        }
-    }
-    true
 }
 
 /// Explicit host capabilities follow workspace and persistent /tmp mounts.
@@ -160,7 +94,7 @@ pub(super) fn push_persistent_tmp(
     if bind.s.persistent_tmp {
         let path = persistent_tmp_path(bind.s)?;
         push_args(a, &["--bind", &path.to_string_lossy(), "/tmp"]);
-        // The persistent parent hides earlier preset sockets, project mounts (a
+        // The persistent parent hides earlier rules (sockets), project mounts (a
         // temporary project lives under /tmp) and other /tmp data. Reapply those
         // descendants, before private overlays.
         let under_tmp = |path: &str| {
@@ -169,20 +103,15 @@ pub(super) fn push_persistent_tmp(
         // Project mounts first: preset paths inside a project (sockets, private
         // overlays) were already more specific than the project directory.
         for mount in mounts.iter().filter(|m| under_tmp(&m.guest_dir)) {
-            push_mount(a, mount);
+            push_mount(a, mount, bind.empty_file);
         }
-        for (flag, paths) in [
-            ("--ro-bind", bind.ro),
-            ("--bind", bind.rw),
-            ("--dev-bind", bind.dev),
-        ] {
-            for path in paths {
-                if under_tmp(path) {
-                    push_args(a, &[flag, path, path]);
-                }
-            }
+        for rule in bind
+            .rules
+            .iter()
+            .filter(|rule| access::below(&rule.path, "/tmp"))
+        {
+            access::push(a, rule, bind.empty_file);
         }
-        push_shadowed_ro(a, bind, under_tmp);
     }
     Ok(())
 }
@@ -216,16 +145,20 @@ pub(super) fn push_private_binds(
 
 /// Mount the primary project at its configured path.
 /// Apply the resolved project mounts.
-pub(super) fn push_mounts(a: &mut Vec<String>, mounts: &[ResolvedMount]) {
+pub(super) fn push_mounts(a: &mut Vec<String>, mounts: &[ResolvedMount], empty_file: &str) {
     for m in mounts {
-        push_mount(a, m);
+        push_mount(a, m, empty_file);
     }
 }
 
-fn push_mount(a: &mut Vec<String>, m: &ResolvedMount) {
+fn push_mount(a: &mut Vec<String>, m: &ResolvedMount, empty_file: &str) {
     match m.mode {
         MountMode::Ro => push_args(a, &["--ro-bind", &m.host_dir, &m.guest_dir]),
         MountMode::Rw | MountMode::Cache => push_args(a, &["--bind", &m.host_dir, &m.guest_dir]),
+        MountMode::Hide if Path::new(&m.guest_dir).is_dir() => {
+            push_args(a, &["--perms", "0700", "--tmpfs", &m.guest_dir]);
+        }
+        MountMode::Hide => push_args(a, &["--ro-bind", empty_file, &m.guest_dir]),
     }
 }
 

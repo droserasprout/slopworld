@@ -9,6 +9,7 @@ use std::path::Path;
 use crate::config::{Config, SessionCfg};
 use crate::presets::SandboxPreset;
 
+use crate::sandbox::paths::refused_in_place;
 use crate::sandbox::{private_path, refused};
 
 pub(super) fn private_bind_paths(
@@ -165,7 +166,7 @@ pub(super) fn paths(
                 continue;
             }
             // Never mount paths that fail validation.
-            if let Some(what) = refused(&path) {
+            if let Some(what) = refused_in_place(&path) {
                 tracing::warn!("not binding {path}: it reaches {what}");
                 continue;
             }

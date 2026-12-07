@@ -41,6 +41,30 @@ pub(crate) fn persistent_tmp_path(s: &SessionCfg) -> Result<PathBuf> {
     Ok(state_dir(s)?.join("tmp"))
 }
 
+/// An empty file bound over hidden files. Launch creates it; preview only names it.
+pub(crate) fn empty_file_path(s: &SessionCfg) -> Result<PathBuf> {
+    Ok(state_dir(s)?.join("empty"))
+}
+
+/// Create the empty file read-only, replacing a non-empty file or link at its path.
+pub(crate) fn prepare_empty_file(s: &SessionCfg) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let path = empty_file_path(s)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    match std::fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() && meta.len() == 0 => return Ok(()),
+        Ok(meta) if meta.is_dir() => anyhow::bail!("{} is a directory", path.display()),
+        Ok(_) => std::fs::remove_file(&path)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    std::fs::write(&path, b"")?;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444))?;
+    Ok(())
+}
+
 /// Return the persistent private directory for a configured agent.
 /// The manager assigns `state_id`. Clients do not supply it.
 /// An agent that reuses a deleted agent's name cannot inherit its transcripts or tool configuration.

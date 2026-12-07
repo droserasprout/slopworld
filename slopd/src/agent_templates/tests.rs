@@ -76,9 +76,17 @@ fn sandbox_dependencies_follow_snapshots_instead_of_live_definitions() {
             ..Default::default()
         },
     ];
+    let resolved = cfg.sandbox_of(&instance, &project);
+    let after_global = resolved.iter().position(|name| name == "global").unwrap();
     assert_eq!(
-        cfg.sandbox_of(&instance, &project),
+        &resolved[after_global..],
         ["global", "nested", "captured", "codex"]
+    );
+    // global brings its default hidden lists first.
+    assert!(
+        resolved[..after_global]
+            .iter()
+            .all(|name| name.starts_with("hide-"))
     );
 }
 
@@ -206,7 +214,10 @@ fn an_instance_keeps_captured_behavior_when_live_entries_change() {
     };
 
     assert_eq!(cfg.command_of(&instance), "agent --safe");
-    assert_eq!(cfg.sandbox_of(&instance, &project), ["global", "captured"]);
+    assert_eq!(
+        crate::test_support::without_default_hides(cfg.sandbox_of(&instance, &project)),
+        ["global", "captured"]
+    );
 
     saved.defaults.command.as_mut().unwrap().cmd = "edited command".into();
     assert_eq!(cfg.command_of(&instance), "agent --safe");

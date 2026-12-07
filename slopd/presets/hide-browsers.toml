@@ -1,0 +1,13 @@
+[[sandbox]]
+name = "hide-browsers"
+description = "Hides browser and mail profiles: cookies, saved passwords and sessions"
+hide = [
+    "~/.mozilla",
+    "~/.librewolf",
+    "~/.thunderbird",
+    "~/.config/google-chrome",
+    "~/.config/chromium",
+    "~/.config/BraveSoftware",
+    "~/.config/vivaldi",
+    "~/.config/microsoft-edge",
+]

@@ -65,6 +65,7 @@ const SANDBOX: &[&str] = &[
     "name",
     "description",
     "requires",
+    "hide",
     "ro",
     "rw",
     "cache",
