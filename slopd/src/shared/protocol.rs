@@ -105,6 +105,8 @@ pub(crate) mod events {
     pub(crate) const JUKEBOX: &str = "jukebox";
     pub(crate) const CLIPBOARD: &str = "clipboard";
     pub(crate) const CLIENT_PREFERENCES_CHANGED: &str = "client_preferences_changed";
+    pub(crate) const NOTIFICATION: &str = "notification";
+    pub(crate) const ATTENTION: &str = "attention";
 }
 
 pub(crate) mod messages {
@@ -118,6 +120,8 @@ pub(crate) mod messages {
     pub(crate) const PASTE: &str = "paste";
     pub(crate) const PASTE_PROMPT: &str = "paste_prompt";
     pub(crate) const AUDIO: &str = "audio";
+    pub(crate) const FOCUS: &str = "focus";
+    pub(crate) const DISMISS: &str = "dismiss";
 }
 
 pub(crate) mod enums {

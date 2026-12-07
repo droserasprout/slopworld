@@ -547,6 +547,8 @@ websocket:
     - jukebox
     - clipboard
     - client_preferences_changed
+    - notification
+    - attention
   messages:
     - redraw
     - sub
@@ -558,6 +560,8 @@ websocket:
     - paste
     - paste_prompt
     - audio
+    - focus
+    - dismiss
 
 enums:
   agent_state: [down, working, idle]
