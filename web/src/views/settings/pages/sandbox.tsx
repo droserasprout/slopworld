@@ -17,7 +17,6 @@ const lists = [
   ["seed", "Seed paths"],
   ["shared", "Shared paths"],
   ["skip", "Excluded paths"],
-  ["cache", "Cache paths"],
   ["env", "Inherited environment variables"],
 ] as const;
 

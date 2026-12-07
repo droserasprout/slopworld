@@ -403,7 +403,6 @@ function sandboxDetails(preset: SandboxPreset): string[] {
     ...(preset.daemonConfig ? ["SlopWorld daemon config (read-only)"] : []),
     ...preset.ro,
     ...preset.rw,
-    ...preset.cache,
     ...preset.dev,
     ...preset.shared,
     ...preset.private,

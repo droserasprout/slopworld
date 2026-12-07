@@ -9,7 +9,6 @@ use super::ResolvedMount;
 use super::{LaunchPlan, LaunchSecrets};
 
 pub(crate) mod access;
-mod dotnet;
 mod mounts;
 mod policy;
 #[cfg(test)]
@@ -45,8 +44,6 @@ struct BindContext<'a> {
     rules: &'a [access::Rule],
     /// A daemon-owned empty file bound over hidden files.
     empty_file: &'a str,
-    ro: &'a [String],
-    rw: &'a [String],
     network: NetworkMode,
     resolv: Option<&'a (String, String)>,
     tmux: bool,
@@ -72,8 +69,7 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
     // Global presets come first, so a later preset's rule wins for the same path.
     let ro = policy::paths(presets, |pr| &pr.ro, host_environment);
     let mut rw = policy::paths(presets, |pr| &pr.rw, host_environment);
-    let cache_dirs = super::preset_cache::paths(presets, host_environment)?;
-    rw.extend(cache_dirs.iter().cloned());
+    rw.extend(policy::paths(presets, |pr| &pr.cache, host_environment));
     let dev = policy::paths(presets, |pr| &pr.dev, host_environment);
     policy::validate_private_sources(presets, ro.iter().chain(&rw).chain(&dev), host_environment)?;
     let tmux = presets.iter().any(|pr| pr.tmux);
@@ -87,7 +83,6 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
         presets,
         ro: &ro,
         rw: &rw,
-        cache: &cache_dirs,
         dev: &dev,
         environment: host_environment,
     });
@@ -99,8 +94,6 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
         presets,
         rules: &rules,
         empty_file: &empty_file,
-        ro: &ro,
-        rw: &rw,
         network,
         resolv: resolv.as_ref(),
         tmux,
@@ -118,7 +111,6 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
     mounts::push_protected(&mut mounts_args, &bind);
     mounts::push_capability_binds(&mut mounts_args, &bind);
     mounts::push_private_binds(&mut mounts_args, &bind)?;
-    dotnet::push_nuget_binds(&mut mounts_args, &bind, presets, home)?;
     let images = super::images::directory(s)?;
     mounts_args.extend([
         "--ro-bind".into(),
@@ -152,7 +144,6 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
     let limits = mounts::scope_prefix(&cfg.limits_of(s, p));
     Ok(LaunchPlan {
         secrets,
-        cache_dirs,
         session: s.name.clone(),
         limits,
         pasta,

@@ -1,6 +1,6 @@
 [[sandbox]]
 name = "slopworld-debug"
-description = "Full SlopWorld development: installed binaries, displays, devices, desktop services, diagnostics and build caches"
+description = "Full SlopWorld development: installed binaries, user services, displays and the daemon"
 warning_level = "host_control"
 requires = ["slopworld-dev", "docker", "systemd", "wayland"]
 # These paths are writable so the debug agent can install and restart the daemon and its tools.
@@ -19,27 +19,6 @@ rw = [
     "$SLOPD_CACHE/sidecar",
     "$XDG_CACHE_HOME/slopworld/sidecar",
     "~/.cache/slopworld/sidecar",
-]
-# Desktop metadata lets gio and GTK use host application associations and the file chooser.
-# /sys provides host diagnostics; /run/udev supports device enumeration.
-# Keep the launcher's private /proc: host PIDs break process tools and nested Bubblewrap.
-ro = [
-    "/sys",
-    "/run/udev",
-    # Journal files + machine-id let `journalctl` read the daemon unit's own startup/exit logs.
-    "/var/log/journal",
-    "/run/log/journal",
-    "/etc/machine-id",
-    "$XDG_DATA_HOME/applications",
-    "$XDG_DATA_HOME/flatpak/exports/share",
-    "~/.local/share/applications",
-    "~/.local/share/mime",
-    "~/.local/share/icons",
-    "/var/lib/flatpak/exports/share",
-    "~/.config/mimeapps.list",
-    "~/.local/share/applications/mimeapps.list",
-    "~/.config/gtk-3.0",
-    "~/.config/gtk-4.0",
 ]
 # Bind the daemon's configured tmux socket. Exclude other host tmux servers.
 tmux = true

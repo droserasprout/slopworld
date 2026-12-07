@@ -72,8 +72,8 @@ pub struct SandboxPreset {
     /// Include sockets here because bus communication requires write access.
     #[serde(default)]
     pub rw: Vec<String>,
-    /// Shared host cache directories, created at launch before read-write binding.
-    #[serde(default)]
+    /// Older files' and agent snapshots' `cache` list, applied as `rw`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cache: Vec<String>,
     /// Device nodes that need `--dev-bind` to remain accessible with the `--dev` tmpfs.
     #[serde(default)]
@@ -246,18 +246,8 @@ const BUILTIN: &[(&str, &str)] = &[
     ("pwsh", include_str!("../presets/pwsh.toml")),
     ("sh", include_str!("../presets/sh.toml")),
     (
-        "bash-userdata",
-        include_str!("../presets/bash-userdata.toml"),
-    ),
-    ("zsh-userdata", include_str!("../presets/zsh-userdata.toml")),
-    (
         "fish-userdata",
         include_str!("../presets/fish-userdata.toml"),
-    ),
-    ("nu-userdata", include_str!("../presets/nu-userdata.toml")),
-    (
-        "pwsh-userdata",
-        include_str!("../presets/pwsh-userdata.toml"),
     ),
     ("dbus", include_str!("../presets/dbus.toml")),
     ("systemd", include_str!("../presets/systemd.toml")),
@@ -272,24 +262,10 @@ const BUILTIN: &[(&str, &str)] = &[
     ("1password", include_str!("../presets/1password.toml")),
     ("git", include_str!("../presets/git.toml")),
     ("hg", include_str!("../presets/hg.toml")),
-    ("rust", include_str!("../presets/rust.toml")),
-    ("node", include_str!("../presets/node.toml")),
-    ("python", include_str!("../presets/python.toml")),
-    ("go", include_str!("../presets/go.toml")),
-    ("dotnet", include_str!("../presets/dotnet.toml")),
-    ("ruby", include_str!("../presets/ruby.toml")),
     ("gh", include_str!("../presets/gh.toml")),
     ("aws", include_str!("../presets/aws.toml")),
     ("kube", include_str!("../presets/kube.toml")),
     ("ollama", include_str!("../presets/ollama.toml")),
-    ("rust-cache", include_str!("../presets/rust-cache.toml")),
-    ("rust-sccache", include_str!("../presets/rust-sccache.toml")),
-    ("node-cache", include_str!("../presets/node-cache.toml")),
-    ("python-cache", include_str!("../presets/python-cache.toml")),
-    ("go-cache", include_str!("../presets/go-cache.toml")),
-    ("nuget-cache", include_str!("../presets/nuget-cache.toml")),
-    ("ruby-cache", include_str!("../presets/ruby-cache.toml")),
-    ("ccache", include_str!("../presets/ccache.toml")),
     ("android-dev", include_str!("../presets/android-dev.toml")),
     (
         "android-debug",

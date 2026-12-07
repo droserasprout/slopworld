@@ -1,7 +1,5 @@
-# Optional shell userdata: fish configuration is shared read-only, while universal variables
-# and history can be updated by fish inside the sandbox.
+# fish rewrites universal variables inside ~/.config/fish, which global keeps read-only.
 [[sandbox]]
 name = "fish-userdata"
-description = "fish configuration, universal variables and command history"
-ro = ["~/.config/fish"]
-rw = ["~/.config/fish/fish_variables", "~/.local/share/fish"]
+description = "Writable fish universal variables"
+rw = ["~/.config/fish/fish_variables"]

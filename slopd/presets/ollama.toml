@@ -1,6 +1,5 @@
 # ollama serves on 127.0.0.1:11434, which a session reaches only under network mode `host`.
 [[sandbox]]
 name = "ollama"
-description = "Ollama models and local configuration (needs network mode host)"
-ro = ["~/.ollama"]
+description = "Ollama model location (needs network mode host)"
 env = ["OLLAMA_MODELS"]

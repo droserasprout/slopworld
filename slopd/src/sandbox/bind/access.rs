@@ -35,16 +35,14 @@ pub(super) struct Requested<'a> {
     pub(super) presets: &'a [&'a SandboxPreset],
     pub(super) ro: &'a [String],
     pub(super) rw: &'a [String],
-    /// Created at launch, so they may not exist yet when a preview plans them.
-    pub(super) cache: &'a [String],
     pub(super) dev: &'a [String],
     pub(super) environment: &'a crate::desktop::Environment,
 }
 
 pub(super) fn rules(requested: &Requested<'_>) -> Vec<Rule> {
-    let mut ordered: Vec<(PathBuf, Access, bool)> = Vec::new();
+    let mut ordered: Vec<(PathBuf, Access)> = Vec::new();
     for path in requested.other_projects {
-        ordered.push((path.clone(), Access::Hide, false));
+        ordered.push((path.clone(), Access::Hide));
     }
     // Hides come per preset so a later preset can re-expose an earlier one's path.
     // The bind lists are already validated, expanded and filtered by policy::paths.
@@ -52,39 +50,30 @@ pub(super) fn rules(requested: &Requested<'_>) -> Vec<Rule> {
         for raw in &preset.hide {
             for path in crate::sandbox::paths::expand_bind_paths(raw, requested.environment) {
                 if Path::new(&path).is_absolute() {
-                    ordered.push((PathBuf::from(path), Access::Hide, false));
+                    ordered.push((PathBuf::from(path), Access::Hide));
                 }
             }
         }
     }
-    for (paths, access, required) in [
-        (requested.ro, Access::Ro, false),
-        (requested.rw, Access::Rw, false),
-        (requested.cache, Access::Rw, true),
-        (requested.dev, Access::Dev, false),
+    for (paths, access) in [
+        (requested.ro, Access::Ro),
+        (requested.rw, Access::Rw),
+        (requested.dev, Access::Dev),
     ] {
-        ordered.extend(
-            paths
-                .iter()
-                .map(|path| (PathBuf::from(path), access, required)),
-        );
+        ordered.extend(paths.iter().map(|path| (PathBuf::from(path), access)));
     }
     resolve(ordered)
 }
 
 /// Resolve to real paths, keep the last rule per path, sort by depth. Missing paths are
-/// dropped, except required directories, which keep their literal spelling.
-fn resolve(ordered: Vec<(PathBuf, Access, bool)>) -> Vec<Rule> {
+/// dropped: nothing hides them, so they need no rule.
+fn resolve(ordered: Vec<(PathBuf, Access)>) -> Vec<Rule> {
     let mut out: Vec<Rule> = Vec::new();
-    for (path, access, required) in ordered {
-        let (real, dir) = match std::fs::canonicalize(&path) {
-            Ok(real) => {
-                let dir = real.is_dir();
-                (real, dir)
-            }
-            Err(_) if required => (path, true),
-            Err(_) => continue,
+    for (path, access) in ordered {
+        let Ok(real) = std::fs::canonicalize(&path) else {
+            continue;
         };
+        let dir = real.is_dir();
         out.retain(|rule| rule.path != real);
         out.push(Rule {
             path: real,
@@ -131,7 +120,7 @@ pub(super) fn protected() -> Vec<Rule> {
     let rules = resolve(
         crate::sandbox::paths::protected_paths()
             .into_iter()
-            .map(|(_, path)| (path, Access::Hide, false))
+            .map(|(_, path)| (path, Access::Hide))
             .collect(),
     );
     let mut out: Vec<Rule> = Vec::new();

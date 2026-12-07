@@ -11,7 +11,6 @@ mod network;
 mod observe;
 mod paths;
 mod plan;
-mod preset_cache;
 mod seed;
 mod state;
 
@@ -31,7 +30,6 @@ pub(crate) use paths::host_tmux_dir;
 pub use paths::{refused, validate_preset, validate_preset_name};
 pub(crate) use plan::{LaunchPlan, LaunchSecrets, PlanView, SECRET_ARGS_FD, discard_launch_args};
 pub(crate) use plan::{sanitize_diagnostic, sanitize_process_argv, shell_quote};
-pub(crate) use preset_cache::prepare as prepare_preset_caches;
 pub use state::StoredState;
 #[cfg(test)]
 use state::direct_child;
@@ -87,7 +85,6 @@ fn prepare_launch_blocking(
         claude::prepare_state_file(&presets, &home, environment)?;
     }
     let plan = build_plan(cfg, s, p, &presets, environment)?;
-    prepare_preset_caches(&plan.cache_dirs)?;
     prepare_empty_file(s)?;
     Ok(plan)
 }

@@ -47,7 +47,6 @@ Ordinary `$VARIABLE` expansion still selects one path, including any literal col
 | `hide` | Hide an existing path: a directory looks empty, a file reads as empty. |
 | `ro` | Show an existing path read-only: protects it, or exposes it inside a hidden path. |
 | `rw` | Show an existing path writable: exposes it inside a hidden or read-only path. |
-| `cache` | Create a shared host directory at launch, then mount it read-write. Creation failures prevent launch. |
 | `dev` | Bind an existing host device node with `--dev-bind`. |
 | `private` | The daemon stores one copy per session under the state root. It mounts the copy at the configured path. |
 | `seed` | Copy selected files or directories into private state on first start. |
@@ -56,8 +55,8 @@ Ordinary `$VARIABLE` expansion still selects one path, including any literal col
 
 The daemon omits `hide`, `ro`, `rw` and `dev` rules when their paths do not exist.
 A rule on a symlink applies to its target.
-`cache` directories are created at launch; previewing a preset does not create them. A `private` bind can use
-an existing session copy when its host path is missing.
+A `private` bind can use an existing session copy when its host path is missing.
+Older preset files may still list `cache` paths; they apply as `rw`.
 
 ## App features
 
@@ -108,7 +107,7 @@ scrolls, selects, and copies it. Restart running agents to apply a changed comma
 ## Global preset and composition
 
 Every sandbox starts from the whole host. The implicit `global` preset protects
-shell startup files, `~/.gitconfig`, `~/.config`, `~/.local/bin`, and user
+shell startup files and zsh frameworks, `~/.gitconfig`, `~/.hgrc`, `~/.config`, `~/.local/bin`, and user
 services and desktop entries, and requires the default hidden lists:
 
 | Preset | Hides |
@@ -210,33 +209,27 @@ always show host control, regardless of the declared warning level.
 
 For example, `aws`, `gh`, `kube`, and `psql` expose credentials and show sensitive
 access. Docker, Podman, D-Bus, systemd, X11, and `slopworld-debug` show host control.
-`android-dev` shares writable Gradle initialization scripts and shows host control.
-`android-debug` also inherits host control through X11. Warnings describe capabilities;
+`android-debug` inherits host control through X11. Warnings describe capabilities;
 they do not add or remove sandbox permissions.
 
 ## Android development
 
-Use `android-dev` for builds and `android-debug` for connected devices and emulators.
-Both share the host's writable `~/.android` and `~/.gradle` directories, creating
-these directories at launch if needed. This keeps ADB device keys, emulator state,
-Gradle configuration and caches consistent with host tools. SDK and NDK mounts
-are read-only; install or update toolchains on the host.
-
-`android-debug` also forwards ADB server and device selection variables and exposes
-paths selected by `ADB_VENDOR_KEYS`. With shared networking, host and sandbox
+Agents use the host's SDK, NDK, `~/.android` and `~/.gradle` directly, so ADB device
+keys, emulator state and Gradle caches stay consistent with host tools. Use
+`android-dev` to pass the SDK, NDK and Java location variables, and `android-debug`
+for connected devices and emulators: it binds `/dev/bus/usb` and `/dev/kvm` and
+forwards ADB server and device selection variables. With shared networking, host and sandbox
 clients can use the same ADB server. Restarting that server affects both clients.
 Private networking does not expose a host loopback ADB server.
 
 Preset changes apply to new agent processes. Restart the agent to change its
-mounts; an existing process retains its original Android directory.
+mounts.
 
 ## SlopWorld development
 
-Use `slopworld-dev` for editing, builds, and tests. It provides read-only user
-fonts, Git configuration, Node, Python and Rust tooling, the Playwright browser cache,
-and shared compiler caches. Rust access comes through `rust-sccache`, including writable installed
-toolchains from `rust-cache`. The project directory supplies write access for
-source and build outputs.
+Use `slopworld-dev` for editing, builds, and tests. It forwards the build and XDG
+variables and sets `RUSTC_WRAPPER=sccache`, so install `sccache` on the host.
+Toolchains, caches and fonts come from the host as they are.
 
 `slopworld-debug` depends on `slopworld-dev` and adds installation and live debugging:
 writable host installation directories, desktop services,
@@ -245,13 +238,6 @@ host-control capabilities are needed. The base preset does not grant them;
 other selected presets and the implicit global preset still contribute access.
 
 ## Tool configuration
-
-The `dotnet` preset mounts user-installed SDKs and tools under `~/.dotnet`
-read-only. It sets `DOTNET_CLI_HOME` to `/tmp/slopworld-dotnet-cli`, backed by
-persistent private session state, so CLI writes do not change the host installation.
-Selected NuGet configuration and plugin mounts are also available read-only beneath
-that CLI home. With `nuget-cache`, its package and download paths use the shared
-host caches there as well; without it, NuGet caches remain private to the session.
 
 The `kube` preset mounts `~/.kube` and each existing file listed in the daemon's
 `KUBECONFIG` read-only. Configuration references to credentials or executables

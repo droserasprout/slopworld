@@ -25,10 +25,8 @@ See [Command presets](../workspace/command-presets.md) for managing available co
 
 ## Shell configuration
 
-Choosing a shell preset does not share host dotfiles. Where a matching
-`*-userdata` sandbox preset is available, enable it in the
-[agent editor](../agents/configuring-agents.md#agent-settings) to include the shell's host files.
-
-These presets expose startup and configuration files as read-only, and history
-and data paths as read-write. See [Sandbox presets](../sandbox/sandbox-presets.md)
-to inspect or customize their mounts.
+Agents see your host dotfiles. The `global` sandbox preset keeps startup files and
+`~/.config` read-only; history and data files stay writable. fish rewrites
+universal variables inside `~/.config/fish`, so enable `fish-userdata` in the
+[agent editor](../agents/configuring-agents.md#agent-settings) to let it save them.
+See [Sandbox presets](../sandbox/sandbox-presets.md).

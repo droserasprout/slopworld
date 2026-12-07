@@ -1,23 +1,4 @@
-# Keep the SDK and NDK read-only. Install and update toolchains on the host.
-# Builds write their output in the project.
-# Share Android identity and Gradle state with host tools. ADB servers on the shared
-# network must use the same device keys, including after a server restart.
 [[sandbox]]
 name = "android-dev"
-description = "Read-only Android SDK and NDK with shared Android and Gradle state"
-warning_level = "host_control"
-escapes = "The sandbox can use and change host Android device keys and emulator state, and modify Gradle initialization scripts used by host builds"
-ro = [
-    "$ANDROID_HOME",
-    "$ANDROID_SDK_ROOT",
-    "$ANDROID_NDK_HOME",
-    "$ANDROID_NDK_ROOT",
-    "$NDK_HOME",
-    "/opt/android-sdk",
-    "~/Android/Sdk",
-    "~/Android/sdk",
-    "~/.local/share/android-sdk",
-    "$JAVA_HOME",
-]
-cache = ["~/.android", "~/.gradle"]
+description = "Android SDK, NDK and Java locations"
 env = ["ANDROID_HOME", "ANDROID_SDK_ROOT", "ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "NDK_HOME", "JAVA_HOME"]

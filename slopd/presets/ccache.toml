@@ -1,7 +1,0 @@
-# ccache.conf can specify programs through prefix_command and compiler.
-# Keep it read-only because host compilation executes these programs.
-[[sandbox]]
-name = "ccache"
-description = "writable ccache compiler cache"
-ro = ["~/.config/ccache/ccache.conf"]
-cache = ["~/.cache/ccache"]

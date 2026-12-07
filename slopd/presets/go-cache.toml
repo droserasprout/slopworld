@@ -1,5 +1,0 @@
-[[sandbox]]
-name = "go-cache"
-description = "writable Go module and build caches (requires go)"
-requires = ["go"]
-cache = ["~/go/pkg/mod", "~/.cache/go-build"]

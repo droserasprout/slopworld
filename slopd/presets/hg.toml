@@ -1,7 +1,4 @@
-# The [extensions] section of ~/.hgrc specifies Python modules for Mercurial to import with every command.
-# Keep this file read-only because host Mercurial also imports these modules.
 [[sandbox]]
 name = "hg"
-description = "global Mercurial identity and configuration"
-ro = ["~/.hgrc", "~/.config/hg"]
+description = "Mercurial identity variables"
 env = ["HGUSER", "EMAIL"]

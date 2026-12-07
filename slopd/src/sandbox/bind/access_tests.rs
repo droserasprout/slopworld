@@ -23,8 +23,8 @@ fn tree() -> Tree {
     Tree(std::fs::canonicalize(&root).unwrap())
 }
 
-fn rule(path: &Path, access: Access) -> (PathBuf, Access, bool) {
-    (path.to_path_buf(), access, false)
+fn rule(path: &Path, access: Access) -> (PathBuf, Access) {
+    (path.to_path_buf(), access)
 }
 
 #[test]
@@ -101,17 +101,13 @@ fn hidden_files_get_the_empty_file_and_links_hide_their_target() {
 }
 
 #[test]
-fn missing_paths_are_dropped_unless_launch_creates_them() {
+fn missing_paths_are_dropped() {
     let t = tree();
-    let missing = t.0.join("home/.aws");
-    let cache = t.0.join("home/.cache/tool");
     let rules = resolve(vec![
-        rule(&missing, Access::Hide),
-        (cache.clone(), Access::Rw, true),
+        rule(&t.0.join("home/.aws"), Access::Hide),
+        rule(&t.0.join("home/.cache/tool"), Access::Rw),
     ]);
-    assert_eq!(rules.len(), 1);
-    assert_eq!(rules[0].path, cache);
-    assert!(rules[0].dir);
+    assert!(rules.is_empty());
 }
 
 #[test]

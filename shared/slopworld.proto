@@ -295,7 +295,9 @@ message SandboxPreset {
   optional bool tmux = 14;
   optional bool daemon_config = 15;
   optional string source = 16;
-  repeated string cache = 17;
+  // 17 was cache; older files still parse it, as rw.
+  reserved 17;
+  reserved "cache";
   // The declared level; tmux and daemon_config raise the effective level to host_control.
   optional string warning_level = 18;
   // Paths the sandbox cannot see; ro and rw re-expose narrower paths.

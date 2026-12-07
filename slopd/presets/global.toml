@@ -34,6 +34,11 @@ ro = [
     "~/.zprofile",
     "~/.zlogin",
     "~/.zlogout",
+    "~/.zsh",
+    "~/.oh-my-zsh",
+    "~/.p10k.zsh",
     "~/.inputrc",
     "~/.gitconfig",
+    # Host Mercurial imports the Python modules [extensions] names.
+    "~/.hgrc",
 ]

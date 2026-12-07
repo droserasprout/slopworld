@@ -49,10 +49,8 @@ Use the agent editor's **Preview** tab to check access.
 A **Cache** mount shares build files across [worktrees](project-worktrees.md).
 The tool must support sharing that cache across different source checkouts and
 concurrent builds. For Rust, keep `target` directories separate per worktree.
-Use **rust-cache** for shared downloads, and opt into **rust-sccache** for shared
-compiler results. Install `sccache` on the host before starting sessions with
-**rust-sccache**. SlopWorld creates and mounts `~/.cache/sccache` automatically. It sets `RUSTC_WRAPPER=sccache`; builds fail
-if the executable is missing.
+Host tool caches such as `~/.cargo/registry` or `~/.cache/sccache` need no mount:
+agents already share them with the host.
 
 <a id="set-up-a-cache"></a>
 

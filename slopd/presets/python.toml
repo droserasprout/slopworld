@@ -1,4 +1,0 @@
-[[sandbox]]
-name = "python"
-description = "Python user site-packages, read-only"
-ro = ["~/.local/lib"]

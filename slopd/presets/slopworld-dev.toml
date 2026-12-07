@@ -1,21 +1,8 @@
 [[sandbox]]
 name = "slopworld-dev"
-description = "SlopWorld builds and tests with shared compiler caches"
-requires = ["ccache", "git", "node", "python-cache", "rust-sccache"]
-# Playwright's browsers for the web client's e2e suite; without this they vanish on restart.
-cache = ["~/.cache/ms-playwright"]
+description = "SlopWorld builds and tests with sccache"
+requires = ["git"]
 # Installation and live debugging belong to slopworld-debug.
-# The project directory has separate write access.
-ro = [
-    # Match the native font resolver's user fonts and fontconfig policy.
-    "~/.fonts",
-    "~/.fonts.conf",
-    "~/.fonts.conf.d",
-    "~/.local/share/fonts",
-    "$XDG_DATA_HOME/fonts",
-    "~/.config/fontconfig",
-    "$XDG_CONFIG_HOME/fontconfig",
-]
 env = [
     "BUILD",
     "VERSION",
@@ -26,3 +13,7 @@ env = [
     "XDG_DATA_DIRS",
     "XDG_CONFIG_DIRS",
 ]
+
+# Rust builds share compiler results through the host sccache.
+[sandbox.setenv]
+RUSTC_WRAPPER = "sccache"

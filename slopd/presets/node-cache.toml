@@ -1,5 +1,0 @@
-[[sandbox]]
-name = "node-cache"
-description = "writable npm and node-gyp caches (requires node)"
-requires = ["node"]
-cache = ["~/.npm", "~/.cache/node-gyp"]

@@ -1,7 +1,0 @@
-[[sandbox]]
-name = "python-cache"
-description = "writable pip and uv caches (requires python)"
-requires = ["python"]
-cache = ["~/.cache/pip", "~/.cache/uv"]
-# Managed Python installations are toolchain state, not disposable cache data.
-rw = ["~/.local/share/uv"]

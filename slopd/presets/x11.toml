@@ -1,9 +1,9 @@
-# Include $XAUTHORITY because Xwayland stores its cookie under $XDG_RUNTIME_DIR and can leave ~/.Xauthority absent.
+# Xwayland may keep the cookie ($XAUTHORITY) under $XDG_RUNTIME_DIR, which is hidden by default.
 # The cookie file is created once per login, so mount the file directly.
 [[sandbox]]
 name = "x11"
 description = "X11 display access"
 warning_level = "host_control"
 escapes = "The sandbox can read other X11 windows and send input to them"
-ro = ["/tmp/.X11-unix", "~/.Xauthority", "$XAUTHORITY"]
+ro = ["/tmp/.X11-unix", "$XAUTHORITY"]
 env = ["DISPLAY", "XAUTHORITY"]

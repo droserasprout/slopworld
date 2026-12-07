@@ -26,10 +26,8 @@ OpenCode configuration is private and writable because its background server wri
 `service.json` there. Seed configuration subdirectories but exclude the host server
 descriptor so each agent starts its own server.
 
-`slopworld-dev` supplies read-only user font inputs, Node/Python/Rust tooling, the
-Playwright browser cache, and shared compiler caches. Rustup
-needs writable download/staging paths as well as toolchains/update hashes; otherwise
-the read-only parent blocks installation. `slopworld-debug` adds writable installation
+`slopworld-dev` forwards build variables and sets `RUSTC_WRAPPER=sccache`; toolchains
+and caches come from the visible host. `slopworld-debug` adds writable installation
 paths and host capabilities. Its read-only endpoint mount exposes the root credential;
 read-only access does not limit credential use. See [sandbox isolation](sandbox-isolation.md).
 
@@ -38,26 +36,15 @@ expose the whole home or application data root to make installation work. Named 
 credentials remain outside ordinary preset mounts; daemon-issued scoped credentials
 preserve that boundary.
 
-`cache` declares shared directories that may not exist yet. `sandbox/preset_cache.rs`
-resolves/guards them; lifecycle creates them only after validating a launch plan,
-using that plan's retained paths so catalog changes cannot change its mounts.
-Ordinary `rw` paths remain existing-only because they may name files or sockets.
-Cache contents outlive sessions.
+`cache` survives only so older files and agent snapshots keep parsing: its paths apply
+as `rw`. A missing path needs no rule, since nothing hides it.
 
 `sandbox/paths.rs` owns `${VAR:paths}` expansion for ordinary binds. Validation
 and mount selection use the same expansion and guard every list entry separately.
-Other path fields retain single-path semantics. The .NET preset keeps installations
-read-only and redirects CLI writes to a persistent private `/tmp` root.
-`sandbox/bind/dotnet.rs` aliases only selected NuGet mounts into that reserved CLI
-home after private overlays, retaining their modes. NuGet also uses `DOTNET_CLI_HOME`
-for configuration, plugins and caches. Alias sources overlapping private state
-reject launch; they must never reveal the host originals behind a private overlay.
+Other path fields retain single-path semantics.
 
-Android presets share `~/.android` and `~/.gradle` through `cache`, including directory
-creation on first launch. Do not add a private overlay for Android identity: shared-network
-ADB clients can restart the same server, which must retain the host's device keys.
-The writable Gradle root includes host initialization scripts, so `android-dev` declares
-host-control access. `android-debug` additionally mounts and forwards `ADB_VENDOR_KEYS`.
+Android identity (`~/.android`) stays the host's: shared-network ADB clients can restart
+the same server, which must retain the host's device keys. Never add a private overlay for it.
 
 SSH presets expose files/sockets but do not override OpenSSH selection. Explicit
 `IdentityAgent` wins over `SSH_AUTH_SOCK`; selected sockets must be mounted as well

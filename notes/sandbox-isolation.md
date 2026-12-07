@@ -33,9 +33,9 @@ mounted user files. Host root stays unmapped for non-root daemons. System SSH in
 still need private copies for OpenSSH ownership checks.
 
 Launch binds `/` writable, then a fresh `/proc`, `/dev` and `/tmp`. Preset `hide`,
-`ro`, `rw`, `dev` and `cache` paths become rules resolved to real paths (a rule on a
+`ro`, `rw` and `dev` paths become rules resolved to real paths (a rule on a
 symlink applies to its target), and other projects' checkouts and worktree roots
-become hides. Missing paths are dropped, except caches, which launch creates. Rules
+become hides. Missing paths are dropped. Rules
 sort by depth so the narrowest lands last; for one path the later preset wins
 (global and its `hide-*` lists, then the app's, then the session's). A hidden
 directory gets a 0700 tmpfs, a hidden file the session's `empty` file: `/dev/null`

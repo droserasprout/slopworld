@@ -1,5 +1,4 @@
 [[sandbox]]
 name = "git"
-description = "Global Git identity and configuration"
-ro = ["~/.gitconfig", "~/.config/git"]
+description = "Git identity variables"
 env = ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "EMAIL"]
