@@ -51,7 +51,6 @@ export function fakeApp() {
   const hub = new Hub(transport, clock);
   const workspace = new Workspace(() => true);
   const stat = vi.fn(async (_target: { path: string }) => ({ isFile: true, stamp: "1" }));
-  const tools = vi.fn(async () => ({}));
   const deviceLayer = new Value<{ shared: Record<string, unknown>; device: Record<string, unknown> }>({
     shared: {},
     device: {},
@@ -62,7 +61,6 @@ export function fakeApp() {
     services: {
       projects: { knownScopes: new Value([scope]) },
       files: { stat },
-      readers: { tools },
       preferences: { layers: deviceLayer },
     },
   } as unknown as AppContext;
@@ -75,7 +73,6 @@ export function fakeApp() {
     clock,
     transport,
     stat,
-    tools,
     preferences: deviceLayer,
     async connect() {
       hub.start();
@@ -99,18 +96,3 @@ export function fakeApp() {
     settle,
   };
 }
-
-export const readerSession = (name: string, intent = "view"): SessionInit => ({
-  name,
-  host: true,
-  intent,
-  runtime: { alive: true, runId: 1n },
-});
-
-export const pagerProps = (session: string, path = "a.ts") => ({
-  session,
-  reader: "files",
-  intent: "view",
-  scope: "k",
-  path,
-});

@@ -100,7 +100,7 @@ async function writeCheckout(checkout: string, env: NodeJS.ProcessEnv): Promise<
   await run("git", ["init", "--quiet", checkout], { env, timeout: 5_000 });
   const editFile = join(checkout, "editable.txt");
   await writeFile(editFile, "original\nsecond line\n");
-  // Markdown opens in the native reader; text files open in the host pager.
+  // Markdown opens in the native reader; text files open in a code pane.
   await writeFile(join(checkout, "notes.md"), "# Notes\n\nE2E reader.\n");
   // A richer document and images for the native readers (readers.spec.ts).
   await mkdir(join(checkout, "docs"));

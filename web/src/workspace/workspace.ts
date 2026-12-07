@@ -69,6 +69,11 @@ export class Workspace {
   /** The command palette is open; global chords other than its toggle are suspended. */
   readonly paletteOpen = new Value(false);
 
+  /**
+   * Panes holding unsaved work (a dirty editor). Closing one asks its guard, which may
+   * refuse and confirm first; replacing one in place never happens: the new view opens
+   * in its own tab instead.
+   */
   readonly closeGuards = new Map<string, () => boolean>();
 
   #selection: Selection = { active: {}, focused: null };
@@ -122,9 +127,9 @@ export class Workspace {
     const root = this.layout.get();
     const focused = this.focused.get();
     const current = root && focused ? findPane(root, focused)?.pane : undefined;
-    if (current && current.view === view && !options.side) {
+    if (current && current.view === view && !options.side && !this.closeGuards.has(current.id)) {
       // Replace, never merge: the pane now shows something else, and props left from
-      // the old one (a pager's reader/intent) would misdescribe it.
+      // the old one (an editor's intent) would misdescribe it.
       this.#set(replacePane(root!, current.id, view, props));
       this.requestFocus();
       return current.id;
@@ -161,12 +166,14 @@ export class Workspace {
     this.focusRequest.set(this.focusRequest.get() + 1);
   }
 
-  /** Show another view in an existing pane (a preview slot), then focus it. */
-  replace(paneId: string, view: string, props: Record<string, string>): void {
+  /** Show another view in an existing pane (a preview slot), then focus it. Returns the pane shown. */
+  replace(paneId: string, view: string, props: Record<string, string>): string {
     const root = this.layout.get();
-    if (!root || !findPane(root, paneId)) return;
+    if (!root || !findPane(root, paneId)) return paneId;
+    if (this.closeGuards.has(paneId)) return this.open(view, props);
     this.#set(activate(replacePane(root, paneId, view, props), paneId));
     this.focus(paneId);
+    return paneId;
   }
 
   setProps(paneId: string, props: Record<string, string>): void {

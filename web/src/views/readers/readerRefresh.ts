@@ -1,18 +1,17 @@
 //! Keep open readers on their files. Every five seconds each open reader's file
 //! is checked, one request at a time so many pinned readers cannot crowd out browsing.
-//! A file that is gone closes its reader; a changed stamp reloads a native reader in
-//! place and restarts a pager in the same pane. Editors and diffs are left alone.
+//! A file that is gone closes its reader; a changed stamp reloads it in place.
+//! Editors and diffs are left alone.
 
 import type { AppContext } from "../../app/context";
 import type { FileTarget } from "../../app/services/files";
 import { Value } from "../../hub/value";
 import { visiblePoll } from "../../platform/pageVisibility";
 import { findPane, groups, type PaneRef } from "../../workspace/layout";
-import { restartReader } from "./hostReaders";
 
 const INTERVAL_MS = 5000;
 
-/** Bumped per pane when its file changed; the native reader reloads on it. */
+/** Bumped per pane when its file changed; the reader reloads on it. */
 export const readerRevisions = new Value<ReadonlyMap<string, number>>(new Map());
 
 interface Probe {
@@ -20,12 +19,9 @@ interface Probe {
   /** Pane identity at sampling; a later probe result for another identity is dropped. */
   readonly identity: string;
   readonly target: FileTarget;
-  readonly props: Readonly<Record<string, string>>;
-  readonly pager: boolean;
 }
 
-const identityOf = (pane: PaneRef) =>
-  JSON.stringify([pane.view, pane.props.scope, pane.props.path, pane.props.intent, pane.props.session ?? ""]);
+const identityOf = (pane: PaneRef) => JSON.stringify([pane.view, pane.props.scope, pane.props.path, pane.props.intent]);
 
 function probes(app: AppContext): Probe[] {
   const layout = app.workspace.layout.get();
@@ -34,19 +30,13 @@ function probes(app: AppContext): Probe[] {
   const found: Probe[] = [];
   for (const { panes } of groups(layout)) {
     for (const pane of panes) {
-      const pager =
-        pane.view === "terminal" &&
-        !!pane.props.reader &&
-        (pane.props.intent === "view" || pane.props.intent === "search");
-      if (pane.view !== "reader" && !(pane.view === "code" && pane.props.intent === "view") && !pager) continue;
+      if (pane.view !== "reader" && !(pane.view === "code" && pane.props.intent === "view")) continue;
       const scope = scopes.find(({ key }) => key === pane.props.scope);
       if (!scope || !pane.props.path) continue;
       found.push({
         paneId: pane.id,
         identity: identityOf(pane),
         target: { scope, path: pane.props.path },
-        props: pane.props,
-        pager,
       });
     }
   }
@@ -82,14 +72,9 @@ export function watchReaderFiles(app: AppContext): () => void {
     const previous = stamps.get(probe.identity);
     stamps.set(probe.identity, result.stamp);
     if (previous === undefined || previous === result.stamp) return;
-    if (!probe.pager) {
-      const next = new Map(readerRevisions.get());
-      next.set(probe.paneId, (next.get(probe.paneId) ?? 0) + 1);
-      readerRevisions.set(next);
-      return;
-    }
-    // A failed restart keeps the old pager and its baseline, so the next check retries.
-    await restartReader(app, probe.paneId, probe.props).catch(() => stamps.set(probe.identity, previous));
+    const next = new Map(readerRevisions.get());
+    next.set(probe.paneId, (next.get(probe.paneId) ?? 0) + 1);
+    readerRevisions.set(next);
   }
 
   async function sweep(): Promise<void> {

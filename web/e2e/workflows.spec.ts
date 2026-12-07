@@ -96,7 +96,7 @@ test("Git stages, commits and discards through the daemon", async ({ page }) => 
   expect(await readFile(join(checkout(), "tracked.txt"), "utf8")).toBe("first\n");
 });
 
-test("Search opens a match in its own pager at the line and jumps within it", async ({ page }) => {
+test("Search opens a match in its own code pane at the line and jumps within it", async ({ page }) => {
   await page.getByRole("navigation", { name: "Sidebar tabs" }).getByRole("button", { name: "Search" }).click();
   const search = page.getByRole("region", { name: "Search" });
   const query = search.getByRole("searchbox", { name: "Search files" });
@@ -115,38 +115,22 @@ test("Search opens a match in its own pager at the line and jumps within it", as
       };
       walk(app.workspace.layout.get());
       return all
-        .filter((entry) => entry.props.reader === "search" && entry.props.path === "docs/guide.md")
-        .map((pane) => ({ id: pane.id, session: pane.props.session, line: pane.props.line }));
+        .filter(
+          (entry) => entry.view === "code" && entry.props.source === "search" && entry.props.path === "docs/guide.md",
+        )
+        .map((pane) => ({ id: pane.id, line: pane.props.line }));
     });
+  const current = page.locator(".pane-host:not(.hidden) .cm-activeLine");
   await search.locator(".search-match").filter({ hasText: "open task" }).click();
-  await expect
-    .poll(reader, { timeout: 15_000 })
-    .toEqual([{ id: expect.any(String), session: expect.any(String), line: "4" }]);
+  await expect.poll(reader, { timeout: 15_000 }).toEqual([{ id: expect.any(String), line: "4" }]);
+  await expect(current).toContainText("open task");
   const [first] = await reader();
-
-  await page.evaluate(() => {
-    type Payload = { case?: string; value?: { name?: string; keys?: string[] } };
-    const hub = (window as unknown as { slopApp: { hub: { send(payload: Payload): boolean } } }).slopApp.hub;
-    const sent: Payload[] = [];
-    (window as unknown as { sentKeys: Payload[] }).sentKeys = sent;
-    const send = hub.send.bind(hub);
-    hub.send = (payload) => {
-      if (payload.case === "keys") sent.push(payload);
-      return send(payload);
-    };
-  });
-  const jumps = () =>
-    page.evaluate(() =>
-      (window as unknown as { sentKeys: { value: { name: string; keys: string[] } }[] }).sentKeys.map(
-        ({ value }) => `${value.name} ${value.keys.join(" ")}`,
-      ),
-    );
 
   await query.fill("done task");
   await query.press("Enter");
   await search.locator(".search-match").filter({ hasText: "done task" }).click();
-  await expect.poll(jumps, { timeout: 15_000 }).toEqual([`${first!.session} 3g`]);
-  expect(await reader()).toEqual([first]);
+  await expect.poll(reader).toEqual([{ id: first!.id, line: "3" }]);
+  await expect(current).toContainText("done task");
 });
 
 const agents = (page: Page) => page.getByRole("tree", { name: "Agents" });

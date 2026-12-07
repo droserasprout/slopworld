@@ -16,11 +16,11 @@ const main = scope("main", "Main checkout");
 const feature = scope("w1", "feature");
 
 describe("readerStatus", () => {
-  it("names the file and its place in a worktree, never the session label", () => {
+  it("names the file and its place in a worktree, never the pane label", () => {
     const status = readerStatus(
-      "terminal",
-      { reader: "files", intent: "view", path: "src/app.ts", label: "view-app.ts", session: "shell-7" },
-      { scope: feature, session: "shell-7" },
+      "code",
+      { source: "files", intent: "view", path: "src/app.ts", label: "view-app.ts" },
+      { scope: feature },
     )!;
     expect(status).toMatchObject({
       action: "view",
@@ -29,38 +29,38 @@ describe("readerStatus", () => {
       context: "feature · src/app.ts",
       mainRoot: false,
     });
-    expect(status.tooltip).toBe("app.ts\n/wt/feature/src/app.ts\nDemo · feature\nSession: shell-7");
+    expect(status.tooltip).toBe("app.ts\n/wt/feature/src/app.ts\nDemo · feature");
   });
 
   it("marks the main checkout only when another checkout of the project is shown", () => {
-    const props = { reader: "files", intent: "edit", path: "README.md" };
-    expect(readerStatus("terminal", props, { scope: main, soleMain: true })).toMatchObject({
+    const props = { source: "files", intent: "edit", path: "README.md" };
+    expect(readerStatus("code", props, { scope: main, soleMain: true })).toMatchObject({
       action: "edit",
       icon: "edit",
       title: "README.md",
       context: "README.md",
       mainRoot: false,
     });
-    expect(readerStatus("terminal", props, { scope: main, soleMain: false })).toMatchObject({ mainRoot: true });
-    expect(readerStatus("terminal", props, { scope: main })!.tooltip).toContain("Demo · Main worktree");
+    expect(readerStatus("code", props, { scope: main, soleMain: false })).toMatchObject({ mainRoot: true });
+    expect(readerStatus("code", props, { scope: main })!.tooltip).toContain("Demo · Main worktree");
   });
 
   it("calls a whole-checkout diff Working changes and names only the checkout", () => {
     expect(
-      readerStatus("terminal", { reader: "files", intent: "diff", path: "", label: "diff" }, { scope: feature }),
+      readerStatus("code", { source: "files", intent: "diff", path: "", label: "diff" }, { scope: feature }),
     ).toMatchObject({ action: "diff", icon: "diff", title: "Working changes", context: "feature" });
     expect(
       readerStatus(
-        "terminal",
-        { reader: "files", intent: "diff", path: "lib/x.rs", label: "unstaged-x.rs" },
+        "code",
+        { source: "files", intent: "diff", path: "lib/x.rs", label: "unstaged-x.rs" },
         { scope: feature },
       ),
     ).toMatchObject({ title: "x.rs", context: "feature" });
   });
 
   it("falls back to the reader kind without a path, and keeps native readers' own icons", () => {
-    expect(readerStatus("terminal", { reader: "files", intent: "edit" })!.title).toBe("Editor");
-    expect(readerStatus("terminal", { reader: "search", intent: "search" })!.title).toBe("File viewer");
+    expect(readerStatus("code", { source: "files", intent: "edit" })!.title).toBe("Editor");
+    expect(readerStatus("code", { source: "search", intent: "view" })!.title).toBe("File viewer");
     expect(readerStatus("reader", { path: "docs/a.png" }, { scope: main })).toMatchObject({
       action: "view",
       icon: "image_preview",
@@ -71,6 +71,7 @@ describe("readerStatus", () => {
 
   it("leaves non-reader panes to their views", () => {
     expect(readerAction("terminal", { session: "agent" })).toBeNull();
+    expect(readerAction("terminal", { session: "old-pager", reader: "files", intent: "view" })).toBeNull();
     expect(readerStatus("board", {})).toBeNull();
   });
 });

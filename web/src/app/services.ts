@@ -13,7 +13,6 @@ import { JukeboxService } from "./services/jukebox";
 import { LibraryService } from "./services/library";
 import { PreferencesService } from "./services/preferences";
 import { ProjectsService } from "./services/projects";
-import { ReadersService } from "./services/readers";
 import { SearchService } from "./services/search";
 import { Sessions } from "./services/sessions";
 import { Tasks } from "./services/tasks";
@@ -27,7 +26,6 @@ export interface Services {
   preferences: PreferencesService;
   projects: ProjectsService;
   files: FilesService;
-  readers: ReadersService;
   search: SearchService;
   sessions: Sessions;
   launchCatalog: ReturnType<typeof createLaunchCatalog>;
@@ -47,7 +45,6 @@ export function createServices(hub: Hub): Services {
     preferences,
     projects,
     files,
-    readers: new ReadersService(hub, preferences),
     search: new SearchService(hub, projects, files),
     sessions: new Sessions(hub),
     launchCatalog: createLaunchCatalog(hub),

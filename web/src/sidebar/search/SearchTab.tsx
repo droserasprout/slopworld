@@ -12,8 +12,7 @@ import { type MenuItem, openMenu } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import { editInEditor, fileActionItems } from "../../views/files/FileMenu";
 import { CheckoutStatus } from "../../views/projects/CheckoutStatus";
-import { codeMirrorEnabled, openCodeFile } from "../../views/readers/codePanes";
-import { viewInPager } from "../../views/readers/hostReaders";
+import { openCodeFile } from "../../views/readers/codePanes";
 import { HeadingRow, NoteRow, type RowAct, RowActions } from "../browse/BrowseRows";
 import type { SidebarTab } from "../registry";
 import { FoldAction } from "../TabAction";
@@ -364,15 +363,9 @@ function MatchRow(props: { target: FileTarget; match: SearchMatch; depth: number
   );
 }
 
-/** The pager at the match's line; an open search reader jumps instead. */
+/** The file at the match's line; an open search reader jumps instead. */
 function open(app: AppContext, target: FileTarget, line: number, pinned = false): void {
-  if (codeMirrorEnabled(app)) {
-    openCodeFile(app, target, "view", line, "search", pinned);
-    return;
-  }
-  void viewInPager(app, target, { line, collection: "search", pinned }).catch((error: unknown) =>
-    fail("Could not open the reader", error),
-  );
+  openCodeFile(app, target, "view", line, "search", pinned);
 }
 
 /** A match or file row's menu. */

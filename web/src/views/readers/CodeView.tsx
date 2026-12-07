@@ -40,6 +40,10 @@ function CodeView(props: ViewProps) {
   const [error, setError] = createSignal("");
   const [widget, setWidget] = createSignal<ReturnType<typeof mountCode>>();
   let baseline = "";
+  /** A line to jump to once the pane is visible; set when the file or the target changes. */
+  let pendingLine: number | undefined;
+  let jumped = "";
+  let loaded: string | undefined;
   let owner: { root: string; endpoint: number | undefined } | undefined;
   let host!: HTMLDivElement;
   createEffect(
@@ -87,7 +91,10 @@ function CodeView(props: ViewProps) {
       let active = true;
       // Reconnection or a refreshed catalog must never throw away a draft.
       if (intent === "edit" && untrack(dirty)) return;
-      untrack(widget)?.destroy();
+      // A reload of the same file keeps the reader's place.
+      const previous = untrack(widget);
+      const scroll = previous && loaded === path ? previous.scrollTop() : undefined;
+      previous?.destroy();
       setWidget(undefined);
       setError("");
       setBusy(false);
@@ -104,16 +111,17 @@ function CodeView(props: ViewProps) {
         const { mountCode } = await import("./codeMirror");
         if (!active || generation !== hub.generation) return;
         baseline = content;
+        loaded = path;
         owner = { root: current.root, endpoint };
         setWidget(
-          mountCode(
-            host,
-            content,
-            path ?? "",
-            intent ?? "view",
-            () => setDirty(widget()?.text() !== baseline),
-            () => void save(),
-          ),
+          mountCode(host, {
+            text: content,
+            path: path ?? "",
+            intent: intent ?? "view",
+            changed: () => setDirty(widget()?.text() !== baseline),
+            save: () => void save(),
+            scrollTop: scroll,
+          }),
         );
       };
       void load()
@@ -128,10 +136,20 @@ function CodeView(props: ViewProps) {
       };
     },
   );
+  // A line target moves the cursor once: when the file loads or the target changes.
+  // A hidden pane cannot measure, so the jump waits until it is shown; showing the
+  // pane again later keeps wherever the reader scrolled.
   createEffect(
     () => [widget(), props.pane.props.line, props.visible()] as const,
     ([view, line, visible]) => {
-      if (visible) view?.jump(Number(line));
+      const key = `${props.pane.props.path ?? ""}\n${line ?? ""}`;
+      if (view && key !== jumped) {
+        jumped = key;
+        pendingLine = Number(line);
+      }
+      if (!view || !visible || pendingLine === undefined) return;
+      view.jump(pendingLine);
+      pendingLine = undefined;
     },
   );
   async function save() {

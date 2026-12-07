@@ -10,6 +10,9 @@ import type { FileTarget } from "../../app/services/files";
 import { openViewNodes, viewCollection } from "../../sidebar/tree/policy";
 import { findView } from "../../workspace/layout";
 
+/** Preview collections: Files and Git share one, Search has its own. */
+export type ReaderCollection = "files" | "search";
+
 export function openReader(
   app: AppContext,
   target: FileTarget,
@@ -52,10 +55,7 @@ export function openFileView(
     pinned || !collection
       ? undefined
       : openViewNodes(layout).find((node) => node.collection === collection && !node.pinned);
-  if (slot) {
-    workspace.replace(slot.paneId, view, { ...props, pinned: "" });
-    return slot.paneId;
-  }
+  if (slot) return workspace.replace(slot.paneId, view, { ...props, pinned: "" });
   return workspace.open(view, { ...props, pinned: pinned ? "1" : "" });
 }
 

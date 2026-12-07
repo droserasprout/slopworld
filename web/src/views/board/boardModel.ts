@@ -4,7 +4,7 @@
 
 import { HOST, taskStatus, taskSummary } from "../../app/services/tasks";
 import type { BoardCard, BoardLink, ProjectBoard, SessionView, Task } from "../../protocol/gen/slopworld_pb";
-import { isReaderSession, sessionRole } from "../../sidebar/tree/policy";
+import { sessionRole } from "../../sidebar/tree/policy";
 
 /** Link kinds the editor always offers, before any kinds the board already uses. */
 const LINK_KINDS = ["worktree", "task", "card", "branch", "file", "url"] as const;
@@ -47,10 +47,9 @@ export function assigneeChoices(board: ProjectBoard, sessions: readonly SessionV
   };
   add("", "Unassigned");
   add(HOST, "You");
-  // Only agents and workers take cards, classified as the sidebar does: host shells,
-  // errands and file readers are sessions too, but nobody to assign work to.
+  // Only agents and workers take cards, classified as the sidebar does: host shells
+  // and errands are sessions too, but nobody to assign work to.
   const assignable = sessions
-    .filter((session) => !isReaderSession(session))
     .map((session) => ({ name: session.name, worker: sessionRole(session) === "worker", role: sessionRole(session) }))
     .filter(({ role }) => role === "agent" || role === "worker");
   for (const session of assignable.sort((a, b) => Number(a.worker) - Number(b.worker) || compare(a.name, b.name))) {

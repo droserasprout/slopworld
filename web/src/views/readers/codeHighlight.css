@@ -1,0 +1,18 @@
+.tok-keyword {
+  color: var(--accent-2);
+}
+.tok-string {
+  color: var(--accent);
+}
+.tok-literal {
+  color: var(--warning);
+}
+.tok-type {
+  color: var(--idle);
+}
+.tok-comment {
+  color: var(--fg-muted);
+}
+.tok-deleted {
+  color: var(--danger);
+}

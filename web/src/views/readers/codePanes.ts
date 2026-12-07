@@ -1,18 +1,14 @@
-//! Route file actions into the optional browser reader, preserving preview and pin identities.
+//! Route file actions into CodeMirror panes, preserving preview and pin identities.
 import type { AppContext } from "../../app/context";
 import type { FileTarget } from "../../app/services/files";
-import { openFileView } from "./targets";
-
-export function codeMirrorEnabled(app: AppContext): boolean {
-  return app.services.preferences.layers.get().shared.codeMirror === true;
-}
+import { openFileView, type ReaderCollection } from "./targets";
 
 export function openCodeFile(
   app: AppContext,
   file: FileTarget,
   intent: "view" | "edit",
   line: number,
-  source: string,
+  source: ReaderCollection,
   pinned = false,
 ): void {
   openFileView(

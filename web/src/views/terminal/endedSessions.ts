@@ -1,5 +1,5 @@
 //! Terminal panes close when the daemon drops their session; without a session row they
-//! would be unreachable. `views/readers/hostReaders.ts` owns the opposite direction.
+//! would be unreachable.
 
 import type { AppContext } from "../../app/context";
 import { groups } from "../../workspace/layout";

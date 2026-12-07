@@ -83,23 +83,13 @@ export class SidebarModel {
 
   // ---- view history ---------------------------------------
 
-  /** The sidebar tab a pane belongs to: readers by origin, host readers by intent. */
+  /** The sidebar tab a pane belongs to: readers by origin, diffs to Git, terminals to Agents. */
   tabOf(view: string, props: Readonly<Record<string, string>>): string {
     if (view === "task") return "tasks";
-    if (view === "reader") return props.source === "search" ? "search" : props.source === "git" ? "git" : "files";
-    if (view !== "terminal") return "";
-    const session = this.services.sessions.find(props.session ?? "");
-    switch (session?.intent) {
-      case "search":
-        return "search";
-      case "diff":
-        return "git";
-      case "view":
-      case "edit":
-        return "files";
-      default:
-        return "agents";
-    }
+    if (view === "code" && props.intent === "diff") return "git";
+    if (view === "reader" || view === "code")
+      return props.source === "search" ? "search" : props.source === "git" ? "git" : "files";
+    return view === "terminal" ? "agents" : "";
   }
 
   /** View: Back. */

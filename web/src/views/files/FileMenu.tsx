@@ -12,10 +12,9 @@ import type { MenuItem } from "../../ui/kit/overlay";
 import { confirmDialog, promptFileName, showAlert } from "../../ui/kit/prompts";
 import { groups } from "../../workspace/layout";
 import { openFileDiff } from "../git/gitDiffs";
-import { codeMirrorEnabled, openCodeFile } from "../readers/codePanes";
-import { editFile, type ReaderCollection, viewInPager } from "../readers/hostReaders";
-import { fileActionCommand, quote } from "../readers/pagerCommands";
-import { openReader } from "../readers/targets";
+import { openCodeFile } from "../readers/codePanes";
+import { openReader, type ReaderCollection } from "../readers/targets";
+import { fileActionCommand, quote } from "./fileActionCommands";
 import { canView, isMarkdown, isText, useNativePreview } from "./fileTypes";
 import { nativeAppPickerCommand } from "./nativeAppPicker";
 
@@ -36,7 +35,7 @@ function refreshAfterFileAction(app: AppContext): void {
 }
 
 /**
- * Show a file in its reader: Markdown and images natively, other text in the pager.
+ * Show a file in its reader: Markdown and images natively, other text in CodeMirror.
  */
 export function viewFile(
   app: AppContext,
@@ -49,11 +48,7 @@ export function viewFile(
     openReader(app, target, line || undefined, collection, pinned);
     return;
   }
-  if (codeMirrorEnabled(app)) {
-    openCodeFile(app, target, "view", line, collection, pinned);
-    return;
-  }
-  attempt("Could not open the reader", () => viewInPager(app, target, { line, collection, pinned }))();
+  openCodeFile(app, target, "view", line, collection, pinned);
 }
 
 /** A row click: viewable files only. */
@@ -62,14 +57,10 @@ export function openFile(app: AppContext, target: FileTarget, pinned = false): v
 }
 
 export function editInEditor(app: AppContext, target: FileTarget, line = 0): void {
-  if (codeMirrorEnabled(app)) {
-    openCodeFile(app, target, "edit", line, "files", true);
-    return;
-  }
-  attempt("Could not open the editor", () => editFile(app, target, line))();
+  openCodeFile(app, target, "edit", line, "files", true);
 }
 
-/** View / View in pager / Edit (`FilesActions.AddReaderActions`). Git may edit any present file. */
+/** View / View source / Edit (`FilesActions.AddReaderActions`). Git may edit any present file. */
 export function readerActions(
   app: AppContext,
   target: FileTarget,
@@ -77,7 +68,6 @@ export function readerActions(
     line?: number;
     collection?: ReaderCollection;
     allowNonTextEdit?: boolean;
-    nativeSource?: boolean;
   } = {},
 ): MenuItem[] {
   const name = baseName(target.path);
@@ -86,8 +76,8 @@ export function readerActions(
     items.push({ label: "View", run: () => viewFile(app, target, options.line ?? 0, options.collection) });
     if (isMarkdown(name)) {
       items.push({
-        label: options.nativeSource ? "View source" : "View in pager",
-        run: attempt("Could not open the reader", () => viewInPager(app, target, { collection: options.collection })),
+        label: "View source",
+        run: () => openCodeFile(app, target, "view", 0, options.collection ?? "files"),
       });
     }
   }
@@ -231,7 +221,6 @@ export function fileMenu(
     heading?: boolean;
     line?: number;
     collection?: ReaderCollection;
-    nativeSource?: boolean;
   } = {},
 ): MenuItem[] {
   const path = checkoutPath(target.scope.root, target.path);
@@ -288,7 +277,6 @@ export function readerRowMenu(
   options: {
     line?: number;
     collection?: ReaderCollection;
-    nativeSource?: boolean;
   } = {},
 ): MenuItem[] {
   const items: MenuItem[] = [
@@ -305,13 +293,11 @@ function followReaders(app: AppContext, target: FileTarget, renamed?: string): v
   if (!layout) return;
   for (const { panes } of groups(layout)) {
     for (const pane of panes) {
-      const fileView =
-        pane.view === "code" || pane.view === "reader" || (pane.view === "terminal" && !!pane.props.reader);
+      const fileView = pane.view === "code" || pane.view === "reader";
       if (!fileView || pane.props.scope !== target.scope.key) continue;
       const path = pane.props.path ?? "";
       if (path !== target.path && !path.startsWith(target.path + "/")) continue;
-      if (renamed === undefined || pane.view === "terminal" || pane.props.intent === "diff")
-        app.workspace.close(pane.id);
+      if (renamed === undefined || pane.props.intent === "diff") app.workspace.close(pane.id);
       else {
         const parent = target.path.slice(0, -baseName(target.path).length);
         app.workspace.setProps(pane.id, { ...pane.props, path: parent + renamed + path.slice(target.path.length) });

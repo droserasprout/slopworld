@@ -28,7 +28,6 @@ import {
   TimerPreviewSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
-import { gitRangeDiff, gitSectionDiff, gitUntrackedDiff } from "../src/views/readers/pagerCommands";
 
 type Respond = (method: HttpMethod, url: string, body?: Uint8Array) => Promise<Uint8Array> | Uint8Array;
 
@@ -122,11 +121,8 @@ describe("Git changes", () => {
     const repo = {
       changes: new Map([[" a[1]*", create(GitFileSchema, { path: "a[1]*", status: "RM", source: "old/name" })]]),
     } as unknown as GitRepo;
-    expect(gitSectionDiff("/demo", diffPaths(repo, "a[1]*", true), true)).toContain(
-      "--cached -- ':(literal)a[1]*' ':(literal)old/name'",
-    );
+    expect(diffPaths(repo, "a[1]*", true)).toEqual(["a[1]*", "old/name"]);
     expect(diffPaths(repo, "a[1]*", false)).toEqual(["a[1]*"]);
-    expect(gitUntrackedDiff("/demo", "new file")).toContain("--no-index -- /dev/null 'new file'");
   });
 
   it("builds a Committed section whose rows only diff and fold apart from the same path unstaged", () => {
@@ -150,10 +146,7 @@ describe("Git changes", () => {
 
     const state = { changes: new Map(parent.files.map((file) => [file.path, file])) };
     expect(committedPaths(state as never, "src")).toEqual(["src", "src/old.ts"]);
-    expect(gitRangeDiff("/demo", "abc", committedPaths(state as never, "src/new.ts"))).toContain(
-      "diff --color=always 'abc' HEAD -- ':(literal)src/new.ts' ':(literal)src/old.ts'",
-    );
-    expect(gitRangeDiff("/demo", "abc", null)).toMatch(/'abc' HEAD$/);
+    expect(committedPaths(state as never, "src/new.ts")).toEqual(["src/new.ts", "src/old.ts"]);
   });
 
   it("reads the parent's line counts in the counts pass for a clean worktree ahead of it", async () => {

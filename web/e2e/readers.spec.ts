@@ -1,10 +1,8 @@
-import { appendFile, readFile, unlink, writeFile } from "node:fs/promises";
+import { readFile, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { ConfigPatchSchema, ConfigResultSchema } from "../src/protocol/gen/slopworld_pb";
-import { expect, keepSharedPreferences, type Page, runPaletteCommand, test } from "./fixtures";
+import { expect, type Page, runPaletteCommand, test } from "./fixtures";
 
-// The native Markdown and image readers.
+// The native Markdown and image readers, and CodeMirror code panes.
 
 test.beforeEach(async ({ page }) => {
   await page.goto(process.env.SLOPWORLD_E2E_URL!);
@@ -140,192 +138,17 @@ test("an open reader follows its file: reloads on change and closes when it is g
   }
 });
 
-test("a pager restarts on its changed file in the same pane", async ({ page }) => {
-  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
-  const files = page.getByRole("region", { name: "Files" });
-  const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
-  await files.locator(".browse-row").filter({ hasText: "editable.txt" }).click();
-  const pager = () =>
-    page.evaluate(() => {
-      type Pane = { id: string; view: string; props: Record<string, string> };
-      type Node = { panes?: Pane[]; children?: Node[] };
-      const app = (window as unknown as { slopApp: { workspace: { layout: { get(): Node | null } } } }).slopApp;
-      const all: Pane[] = [];
-      const walk = (node: Node | null) => {
-        if (!node) return;
-        all.push(...(node.panes ?? []));
-        node.children?.forEach(walk);
-      };
-      walk(app.workspace.layout.get());
-      const pane = all.find(
-        (entry) => entry.view === "terminal" && entry.props.intent === "view" && entry.props.path === "editable.txt",
-      );
-      return pane ? `${pane.id} ${pane.props.session}` : "";
-    });
-  await expect.poll(pager, { timeout: 15_000 }).not.toBe("");
-  const [paneId, session] = (await pager()).split(" ");
-  const editFile = process.env.SLOPWORLD_E2E_EDIT_FILE!;
-  const original = await readFile(editFile);
-  const configUrl = `${process.env.SLOPWORLD_E2E_URL!}/api/config`;
-  const pagerSetting = async () =>
-    fromBinary(ConfigResultSchema, await (await page.request.get(configUrl)).body()).values?.commands?.pager ?? "";
-  const savedPager = await pagerSetting();
-  try {
-    await page.waitForTimeout(6_000);
-    await appendFile(editFile, "appended\n");
-    await expect.poll(pager, { timeout: 15_000 }).not.toBe(`${paneId} ${session}`);
-    expect((await pager()).split(" ")[0]).toBe(paneId);
-
-    const refreshed = await pager();
-    await page.keyboard.press("Control+`");
-    const palette = page.getByRole("dialog", { name: "Command palette" });
-    await palette.getByRole("textbox").fill("Settings: Appearance - Code");
-    await palette.getByText("Settings: Appearance - Code", { exact: true }).click();
-    await page.locator(".settings-page").getByRole("button", { name: "Pager", exact: true }).click();
-    await page.getByRole("menuitemcheckbox", { name: /^less$/ }).click();
-    await page.locator(".settings-page").getByRole("button", { name: "Save" }).click();
-    const offer = page.getByRole("dialog", { name: "Apply reader settings" });
-    await expect(offer).toContainText("Restart active pager and diff tabs");
-    await offer.getByRole("button", { name: "Yes" }).click();
-    await expect.poll(pager, { timeout: 15_000 }).not.toBe(refreshed);
-    expect((await pager()).split(" ")[0]).toBe(paneId);
-  } finally {
-    await writeFile(editFile, original);
-    const restored = await page.request.put(`${configUrl}/patch`, {
-      headers: { "content-type": "application/x-protobuf" },
-      data: Buffer.from(
-        toBinary(
-          ConfigPatchSchema,
-          create(ConfigPatchSchema, { values: { commands: { pager: savedPager } }, paths: ["commands.pager"] }),
-        ),
-      ),
-    });
-    expect(restored.ok(), await restored.text()).toBe(true);
-  }
-  expect(await pagerSetting()).toBe(savedPager);
-});
-
-test("stepping sessions with Alt+X from a pager pane stops no session it passes", async ({ page }) => {
-  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
-  const files = page.getByRole("region", { name: "Files" });
-  const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
-  await files.locator(".browse-row").filter({ hasText: "editable.txt" }).click();
-  await expect(page.locator(".topbar-context")).toContainText("editable.txt", { timeout: 15_000 });
-  const shown = () => page.locator(".topbar-context .topbar-name").textContent();
-  // A reader names its file in the top bar and its Open row, not its session.
-  await expect(page.locator(".topbar-context .topbar-name")).toHaveText("editable.txt");
-  await expect(page.locator(".topbar-context .topbar-mark")).toHaveClass(/reader-view/);
-  await expect(page.locator(".topbar-context")).toHaveAttribute(
-    "title",
-    /^editable\.txt\n.*\/editable\.txt\nE2E-Checkout · Main worktree\nSession: /,
-  );
-  const open = page.getByRole("tree", { name: "Agents" }).locator(".role-view.reader-view");
-  await expect(open.locator(".tree-name")).toHaveText("editable.txt");
-  const alive = (name: string) =>
-    page.evaluate((session) => {
-      const app = (
-        window as unknown as {
-          slopApp: { hub: { sessions: { get(): { name: string; runtime?: { alive: boolean } }[] } } };
-        }
-      ).slopApp;
-      return app.hub.sessions.get().find((entry) => entry.name === session)?.runtime?.alive ?? false;
-    }, name);
-  // The pager pane becomes a session pane, then steps on; the session left behind
-  // was never a reader and must keep running.
-  const pager = (await shown())!;
-  await page.keyboard.press("Alt+x");
-  await expect.poll(shown).not.toBe(pager);
-  const passed = (await shown())!;
-  await page.keyboard.press("Alt+x");
-  await expect.poll(shown).not.toBe(passed);
-  await page.waitForTimeout(2_000);
-  expect(await alive(passed)).toBe(true);
-});
-
-test("an editor outlives its pane and stops only after confirming", async ({ page }) => {
-  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
-  const files = page.getByRole("region", { name: "Files" });
-  const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
-  await files.locator(".browse-row").filter({ hasText: "editable.txt" }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
-  const session = () =>
-    page.evaluate(() => {
-      type Pane = { id: string; view: string; props: Record<string, string> };
-      type Node = { panes?: Pane[]; children?: Node[] };
-      const app = (window as unknown as { slopApp: { workspace: { layout: { get(): Node | null } } } }).slopApp;
-      const all: Pane[] = [];
-      const walk = (node: Node | null) => {
-        if (!node) return;
-        all.push(...(node.panes ?? []));
-        node.children?.forEach(walk);
-      };
-      walk(app.workspace.layout.get());
-      return all.find((entry) => entry.view === "terminal" && entry.props.intent === "edit")?.props.session ?? "";
-    });
-  await expect.poll(session, { timeout: 15_000 }).not.toBe("");
-  const name = await session();
-  const alive = () =>
-    page.evaluate((target) => {
-      const app = (
-        window as unknown as {
-          slopApp: { hub: { sessions: { get(): { name: string; runtime?: { alive: boolean } }[] } } };
-        }
-      ).slopApp;
-      return app.hub.sessions.get().find((entry) => entry.name === target)?.runtime?.alive ?? false;
-    }, name);
-  await expect.poll(alive).toBe(true);
-
-  // Closing the pane keeps the editor running and listed; middle-click asks before stopping it.
-  // Earlier specs leave a pager row for the same file; the title tells the editor apart.
-  const row = page
-    .getByRole("tree", { name: "Agents" })
-    .locator('.role-view[title*="Editor. Middle-click or Delete to stop it."]')
-    .filter({ hasText: "editable.txt" });
-  await expect(row).toHaveCount(1);
-  await runPaletteCommand(page, "Pane: Close pane");
-  await expect.poll(session).toBe("");
-  await row.click({ button: "middle" });
-  const kept = page.getByRole("dialog", { name: "Confirm" });
-  await expect(kept).toContainText("Unsaved work will be lost.");
-  await kept.getByRole("button", { name: "Cancel" }).click();
-  await expect(row).toBeVisible();
-  expect(await alive()).toBe(true);
-  // Clicking the paneless editor row gives its session a pane again.
-  await row.click();
-  await expect.poll(session).toBe(name);
-
-  await row.click({ button: "right" });
-  await expect(page.getByRole("menuitem", { name: "Close", exact: true })).toHaveCount(0);
-  await page.getByRole("menuitem", { name: "Stop editor" }).click();
-  const confirm = page.getByRole("dialog", { name: "Confirm" });
-  await expect(confirm).toContainText("Unsaved work will be lost.");
-  await confirm.getByRole("button", { name: "Confirm" }).click();
-  await expect.poll(alive).toBe(false);
-  // The daemon removes the stopped (ephemeral) editor session; its pane and row go with it.
-  await expect.poll(session).toBe("");
-  await expect(row).toHaveCount(0);
-});
-
-test("a restored reader pane whose session ended while away closes on connect", async ({ page }) => {
+test("a restored terminal pane whose session ended while away closes on connect", async ({ page }) => {
   type App = { workspace: { open(view: string, props: Record<string, string>): string; layout: { get(): unknown } } };
-  const stale = "e2e-ended-reader";
+  const stale = "e2e-ended-terminal";
   const holds = () =>
     page.evaluate((name) => {
       const app = (window as unknown as { slopApp: App }).slopApp;
       return JSON.stringify(app.workspace.layout.get() ?? null).includes(name);
     }, stale);
-  // A pager pane saved in the layout, whose session the daemon no longer lists.
+  // A terminal pane saved in the layout, whose session the daemon no longer lists.
   await page.evaluate((name) => {
-    (window as unknown as { slopApp: App }).slopApp.workspace.open("terminal", {
-      session: name,
-      reader: "files",
-      intent: "view",
-      path: "docs/ended.md",
-      label: "ended.md",
-    });
+    (window as unknown as { slopApp: App }).slopApp.workspace.open("terminal", { session: name });
   }, stale);
   expect(await holds()).toBe(true);
   await page.reload();
@@ -333,53 +156,59 @@ test("a restored reader pane whose session ended while away closes on connect", 
   await expect.poll(holds).toBe(false);
 });
 
-test("CodeMirror opens a patch and saves edits only against the file the user read", async ({ page, pageErrors }) => {
+test("a code pane views, diffs and saves edits only against the file the user read", async ({ page, pageErrors }) => {
   pageErrors.allow(/status of 400/);
-  const restore = await keepSharedPreferences(page);
+  if (!(await page.getByRole("region", { name: "Files" }).count())) await page.keyboard.press("F2");
+  const files = page.getByRole("region", { name: "Files" });
+  const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
+  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
+  const row = files.locator(".browse-row").filter({ hasText: "editable.txt" });
+  await row.click();
+  const visible = page.locator(".pane-host:not(.hidden)");
+  const editor = visible.locator(".cm-content");
+  await expect(editor).toHaveAttribute("contenteditable", "false");
+  // A reader names its file in the top bar and its Open row.
+  await expect(page.locator(".topbar-context .topbar-name")).toHaveText("editable.txt");
+  await expect(page.locator(".topbar-context .topbar-mark")).toHaveClass(/reader-view/);
+  await expect(page.locator(".topbar-context")).toHaveAttribute(
+    "title",
+    /^editable\.txt\n.*\/editable\.txt\nE2E-Checkout · Main worktree$/,
+  );
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+  await expect(editor).toHaveAttribute("contenteditable", "true");
+  const file = process.env.SLOPWORLD_E2E_EDIT_FILE!;
+  const original = await readFile(file, "utf8");
   try {
-    await runPaletteCommand(page, "Settings: Appearance - Code");
-    const settings = page.locator(".settings-page");
-    await settings.getByRole("checkbox", { name: "Use CodeMirror for View, Diff and Edit" }).check();
-    await settings.getByRole("button", { name: "Save" }).click();
-    if (!(await page.getByRole("region", { name: "Files" }).count())) await page.keyboard.press("F2");
-    const files = page.getByRole("region", { name: "Files" });
-    const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-    if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
-    const row = files.locator(".browse-row").filter({ hasText: "editable.txt" });
-    await row.click();
-    const visible = page.locator(".pane-host:not(.hidden)");
-    const editor = visible.locator(".cm-content");
+    await editor.press("Control+a");
+    await page.keyboard.insertText("saved draft");
+    await visible.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(() => readFile(file, "utf8")).toBe("saved draft");
+    await expect(visible.getByText("Unsaved changes")).toHaveCount(0);
+
+    // Closing an editor with unsaved changes asks first; Cancel keeps the draft.
+    await editor.press("Control+a");
+    await page.keyboard.insertText("new draft");
+    await runPaletteCommand(page, "Pane: Close pane");
+    const confirm = page.getByRole("dialog", { name: "Confirm" });
+    await expect(confirm).toContainText("discard unsaved changes");
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(editor).toHaveText("new draft");
+
+    await writeFile(file, "agent edit");
+    await editor.press("Control+s");
+    await expect(visible).toContainText("File changed on disk");
+    await expect(editor).toHaveText("new draft");
+    expect(await readFile(file, "utf8")).toBe("agent edit");
+    await page.keyboard.press("F3");
+    const git = page.getByRole("region", { name: "Git" });
+    const heading = git.locator(".browse-heading").filter({ hasText: "E2E-Checkout" }).first();
+    if ((await heading.getAttribute("aria-expanded")) !== "true") await heading.click();
+    const changed = git.locator(".browse-row").filter({ hasText: "editable.txt" }).first();
+    await changed.click();
+    await expect(editor).toContainText("+agent edit");
     await expect(editor).toHaveAttribute("contenteditable", "false");
-    await row.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
-    await expect(editor).toHaveAttribute("contenteditable", "true");
-    const file = process.env.SLOPWORLD_E2E_EDIT_FILE!;
-    const original = await readFile(file, "utf8");
-    try {
-      await editor.press("Control+a");
-      await page.keyboard.insertText("saved draft");
-      await visible.getByRole("button", { name: "Save", exact: true }).click();
-      await expect.poll(() => readFile(file, "utf8")).toBe("saved draft");
-      await expect(visible.getByText("Unsaved changes")).toHaveCount(0);
-      await editor.press("Control+a");
-      await page.keyboard.insertText("new draft");
-      await writeFile(file, "agent edit");
-      await editor.press("Control+s");
-      await expect(visible).toContainText("File changed on disk");
-      await expect(editor).toHaveText("new draft");
-      expect(await readFile(file, "utf8")).toBe("agent edit");
-      await page.keyboard.press("F3");
-      const git = page.getByRole("region", { name: "Git" });
-      const heading = git.locator(".browse-heading").filter({ hasText: "E2E-Checkout" }).first();
-      if ((await heading.getAttribute("aria-expanded")) !== "true") await heading.click();
-      const changed = git.locator(".browse-row").filter({ hasText: "editable.txt" }).first();
-      await changed.click();
-      await expect(editor).toContainText("+agent edit");
-      await expect(editor).toHaveAttribute("contenteditable", "false");
-    } finally {
-      await writeFile(file, original);
-    }
   } finally {
-    await restore();
+    await writeFile(file, original);
   }
 });

@@ -31,13 +31,8 @@ import {
 
 export function sessionRole(session: SessionView): SessionRole {
   if (session.worker?.enabled) return "worker";
-  if (session.ephemeral && (!session.host || session.intent || session.launch?.cmd)) return "errand";
+  if (session.ephemeral && (!session.host || session.launch?.cmd)) return "errand";
   return session.host ? "shell" : "agent";
-}
-
-/** Reader sessions (view, edit, diff) are open files, never tree rows. */
-export function isReaderSession(session: SessionView): boolean {
-  return session.intent === "view" || session.intent === "edit" || session.intent === "diff" || !!session.reader?.path;
 }
 
 function isConfiguredAgent(session: SessionView): boolean {
@@ -99,9 +94,7 @@ export function agentTree({
   visible = () => true,
   projectVisible = () => true,
 }: AgentTreeInput): TreeNode[] {
-  const rows = sessions.filter(
-    (session) => projectVisible(session.project, session.ephemeral) && !isReaderSession(session),
-  );
+  const rows = sessions.filter((session) => projectVisible(session.project, session.ephemeral));
   const byName = new Map(rows.map((session) => [session.name, session]));
   const shown = new Set(rows.filter((s) => s.worker?.enabled !== true && visible(s)).map((s) => s.name));
 
@@ -182,20 +175,17 @@ export function agentTree({
 /** Views that appear as open-file rows, and their preview collection. */
 export function viewCollection(view: string, props: Readonly<Record<string, string>>): string | null {
   if (view === "reader" || view === "code") return props.source === "search" ? "search" : "files";
-  // Host pager, editor and diff terminals (`views/readers/hostReaders.ts`).
-  if (view === "terminal" && props.reader) return props.reader === "search" ? "search" : "files";
   return null;
 }
 
 /** Pane nodes in workspace order: groups left to right, panes in order. Terminals
- *  are session rows, so they are left out unless they hold a host reader.
- *  `filesOnly` keeps preview-slot views. */
+ *  are session rows, so they are left out. `filesOnly` keeps preview-slot views. */
 export function openViewNodes(layout: LayoutNode | null, filesOnly = true): ViewNode[] {
   if (!layout) return [];
   const nodes: ViewNode[] = [];
   for (const group of groups(layout)) {
     for (const pane of group.panes) {
-      if (pane.view === "terminal" && !pane.props.reader) continue;
+      if (pane.view === "terminal") continue;
       const collection = viewCollection(pane.view, pane.props);
       if (filesOnly && !collection) continue;
       nodes.push({
@@ -214,49 +204,14 @@ export function openViewNodes(layout: LayoutNode | null, filesOnly = true): View
   return nodes;
 }
 
-/** Pane props for an editor session, as `hostReaders.launch` opened it. */
-function editorPaneProps(session: SessionView): Record<string, string> {
-  const reader = session.reader;
-  return {
-    session: session.name,
-    reader: "files",
-    intent: "edit",
-    scope: reader?.scope ?? "",
-    key: reader?.key ?? "",
-    path: reader?.key ?? "",
-    line: reader?.line ? String(reader.line) : "",
-    label: session.label,
-    pinned: "1",
-  };
-}
-
-/**
- * The Open section: every non-terminal pane, shown above the sessions. Editors are
- * listed from their sessions: an editor outlives its
- * pane, so one without a pane stays here (with no pane id) until it is stopped.
- */
-function openSection(layout: LayoutNode | null, sessions: readonly SessionView[] = []): SectionNode | null {
+/** The Open section: every non-terminal pane, shown above the sessions. */
+function openSection(layout: LayoutNode | null): SectionNode | null {
   const children = openViewNodes(layout, false);
-  const shown = new Set(children.map(({ props }) => props.session).filter(Boolean));
-  for (const session of sessions) {
-    if (session.intent !== "edit" || shown.has(session.name)) continue;
-    children.push({
-      kind: "view",
-      id: viewNodeId(`editor:${session.name}`),
-      paneId: "",
-      view: "terminal",
-      props: editorPaneProps(session),
-      collection: "files",
-      pinned: true,
-      shown: false,
-      children: [],
-    });
-  }
   return children.length ? { kind: "section", id: OPEN_SECTION, label: "Open", children } : null;
 }
 
 /** The whole workspace tree: open panes, then sessions and projects. */
 export function workspaceTree(layout: LayoutNode | null, agents: AgentTreeInput): TreeNode[] {
-  const open = openSection(layout, agents.sessions);
+  const open = openSection(layout);
   return [...(open ? [open] : []), ...agentTree(agents)];
 }

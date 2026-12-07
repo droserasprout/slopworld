@@ -2,7 +2,7 @@
 //! handlers; GTK's chooser can also offer unrelated installed apps. GTK is optional:
 //! the portal is the fallback when the host cannot start it.
 
-import { quote } from "../readers/pagerCommands";
+import { quote } from "./fileActionCommands";
 
 const GTK_CHOOSER = `
 import os

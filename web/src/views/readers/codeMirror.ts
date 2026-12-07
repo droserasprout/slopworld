@@ -1,40 +1,39 @@
 //! The lazily loaded CodeMirror widget. File I/O and pane lifetime belong to CodeView.
 
-import { HighlightStyle, LanguageDescription, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
-import { languages } from "@codemirror/language-data";
+import { StreamLanguage, syntaxHighlighting } from "@codemirror/language";
 import { diff } from "@codemirror/legacy-modes/mode/diff";
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
-import { tags } from "@lezer/highlight";
 import { basicSetup } from "codemirror";
-import { baseName } from "../../app/services/files";
+import { codeHighlighter, findLanguage } from "./codeHighlight";
 
-const colors = syntaxHighlighting(
-  HighlightStyle.define([
-    { tag: [tags.keyword, tags.operatorKeyword], color: "var(--accent-2)" },
-    { tag: [tags.string, tags.inserted], color: "var(--accent)" },
-    { tag: [tags.number, tags.bool, tags.literal], color: "var(--warning)" },
-    { tag: [tags.typeName, tags.function(tags.variableName), tags.heading], color: "var(--idle)" },
-    { tag: [tags.comment, tags.meta], color: "var(--fg-muted)" },
-    { tag: [tags.deleted, tags.invalid], color: "var(--danger)" },
-  ]),
-);
+/**
+ * The one separator CodeMirror splits and joins on. With it set, other line breaks stay
+ * characters of their line, so a file with mixed endings saves back byte for byte.
+ */
+export function lineSeparatorOf(text: string): "\r\n" | "\n" {
+  return text.includes("\r\n") && !/(?<!\r)\n/.test(text) ? "\r\n" : "\n";
+}
 
-export function mountCode(
-  parent: HTMLElement,
-  original: string,
-  path: string,
-  intent: string,
-  changed: () => void,
-  save: () => void,
-) {
+export interface CodeOptions {
+  readonly text: string;
+  readonly path: string;
+  readonly intent: string;
+  readonly changed?: () => void;
+  readonly save?: () => void;
+  /** Restore a reloaded file's scroll position. */
+  readonly scrollTop?: number;
+}
+
+export function mountCode(parent: HTMLElement, options: CodeOptions) {
+  const { text, path, intent } = options;
   const editable = intent === "edit";
   const language = new Compartment();
   const view = new EditorView({
     parent,
-    doc: original,
+    doc: text,
     extensions: [
-      EditorState.lineSeparator.of(original.includes("\r\n") && !/(?<!\r)\n/.test(original) ? "\r\n" : "\n"),
+      EditorState.lineSeparator.of(lineSeparatorOf(text)),
       EditorState.readOnly.of(!editable),
       EditorView.editable.of(editable),
       EditorView.contentAttributes.of({ "aria-label": path || "Git diff", tabindex: "0" }),
@@ -42,21 +41,27 @@ export function mountCode(
         {
           key: "Mod-s",
           run: () => {
-            if (editable) save();
+            if (editable) options.save?.();
             return true;
           },
         },
       ]),
       basicSetup,
-      colors,
+      syntaxHighlighting(codeHighlighter),
       language.of(intent === "diff" ? StreamLanguage.define(diff) : []),
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) changed();
+        if (update.docChanged) options.changed?.();
       }),
     ],
   });
   let alive = true;
-  const syntax = intent === "diff" ? undefined : LanguageDescription.matchFilename(languages, baseName(path));
+  if (options.scrollTop) {
+    const top = options.scrollTop;
+    requestAnimationFrame(() => {
+      if (alive) view.scrollDOM.scrollTop = top;
+    });
+  }
+  const syntax = intent === "diff" ? null : findLanguage({ path });
   if (syntax)
     void syntax
       .load()
@@ -66,6 +71,7 @@ export function mountCode(
       .catch(() => {});
   return {
     text: () => view.state.sliceDoc(),
+    scrollTop: () => view.scrollDOM.scrollTop,
     jump(line: number) {
       if (!Number.isSafeInteger(line) || line < 1) return;
       const anchor = view.state.doc.line(Math.min(line, view.state.doc.lines)).from;

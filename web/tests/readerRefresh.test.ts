@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readerRevisions, watchReaderFiles } from "../src/views/readers/readerRefresh";
 import { findPane } from "../src/workspace/layout";
-import { fakeApp, pagerProps } from "./fake-app";
+import { fakeApp } from "./fake-app";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -62,16 +62,18 @@ describe("reader file refresh (watchReaderFiles)", () => {
     fake.stop();
   });
 
-  it("a failed pager restart keeps the old stamp so the next sweep retries", async () => {
-    const { workspace, stat, tools, stop } = await setup();
-    workspace.open("terminal", pagerProps("pager-1"));
+  it("reloads code views on a changed stamp but leaves editors and diffs alone", async () => {
+    const { workspace, stat, stop } = await setup();
+    const view = workspace.open("code", { scope: "k", path: "a.ts", intent: "view" });
+    const edit = workspace.open("code", { scope: "k", path: "b.ts", intent: "edit" });
+    const diff = workspace.open("code", { scope: "k", path: "c.ts", intent: "diff" });
     await sweep();
     stat.mockResolvedValue({ isFile: true, stamp: "2" });
-    tools.mockRejectedValue(new Error("daemon busy"));
     await sweep();
-    expect(tools).toHaveBeenCalledTimes(1);
-    await sweep();
-    expect(tools).toHaveBeenCalledTimes(2);
+    expect(readerRevisions.get().get(view)).toBe(1);
+    expect(readerRevisions.get().has(edit)).toBe(false);
+    expect(readerRevisions.get().has(diff)).toBe(false);
+    expect(stat.mock.calls.map(([target]) => target.path)).not.toContain("b.ts");
     stop();
   });
 

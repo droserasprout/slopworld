@@ -76,7 +76,7 @@ export function TopBarContext() {
         shown: true,
         children: [],
       };
-      openMenu(event.clientX, event.clientY, viewMenuItems(app, node, status.title));
+      openMenu(event.clientX, event.clientY, viewMenuItems(app, node));
       return;
     }
     if (current.view === "terminal") {

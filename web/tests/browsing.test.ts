@@ -15,7 +15,7 @@ import {
   WorktreesReplySchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
-import { fileActionCommand } from "../src/views/readers/pagerCommands";
+import { fileActionCommand } from "../src/views/files/fileActionCommands";
 import "../src/sidebar/index";
 import { sidebarTabs } from "../src/sidebar/registry";
 import { flatten, sessionOrder } from "../src/sidebar/tree/nodes";

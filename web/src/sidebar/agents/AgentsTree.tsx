@@ -9,7 +9,6 @@ import { visibleAgentState } from "../../app/services/sessions";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import { Status } from "../../ui/kit/Fields";
 import { type MenuItem, openMenu, openMenuUnder } from "../../ui/kit/overlay";
-import { confirmDialog } from "../../ui/kit/prompts";
 import { useValue } from "../../ui/reactive";
 import { openHostShell } from "../../views/agents/SessionDialogs";
 import {
@@ -18,7 +17,6 @@ import {
   removeSession,
   sessionMenuItems,
 } from "../../views/agents/sessionActions";
-import { runSessionAction } from "../../views/agents/sessionUi";
 import { openWorkerDialog } from "../../views/agents/TaskDialogs";
 import { readerRowMenu } from "../../views/files/FileMenu";
 import { deleteProjectDialog, editProject } from "../../views/projects/ProjectsView";
@@ -555,65 +553,33 @@ function SectionHead(props: { row: FlatRow; node: SectionNode; cursor: boolean; 
   );
 }
 
-/** An editor outlives its pane and holds unsaved work: it ends only through Stop editor's confirmation. */
-function isEditor(node: ViewNode): boolean {
-  return node.view === "terminal" && node.props.intent === "edit";
-}
-
-/** Focus a row's pane; an editor listed without one gets a new pane on its session. */
+/** Focus a row's pane, or open one for a row listed without a pane. */
 function showView(app: AppContext, node: ViewNode): void {
   if (node.paneId) app.workspace.focus(node.paneId);
   else app.workspace.open(node.view, { ...node.props });
 }
 
-/** Close a pane; an editor instead asks to stop its session. */
+/** Close a pane; an editor with unsaved changes asks first (`Workspace.closeGuards`). */
 function dismissView(app: AppContext, node: ViewNode): void {
-  if (isEditor(node)) {
-    const session = app.hub.sessions.get().find(({ name }) => name === node.props.session);
-    if (session?.runtime?.alive) confirmStopEditor(app, session, node.props.path || node.props.session || "");
-  } else if (node.paneId) app.workspace.close(node.paneId);
-}
-
-function confirmStopEditor(app: AppContext, session: SessionView, file: string): void {
-  confirmDialog(
-    `Stop editor for '${file}'? Unsaved work will be lost.`,
-    () => runSessionAction(app, session, "stop"),
-    true,
-  );
+  if (node.paneId) app.workspace.close(node.paneId);
 }
 
 /** A file or pane row's menu, also opened from the top bar. */
-export function viewMenuItems(app: AppContext, node: ViewNode, title: string): MenuItem[] {
-  const editor = isEditor(node);
+export function viewMenuItems(app: AppContext, node: ViewNode): MenuItem[] {
   const preview = node.collection !== null && !node.pinned;
   const dismiss = () => dismissView(app, node);
   const scope = app.services.projects.knownScopes.get().find(({ key }) => key === node.props.scope);
-  const isFileView =
-    node.view === "code" || node.view === "reader" || (node.view === "terminal" && !!node.props.reader);
-  /** Session controls after the file actions. */
-  const sessionTail = (): MenuItem[] => {
-    if (!editor) {
-      return [
-        ...(preview ? [{ label: "Keep open", run: () => pinFileView(app, node.paneId) }] : []),
-        { label: "Close", run: dismiss },
-      ];
-    }
-    const session = app.hub.sessions.get().find(({ name }) => name === node.props.session);
-    const items: MenuItem[] = [{ label: "Terminal", run: () => showView(app, node) }];
-    if (!session) return items;
-    if (session.runtime?.alive) {
-      items.push({ label: "Stop editor", run: () => confirmStopEditor(app, session, node.props.path || title) });
-    } else items.push({ label: "Start", run: () => runSessionAction(app, session, "start") });
-    return items;
-  };
+  const isFileView = node.view === "code" || node.view === "reader";
+  const paneTail = (): MenuItem[] => [
+    ...(preview ? [{ label: "Keep open", run: () => pinFileView(app, node.paneId) }] : []),
+    { label: "Close", run: dismiss },
+  ];
   if (isFileView && scope && node.props.path) {
     const line = Number(node.props.line) || undefined;
     const collection = node.collection === "search" ? "search" : "files";
-    // A native Markdown preview offers its source in the pager.
-    const nativeSource = node.view === "reader";
-    const items = readerRowMenu(app, { scope, path: node.props.path }, { line, collection, nativeSource });
+    const items = readerRowMenu(app, { scope, path: node.props.path }, { line, collection });
     if (items.length) items.push({ label: "", separator: true });
-    return [...items, ...sessionTail()];
+    return [...items, ...paneTail()];
   }
   return [
     { label: "Show", run: () => showView(app, node) },
@@ -640,16 +606,14 @@ function ViewRow(props: { node: ViewNode; current: boolean; cursor: boolean; onP
   };
   const title = () => reader()?.title ?? definition()?.title(props.node.props) ?? props.node.view;
   const preview = () => props.node.collection !== null && !props.node.pinned;
-  /** Native readers and host pager/editor terminals name a checkout file. */
-  const isFileView = () =>
-    props.node.view === "reader" || (props.node.view === "terminal" && !!props.node.props.reader);
+  /** Code panes and native readers name a checkout file. */
+  const isFileView = () => props.node.view === "code" || props.node.view === "reader";
   const context = () => {
     if (!isFileView()) return "";
     return scopes().find(({ key }) => key === props.node.props.scope)?.label ?? "";
   };
-  const editor = () => isEditor(props.node);
   const dismiss = () => dismissView(app, props.node);
-  const menu = (x: number, y: number) => openMenu(x, y, viewMenuItems(app, props.node, title()));
+  const menu = (x: number, y: number) => openMenu(x, y, viewMenuItems(app, props.node));
   return (
     <li
       id={rowDomId(props.node.id)}
@@ -662,13 +626,11 @@ function ViewRow(props: { node: ViewNode; current: boolean; cursor: boolean; onP
         { preview: preview(), shown: props.node.shown, current: props.current, cursor: props.cursor },
       ]}
       title={`${reader()?.tooltip ?? definition()?.tooltip?.(props.node.props) ?? title()}${
-        editor()
-          ? "\n\nEditor. Middle-click or Delete to stop it."
-          : props.node.collection
-            ? props.node.pinned
-              ? "\n\nPinned. Middle-click to close."
-              : "\n\nPreview. Double-click to keep it open. Middle-click to close."
-            : ""
+        props.node.collection
+          ? props.node.pinned
+            ? "\n\nPinned. Middle-click to close."
+            : "\n\nPreview. Double-click to keep it open. Middle-click to close."
+          : ""
       }`}
       onClick={() => {
         props.onPick();
@@ -700,19 +662,17 @@ function ViewRow(props: { node: ViewNode; current: boolean; cursor: boolean; onP
           <span class="tree-context">{context()}</span>
         </Show>
       </span>
-      <Show when={!editor()}>
-        <button
-          type="button"
-          class="agent-more"
-          aria-label={`Close ${title()}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            dismiss();
-          }}
-        >
-          <Icon slot="cross" />
-        </button>
-      </Show>
+      <button
+        type="button"
+        class="agent-more"
+        aria-label={`Close ${title()}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          dismiss();
+        }}
+      >
+        <Icon slot="cross" />
+      </button>
     </li>
   );
 }

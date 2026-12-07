@@ -1,8 +1,8 @@
 //! What a reader pane shows of its file, shared by its Open row and the top bar.
 //!
 //! Captured reader props own the file identity; the session's label and live title
-//! never name it. A reader is a host pager, editor or diff terminal
-//! (`hostReaders.ts`) or a native Markdown/image reader (`ReaderView.tsx`).
+//! never name it. A reader is a CodeMirror view, editor or diff pane (`CodeView.tsx`)
+//! or a native Markdown/image reader (`ReaderView.tsx`).
 
 import type { BrowseScope } from "../../app/services/projects";
 import type { IconSlot } from "../../ui/icons/glyphs";
@@ -28,11 +28,7 @@ const join = (separator: string, ...parts: (string | undefined)[]) => parts.filt
 /** The reader action of a pane, or null for panes that are not file readers. */
 export function readerAction(view: string, props: Readonly<Record<string, string>>): ReaderAction | null {
   if (view === "code") return props.intent === "edit" || props.intent === "diff" ? props.intent : "view";
-  if (view === "reader") return "view";
-  if (view !== "terminal" || !props.reader) return null;
-  if (props.intent === "edit") return "edit";
-  if (props.intent === "diff") return "diff";
-  return "view";
+  return view === "reader" ? "view" : null;
 }
 
 /**
@@ -63,7 +59,7 @@ export function readerStatus(
       : name(relative) || (action === "edit" ? "Editor" : "File viewer");
   const context = action === "diff" ? checkout : join(" · ", checkout, relative);
   const absolute = scope && relative ? `${scope.root.replace(/\/+$/, "")}/${relative}` : (scope?.root ?? relative);
-  // Native readers show what they render; host readers show their action.
+  // Native readers show what they render; code panes show their action.
   const icon: IconSlot =
     view === "reader"
       ? isImage(title)

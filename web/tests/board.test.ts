@@ -151,7 +151,6 @@ describe("assignees and labels", () => {
       session({ name: "depot-zsh", host: true }),
       session({ name: "2c397e31cff0911d", host: true, ephemeral: true, launch: { cmd: "make" } }),
       session({ name: "Spotify-device", ephemeral: true }),
-      session({ name: "notes", intent: "view" }),
     ]);
     expect(choices.map((choice) => choice.label)).toEqual(["Unassigned", "You", "Agent · infra-ol", "Worker · w2"]);
   });

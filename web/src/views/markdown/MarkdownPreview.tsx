@@ -6,8 +6,6 @@ import { type AppContext, useApp } from "../../app/context";
 import { type FileTarget, isImage } from "../../app/services/files";
 import { describeError } from "../../protocol/wire";
 import { openUrl } from "../../terminal/links";
-import { parseLine } from "../../terminal/sgr";
-import { css, defaultTheme } from "../../terminal/theme";
 import { showNotice } from "../../ui/kit/notice";
 import { canView } from "../files/fileTypes";
 import { imageUrl } from "../readers/ReaderImage";
@@ -21,13 +19,10 @@ const ID_PREFIX = "user-content-";
 /** Checkout images loading at once. */
 const IMAGE_CONCURRENCY = 2;
 
-export type CodeHighlighter = (code: string, language: string) => Promise<string | undefined>;
-
 interface PreviewProps {
   text: string;
   target: FileTarget;
   source: string;
-  highlight?: CodeHighlighter;
 }
 
 export function MarkdownPreview(props: PreviewProps) {
@@ -36,15 +31,8 @@ export function MarkdownPreview(props: PreviewProps) {
 
   let stopImages: (() => void) | undefined;
   let stopCode: (() => void) | undefined;
-  // Newest highlighter from its effect's compute; `built` once a document exists.
-  let highlighter: CodeHighlighter | undefined;
-  let built = false;
-  const paintCode = () => {
-    stopCode?.();
-    stopCode = highlighter ? highlightCode(root, highlighter) : undefined;
-  };
   // The document is rebuilt only when its text or place changes: a rebuild drops the
-  // reader's selection and scroll, so a new highlighter only recolours the fences.
+  // reader's selection and scroll.
   createEffect(
     () => [props.text, props.target, props.target.scope.key, props.target.path] as const,
     ([text, target]) => {
@@ -53,15 +41,7 @@ export function MarkdownPreview(props: PreviewProps) {
       root.replaceChildren(sanitizeMarkdown(renderMarkdown(text)));
       drawTasks(root);
       stopImages = loadImages(app, root, target);
-      paintCode();
-      built = true;
-    },
-  );
-  createEffect(
-    () => props.highlight,
-    (highlight) => {
-      highlighter = highlight;
-      if (built) paintCode();
+      stopCode = highlightCode(root);
     },
   );
 
@@ -195,36 +175,24 @@ function loadImages(app: AppContext, root: HTMLElement, target: FileTarget): () 
   };
 }
 
-/** Color fenced blocks that name a language with the daemon's highlighter. */
-function highlightCode(root: HTMLElement, highlight: CodeHighlighter): () => void {
+/** Color fenced blocks that name a language, with the code panes' grammars and colors. */
+function highlightCode(root: HTMLElement): () => void {
   let live = true;
-  for (const block of root.querySelectorAll<HTMLElement>("pre[data-lang] > code")) {
-    const language = block.parentElement!.dataset.lang!;
-    const code = block.textContent ?? "";
-    void highlight(code.replace(/\n$/, ""), language).then(
-      (colored) => {
-        if (!live || !colored) return;
-        const lines = colored.split(/\r?\n/).map((line) => parseLine(line, defaultTheme));
-        // A highlighter that changed the text is ignored, as the source reader does.
-        if (lines.map((runs) => runs.map((run) => run.text).join("")).join("\n") !== code.replace(/\n$/, "")) return;
-        const fragment = document.createDocumentFragment();
-        lines.forEach((runs, index) => {
-          for (const run of runs) {
-            const span = document.createElement("span");
-            span.textContent = run.text;
-            if (run.fg !== defaultTheme.fg) span.style.color = css(run.fg);
-            if (run.bold) span.style.fontWeight = "bold";
-            fragment.append(span);
-          }
-          if (index < lines.length - 1) fragment.append("\n");
-        });
-        block.replaceChildren(fragment);
-      },
-      () => {
-        /* uncolored code is still readable */
-      },
-    );
-  }
+  const blocks = [...root.querySelectorAll<HTMLElement>("pre[data-lang] > code")];
+  if (blocks.length)
+    void import("../readers/codeHighlight").then(({ highlightFence }) => {
+      for (const block of blocks) {
+        const code = (block.textContent ?? "").replace(/\n$/, "");
+        void highlightFence(code, block.parentElement!.dataset.lang!).then(
+          (colored) => {
+            if (live && colored) block.replaceChildren(colored);
+          },
+          () => {
+            /* uncolored code is still readable */
+          },
+        );
+      }
+    });
   return () => {
     live = false;
   };

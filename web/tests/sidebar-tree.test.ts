@@ -101,11 +101,6 @@ describe("sidebar tree policy", () => {
     expect(picture(flatten(roots, new Set()))).toEqual(["#p 0/1", "w1"]);
   });
 
-  it("leaves reader sessions out of the tree", () => {
-    const roots = tree([session({ name: "view-1", project: "p", host: true, ephemeral: true, intent: "view" })]);
-    expect(picture(flatten(roots, new Set()))).toEqual([]);
-  });
-
   it("folds by node id and keeps fold state across regrouping", () => {
     const sessions = [
       session({ name: "a", project: "p" }),
@@ -137,11 +132,10 @@ describe("sidebar tree policy", () => {
 });
 
 describe("open views", () => {
-  it("lists file readers and host reader terminals in pane order with collections and pins", () => {
+  it("lists file readers and code panes in pane order with collections and pins", () => {
     const reader = pane("reader", { scope: "s", path: "a.ts", source: "files", pinned: "1" });
     const search = pane("reader", { scope: "s", path: "b.ts", source: "search" });
-    // Pager, editor and diff sessions are terminals that name their collection.
-    const diff = pane("terminal", { session: "diff-a", reader: "files", intent: "diff", scope: "s", path: "a.ts" });
+    const diff = pane("code", { source: "files", intent: "diff", scope: "s", path: "a.ts" });
     const terminal = pane("terminal", { session: "x" });
     let layout: LayoutNode = group([terminal, reader]);
     layout = splitBeside(layout, terminal.id, search, "right");
@@ -178,39 +172,6 @@ describe("workspace tree", () => {
     // Folding the section hides its rows; no panes means no section at all.
     expect(picture(flatten(roots, new Set(["section:open"])))).toEqual(["[Open]", "#p 0/1", "x"]);
     expect(workspaceTree(group([terminal]), { sessions: [], projects: [] })).toEqual([]);
-  });
-
-  it("keeps an editor without a pane in the Open section, as its session outlives the pane", () => {
-    const editor = session({ name: "edit-1", host: true, ephemeral: true, intent: "edit" });
-    editor.reader = {
-      $typeName: "slopworld.SessionReaderView",
-      path: "/c/a.ts",
-      key: "a.ts",
-      scope: "s",
-      pinned: true,
-      line: 4,
-    };
-    const shown = pane("terminal", { session: "edit-1", reader: "files", intent: "edit" });
-    // With its pane open, the pane is the row; it is not listed twice.
-    const withPane = workspaceTree(group([shown]), { sessions: [editor], projects: [] });
-    expect(picture(flatten(withPane, new Set()))).toEqual(["[Open]", `pane:${shown.id}`]);
-    // Closing the pane leaves a row that reopens the editor's terminal.
-    const roots = workspaceTree(null, { sessions: [editor], projects: [] });
-    const node = roots[0]!.children[0]!;
-    expect(node.kind === "view" && [node.paneId, node.props]).toEqual([
-      "",
-      {
-        session: "edit-1",
-        reader: "files",
-        intent: "edit",
-        scope: "s",
-        key: "a.ts",
-        path: "a.ts",
-        line: "4",
-        label: "",
-        pinned: "1",
-      },
-    ]);
   });
 });
 
@@ -264,12 +225,13 @@ describe("preview slots", () => {
     expect(read("b.ts")).toBe(first);
     expect(files()).toEqual(["files:b.ts"]);
 
-    // A pager diff shares the Files collection and takes over the same slot.
-    openFileView(app, "terminal", { session: "diff-c", reader: "files", intent: "diff", scope: "s", path: "c.ts" }, [
-      "session",
+    // A diff shares the Files collection and takes over the same slot.
+    openFileView(app, "code", { source: "files", intent: "diff", scope: "s", path: "c.ts", patch: "{}" }, [
+      "scope",
+      "patch",
     ]);
     expect(files()).toEqual(["files:c.ts"]);
-    expect(workspace.focusedPane()?.view).toBe("terminal");
+    expect(workspace.focusedPane()?.view).toBe("code");
 
     // Search keeps its own preview.
     read("d.ts", "search");

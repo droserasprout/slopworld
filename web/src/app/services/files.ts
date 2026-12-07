@@ -3,8 +3,7 @@
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
 import { Value } from "../../hub/value";
-import type { BrowseResult, HighlightThemes } from "../../protocol/gen/slopworld_pb";
-import type { RequestOf } from "../../protocol/rpc";
+import type { BrowseResult } from "../../protocol/gen/slopworld_pb";
 import { FoldState } from "../../sidebar/browse/checkouts";
 import type { BrowseScope, ProjectsService } from "./projects";
 
@@ -49,14 +48,12 @@ export class FilesService {
   readonly folds = new FoldState();
   /** The row Files should show and highlight (`FilesView.FocusPath`). */
   readonly focus = new Value<{ readonly scope: string; readonly path: string } | null>(null);
-  readonly themes: Resource<HighlightThemes>;
   readonly #listings = new Map<string, TreeListing>();
 
   constructor(
     readonly hub: Hub,
     readonly projects: ProjectsService,
   ) {
-    this.themes = new Resource(hub, { load: (hub) => hub.call("highlightThemes", "GET") });
     this.listingOptions.subscribe(() => this.refresh());
     this.projects.scopes.subscribe(() => this.refresh());
   }
@@ -180,14 +177,6 @@ export class FilesService {
   async image(target: FileTarget): Promise<Uint8Array> {
     const { current, path } = this.#path(target);
     return this.hub.call("image", "GET", { query: { path, root: current.root } }).then((reply) => reply.data);
-  }
-
-  highlightThemes(command: string): Promise<HighlightThemes> {
-    return this.hub.call("highlightThemes", "GET", { query: { command } });
-  }
-
-  highlight(body: RequestOf<"highlight", "POST">): Promise<string> {
-    return this.hub.call("highlight", "POST", { body }).then((reply) => reply.text);
   }
 
   async mutate(
