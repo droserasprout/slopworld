@@ -65,8 +65,10 @@ impl Phases {
     }
 }
 
-/// Time `operation` as `phase` of the current request, if any.
+/// Time `operation` as `phase` of the current request, if any. The operation is boxed so
+/// wrapping a large future, such as a reload, does not grow every caller's future.
 pub(crate) async fn measure<F: Future>(phase: Phase, operation: F) -> F::Output {
+    let operation = Box::pin(operation);
     let Ok(phases) = CURRENT.try_with(Arc::clone) else {
         return operation.await;
     };
