@@ -15,6 +15,13 @@ pub fn run() -> anyhow::Result<()> {
     tauri::Builder::default()
         .manage(daemon::Bridge::new()?)
         .manage(window::IdleInhibitor::default())
+        .setup(|app| {
+            use tauri::Manager;
+            if let Some(main) = app.get_webview_window("main") {
+                window::allow_notifications(&main);
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             window::window_inhibit_idle,
             window::window_open_devtools,

@@ -78,14 +78,16 @@ fn settings_choose_channels_and_disable_events() {
     let publisher = EventPublisher::new(16);
     let mut events = publisher.subscribe();
     let notifications = Notifications::new(publisher);
-    let mut settings = NotificationSettings::default();
-    settings.needs_input = NotifyChannels {
-        in_app: false,
-        os: true,
-    };
-    settings.session_died = NotifyChannels {
-        in_app: false,
-        os: false,
+    let settings = NotificationSettings {
+        needs_input: NotifyChannels {
+            in_app: false,
+            os: true,
+        },
+        session_died: NotifyChannels {
+            in_app: false,
+            os: false,
+        },
+        ..NotificationSettings::default()
     };
 
     assert!(

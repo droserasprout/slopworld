@@ -293,7 +293,9 @@ impl SessionRuntime {
         if delta.screen_changed {
             effects.screen = Some(commit_screen(l, name, previous, frame, &delta, captured_at));
         }
-        effects.notices.extend(SessionNotice::turn_end(name, l, delta.next_state));
+        effects
+            .notices
+            .extend(SessionNotice::turn_end(name, l, delta.next_state));
         effects.revived = previous.state == State::Down && delta.next_state != State::Down;
         if l.set_state(delta.next_state) {
             effects.announce = true;

@@ -65,12 +65,3 @@ function AgentFilter() {
     </SettingRow>
   );
 }
-
-export function Notifications() {
-  const c = controls();
-  return (
-    <Group title="Alerts" scope="device">
-      {c.check("device", "showAlerts", "Show alerts inside the workspace", true)}
-    </Group>
-  );
-}

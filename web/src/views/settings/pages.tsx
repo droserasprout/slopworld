@@ -14,6 +14,7 @@ import { DisplaySettings } from "./pages/display";
 import { GeneralSettings } from "./pages/general";
 import { Appearance } from "./pages/interface";
 import { Keybindings } from "./pages/keyboard";
+import { NotificationsSettings } from "./pages/notifications";
 import { ProfilesSection } from "./pages/profiles";
 import { SandboxSettings } from "./pages/sandbox";
 import { SandboxAccessSettings } from "./pages/sandboxAccess";
@@ -21,7 +22,7 @@ import { StorageSettings } from "./pages/storage";
 import { Terminal } from "./pages/terminal";
 import { UsageSettings } from "./pages/usage";
 import { WorkersSettings } from "./pages/workers";
-import { Notifications, Sidebar } from "./pages/workspace";
+import { Sidebar } from "./pages/workspace";
 
 export type PageId =
   | "general"
@@ -35,6 +36,7 @@ export type PageId =
   | "usage"
   | "agents"
   | "workers"
+  | "notifications"
   | "access"
   | "sandbox"
   | "storage"
@@ -63,12 +65,7 @@ export const settingsPages: readonly SettingsPage[] = [
     id: "workspace",
     label: "Workspace",
     parent: "appearance",
-    component: () => (
-      <>
-        <Sidebar />
-        <Notifications />
-      </>
-    ),
+    component: Sidebar,
   },
   { id: "terminal", label: "Terminal", parent: "appearance", component: Terminal },
   { id: "code", label: "Code", parent: "appearance", component: Reader },
@@ -76,6 +73,7 @@ export const settingsPages: readonly SettingsPage[] = [
   { id: "usage", label: "Usage", parent: "integrations", component: UsageSettings },
   { id: "agents", label: "Agents" },
   { id: "workers", label: "Workers", parent: "agents", component: WorkersSettings },
+  { id: "notifications", label: "Notifications", parent: "agents", component: NotificationsSettings },
   { id: "access", label: "Sandbox", component: SandboxAccessSettings },
   { id: "sandbox", label: "Presets", parent: "access", component: SandboxSettings },
   {

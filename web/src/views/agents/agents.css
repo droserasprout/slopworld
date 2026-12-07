@@ -117,3 +117,6 @@ small.agent-meta {
   color: var(--warning);
   margin-left: auto;
 }
+.agent-attention.failed {
+  color: var(--danger);
+}

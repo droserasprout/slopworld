@@ -11,6 +11,7 @@ import { FilesService } from "./services/files";
 import { GitService } from "./services/git";
 import { JukeboxService } from "./services/jukebox";
 import { LibraryService } from "./services/library";
+import { NotificationsService } from "./services/notifications";
 import { PreferencesService } from "./services/preferences";
 import { ProjectsService } from "./services/projects";
 import { SearchService } from "./services/search";
@@ -23,6 +24,7 @@ export interface Services {
   git: GitService;
   jukebox: JukeboxService;
   library: LibraryService;
+  notifications: NotificationsService;
   preferences: PreferencesService;
   projects: ProjectsService;
   files: FilesService;
@@ -42,6 +44,7 @@ export function createServices(hub: Hub): Services {
     git: new GitService(hub, projects),
     jukebox: new JukeboxService(hub),
     library: new LibraryService(hub),
+    notifications: new NotificationsService(hub),
     preferences,
     projects,
     files,

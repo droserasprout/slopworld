@@ -42,7 +42,10 @@ impl NotificationKind {
 
     /// Events that wait on the user stay until seen; completions are only shown.
     fn persistent(self) -> bool {
-        matches!(self, Self::NeedsInput | Self::TaskFailed | Self::SessionDied)
+        matches!(
+            self,
+            Self::NeedsInput | Self::TaskFailed | Self::SessionDied
+        )
     }
 }
 
@@ -141,7 +144,9 @@ impl Notifications {
             state.pending.drain(..excess);
             self.publish_pending(&state);
         }
-        self.0.events.emit(Event::Notification { notification: view });
+        self.0
+            .events
+            .emit(Event::Notification { notification: view });
         Some(id)
     }
 

@@ -38,6 +38,7 @@ import {
   type ViewNode,
 } from "../tree/nodes";
 import { workspaceTree } from "../tree/policy";
+import { AttentionMark } from "./AttentionMark";
 import { allStatuses, parseAgentStatus, processName, rowSummary } from "./agentModel";
 import { statusChoices } from "./statusChoices";
 import "./agents-tree.css";
@@ -449,11 +450,7 @@ function SessionRow(props: {
           <span class="tree-text">
             <span class="tree-line">
               <span class="tree-name">{name()}</span>
-              <Show when={session().runtime?.bell}>
-                <span class="agent-attention" title="Terminal bell" role="img" aria-label="Terminal bell">
-                  <Icon slot="bell" />
-                </span>
-              </Show>
+              <AttentionMark session={session()} />
               <Show when={age()}>
                 <span class="tree-age" title={`${stateNames[state()]} for ${age()}`}>
                   {age()}
@@ -488,6 +485,7 @@ function SessionRow(props: {
             }
           >
             <span class="tree-name">{name()}</span>
+            <AttentionMark session={session()} />
             <Show when={age()}>
               <span class="tree-age" title={`${stateNames[state()]} for ${age()}`}>
                 {age()}
@@ -509,11 +507,7 @@ function SessionRow(props: {
             <Show when={context() !== title()}>
               <span class="tree-context">{context()}</span>
             </Show>
-            <Show when={session().runtime?.bell}>
-              <span class="agent-attention" title="Terminal bell" role="img" aria-label="Terminal bell">
-                <Icon slot="bell" />
-              </span>
-            </Show>
+            <AttentionMark session={session()} />
           </span>
         </Match>
       </Switch>

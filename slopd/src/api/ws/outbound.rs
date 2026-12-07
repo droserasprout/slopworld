@@ -375,8 +375,7 @@ pub(super) async fn send_authorized(
         let ev = match ev.event() {
             // Only the most recently focused connection raises system notifications.
             Event::Notification { notification }
-                if notification.os
-                    && !tx.sessions.notifications().delivers_os(tx.connection) =>
+                if notification.os && !tx.sessions.notifications().delivers_os(tx.connection) =>
             {
                 let mut notification = notification.clone();
                 notification.os = false;

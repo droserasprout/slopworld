@@ -24,6 +24,8 @@ serde = { version = "1", features = ["derive"] }
 tauri = { version = "=2.12.6", features = ["devtools"] }
 tokio = { version = "1", features = ["sync", "time", "fs", "macros"] }
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-native-roots"] }
+# The version Tauri's webview uses, for its notification permission requests.
+webkit2gtk = "=2.0.2"
 toml = "0.8"
 url = "2"
 

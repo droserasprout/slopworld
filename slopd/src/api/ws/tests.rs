@@ -2015,12 +2015,12 @@ async fn live_intake_socket() -> (App, ClientSocket, JoinHandle<()>, JoinHandle<
         let root = running.config_authority.root_generation();
         ws_run(socket, running, Cap::Root, generation, root).await;
     });
-    // Playback follows the jukebox catalog. Drain the complete initial snapshot
-    // so the next receive belongs to the command under test, not startup audio.
+    // Drain the complete initial snapshot, which ends with pending notifications,
+    // so the next receive belongs to the command under test.
     loop {
         if matches!(
             receive(&mut client).await,
-            crate::shared::wire::event::Payload::Audio(_)
+            crate::shared::wire::event::Payload::Attention(_)
         ) {
             break;
         }
@@ -2693,7 +2693,12 @@ async fn only_the_focused_root_connection_raises_system_notifications() {
         )
         .await
     );
-    assert!(!manager.sessions.notifications().delivers_os(other.tx.connection));
+    assert!(
+        !manager
+            .sessions
+            .notifications()
+            .delivers_os(other.tx.connection)
+    );
     std::fs::remove_dir_all(manager.sessions.cfg_path().parent().unwrap()).unwrap();
 }
 

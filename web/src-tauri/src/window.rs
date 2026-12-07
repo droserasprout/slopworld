@@ -46,6 +46,26 @@ fn set_idle_inhibit(window: &tauri::WebviewWindow, enabled: bool) -> Result<(), 
     Ok(())
 }
 
+/// WebKitGTK denies web notifications unless the embedder grants the permission request.
+/// The page asks only from a click in Settings; WebKit then shows them through the
+/// desktop's notification service. Other permission requests keep WebKit's default.
+pub fn allow_notifications(window: &tauri::WebviewWindow) {
+    let granted = window.with_webview(|webview| {
+        use webkit2gtk::{NotificationPermissionRequest, PermissionRequestExt, WebViewExt};
+        webview.inner().connect_permission_request(|_, request| {
+            if request.is::<NotificationPermissionRequest>() {
+                request.allow();
+                true
+            } else {
+                false
+            }
+        });
+    });
+    if let Err(error) = granted {
+        eprintln!("slopworld: system notifications unavailable: {error}");
+    }
+}
+
 /// WebKit's inspector, for profiling the webview itself (the `devtools` feature).
 #[tauri::command]
 #[expect(

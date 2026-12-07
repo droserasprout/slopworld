@@ -145,6 +145,14 @@ async fn applying_a_frame_updates_state_screen_and_bell_events() {
     assert!(
         matches!(events.try_recv(), Ok(event) if matches!(event.event(), Event::Sessions { .. }))
     );
+    // A latched bell on an agent asks for input: it stays pending until seen.
+    assert!(
+        matches!(events.try_recv(), Ok(event) if matches!(event.event(), Event::Attention { pending } if pending.len() == 1))
+    );
+    assert!(matches!(
+        events.try_recv(),
+        Ok(event) if matches!(event.event(), Event::Notification { notification } if notification.session == "agent" && notification.persistent)
+    ));
 
     manager
         .apply_frame(

@@ -66,33 +66,10 @@ pub(super) async fn dispatch_client_msg(
     if let ClientMsg::Sub { name, row_delta } = cm {
         return handle_sub(name, row_delta, m, cap, tx, subs, admitted).await;
     }
-    // These commands only update connection state or schedule background work.
-    // They must not block intake behind an unrelated lifecycle transaction.
-    match cm {
-        ClientMsg::Unsub { name } => {
-            tx.set_row_delta(&name, false);
-            handle_unsub(name, m, tx, subs).await;
-            return true;
-        }
-        ClientMsg::Redraw { cols, rows } => {
-            handle_redraw(m, cap, cols.zip(rows));
-            return true;
-        }
-        // Notifications are root-only, like the events that carry them.
-        ClientMsg::Focus { focused } => {
-            if cap.may_create() {
-                m.sessions.notifications().focus(tx.connection, focused);
-            }
-            return true;
-        }
-        ClientMsg::Dismiss { ids, session } => {
-            if cap.may_create() {
-                m.sessions.notifications().dismiss(&ids, session.as_deref());
-            }
-            return true;
-        }
-        _ => {}
-    }
+    let cm = match handle_connection_msg(cm, m, cap, tx, subs).await {
+        Ok(()) => return true,
+        Err(cm) => cm,
+    };
     let trace = match &cm {
         ClientMsg::Keys(r) => crate::latency::InputTrace::begin(&r.trace_id),
         ClientMsg::Mouse(r) => crate::latency::InputTrace::begin(&r.trace_id),
@@ -174,6 +151,37 @@ pub(super) async fn dispatch_client_msg(
             .is_ok();
     }
     handled
+}
+
+/// Commands that only update connection state or schedule background work. They must
+/// not block intake behind an unrelated lifecycle transaction. Returns any other command.
+async fn handle_connection_msg(
+    cm: ClientMsg,
+    m: &App,
+    cap: &Cap,
+    tx: &WsTx,
+    subs: &WsSubs,
+) -> Result<(), ClientMsg> {
+    match cm {
+        ClientMsg::Unsub { name } => {
+            tx.set_row_delta(&name, false);
+            handle_unsub(name, m, tx, subs).await;
+        }
+        ClientMsg::Redraw { cols, rows } => handle_redraw(m, cap, cols.zip(rows)),
+        // Notifications are root-only, like the events that carry them.
+        ClientMsg::Focus { focused } => {
+            if cap.may_create() {
+                m.sessions.notifications().focus(tx.connection, focused);
+            }
+        }
+        ClientMsg::Dismiss { ids, session } => {
+            if cap.may_create() {
+                m.sessions.notifications().dismiss(&ids, session.as_deref());
+            }
+        }
+        other => return Err(other),
+    }
+    Ok(())
 }
 
 fn handle_redraw(m: &App, cap: &Cap, shape: Option<(u16, u16)>) {
