@@ -13,7 +13,7 @@ import type { BoardCard, ProjectBoard } from "../../protocol/gen/slopworld_pb";
 import { AgentFace } from "../../ui/faces/AgentFace";
 import { faceSeed } from "../../ui/faces/face";
 import { Icon } from "../../ui/kit/Icon";
-import { openMenuUnder } from "../../ui/kit/overlay";
+import { confirmAction, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import type { BoardDrag, DragState } from "./boardDrag";
 import { assigneeLabel, type ColumnView, checklistProgress, initials, labelHue, priorityLabel } from "./boardModel";
@@ -49,6 +49,18 @@ export function BoardLists(props: {
   const columnMenu = (anchor: HTMLElement, column: ColumnView) =>
     openMenuUnder(anchor, [
       { label: "Rename list…", run: () => setRenaming(column.id) },
+      {
+        label: "Archive all cards…",
+        disabled: props.busy || column.total === 0,
+        tip: column.total === 0 ? "The list has no cards." : undefined,
+        run: () =>
+          confirmAction(
+            "Archive list",
+            `Archive all ${column.total} cards in ${column.name}? Restore them from Archived.`,
+            "Archive cards",
+            () => void save({ action: "archive-column", column: column.id }).catch(() => {}),
+          ),
+      },
       {
         label: "Remove empty list",
         disabled: !props.admin || column.total > 0,

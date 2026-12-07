@@ -31,6 +31,7 @@ function menu(fields: Partial<CardMenuContext> = {}) {
     save: vi.fn(),
     delegate: vi.fn(),
     spawn: vi.fn(),
+    archive: vi.fn(),
     remove: vi.fn(),
     ...fields,
   } satisfies CardMenuContext;
@@ -49,8 +50,15 @@ describe("card menu", () => {
       "Priority",
       "Delegate to agent",
       "Spawn worker",
+      "Archive",
       "Delete card…",
     ]);
+  });
+
+  it("archives the card", () => {
+    const { row, context } = menu();
+    row("Archive").run!();
+    expect(context.archive).toHaveBeenCalledOnce();
   });
 
   it("only opens the card on a read-only or archived board", () => {
@@ -118,6 +126,7 @@ describe("selection menu", () => {
     busy: false,
     assignees: [{ value: "bot", label: "Agent · bot" }],
     saveAll: vi.fn(),
+    archiveAll: vi.fn(),
     removeAll: vi.fn(),
     clear: vi.fn(),
   });
@@ -130,6 +139,7 @@ describe("selection menu", () => {
       "Move to list",
       "Assign to",
       "Priority",
+      "Archive 2 cards",
       "Clear selection",
       "Delete 2 cards…",
     ]);
@@ -140,6 +150,8 @@ describe("selection menu", () => {
     expect(shown.saveAll).toHaveBeenCalledWith({ action: "move-card", column: "done" });
     (row("Assign to").children as () => { label: string; run?: () => void }[])()[0]!.run!();
     expect(shown.saveAll).toHaveBeenCalledWith({ action: "assign", text: "bot" });
+    row("Archive 2 cards").run!();
+    expect(shown.archiveAll).toHaveBeenCalledOnce();
   });
 
   it("offers deletion only to board admins", () => {

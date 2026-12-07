@@ -1,13 +1,13 @@
 //! The Board view: a Trello-style board. The toolbar picks the
 //! board (enabled boards and archives), searches cards, filters by assignee, edits
-//! the key prefix in place and deletes an archive; `BoardLists` draws the lists and
-//! `CardWindow` the open card. The pane props hold the board and the open card, so
+//! the key prefix in place and deletes an archive; `BoardLists` draws the lists,
+//! `ArchiveList` the archived cards while **Archived** is on, and `CardWindow` the open card. The pane props hold the board and the open card, so
 //! a task reader's "Open card" lands here. Moves show at once and settle when the
 //! daemon answers; a failed change shows above the board.
 
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
 import { type AppContext, useApp } from "../../app/context";
-import type { BoardChange } from "../../app/services/boards";
+import { type BoardChange, carriesArchive } from "../../app/services/boards";
 import type { BoardCard, ProjectBoard } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { Icon } from "../../ui/kit/Icon";
@@ -16,14 +16,16 @@ import { Selector } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
 import { findView } from "../../workspace/layout";
 import type { ViewDefinition, ViewProps } from "../registry";
+import { ArchiveList } from "./ArchiveList";
 import { BoardLists, InlineEntry } from "./BoardLists";
 import { BoardDrag, type DragDrop } from "./boardDrag";
 import {
-  allCards,
+  archivedCards,
   assigneeChoices,
   assigneeLabel,
   boardColumns,
   boardLabel,
+  findCard,
   type PendingMove,
   shownBoard,
 } from "./boardModel";
@@ -51,6 +53,8 @@ function BoardView(props: ViewProps) {
   const [assignee, setAssignee] = createSignal<string | null>(null);
   const [pending, setPending] = createSignal<PendingMove | null>(null);
   const [prefixing, setPrefixing] = createSignal(false);
+  /** The archived cards show in place of the lists. */
+  const [archiveOpen, setArchiveOpen] = createSignal(false);
   /** Cards picked with Ctrl-click, for the selection's right-click menu. */
   const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set());
   const toggleSelected = (id: string) =>
@@ -70,6 +74,10 @@ function BoardView(props: ViewProps) {
     () => props.visible(),
     (visible) => (visible ? service.watch() : undefined),
   );
+  createEffect(
+    () => props.visible() && archiveOpen(),
+    (shown) => (shown ? service.watchArchive() : undefined),
+  );
 
   const boards = () => catalog()?.boards ?? [];
   // A pane without a board (reopened, or a new layout) restores this device's last pick.
@@ -82,7 +90,7 @@ function BoardView(props: ViewProps) {
   const board = createMemo(() => shownBoard(boards(), props.pane.props.board, remembered()));
   const openCard = createMemo(() => {
     const id = props.pane.props.card;
-    return id ? allCards(boards()).find(({ card }) => card.id === id) : undefined;
+    return id ? findCard(boards(), id) : undefined;
   });
   const writable = () => !!catalog()?.canWrite && !board()?.archived;
   const admin = () => !!catalog()?.canAdmin;
@@ -90,6 +98,17 @@ function BoardView(props: ViewProps) {
     const current = board();
     return current ? boardColumns(current, search(), assignee(), pending()) : [];
   });
+  const archived = createMemo(() => {
+    const current = board();
+    return current && archiveOpen() ? archivedCards(current, search(), assignee()) : [];
+  });
+  /** Leaving the archive closes an archived card: the catalog stops carrying it. */
+  const toggleArchive = () => {
+    drag.cancel();
+    clearSelection();
+    if (archiveOpen() && openCard()?.card.archivedMs) closeCard();
+    setArchiveOpen(!archiveOpen());
+  };
 
   /** Switch boards (`PickBoard`): filters reset and any open card closes. */
   const pick = (id: string) => {
@@ -223,7 +242,7 @@ function BoardView(props: ViewProps) {
     () => [catalog(), props.pane.props.card ?? "", board()?.id, props.pane.id] as const,
     ([value, id, shown, pane]) => {
       if (!value || !id) return;
-      const found = allCards(value.boards).find(({ card }) => card.id === id);
+      const found = findCard(value.boards, id);
       if (!found) {
         setError("The open card was removed.");
         app.workspace.setProps(pane, { card: "" });
@@ -292,6 +311,7 @@ function BoardView(props: ViewProps) {
         save: (body) => void save(body).catch(() => {}),
         delegate: () => delegateCard(target),
         spawn: (project) => spawnCardWorker(target, project),
+        archive: () => void save({ action: "archive-card" }).catch(() => {}),
         remove: () => deleteCard(target),
       }),
     );
@@ -323,6 +343,10 @@ function BoardView(props: ViewProps) {
         busy: service.busy.get(),
         assignees: assigneeChoices(current, app.hub.sessions.get()),
         saveAll: (body) => void saveAll(body).catch(() => {}),
+        archiveAll: () =>
+          void saveAll({ action: "archive-card" })
+            .then(clearSelection)
+            .catch(() => {}),
         removeAll: () =>
           confirmAction(
             "Delete cards",
@@ -431,6 +455,15 @@ function BoardView(props: ViewProps) {
                 </Show>
               </Show>
               <span class="board-bar-spacer" />
+              <button
+                type="button"
+                class={["board-tag", "board-archive-toggle", { active: archiveOpen() }]}
+                aria-pressed={archiveOpen() ? "true" : "false"}
+                title={archiveOpen() ? "Back to the lists" : "Show archived cards"}
+                onClick={toggleArchive}
+              >
+                <Icon slot="archive" /> Archived
+              </button>
               <label class="board-search">
                 <Icon slot="search" />
                 <input
@@ -475,20 +508,35 @@ function BoardView(props: ViewProps) {
                 </div>
               )}
             </Show>
-            <BoardLists
-              board={current()}
-              columns={columns()}
-              writable={writable()}
-              admin={admin()}
-              busy={busy()}
-              drag={drag}
-              edit={edit}
-              cardMenu={cardMenu}
-              selected={selected()}
-              ref={(element) => {
-                lists = element;
-              }}
-            />
+            <Show
+              when={archiveOpen()}
+              fallback={
+                <BoardLists
+                  board={current()}
+                  columns={columns()}
+                  writable={writable()}
+                  admin={admin()}
+                  busy={busy()}
+                  drag={drag}
+                  edit={edit}
+                  cardMenu={cardMenu}
+                  selected={selected()}
+                  ref={(element) => {
+                    lists = element;
+                  }}
+                />
+              }
+            >
+              <ArchiveList
+                cards={archived()}
+                loaded={carriesArchive(catalog())}
+                filtered={!!search().trim() || assignee() !== null}
+                writable={writable()}
+                busy={busy()}
+                open={(card) => showCard(current().id, card)}
+                restore={(card) => void edit({ action: "restore-card", board: current().id, card }).catch(() => {})}
+              />
+            </Show>
             {/* Keyed by card ID: a catalog refresh updates the window instead of remounting its drafts. */}
             <Show when={openCard()?.card.id} keyed>
               {(_id) => (
@@ -496,7 +544,8 @@ function BoardView(props: ViewProps) {
                   boards={boards()}
                   board={openCard()!.board}
                   card={openCard()!.card}
-                  writable={!!catalog()?.canWrite && !openCard()!.board.archived}
+                  writable={!!catalog()?.canWrite && !openCard()!.board.archived && !openCard()!.card.archivedMs}
+                  restorable={!!catalog()?.canWrite && !openCard()!.board.archived}
                   admin={admin()}
                   busy={busy()}
                   edit={edit}

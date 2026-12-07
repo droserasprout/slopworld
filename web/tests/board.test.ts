@@ -11,12 +11,14 @@ import {
   TaskSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import {
+  archivedCards,
   assigneeChoices,
   assigneeLabel,
   boardColumns,
   boardLabel,
   cardMatches,
   checklistProgress,
+  findCard,
   initials,
   type LinkContext,
   labelHue,
@@ -291,5 +293,33 @@ describe("shown board", () => {
     expect(shown("gone", "b")).toBe("b");
     expect(shown("gone", "gone too")).toBe("a");
     expect(shownBoard([], "a", "b")).toBeUndefined();
+  });
+});
+
+describe("archived cards", () => {
+  const archived = board("b", { todo: [card("live")] });
+  archived.columns[0]!.archivedCards = [
+    card("old", { archivedMs: 1000n, title: "Fix login" }),
+    card("new", { archivedMs: 3000n, assignee: "bot" }),
+  ];
+  archived.columns.push(
+    create(BoardColumnSchema, { id: "done", name: "Done", archivedCards: [card("mid", { archivedMs: 2000n })] }),
+  );
+
+  it("lists them newest first with the list each left, through the board filters", () => {
+    expect(archivedCards(archived, "", null).map(({ column, card }) => `${column}:${card.id}`)).toEqual([
+      "todo:new",
+      "Done:mid",
+      "todo:old",
+    ]);
+    expect(ids(archivedCards(archived, "login", null).map(({ card }) => card))).toEqual(["old"]);
+    expect(ids(archivedCards(archived, "", "bot").map(({ card }) => card))).toEqual(["new"]);
+  });
+
+  it("stays off the lists, but an open card still finds them", () => {
+    expect(boardColumns(archived, "", null, null).flatMap((column) => ids(column.cards))).toEqual(["live"]);
+    expect(findCard([archived], "mid")?.card.archivedMs).toBe(2000n);
+    expect(findCard([archived], "live")?.board.id).toBe("b");
+    expect(findCard([archived], "gone")).toBeUndefined();
   });
 });

@@ -25,6 +25,7 @@ export interface CardMenuContext {
   save(body: BoardChange): void;
   delegate(): void;
   spawn(project: string): void;
+  archive(): void;
   remove(): void;
 }
 
@@ -86,6 +87,8 @@ export function cardMenuItems(context: CardMenuContext): MenuItem[] {
           tip,
           children: () => context.projects.map((name): MenuItem => ({ label: name, run: () => context.spawn(name) })),
         },
+    SEPARATOR,
+    { label: "Archive", disabled, tip, run: context.archive },
   ];
   if (context.admin) items.push(SEPARATOR, { label: "Delete card…", danger: true, disabled, tip, run: context.remove });
   return items;
@@ -100,6 +103,7 @@ export interface SelectionMenuContext {
   readonly assignees: readonly Choice[];
   /** Save one change to every selected card, one after another; the first failure stops. */
   saveAll(body: BoardChange): void;
+  archiveAll(): void;
   removeAll(): void;
   clear(): void;
 }
@@ -137,6 +141,7 @@ export function selectionMenuItems(context: SelectionMenuContext): MenuItem[] {
       children: () => choose(PRIORITIES, (priority) => ({ action: "priority", text: priority })),
     },
     SEPARATOR,
+    { label: `Archive ${count} cards`, disabled, tip, run: context.archiveAll },
     { label: "Clear selection", run: context.clear },
   ];
   if (context.admin)

@@ -921,3 +921,90 @@ button.card-link-label {
   object-fit: contain;
   box-shadow: var(--shadow);
 }
+
+/* ---- Archive ------------------------------------------------------------- */
+
+.board-archive-toggle.active {
+  color: var(--fg);
+  border-color: var(--line);
+  background: var(--surface-3);
+}
+.board-archive {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  flex-direction: column;
+}
+.board-archive-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 60rem;
+}
+.board-archive-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px 6px 4px 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  border: 1px solid var(--line);
+}
+.board-archive-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px var(--space-3);
+  padding: 6px 10px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.board-archive-open:hover .board-archive-title {
+  text-decoration: underline;
+}
+.board-archive-key {
+  color: var(--fg-faint);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.board-archive-title {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.board-archive-traits {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.board-archive-meta {
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+}
+.card-archived {
+  grid-column: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+.card-archived > span {
+  flex: 1 1 12rem;
+}

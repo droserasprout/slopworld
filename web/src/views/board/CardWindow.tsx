@@ -2,7 +2,8 @@
 //! Trello-style card window over the board: the title edited in place, the list it
 //! is in, the assignee, the description, link chips with an editor that suggests
 //! worktrees, tasks and cards, the card's feed, and the card actions (Delegate to
-//! agent, Spawn worker, Delete card). Read-only boards show the same content.
+//! agent, Spawn worker, Archive, Delete card). Read-only boards and archived cards show
+//! the same content; an archived card says when it was archived and offers Restore.
 
 import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
@@ -14,6 +15,7 @@ import { openMenuUnder } from "../../ui/kit/overlay";
 import { Selector } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
 import { CardFeed } from "../tasks/CardFeed";
+import { relativeTime } from "../tasks/feed";
 import { openTask } from "../tasks/taskActions";
 import {
   assigneeChoices,
@@ -46,7 +48,10 @@ export function CardWindow(props: {
   boards: readonly ProjectBoard[];
   board: ProjectBoard;
   card: BoardCard;
+  /** The card takes edits: the board is writable and the card is not archived. */
   writable: boolean;
+  /** An archived card can be restored: the board is writable. */
+  restorable: boolean;
   admin: boolean;
   busy: boolean;
   edit: (body: BoardChange) => Promise<void>;
@@ -113,6 +118,13 @@ export function CardWindow(props: {
       );
   };
   const remove = () => deleteCard(target());
+  /** The window closes first: an archived card leaves the board the catalog shows. */
+  const archive = () => {
+    const card = ids();
+    props.close();
+    void props.edit({ ...card, action: "archive-card" }).catch(() => {});
+  };
+  const archivedMs = () => Number(props.card.archivedMs);
 
   const activate = (link: BoardLink) => {
     if (link.kind === "card") {
@@ -198,6 +210,29 @@ export function CardWindow(props: {
           >
             <Icon slot="cross" />
           </button>
+          <Show when={archivedMs()}>
+            <div class="card-archived" role="status">
+              <Icon slot="archive" />
+              <span title={new Date(archivedMs()).toLocaleString()}>
+                Archived {relativeTime(archivedMs())}. It takes no changes until restored.
+              </span>
+              <Show when={props.restorable}>
+                <button
+                  type="button"
+                  class="btn"
+                  disabled={props.busy}
+                  onClick={() => quiet({ action: "restore-card" })}
+                >
+                  <Icon slot="refresh" /> Restore
+                </button>
+              </Show>
+              <Show when={props.restorable && props.admin}>
+                <button type="button" class="btn danger" disabled={props.busy} onClick={remove}>
+                  <Icon slot="trash" /> Delete card…
+                </button>
+              </Show>
+            </div>
+          </Show>
           <Show when={props.writable} fallback={<h2 class="card-window-title">{props.card.title}</h2>}>
             <textarea
               class="card-window-title editable"
@@ -446,6 +481,9 @@ export function CardWindow(props: {
                 onClick={(event) => spawn(event.currentTarget)}
               >
                 <Icon slot="person" /> Spawn worker
+              </button>
+              <button type="button" class="card-action" disabled={!editable()} onClick={archive}>
+                <Icon slot="archive" /> Archive
               </button>
               <Show when={props.admin}>
                 <button type="button" class="card-action danger" disabled={!editable()} onClick={remove}>

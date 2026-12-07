@@ -1,6 +1,6 @@
 //! Board rules without the view: assignee choices, the filtered board with a pending
-//! move applied until the daemon answers, card link resolution, and link labels and
-//! suggestions.
+//! move applied until the daemon answers, card link resolution, link labels and
+//! suggestions, and the archived cards a board lists.
 
 import { HOST, taskStatus, taskSummary } from "../../app/services/tasks";
 import type { BoardCard, BoardLink, ProjectBoard, SessionView, Task } from "../../protocol/gen/slopworld_pb";
@@ -164,8 +164,33 @@ export function boardColumns(
   }));
 }
 
+/** An archived card with the column it left. */
+export interface ArchivedCard {
+  readonly column: string;
+  readonly card: BoardCard;
+}
+
+/** A board's archived cards that pass the filters, most recently archived first. */
+export function archivedCards(board: ProjectBoard, search: string, assignee: string | null): ArchivedCard[] {
+  return board.columns
+    .flatMap((column) => column.archivedCards.map((card) => ({ column: column.name, card })))
+    .filter(({ card }) => cardMatches(card, search, assignee))
+    .sort((a, b) => Number(b.card.archivedMs - a.card.archivedMs));
+}
+
+/** A card by ID on the boards, or among the archived cards the catalog carries. */
+export function findCard(boards: readonly ProjectBoard[], id: string): CardRef | undefined {
+  for (const board of boards) {
+    for (const column of board.columns) {
+      const card = column.cards.find((each) => each.id === id) ?? column.archivedCards.find((each) => each.id === id);
+      if (card) return { board, card };
+    }
+  }
+  return undefined;
+}
+
 /** Every card on every board (`BoardCardLinks.Visible`). */
-export function allCards(boards: readonly ProjectBoard[]): CardRef[] {
+function allCards(boards: readonly ProjectBoard[]): CardRef[] {
   return boards.flatMap((board) => board.columns.flatMap((column) => column.cards.map((card) => ({ board, card }))));
 }
 

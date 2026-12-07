@@ -37,11 +37,32 @@ export interface PictureHold {
   release(): void;
 }
 
-/** Read the boards, keeping the held catalog when the daemon reports its revision current. */
-async function conditionalRead(hub: Hub, resource: Resource<BoardCatalog>, task?: string): Promise<BoardCatalog> {
-  const held = resource.value.get();
-  const reply = await hub.call("boards", "GET", { query: { task, since: held?.revision || undefined } });
-  return reply.unchanged && held ? held : reply;
+/** Catalogs that carry archived cards; any other catalog leaves them out. */
+const withArchive = new WeakSet<BoardCatalog>();
+
+/** Whether a catalog carries each column's `archivedCards`. */
+export function carriesArchive(catalog: BoardCatalog | null | undefined): boolean {
+  return !!catalog && withArchive.has(catalog);
+}
+
+/**
+ * Read the boards, keeping the held catalog when the daemon reports its revision current.
+ * `since` applies only to a held catalog read with the same `archived` choice.
+ */
+async function conditionalRead(
+  hub: Hub,
+  resource: Resource<BoardCatalog>,
+  task?: string,
+  archived = false,
+): Promise<BoardCatalog> {
+  const current = resource.value.get();
+  const held = current && carriesArchive(current) === archived ? current : null;
+  const reply = await hub.call("boards", "GET", {
+    query: { task, since: held?.revision || undefined, archived: archived || undefined },
+  });
+  if (reply.unchanged && held) return held;
+  if (archived) withArchive.add(reply);
+  return reply;
 }
 
 export class BoardsService {
@@ -49,13 +70,15 @@ export class BoardsService {
   readonly busy = new Value(false);
 
   #watchers = 0;
+  /** Views showing archived cards; while any is open the catalog carries them. */
+  #archiveViewers = 0;
   #stopPoll: (() => void) | undefined;
   readonly #tasks = new Map<string, TaskCards>();
 
   constructor(readonly hub: Hub) {
     this.catalog = new Resource<BoardCatalog>(hub, {
       refreshOn: ["projects"],
-      load: () => conditionalRead(hub, this.catalog),
+      load: () => conditionalRead(hub, this.catalog, undefined, this.#archiveViewers > 0),
     });
     // Attachment IDs belong to one daemon: another endpoint's pictures are not cached.
     hub.endpointIdentity?.subscribe(() => this.#dropPictures());
@@ -72,6 +95,17 @@ export class BoardsService {
       release();
       this.#watchers--;
       this.#syncPoll();
+    };
+  }
+
+  /** Carry archived cards (`archivedCards` of each column) until the returned release. */
+  watchArchive(): () => void {
+    if (this.#archiveViewers++ === 0) void this.catalog.refresh();
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      if (--this.#archiveViewers === 0) void this.catalog.refresh();
     };
   }
 
@@ -181,7 +215,9 @@ export class BoardsService {
     try {
       const result = await this.hub.call("boards", "POST", { body });
       requireConnection(this.hub, generation);
-      this.catalog.publish(result);
+      // The reply leaves archived cards out: a catalog that shows them reads again.
+      if (this.#archiveViewers || carriesArchive(this.catalog.value.get())) await this.catalog.refresh();
+      else this.catalog.publish(result);
       // The reply is the whole catalog; task readers read their own filter again.
       for (const { resource } of this.#tasks.values()) void resource.refresh();
     } catch (error) {
