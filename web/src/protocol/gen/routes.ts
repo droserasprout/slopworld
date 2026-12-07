@@ -30,8 +30,6 @@ import {
   GitPatchReqSchema,
   GitResultSchema,
   HealthSchema,
-  HighlightReqSchema,
-  HighlightThemesSchema,
   ImageResultSchema,
   JukeboxCatalogSchema,
   JukeboxLikeSchema,
@@ -49,7 +47,6 @@ import {
   ProjectPreviewReqSchema,
   ProjectPreviewResultSchema,
   ProjectsReplySchema,
-  ReaderPinnedReqSchema,
   RecognizeReqSchema,
   RecognizeResultSchema,
   RedrawReqSchema,
@@ -165,11 +162,6 @@ export const routes = {
     path: "/api/sessions/:name/label",
     scope: "scoped",
     PUT: [LabelReqSchema, AckSchema],
-  },
-  sessionReaderPinned: {
-    path: "/api/sessions/:name/reader-pinned",
-    scope: "scoped",
-    PUT: [ReaderPinnedReqSchema, AckSchema],
   },
   sessionStateReset: {
     path: "/api/sessions/:name/state/reset",
@@ -462,16 +454,6 @@ export const routes = {
     path: "/api/git/patch",
     scope: "root",
     POST: [GitPatchReqSchema, TextResultSchema],
-  },
-  highlight: {
-    path: "/api/highlight",
-    scope: "root",
-    POST: [HighlightReqSchema, TextResultSchema],
-  },
-  highlightThemes: {
-    path: "/api/highlight/themes",
-    scope: "root",
-    GET: [EmptySchema, HighlightThemesSchema],
   },
   image: {
     path: "/api/image",

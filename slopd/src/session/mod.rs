@@ -18,7 +18,6 @@ pub use launch::RunWhere;
 pub(crate) use launch::{
     ExecutionSource, HostLifetime, LaunchContent, LaunchDestination, LaunchOptions, LaunchRequest,
 };
-pub(crate) use launch::{LaunchContext, ReaderContext};
 mod title_pushes;
 mod validation;
 mod view;
@@ -30,7 +29,7 @@ mod capture;
 mod config;
 mod delivery;
 mod errands;
-pub(crate) use errands::{ErrandAllocation, PreparedErrand};
+pub(crate) use errands::PreparedErrand;
 mod host_metadata;
 mod identity;
 mod init;
@@ -67,10 +66,7 @@ pub use runtime::SessionRuntime;
 #[cfg(test)]
 pub(crate) use runtime::{test_manager, test_manager_with_socket};
 pub(crate) use view::FrameViewArgs;
-pub use view::{
-    ScreenView, SessionLaunchView, SessionReaderView, SessionRuntimeView, SessionView,
-    SessionWorkerView,
-};
+pub use view::{ScreenView, SessionLaunchView, SessionRuntimeView, SessionView, SessionWorkerView};
 
 use crate::emu::strip_sgr;
 use input::merge_input;
@@ -103,7 +99,6 @@ crate::wire_enum!(State, {
 struct Live {
     // Configuration and host-shell identity.
     cfg: SessionCfg,
-    launch: LaunchContext,
     role: SessionRole,
     // Host shells keep their last tmux cwd separately from the project's configured root.
     host_path: String,
@@ -162,7 +157,6 @@ impl Live {
     fn new(cfg: SessionCfg) -> Self {
         Self {
             cfg,
-            launch: LaunchContext::default(),
             role: SessionRole::Agent(AgentLifetime::Durable),
             host_path: String::new(),
             state: State::Down,

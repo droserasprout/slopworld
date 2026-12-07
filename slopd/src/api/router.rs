@@ -47,7 +47,6 @@ fn scoped_routes(m: App) -> Router<App> {
         .route(routes::SESSION_STOP, post(stop))
         .route(routes::SESSION_RESTART, post(restart))
         .route(routes::SESSION_LABEL, put(set_label))
-        .route(routes::SESSION_READER_PINNED, put(set_reader_pinned))
         .route(routes::SESSION_STATE_RESET, post(reset_state))
         .route(routes::SPAWNABLE_TEMPLATES, get(list_spawnable_templates))
         .layer(middleware::from_fn_with_state(m, scoped_request))
@@ -184,9 +183,7 @@ fn root_routes(m: App) -> Router<App> {
         .route(routes::BROWSE, get(browse))
         .route(routes::READ, get(read_file))
         .route(routes::SAVE_TEXT, axum::routing::put(save_text))
-        .route(routes::GIT_PATCH, post(git_patch))
         .route(routes::FILE_STAT, get(file_stat))
-        .route(routes::HIGHLIGHT_THEMES, get(highlight_themes))
         .route(routes::IMAGE, get(read_image))
         .route(
             routes::FILES,
@@ -206,13 +203,14 @@ fn root_routes(m: App) -> Router<App> {
 }
 
 fn root_io_routes(m: App) -> Router<App> {
-    // Host-tool and state-deletion mutations never change session identity, so they skip
-    // the session boundary; state deletion takes it only to detach entries.
+    // Host-tool reads, host-tool mutations and state deletion never change session identity,
+    // so they skip the session boundary; state deletion takes it only to detach entries.
+    // A diff pane's patch must not wait behind a long session operation.
     Router::new()
         .route(routes::STATE_TRASH, delete(empty_trash))
         .route(routes::STATE_ITEM, delete(delete_stored_state))
         .route(routes::FILE_ACTION, post(file_action))
-        .route(routes::HIGHLIGHT, post(highlight))
+        .route(routes::GIT_PATCH, post(git_patch))
         .route(routes::JUKEBOX_RECOGNIZE, post(recognize_song))
         .layer(middleware::from_fn_with_state(m, require_root_io))
 }

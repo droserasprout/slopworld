@@ -235,18 +235,6 @@ pub(crate) async fn set_label(
     super::ack_result(SessionEdits::new(&m).set_label(&name, q.label).await)
 }
 
-pub(crate) async fn set_reader_pinned(
-    State(m): State<App>,
-    Extension(cap): Extension<Cap>,
-    Path(name): Path<String>,
-    Proto(q): Proto<wire::ReaderPinnedReq>,
-) -> ApiResult<wire::Ack> {
-    if !cap.allows(&name, m.sessions.is_host(&name).await, Level::Rw) {
-        return Err(err(StatusCode::FORBIDDEN, format!("not allowed: {name}")));
-    }
-    super::ack_result(m.sessions.set_reader_pinned(&name, q.pinned).await)
-}
-
 #[cfg(test)]
 #[path = "sessions_tests.rs"]
 mod tests;

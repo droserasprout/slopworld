@@ -35,7 +35,6 @@ enum RequestKind {
     FileReq,
     GitMutationReq,
     GitPatchReq,
-    HighlightReq,
     JukeboxLike,
     JukeboxLikesEdit,
     LabelReq,
@@ -43,7 +42,6 @@ enum RequestKind {
     PresetRequest,
     Project,
     ProjectPreviewReq,
-    ReaderPinnedReq,
     RecognizeReq,
     RedrawReq,
     RemoveTasksReq,
@@ -77,7 +75,6 @@ enum ResponseKind {
     FileStatResult,
     GitResult,
     Health,
-    HighlightThemes,
     ImageResult,
     JukeboxCatalog,
     JukeboxLikes,
@@ -211,12 +208,6 @@ const ROUTES: &[Route] = &[
     ("GET /api/read", Req::Empty, Resp::TextResult),
     ("PUT /api/files/text", Req::SaveTextReq, Resp::Ack),
     ("POST /api/git/patch", Req::GitPatchReq, Resp::TextResult),
-    ("POST /api/highlight", Req::HighlightReq, Resp::TextResult),
-    (
-        "GET /api/highlight/themes",
-        Req::Empty,
-        Resp::HighlightThemes,
-    ),
     ("GET /api/image", Req::Empty, Resp::ImageResult),
     ("POST /api/files", Req::FileReq, Resp::Ack),
     ("PUT /api/files", Req::FileReq, Resp::Ack),
@@ -245,11 +236,6 @@ const ROUTES: &[Route] = &[
     ("POST /api/sessions/:name/stop", Req::Empty, Resp::Ack),
     ("POST /api/sessions/:name/restart", Req::Empty, Resp::Ack),
     ("PUT /api/sessions/:name/label", Req::LabelReq, Resp::Ack),
-    (
-        "PUT /api/sessions/:name/reader-pinned",
-        Req::ReaderPinnedReq,
-        Resp::Ack,
-    ),
     (
         "POST /api/sessions/:name/state/reset",
         Req::Empty,
@@ -353,7 +339,6 @@ pub(crate) fn encode_request(method: &str, path: &str, value: Value) -> anyhow::
         RequestKind::FileReq => encode_wire::<wire::FileReq>(value),
         RequestKind::GitMutationReq => encode_wire::<wire::GitMutationReq>(value),
         RequestKind::GitPatchReq => encode_wire::<wire::GitPatchReq>(value),
-        RequestKind::HighlightReq => encode_wire::<wire::HighlightReq>(value),
         RequestKind::JukeboxLike => encode_wire::<wire::JukeboxLike>(value),
         RequestKind::JukeboxLikesEdit => encode_wire::<wire::JukeboxLikesEdit>(value),
         RequestKind::LabelReq => encode_wire::<wire::LabelReq>(value),
@@ -361,7 +346,6 @@ pub(crate) fn encode_request(method: &str, path: &str, value: Value) -> anyhow::
         RequestKind::PresetRequest => encode_wire::<wire::PresetRequest>(value),
         RequestKind::Project => encode_wire::<wire::Project>(value),
         RequestKind::ProjectPreviewReq => encode_wire::<wire::ProjectPreviewReq>(value),
-        RequestKind::ReaderPinnedReq => encode_wire::<wire::ReaderPinnedReq>(value),
         RequestKind::RecognizeReq => encode_wire::<wire::RecognizeReq>(value),
         RequestKind::RedrawReq => encode_wire::<wire::RedrawReq>(value),
         RequestKind::RemoveTasksReq => encode_wire::<wire::RemoveTasksReq>(value),
@@ -407,9 +391,6 @@ pub(crate) fn decode_response(method: &str, path: &str, value: &[u8]) -> anyhow:
         }
         ResponseKind::GitResult => Ok(serde_json::to_value(wire::GitResult::decode(value)?)?),
         ResponseKind::Health => Ok(serde_json::to_value(wire::Health::decode(value)?)?),
-        ResponseKind::HighlightThemes => {
-            Ok(serde_json::to_value(wire::HighlightThemes::decode(value)?)?)
-        }
         ResponseKind::ImageResult => Ok(serde_json::to_value(wire::ImageResult::decode(value)?)?),
         ResponseKind::JukeboxCatalog => {
             Ok(serde_json::to_value(wire::JukeboxCatalog::decode(value)?)?)
@@ -508,7 +489,6 @@ pub(crate) fn decode_request(method: &str, path: &str, value: &[u8]) -> anyhow::
             Ok(serde_json::to_value(wire::GitMutationReq::decode(value)?)?)
         }
         RequestKind::GitPatchReq => Ok(serde_json::to_value(wire::GitPatchReq::decode(value)?)?),
-        RequestKind::HighlightReq => Ok(serde_json::to_value(wire::HighlightReq::decode(value)?)?),
         RequestKind::JukeboxLike => Ok(serde_json::to_value(wire::JukeboxLike::decode(value)?)?),
         RequestKind::JukeboxLikesEdit => Ok(serde_json::to_value(wire::JukeboxLikesEdit::decode(
             value,
@@ -522,9 +502,6 @@ pub(crate) fn decode_request(method: &str, path: &str, value: &[u8]) -> anyhow::
         RequestKind::ProjectPreviewReq => Ok(serde_json::to_value(
             wire::ProjectPreviewReq::decode(value)?,
         )?),
-        RequestKind::ReaderPinnedReq => {
-            Ok(serde_json::to_value(wire::ReaderPinnedReq::decode(value)?)?)
-        }
         RequestKind::RecognizeReq => Ok(serde_json::to_value(wire::RecognizeReq::decode(value)?)?),
         RequestKind::RedrawReq => Ok(serde_json::to_value(wire::RedrawReq::decode(value)?)?),
         RequestKind::RemoveTasksReq => {
@@ -577,7 +554,6 @@ pub(crate) fn encode_response(method: &str, path: &str, value: Value) -> anyhow:
         ResponseKind::FileStatResult => encode_wire::<wire::FileStatResult>(value),
         ResponseKind::GitResult => encode_wire::<wire::GitResult>(value),
         ResponseKind::Health => encode_wire::<wire::Health>(value),
-        ResponseKind::HighlightThemes => encode_wire::<wire::HighlightThemes>(value),
         ResponseKind::ImageResult => encode_wire::<wire::ImageResult>(value),
         ResponseKind::JukeboxCatalog => encode_wire::<wire::JukeboxCatalog>(value),
         ResponseKind::JukeboxLikes => encode_wire::<wire::JukeboxLikes>(value),

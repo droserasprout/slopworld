@@ -212,50 +212,6 @@ async fn label_updates_require_write_access_and_preserve_state_on_invalid_input(
 }
 
 #[tokio::test]
-async fn pinning_rejects_denied_missing_and_non_reader_sessions() {
-    let manager = configured_manager().await;
-    for (cap, name, expected) in [
-        (
-            scoped(&["unrelated"], Level::Ro),
-            "agent",
-            StatusCode::FORBIDDEN,
-        ),
-        (
-            scoped(&["private"], Level::Rw),
-            "agent",
-            StatusCode::FORBIDDEN,
-        ),
-        (Cap::Root, "missing", StatusCode::BAD_REQUEST),
-        (
-            scoped(&["agent"], Level::Rw),
-            "agent",
-            StatusCode::BAD_REQUEST,
-        ),
-    ] {
-        let (status, Proto(error)) = set_reader_pinned(
-            State(manager.clone()),
-            Extension(cap),
-            Path(name.into()),
-            Proto(wire::ReaderPinnedReq { pinned: true }),
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(status, expected);
-        if name == "agent" && expected == StatusCode::BAD_REQUEST {
-            assert_eq!(error.error, "session agent is not a pinnable reader");
-        }
-    }
-    assert!(
-        manager
-            .sessions
-            .views()
-            .await
-            .iter()
-            .all(|s| !s.reader.pinned)
-    );
-}
-
-#[tokio::test]
 async fn creating_sessions_is_root_only_and_duplicate_failure_keeps_existing_configuration() {
     let directory = super::super::tests::fixture("session-create");
     let manager = crate::application::test_application(Config {

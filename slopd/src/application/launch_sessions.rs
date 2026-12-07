@@ -3,7 +3,7 @@
 use super::launch::Launches;
 use crate::config::Config;
 use crate::session::LaunchRequest;
-use crate::session::{ErrandAllocation, PreparedErrand};
+use crate::session::PreparedErrand;
 use anyhow::{Result, anyhow};
 
 impl Launches {
@@ -32,20 +32,10 @@ impl Launches {
                     .await?,
             )
         };
-        let slot = match self
+        let slot = self
             .sessions
-            .allocate_errand(
-                cfg,
-                request,
-                &selection.project_name,
-                selection.fresh,
-                &selection.selected_worktree,
-            )
-            .await?
-        {
-            ErrandAllocation::Existing(name) => return Ok(name),
-            ErrandAllocation::New(slot) => *slot,
-        };
+            .allocate_errand(cfg, request, &selection.project_name, selection.fresh)
+            .await?;
         let source_settings =
             crate::application::errands::capture_source_settings(cfg, selection.source.as_ref())?;
         let host_path = if request.execution.persistent_host() {
@@ -60,10 +50,9 @@ impl Launches {
         } else {
             String::new()
         };
-        let (mut session, context) = crate::application::errands::build_session(
+        let mut session = crate::application::errands::build_session(
             cfg,
             &request.content,
-            &request.options,
             &slot.name,
             slot.project.clone(),
             selection.template,
@@ -74,7 +63,6 @@ impl Launches {
             .publish_errand(PreparedErrand {
                 slot,
                 session,
-                context,
                 host_path,
             })
             .await

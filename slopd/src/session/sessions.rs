@@ -1,4 +1,4 @@
-//! Live edit facts, label application, reader metadata and rename handoffs.
+//! Live edit facts, label application and rename handoffs.
 //! Application session_edits owns configuration transactions and private-state coordination.
 //! Host metadata belongs to host_metadata; lifecycle owns launch/stop and views owns projection.
 
@@ -13,16 +13,6 @@ impl SessionRuntime {
             || self.reserved_worker_names().iter().any(|held| held == name)
     }
 
-    /// Capture the original reader label before any persistence or live mutation.
-    pub(crate) async fn label_fallback(&self, name: &str) -> Option<String> {
-        self.live
-            .read()
-            .await
-            .get(name)
-            .filter(|row| !row.launch.intent.is_empty() && !row.launch.original_label.is_empty())
-            .map(|row| row.launch.original_label.clone())
-    }
-
     /// Called under the session operation guard after label persistence succeeds.
     pub(crate) async fn apply_label(&self, name: &str, saved: Option<String>) -> Result<()> {
         {
@@ -31,10 +21,6 @@ impl SessionRuntime {
                 bail!("no such session: {name}");
             };
             live.cfg.label = saved;
-        }
-        // The label is durable and live already; the tmux copy only serves adoption.
-        if let Err(error) = self.persist_reader_metadata(name).await {
-            tracing::warn!(session = %name, "could not store reader label in tmux: {error:#}");
         }
         self.announce_sessions().await;
         Ok(())
@@ -174,45 +160,6 @@ impl SessionRuntime {
             }
             Err(error) => format!("tmux identity is unavailable: {error:#}"),
         }
-    }
-
-    pub async fn set_reader_pinned(self: &Arc<Self>, name: &str, pinned: bool) -> Result<()> {
-        self.session_operation(async {
-            // tmux holds the only durable copy: write it first so a failure changes nothing.
-            let metadata = {
-                let live = self.live.read().await;
-                let row = live
-                    .get(name)
-                    .ok_or_else(|| anyhow!("no such session: {name}"))?;
-                if row.launch.intent != "view" && row.launch.intent != "diff" {
-                    bail!("session {name} is not a pinnable reader");
-                }
-                let mut launch = row.launch.clone();
-                launch.reader.pinned = pinned;
-                launch.metadata(&row.cfg)
-            };
-            if let Some(metadata) = metadata {
-                self.tmux.set_reader_metadata(name, &metadata).await?;
-            }
-            if let Some(row) = self.live.write().await.get_mut(name) {
-                row.launch.reader.pinned = pinned;
-            }
-            self.announce_sessions().await;
-            Ok(())
-        })
-        .await
-    }
-
-    async fn persist_reader_metadata(&self, name: &str) -> Result<()> {
-        let live = self.live.read().await;
-        let row = live
-            .get(name)
-            .ok_or_else(|| anyhow!("no such session: {name}"))?;
-        let Some(value) = row.launch.metadata(&row.cfg) else {
-            return Ok(());
-        };
-        drop(live);
-        self.tmux.set_reader_metadata(name, &value).await
     }
 
     pub(crate) async fn readopt(self: &Arc<Self>, old: &str, new: &str) {

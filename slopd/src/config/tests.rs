@@ -498,8 +498,6 @@ fn assembled_config_view_round_trips_through_toml() {
         back.session("quiet").unwrap().label.as_deref(),
         Some("manual title")
     );
-    assert_eq!(back.commands.pager, "auto");
-    assert_eq!(back.commands.editor, "auto");
 }
 
 #[test]

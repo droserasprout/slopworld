@@ -12,7 +12,6 @@ use anyhow::{Context, anyhow};
 /// LaunchPlan describes sandbox execution; this also carries tmux and session setup.
 struct StartPlan {
     session: SessionCfg,
-    context: LaunchContext,
     cols: u16,
     rows: u16,
     role: SessionRole,
@@ -94,7 +93,7 @@ impl SessionRuntime {
         self.apply_resume_policy(&cfg, name, &mut session, resume)
             .await?;
         // Reuse terminal dimensions and a valid remembered host directory.
-        let (cols, rows, role, host_path, context) = match self.live.read().await.get(name) {
+        let (cols, rows, role, host_path) = match self.live.read().await.get(name) {
             Some(live) => {
                 if cfg.session(name).is_some()
                     && (live.role.is_host() || live.cfg.state_id != session.state_id)
@@ -103,20 +102,13 @@ impl SessionRuntime {
                         "Session {name} has an incompatible live identity; reconcile it before starting."
                     );
                 }
-                (
-                    live.cols,
-                    live.rows,
-                    live.role,
-                    live.host_path.clone(),
-                    live.launch.clone(),
-                )
+                (live.cols, live.rows, live.role, live.host_path.clone())
             }
             None => (
                 Live::BOOT_COLS,
                 Live::BOOT_ROWS,
                 SessionRole::Agent(AgentLifetime::Durable),
                 String::new(),
-                LaunchContext::default(),
             ),
         };
         let dir = if role.is_host() && !host_path.trim().is_empty() {
@@ -166,7 +158,6 @@ impl SessionRuntime {
 
         Ok(StartPlan {
             session,
-            context,
             cols,
             rows,
             role,
@@ -284,9 +275,6 @@ impl SessionRuntime {
                 tracing::warn!("could not persist host metadata for {name}: {error:#}");
             }
             self.remember_host_path(name, &plan.dir).await;
-        }
-        if let Some(metadata) = plan.context.metadata(&plan.session) {
-            self.tmux.set_reader_metadata(name, &metadata).await?;
         }
         Ok(())
     }

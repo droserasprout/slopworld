@@ -176,7 +176,6 @@ pub struct SessionEmu {
     history_extent_cache: Option<u32>,
     scrolled: Scrolled,
     redraw_clear: bool,
-    pager_prompt: bool,
     overflow_tail: Option<handler::OverflowTail>,
 }
 
@@ -258,7 +257,6 @@ impl SessionEmu {
             history_extent_cache: None,
             scrolled: Scrolled::default(),
             redraw_clear: false,
-            pager_prompt: false,
             overflow_tail: None,
         }
     }
@@ -373,21 +371,14 @@ impl SessionEmu {
         }
     }
 
-    /// A pager can clear the viewport before tmux has delivered its replacement rows.
+    /// A full-screen program can clear the viewport before tmux has delivered its replacement rows.
     /// The reader uses this hint to avoid publishing that intermediate screen.
     pub fn take_redraw_clear(&mut self) -> bool {
         std::mem::take(&mut self.redraw_clear)
     }
 
-    /// less finishes a page by clearing the tail of its bottom prompt row.
-    /// Only managed pager readers may use this hint to bypass redraw settling.
-    pub(crate) fn pager_prompt(&self) -> bool {
-        self.pager_prompt
-    }
-
     fn feed_plain(&mut self, bytes: &[u8]) {
         if !bytes.is_empty() {
-            self.pager_prompt = false;
             let mut history_dirty = false;
             let mut history_reset = false;
             let before = self.primary_history();
@@ -398,7 +389,6 @@ impl SessionEmu {
                     history_dirty: &mut history_dirty,
                     history_reset: &mut history_reset,
                     redraw_clear: &mut self.redraw_clear,
-                    pager_prompt: &mut self.pager_prompt,
                     overflow_tail: &mut self.overflow_tail,
                 },
                 bytes,

@@ -391,7 +391,7 @@ async fn branch(root: &Path) -> String {
 /// Lines added and deleted per path, staged and unstaged together - `HEAD` is the comparison
 /// a reader means by "what has changed here". A repository with no commit has no `HEAD` to
 /// compare against, and the fallback is the index. Untracked paths have no blob for that
-/// comparison, so each gets the same no-index reading used by the diff pager. In an unborn
+/// comparison, so each gets the same no-index reading used by the diff pane. In an unborn
 /// repository, staged additions also need the no-index reading so later worktree edits are not
 /// lost behind the cached version.
 #[expect(

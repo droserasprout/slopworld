@@ -146,46 +146,6 @@ impl Default for Defaults {
     }
 }
 
-/// Host applications that the client uses for temporary file actions.
-/// Split command templates into arguments without a shell.
-/// The client expands `{file}` and `{line}` where supported.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CommandDefaults {
-    /// Pager command, or `auto` to choose an installed tool on the daemon host.
-    /// The client appends the file unless `{file}` is present.
-    #[serde(default = "default_pager")]
-    pub pager: String,
-    /// Editor command. The client appends the file unless `{file}` is present.
-    #[serde(default = "default_editor")]
-    pub editor: String,
-    /// Highlighter command, `auto` for installed tools, or empty to disable highlighting.
-    /// In less's LESSOPEN hook, `%s` is replaced by less with the file path.
-    #[serde(default = "default_highlighter")]
-    pub highlighter: String,
-}
-
-fn default_pager() -> String {
-    "auto".into()
-}
-
-fn default_editor() -> String {
-    "auto".into()
-}
-
-fn default_highlighter() -> String {
-    "auto".into()
-}
-
-impl Default for CommandDefaults {
-    fn default() -> Self {
-        Self {
-            pager: default_pager(),
-            editor: default_editor(),
-            highlighter: default_highlighter(),
-        }
-    }
-}
-
 impl std::fmt::Debug for Daemon {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Daemon")

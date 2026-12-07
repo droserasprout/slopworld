@@ -1,4 +1,5 @@
 use super::*;
+use crate::session::LaunchOptions;
 
 fn template() -> AgentTemplate {
     serde_json::from_value(serde_json::json!({
@@ -28,10 +29,9 @@ fn explicit_executable_overrides_template_without_losing_portable_settings() {
             command: command.map(str::to_owned),
             ..Default::default()
         };
-        let (session, _) = build_session(
+        let session = build_session(
             &cfg,
             &item,
-            &LaunchOptions::default(),
             "allocated",
             "destination".into(),
             Some(template()),
@@ -60,48 +60,6 @@ fn explicit_executable_overrides_template_without_losing_portable_settings() {
 }
 
 #[test]
-fn reader_metadata_uses_display_label_without_changing_execution_identity() {
-    for (label, intent, expected) in [
-        ("edit-README.md", "edit", Some("README.md")),
-        ("README.md", "view", Some("README.md")),
-        ("edit-README.md", "", Some("edit-README.md")),
-        ("review", "", None),
-    ] {
-        let options = LaunchOptions {
-            context: LaunchContext {
-                intent: intent.into(),
-                reader: crate::session::ReaderContext {
-                    path: "src/README.md".into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let (session, context) = build_session(
-            &Config::default(),
-            &LaunchContent {
-                name: label.into(),
-                ..Default::default()
-            },
-            &options,
-            "opaque-handle",
-            "repo".into(),
-            None,
-            None,
-        );
-        assert_eq!(session.name, "opaque-handle");
-        assert_eq!(session.label.as_deref(), expected);
-        if !intent.is_empty() {
-            assert_eq!(context.original_label, expected.unwrap());
-            assert_eq!(context.reader.path, "src/README.md");
-        } else {
-            assert!(context.reader.path.is_empty());
-        }
-    }
-}
-
-#[test]
 fn cloned_settings_are_owned_and_require_a_resolvable_source_project() {
     let mut source = SessionCfg {
         project: "source".into(),
@@ -125,13 +83,12 @@ fn cloned_settings_are_owned_and_require_a_resolvable_source_project() {
     };
     let settings = capture_source_settings(&cfg, Some(&source)).unwrap();
     source.limits.memory_mb = Some(512);
-    let (session, _) = build_session(
+    let session = build_session(
         &cfg,
         &LaunchContent {
             command: Some("explicit-command".into()),
             ..Default::default()
         },
-        &LaunchOptions::default(),
         "clone",
         "destination".into(),
         None,

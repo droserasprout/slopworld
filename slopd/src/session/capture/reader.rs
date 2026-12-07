@@ -106,8 +106,7 @@ const FAST_TICK: Duration = Duration::from_millis(16);
 // less redraws a horizontally shifted page in several tmux output records. Give
 // the replacement rows a full display frame of quiet: shorter gaps between
 // records under load or through a sidecar can expose the erased/partial page.
-// An absolute deadline can expire in the middle of a slow redraw. Unless a managed
-// pager finishes its prompt, quiet completes this burst.
+// An absolute deadline can expire in the middle of a slow redraw; quiet completes this burst.
 const REDRAW_QUIET: Duration = FAST_TICK;
 // Other terminals may stream forever after a clear; keep their frames progressing.
 const REDRAW_LIMIT: Duration = Duration::from_millis(32);
@@ -124,7 +123,6 @@ struct DrawSchedule {
     last_drawn: Option<Instant>,
     deadline: Option<Instant>,
     redraw: RedrawState,
-    pager: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -134,7 +132,6 @@ enum RedrawState {
     Settling {
         started: Instant,
     },
-    Complete,
 }
 
 // A watched clean pane may need clipboard delivery without a redraw.
@@ -148,9 +145,6 @@ enum TickAction {
 impl DrawSchedule {
     fn output(&mut self, now: Instant, watched: bool, redraw_clear: bool) {
         self.dirty = true;
-        if self.redraw == RedrawState::Complete {
-            self.redraw = RedrawState::Streaming;
-        }
         let deadline = if watched {
             self.last_drawn
                 .map_or(now + FAST_TICK, |last| (last + FAST_TICK).max(now))
@@ -169,27 +163,10 @@ impl DrawSchedule {
                 self.redraw = RedrawState::Settling { started: now };
             }
             if let RedrawState::Settling { started } = self.redraw {
-                let settled = if self.pager {
-                    now + REDRAW_QUIET
-                } else {
-                    (now + REDRAW_QUIET).min(started + REDRAW_LIMIT)
-                };
+                let settled = (now + REDRAW_QUIET).min(started + REDRAW_LIMIT);
                 self.deadline = self.deadline.map(|pending| pending.max(settled));
             }
         }
-    }
-
-    fn finish_pager_redraw(&mut self, now: Instant, watched: bool) {
-        if !self.pager || !watched {
-            return;
-        }
-        self.redraw = RedrawState::Complete;
-        // A complete page needs only the normal display beat, not a quiet
-        // interval. Continuous scrolling can therefore publish between pages.
-        self.deadline = Some(
-            self.last_drawn
-                .map_or(now, |last| (last + FAST_TICK).max(now)),
-        );
     }
 
     fn wake(&mut self, now: Instant, watched: bool) {
@@ -300,12 +277,10 @@ fn handle_control_line(emu: &Mutex<SessionEmu>, line: &[u8]) -> ControlLine {
             e.feed(&bytes);
             return ControlLine::Output {
                 redraw_clear: e.take_redraw_clear(),
-                pager_prompt: e.pager_prompt(),
             };
         }
         ControlLine::Output {
             redraw_clear: false,
-            pager_prompt: false,
         }
     } else if line.starts_with(b"%exit") {
         ControlLine::Exit
@@ -322,15 +297,8 @@ fn process_control_line(
     watched: bool,
 ) -> bool {
     match handle_control_line(emu, line) {
-        ControlLine::Output {
-            redraw_clear,
-            pager_prompt,
-        } => {
-            let now = Instant::now();
-            schedule.output(now, watched, redraw_clear);
-            if pager_prompt {
-                schedule.finish_pager_redraw(now, watched);
-            }
+        ControlLine::Output { redraw_clear } => {
+            schedule.output(Instant::now(), watched, redraw_clear);
         }
         ControlLine::Exit => return false,
         ControlLine::Ignore => {}
@@ -621,12 +589,7 @@ impl SessionRuntime {
         pending: Vec<Vec<u8>>,
     ) {
         let mut watchers_changed = self.signals.watchers_changed.subscribe();
-        let mut schedule = DrawSchedule {
-            pager: self.live.read().await.get(name).is_some_and(|live| {
-                matches!(live.launch.intent.as_str(), "view" | "diff" | "search")
-            }),
-            ..Default::default()
-        };
+        let mut schedule = DrawSchedule::default();
         schedule.wake(Instant::now(), self.watched(name));
 
         // Replay handshake output before reading newer bytes from the transport.
@@ -643,12 +606,6 @@ impl SessionRuntime {
                     Some(line) => {
                         if !process_control_line(&emu, &line, &mut schedule, self.watched(name)) {
                             break;
-                        }
-                        // Capture a completed page before feeding the next clear.
-                        // Waiting for the queue to go quiet can starve repeated scrolls.
-                        if schedule.redraw == RedrawState::Complete {
-                            let action = schedule.fire(Instant::now(), self.watched(name));
-                            self.handle_control_tick(name, &emu, action).await;
                         }
                     }
                     None => break,
@@ -685,10 +642,6 @@ impl SessionRuntime {
         // including lines still in the receiver's current chunk. Feed those bytes
         // before capturing rather than publishing an avoidable partial redraw.
         for _ in 0..DRAW_DRAIN_LINES {
-            // Preserve a complete page before feeding the next queued clear.
-            if schedule.redraw == RedrawState::Complete {
-                break;
-            }
             match rx.recv().now_or_never() {
                 Some(Some(line)) => {
                     if !process_control_line(emu, &line, schedule, self.watched(name)) {

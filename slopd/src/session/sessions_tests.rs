@@ -1028,37 +1028,6 @@ async fn reset_rejects_runtime_only_roles_before_stopping_or_mutating_them() {
     }
 }
 
-#[tokio::test]
-async fn reader_metadata_failure_rolls_back_a_pin_but_keeps_an_announced_label() {
-    // No tmux session holds this reader, so every metadata write fails.
-    let manager = crate::session::test_manager(Config::default());
-    let mut row = Live::new(SessionCfg {
-        name: "reader".into(),
-        ..Default::default()
-    });
-    row.launch.intent = "view".into();
-    row.launch.reader.path = "/tmp/file.rs".into();
-    manager.live.write().await.insert("reader".into(), row);
-    let mut events = manager.application.subscribe();
-
-    manager.set_reader_pinned("reader", true).await.unwrap_err();
-    assert!(!manager.live.read().await["reader"].launch.reader.pinned);
-    assert!(events.try_recv().is_err());
-
-    manager
-        .session_operation(manager.apply_label("reader", Some("custom".into())))
-        .await
-        .unwrap();
-    assert_eq!(
-        manager.live.read().await["reader"].cfg.label.as_deref(),
-        Some("custom")
-    );
-    assert!(matches!(
-        events.try_recv().unwrap().event(),
-        Event::Sessions { .. }
-    ));
-}
-
 #[path = "session_namespace_tests.rs"]
 mod namespace_tests;
 

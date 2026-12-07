@@ -139,10 +139,6 @@ pub(crate) struct RunReq {
     #[serde(default)]
     pub(crate) label: String,
     #[serde(default)]
-    pub(crate) intent: String,
-    #[serde(default)]
-    pub(crate) reader: ExplicitReader,
-    #[serde(default)]
     pub(crate) temp: bool,
     /// Explicit unsandboxed errand execution.
     #[serde(default)]
@@ -153,17 +149,6 @@ pub(crate) struct RunReq {
     /// from this session. The selected project supplies mounts.
     #[serde(default)]
     pub(crate) like: String,
-}
-
-/// Optional source metadata for a terminal reader.
-#[derive(Default, Deserialize)]
-#[serde(default)]
-pub(crate) struct ExplicitReader {
-    pub(crate) path: String,
-    pub(crate) key: String,
-    pub(crate) scope: String,
-    pub(crate) line: u32,
-    pub(crate) pinned: bool,
 }
 
 impl From<RunReq> for crate::application::launch::ExplicitLaunch {
@@ -179,18 +164,10 @@ impl From<RunReq> for crate::application::launch::ExplicitLaunch {
             hold: q.hold,
             text: q.text,
             label: q.label,
-            intent: q.intent,
             temp: q.temp,
             host: q.host,
             agent_template: q.agent_template,
             like: q.like,
-            reader: crate::session::ReaderContext {
-                path: q.reader.path,
-                key: q.reader.key,
-                scope: q.reader.scope,
-                line: q.reader.line,
-                pinned: q.reader.pinned,
-            },
         }
     }
 }
@@ -267,19 +244,6 @@ pub(crate) struct ReadReq {
     pub(crate) path: String,
     #[serde(default)]
     pub(crate) root: Option<String>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct HighlightReq {
-    pub(crate) text: String,
-    #[serde(default)]
-    pub(crate) language: String,
-    #[serde(default)]
-    pub(crate) engine: String,
-    #[serde(default)]
-    pub(crate) theme: String,
-    #[serde(default)]
-    pub(crate) command: Option<String>,
 }
 
 #[derive(Deserialize)]

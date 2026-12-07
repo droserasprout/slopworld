@@ -101,16 +101,23 @@ async fn root_tool_routes_run_outside_the_exclusive_session_boundary() {
         () = mutation.as_mut() => panic!("mutation guard ended early"),
         _ = started_wait => {},
     }
-    let body = wire::HighlightReq {
-        text: Some("sample".into()),
-        command: Some(String::new()),
+    let repo = tempfile::tempdir().unwrap();
+    let init = std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .arg(repo.path())
+        .status()
+        .unwrap();
+    assert!(init.success());
+    let body = wire::GitPatchReq {
+        root: repo.path().to_string_lossy().into_owned(),
+        mode: "working".into(),
         ..Default::default()
     }
     .encode_to_vec();
     let response = tokio::time::timeout(
         std::time::Duration::from_secs(2),
         app.oneshot(
-            Request::post("/api/highlight")
+            Request::post("/api/git/patch")
                 .header(header::CONTENT_TYPE, CONTENT_TYPE)
                 .body(Body::from(body))
                 .unwrap(),

@@ -8,26 +8,6 @@ fn decode_launch(value: serde_json::Value) -> crate::application::launch::Explic
 }
 
 #[tokio::test]
-async fn reader_launches_reject_unknown_intents_and_missing_paths() {
-    let manager = crate::application::test_application(crate::config::Config::default());
-    for (intent, message) in [
-        ("unknown", "Unknown terminal intent"),
-        ("view", "needs a path"),
-        ("edit", "needs a path"),
-        ("search", "needs a path"),
-    ] {
-        let request = decode_launch(json!({"intent": intent, "temp": true}));
-        let Err(error) =
-            crate::application::launch::plan_explicit_launch(&FileActions::new(&manager), request)
-                .await
-        else {
-            panic!("invalid reader launch accepted");
-        };
-        assert!(error.to_string().contains(message), "{}", error);
-    }
-}
-
-#[tokio::test]
 async fn host_shell_persistence_requires_a_project_and_no_explicit_command() {
     let manager = crate::application::test_application(crate::config::Config::default());
     for (project, command, temp, persistent, temporary) in [
@@ -71,12 +51,11 @@ async fn host_shell_persistence_requires_a_project_and_no_explicit_command() {
 }
 
 #[tokio::test]
-async fn reader_plan_preserves_source_identity_geometry_and_template() {
+async fn explicit_plan_preserves_label_geometry_worktree_and_template() {
     let manager = crate::application::test_application(crate::config::Config::default());
     let request = decode_launch(json!({
         "kind": "shell", "project": " repo ", "command": " less file ",
-        "label": " reader ", "intent": "view", "worktree": "checkout",
-        "reader": {"path": "file", "key": "key", "scope": "scope", "line": 17, "pinned": true},
+        "label": " reader ", "worktree": "checkout",
         "cols": 90, "rows": 30, "agent_template": "review"
     }));
     let plan =
@@ -93,12 +72,6 @@ async fn reader_plan_preserves_source_identity_geometry_and_template() {
     assert!(!matches!(plan.execution, ExecutionSource::Host(_)));
     let destination = plan.options;
     assert_eq!(destination.worktree, "checkout");
-    assert_eq!(destination.context.intent, "view");
-    assert_eq!(destination.context.reader.path, "file");
-    assert_eq!(destination.context.reader.key, "key");
-    assert_eq!(destination.context.reader.scope, "scope");
-    assert_eq!(destination.context.reader.line, 17);
-    assert!(destination.context.reader.pinned);
     assert_eq!((destination.cols, destination.rows), (Some(90), Some(30)));
 }
 

@@ -3,8 +3,8 @@
 use crate::config::{Config, LibraryItemKind};
 use crate::session::SessionRuntime;
 use crate::session::{
-    ExecutionSource, HostLifetime, LaunchContent, LaunchContext, LaunchDestination, LaunchOptions,
-    LaunchRequest, ReaderContext, RunWhere,
+    ExecutionSource, HostLifetime, LaunchContent, LaunchDestination, LaunchOptions, LaunchRequest,
+    RunWhere,
 };
 use anyhow::{Result, anyhow, bail};
 use std::sync::Arc;
@@ -106,8 +106,6 @@ pub(crate) struct ExplicitLaunch {
     /// The session label. `slug` converts it to the tmux session name.
     /// If empty with `host` set, the daemon generates a name. See `sandbox::host_session_name`.
     pub(crate) label: String,
-    pub(crate) intent: String,
-    pub(crate) reader: ReaderContext,
     pub(crate) temp: bool,
     /// Explicit unsandboxed errand execution.
     pub(crate) host: bool,
@@ -195,12 +193,6 @@ pub(crate) async fn plan_explicit_launch(
     runtime: &impl Runtime,
     q: ExplicitLaunch,
 ) -> Result<LaunchRequest> {
-    if !matches!(q.intent.as_str(), "" | "view" | "edit" | "diff" | "search") {
-        bail!("Unknown terminal intent.");
-    }
-    if matches!(q.intent.as_str(), "view" | "edit" | "search") && q.reader.path.is_empty() {
-        bail!("A file reader needs a path.");
-    }
     let project = q.project.trim();
     let command = if q.path.trim().is_empty() {
         q.command.trim().to_owned()
@@ -245,7 +237,7 @@ pub(crate) async fn plan_explicit_launch(
         &q.agent_template,
         q.like.trim(),
     )?;
-    // Unscoped host readers still need a managed working directory.
+    // Unscoped host actions still need a managed working directory.
     let destination = if q.temp || (q.host && project.is_empty()) {
         LaunchDestination::Temporary
     } else {
@@ -259,11 +251,6 @@ pub(crate) async fn plan_explicit_launch(
             worktree: q.worktree,
             cols: q.cols,
             rows: q.rows,
-            context: LaunchContext {
-                intent: q.intent,
-                reader: q.reader,
-                ..Default::default()
-            },
         },
     })
 }
@@ -278,13 +265,6 @@ pub(crate) fn plan_library_launch(
         .ok_or_else(|| anyhow!("no such library item: {name}"))?;
     crate::config::check_library_item(cfg, &item)?;
     library_launch(item, want)
-}
-
-pub(crate) fn routed_action_label(name: &str) -> Option<String> {
-    ["view-", "search-", "link-", "edit-", "diff-"]
-        .iter()
-        .any(|prefix| name.starts_with(prefix))
-        .then(|| name.to_string())
 }
 
 #[cfg(test)]

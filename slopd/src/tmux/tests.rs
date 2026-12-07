@@ -1,6 +1,5 @@
 use super::{
-    CaptureMetadata, HostMetadata, ReaderMetadata, clean_title, parse_host_metadata_rows,
-    parse_length_framed_field,
+    CaptureMetadata, HostMetadata, clean_title, parse_host_metadata_rows, parse_length_framed_field,
 };
 
 #[test]
@@ -89,53 +88,6 @@ async fn emoji_modifier_widths_match_two_cell_sequences() {
     })
     .await
     .expect("tmux did not place the complete handshake in two cells");
-}
-
-#[tokio::test]
-async fn reader_identity_survives_a_new_daemon_tmux_handle() {
-    let socket_owner = crate::test_support::TmuxSocket::new();
-    let socket = socket_owner.path.clone();
-    let tmux = super::Tmux::new(&socket);
-    tmux.run(&[
-        "-f",
-        "/dev/null",
-        "new-session",
-        "-d",
-        "-s",
-        "tab",
-        "--",
-        "sleep",
-        "60",
-    ])
-    .await
-    .unwrap();
-    let value = ReaderMetadata {
-        intent: "view".into(),
-        label: "file.rs [repo / Main checkout]".into(),
-        original_label: "file.rs [repo / Main checkout]".into(),
-        project: "repo".into(),
-        worktree: "main".into(),
-        path: "/repo/file.rs".into(),
-        key: "/repo/file.rs".into(),
-        scope: "scope/id/main".into(),
-        pinned: true,
-        line: 12,
-    };
-    tmux.set_reader_metadata("tab", &value).await.unwrap();
-    let restored = super::Tmux::new(&socket)
-        .reader_metadata("tab")
-        .await
-        .unwrap();
-    assert_eq!(restored.intent, value.intent);
-    assert_eq!(restored.label, value.label);
-    assert_eq!(restored.original_label, value.original_label);
-    assert_eq!(restored.project, value.project);
-    assert_eq!(restored.worktree, value.worktree);
-    assert_eq!(restored.key, value.key);
-    assert_eq!(restored.scope, value.scope);
-    assert_eq!(restored.path, value.path);
-    assert!(restored.pinned);
-    assert_eq!(restored.line, 12);
 }
 
 struct PasteFixture {

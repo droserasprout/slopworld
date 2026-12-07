@@ -2,165 +2,6 @@ use super::*;
 use crate::agent_templates::AgentTemplate;
 use crate::session::SessionRole;
 
-fn editor_request() -> (Config, LibraryItemCfg, RunWhere) {
-    let cfg = Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
-        ..Default::default()
-    };
-    let item = LibraryItemCfg {
-        name: "edit-file.rs".into(),
-        project: "repo".into(),
-        host: true,
-        kind: LibraryItemKind::Shell,
-        command: Some("micro /tmp/file.rs".into()),
-        ..Default::default()
-    };
-    let want = RunWhere {
-        context: LaunchContext {
-            intent: "edit".into(),
-            reader: ReaderContext {
-                path: "/tmp/file.rs".into(),
-                scope: "scope/id/main".into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    (cfg, item, want)
-}
-
-#[tokio::test]
-async fn editor_reopens_share_running_session_but_not_other_readers_or_stopped_runs() {
-    let (cfg, item, mut want) = editor_request();
-    let manager = crate::session::test_manager(cfg.clone());
-    let name = manager
-        .create_test_errand_session(&cfg, &item, &want, true, false, "")
-        .await
-        .unwrap();
-    manager.live.write().await.get_mut(&name).unwrap().state = State::Working;
-    want.context.reader.line = 12;
-    let (first, second) = tokio::join!(
-        manager.create_test_errand_session(&cfg, &item, &want, true, false, ""),
-        manager.create_test_errand_session(&cfg, &item, &want, true, false, ""),
-    );
-    assert_eq!(first.unwrap(), name);
-    assert_eq!(second.unwrap(), name);
-    assert_eq!(manager.live.read().await.len(), 1);
-    assert_eq!(manager.live.read().await[&name].launch.reader.line, 0);
-
-    let mut different = want.clone();
-    different.context.reader.path = "/tmp/other.rs".into();
-    let other = manager
-        .create_test_errand_session(&cfg, &item, &different, true, false, "")
-        .await
-        .unwrap();
-    assert_ne!(other, name);
-    different = want.clone();
-    different.context.reader.scope = "scope/other/main".into();
-    let other = manager
-        .create_test_errand_session(&cfg, &item, &different, true, false, "")
-        .await
-        .unwrap();
-    assert_ne!(other, name);
-
-    for intent in ["view", "diff"] {
-        different = want.clone();
-        different.context.intent = intent.into();
-        let other = manager
-            .create_test_errand_session(&cfg, &item, &different, true, false, "")
-            .await
-            .unwrap();
-        assert_ne!(other, name);
-    }
-    manager.live.write().await.get_mut(&name).unwrap().state = State::Down;
-    let replacement = manager
-        .create_test_errand_session(&cfg, &item, &want, true, false, "")
-        .await
-        .unwrap();
-    assert_ne!(replacement, name);
-}
-
-#[tokio::test]
-async fn unscoped_editor_reopen_does_not_allocate_another_temporary_project() {
-    let (cfg, item, mut want) = editor_request();
-    want.temp = true;
-    want.context.reader.scope.clear();
-    let manager = crate::session::test_manager(cfg.clone());
-    let name = manager
-        .create_test_errand_session(&cfg, &item, &want, true, false, "")
-        .await
-        .unwrap();
-    manager.live.write().await.get_mut(&name).unwrap().state = State::Working;
-    let reopened = manager
-        .create_test_errand_session(&cfg, &item, &want, true, false, "")
-        .await
-        .unwrap();
-    assert_eq!(reopened, name);
-    assert_eq!(manager.temp.read().await.len(), 1);
-}
-
-#[tokio::test]
-async fn reader_intent_keeps_display_and_scope_without_encoding_them_in_name() {
-    let cfg = Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
-        ..Default::default()
-    };
-    let manager = crate::session::test_manager(cfg.clone());
-    let item = LibraryItemCfg {
-        name: "link-file.rs [repo / Main checkout]".into(),
-        project: "repo".into(),
-        host: true,
-        kind: LibraryItemKind::Shell,
-        command: Some("less /tmp/file.rs".into()),
-        ..Default::default()
-    };
-    let want = RunWhere {
-        context: LaunchContext {
-            intent: "view".into(),
-            reader: ReaderContext {
-                path: "/tmp/file.rs".into(),
-                key: "/tmp/file.rs".into(),
-                scope: "scope/id/main".into(),
-                pinned: true,
-                line: 8,
-            },
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    let name = manager
-        .create_test_errand_session(&cfg, &item, &want, true, false, "")
-        .await
-        .unwrap();
-    assert!(crate::storage_id::valid(&name));
-    let second_name = manager
-        .create_test_errand_session(&cfg, &item, &want, true, false, "")
-        .await
-        .unwrap();
-    assert!(crate::storage_id::valid(&second_name));
-    assert_ne!(name, second_name);
-    let live = manager.live.read().await;
-    let row = &live[&name];
-    assert_eq!(
-        row.cfg.label.as_deref(),
-        Some("file.rs [repo / Main checkout]")
-    );
-    assert_eq!(row.launch.intent, "view");
-    assert_eq!(row.launch.reader.scope, "scope/id/main");
-    assert_eq!(row.launch.reader.path, "/tmp/file.rs");
-    assert!(row.launch.reader.pinned);
-    assert_eq!(row.launch.reader.line, 8);
-}
-
 #[tokio::test]
 async fn errands_require_host_or_settings_before_allocating_and_copy_template_once() {
     let cfg = Config {
@@ -504,16 +345,15 @@ async fn cancelled_live_publication_leaves_no_temporary_project_and_can_retry() 
         options: LaunchOptions::default(),
     };
     manager.session_operation(async {
-        let allocate = || manager.allocate_errand(&cfg, &request, "", true, "");
-        let ErrandAllocation::New(slot) = allocate().await.unwrap() else { panic!("new slot") };
+        let allocate = || manager.allocate_errand(&cfg, &request, "", true);
+        let slot = allocate().await.unwrap();
         let name = slot.name.clone();
         let project = slot.project.clone();
         assert!(manager.live.read().await.is_empty());
         let temp = manager.temp.write().await;
         let mut publish = Box::pin(manager.publish_errand(PreparedErrand {
             session: SessionCfg { name: name.clone(), project: project.clone(), ..Default::default() },
-            slot: *slot,
-            context: LaunchContext::default(),
+            slot,
             host_path: String::new(),
         }));
         tokio::select! {
@@ -525,13 +365,12 @@ async fn cancelled_live_publication_leaves_no_temporary_project_and_can_retry() 
         assert!(manager.live.read().await.is_empty());
         assert!(temp.is_empty());
         drop(temp);
-        let ErrandAllocation::New(slot) = allocate().await.unwrap() else { panic!("retry slot") };
+        let slot = allocate().await.unwrap();
         assert_eq!(slot.name, name);
         assert_eq!(slot.project, project);
         manager.publish_errand(PreparedErrand {
             session: SessionCfg { name: name.clone(), project: project.clone(), ..Default::default() },
-            slot: *slot,
-            context: LaunchContext::default(),
+            slot,
             host_path: String::new(),
         }).await.unwrap();
         assert_eq!(manager.live.read().await[&name].cfg.project, project);
@@ -562,13 +401,10 @@ async fn new_errand_slots_skip_names_held_by_surviving_tmux_panes() {
     };
     manager
         .session_operation(async {
-            let ErrandAllocation::New(slot) = manager
-                .allocate_errand(&cfg, &request, "", true, "")
+            let slot = manager
+                .allocate_errand(&cfg, &request, "", true)
                 .await
-                .unwrap()
-            else {
-                panic!("new slot");
-            };
+                .unwrap();
             assert_eq!(slot.name, "run-2");
         })
         .await;

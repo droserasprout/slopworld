@@ -251,11 +251,7 @@ impl SessionEdits {
             bail!("label must be at most {MAX_MANUAL_LABEL_CHARS} characters");
         }
 
-        let saved = if label.is_empty() {
-            self.sessions.label_fallback(name).await
-        } else {
-            Some(label.clone())
-        };
+        let saved = (!label.is_empty()).then(|| label.clone());
         let role = self.sessions.session_role(name).await;
         let host = role.is_some_and(SessionRole::is_host);
         if role.is_none_or(|role| !role.is_temporary_agent()) {

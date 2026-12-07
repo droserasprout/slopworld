@@ -1,4 +1,4 @@
-//! Client snapshots. Reader, runtime, launch, and worker snapshots are nested.
+//! Client snapshots. Runtime, launch, and worker snapshots are nested.
 
 use super::State;
 use crate::config::{DnsConfig, Limits, Mount, NetworkMode};
@@ -16,7 +16,6 @@ pub struct SessionView {
     pub id: String,
     pub name: String,
     pub label: String,
-    pub intent: String,
     pub project: String,
     pub dir: String,
     // Launch policy and task ownership.
@@ -26,18 +25,7 @@ pub struct SessionView {
     pub ephemeral: bool,
     // Backed by a host-terminal record rather than a sandboxed agent.
     pub host: bool,
-    pub reader: SessionReaderView,
     pub runtime: SessionRuntimeView,
-}
-
-/// Source location and pin state for a temporary terminal reader.
-#[derive(Debug, Clone, Serialize)]
-pub struct SessionReaderView {
-    pub path: String,
-    pub key: String,
-    pub scope: String,
-    pub pinned: bool,
-    pub line: u32,
 }
 
 /// Current process, activity, and terminal status.

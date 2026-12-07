@@ -1,4 +1,3 @@
-use super::LaunchContext;
 use crate::session::{AgentLifetime, SessionRole};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -116,7 +115,6 @@ fn literal_and_named_keys_do_not_share_a_command() {
 fn placeholder() -> Live {
     Live {
         cfg: SessionCfg::default(),
-        launch: LaunchContext::default(),
         role: SessionRole::Agent(AgentLifetime::Temporary),
         host_path: String::new(),
         state: State::Down,

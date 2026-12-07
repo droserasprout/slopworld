@@ -675,23 +675,7 @@ async fn host_reader_exit_removes_tab_without_explicit_stop() {
         ..Default::default()
     };
     let name = Launches::new(&crate::application::Application::from_runtime(&manager))
-        .run_launch(
-            crate::application::launch::library_launch(
-                item,
-                RunWhere {
-                    context: LaunchContext {
-                        intent: "view".into(),
-                        reader: ReaderContext {
-                            path: "/tmp/sample".into(),
-                            ..Default::default()
-                        },
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                },
-            )
-            .unwrap(),
-        )
+        .run_launch(crate::application::launch::library_launch(item, RunWhere::default()).unwrap())
         .await
         .unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {

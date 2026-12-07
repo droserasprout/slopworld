@@ -53,8 +53,6 @@ See [Authorization](api.md#authorization).
 | `GET` | `/api/git` | `root-only` | `Empty` | `GitResult` |
 | `POST` | `/api/git` | `root-only` | `GitMutationReq` | `Ack` |
 | `POST` | `/api/git/patch` | `root-only` | `GitPatchReq` | `TextResult` |
-| `POST` | `/api/highlight` | `root-only` | `HighlightReq` | `TextResult` |
-| `GET` | `/api/highlight/themes` | `root-only` | `Empty` | `HighlightThemes` |
 | `GET` | `/api/image` | `root-only` | `Empty` | `ImageResult` |
 | `GET` | `/api/read` | `root-only` | `Empty` | `TextResult` |
 | `GET` | `/api/search` | `root-only` | `Empty` | `SearchResult` |
@@ -128,7 +126,6 @@ See [Authorization](api.md#authorization).
 | `GET` | `/api/sessions/:name/cwd` | `scoped` | `Empty` | `PathResult` |
 | `PUT` | `/api/sessions/:name/label` | `scoped` | `LabelReq` | `Ack` |
 | `PUT` | `/api/sessions/:name/permissions` | `root-only` | `AgentPermissionsReq` | `Ack` |
-| `PUT` | `/api/sessions/:name/reader-pinned` | `scoped` | `ReaderPinnedReq` | `Ack` |
 | `POST` | `/api/sessions/:name/restart` | `scoped` | `Empty` | `Ack` |
 | `POST` | `/api/sessions/:name/resume` | `scoped` | `Empty` | `Ack` |
 | `GET` | `/api/sessions/:name/sandbox` | `scoped` | `Empty` | `SandboxReport` |

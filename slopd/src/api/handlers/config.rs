@@ -47,7 +47,6 @@ pub(crate) async fn get_config(State(m): State<App>) -> ApiResult<wire::ConfigRe
             "usage_catalog": crate::usage::catalog(),
             "temporary_root": crate::paths::TEMP_ROOT,
             "terminal": crate::runtime::terminal_capabilities(),
-            "auto_commands": factory.commands.resolved(),
         },
     }))
 }
@@ -114,7 +113,7 @@ pub(crate) fn config_patch(patch: wire::ConfigPatch) -> Result<serde_json::Value
             .map(|p| p.replace("~1", ".").replace("~0", "~"))
             .collect();
         let root = parts.first().map(String::as_str);
-        if parts.len() < 2 || !matches!(root, Some("daemon" | "defaults" | "commands")) {
+        if parts.len() < 2 || !matches!(root, Some("daemon" | "defaults")) {
             return Err(err(
                 StatusCode::BAD_REQUEST,
                 "This config path is not valid for editing.",

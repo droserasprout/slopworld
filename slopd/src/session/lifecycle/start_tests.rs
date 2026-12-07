@@ -104,7 +104,6 @@ async fn failed_prepared_worker_launch_cleans_created_resources_and_can_retry() 
 fn prepared_worker_plan(session: &SessionCfg, root: &std::path::Path) -> StartPlan {
     StartPlan {
         session: session.clone(),
-        context: LaunchContext::default(),
         cols: 80,
         rows: 24,
         role: SessionRole::Agent(AgentLifetime::Temporary),
@@ -310,7 +309,6 @@ async fn command_waits_for_reader_and_first_screen_is_complete() {
         ..Default::default()
     };
     let plan = StartPlan {
-        context: LaunchContext::default(),
         session: session.clone(),
         cols: 80,
         rows: 24,
@@ -529,77 +527,6 @@ async fn malformed_commands_reject_before_tmux_creation_and_revoke_worker_creden
 }
 
 #[tokio::test]
-async fn start_plan_snapshots_reader_context_and_publishes_recoverable_metadata() {
-    let socket = crate::test_support::TmuxSocket::new();
-    let cfg = Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
-        ..Default::default()
-    };
-    let manager = crate::session::test_manager_with_socket(cfg.clone(), socket.path.clone());
-    let item = LibraryItemCfg {
-        name: "view-file.rs".into(),
-        project: "repo".into(),
-        host: true,
-        kind: LibraryItemKind::Shell,
-        command: Some("cat /tmp/file.rs".into()),
-        ..Default::default()
-    };
-    let want = RunWhere {
-        context: LaunchContext {
-            intent: "view".into(),
-            reader: ReaderContext {
-                path: "/tmp/file.rs".into(),
-                key: "key".into(),
-                scope: "scope".into(),
-                pinned: false,
-                line: 7,
-            },
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    let name = manager
-        .create_test_errand_session(&cfg, &item, &want, true, false, "")
-        .await
-        .unwrap();
-    let plan = manager.prepare_start(&name, false).await.unwrap();
-    assert_eq!(plan.context.reader, want.context.reader);
-    assert_eq!(plan.context.original_label, "file.rs");
-    manager.launch_tmux(&name, &plan).await.unwrap();
-    let metadata = manager.tmux.reader_metadata(&name).await.unwrap();
-    assert_eq!(LaunchContext::from(&metadata), plan.context);
-    manager.set_reader_pinned(&name, true).await.unwrap();
-    manager
-        .edits()
-        .set_label(&name, "custom".into())
-        .await
-        .unwrap();
-    let metadata = manager.tmux.reader_metadata(&name).await.unwrap();
-    assert!(metadata.pinned);
-    assert_eq!(metadata.label, "custom");
-    assert_eq!(metadata.original_label, "file.rs");
-    manager
-        .edits()
-        .set_label(&name, String::new())
-        .await
-        .unwrap();
-    assert_eq!(
-        manager.tmux.reader_metadata(&name).await.unwrap().label,
-        "file.rs"
-    );
-    assert!(
-        !plan.context.reader.pinned,
-        "the owned start plan changed after preparation"
-    );
-    let saved = Config::load(manager.cfg_path()).await.unwrap();
-    assert!(saved.sessions.is_empty() && saved.host_terminals.is_empty());
-}
-
-#[tokio::test]
 async fn temporary_agent_adoption_preserves_configuration_and_cleans_original_state() {
     let Some(_) = crate::test_support::isolated() else {
         return;
@@ -624,7 +551,6 @@ async fn temporary_agent_adoption_preserves_configuration_and_cleans_original_st
     std::fs::create_dir_all(&unrelated).unwrap();
     let plan = StartPlan {
         session: session.clone(),
-        context: LaunchContext::default(),
         cols: 80,
         rows: 24,
         role: SessionRole::Agent(AgentLifetime::Temporary),

@@ -36,10 +36,10 @@ fn patch(values: &Value, key: &str, text: &str) -> Result<Value, String> {
     if parts.len() < 2
         || !matches!(
             parts.first().map(String::as_str),
-            Some("daemon" | "defaults" | "commands")
+            Some("daemon" | "defaults")
         )
     {
-        return Err("Choose a setting under daemon, defaults or commands.".into());
+        return Err("Choose a setting under daemon or defaults.".into());
     }
     let current = lookup(values, key).ok();
     if current.is_some_and(Value::is_object) {

@@ -28,7 +28,6 @@ struct AdoptionProbe {
     current_path: Option<String>,
     /// Durable agent identity recorded at launch; absent on older panes.
     agent_state: Option<String>,
-    reader: Option<crate::tmux::ReaderMetadata>,
 }
 
 /// Original observations plus resolved recovery inputs for the live table.
@@ -124,11 +123,8 @@ impl SessionRuntime {
             .cloned();
 
         // Fetch independent metadata together; worker identity takes precedence over host markers.
-        let (worker, activity, reader) = tokio::join!(
-            self.tmux.worker_metadata(&name),
-            self.tmux.activity(&name),
-            self.tmux.reader_metadata(&name),
-        );
+        let (worker, activity) =
+            tokio::join!(self.tmux.worker_metadata(&name), self.tmux.activity(&name),);
         let worker = worker.context(WorkerMetadataUnavailable)?;
         let temporary_session = if worker.is_none() {
             let mut session = self.tmux.temporary_agent_config(&name).await?;
@@ -175,7 +171,6 @@ impl SessionRuntime {
                 .map(|(state, state_since)| crate::activity::Activity { state, state_since }),
             current_path,
             agent_state,
-            reader,
         })
     }
 
@@ -333,7 +328,7 @@ impl SessionRuntime {
             _ => {}
         }
 
-        let mut session = SessionCfg {
+        SessionCfg {
             name: decision.probe.name.clone(),
             label: decision
                 .probe
@@ -347,25 +342,13 @@ impl SessionRuntime {
                 String::new()
             },
             ..Default::default()
-        };
-        // Viewer metadata restores its label, source, and pin state.
-        if let Some(reader) = &decision.probe.reader {
-            session.label = Some(reader.label.clone());
-            session.project.clone_from(&reader.project);
-            session.worktree.clone_from(&reader.worktree);
         }
-        session
     }
 
     /// Initialize a recovered row, preserving durable activity age.
     fn new_adopted_live(cfg: &Config, decision: &AdoptionDecision) -> Live {
         let now = unix_ms();
         let mut l = Live::new(Self::adopted_session_cfg(cfg, decision));
-        if !matches!(decision.identity, AdoptionIdentity::Worker { .. })
-            && let Some(reader) = &decision.probe.reader
-        {
-            l.launch = LaunchContext::from(reader);
-        }
         l.role = decision.identity.role();
         l.host_path.clone_from(&decision.host_path);
         l.state = State::Working;
@@ -399,7 +382,6 @@ impl SessionRuntime {
             AdoptionIdentity::Worker { session, .. } => {
                 // Worker metadata overrides a stale host-catalog identity.
                 l.cfg = session.as_ref().clone();
-                l.launch = LaunchContext::default();
                 l.role = decision.identity.role();
                 l.host_path.clear();
             }

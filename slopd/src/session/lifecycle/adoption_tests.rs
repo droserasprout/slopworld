@@ -64,7 +64,6 @@ fn recovered_activity_is_kept_only_for_durable_workers() {
                 activity: None,
                 current_path: None,
                 agent_state: None,
-                reader: None,
             },
             host_project: String::new(),
             host_path: String::new(),
@@ -393,69 +392,6 @@ async fn adopted_host_views_only_group_under_configured_projects() {
 }
 
 #[test]
-fn adoption_restores_reader_context_without_putting_it_in_agent_configuration() {
-    use super::*;
-    let metadata = crate::tmux::ReaderMetadata {
-        intent: "view".into(),
-        label: "custom label".into(),
-        original_label: "file.rs".into(),
-        project: "repo".into(),
-        worktree: "checkout".into(),
-        path: "/tmp/file.rs".into(),
-        key: "key".into(),
-        scope: "scope".into(),
-        pinned: true,
-        line: 19,
-    };
-    let decision = AdoptionDecision {
-        probe: AdoptionProbe {
-            temporary_session: None,
-            name: "reader".into(),
-            worker: None,
-            saved_host: None,
-            host: true,
-            tmux_host: None,
-            activity: None,
-            current_path: None,
-            agent_state: None,
-            reader: Some(metadata.clone()),
-        },
-        identity: AdoptionIdentity::Host(SessionRole::HostAction),
-        host_project: String::new(),
-        host_path: "/tmp".into(),
-        activity: None,
-    };
-    let cfg = Config::default();
-    let row = SessionRuntime::new_adopted_live(&cfg, &decision);
-    assert_eq!(row.launch, LaunchContext::from(&metadata));
-    assert_eq!(row.cfg.label.as_deref(), Some("custom label"));
-    assert_eq!(row.cfg.project, "repo");
-    assert_eq!(row.cfg.worktree, "checkout");
-    assert_eq!(row.role, SessionRole::HostAction);
-    assert!(cfg.sessions.is_empty() && cfg.host_terminals.is_empty());
-    let worker_decision = AdoptionDecision {
-        identity: AdoptionIdentity::Worker {
-            session: Box::new(SessionCfg::default()),
-            lifetime: AgentLifetime::Temporary,
-        },
-        ..decision
-    };
-    let worker = SessionRuntime::new_adopted_live(&cfg, &worker_decision);
-    assert_eq!(
-        worker.launch,
-        LaunchContext::default(),
-        "worker recovery must ignore stale reader metadata"
-    );
-
-    assert!(
-        serde_json::to_value(&row.cfg)
-            .unwrap()
-            .get("reader_path")
-            .is_none()
-    );
-}
-
-#[test]
 fn host_adoption_uses_saved_catalog_for_lifetime_and_never_restores_agent_activity() {
     use super::*;
     for (saved, expected) in [
@@ -482,7 +418,6 @@ fn host_adoption_uses_saved_catalog_for_lifetime_and_never_restores_agent_activi
                 }),
                 current_path: None,
                 agent_state: None,
-                reader: None,
             },
             &crate::session::test_manager(cfg.clone()).activity_cache,
         );
@@ -527,7 +462,6 @@ fn worker_recovery_replaces_stale_host_role_and_directory() {
                 activity: None,
                 current_path: None,
                 agent_state: None,
-                reader: None,
             },
             &manager.activity_cache,
         );

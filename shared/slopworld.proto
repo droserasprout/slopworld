@@ -35,12 +35,6 @@ message Defaults {
   string shell = 3;
 }
 
-message CommandDefaults {
-  string pager = 1;
-  string editor = 2;
-  string highlighter = 3;
-}
-
 message Mount {
   string from = 1;
   string to = 2;
@@ -186,9 +180,7 @@ message SessionView {
   bool host = 27;
   string worktree = 35;
   string worktree_name = 36;
-  string intent = 37;
-  reserved 10, 12 to 15, 28 to 34, 38 to 42;
-  SessionReaderView reader = 43;
+  reserved 10, 12 to 15, 28 to 34, 37 to 43;
   SessionRuntimeView runtime = 44;
   reserved 5 to 9, 11, 16 to 25;
   SessionLaunchView launch = 45;
@@ -224,14 +216,6 @@ message SessionWorkerView {
   bool durable = 4;
   reserved 5;
   reserved 7;
-}
-
-message SessionReaderView {
-  string path = 1;
-  string key = 2;
-  string scope = 3;
-  bool pinned = 4;
-  uint32 line = 5;
 }
 
 message SessionRuntimeView {
@@ -611,21 +595,8 @@ message RunReq {
   optional string agent_template = 13;
   optional string like = 14;
   optional string worktree = 15;
-  optional string intent = 16;
-  reserved 17 to 21;
-  RunReaderReq reader = 22;
+  reserved 16 to 22;
 }
-
-message RunReaderReq {
-  optional string path = 1;
-  optional string key = 2;
-  optional string scope = 3;
-  optional uint32 line = 4;
-  bool pinned = 5;
-}
-
-
-message ReaderPinnedReq { bool pinned = 1; }
 
 message GitSelection {
   string path = 1;
@@ -668,19 +639,6 @@ message ReplaceConfigRequest {
 message ProjectPreviewReq {
   optional string name = 1;
   optional bool temp = 2;
-}
-
-message HighlightReq {
-  optional string text = 1;
-  optional string language = 2;
-  optional string engine = 3;
-  optional string theme = 4;
-  optional string command = 5;
-}
-
-message HighlightThemes {
-  string engine = 1;
-  repeated string themes = 2;
 }
 
 message SaveTextReq {
@@ -982,7 +940,7 @@ message GitParent {
 message Config {
   Daemon daemon = 1;
   Defaults defaults = 2;
-  CommandDefaults commands = 3;
+  reserved 3;
   repeated Project project = 4;
   repeated SessionConfig session = 5;
   repeated HostTerminalCfg host_terminal = 6;
@@ -995,7 +953,7 @@ message ConfigMetadata {
   repeated UsageCatalogEntry usage_catalog = 2;
   string temporary_root = 3;
   TerminalCapabilities terminal = 4;
-  CommandDefaults auto_commands = 5;
+  reserved 5;
 }
 
 message ConfigResult {
@@ -1177,7 +1135,7 @@ message Event {
 message PresetRequest { oneof definition { SandboxPreset sandbox = 1; CommandPreset command = 2; } }
 message ProjectPreviewResult { string name = 1; bool temp = 2; string dir = 3; }
 
-message EditableConfig { Daemon daemon = 1; Defaults defaults = 2; CommandDefaults commands = 3; }
+message EditableConfig { Daemon daemon = 1; Defaults defaults = 2; reserved 3; }
 
 message BinaryLocation {
   string name = 1;

@@ -920,7 +920,7 @@ async fn pairing_authenticates_http_and_same_origin_sockets_until_revoked() {
     for destination in ["image", "document"] {
         assert_eq!(
             app.clone()
-                .oneshot(cookie_get("/api/highlight/themes?command=bat", destination))
+                .oneshot(cookie_get("/api/browse?path=/", destination))
                 .await
                 .unwrap()
                 .status(),

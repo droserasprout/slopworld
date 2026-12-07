@@ -94,12 +94,6 @@ http:
       path: "/api/sessions/:name/label"
       methods: [PUT]
       scope: scoped
-    session_reader_pinned:
-      protobuf:
-        PUT: [ReaderPinnedReq, Ack]
-      path: "/api/sessions/:name/reader-pinned"
-      methods: [PUT]
-      scope: scoped
     session_state_reset:
       protobuf:
         POST: [Empty, Ack]
@@ -444,18 +438,6 @@ http:
         POST: [GitPatchReq, TextResult]
       path: "/api/git/patch"
       methods: [POST]
-      scope: root
-    highlight:
-      protobuf:
-        POST: [HighlightReq, TextResult]
-      path: "/api/highlight"
-      methods: [POST]
-      scope: root
-    highlight_themes:
-      protobuf:
-        GET: [Empty, HighlightThemes]
-      path: "/api/highlight/themes"
-      methods: [GET]
       scope: root
     image:
       protobuf:

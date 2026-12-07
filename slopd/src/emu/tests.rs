@@ -970,33 +970,6 @@ fn clear_viewport_preserves_existing_history_and_background() {
 }
 
 #[test]
-fn pager_prompt_hint_requires_the_last_operation_to_finish_the_bottom_row() {
-    let mut e = SessionEmu::new(20, 3);
-    e.feed(b"\x1b[H\x1b[Jfirst\r\nsecond\r\n:\x1b[K");
-    assert!(e.pager_prompt());
-
-    // A newer page in the same transport record must retire the prior hint.
-    e.feed(b"\x1b[3;1H:\x1b[K\x1b[H\x1b[Jpartial");
-    assert!(!e.pager_prompt());
-    e.feed(b"\x1b[3;1H:\x1b[K\x1b[Hchanged");
-    assert!(!e.pager_prompt());
-
-    // A split EL completes only once the VT parser has received its final byte.
-    e.feed(b"\x1b[3;1H:\x1b[");
-    assert!(!e.pager_prompt());
-    e.feed(b"K");
-    assert!(e.pager_prompt());
-
-    e.feed(b"\x1b[2;1H:\x1b[K");
-    assert!(
-        !e.pager_prompt(),
-        "clearing an ordinary row is not a prompt"
-    );
-    e.feed(b"\x1b[3;1H\x1b[K");
-    assert!(!e.pager_prompt(), "an empty bottom row is not a prompt");
-}
-
-#[test]
 fn synchronized_clear_waits_for_end_and_keeps_primary_history() {
     let mut e = SessionEmu::new(20, 2);
     e.feed(b"history\r\none\r\ntwo");
@@ -1135,27 +1108,6 @@ fn structural_terminal_operations_refresh_cached_rows_and_history() {
         let snapshot_history = emu.scroll_snapshot(100).history;
         assert_eq!(snapshot_history, *history, "{name}");
         assert_same_frame(&emu.render(), &frame);
-    }
-}
-
-#[test]
-fn structural_terminal_operations_retire_a_completed_pager_prompt() {
-    for sequence in [
-        b"\n".as_slice(),
-        b"\x1bE",
-        b"\x1b[S",
-        b"\x1b[T",
-        b"\x1b[L",
-        b"\x1b[M",
-        b"\x1bM",
-        b"\x1bc",
-    ] {
-        let mut emu = SessionEmu::new(20, 3);
-        emu.feed(b"first\r\nsecond\r\n:\x1b[K");
-        assert!(emu.pager_prompt());
-        emu.render();
-        emu.feed(sequence);
-        assert!(!emu.pager_prompt(), "{sequence:?}");
     }
 }
 

@@ -93,7 +93,6 @@ impl SessionRuntime {
                     continue;
                 }
                 row.cfg = s.clone();
-                row.launch = LaunchContext::default();
             } else {
                 live.insert(s.name.clone(), Live::new(s.clone()));
             }
@@ -137,7 +136,6 @@ impl SessionRuntime {
                 // Catalog edits do not replace the shell or its queued input owner.
                 session.state_id.clone_from(&l.cfg.state_id);
                 l.cfg = session;
-                l.launch = LaunchContext::default();
                 l.role = SessionRole::HostShell;
                 l.host_path = path;
                 continue;

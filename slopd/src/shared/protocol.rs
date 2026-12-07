@@ -22,7 +22,6 @@ pub(crate) mod routes {
     pub(crate) const SESSION_STOP: &str = "/api/sessions/:name/stop";
     pub(crate) const SESSION_RESTART: &str = "/api/sessions/:name/restart";
     pub(crate) const SESSION_LABEL: &str = "/api/sessions/:name/label";
-    pub(crate) const SESSION_READER_PINNED: &str = "/api/sessions/:name/reader-pinned";
     pub(crate) const SESSION_STATE_RESET: &str = "/api/sessions/:name/state/reset";
     pub(crate) const SETTINGS_PREVIEW: &str = "/api/settings/preview";
     pub(crate) const TEMPLATES: &str = "/api/templates";
@@ -76,8 +75,6 @@ pub(crate) mod routes {
     pub(crate) const READ: &str = "/api/read";
     pub(crate) const SAVE_TEXT: &str = "/api/files/text";
     pub(crate) const GIT_PATCH: &str = "/api/git/patch";
-    pub(crate) const HIGHLIGHT: &str = "/api/highlight";
-    pub(crate) const HIGHLIGHT_THEMES: &str = "/api/highlight/themes";
     pub(crate) const IMAGE: &str = "/api/image";
     pub(crate) const FILES: &str = "/api/files";
     pub(crate) const SEARCH: &str = "/api/search";

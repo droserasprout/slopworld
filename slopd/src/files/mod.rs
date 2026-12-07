@@ -2,7 +2,6 @@
 //! Preview scope and descriptor limits stay together; Git inspection belongs to crate::git.
 pub(crate) mod browse;
 pub(crate) mod edit;
-pub(crate) mod highlighting;
 pub(crate) mod mutations;
 pub(crate) mod preview;
 mod preview_scope;

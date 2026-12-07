@@ -2,9 +2,7 @@
 //! Application launch captures context under session guards; session owns identity and live publication.
 use crate::agent_templates::AgentTemplate;
 use crate::config::{Config, LibraryItemKind, ProjectCfg, SessionCfg};
-use crate::session::{
-    ExecutionSource, LaunchContent, LaunchContext, LaunchDestination, LaunchOptions, LaunchRequest,
-};
+use crate::session::{ExecutionSource, LaunchContent, LaunchDestination, LaunchRequest};
 use anyhow::{Context, Result, anyhow, bail};
 
 pub(crate) struct ErrandSourceSettings {
@@ -44,12 +42,11 @@ pub(crate) fn capture_source_settings(
 pub(crate) fn build_session(
     cfg: &Config,
     item: &LaunchContent,
-    options: &LaunchOptions,
     name: &str,
     project: String,
     template: Option<AgentTemplate>,
     source_settings: Option<ErrandSourceSettings>,
-) -> (SessionCfg, LaunchContext) {
+) -> SessionCfg {
     let base = cfg.session_for_command(
         item.kind,
         item.command.as_deref(),
@@ -78,21 +75,7 @@ pub(crate) fn build_session(
     session.autostart = false;
     session.auto_resume = false;
     session.initial_prompt.clear();
-    // Session name normalization replaces a file extension's dot with a dash for tmux.
-    // Preserve the original tab label in temporary session metadata.
-    // The client can then display the exact filename supplied by Files.
-    session.label = super::launch::routed_action_label(&item.name);
-    let mut context = LaunchContext::default();
-    if !options.context.intent.is_empty() {
-        // The action is explicit metadata. Keep the display label human-readable.
-        let display = ["view-", "search-", "link-", "edit-", "diff-"]
-            .iter()
-            .find_map(|prefix| item.name.strip_prefix(prefix))
-            .unwrap_or(&item.name);
-        session.label = Some(display.to_string());
-        context = options.context.clone();
-        context.original_label = display.to_string();
-    }
+    session.label = None;
     if let Some(source) = source_settings {
         session.sandbox = source.sandbox;
         session.sandbox_snapshots = source.sandbox_snapshots;
@@ -101,7 +84,7 @@ pub(crate) fn build_session(
         session.dns = source.dns;
         session.limits = source.limits;
     }
-    (session, context)
+    session
 }
 
 /// Source and destination policy resolved before any live allocation.

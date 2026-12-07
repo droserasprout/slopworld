@@ -97,10 +97,6 @@ fn refused_path(path: &str, optional_bind: bool) -> Option<String> {
         ("daemon endpoint file and token", crate::endpoint::path()),
         ("the preset files", Table::dir()),
         ("session private state", state_root()),
-        (
-            "syntax highlighter input",
-            crate::files::highlighting::scratch_dir(),
-        ),
     ];
     for (what, kept) in keep {
         let kept = match safety_path(&kept) {

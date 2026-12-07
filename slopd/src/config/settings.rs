@@ -10,9 +10,6 @@ pub struct Settings {
     pub daemon: Daemon,
     #[serde(default)]
     pub defaults: Defaults,
-    /// Host applications used by file actions.
-    #[serde(default)]
-    pub commands: CommandDefaults,
 }
 
 // Root document edits never own workspace membership.

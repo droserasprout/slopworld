@@ -31,14 +31,6 @@ impl SessionRuntime {
                     id: l.cfg.state_id.clone(),
                     name: l.cfg.name.clone(),
                     label: l.cfg.label.clone().unwrap_or_default(),
-                    intent: l.launch.intent.clone(),
-                    reader: SessionReaderView {
-                        path: l.launch.reader.path.clone(),
-                        key: l.launch.reader.key.clone(),
-                        scope: l.launch.reader.scope.clone(),
-                        pinned: l.launch.reader.pinned,
-                        line: l.launch.reader.line,
-                    },
                     project: display_project,
                     dir: if l.role.is_host() && !l.host_path.trim().is_empty() {
                         l.host_path.clone()

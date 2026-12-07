@@ -22,7 +22,6 @@ pub(crate) mod transactions;
 mod validation;
 pub(crate) use validation::check_belongs;
 
-pub(crate) use commands::resolve_highlighter;
 pub use daemon::*;
 pub use library::*;
 pub use model::*;

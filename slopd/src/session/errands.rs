@@ -1,4 +1,4 @@
-//! Guarded errand identity allocation, editor reuse, and live publication.
+//! Guarded errand identity allocation and live publication.
 //! Application prepares executable settings and persists host records before publication.
 use super::*;
 
@@ -12,16 +12,10 @@ pub(crate) struct ErrandSlot {
     dimensions: Option<(u16, u16)>,
 }
 
-pub(crate) enum ErrandAllocation {
-    Existing(String),
-    New(Box<ErrandSlot>),
-}
-
 /// Fully prepared configuration and display state; no policy or persistence remains.
 pub(crate) struct PreparedErrand {
     pub(crate) slot: ErrandSlot,
     pub(crate) session: SessionCfg,
-    pub(crate) context: LaunchContext,
     pub(crate) host_path: String,
 }
 
@@ -32,8 +26,7 @@ impl SessionRuntime {
         request: &LaunchRequest,
         project: &str,
         fresh: bool,
-        worktree: &str,
-    ) -> Result<ErrandAllocation> {
+    ) -> Result<ErrandSlot> {
         assert!(
             self.session_write_operation_active(),
             "errand allocation requires session boundary"
@@ -50,37 +43,12 @@ impl SessionRuntime {
         let mut tmux = self.tmux.list().await;
         tmux.extend(self.reserved_worker_names());
         let live = self.live.read().await;
-        // Serialized editor opens reuse the same running pane, including after adoption.
-        if role == SessionRole::HostAction
-            && want.context.intent == "edit"
-            && !want.context.reader.path.is_empty()
-            && let Some(editor) = live.values().find(|row| {
-                row.role == SessionRole::HostAction
-                    && row.state != State::Down
-                    && row.launch.intent == "edit"
-                    && row.launch.reader.path == want.context.reader.path
-                    && row.launch.reader.scope == want.context.reader.scope
-                    && row.cfg.worktree == worktree
-                    && (fresh || row.cfg.project == project)
-            })
-        {
-            return Ok(ErrandAllocation::Existing(editor.cfg.name.clone()));
-        }
-        let name = if role != SessionRole::HostShell && !want.context.intent.is_empty() {
-            crate::storage_id::allocate(|id| {
-                Ok(live.contains_key(id)
-                    || cfg.sessions.iter().any(|session| session.name == id)
-                    || cfg.host_terminals.iter().any(|tab| tab.name == id)
-                    || tmux.iter().any(|name| name == id))
-            })?
+        let preferred = if role == SessionRole::HostShell {
+            crate::sandbox::host_session_name(project)
         } else {
-            let preferred = if role == SessionRole::HostShell {
-                crate::sandbox::host_session_name(project)
-            } else {
-                slug(&request.content.name)
-            };
-            free_name(&live, cfg, &tmux, &preferred)
+            slug(&request.content.name)
         };
+        let name = free_name(&live, cfg, &tmux, &preferred);
         check_name(&name)?;
         drop(live);
         let temporary_project = if fresh {
@@ -96,7 +64,7 @@ impl SessionRuntime {
         } else {
             None
         };
-        Ok(ErrandAllocation::New(Box::new(ErrandSlot {
+        Ok(ErrandSlot {
             name,
             project: temporary_project
                 .as_ref()
@@ -104,7 +72,7 @@ impl SessionRuntime {
             temporary_project,
             role,
             dimensions: want.cols.zip(want.rows),
-        })))
+        })
     }
 
     pub(crate) async fn publish_errand(&self, prepared: PreparedErrand) -> Result<String> {
@@ -115,14 +83,12 @@ impl SessionRuntime {
         let PreparedErrand {
             slot,
             session,
-            context,
             host_path,
         } = prepared;
         let mut state = Live::new(session);
-        state.launch = context;
         state.role = slot.role;
         state.host_path = host_path;
-        // Seed the viewer size before startup; resizing during LESSOPEN can leave blank rows.
+        // Seed the terminal size before startup so the first output fits the pane.
         if let Some((cols, rows)) = slot.dimensions {
             state.cols = cols.clamp(
                 crate::shared::protocol::TERMINAL_MIN_COLS,

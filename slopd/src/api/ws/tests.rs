@@ -6,8 +6,7 @@ async fn scope_event(cap: &Cap, event: Arc<EventMessage>) -> Option<Arc<EventMes
 use super::*;
 use crate::credentials::AgentCredential;
 use crate::session::{
-    ScreenView, SessionLaunchView, SessionReaderView, SessionRuntimeView, SessionView,
-    SessionWorkerView, State,
+    ScreenView, SessionLaunchView, SessionRuntimeView, SessionView, SessionWorkerView, State,
 };
 use crate::shared::wire::{AudioRequest, AudioSelection, audio_request::Change as AudioChange};
 
@@ -240,14 +239,6 @@ fn view(name: &str) -> SessionView {
         id: String::new(),
         name: name.to_string(),
         label: String::new(),
-        intent: String::new(),
-        reader: SessionReaderView {
-            path: String::new(),
-            key: String::new(),
-            scope: String::new(),
-            pinned: false,
-            line: 0,
-        },
         project: String::new(),
         dir: String::new(),
         launch: SessionLaunchView {
@@ -311,13 +302,6 @@ fn session_groups_match_wire_schema() {
     session.worker.parent = "parent".into();
     session.worker.task_id = "task-7".into();
     session.worker.durable = true;
-    session.reader = SessionReaderView {
-        path: "/tmp/file.rs".into(),
-        key: "file-key".into(),
-        scope: "project/main".into(),
-        pinned: true,
-        line: 17,
-    };
     session.runtime = SessionRuntimeView {
         auto_resume_pending: true,
         state: State::Working,
@@ -333,11 +317,6 @@ fn session_groups_match_wire_schema() {
         seq: 19,
     };
     let expected = serde_json::json!({
-        "reader_path": "/tmp/file.rs",
-        "reader_key": "file-key",
-        "reader_scope": "project/main",
-        "reader_pinned": true,
-        "reader_line": 17,
         "auto_resume_pending": true,
         "state": "working",
         "alive": true,
