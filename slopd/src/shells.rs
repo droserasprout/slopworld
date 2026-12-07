@@ -11,6 +11,13 @@ pub(crate) fn list() -> Vec<String> {
     parse(&text, |path| Path::new(path).is_file())
 }
 
+/// Whether a command name runs a shell: one `is_shell_command` knows, or any listed in
+/// `/etc/shells`, so every shell the settings offer can be saved and run.
+pub(crate) fn runs(name: &str) -> bool {
+    crate::sandbox::is_shell_command(name)
+        || (!name.contains('/') && list().iter().any(|shell| shell == name))
+}
+
 fn parse(text: &str, exists: impl Fn(&str) -> bool) -> Vec<String> {
     let mut names: Vec<String> = text
         .lines()

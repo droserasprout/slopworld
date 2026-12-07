@@ -8,3 +8,12 @@ fn listed_shells_that_exist_are_named_once() {
         ["bash", "fish"]
     );
 }
+
+#[test]
+fn every_offered_shell_can_be_saved_and_run() {
+    for name in list() {
+        assert!(runs(&name), "{name}");
+    }
+    assert!(!runs("python"));
+    assert!(!runs("/etc/passwd"));
+}

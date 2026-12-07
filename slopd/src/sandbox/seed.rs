@@ -227,8 +227,11 @@ fn copy_file_at(from: &Path, dir: std::os::fd::RawFd, name: &Path) -> Result<()>
         nix::fcntl::renameat(Some(dir), &temp, Some(dir), name)?;
         Ok(())
     })();
-    if result.is_err() {
-        let _ = nix::unistd::unlinkat(Some(dir), &temp, nix::unistd::UnlinkatFlags::NoRemoveDir);
+    if result.is_err()
+        && let Err(error) =
+            nix::unistd::unlinkat(Some(dir), &temp, nix::unistd::UnlinkatFlags::NoRemoveDir)
+    {
+        tracing::warn!("removing {}: {error}", temp.display());
     }
     result
 }

@@ -391,9 +391,7 @@ pub(crate) fn validate_config(cfg: &Config) -> Result<()> {
         if name.is_empty() {
             bail!("Set the default {field} to a command preset.");
         }
-        if table.command(name).is_none()
-            && !(field == "shell" && crate::sandbox::is_shell_command(name))
-        {
+        if table.command(name).is_none() && !(field == "shell" && crate::shells::runs(name)) {
             bail!("Command preset {name:?} does not exist.");
         }
     }

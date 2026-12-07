@@ -80,7 +80,7 @@ impl Config {
                 let name = self.command_name(s);
                 match crate::presets::table().command(&name) {
                     Some(preset) => preset.cmd.clone(),
-                    None if crate::sandbox::is_shell_command(&name) => name,
+                    None if crate::shells::runs(&name) => name,
                     None => String::new(),
                 }
             }
