@@ -5,6 +5,16 @@ transport and target construction. `tmux/titles.rs` owns application title hooks
 and their recovery format. [Daemon replacement](daemon-redeploy.md)
 keeps server lifetime separate from the daemon.
 
+`Tmux` is the daemon's terminal backend: callers use its typed operations and never
+see tmux syntax. Output arrives through `Tmux::subscribe` (`tmux/stream.rs`) as
+`PaneEvent::Output` bytes and `PaneEvent::Exit`, with a snapshot fenced against them;
+control-mode framing, the attach handshake and the capture command stay inside.
+Per-session metadata (host, worker, activity, image mount, legacy host name,
+music markers) has typed getters and setters; option names are private to `tmux/`.
+Outside it only the socket name (the sandbox debug bind, the sessions API) and
+`SCROLLBACK_LINES` (the mirror's history) remain. There is no backend trait: add one
+with a second backend, such as an owned PTY for errands.
+
 Terminal input must stay data at the tmux boundary: `--` does not disable tmux's
 command-separator parsing. Literal keys travel through a paste buffer,
 without bracketed-paste markers; named-key batches reject trailing semicolons before

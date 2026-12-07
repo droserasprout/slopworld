@@ -21,7 +21,7 @@ without desktop I/O; [clipboard](daemon-clipboard.md) owns the client boundary.
 Watched viewport clears settle for one display frame of quiet after the latest output.
 Settling is capped at 32 ms from the first clear, including repeated clears, so
 continuous output cannot freeze publication. Ordinary output keeps its normal draw cadence.
-Before a due draw, the reader consumes a bounded batch of queued control lines,
+Before a due draw, the reader consumes a bounded batch of queued pane events,
 including lines buffered in the current transport chunk, and rechecks the deadline.
 
 The mirror bounds each cell's combining tail. Discarded scalars still advance cluster
@@ -35,10 +35,10 @@ before pane removal, falling back to the last frame if needed. Failed evidence w
 retain the dead pane for inspection. Inspection/attachment failures schedule bounded
 monotonic maintenance retries, independently of configuration reconciliation. Recheck
 pending identity under the session boundary; reset or success retires retries.
-A reader attaches first, then captures through its own control client: tmux orders
+A reader subscribes first, then captures through its own control client: tmux orders
 that reply among `%output` records, so output before it is in the snapshot and only
-later output is replayed. An out-of-band capture has no such cut point and would lose
-or repeat the output in between. Recovery asks alternate-screen
+later output is replayed (`Tmux::subscribe`). An out-of-band capture has no such cut
+point and would lose or repeat the output in between. Recovery asks alternate-screen
 apps to repaint, as adoption and rename do. A pane that tmux no longer lists by its
 exact name is gone, even when a sibling such as `name-2` exists.
 
