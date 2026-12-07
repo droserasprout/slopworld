@@ -51,10 +51,9 @@ export function oneLine(text: string | undefined): string {
   return (text ?? "").split(/\s+/u).filter(Boolean).join(" ");
 }
 
-/** Row text: the daemon's summary, else the body cut at 160 characters. */
+/** Row text: the body on one line, cut at 160 characters. */
 const SUMMARY_CHARS = 160;
 export function taskSummary(task: Task): string {
-  if (task.summary?.trim()) return oneLine(task.summary);
   const one = oneLine(task.body);
   if (one.length <= SUMMARY_CHARS) return one;
   let end = SUMMARY_CHARS;

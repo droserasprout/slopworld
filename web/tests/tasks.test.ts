@@ -42,8 +42,8 @@ describe("task semantics", () => {
     expect(taskCanCancel(task({ status: "canceled" }))).toBe(false);
   });
 
-  it("prefers the daemon summary and cuts long bodies without splitting a surrogate pair", () => {
-    expect(taskSummary(task({ summary: "  short\n summary ", body: "ignored" }))).toBe("short summary");
+  it("flattens the body and cuts long ones without splitting a surrogate pair", () => {
+    expect(taskSummary(task({ body: "  short\n body " }))).toBe("short body");
     expect(oneLine(" a \n\t b ")).toBe("a b");
     const body = `${"x".repeat(159)}😀tail`;
     expect(taskSummary(task({ body }))).toBe(`${"x".repeat(159)}...`);
