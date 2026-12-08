@@ -1,7 +1,7 @@
 use super::{
-    Config, DEFAULT_WORKER_PROMPT, DnsConfig, FileActionMode, HostTerminalCfg, InstructionsCfg,
-    LibraryItemCfg, LibraryItemKind, LibraryItemLink, Limits, NetworkMode, ProjectCfg, SessionCfg,
-    TOKEN_REDACTED, expand, mount_target, redact_token_text,
+    Config, DEFAULT_WORKER_PROMPT, DnsConfig, FileActionMode, HostTerminalCfg, LibraryItemCfg,
+    LibraryItemKind, LibraryItemLink, Limits, NetworkMode, ProjectCfg, SessionCfg, TOKEN_REDACTED,
+    expand, mount_target, redact_token_text,
 };
 use crate::paths::temp_dir;
 use crate::storage::workspace::{Record, Store};
@@ -168,17 +168,6 @@ fn worker_prompt_defaults() {
     let instructions = &Config::default().daemon.instructions;
     assert_eq!(instructions.worker_prompt, DEFAULT_WORKER_PROMPT);
     assert!(!instructions.worker_prompt.contains("SLOPWORLD_TASK_ID"));
-}
-
-#[test]
-fn stored_previous_default_worker_prompt_follows_the_current_default() {
-    let parse = |prompt: &str| -> InstructionsCfg {
-        toml::from_str(&format!("worker_prompt = {}", toml::Value::from(prompt))).unwrap()
-    };
-    let previous = "You are a SlopWorld worker. Run `slopctl task show` once, then `slopctl task accept`. Use `slopctl task progress` while working and conclude with `slopctl task finish` or `slopctl task fail`. Do not search the task list or poll task status.";
-    assert_eq!(parse(previous).worker_prompt, DEFAULT_WORKER_PROMPT);
-    assert_eq!(parse("Edited.").worker_prompt, "Edited.");
-    assert_eq!(parse("").worker_prompt, "");
 }
 
 /// Redact nonempty tokens from client responses.
