@@ -617,18 +617,14 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
                     <h4>{group.title}</h4>
                     <For each={switches().filter((entry) => entry.group === group.id)}>
                       {(entry) => (
-                        <div class="field">
-                          <span class="field-label">
-                            {entry.label}
-                            <SwitchHelpButton entry={entry} catalog={sandboxCatalog()} />
-                          </span>
-                          <div class="agent-switch">
+                        <div class="agent-switch">
+                          <div class="agent-switch-row">
                             <Checkbox
-                              bare
                               label={entry.label}
                               checked={() => switchOn(entry.id)}
                               onChange={(on) => setSwitch(entry.id, on)}
                             />
+                            <SwitchHelpButton entry={entry} catalog={sandboxCatalog()} />
                             <ResetControl
                               label={entry.label}
                               reset={draft().allow?.[entry.id] === undefined ? undefined : () => setSwitch(entry.id)}

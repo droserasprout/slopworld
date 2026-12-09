@@ -121,9 +121,17 @@ small.agent-meta {
   color: var(--danger);
 }
 .agent-switch {
+  display: grid;
+  gap: 2px;
+  margin-bottom: var(--space-3);
+}
+.agent-switch-row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+}
+.agent-switch .field-hint {
+  padding-inline-start: 24px;
 }
 .agent-switch .settings-reset {
   position: static;
