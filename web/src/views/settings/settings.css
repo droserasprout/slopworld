@@ -396,3 +396,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.host-avatar .agent-face {
+  width: 36px;
+  height: 36px;
+}

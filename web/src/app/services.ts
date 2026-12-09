@@ -9,6 +9,7 @@ import { BoardsService } from "./services/boards";
 import { createLaunchCatalog } from "./services/catalog";
 import { FilesService } from "./services/files";
 import { GitService } from "./services/git";
+import { HostAvatarService } from "./services/hostAvatar";
 import { JukeboxService } from "./services/jukebox";
 import { LibraryService } from "./services/library";
 import { NotificationsService } from "./services/notifications";
@@ -22,6 +23,7 @@ import { createUsage } from "./services/usage";
 export interface Services {
   boards: BoardsService;
   git: GitService;
+  hostAvatar: HostAvatarService;
   jukebox: JukeboxService;
   library: LibraryService;
   notifications: NotificationsService;
@@ -42,6 +44,7 @@ export function createServices(hub: Hub): Services {
   return {
     boards: new BoardsService(hub),
     git: new GitService(hub, projects),
+    hostAvatar: new HostAvatarService(hub),
     jukebox: new JukeboxService(hub),
     library: new LibraryService(hub),
     notifications: new NotificationsService(hub),

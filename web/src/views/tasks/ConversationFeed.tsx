@@ -12,6 +12,7 @@ import { type FeedMessage, relativeTime, senderLabel } from "./feed";
 import "./tasks.css";
 import { AgentFace } from "../../ui/faces/AgentFace";
 import { faceSeed } from "../../ui/faces/face";
+import { HostFace } from "../../ui/faces/HostFace";
 import { Icon } from "../../ui/kit/Icon";
 
 export interface ConversationEntry {
@@ -54,7 +55,7 @@ export function ConversationFeed(props: { entries: readonly ConversationEntry[];
                 }
               >
                 {message().sender === "host" ? (
-                  <Icon slot="home" />
+                  <HostFace fallback={<Icon slot="home" />} />
                 ) : message().sender ? (
                   <AgentFace seed={faceSeed(sessions(), message().sender)} />
                 ) : (

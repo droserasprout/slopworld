@@ -12,6 +12,7 @@ import { HOST } from "../../app/services/tasks";
 import type { BoardCard, ProjectBoard } from "../../protocol/gen/slopworld_pb";
 import { AgentFace } from "../../ui/faces/AgentFace";
 import { faceSeed } from "../../ui/faces/face";
+import { HostFace } from "../../ui/faces/HostFace";
 import { Icon } from "../../ui/kit/Icon";
 import { confirmAction, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
@@ -261,7 +262,9 @@ function CardTile(props: {
   const comments = () => props.card.comments.length;
   const links = () => props.card.links.length;
   const checklist = () => checklistProgress(props.card);
-  const sessions = useValue(useApp().hub.sessions);
+  const app = useApp();
+  const sessions = useValue(app.hub.sessions);
+  const hostPicture = useValue(app.services.hostAvatar.url);
   return (
     <li
       ref={element}
@@ -341,10 +344,13 @@ function CardTile(props: {
           </Show>
           <Show when={props.card.assignee}>
             <span
-              class={["board-avatar", { face: props.card.assignee !== HOST }]}
+              class={["board-avatar", { face: props.card.assignee !== HOST || !!hostPicture() }]}
               title={`Assigned to ${assigneeLabel(props.card.assignee)}`}
             >
-              <Show when={props.card.assignee !== HOST} fallback={initials(props.card.assignee)}>
+              <Show
+                when={props.card.assignee !== HOST}
+                fallback={<HostFace fallback={initials(props.card.assignee)} />}
+              >
                 <AgentFace seed={faceSeed(sessions(), props.card.assignee)} />
               </Show>
             </span>

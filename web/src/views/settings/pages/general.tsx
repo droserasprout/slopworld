@@ -1,4 +1,4 @@
-//! General: connection, locale, exit preferences, the raw daemon config editor and paired browsers.
+//! General: connection, locale, your avatar, exit preferences, the raw daemon config editor and paired browsers.
 
 import { createEffect, onSettled, Show } from "solid-js";
 import { useApp } from "../../../app/context";
@@ -9,6 +9,7 @@ import { useValue } from "../../../ui/reactive";
 import { DraftEditor, daemonSettings } from "../ConfigPage";
 import { controls, Group, options } from "../controls";
 import { Draft } from "../draft";
+import { HostAvatarSettings } from "./hostAvatar";
 import { PairedDevices } from "./pairedDevices";
 
 const configText = [{ path: "text", label: "config.toml", kind: "text" }] as const;
@@ -68,6 +69,7 @@ export function GeneralSettings() {
           })}
         </output>
       </Group>
+      <HostAvatarSettings />
       <Group title="Configuration" scope="daemon">
         <Button onClick={openConfigWindow}>Edit config.toml</Button>
       </Group>
