@@ -1,0 +1,301 @@
+//! In-page stand-in for `slopd`, used only by the landing-page demo entry.
+//!
+//! It implements the same `Transport` the browser and Tauri shells do, so the real hub,
+//! services and views run unchanged. Routes it has no canned reply for answer with an
+//! empty reply of the right type. `world.ts` owns the canned data; `scenes.ts` drives it.
+
+import { create, type DescMessage, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
+import { routes } from "../protocol/gen/routes";
+import { ClientMessageSchema, EventSchema, type ScreenViewSchema } from "../protocol/gen/slopworld_pb";
+import {
+  DaemonHttpError,
+  type DaemonSocket,
+  type HttpMethod,
+  type SocketHandlers,
+  type Transport,
+} from "../transport/types";
+
+export type EventPayload = MessageInitShape<typeof EventSchema>["payload"];
+type RouteName = keyof typeof routes;
+
+interface Call {
+  method: HttpMethod;
+  params: Record<string, string>;
+  query: URLSearchParams;
+  /** The decoded request message. */
+  request: Record<string, unknown>;
+}
+/** A canned reply: the init object for the route's reply message. */
+type Reply = (call: Call) => Record<string, unknown> | undefined;
+/** Keys a visitor typed into a terminal: tmux key names, or text when `literal`. */
+type Input = (keys: readonly string[], literal: boolean) => void;
+
+interface CompiledRoute {
+  name: RouteName;
+  pattern: RegExp;
+  keys: string[];
+  methods: Partial<Record<HttpMethod, readonly [DescMessage, DescMessage]>>;
+}
+
+const compiled: CompiledRoute[] = Object.entries(routes).map(([name, route]) => {
+  const keys: string[] = [];
+  const source = route.path.replace(/:([a-zA-Z]+)/g, (_, key: string) => {
+    keys.push(key);
+    return "([^/]+)";
+  });
+  return {
+    name: name as RouteName,
+    pattern: new RegExp(`^${source}$`),
+    keys,
+    methods: route as unknown as CompiledRoute["methods"],
+  };
+});
+
+/** One styled run of terminal text; `sgr` is an SGR parameter string such as "32" or "1;38;5;214". */
+export type Run = string | [sgr: string, text: string];
+
+/** Rows pinned under the scrolling text, as a full-screen program draws its input box. */
+export type Footer = (cols: number) => { lines: Run[][]; cursor?: [row: number, col: number] };
+
+/** A line of styled text. With `hang` it breaks at spaces and indents what follows by that much. */
+type Line = Run[] & { hang?: number };
+
+/** Wrap styled lines into rows of at most `cols` cells, each an SGR-escaped string. */
+function wrap(lines: readonly Line[], cols: number): { rows: string[]; lastWidth: number } {
+  const rows: string[] = [];
+  let lastWidth = 0;
+  for (const line of lines) {
+    const cells: (readonly [sgr: string, ch: string])[] = [];
+    for (const run of line) {
+      const [sgr, text] = typeof run === "string" ? ["", run] : run;
+      for (const ch of text) cells.push([sgr, ch]);
+    }
+    let start = 0;
+    let indent = 0;
+    const row = (end: number) => {
+      const text = cells.slice(start, end).map(([sgr, ch]) => (sgr ? `\x1b[${sgr}m${ch}\x1b[0m` : ch));
+      rows.push(" ".repeat(indent) + text.join(""));
+      lastWidth = indent + end - start;
+    };
+    while (cells.length - start > cols - indent) {
+      const end = start + cols - indent;
+      let space = line.hang === undefined ? start : end;
+      while (space > start && cells[space]?.[1] !== " ") space--;
+      row(space > start ? space : end);
+      start = space > start ? space + 1 : end;
+      indent = Math.min(line.hang ?? 0, cols - 1);
+    }
+    row(cells.length);
+  }
+  return { rows, lastWidth };
+}
+
+/** A terminal the demo writes to: scrolling text over an optional pinned footer,
+ * rendered into `ScreenView` rows. */
+class Terminal {
+  cols = 100;
+  rows = 30;
+  seq = 0;
+  title = "";
+  footer: Footer | null = null;
+  /** Completed lines, oldest first; the last entry is the line being written. */
+  readonly lines: Line[] = [[]];
+
+  frame(name: string): MessageInitShape<typeof ScreenViewSchema> {
+    const foot = this.footer?.(this.cols);
+    const footRows = foot ? foot.lines.flatMap((line) => wrap([line], this.cols).rows.slice(0, 1)) : [];
+    // Under a footer the line being written is not shown until it has text.
+    const body = foot && this.lines.at(-1)?.length === 0 ? this.lines.slice(0, -1) : this.lines;
+    const { rows, lastWidth } = wrap(body, this.cols);
+    const room = Math.max(this.rows - footRows.length, 0);
+    const visible = room ? rows.slice(-room) : [];
+    const shown = [...visible, ...footRows].slice(0, this.rows);
+    const lines = [...shown, ...Array<string>(this.rows - shown.length).fill("")];
+    const [cy, cx] = foot?.cursor
+      ? [visible.length + foot.cursor[0], foot.cursor[1]]
+      : [Math.max(visible.length - 1, 0), lastWidth];
+    return {
+      name,
+      seq: BigInt(++this.seq),
+      cols: this.cols,
+      rows: this.rows,
+      cx: Math.min(cx, this.cols - 1),
+      cy: Math.min(cy, this.rows - 1),
+      title: this.title,
+      lines,
+    };
+  }
+}
+
+export class DemoDaemon implements Transport {
+  readonly kind = "browser";
+  readonly replies = new Map<RouteName, Reply>();
+  readonly #changes = new Map<RouteName, Reply>();
+  readonly #inputs = new Map<string, Input>();
+  /** Events every new socket receives first, as the real daemon sends its catalog. */
+  greeting: () => EventPayload[] = () => [];
+  #handlers: SocketHandlers | null = null;
+  readonly #terminals = new Map<string, Terminal>();
+  readonly #subscribed = new Set<string>();
+  /** Called when the client dismisses notifications: by id, and all of `session` when given. */
+  dismissed: (ids: readonly bigint[], session?: string) => void = () => undefined;
+
+  /** Answer reads of `name`. */
+  on(name: RouteName, reply: Reply): void {
+    this.replies.set(name, reply);
+  }
+
+  /** Answer every other method of `name`. A request nothing answers is refused. */
+  change(name: RouteName, reply: Reply): void {
+    this.#changes.set(name, reply);
+  }
+
+  /** Receive what a visitor types into terminal `name`. */
+  input(name: string, input: Input): void {
+    this.#inputs.set(name, input);
+  }
+
+  async http(method: HttpMethod, path: string, body?: Uint8Array): Promise<Uint8Array> {
+    const [pathname = "", search = ""] = path.split("?");
+    for (const route of compiled) {
+      const match = route.pattern.exec(pathname);
+      const schemas = route.methods[method];
+      if (!match || !schemas) continue;
+      const params = Object.fromEntries(route.keys.map((key, i) => [key, decodeURIComponent(match[i + 1] ?? "")]));
+      const request = body?.length ? (fromBinary(schemas[0], body) as unknown as Record<string, unknown>) : {};
+      const call = { method, params, query: new URLSearchParams(search), request };
+      const change = method !== "GET";
+      const reply = change ? this.#changes.get(route.name) : this.replies.get(route.name);
+      if (change && !reply) {
+        throw new DaemonHttpError(501, new Uint8Array(), "This is a demo on canned data: nothing is saved here.");
+      }
+      return toBinary(schemas[1], create(schemas[1], reply?.(call) ?? {}));
+    }
+    return new Uint8Array();
+  }
+
+  async connect(handlers: SocketHandlers): Promise<DaemonSocket> {
+    this.#handlers = handlers;
+    this.#subscribed.clear();
+    queueMicrotask(() => {
+      for (const payload of this.greeting()) this.emit(payload);
+    });
+    return {
+      send: (bytes) => this.#receive(bytes),
+      close: () => {
+        if (this.#handlers === handlers) this.#handlers = null;
+      },
+    };
+  }
+
+  emit(payload: EventPayload): void {
+    this.#handlers?.message(toBinary(EventSchema, create(EventSchema, { payload })));
+  }
+
+  #receive(bytes: Uint8Array): void {
+    const { payload } = fromBinary(ClientMessageSchema, bytes);
+    const name = payload.case && "name" in payload.value ? (payload.value.name ?? "") : "";
+    if (payload.case === "sub") {
+      this.#subscribed.add(name);
+      this.#draw(name);
+    } else if (payload.case === "unsub") {
+      this.#subscribed.delete(name);
+    } else if (payload.case === "resize") {
+      const terminal = this.terminal(name);
+      terminal.cols = payload.value.cols || terminal.cols;
+      terminal.rows = payload.value.rows || terminal.rows;
+      this.#draw(name);
+    } else if (payload.case === "redraw") {
+      this.#draw(name);
+    } else if (payload.case === "keys") {
+      this.#inputs.get(name)?.(payload.value.keys, !!payload.value.literal);
+    } else if (payload.case === "dismiss") {
+      this.dismissed(payload.value.ids, payload.value.session);
+    } else if (payload.case === "paste") {
+      this.#inputs.get(name)?.([payload.value.text ?? ""], true);
+    }
+  }
+
+  // ---- terminals -------------------------------------------------------------
+
+  terminal(name: string): Terminal {
+    let terminal = this.#terminals.get(name);
+    if (!terminal) {
+      terminal = new Terminal();
+      this.#terminals.set(name, terminal);
+    }
+    return terminal;
+  }
+
+  #draw(name: string): void {
+    if (this.#subscribed.has(name)) this.emit({ case: "screen", value: this.terminal(name).frame(name) });
+  }
+
+  /** Pin `footer` under the terminal's text, or draw it again after its state changed. */
+  foot(name: string, footer?: Footer | null): void {
+    if (footer !== undefined) this.terminal(name).footer = footer;
+    this.#draw(name);
+  }
+
+  /** Finish the current line with `runs` and start a new one. */
+  print(name: string, ...runs: Run[]): void {
+    const { lines } = this.terminal(name);
+    lines[lines.length - 1]!.push(...runs);
+    lines.push([]);
+    this.#draw(name);
+  }
+
+  /** The line being written, replaced whole: text that grows or changes before it is final. */
+  draft(name: string, hang: number, ...runs: Run[]): void {
+    const { lines } = this.terminal(name);
+    lines[lines.length - 1] = Object.assign([...runs], { hang });
+    this.#draw(name);
+  }
+
+  /** A whole line that breaks at spaces, its later rows indented by `hang`. */
+  para(name: string, hang: number, ...runs: Run[]): void {
+    this.draft(name, hang, ...runs);
+    this.print(name);
+  }
+
+  /** Append to the current line without ending it. */
+  write(name: string, ...runs: Run[]): void {
+    const { lines } = this.terminal(name);
+    lines[lines.length - 1]!.push(...runs);
+    this.#draw(name);
+  }
+
+  /** Drop the last `count` characters of the current line. */
+  erase(name: string, count = 1): void {
+    const line = this.terminal(name).lines.at(-1)!;
+    for (let left = count; left > 0 && line.length; ) {
+      const last = line.at(-1)!;
+      const text = typeof last === "string" ? last : last[1];
+      const kept = [...text].slice(0, -left);
+      left -= [...text].length - kept.length;
+      if (!kept.length) line.pop();
+      else line[line.length - 1] = typeof last === "string" ? kept.join("") : [last[0], kept.join("")];
+    }
+    this.#draw(name);
+  }
+
+  clear(name: string): void {
+    const { lines } = this.terminal(name);
+    lines.length = 0;
+    lines.push([]);
+    this.#draw(name);
+  }
+}
+
+/** The font catalog is the one daemon read that bypasses `Transport` (`platform/fonts.ts`):
+ * answer it here with "no daemon fonts" so a static host is never asked for it. */
+export function answerFontCatalog(): void {
+  const real = window.fetch.bind(window);
+  window.fetch = (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (new URL(url, location.href).pathname.endsWith("/api/fonts")) {
+      return Promise.resolve(Response.json({ faces: [], families: [] }));
+    }
+    return real(input, init);
+  };
+}

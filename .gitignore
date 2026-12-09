@@ -28,3 +28,6 @@ __pycache__/
 /.coverage
 
 /docker/.env
+
+# Landing-page demo build (just client-demo).
+/site/app/

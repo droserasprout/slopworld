@@ -1,0 +1,787 @@
+//! Canned workspace data for the landing-page demo: one project, a few agents, and the
+//! replies the views read. Invented content; shapes follow `shared/slopworld.proto`.
+
+import type { MessageInitShape } from "@bufbuild/protobuf";
+import type {
+  BoardCardSchema,
+  LibraryItemSchema,
+  NotificationSchema,
+  ProjectSchema,
+  SessionViewSchema,
+  TaskSchema,
+} from "../protocol/gen/slopworld_pb";
+import { fileText, patchText } from "./content";
+import type { DemoDaemon } from "./daemon";
+
+export type SessionInit = MessageInitShape<typeof SessionViewSchema>;
+export type TaskInit = MessageInitShape<typeof TaskSchema>;
+type CardInit = MessageInitShape<typeof BoardCardSchema>;
+type ProjectInit = MessageInitShape<typeof ProjectSchema>;
+type LibraryInit = MessageInitShape<typeof LibraryItemSchema>;
+type NoticeInit = MessageInitShape<typeof NotificationSchema>;
+
+export const HOME = "/home/dev";
+export const ROOT = `${HOME}/git/slopworld`;
+const now = Date.now();
+export const minutesAgo = (minutes: number) => BigInt(Math.round(now - minutes * 60_000));
+
+const project: ProjectInit = {
+  id: "p-slopworld",
+  name: "slopworld",
+  dir: "~/git/slopworld",
+  expandedDir: ROOT,
+  mounts: [
+    { from: "~/.config/git", to: "~/.config/git", mode: "ro" },
+    { from: "~/.cargo/registry", to: "~/.cargo/registry", mode: "cache" },
+  ],
+};
+
+const worktrees = [
+  { id: "main", projectId: "p-slopworld", name: "main", path: ROOT, phase: "ready", branch: "main", head: "6d3f7b2" },
+  {
+    id: "preset-path-check",
+    projectId: "p-slopworld",
+    name: "preset-path-check",
+    path: `${ROOT}/.worktrees/preset-path-check`,
+    phase: "ready",
+    branch: "preset-path-check",
+    head: "6d3f7b2",
+  },
+];
+
+/** The picture on SW-42: the failed launch as its reporter saw it. Drawn here, so the demo ships no image file. */
+const LAUNCH_ERROR = `<svg xmlns="http://www.w3.org/2000/svg" width="720" height="250" font-family="monospace" font-size="15">
+<rect width="720" height="250" fill="#1c1c1c"/>
+<text x="20" y="38" fill="#8a8a8a">$ slopctl agent start docs-links</text>
+<text x="20" y="72" fill="#d3d3d3">Starting docs-links in slopworld...</text>
+<text x="20" y="106" fill="#e06c5a">error: sandbox plan failed</text>
+<text x="20" y="132" fill="#e06c5a">  bind source does not exist:</text>
+<text x="20" y="158" fill="#d3d3d3">  ~/.config/git/allowed_signers -> /mnt/keys/allowed_signers</text>
+<text x="20" y="200" fill="#8a8a8a">$ ls -l ~/.config/git/allowed_signers</text>
+<text x="20" y="226" fill="#d3d3d3">lrwxrwxrwx 1 dev dev 27 allowed_signers -> /mnt/keys/allowed_signers</text>
+</svg>`;
+
+/** Directory listings by path relative to a checkout root. */
+export const tree: Record<string, { dirs?: string[]; files?: string[] }> = {
+  "": { dirs: ["docs", "notes", "slopd", "web"], files: ["AGENTS.md", "Cargo.toml", "README.md", "justfile"] },
+  slopd: { dirs: ["src"], files: ["Cargo.toml"] },
+  "slopd/src": { dirs: ["sandbox", "sessions"], files: ["main.rs"] },
+  "slopd/src/sandbox": { files: ["mod.rs", "plan.rs", "presets.rs", "presets_tests.rs"] },
+  "slopd/src/sessions": { files: ["mod.rs", "tmux.rs"] },
+  docs: { files: ["book.toml"] },
+  notes: { files: ["README.md", "sandbox-isolation.md"] },
+  web: { files: ["package.json", "vite.config.ts"] },
+};
+
+let nextRun = 1n;
+
+/** The main checkout's scope key, as `scopeKey()` builds it. */
+const SCOPE = JSON.stringify(["p-slopworld", "main"]);
+
+function shell(
+  name: string,
+  options: { dir?: string; label?: string; project?: string; running?: boolean } = {},
+): SessionInit {
+  return {
+    id: `s-${name}`,
+    name,
+    label: options.label ?? "",
+    host: true,
+    project: options.project ?? "",
+    dir: options.dir ?? ROOT,
+    runtime: {
+      alive: true,
+      processRunning: !!options.running,
+      runId: nextRun++,
+      cols: 100,
+      rows: 30,
+      stateSince: minutesAgo(12),
+    },
+  };
+}
+
+/** The scope a file or diff pane of the main checkout belongs to. */
+export const fileScope = { scope: SCOPE, source: "files" };
+
+export const initialGitFiles = () => [
+  { path: "slopd/src/sandbox/presets.rs", status: "M ", added: 31n, deleted: 9n },
+  { path: "slopd/src/sandbox/plan.rs", status: " M", added: 7n, deleted: 2n },
+  { path: "slopd/src/sandbox/presets_tests.rs", status: "??", added: 7n, deleted: 0n },
+];
+export function agent(
+  name: string,
+  command: string,
+  state: "working" | "idle" | "down",
+  extra: SessionInit = {},
+): SessionInit {
+  const base: SessionInit = {
+    id: `s-${name}`,
+    name,
+    project: "slopworld",
+    dir: ROOT,
+    runtime: {
+      state,
+      alive: state !== "down",
+      processRunning: state !== "down",
+      cols: 100,
+      rows: 30,
+      runId: nextRun++,
+      stateSince: minutesAgo(state === "working" ? 3 : 41),
+      lastChange: minutesAgo(1),
+    },
+    launch: {
+      command,
+      commandPreset: command,
+      agent: command,
+      network: "private",
+      resumeSupported: true,
+      sandbox: [command, "rust"],
+      limits: { cpuPct: 400, memoryMb: 8192 },
+      workers: { enabled: true, templates: ["review", "tests"] },
+      permissions: { followup: "none", cancel: "none", boardAccess: "write", ownProjectBoard: true, worktrees: true },
+    },
+  };
+  return { ...base, ...extra } as SessionInit;
+}
+
+const comment = (id: number, author: string, text: string, minutes: number) => ({
+  id: BigInt(id),
+  author,
+  text,
+  timestampMs: minutesAgo(minutes),
+});
+
+function card(key: string, title: string, extra: CardInit = {}): CardInit {
+  return { id: `c-${key}`, key, title, ...extra } as CardInit;
+}
+
+const libraryItems: LibraryInit[] = [
+  { name: "Review instructions", kind: "prompt", text: "Review the changes for correctness and missing tests." },
+  { name: "Explain this project", kind: "prompt", agentTemplate: "review", text: "Read the README and summarize it." },
+  { name: "Working tree status", kind: "shell", host: true, project: "slopworld", command: "git status --short" },
+  { name: "Count lines", kind: "fa", command: "wc -l {{ absolute_path }}", mode: "show" },
+  {
+    name: "Morning dependency check",
+    kind: "timer",
+    timer: {
+      enabled: true,
+      trigger: "calendar",
+      schedule: "Mon..Fri 09:00",
+      timezone: "Europe/Lisbon",
+      action: "worker",
+      template: "tests",
+      project: "slopworld",
+      prompt: "Review instructions",
+    },
+    timerStatus: { state: "waiting", outcome: "ok", lastAt: minutesAgo(190), nextAt: minutesAgo(-1250) },
+  },
+];
+
+export class World {
+  sessions: SessionInit[] = [
+    shell("~", { dir: HOME }),
+    shell("watch", { label: "just test --watch", project: "slopworld", running: true }),
+    shell("zsh", { label: "zsh", project: "slopworld" }),
+    agent("lead", "claude", "working"),
+    agent("docs", "codex", "idle"),
+    agent("docs-links", "pi", "idle", {
+      worker: { enabled: true, parent: "docs", taskId: "t-116", parentBound: true, durable: true },
+    }),
+    agent("tests", "pi", "working"),
+    agent("release", "claude", "down"),
+  ];
+
+  /** Changed files of the main checkout, as `git status --porcelain` codes. */
+  gitFiles = initialGitFiles();
+
+  tasks: TaskInit[] = [
+    {
+      id: "t-115",
+      from: "host",
+      to: "tests",
+      body: "Run the e2e suite on this branch and report anything flaky.",
+      status: "working",
+      note: "Workspace specs pass; terminal specs running",
+      createdMs: minutesAgo(18),
+      updatedMs: minutesAgo(2),
+      history: [
+        { sender: "host", status: "queued", timestampMs: minutesAgo(18) },
+        { sender: "tests", status: "accepted", timestampMs: minutesAgo(17) },
+        {
+          sender: "tests",
+          status: "working",
+          note: "Workspace specs pass; terminal specs running",
+          timestampMs: minutesAgo(2),
+        },
+      ],
+    },
+    {
+      id: "t-116",
+      from: "docs",
+      to: "docs-links",
+      body: "Check every link in the sandbox chapter. Do not edit files.",
+      status: "done",
+      note: "All 41 links resolve.",
+      createdMs: minutesAgo(70),
+      updatedMs: minutesAgo(52),
+      worker: { session: "docs-links", parent: "docs", durable: true },
+      history: [
+        { sender: "docs", status: "queued", timestampMs: minutesAgo(70) },
+        { sender: "docs-links", status: "accepted", timestampMs: minutesAgo(69) },
+        { sender: "docs-links", status: "done", note: "All 41 links resolve.", timestampMs: minutesAgo(52) },
+      ],
+    },
+    {
+      id: "t-117",
+      from: "host",
+      to: "docs",
+      body: "Rewrite the sandbox overview so it states the threat model first.",
+      status: "done",
+      note: "Rewrote the overview and linked the security model.",
+      createdMs: minutesAgo(95),
+      updatedMs: minutesAgo(44),
+      history: [
+        { sender: "host", status: "queued", timestampMs: minutesAgo(95) },
+        { sender: "docs", status: "accepted", timestampMs: minutesAgo(94) },
+        { sender: "docs", status: "working", note: "Reading the security page", timestampMs: minutesAgo(80) },
+        {
+          sender: "docs",
+          status: "done",
+          note: "Rewrote the overview and linked the security model.",
+          timestampMs: minutesAgo(44),
+        },
+      ],
+    },
+  ];
+
+  cards = {
+    todo: [
+      card("SW-44", "DNS proxy for granular network access", {
+        priority: "high",
+        labels: ["sandbox", "network"],
+        description: "Private networking is all or nothing. Let an agent reach a list of hosts and nothing else.",
+        checklist: [
+          { id: 1n, text: "Resolver that answers only for listed hosts", done: false },
+          { id: 2n, text: "Per-agent host list in the editor", done: false },
+          { id: 3n, text: "Docs: what a proxy does not stop", done: false },
+        ],
+        comments: [comment(1, "host", "Start from the crates.io and GitHub case.", 310)],
+        activity: [comment(2, "host", "Created the card", 312)],
+      }),
+      card("SW-45", "Per-agent disk quota", {
+        labels: ["sandbox"],
+        links: [{ kind: "card", target: "c-SW-44" }],
+        activity: [comment(1, "host", "Created the card", 300)],
+      }),
+      card("SW-46", "Timer schedule preview in local time", {
+        labels: ["ui"],
+        comments: [comment(1, "tests", "The preview shows UTC while the schedule field takes a time zone.", 95)],
+        activity: [comment(2, "tests", "Created the card", 96)],
+      }),
+    ],
+    doing: [
+      card("SW-42", "Fix the preset path check", {
+        assignee: "lead",
+        priority: "high",
+        labels: ["sandbox", "bug"],
+        description:
+          "A bind whose source is a dangling symlink aborts the launch. Skip it like any missing path, and say so in the launch preview.",
+        checklist: [
+          { id: 1n, text: "Reproduce with a dangling symlink", done: true },
+          { id: 2n, text: "Skip the bind instead of failing", done: false },
+          { id: 3n, text: "Test for the dangling case", done: false },
+          { id: 4n, text: "Review by a second agent", done: false },
+        ],
+        links: [
+          { kind: "worktree", target: `${ROOT}/.worktrees/preset-path-check` },
+          { kind: "card", target: "c-SW-40" },
+          { kind: "url", target: "https://slopworld.space/sandbox/sandbox-presets.html" },
+        ],
+        attachments: [
+          {
+            id: "a-1",
+            name: "launch-error.png",
+            mime: "image/png",
+            size: 48212n,
+            author: "host",
+            timestampMs: minutesAgo(64),
+          },
+        ],
+        comments: [
+          comment(1, "host", "docs-links would not start this morning. Picture attached.", 64),
+          comment(3, "lead", "Reproduced: resolve_bind checks exists(), which follows the link.", 51),
+          comment(4, "host", "Skip it, and say so in the launch preview.", 48),
+        ],
+        activity: [
+          comment(2, "host", "Created the card", 65),
+          comment(5, "host", "Attached launch-error.png", 64),
+          comment(6, "host", "Assigned to lead", 58),
+          comment(7, "lead", "Moved to Doing", 58),
+          comment(8, "lead", "Linked worktree preset-path-check", 57),
+          comment(9, "lead", "Checked: Reproduce with a dangling symlink", 51),
+        ],
+      }),
+      card("SW-43", "Rewrite sandbox docs", {
+        assignee: "docs",
+        labels: ["docs"],
+        links: [{ kind: "task", target: "t-117" }],
+        checklist: [
+          { id: 1n, text: "Overview", done: true },
+          { id: 2n, text: "Security model", done: true },
+          { id: 3n, text: "Preset reference", done: false },
+        ],
+        comments: [comment(1, "docs", "Overview rewritten and linked to the security model.", 44)],
+        activity: [comment(2, "host", "Created the card", 190), comment(3, "docs", "Moved to Doing", 120)],
+      }),
+    ],
+    review: [
+      card("SW-40", "Resume the last conversation after restart", {
+        assignee: "tests",
+        labels: ["agents"],
+        links: [{ kind: "task", target: "t-115" }],
+        checklist: [
+          { id: 1n, text: "Claude", done: true },
+          { id: 2n, text: "Codex", done: true },
+          { id: 3n, text: "e2e spec", done: true },
+        ],
+        comments: [comment(1, "tests", "Workspace specs pass; terminal specs still running.", 2)],
+        activity: [comment(2, "host", "Created the card", 1500), comment(3, "tests", "Moved to Review", 20)],
+      }),
+    ],
+    done: [
+      card("SW-38", "Stage and unstage from the Git tab", {
+        labels: ["git", "ui"],
+        activity: [comment(1, "lead", "Moved to Done", 2900)],
+      }),
+      card("SW-39", "Paste images into remote agents", {
+        labels: ["agents"],
+        activity: [comment(1, "docs", "Moved to Done", 1700)],
+      }),
+    ],
+  };
+
+  constructor(readonly daemon: DemoDaemon) {
+    daemon.greeting = () => [
+      {
+        case: "capabilities",
+        value: {
+          runtime: "native",
+          hostname: "tank",
+          perSessionLimits: true,
+          terminal: { scrollbackLines: 5000, minCols: 20, maxCols: 400, minRows: 5, maxRows: 200 },
+        },
+      },
+      { case: "sessions", value: { sessions: this.sessions } },
+      { case: "projects", value: { projects: [project] } },
+      { case: "library", value: { library: libraryItems } },
+      { case: "usage", value: this.usage() },
+    ];
+    daemon.on("health", () => ({ ok: true, version: "0.2.1", hostname: "tank", protocolVersion: 2 }));
+    daemon.on("sessions", () => ({ sessions: this.sessions }));
+    daemon.on("session", ({ params }) => this.sessions.find((each) => each.name === params.name));
+    daemon.on("projects", () => ({ projects: [project] }));
+    daemon.on("worktrees", () => ({ worktrees }));
+    daemon.on("library", () => ({ library: libraryItems }));
+    daemon.on("usage", () => this.usage());
+    daemon.on("tasks", () => ({ tasks: this.tasks }));
+    daemon.on("task", ({ params }) => ({ task: this.tasks.find((each) => each.id === params.id) }));
+    daemon.on("boards", () => this.boards());
+    daemon.on("boardAttachment", () => ({ mime: "image/svg+xml", data: new TextEncoder().encode(LAUNCH_ERROR) }));
+    daemon.on("templates", () => ({
+      templates: [
+        { name: "review", version: 1n, description: "Read-only reviewer" },
+        { name: "tests", version: 1n, description: "Runs the test suite and reports" },
+        { name: "deploy", version: 1n, description: "Release and deploy" },
+      ],
+    }));
+    daemon.on("presets", () => ({
+      dir: "~/.config/slopworld/sandbox_presets",
+      commands: [
+        {
+          name: "claude",
+          kind: "agent",
+          description: "Claude Code",
+          cmd: "claude",
+          sandbox: ["claude"],
+          source: "builtin",
+        },
+        { name: "codex", kind: "agent", description: "Codex CLI", cmd: "codex", sandbox: ["codex"], source: "builtin" },
+        { name: "pi", kind: "agent", description: "pi", cmd: "pi", sandbox: ["pi"], source: "builtin" },
+      ],
+      presets: [
+        { name: "claude", description: "Claude Code configuration and login", source: "builtin" },
+        { name: "codex", description: "Codex configuration and login", source: "builtin" },
+        { name: "pi", description: "pi configuration", source: "builtin" },
+        {
+          name: "rust",
+          description: "Cargo and rustup toolchains",
+          source: "builtin",
+          ro: ["~/.rustup"],
+          cache: ["~/.cargo/registry"],
+        },
+      ],
+    }));
+    daemon.on("browse", ({ query }) => {
+      const path = query.get("path") ?? ROOT;
+      const listing = tree[path.slice(ROOT.length).replace(/^\//, "")] ?? {};
+      return { path, dirs: listing.dirs ?? [], files: listing.files ?? [] };
+    });
+    daemon.on("git", ({ query }) => {
+      const path = query.get("path") ?? ROOT;
+      const sum = (pick: (file: { added: bigint; deleted: bigint }) => bigint) =>
+        this.gitFiles.reduce((total, file) => total + pick(file), 0n);
+      return {
+        repo: true,
+        path,
+        root: path,
+        branch: "main",
+        changed: BigInt(this.gitFiles.length),
+        added: sum((file) => file.added),
+        deleted: sum((file) => file.deleted),
+        countsComplete: true,
+        files: this.gitFiles,
+      };
+    });
+    daemon.on("config", () => ({
+      path: "~/.config/slopworld/config.toml",
+      values: {
+        project: [project],
+        session: [
+          {
+            name: "lead",
+            project: "slopworld",
+            command: "claude",
+            sandbox: ["claude", "rust"],
+            network: "private",
+            limits: { cpuPct: 400, memoryMb: 8192 },
+            autoResume: true,
+            workers: { enabled: true, templates: ["review", "tests"] },
+            permissions: {
+              followup: "none",
+              cancel: "none",
+              boardAccess: "write",
+              ownProjectBoard: true,
+              worktrees: true,
+            },
+          },
+        ],
+      },
+    }));
+    daemon.dismissed = (ids, session) => this.settle(session ?? "", ids);
+    this.#changes(daemon);
+    // The fields and their wording follow the daemon's own projection (`settings_preview` in slopd).
+    daemon.change("settingsPreview", () => ({
+      title: "Effective settings for next start",
+      subtitle: `Project: slopworld — ${ROOT}`,
+      notes: [
+        "This is saved or draft configuration. It does not describe a running process. The daemon checks mount existence and protected paths at launch.",
+      ],
+      fields: [
+        { label: "Command", values: ["claude — selected command preset"] },
+        { label: "Network", values: ["private — agent setting"] },
+        { label: "DNS", values: ["System resolver — agent setting"] },
+        {
+          label: "Resource limits",
+          values: [
+            "Memory (MiB): 8192 — agent setting",
+            "Processes: no configured cap — agent setting",
+            "Open files: no configured cap — agent setting",
+            "CPU (%): 400 — agent setting",
+          ],
+        },
+        { label: "Sandbox contributions", values: ["global — global", "claude — command + agent", "rust — agent"] },
+        { label: "Allowed", values: ["SlopWorld control — agent"] },
+        {
+          label: "Startup and session behavior",
+          values: [
+            "Start with daemon: true",
+            "Auto-resume: true",
+            "Persistent /tmp: false",
+            "Library prompts are inserted manually from the terminal context menu",
+          ],
+        },
+        {
+          label: "Project mounts (next start)",
+          values: [
+            "~/git/slopworld → ~/git/slopworld — read-write",
+            "~/.cargo/registry → ~/.cargo/registry — shared cache",
+          ],
+        },
+        { label: "Hidden paths", values: ["~/.ssh", "~/.gnupg", "~/.aws"] },
+        { label: "Read-only paths", values: ["~/.config/git", "~/.rustup", "~/.cargo/bin"] },
+        { label: "Writable paths", values: ["~/.claude", "~/.claude.json"] },
+        { label: "Hidden environment", values: ["*_TOKEN", "*_SECRET", "AWS_*"] },
+        { label: "Set environment (final)", values: ["CARGO_TERM_COLOR=always", "DISABLE_AUTOUPDATER=1"] },
+      ],
+    }));
+  }
+
+  /** Notifications nobody has looked at yet, as the daemon keeps them. */
+  #pending: NoticeInit[] = [];
+  #notices = 0n;
+
+  /** Raise a notification as the daemon does: one delivery, and the pending list after it. */
+  notify(kind: string, session: string, title: string, body: string, taskId = ""): void {
+    const notice = {
+      id: ++this.#notices,
+      kind,
+      session,
+      title,
+      body,
+      taskId,
+      persistent: true,
+      inApp: true,
+      atMs: BigInt(Date.now()),
+    };
+    this.#pending = [...this.#pending, notice];
+    this.daemon.emit({ case: "notification", value: notice });
+    this.daemon.emit({ case: "attention", value: { pending: this.#pending } });
+  }
+
+  /** Forget the pending notifications of `session`, or all of them. */
+  settle(session?: string, ids: readonly bigint[] = []): void {
+    const before = this.#pending.length;
+    const all = session === undefined && !ids.length;
+    this.#pending = this.#pending.filter((each) => !all && each.session !== session && !ids.includes(each.id ?? 0n));
+    if (this.#pending.length !== before) this.daemon.emit({ case: "attention", value: { pending: this.#pending } });
+  }
+
+  /** Quota used since the page loaded, in percent points by usage row. */
+  readonly #spent = new Map<string, number>();
+
+  /** Use up `points` of a quota window, or give back everything spent. */
+  spend(key?: string, points = 0): void {
+    if (key) this.#spent.set(key, (this.#spent.get(key) ?? 0) + points);
+    else this.#spent.clear();
+    this.daemon.emit({ case: "usage", value: this.usage() });
+  }
+
+  /** Called for each session a visitor starts, so a scene can run a program in it. */
+  started: (session: SessionInit) => void = () => undefined;
+
+  /** What a visitor may change: enough that clicking around does not hit a wall. */
+  #changes(daemon: DemoDaemon): void {
+    const ok = { ok: true };
+    const relative = (path: string) => path.slice(ROOT.length).replace(/^\//, "");
+    daemon.on("read", ({ query }) => {
+      const path = query.get("path") ?? "";
+      const text = fileText(relative(path)).join("\n");
+      return { text: text && `${text}\n`, path, bytes: BigInt(text.length) };
+    });
+    daemon.on("fileStat", ({ query }) => ({
+      isFile: fileText(relative(query.get("path") ?? "")).length > 0,
+      stamp: "1",
+    }));
+    daemon.change("gitPatch", ({ request }) => {
+      const asked = (request.paths as string[] | undefined) ?? [];
+      const within = (path: string) =>
+        !asked.length || asked.some((each) => path === each || path.startsWith(`${each}/`));
+      return {
+        text: this.gitFiles
+          .filter((file) => within(file.path))
+          .map((file) => patchText(file.path))
+          .join(""),
+      };
+    });
+
+    daemon.change("run", ({ request }) => {
+      const session = shell(this.#fresh("zsh"), { label: "zsh", project: String(request.project ?? "") });
+      this.sessions = [...this.sessions, session];
+      this.publishSessions();
+      this.started(session);
+      return { ok: true, session: session.name };
+    });
+    daemon.change("sessionStop", ({ params }) => {
+      const found = this.sessions.find((each) => each.name === params.name);
+      // A shell ends with its process; an agent stays, stopped.
+      if (found?.host) this.sessions = this.sessions.filter((each) => each !== found);
+      else this.#runtime(params.name ?? "", { state: "down", alive: false, processRunning: false });
+      this.publishSessions();
+      return ok;
+    });
+    for (const route of ["sessionStart", "sessionResume", "sessionRestart"] as const) {
+      daemon.change(route, ({ params }) => {
+        this.#runtime(params.name ?? "", { state: "idle", alive: true, processRunning: true, runId: nextRun++ });
+        this.publishSessions();
+        return ok;
+      });
+    }
+    daemon.change("sessionLabel", ({ params, request }) => {
+      this.sessions = this.sessions.map((each) =>
+        each.name === params.name ? ({ ...each, label: String(request.label ?? "") } as SessionInit) : each,
+      );
+      this.publishSessions();
+      return ok;
+    });
+
+    // Preferences last as long as the page: a changed setting holds until the replay restarts.
+    const preferences = { revision: 1n, sharedJson: "{}", deviceJson: "{}" };
+    daemon.on("clientPreferences", () => preferences);
+    daemon.change("clientPreferences", ({ request }) => {
+      preferences.revision++;
+      if (typeof request.sharedJson === "string") preferences.sharedJson = request.sharedJson;
+      if (typeof request.deviceJson === "string") preferences.deviceJson = request.deviceJson;
+      return preferences;
+    });
+
+    daemon.change("git", ({ request }) => {
+      const operation = request.operation as { case?: string; value?: { path?: string } } | undefined;
+      const selected = (path: string) => {
+        const target = operation?.value?.path ?? "";
+        return path === target || path.startsWith(`${target}/`);
+      };
+      const staged = (status: string) => (status === "??" ? "A " : `${status[0] === " " ? status[1] : status[0]} `);
+      const unstaged = (status: string) => (status[0] === "A" ? "??" : ` ${status[0]}`);
+      const each = (pick: (path: string) => boolean, change: (status: string) => string) => {
+        this.gitFiles = this.gitFiles.map((file) =>
+          pick(file.path) ? { ...file, status: change(file.status) } : file,
+        );
+      };
+      const isStaged = (status: string) => status[0] !== " " && status !== "??";
+      if (operation?.case === "stage") each(selected, staged);
+      else if (operation?.case === "unstage") each(selected, unstaged);
+      else if (operation?.case === "stageAll") each(() => true, staged);
+      else if (operation?.case === "unstageAll")
+        each(
+          () => true,
+          (status) => (isStaged(status) ? unstaged(status) : status),
+        );
+      else if (operation?.case === "discard") this.gitFiles = this.gitFiles.filter((file) => !selected(file.path));
+      else if (operation?.case === "commit") this.gitFiles = this.gitFiles.filter((file) => !isStaged(file.status));
+      return ok;
+    });
+
+    const close = (ids: unknown, change: (task: TaskInit) => TaskInit | undefined) => {
+      const wanted = new Set(ids as string[]);
+      this.tasks = this.tasks.flatMap((task) => (wanted.has(task.id ?? "") ? (change(task) ?? []) : task));
+      return { committed: [...wanted] };
+    };
+    const stamp = (task: TaskInit, status: string, note = ""): TaskInit =>
+      ({
+        ...task,
+        status,
+        note: note || task.note,
+        updatedMs: BigInt(Date.now()),
+        history: [...(task.history ?? []), { sender: "host", status, note, timestampMs: BigInt(Date.now()) }],
+      }) as TaskInit;
+    daemon.change("tasksCancel", ({ request }) => close(request.ids, (task) => stamp(task, "canceled")));
+    daemon.change("tasksRemove", ({ request }) => close(request.ids, () => undefined));
+    daemon.change("task", ({ params, request }) => {
+      close([params.id], (task) => stamp(task, String(request.status ?? task.status), String(request.note ?? "")));
+      return { task: this.tasks.find((each) => each.id === params.id) };
+    });
+    daemon.change("tasks", ({ request }) => {
+      const number = Math.max(...this.tasks.map((each) => Number(each.id?.slice(2)) || 0), 118) + 1;
+      const body = String(request.body ?? "");
+      const task = stamp({ id: `t-${number}`, from: "host", to: String(request.to ?? ""), body }, "queued");
+      this.tasks = [{ ...task, createdMs: task.updatedMs } as TaskInit, ...this.tasks];
+      return { task: this.tasks[0] };
+    });
+
+    daemon.change("boards", ({ request }) => {
+      this.#editBoard(request as Record<string, string>);
+      return this.boards();
+    });
+  }
+
+  #fresh(base: string): string {
+    let name = base;
+    for (let n = 2; this.sessions.some((each) => each.name === name); n++) name = `${base}-${n}`;
+    return name;
+  }
+
+  #runtime(name: string, change: NonNullable<SessionInit["runtime"]>): void {
+    this.sessions = this.sessions.map((each) =>
+      each.name === name
+        ? ({ ...each, runtime: { ...each.runtime, ...change, stateSince: BigInt(Date.now()) } } as SessionInit)
+        : each,
+    );
+  }
+
+  /** The card edits a visitor is likely to try. The rest leave the board as it is. */
+  #editBoard({ action, card: id, column, before, text }: Record<string, string>): void {
+    const columns = Object.keys(this.cards) as (keyof World["cards"])[];
+    const home = columns.find((each) => this.cards[each].some((card) => card.id === id));
+    const found = home && this.cards[home].find((card) => card.id === id);
+    const update = (change: CardInit) => {
+      if (home)
+        this.cards[home] = this.cards[home].map((card) =>
+          card === found ? ({ ...card, ...change } as CardInit) : card,
+        );
+    };
+    const target = columns.find((each) => each === column);
+    if (action === "add-card" && target && text) {
+      const numbers = columns.flatMap((each) => this.cards[each].map((card) => Number(card.key?.slice(3)) || 0));
+      this.cards[target] = [...this.cards[target], card(`SW-${Math.max(...numbers) + 1}`, text)];
+    } else if (!found || !home) return;
+    else if (action === "move-card" && target) {
+      this.cards[home] = this.cards[home].filter((card) => card !== found);
+      const at = this.cards[target].findIndex((card) => card.id === before);
+      const cards = this.cards[target];
+      this.cards[target] = at < 0 ? [...cards, found] : [...cards.slice(0, at), found, ...cards.slice(at)];
+    } else if (action === "remove-card") this.cards[home] = this.cards[home].filter((card) => card !== found);
+    else if (action === "title") update({ title: text });
+    else if (action === "describe") update({ description: text });
+    else if (action === "assign") update({ assignee: text });
+    else if (action === "priority") update({ priority: text });
+    else if (action === "label") update({ labels: [...new Set([...(found.labels ?? []), text ?? ""])].sort() });
+    else if (action === "unlabel") update({ labels: (found.labels ?? []).filter((label) => label !== text) });
+    else if (action === "comment" && text) {
+      update({ comments: [...(found.comments ?? []), comment(Date.now(), "host", text, 0)] });
+    }
+  }
+
+  usage() {
+    const row = (key: string, label: string, provider: string, rank: number, pct: number, resetsIn: number) => ({
+      key,
+      label,
+      provider,
+      unit: "pct",
+      rank,
+      poll: true,
+      window: {
+        key,
+        label,
+        pct: Math.min(pct + (this.#spent.get(key) ?? 0), 99),
+        unit: "pct",
+        resetsIn: BigInt(resetsIn),
+      },
+    });
+    return {
+      ok: true,
+      fetchedMs: BigInt(Date.now()),
+      sources: ["anthropic", "openai"],
+      sourceFetchedMs: { anthropic: BigInt(Date.now()), openai: BigInt(Date.now()) },
+      rows: [
+        row("anthropic_session", "Claude session", "anthropic", 0, 42, 9_400),
+        row("anthropic_weekly", "Claude weekly", "anthropic", 1, 18, 410_000),
+        row("openai_weekly", "Codex weekly", "openai", 2, 27, 380_000),
+      ],
+    };
+  }
+
+  boards() {
+    const column = (id: keyof World["cards"], name: string) => ({ id, name, cards: this.cards[id] });
+    return {
+      canWrite: true,
+      canAdmin: true,
+      boards: [
+        {
+          id: "p-slopworld",
+          name: "slopworld",
+          prefix: "SW",
+          columns: [
+            column("todo", "Todo"),
+            column("doing", "Doing"),
+            column("review", "Review"),
+            column("done", "Done"),
+          ],
+        },
+      ],
+    };
+  }
+
+  publishSessions(): void {
+    this.daemon.emit({ case: "sessions", value: { sessions: this.sessions } });
+  }
+}

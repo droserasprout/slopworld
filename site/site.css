@@ -1,0 +1,390 @@
+/* SlopWorld landing. The page wears the SlopWorld Warm palette
+   (web/src/ui/themes/builtins.json); the embedded client keeps its own theme. */
+
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+:root {
+  --bg: #14120e;
+  --surface-1: #221b11;
+  --surface-2: #2b2014;
+  --surface-3: #312722;
+  --line: #3b3022;
+  --fg: #d3cbb8;
+  --fg-bright: #efe7d4;
+  --fg-muted: #a79c87;
+  --fg-faint: #7a705e;
+  --accent: #e0b64a;
+  --accent-deep: #a97c39;
+  --accent-fg: #17120a;
+  --accent-2: #c86a50;
+  --cool: #86a9c4;
+  --green: #9bb066;
+  --ui: "Inter", "Noto Sans", system-ui, sans-serif;
+  --mono: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, monospace;
+  --wrap: 1280px;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+/* Frames run off the right edge on purpose; clip them without breaking sticky children. */
+main { overflow-x: clip; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 17px/1.6 var(--ui);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+a { color: var(--cool); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code { font-family: var(--mono); font-size: 0.9em; color: var(--accent); }
+
+/* Nav */
+.nav {
+  max-width: var(--wrap);
+  margin: 0 auto;
+  padding: 22px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.brand { display: flex; align-items: center; gap: 10px; color: var(--fg-bright); font-weight: 700; letter-spacing: -0.01em; }
+.brand:hover { text-decoration: none; }
+.nav nav, footer nav { display: flex; align-items: center; gap: 26px; font-size: 15px; }
+.nav nav a:not(.btn), footer a { color: var(--fg-muted); }
+.nav nav a:not(.btn):hover, footer a:hover { color: var(--fg-bright); text-decoration: none; }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 22px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 650;
+  font-size: 16px;
+  border: 1px solid transparent;
+  transition: transform 0.15s, background 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+.btn:hover { text-decoration: none; transform: translateY(-1px); background: #ecc662; box-shadow: 0 8px 24px -8px rgba(224, 182, 74, 0.55); }
+.btn.small { padding: 8px 16px; font-size: 14px; }
+.btn.ghost { background: transparent; color: var(--fg-bright); border-color: var(--line); }
+.btn.ghost:hover { background: var(--surface-2); border-color: var(--accent-deep); box-shadow: none; }
+
+/* Hero: the statement on the left, the ways in on the right, set lower. No picture:
+   the client starts right below. */
+.hero {
+  max-width: var(--wrap);
+  margin: 0 auto;
+  padding: 64px 24px 0;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: 24px;
+  align-items: end;
+}
+.hero-copy { grid-column: 1 / span 7; }
+.hero-act { grid-column: 9 / -1; padding-bottom: 6px; }
+.eyebrow, .num {
+  font: 500 12.5px/1 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-deep);
+  margin: 0 0 22px;
+}
+h1 {
+  margin: 0;
+  font-size: clamp(34px, 4.3vw, 56px);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  font-weight: 650;
+  color: var(--fg-bright);
+}
+/* Staggered entrance: each piece lifts into place, `--i` sets its turn. */
+.rise { animation: rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i) * 90ms + 60ms); }
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+.lede { margin: 24px 0 0; font-size: 18px; color: var(--fg-muted); max-width: 34em; }
+.hero-links { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 16px 0 0; font-size: 15px; }
+.hero-links a { color: var(--fg-muted); }
+.hero-links a:hover { color: var(--fg-bright); text-decoration: none; }
+.cta { display: flex; flex-wrap: wrap; gap: 14px; align-items: stretch; }
+.fineprint { margin: 18px 0 0; font-size: 14px; color: var(--fg-faint); }
+
+.cmd { margin-top: 32px; }
+.hero-links { display: flex; gap: 26px; margin: 18px 0 0; font-size: 15px; }
+.hero-links a { color: var(--fg-muted); }
+.hero-links a:hover { color: var(--fg-bright); text-decoration: none; }
+.cta { display: flex; flex-wrap: wrap; gap: 14px; align-items: stretch; }
+.fineprint { margin: 18px 0 0; font-size: 14px; color: var(--fg-faint); }
+
+.cmd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 6px 6px 6px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-1);
+  font: 13.5px var(--mono);
+}
+.cmd .prompt { color: var(--accent); }
+.cmd code { font-size: inherit; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+.cmd button {
+  flex: none;
+  font: 600 13px var(--ui);
+  color: var(--fg-bright);
+  background: var(--surface-3);
+  border: 0;
+  border-radius: 7px;
+  padding: 9px 14px;
+  cursor: pointer;
+}
+.cmd button:hover { background: var(--line); }
+.cmd.copied button { background: var(--accent); color: var(--accent-fg); }
+
+/* A frame holds the embedded client at a fixed logical size, scaled to fit (site.js). */
+.frame {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #1c1c1c;
+  box-shadow: 0 40px 90px -30px rgba(0, 0, 0, 0.85);
+}
+.frame iframe {
+  position: absolute;
+  inset: 0 auto auto 0;
+  border: 0;
+  transform-origin: 0 0;
+  /* The page scrolls over the replay. A click hands the client to the visitor (site.js). */
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+.frame.ready iframe { opacity: 1; }
+.frame.driven { outline: 2px solid var(--accent); outline-offset: 3px; }
+.frame.driven iframe { pointer-events: auto; }
+.frame .take { position: absolute; inset: 0; z-index: 1; padding: 0; border: 0; background: none; cursor: pointer; }
+.frame.driven .take, .frame:not(.ready) .take { display: none; }
+.frame .take span, .frame .bar > * {
+  font: 500 12px/1 var(--ui);
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--fg);
+  text-decoration: none;
+  cursor: pointer;
+}
+.frame .take span { position: absolute; right: 12px; bottom: 12px; opacity: 0; transition: opacity 0.2s; }
+.frame .take:hover span, .frame .take:focus-visible span { opacity: 1; background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+@media (hover: none) { .frame .take span { opacity: 0.9; } }
+.frame .bar { position: absolute; right: 10px; bottom: 10px; z-index: 1; display: none; gap: 6px; }
+.frame.driven .bar { display: flex; }
+.frame .bar > *:hover { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.caption { display: flex; align-items: center; gap: 9px; margin: 14px 0 0; font-size: 13px; color: var(--fg-faint); }
+.live { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex: none; animation: pulse 1.8s infinite; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(155, 176, 102, 0.6); } 70%, 100% { box-shadow: 0 0 0 7px rgba(155, 176, 102, 0); } }
+
+
+/* The walk: one task told in steps on the left, while one client stays pinned on the
+   right and changes scene with the step in the middle of the window (site.js). */
+.walk { max-width: 1560px; margin: 84px auto 0; padding: 0 24px; }
+.walk-head { display: flex; align-items: baseline; gap: 22px; padding-top: 22px; border-top: 1px solid var(--line); }
+.walk-head .eyebrow { margin: 0; flex: none; color: var(--accent); }
+.walk-head p:last-child { margin: 0; font-size: 15px; color: var(--fg-faint); }
+.walk-head .live { display: inline-block; margin-right: 9px; vertical-align: middle; }
+.walk-body { display: grid; grid-template-columns: minmax(240px, 330px) minmax(0, 1fr); column-gap: 52px; }
+/* The room below the last step keeps the client pinned until that step has passed the middle. */
+.steps { list-style: none; margin: 0; padding: 0 0 12vh; }
+.step {
+  min-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  opacity: 0.32;
+  transition: opacity 0.35s;
+}
+.step.on { opacity: 1; }
+.step .num { margin-bottom: 14px; }
+.step.on .num { color: var(--accent); }
+.step h2, .install h2 {
+  margin: 0 0 14px;
+  font-size: clamp(22px, 2vw, 27px);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  font-weight: 650;
+  color: var(--fg-bright);
+  text-wrap: balance;
+}
+.step p { margin: 0 0 14px; font-size: 15.5px; color: var(--fg-muted); }
+.step .aside { font-size: 14px; color: var(--fg-faint); }
+.stage {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+/* Every scene shares this box; only the one in turn is visible and running. */
+.screen { position: relative; aspect-ratio: 1180 / 664; width: min(100%, calc((100vh - 120px) * 1180 / 664)); }
+.screen .frame { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity 0.35s; }
+.screen .frame.on { opacity: 1; pointer-events: auto; z-index: 1; }
+/* The phone stands over the desktop client's lower right corner, as a second device would. */
+.screen .frame.tall {
+  inset: auto 3% -6% auto;
+  height: 84%;
+  z-index: 2;
+  border-radius: 26px;
+  border-color: #4a3c29;
+  outline: 7px solid var(--surface-2);
+  box-shadow: 0 30px 70px -20px #000;
+}
+.screen .frame.tall.driven { outline: 2px solid var(--accent); }
+
+/* Small blocks naming what it runs and what it is built on; each sits a little off the row and drifts. */
+.tools {
+  max-width: var(--wrap);
+  margin: 90px auto 0;
+  padding: 0 24px;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 10px;
+}
+.tools li {
+  display: flex;
+  flex-direction: column;
+  padding: 7px 12px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-1);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--fg-faint);
+  animation: drift 8s ease-in-out infinite;
+}
+.tools b { font: 500 13px var(--mono); color: var(--fg-bright); }
+.tools li:nth-child(3n) { margin-top: 12px; animation-delay: -2.6s; }
+.tools li:nth-child(4n + 1) { margin-top: 5px; animation-delay: -5.1s; }
+.tools li:nth-child(5n + 2) { margin-top: 18px; animation-delay: -6.7s; }
+.tools .label {
+  padding: 8px 4px 0 0;
+  border: 0;
+  background: none;
+  font: 500 12px/1 var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+  animation: none;
+}
+.tools .label:not(:first-child) { margin-left: 18px; }
+@keyframes drift { 50% { transform: translateY(-5px); } }
+
+/* Perks: a plain ledger rather than cards. */
+.perks {
+  max-width: var(--wrap);
+  margin: 90px auto 0;
+  padding: 44px 24px 0;
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  column-gap: 40px;
+  position: relative;
+}
+.perks::before { content: ""; position: absolute; left: 24px; right: 24px; top: 0; height: 1px; background: var(--line); }
+.perks h3 { margin: 0; font: 500 12px/1.5 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-faint); }
+.perks dl { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 56px; }
+.perks dl div { padding: 0 0 22px; margin-bottom: 22px; border-bottom: 1px solid var(--line); }
+.perks dt { font-weight: 600; color: var(--fg-bright); margin-bottom: 4px; }
+.perks dd { margin: 0; font-size: 15px; line-height: 1.55; color: var(--fg-muted); }
+
+/* Install: left-aligned, with the mascot leaning in from the corner. */
+.install {
+  max-width: var(--wrap);
+  margin: 110px auto 0;
+  padding: 0 24px 96px;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: 24px;
+  align-items: end;
+  position: relative;
+}
+.install img {
+  position: absolute;
+  right: 4%;
+  top: -150px;
+  rotate: 9deg;
+  animation: bob 6s ease-in-out infinite;
+}
+@keyframes bob { 50% { translate: 0 -8px; rotate: 5deg; } }
+.install .pitch { grid-column: 1 / span 5; }
+.install h2 { font-size: clamp(34px, 4.3vw, 56px); letter-spacing: -0.03em; margin: 0 0 14px; }
+.install .pitch p { margin: 0; color: var(--fg-muted); max-width: 26em; }
+.install .act { grid-column: 7 / -1; }
+.install .cta { margin-top: 16px; }
+
+footer {
+  max-width: var(--wrap);
+  margin: 0 auto;
+  padding: 28px 24px 40px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  color: var(--fg-faint);
+}
+
+/* Narrow screens: one column, and each step carries its own client (site.js moves them). */
+@media (max-width: 1000px) {
+  .hero { display: block; padding-top: 36px; }
+  .hero-act { margin-top: 30px; }
+  .tools .label { flex-basis: 100%; margin-left: 0; }
+  .tools { gap: 8px; }
+  .tools li:not(.label) { margin-top: 0; padding: 5px 10px; }
+  .tools span { display: none; }
+  .walk { margin-top: 56px; }
+  .walk-head { display: block; margin-bottom: 44px; }
+  .walk-head .eyebrow { margin-bottom: 10px; }
+  .walk-body { display: block; }
+  .steps { padding: 0; }
+  .stage { display: none; }
+  .step { min-height: 0; opacity: 1; margin-bottom: 64px; }
+  .step .frame { margin-top: 12px; }
+  .step .frame.tall { width: min(290px, 80%); align-self: center; border-radius: 26px; }
+  .perks { display: block; }
+  .perks h3 { margin-bottom: 26px; }
+  .perks h3 br { display: none; }
+  .install { display: block; margin-top: 130px; }
+  .install .act { margin-top: 30px; }
+  .install img { width: 88px; height: 88px; top: -100px; right: 24px; }
+}
+@media (max-width: 640px) {
+  body { font-size: 16px; }
+  .nav nav a:not(.btn) { display: none; }
+  .perks dl { grid-template-columns: minmax(0, 1fr); }
+  .cta .btn { flex: 1; justify-content: center; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

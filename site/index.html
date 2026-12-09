@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SlopWorld: let the agents run, stay in the loop</title>
+<meta name="description" content="A self-hosted workspace where every coding agent gets a sandbox, a set of permissions and a paper trail.">
+<meta name="theme-color" content="#14120e">
+<link rel="icon" href="logo.png">
+<link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+
+<header class="nav">
+  <a class="brand" href="#top"><img src="logo.png" alt="" width="32" height="32"><span>SlopWorld</span></a>
+  <nav>
+    <a href="https://slopworld.space/">Docs</a>
+    <a href="https://github.com/droserasprout/slopworld">GitHub</a>
+    <a class="btn small" href="#install">Install</a>
+  </nav>
+</header>
+
+<main id="top">
+
+<section class="hero">
+  <div class="hero-copy">
+    <h1 class="rise" style="--i:0">Run agents on your terms.<br>Stay in the loop.</h1>
+    <p class="lede rise" style="--i:1">SlopWorld is a workspace for coding agents that runs on your own machine. Terminals, files, Git, a board and tasks share one browser tab.</p>
+  </div>
+  <div class="hero-act">
+    <div class="cmd rise" style="--i:2" data-copy="curl -fsSL https://slopworld.space/install.py | python3 -">
+      <span class="prompt">$</span><code>curl -fsSL https://slopworld.space/install.py | python3 -</code>
+      <button type="button" aria-label="Copy install command">Copy</button>
+    </div>
+    <p class="hero-links rise" style="--i:3"><a href="https://github.com/droserasprout/slopworld">★ Star on GitHub</a><a href="https://slopworld.space/getting-started/quickstart.html">Quickstart →</a><a href="app/demo.html?scene=hero" target="_blank" rel="noopener">Open the demo ↗</a></p>
+  </div>
+</section>
+
+<section class="walk" id="walk">
+  <header class="walk-head">
+    <p class="eyebrow">One task, start to finish</p>
+    <p><i class="live"></i>A bug fix, from an agent's terminal to a commit. The client beside the steps is the real one on canned data, with no daemon behind it. Click it to take over.</p>
+  </header>
+  <div class="walk-body">
+    <ol class="steps">
+      <li class="step" data-show="0">
+        <p class="num">1 · Agents</p>
+        <h2>Agents are rows in the sidebar and terminals in the workspace.</h2>
+        <p>Each agent is the CLI you already use, in its own tmux session. The sidebar shows which ones are working, which are idle and which are waiting for you.</p>
+        <p>Here the lead fixes a bug, then spawns a worker to review the change. Delegation is off until you allow it, per agent and per worker template. A task keeps every progress report its worker sent.</p>
+      </li>
+      <li class="step" data-show="1">
+        <p class="num">2 · Sandbox</p>
+        <h2>Each agent starts in a sandbox, with no VM.</h2>
+        <p>A sandbox is a set of Linux namespaces set up by Bubblewrap. There is no virtual machine to boot and no image to build, and the agent uses the toolchains already on your machine.</p>
+        <p>The project is mounted. The rest of your home directory is not there. Network is private, host or none, set per agent. Before a launch, the agent editor lists what the next start will get.</p>
+        <p class="aside">Isolation, not a guarantee. <a href="https://slopworld.space/sandbox/security.html">Read the security model →</a></p>
+      </li>
+      <li class="step" data-show="2">
+        <p class="num">3 · Board</p>
+        <h2>The work is a card on the board.</h2>
+        <p>Each project has a kanban board. Agents read cards, comment on them and move them with <code>slopctl</code>.</p>
+        <p>A card carries a checklist, pictures, comments and its history, and links to tasks, worktrees and other cards. The state of the work is on the board, not in terminal scrollback.</p>
+      </li>
+      <li class="step" data-show="3">
+        <p class="num">4 · Files and Git</p>
+        <h2>You read the diff, then commit.</h2>
+        <p>The Git tab lists what changed in the checkout. Open a file to see its diff, search the tree with ripgrep, stage what you accept and commit from the same tab.</p>
+        <p>Each agent can work in its own worktree, so parallel changes stay apart.</p>
+      </li>
+      <li class="step" data-show="0 4">
+        <p class="num">5 · Any device</p>
+        <h2>The same sessions open on any device.</h2>
+        <p>The daemon stays on your Linux machine. Pair a browser once with <code>slopctl web pair</code>, and the workspace opens on a laptop, a tablet or a phone, with nothing to install there.</p>
+        <p>A notice tells you when an agent finishes a turn, asks for input or exits. Sessions survive closing the client and restarting the daemon.</p>
+      </li>
+    </ol>
+    <div class="stage">
+      <div class="screen">
+        <div class="frame" data-scene="hero" data-w="1180" data-h="664" data-mw="390" data-mh="560" data-mquery="sidebar=0" title="An agent fixes a bug and delegates the review to a worker"></div>
+        <div class="frame" data-scene="preview" data-w="1180" data-h="664" data-mw="680" data-mh="560" title="The launch preview in the agent editor"></div>
+        <div class="frame" data-scene="card" data-w="1180" data-h="664" data-mw="520" data-mh="560" title="The project board with a card opened"></div>
+        <div class="frame" data-scene="git" data-w="1180" data-h="664" data-mw="600" data-mh="500" title="The Git tab beside a diff"></div>
+        <div class="frame tall" data-scene="hero" data-query="sidebar=0" data-w="390" data-h="700" title="The same sessions in the client at phone width"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<ul class="tools">
+  <li class="label">Runs</li>
+  <li><b>claude</b><span>agent</span></li>
+  <li><b>codex</b><span>agent</span></li>
+  <li><b>pi</b><span>agent</span></li>
+  <li><b>opencode</b><span>agent</span></li>
+  <li><b>any CLI</b><span>agent or tool</span></li>
+  <li class="label">Built on</li>
+  <li><b>Alacritty</b><span>terminal emulation</span></li>
+  <li><b>tmux</b><span>sessions that persist</span></li>
+  <li><b>Bubblewrap</b><span>sandboxing</span></li>
+  <li><b>pasta</b><span>private networking</span></li>
+  <li><b>git</b><span>worktrees and review</span></li>
+  <li><b>CodeMirror</b><span>files and diffs</span></li>
+  <li><b>ripgrep</b><span>search</span></li>
+  <li><b>Rust</b><span>the daemon</span></li>
+  <li><b>Solid</b><span>the client</span></li>
+</ul>
+
+<section class="perks">
+  <h3>Not in<br>this task</h3>
+  <dl>
+    <div><dt>Permissions</dt><dd>Per agent: delegation, follow-ups, terminals, lifecycle, and board access from off to admin.</dd></div>
+    <div><dt>Library and timers</dt><dd>Saved prompts and shell errands, run once or on a schedule.</dd></div>
+    <div><dt>Presets as files</dt><dd>Sandbox and command presets are plain TOML, reloaded live.</dd></div>
+    <div><dt>Provider quota</dt><dd>What is left of your subscriptions, in the top bar.</dd></div>
+    <div><dt>Image paste</dt><dd>Clipboard screenshots reach Claude and Codex, even on a remote daemon.</dd></div>
+    <div><dt>A soundtrack</dt><dd>An original OST and internet radio in the status bar.</dd></div>
+  </dl>
+</section>
+
+<section class="install" id="install">
+  <img src="logo.png" alt="" width="128" height="128">
+  <div class="pitch">
+    <h2>Get slopping.</h2>
+    <p>One line on Debian, Ubuntu, Fedora or Arch. Prefer a container? <a href="https://slopworld.space/installation/sidecar.html">Run the daemon in Docker</a>.</p>
+  </div>
+  <div class="act">
+    <div class="cmd" data-copy="curl -fsSL https://slopworld.space/install.py | python3 -">
+      <span class="prompt">$</span><code>curl -fsSL https://slopworld.space/install.py | python3 -</code>
+      <button type="button" aria-label="Copy install command">Copy</button>
+    </div>
+    <div class="cta">
+      <a class="btn" href="https://slopworld.space/getting-started/quickstart.html">Read the quickstart</a>
+      <a class="btn ghost" href="https://github.com/droserasprout/slopworld">★ Star on GitHub</a>
+    </div>
+    <p class="fineprint">MIT licensed and free. No account, no telemetry.</p>
+    <p class="fineprint">Beta: fit for daily use, still changing between releases. Back up what you mount.</p>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <span>Made with slop by <a href="https://github.com/droserasprout">droserasprout</a>.</span>
+  <nav>
+    <a href="https://slopworld.space/">Docs</a>
+    <a href="https://slopworld.space/resources/changelog.html">Changelog</a>
+    <a href="https://slopworld.space/sandbox/security.html">Security</a>
+    <a href="https://github.com/droserasprout/slopworld/blob/main/LICENSE">MIT</a>
+  </nav>
+</footer>
+
+<script src="site.js"></script>
+</body>
+</html>

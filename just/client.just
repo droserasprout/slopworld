@@ -64,6 +64,11 @@ client-e2e-browser *args:
 client-build:
     cd {{client_dir}} && npm run --silent build
 
+# Build the landing-page demo (the client on an in-page fake daemon) into site/app
+[group('client')]
+client-demo:
+    cd {{client_dir}} && npx vite build --config demo.vite.config.ts
+
 # Build the client into an emptied directory for slopd to embed (release packaging)
 [group('client')]
 client-bundle dir:
