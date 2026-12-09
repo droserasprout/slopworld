@@ -494,6 +494,11 @@ impl Tmux {
 
     /// Whether a `pane_exit` reason is the program ending by itself: an exit status and
     /// no signal. A hangup at logout or shutdown arrives as a signal.
+    /// The process exited with status 0 and no signal, as an agent the user quit does.
+    pub(crate) fn exited_cleanly(reason: &str) -> bool {
+        reason == "exit status 0, signal "
+    }
+
     pub(crate) fn exited_by_itself(reason: &str) -> bool {
         reason
             .strip_prefix("exit status ")

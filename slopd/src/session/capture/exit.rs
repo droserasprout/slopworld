@@ -119,7 +119,8 @@ impl SessionRuntime {
         self.mark_down(name, token).await;
         // A stop request retires the reader first, so only unrequested exits reach here.
         // Errands and one-shot workers end by design; their task reports the outcome.
-        if durable {
+        // An agent the user quit (Ctrl+D, Ctrl+C) exits with status 0: not worth a notice.
+        if durable && !crate::tmux::Tmux::exited_cleanly(&reason) {
             self.notify_session_died(name, session.label.as_deref(), &reason)
                 .await;
         }

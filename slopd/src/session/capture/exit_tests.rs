@@ -961,6 +961,9 @@ async fn a_saved_shell_closed_by_the_user_is_forgotten_and_a_signalled_one_kept(
     assert!(!crate::tmux::Tmux::exited_by_itself(
         "pane disappeared; exit status unknown"
     ));
+    assert!(crate::tmux::Tmux::exited_cleanly("exit status 0, signal "));
+    assert!(!crate::tmux::Tmux::exited_cleanly("exit status 1, signal "));
+    assert!(!crate::tmux::Tmux::exited_cleanly("exit status , signal 2"));
     let socket = crate::test_support::TmuxSocket::new();
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
     manager
