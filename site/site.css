@@ -292,7 +292,7 @@ h1 {
 .tag-cloud .w3 { font-size: 18px; }
 .tag-cloud .w4 { font-size: 22px; font-weight: 700; }
 .tag-cloud .w5 { font-size: 27px; font-weight: 800; color: var(--accent); }
-.screen .tag-cloud { position: absolute; left: 2px; bottom: calc(100% + 12px); max-width: min(100%, 540px); opacity: 0; }
+.screen .tag-cloud { position: absolute; left: 2px; right: 0; bottom: calc(100% + 14px); opacity: 0; }
 .screen .tag-cloud.on { opacity: 1; }
 
 /* Perks: a table under a title bar. */
