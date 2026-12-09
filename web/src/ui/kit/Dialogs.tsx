@@ -36,13 +36,20 @@ function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
   const app = useApp();
   let el!: HTMLDivElement;
   const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const focusRequest = app.workspace.focusRequest.get();
   const close = () => {
     closeOverlay(props.overlay.id);
-    // Another dialog underneath takes focus back itself; otherwise return it.
+    // Another dialog underneath takes focus back itself; otherwise return it, unless the
+    // dialog moved the workspace on (a new agent's terminal): then that pane takes it.
     if (overlays.get().some((o) => o.kind === "dialog")) {
       const below = document.querySelectorAll<HTMLElement>(".dialog");
       below[below.length - 1]?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
-    } else if (previousFocus?.isConnected && previousFocus !== document.body) previousFocus.focus();
+    } else if (
+      app.workspace.focusRequest.get() === focusRequest &&
+      previousFocus?.isConnected &&
+      previousFocus !== document.body
+    )
+      previousFocus.focus();
     else app.workspace.requestFocus();
   };
   const dismiss = () => {

@@ -33,7 +33,7 @@ import {
   templateRequest,
   templateSettings,
 } from "./sessionDraft";
-import { retargetTerminals } from "./sessionUi";
+import { openTerminal, retargetTerminals } from "./sessionUi";
 import "./agents.css";
 
 export type EditorMode = "edit" | "duplicate";
@@ -373,7 +373,9 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
         if (source && editing) {
           await sessions.update(source, saved, (next) => retargetTerminals(app, source.name, next));
         } else {
-          await sessions.create(saved, props.template?.name);
+          const created = await sessions.create(saved, props.template?.name);
+          requireConnection(app.hub, generation);
+          openTerminal(app, created.name);
         }
       }
     }, props.close);
