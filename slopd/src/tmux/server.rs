@@ -128,6 +128,10 @@ impl Tmux {
             .args(["--user", "--quiet", "--collect"])
             .arg(format!("--unit={name}"))
             .arg("--property=Type=forking");
+        // Test fixtures kill their server on drop, but a killed test run never drops them:
+        // the unit must not outlive any test run.
+        #[cfg(test)]
+        command.arg(format!("--property=RuntimeMaxSec={TEST_SERVER_MAX_SECS}"));
         // Services inherit the manager's environment, not the client's. The
         // server and every client must resolve -L against the same socket root.
         if std::env::var_os("TMUX_TMPDIR").is_some() {
@@ -155,6 +159,10 @@ impl Tmux {
         }
     }
 }
+
+/// How long a tmux server started by a test may run.
+#[cfg(test)]
+const TEST_SERVER_MAX_SECS: u32 = 600;
 
 #[cfg(test)]
 #[path = "server_tests.rs"]

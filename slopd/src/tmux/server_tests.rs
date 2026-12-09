@@ -67,6 +67,8 @@ exec "$@"
         "--property=Type=forking",
         "--collect",
         "--setenv=TMUX_TMPDIR",
+        // A killed test run cannot leave its server behind for longer than this.
+        &format!("--property=RuntimeMaxSec={TEST_SERVER_MAX_SECS}"),
     ] {
         assert_eq!(commands.lines().filter(|line| *line == flag).count(), 3);
     }

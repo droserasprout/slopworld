@@ -231,7 +231,6 @@ async fn host_metadata_ignores_stale_runs_down_sessions_and_agents() {
     );
     assert_eq!(manager.live.read().await["shell"].host_path, "/old");
     assert_eq!(manager.config().await.host_terminals[0].path, "/old");
-    std::fs::remove_dir_all(manager.cfg_path().parent().unwrap()).unwrap();
 }
 
 #[tokio::test]
@@ -283,7 +282,6 @@ async fn current_host_metadata_persists_path_and_updates_foreground_process() {
         )
         .await;
     assert!(!manager.live.read().await["shell"].process_running);
-    std::fs::remove_dir_all(manager.cfg_path().parent().unwrap()).unwrap();
 }
 
 #[tokio::test]
@@ -321,7 +319,6 @@ async fn record_backend_host_metadata_keeps_run_checks_and_targets_one_shell() {
             .await
     );
     assert_eq!(manager.config().await.host_terminals[0].path, "/new");
-    std::fs::remove_dir_all(manager.cfg_path().parent().unwrap()).unwrap();
 }
 
 #[tokio::test]
@@ -408,5 +405,4 @@ async fn unchanged_metadata_applies_without_waiting_for_the_session_boundary() {
     changing.await.unwrap();
     assert_eq!(manager.live.read().await["shell"].host_path, "/moved");
     assert_eq!(manager.config().await.host_terminals[0].path, "/moved");
-    std::fs::remove_dir_all(manager.cfg_path().parent().unwrap()).unwrap();
 }

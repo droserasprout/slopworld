@@ -732,7 +732,6 @@ async fn initial_snapshots_send_binary_host_state_only_to_root() {
         vec!["a"]
     );
     assert!(matches!(receive(&mut socket.client).await, P::Screen(s) if s.name == "marker"));
-    std::fs::remove_dir_all(manager.sessions.cfg_path().parent().unwrap()).unwrap();
 }
 
 #[tokio::test]
@@ -834,7 +833,6 @@ async fn subscriptions_filter_frames_and_flush_latest_frames_before_control_even
         .unwrap()
         .unwrap();
     subs.lock().await.clear();
-    std::fs::remove_dir_all(manager.sessions.cfg_path().parent().unwrap()).unwrap();
 }
 
 #[tokio::test]
@@ -1349,7 +1347,6 @@ async fn a_stalled_socket_drops_unwatched_frames_and_keeps_only_the_latest_watch
     assert!(!pump.is_finished());
     pump.abort();
     subs.lock().await.clear();
-    std::fs::remove_dir_all(manager.sessions.cfg_path().parent().unwrap()).unwrap();
 }
 
 #[tokio::test]
@@ -1407,7 +1404,6 @@ async fn coalesced_frames_hand_their_input_traces_to_the_frame_that_replaces_the
     assert_eq!(traces, ["a".repeat(32), "b".repeat(32)]);
     pump.abort();
     subs.lock().await.clear();
-    std::fs::remove_dir_all(manager.sessions.cfg_path().parent().unwrap()).unwrap();
 }
 
 #[tokio::test]
@@ -2699,7 +2695,6 @@ async fn only_the_focused_root_connection_raises_system_notifications() {
             .notifications()
             .delivers_os(other.tx.connection)
     );
-    std::fs::remove_dir_all(manager.sessions.cfg_path().parent().unwrap()).unwrap();
 }
 
 /// Opening a session leaves its notices for the client's focus rule; dismissal clears
@@ -2793,7 +2788,6 @@ async fn dismissing_clears_pending_notifications() {
     )
     .await;
     assert!(notifications.pending().is_empty());
-    std::fs::remove_dir_all(manager.sessions.cfg_path().parent().unwrap()).unwrap();
 }
 
 /// The bell latch gates needs-input notices, so seeing one must unlatch the bell, or an
@@ -2856,6 +2850,4 @@ async fn dismissing_needs_input_clears_the_bell() {
     )
     .await;
     assert!(!manager.sessions.bell_for_test("a").await);
-
-    std::fs::remove_dir_all(manager.sessions.cfg_path().parent().unwrap()).unwrap();
 }

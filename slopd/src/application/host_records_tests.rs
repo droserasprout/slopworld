@@ -54,7 +54,6 @@ async fn host_creation_serializes_identity_and_failed_save_does_not_publish() {
     assert_eq!(std::fs::read(manager.cfg_path()).unwrap(), before);
     std::fs::remove_file(&directory).unwrap();
     std::fs::rename(&backup, &directory).unwrap();
-    std::fs::remove_dir_all(manager.cfg_path().parent().unwrap()).unwrap();
 }
 
 #[tokio::test]
@@ -91,7 +90,6 @@ async fn remembered_host_edits_preserve_labels_and_reject_agent_collisions() {
             .contains("conflicts")
     );
     assert_eq!(manager.config().await.host_terminals.len(), 1);
-    std::fs::remove_dir_all(manager.cfg_path().parent().unwrap()).unwrap();
 }
 
 #[tokio::test]

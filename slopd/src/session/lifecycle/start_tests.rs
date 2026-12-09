@@ -409,7 +409,6 @@ async fn host_start_rejects_duplicate_without_replacing_the_running_pane() {
     .await;
 
     manager.stop("agent").await.unwrap();
-    std::fs::remove_dir_all(manager.cfg_path().parent().unwrap()).unwrap();
     result.unwrap();
 }
 
@@ -457,7 +456,6 @@ async fn failed_worker_start_removes_owned_state_and_revokes_credentials() {
     assert!(!manager.tmux.exists("agent").await);
     // Cleanup can repeat after a partially completed failure path.
     manager.cleanup_failed_start("agent", true, None).await;
-    std::fs::remove_dir_all(manager.cfg_path().parent().unwrap()).unwrap();
 }
 
 #[tokio::test]
@@ -522,7 +520,6 @@ async fn malformed_commands_reject_before_tmux_creation_and_revoke_worker_creden
             0
         );
         assert!(!manager.tmux.exists("agent").await);
-        std::fs::remove_dir_all(manager.cfg_path().parent().unwrap()).unwrap();
     }
 }
 

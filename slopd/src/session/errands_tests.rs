@@ -101,7 +101,6 @@ async fn missing_clone_source_does_not_reserve_a_temporary_errand() {
     assert!(manager.live.read().await.is_empty());
     assert!(manager.temp.read().await.is_empty());
     assert!(manager.config().await.host_terminals.is_empty());
-    std::fs::remove_dir_all(manager.cfg_path().parent().unwrap()).unwrap();
 }
 
 #[tokio::test]
@@ -140,7 +139,6 @@ async fn host_with_clone_source_fails_before_persistence_or_allocation() {
             .sessions
             .is_empty()
     );
-    std::fs::remove_dir_all(manager.cfg_path().parent().unwrap()).unwrap();
 }
 
 #[tokio::test]
@@ -223,7 +221,6 @@ async fn temporary_clone_copies_agent_limits_within_session_boundary() {
     assert_eq!(row.cfg.limits.memory_mb, Some(256));
     assert!(row.cfg.persistent_tmp);
     assert!(manager.temp.read().await[&row.cfg.project].temp);
-    std::fs::remove_dir_all(manager.cfg_path().parent().unwrap()).unwrap();
 }
 
 #[tokio::test]
@@ -256,7 +253,6 @@ async fn invalid_temporary_clone_settings_do_not_allocate_a_project() {
     assert!(error.to_string().contains("unknown sandbox preset"));
     assert!(manager.live.read().await.is_empty());
     assert!(manager.temp.read().await.is_empty());
-    std::fs::remove_dir_all(manager.cfg_path().parent().unwrap()).unwrap();
 }
 
 #[tokio::test]
@@ -289,7 +285,6 @@ async fn persistent_host_errand_saves_tab_and_live_metadata() {
     assert_eq!(live[&name].role, SessionRole::HostShell);
     assert_eq!(live[&name].host_path, "/tmp");
     assert!(manager.temp.read().await.is_empty());
-    std::fs::remove_dir_all(manager.cfg_path().parent().unwrap()).unwrap();
 }
 
 #[tokio::test]

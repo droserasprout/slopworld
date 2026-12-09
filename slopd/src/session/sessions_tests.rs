@@ -638,7 +638,6 @@ async fn manual_labels_count_unicode_characters_and_clear() {
             .to_string()
             .contains("no such session")
     );
-    std::fs::remove_dir_all(manager.cfg_path().parent().unwrap()).unwrap();
 }
 
 #[tokio::test]
@@ -663,7 +662,6 @@ async fn ephemeral_labels_stay_runtime_only() {
     );
     assert!(manager.config().await.session("worker").is_none());
     assert_eq!(std::fs::read(manager.cfg_path()).unwrap(), before);
-    std::fs::remove_dir_all(manager.cfg_path().parent().unwrap()).unwrap();
 }
 
 #[tokio::test]
@@ -705,7 +703,6 @@ async fn failed_label_persistence_keeps_live_and_config_labels_unchanged() {
             .as_deref(),
         Some("Original")
     );
-    std::fs::remove_dir_all(manager.cfg_path().parent().unwrap()).unwrap();
 }
 #[tokio::test]
 async fn remove_and_restore_roll_back_private_state_when_config_cannot_be_saved() {
