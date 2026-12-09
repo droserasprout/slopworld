@@ -1,0 +1,10 @@
+/* Typefaces being tried for the landing (Google Fonts, Latin subset, OFL; licences beside them). */
+@font-face { font-family: "Exo 2"; src: url("exo2-400-800.woff2") format("woff2"); font-weight: 400 800; font-display: swap; }
+@font-face { font-family: "Chakra Petch"; src: url("chakrapetch-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Chakra Petch"; src: url("chakrapetch-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Chakra Petch"; src: url("chakrapetch-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Oxanium"; src: url("oxanium-400-800.woff2") format("woff2"); font-weight: 400 800; font-display: swap; }
+@font-face { font-family: "Space Grotesk"; src: url("spacegrotesk-400-700.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Space Mono"; src: url("spacemono-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Space Mono"; src: url("spacemono-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Share Tech Mono"; src: url("sharetechmono-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }

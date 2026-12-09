@@ -206,3 +206,31 @@ for (const box of document.querySelectorAll("[data-copy]")) {
     }
   });
 }
+
+// ---- Typeface trial (temporary) ----------------------------------------------------
+// ?font= picks one of the typefaces in fonts/options.css; the menu bottom left switches
+// between them in place. Goes once one is chosen.
+{
+  const fonts = {
+    exo: "Exo 2 + Share Tech Mono",
+    chakra: "Chakra Petch + Share Tech Mono",
+    oxanium: "Oxanium + Share Tech Mono",
+    space: "Space Grotesk + Space Mono",
+    verdana: "Verdana (system fonts)",
+  };
+  const params = new URLSearchParams(location.search);
+  const current = Object.hasOwn(fonts, params.get("font")) ? params.get("font") : "exo";
+  document.documentElement.dataset.font = current;
+  const box = document.createElement("label");
+  box.className = "font-try";
+  box.append("Typeface");
+  const select = document.createElement("select");
+  for (const [value, label] of Object.entries(fonts)) select.add(new Option(label, value, false, value === current));
+  select.addEventListener("change", () => {
+    document.documentElement.dataset.font = select.value;
+    params.set("font", select.value);
+    history.replaceState(null, "", `?${params}${location.hash}`);
+  });
+  box.append(select);
+  document.body.append(box);
+}

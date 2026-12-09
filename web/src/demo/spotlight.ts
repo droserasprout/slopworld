@@ -1,16 +1,15 @@
 //! The tour's pointer: a ring over one part of the client with the rest dimmed, and a
-//! caption beside it. It wears the landing page's colours, not the client theme's, so it
-//! reads as the page talking about the client. It never takes input. Like the page, it
-//! keeps still: it jumps from part to part, with only a short fade as it shows and hides.
+//! caption beside it, styled as the landing page is (early-2000s web): a square ring and a
+//! tooltip-yellow caption, so it reads as the page talking about the client. It never takes
+//! input. Like the page, it keeps still: it jumps from part to part and shows and hides at once.
 
 const STYLE = `
-.demo-spot, .demo-caption { position: fixed; z-index: 2147483000; pointer-events: none; opacity: 0;
-  transition: opacity 0.3s; }
-.demo-spot { border: 2px solid #e0b64a; border-radius: 8px; box-shadow: 0 0 0 100vmax rgb(10 8 5 / 0.38); }
-.demo-caption { z-index: 2147483001; max-width: min(360px, calc(100vw - 16px)); padding: 8px 12px; border-radius: 8px;
-  border: 1px solid #e0b64a; background: #14120e; color: #efe7d4; font: 500 13px/1.45 Inter, system-ui, sans-serif;
-  box-shadow: 0 10px 30px -10px #000; }
-.demo-spot.on, .demo-caption.on { opacity: 1; }`;
+.demo-spot, .demo-caption { position: fixed; z-index: 2147483000; pointer-events: none; visibility: hidden; }
+.demo-spot { border: 2px solid #e0b64a; box-shadow: 0 0 0 100vmax rgb(10 8 5 / 0.38); }
+.demo-caption { z-index: 2147483001; max-width: min(360px, calc(100vw - 16px)); padding: 6px 9px;
+  border: 1px solid #000; background: #ffffe1; color: #000; font: 13px/1.4 Verdana, "DejaVu Sans", Tahoma, sans-serif;
+  box-shadow: 3px 3px 0 rgb(0 0 0 / 0.55); }
+.demo-spot.on, .demo-caption.on { visibility: visible; }`;
 
 /** Where the ring goes: looked up again on every frame, as panes open, move and close. */
 export type Target = () => Element | null | undefined;
