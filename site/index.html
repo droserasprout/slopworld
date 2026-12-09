@@ -25,19 +25,19 @@
 
 <section class="hero">
   <div class="hero-copy">
-    <h1 class="rise" style="--i:0">Run agents on your terms.<br>Stay in the loop.</h1>
-    <p class="lede rise" style="--i:1">SlopWorld is a workspace for coding agents that runs on your own Linux machine. Terminals, files, Git, a board and tasks share one browser tab.</p>
+    <h1>Run agents on your terms.<br>Stay in the loop.</h1>
+    <p class="lede">SlopWorld is a workspace for coding agents that runs on your own Linux machine. Terminals, files, Git, a board and tasks share one browser tab.</p>
   </div>
   <div class="hero-act">
-    <div class="cmd rise" style="--i:2" data-copy="curl -fsSL https://slopworld.space/install.py | python3 -">
+    <div class="cmd" data-copy="curl -fsSL https://slopworld.space/install.py | python3 -">
       <span class="prompt">$</span><code>curl -fsSL https://slopworld.space/install.py | python3 -</code>
       <button type="button" aria-label="Copy install command">Copy</button>
     </div>
-    <p class="hero-links rise" style="--i:3"><a href="https://github.com/droserasprout/slopworld">★ Star on GitHub</a><a href="https://slopworld.space/getting-started/quickstart.html">Quickstart →</a><a href="app/demo.html?scene=tour" target="_blank" rel="noopener">Open the demo ↗</a></p>
+    <p class="hero-links"><a href="https://github.com/droserasprout/slopworld">★ Star on GitHub</a><a href="https://slopworld.space/getting-started/quickstart.html">Quickstart →</a><a href="app/demo.html?scene=tour" target="_blank" rel="noopener">Open the demo ↗</a></p>
   </div>
 </section>
 
-<section class="first rise" style="--i:4">
+<section class="first">
   <div class="frame" data-scene="tour" data-w="1280" data-h="720" data-mw="390" data-mh="640" data-mquery="sidebar=0" title="A tour of the client: agents, a worker and its task, the board, the sandbox and Git"></div>
   <p class="first-note"><i class="live"></i>The real client on canned data, with no daemon behind it. Click it to take over.</p>
 </section>
@@ -50,14 +50,17 @@
         <h2>Claude Code, Codex or any CLI, each in its own tmux session.</h2>
         <p>The sidebar shows which agents are working, which are idle and which are waiting for you. From a shell on the daemon's machine, <code>tmux -L slopworld attach -t NAME</code> opens the same session.</p>
         <p>Here the lead fixes a bug, then spawns a worker to review the change. Delegation is off until you allow it, per agent and per worker template. A task keeps every progress report its worker sent.</p>
-        <ul class="clouds" aria-label="Runs and is built on">
-          <li class="cloud" style="--x:1%;--y:-5%"><b>claude</b></li>
-          <li class="cloud" style="--x:14%;--y:-6%"><b>codex</b></li>
-          <li class="cloud" style="--x:27%;--y:-4%"><b>pi</b></li>
-          <li class="cloud" style="--x:36%;--y:-6%"><b>opencode</b></li>
-          <li class="cloud" style="--x:51%;--y:-5%"><b>any CLI</b></li>
-          <li class="cloud" style="--x:58%;--y:95%"><b>tmux</b><span>sessions that persist</span></li>
-          <li class="cloud" style="--x:78%;--y:98%"><b>Alacritty</b><span>terminal emulation</span></li>
+        <ul class="tag-cloud" aria-label="Tags">
+          <li class="w2">Alacritty</li>
+          <li class="w3">any CLI</li>
+          <li class="w5">claude</li>
+          <li class="w4">codex</li>
+          <li class="w1">delegation</li>
+          <li class="w2">opencode</li>
+          <li class="w2">pi</li>
+          <li class="w3">tasks</li>
+          <li class="w4">tmux</li>
+          <li class="w3">workers</li>
         </ul>
       </li>
       <li class="step" data-show="1">
@@ -66,9 +69,15 @@
         <p>A sandbox is a set of Linux namespaces set up by Bubblewrap. There is no virtual machine to boot and no image to build, and the agent uses the toolchains already on your machine.</p>
         <p>The agent sees your machine and can write where you can, except: keys, tokens, browser profiles, other projects and other agents' state are hidden, and shell startup files and <code>~/.config</code> are read-only. Network is private, host or none, set per agent. Before a launch, the agent editor lists what the next start will get.</p>
         <p class="aside">It guards against an agent's mistakes, not against one working to escape. <a href="https://slopworld.space/sandbox/security.html">Read the security model →</a></p>
-        <ul class="clouds" aria-label="Built on">
-          <li class="cloud" style="--x:4%;--y:-7%"><b>Bubblewrap</b><span>sandboxing</span></li>
-          <li class="cloud" style="--x:70%;--y:-6%"><b>pasta</b><span>private networking</span></li>
+        <ul class="tag-cloud" aria-label="Tags">
+          <li class="w5">Bubblewrap</li>
+          <li class="w3">hidden paths</li>
+          <li class="w4">namespaces</li>
+          <li class="w2">network</li>
+          <li class="w3">pasta</li>
+          <li class="w2">presets</li>
+          <li class="w2">read-only</li>
+          <li class="w1">TOML</li>
         </ul>
       </li>
       <li class="step" data-show="2">
@@ -76,8 +85,15 @@
         <h2>The work is a card on the board.</h2>
         <p>Each project has a kanban board. Agents read cards, comment on them and move them with <code>slopctl</code>.</p>
         <p>A card carries a checklist, pictures, comments and its history, and links to tasks, worktrees and other cards. The state of the work is on the board, not in terminal scrollback.</p>
-        <ul class="clouds" aria-label="Built on">
-          <li class="cloud" style="--x:62%;--y:-7%"><b>SQLite</b><span>boards and archives</span></li>
+        <ul class="tag-cloud" aria-label="Tags">
+          <li class="w5">cards</li>
+          <li class="w3">checklist</li>
+          <li class="w3">comments</li>
+          <li class="w2">history</li>
+          <li class="w4">kanban</li>
+          <li class="w1">pictures</li>
+          <li class="w4">slopctl</li>
+          <li class="w2">SQLite</li>
         </ul>
       </li>
       <li class="step" data-show="3">
@@ -85,10 +101,15 @@
         <h2>You read the diff, then commit.</h2>
         <p>The Git tab lists what changed in the checkout. Open a file to see its diff, search the tree with ripgrep, stage what you accept and commit from the same tab.</p>
         <p>Each agent can work in its own worktree, so parallel changes stay apart.</p>
-        <ul class="clouds" aria-label="Built on">
-          <li class="cloud" style="--x:6%;--y:-7%"><b>git</b><span>worktrees and review</span></li>
-          <li class="cloud" style="--x:38%;--y:-7%"><b>CodeMirror</b><span>files and diffs</span></li>
-          <li class="cloud" style="--x:70%;--y:-5%"><b>ripgrep</b><span>search</span></li>
+        <ul class="tag-cloud" aria-label="Tags">
+          <li class="w3">CodeMirror</li>
+          <li class="w2">commits</li>
+          <li class="w4">diffs</li>
+          <li class="w5">git</li>
+          <li class="w3">ripgrep</li>
+          <li class="w1">search</li>
+          <li class="w2">staging</li>
+          <li class="w4">worktrees</li>
         </ul>
       </li>
       <li class="step" data-show="0 4">
@@ -96,9 +117,15 @@
         <h2>The same sessions open on any device.</h2>
         <p>The daemon stays on your Linux machine. Pair a browser once with <code>slopctl web pair</code>, and the workspace opens on a laptop, a tablet or a phone, with nothing to install there.</p>
         <p>A notice tells you when an agent finishes a turn, asks for input or exits. Sessions survive closing the client and restarting the daemon.</p>
-        <ul class="clouds" aria-label="Built on">
-          <li class="cloud" style="--x:4%;--y:-7%"><b>Rust</b><span>the daemon</span></li>
-          <li class="cloud" style="--x:30%;--y:-8%"><b>Solid</b><span>the client</span></li>
+        <ul class="tag-cloud" aria-label="Tags">
+          <li class="w5">browser</li>
+          <li class="w2">laptop</li>
+          <li class="w3">notices</li>
+          <li class="w3">pairing</li>
+          <li class="w4">phone</li>
+          <li class="w2">Rust</li>
+          <li class="w2">Solid</li>
+          <li class="w2">tablet</li>
         </ul>
       </li>
     </ol>

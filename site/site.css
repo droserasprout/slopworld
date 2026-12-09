@@ -1,5 +1,6 @@
 /* SlopWorld landing. The page wears the SlopWorld Warm palette
-   (web/src/ui/themes/builtins.json); the embedded client keeps its own theme. */
+   (web/src/ui/themes/builtins.json); the embedded client keeps its own theme.
+   Nothing on the page animates: state changes are instant. */
 
 @font-face {
   font-family: "Inter";
@@ -39,7 +40,6 @@
 * { box-sizing: border-box; }
 /* Frames run off the right edge on purpose; clip them without breaking sticky children. */
 main { overflow-x: clip; }
-html { scroll-behavior: smooth; }
 body {
   margin: 0;
   background: var(--bg);
@@ -78,9 +78,8 @@ code { font-family: var(--mono); font-size: 0.9em; color: var(--accent); }
   font-weight: 650;
   font-size: 16px;
   border: 1px solid transparent;
-  transition: transform 0.15s, background 0.15s, border-color 0.15s, box-shadow 0.15s;
 }
-.btn:hover { text-decoration: none; transform: translateY(-1px); background: #ecc662; box-shadow: 0 8px 24px -8px rgba(224, 182, 74, 0.55); }
+.btn:hover { text-decoration: none; background: #ecc662; box-shadow: 0 8px 24px -8px rgba(224, 182, 74, 0.55); }
 .btn.small { padding: 8px 16px; font-size: 14px; }
 .btn.ghost { background: transparent; color: var(--fg-bright); border-color: var(--line); }
 .btn.ghost:hover { background: var(--surface-2); border-color: var(--accent-deep); box-shadow: none; }
@@ -113,9 +112,6 @@ h1 {
   font-weight: 650;
   color: var(--fg-bright);
 }
-/* Staggered entrance: each piece lifts into place, `--i` sets its turn. */
-.rise { animation: rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i) * 90ms + 60ms); }
-@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
 .lede { margin: 16px 0 0; font-size: 17.5px; color: var(--fg-muted); max-width: 36em; }
 .hero-links { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 16px 0 0; font-size: 15px; }
 .hero-links a { color: var(--fg-muted); }
@@ -166,7 +162,6 @@ h1 {
   /* The page scrolls over the replay. A click hands the client to the visitor (site.js). */
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.5s;
 }
 .frame.ready iframe { opacity: 1; }
 .frame.driven { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -183,7 +178,7 @@ h1 {
   text-decoration: none;
   cursor: pointer;
 }
-.frame .take span { position: absolute; right: 12px; bottom: 12px; opacity: 0; transition: opacity 0.2s; }
+.frame .take span { position: absolute; right: 12px; bottom: 12px; opacity: 0; }
 .frame .take:hover span, .frame .take:focus-visible span { opacity: 1; background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 @media (hover: none) { .frame .take span { opacity: 0.9; } }
 .frame .bar { position: absolute; right: 10px; bottom: 10px; z-index: 1; display: none; gap: 6px; }
@@ -194,8 +189,7 @@ h1 {
 .first { max-width: var(--wrap); margin: 30px auto 0; padding: 0 24px; }
 .first .frame { width: min(100%, max(720px, calc((100svh - 330px) * 1280 / 720))); margin: 0 auto; }
 .first-note { display: flex; align-items: center; justify-content: center; gap: 9px; margin: 12px 0 0; font-size: 13.5px; color: var(--fg-faint); }
-.live { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex: none; animation: pulse 1.8s infinite; }
-@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(155, 176, 102, 0.6); } 70%, 100% { box-shadow: 0 0 0 7px rgba(155, 176, 102, 0); } }
+.live { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex: none; }
 
 
 /* The walk: one task told in steps on the left, while one client stays pinned on the
@@ -210,7 +204,6 @@ h1 {
   flex-direction: column;
   justify-content: center;
   opacity: 0.32;
-  transition: opacity 0.35s;
 }
 .step.on { opacity: 1; }
 .step .num { margin-bottom: 14px; }
@@ -236,8 +229,9 @@ h1 {
   justify-content: center;
 }
 /* Every scene shares this box; only the one in turn is visible and running. */
-.screen { position: relative; aspect-ratio: 1180 / 664; width: min(100%, calc((100vh - 120px) * 1180 / 664)); }
-.screen .frame { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity 0.35s; }
+/* The room above the client holds the step's tag cloud, up to three lines of it. */
+.screen { position: relative; aspect-ratio: 1180 / 664; width: min(100%, calc((100vh - 220px) * 1180 / 664)); margin-top: 60px; }
+.screen .frame { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
 .screen .frame.on { opacity: 1; pointer-events: auto; z-index: 1; }
 /* The phone stands over the desktop client's lower right corner, as a second device would. */
 .screen .frame.tall {
@@ -251,49 +245,19 @@ h1 {
 }
 .screen .frame.tall.driven { outline: 2px solid var(--accent); }
 
-/* What a step runs and is built on, as clouds. On a wide page site.js moves them onto the
-   pinned client, each at its --x and --y, and they blow in with their step; on a narrow one
-   they sit on the step's own client. A cloud is a pill with two puffs; one drop shadow
-   falls from the whole shape. */
-.clouds { list-style: none; margin: 0; padding: 0; pointer-events: none; }
-.cloud {
-  --cloud: #e9e1cd;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: max-content;
-  min-width: 76px;
-  padding: 9px 18px 8px;
-  border-radius: 999px;
-  background: var(--cloud);
-  font-size: 11px;
-  line-height: 1.3;
-  color: #6b5d47;
-  filter: drop-shadow(0 12px 12px rgb(0 0 0 / 0.5));
-  opacity: 0;
-  transform: translateX(-18px);
-  transition: opacity 0.5s, transform 1s cubic-bezier(0.2, 0.8, 0.2, 1);
-  animation: float 12s ease-in-out infinite;
-}
-.cloud::before, .cloud::after { content: ""; position: absolute; z-index: -1; border-radius: 50%; background: var(--cloud); }
-.cloud::before { width: 40px; height: 40px; left: 12%; top: -16px; }
-.cloud::after { width: 28px; height: 28px; right: 14%; top: -9px; }
-.cloud:nth-child(even)::before { left: auto; right: 11%; width: 36px; height: 36px; top: -14px; }
-.cloud:nth-child(even)::after { right: auto; left: 15%; top: -8px; }
-.cloud b { font: 600 13.5px/1.25 var(--mono); color: #1f180e; }
-.cloud:nth-child(3n + 2) { animation-duration: 15s; animation-delay: -4s; }
-.cloud:nth-child(3n) { animation-duration: 10s; animation-delay: -7s; }
-.clouds.on .cloud { opacity: 1; transform: none; }
-.clouds.on .cloud:nth-child(2) { transition-delay: 0.07s; }
-.clouds.on .cloud:nth-child(3) { transition-delay: 0.14s; }
-.clouds.on .cloud:nth-child(4) { transition-delay: 0.21s; }
-.clouds.on .cloud:nth-child(5) { transition-delay: 0.28s; }
-.clouds.on .cloud:nth-child(6) { transition-delay: 0.35s; }
-.clouds.on .cloud:nth-child(7) { transition-delay: 0.42s; }
-@keyframes float { 50% { translate: 10px -4px; } }
-.screen .clouds { position: absolute; inset: 0; z-index: 3; }
-.screen .cloud { position: absolute; left: var(--x); top: var(--y); }
+/* Each step's tag cloud: its tags in alphabetical order, sized and lit by weight (w1 a passing
+   mention, w5 the heart of the screen). On a wide page site.js moves each cloud onto the
+   pinned client, in the room above it, and shows the current step's; on a narrow one it sits
+   between the step's text and its client. */
+.tag-cloud { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; line-height: 1.3; }
+.tag-cloud li { white-space: nowrap; }
+.tag-cloud .w1 { font-size: 12.5px; color: var(--fg-faint); }
+.tag-cloud .w2 { font-size: 14.5px; color: var(--fg-muted); }
+.tag-cloud .w3 { font-size: 17px; color: var(--fg); }
+.tag-cloud .w4 { font-size: 21px; font-weight: 600; color: var(--fg-bright); }
+.tag-cloud .w5 { font-size: 26px; font-weight: 650; letter-spacing: -0.01em; color: var(--accent); }
+.screen .tag-cloud { position: absolute; left: 2px; bottom: calc(100% + 12px); max-width: min(100%, 540px); opacity: 0; }
+.screen .tag-cloud.on { opacity: 1; }
 
 /* Perks: a plain ledger rather than cards. */
 .perks {
@@ -328,9 +292,7 @@ h1 {
   right: 4%;
   top: -150px;
   rotate: 9deg;
-  animation: bob 6s ease-in-out infinite;
 }
-@keyframes bob { 50% { translate: 0 -8px; rotate: 5deg; } }
 .install .pitch { grid-column: 1 / span 5; }
 .install h2 { font-size: clamp(34px, 4.3vw, 56px); letter-spacing: -0.03em; margin: 0 0 14px; }
 .install .pitch p { margin: 0; color: var(--fg-muted); max-width: 26em; }
@@ -360,9 +322,7 @@ footer {
   .stage { display: none; }
   .step { min-height: 0; opacity: 1; margin-bottom: 64px; }
   .step .frame { margin-top: 12px; }
-  /* The clouds' lower edge rests on the client below them. */
-  .step .clouds { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 22px 10px; margin: 30px 0 -30px 6px; }
-  .step .cloud:nth-child(odd) { margin-bottom: 7px; }
+  .step .tag-cloud { margin: 6px 0 2px; }
   .step .frame.tall { width: min(290px, 80%); align-self: center; border-radius: 26px; }
   .perks { display: block; }
   .perks h3 { margin-bottom: 26px; }
@@ -378,7 +338,3 @@ footer {
   .cta .btn { flex: 1; justify-content: center; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  *, *::before, *::after { animation: none !important; transition: none !important; }
-}

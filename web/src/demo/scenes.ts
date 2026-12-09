@@ -1066,7 +1066,7 @@ export async function runScene(name: string, app: AppContext, world: World): Pro
     if (running()) resume?.();
   });
   // Reduced motion does not hold the replay: what changes here is the client's content,
-  // not animation. The pointer's own transitions follow the setting (spotlight.ts).
+  // not animation.
   const wait = async (ms: number) => {
     await new Promise((resolve) => setTimeout(resolve, ms));
     while (!running()) await new Promise<void>((resolve) => (resume = resolve));
