@@ -1065,11 +1065,9 @@ export async function runScene(name: string, app: AppContext, world: World): Pro
     shown = event.data === SHOW;
     if (running()) resume?.();
   });
-  // `?still=1` (reduced motion) arranges the workspace and then holds every timeline.
-  const still = query.get("still") === "1";
-  let arranged = false;
+  // Reduced motion does not hold the replay: what changes here is the client's content,
+  // not animation. The pointer's own transitions follow the setting (spotlight.ts).
   const wait = async (ms: number) => {
-    if (still && arranged) await new Promise(() => undefined);
     await new Promise((resolve) => setTimeout(resolve, ms));
     while (!running()) await new Promise<void>((resolve) => (resume = resolve));
   };
@@ -1087,7 +1085,5 @@ export async function runScene(name: string, app: AppContext, world: World): Pro
   backstage(stage);
   // `?sidebar=0` folds the sidebar away, as a phone visitor would.
   if (query.get("sidebar") === "0" && app.workspace.sidebarVisible.get()) app.workspace.toggleSidebar();
-  arranged = true;
-  if (still) return;
   while (scene.play) await scene.play(stage);
 }

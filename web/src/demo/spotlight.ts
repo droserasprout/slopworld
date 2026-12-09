@@ -9,7 +9,8 @@ const STYLE = `
 .demo-caption { z-index: 2147483001; max-width: min(360px, calc(100vw - 16px)); padding: 8px 12px; border-radius: 8px;
   border: 1px solid #e0b64a; background: #14120e; color: #efe7d4; font: 500 13px/1.45 Inter, system-ui, sans-serif;
   box-shadow: 0 10px 30px -10px #000; }
-.demo-spot.on, .demo-caption.on { opacity: 1; }`;
+.demo-spot.on, .demo-caption.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .demo-spot, .demo-caption { transition: opacity 0.3s; } }`;
 
 /** Where the ring goes: looked up again on every frame, as panes open, move and close. */
 export type Target = () => Element | null | undefined;

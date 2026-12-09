@@ -1,8 +1,6 @@
 // Landing page behaviour: embeds the demo client in scaled frames, and switches the
 // pinned client's scene as the steps scroll past. The replays themselves live in the client (web/src/demo).
 
-const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 // ---- Client frames ---------------------------------------------------------------
 // Each .frame names a scene and the logical size the client should think it has.
 // The iframe is created when the frame nears the viewport and scaled to the frame's
@@ -23,7 +21,7 @@ function mountFrame(frame, extra) {
   const { narrow, width, height } = geometry(frame);
   frame.style.aspectRatio = `${width} / ${height}`;
 
-  const query = [`scene=${data.scene}`, data.query, narrow && data.mquery, reduced && "still=1", extra].filter(Boolean);
+  const query = [`scene=${data.scene}`, data.query, narrow && data.mquery, extra].filter(Boolean);
   const iframe = document.createElement("iframe");
   iframe.title = frame.title;
   iframe.tabIndex = -1;
