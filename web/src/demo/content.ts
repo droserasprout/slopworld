@@ -74,7 +74,7 @@ const TEXT: Record<string, string[]> = {
   "slopd/Cargo.toml": [
     "[package]",
     'name = "slopd"',
-    'version = "0.2.1"',
+    'version = "0.3.0"',
     'edition = "2024"',
     "",
     "[dependencies]",

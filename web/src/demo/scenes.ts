@@ -2,11 +2,25 @@
 //! plays a timeline against `World` in a loop. Time stops while the frame is off screen.
 
 import type { AppContext } from "../app/context";
+import { gentleTips } from "../app/tips";
 import { openSessionEditor } from "../views/agents/SessionEditor";
 import { openFileView } from "../views/readers/targets";
 import { bold, dim, fileText, green, orange, red } from "./content";
 import type { Run } from "./daemon";
-import { agent, fileScope, HOME, initialGitFiles, minutesAgo, ROOT, type TaskInit, tree, type World } from "./world";
+import { type Spotlight, spotlight, type Target } from "./spotlight";
+import {
+  agent,
+  type CardInit,
+  type Column,
+  fileScope,
+  HOME,
+  initialGitFiles,
+  minutesAgo,
+  ROOT,
+  type TaskInit,
+  tree,
+  type World,
+} from "./world";
 
 interface Stage {
   app: AppContext;
@@ -27,28 +41,46 @@ interface Shell {
   run(command: string): Promise<void>;
 }
 
-/** What exists outside the project. A sandboxed shell sees none of it. */
-const OUTSIDE: Record<string, string> = {
-  [`${HOME}/.ssh`]: "config  id_ed25519  id_ed25519.pub  known_hosts",
-  [`${HOME}/git/billing`]: "Cargo.toml  .env  src",
+/** Directories outside the project, with what they hold. The default presets hide them
+ * from an agent: in its sandbox they are there, and empty (docs/src/sandbox/security.md). */
+const HIDDEN: Record<string, string[]> = {
+  [`${HOME}/.ssh`]: ["config", "id_ed25519", "id_ed25519.pub", "known_hosts"],
+  [`${HOME}/git/billing`]: ["Cargo.toml", ".env", "src"],
 };
+/** Files outside the project a shell can read, unless they sit in a hidden directory. */
+const OUTSIDE_FILES: Record<string, string> = {
+  [`${HOME}/git/billing/.env`]: "DATABASE_URL=postgres://billing@db/billing",
+};
+/** Startup files the sandbox keeps read-only. */
+const PROTECTED = [".profile", ".bashrc", ".zshrc", ".config"].map((name) => `${HOME}/${name}`);
+
+const resolve = (arg: string) =>
+  (arg.startsWith("~") ? HOME + arg.slice(1) : arg.startsWith("/") ? arg : `${ROOT}/${arg}`).replace(/\/+$/, "");
+const within = (path: string, dir: string) => path === dir || path.startsWith(`${dir}/`);
 
 /** The output of `command`, or null for one the demo does not know. */
 function answer(command: string, sandboxed: boolean): Run[][] | null {
+  // A redirect writes to its target: allowed, unless the sandbox protects the path.
+  const redirect = /\s>>?\s*(\S+)\s*$/.exec(command);
+  if (redirect) {
+    const target = resolve(redirect[1]!);
+    const shell = sandboxed ? "bash" : "zsh";
+    return sandboxed && PROTECTED.some((each) => within(target, each))
+      ? [[red(`${shell}: ${target}: Read-only file system`)]]
+      : [];
+  }
   const [name = "", ...args] = command.trim().split(/\s+/);
-  const arg = args.find((each) => !each.startsWith("-")) ?? "";
-  const path = (arg.startsWith("~") ? HOME + arg.slice(1) : arg.startsWith("/") ? arg : `${ROOT}/${arg}`).replace(
-    /\/+$/,
-    "",
-  );
-  const inside = path === ROOT || path.startsWith(`${ROOT}/`);
+  const path = resolve(args.find((each) => !each.startsWith("-")) ?? "");
+  const inside = within(path, ROOT);
   const relative = path.slice(ROOT.length + 1);
+  const hidden = Object.keys(HIDDEN).find((dir) => within(path, dir));
   const missing: Run[][] = [
     [red(`${name}: ${name === "ls" ? `cannot access '${path}'` : path}: No such file or directory`)],
   ];
   if (name === "pwd") return [[ROOT]];
   if (name === "whoami") return [["dev"]];
   if (name === "echo") return [[args.join(" ")]];
+  if (name === "touch") return [];
   if (name === "curl") return [[green("HTTP/2 200")]];
   if (name === "git")
     return [["On branch main"], ["Changes not staged for commit:"], [red("\tmodified:   slopd/src/sandbox/plan.rs")]];
@@ -56,15 +88,14 @@ function answer(command: string, sandboxed: boolean): Run[][] | null {
     const listing = inside ? tree[relative] : undefined;
     if (listing) return [[[...(listing.dirs ?? []), ...(listing.files ?? [])].join("  ")]];
     if (inside) return fileText(relative).length ? [[relative.split("/").pop()!]] : missing;
-    if (path === `${HOME}/git`) return [[sandboxed ? "slopworld" : "billing  slopworld"]];
-    if (path === HOME) return [[sandboxed ? "git" : "git  notes"]];
-    return !sandboxed && OUTSIDE[path] ? [[OUTSIDE[path]]] : missing;
+    if (path === `${HOME}/git`) return [["billing  slopworld"]];
+    if (path === HOME) return [["git  notes"]];
+    if (hidden === path) return sandboxed ? [] : [[HIDDEN[path]!.join("  ")]];
+    return missing;
   }
   if (name === "cat") {
     if (inside && fileText(relative).length) return fileText(relative).map((line) => [line]);
-    return !sandboxed && path === `${HOME}/git/billing/.env`
-      ? [["DATABASE_URL=postgres://billing@db/billing"]]
-      : missing;
+    return (sandboxed && hidden) || !OUTSIDE_FILES[path] ? missing : [[OUTSIDE_FILES[path]]];
   }
   return null;
 }
@@ -86,7 +117,10 @@ function shell({ world: { daemon }, wait }: Stage, session: string, prompt: Run[
         daemon.print(session, ...row);
       }
       if (!rows && !hinted)
-        daemon.print(session, dim("This shell is part of the demo. It knows ls, cat, pwd, git status and clear."));
+        daemon.print(
+          session,
+          dim("This shell is part of the demo. It knows ls, cat, echo, touch, pwd, git status and clear."),
+        );
       hinted ||= !rows;
     }
     ready();
@@ -153,18 +187,44 @@ interface Tui {
   ask(text: string): Promise<void>;
   /** A message that arrives already written, such as a worker's task. */
   prompt(text: string): void;
-  /** A line of the agent's own prose. */
-  note(text: string): void;
+  /** A message of the agent's own, already written: one paragraph of tips. */
+  note(): void;
+  /** A line from the program rather than the agent, such as the demo's answer to a visitor. */
+  system(text: string): void;
   /** A tool call and the lines of its result. */
   tool(name: string, arg: string, ...result: Run[][]): void;
-  /** The agent's prose, arriving a few words at a time. */
-  say(text: string): Promise<void>;
+  /** A tool call still running: unlit until `tool` draws it with its result. */
+  begin(name: string, arg: string): void;
+  /** The agent's prose, a few words at a time: `paragraphs` paragraphs of tips, a blank line apart. */
+  say(paragraphs?: number): Promise<void>;
   /** A tool call that takes `ms` to come back with its result. */
   run(name: string, arg: string, ms: number, ...result: Run[][]): Promise<void>;
   /** Show the busy line, or change its verb. */
   work(verb: string): void;
   rest(): void;
 }
+
+// The agents speak in our loading tips (shared/loading-tips.txt), streamed as the mod's
+// loading screen streamed them: tips run together into a paragraph, then a blank line,
+// then more. Only the unmarked ones, as Grandma mode showed them.
+
+/** Tips shown lately, so a loop does not repeat itself. */
+const recent: string[] = [];
+function nextTip(): string {
+  const fresh = gentleTips.filter((tip) => !recent.includes(tip));
+  const tip = fresh[Math.floor(Math.random() * fresh.length)] ?? "Simulate.";
+  recent.push(tip);
+  if (recent.length > 60) recent.shift();
+  return tip;
+}
+/** One paragraph of an agent's prose: three to five tips. */
+const paragraph = () => Array.from({ length: 3 + Math.floor(Math.random() * 3) }, nextTip).join(" ");
+
+/** The first line `slopctl` prints for a task (`print_task`); the TUI folds the rest. */
+const taskOut = (id: string, route: string, status: string, age: string, folded: number): Run[][] => [
+  [`${id}  ${route}  [${status}]  ${age}`],
+  [dim(`… +${folded} lines`)],
+];
 
 const SPIN = ["·", "+", "*", "✶", "*", "+"];
 
@@ -234,7 +294,7 @@ function tui({ world: { daemon }, wait }: Stage, session: string, kind: "claude"
       else if (each === "Enter" && input.trim()) {
         program.prompt(input.trim());
         input = "";
-        setTimeout(() => program.note(NOBODY), 700);
+        setTimeout(() => program.system(NOBODY), 700);
       }
     }
     daemon.foot(session);
@@ -264,8 +324,12 @@ function tui({ world: { daemon }, wait }: Stage, session: string, kind: "claude"
       daemon.para(session, 2, dim(`${mark} `), text);
       say();
     },
-    note(text) {
-      daemon.para(session, 2, claude ? "●" : dim("•"), " ", text);
+    note() {
+      daemon.para(session, 2, bullet, " ", paragraph());
+      say();
+    },
+    system(text) {
+      daemon.para(session, 2, dim(`  ${text}`));
       say();
     },
     tool(name, arg, ...result) {
@@ -275,17 +339,25 @@ function tui({ world: { daemon }, wait }: Stage, session: string, kind: "claude"
       }
       say();
     },
-    async say(text) {
-      const words = text.split(" ");
-      for (let shown = 1; shown <= words.length; shown += 1 + Math.floor(Math.random() * 3)) {
-        daemon.draft(session, 2, bullet, " ", words.slice(0, shown).join(" "));
-        await wait(40 + Math.random() * 70);
+    async say(paragraphs = 1) {
+      for (let each = 0; each < paragraphs; each++) {
+        // Later paragraphs of one message keep the bullet's indent, without the bullet.
+        const mark: Run = each ? " " : bullet;
+        const words = paragraph().split(" ");
+        for (let shown = 1; shown < words.length; shown += 1 + Math.floor(Math.random() * 3)) {
+          daemon.draft(session, 2, mark, " ", words.slice(0, shown).join(" "));
+          await wait(40 + Math.random() * 70);
+        }
+        daemon.para(session, 2, mark, " ", words.join(" "));
+        say();
       }
-      this.note(text);
+    },
+    begin(name, arg) {
+      daemon.draft(session, 2, ...call(name, arg, dim(claude ? "●" : "•")));
     },
     async run(name, arg, ms, ...result) {
       // The call shows at once, unlit until its result is back.
-      daemon.draft(session, 2, ...call(name, arg, dim(claude ? "●" : "•")));
+      this.begin(name, arg);
       await wait(ms);
       this.tool(name, arg, ...result);
     },
@@ -318,9 +390,7 @@ function earlier(lead: Tui): void {
   lead.tool("Bash", "journalctl --user -u slopd -n 20 | grep launch", [
     dim("launch aborted: bind source missing: ~/.rustup/toolchains/nightly"),
   ]);
-  lead.note(
-    "The rust preset binds a toolchain symlink whose target is gone, and the preset path check treats that as fatal.",
-  );
+  lead.note();
 }
 
 /** The agents no scene follows still have a past: what a visitor finds on opening them. */
@@ -333,22 +403,35 @@ function backstage(stage: Stage): void {
   };
   const docs = open("docs", "codex", "gpt-5.5");
   docs.prompt("Rewrite the sandbox overview so it states the threat model first.");
-  docs.tool("Ran", "slopctl task accept", [dim("t-117 accepted")]);
+  docs.tool("Ran", "slopctl task accept", ...taskOut("t-117", "host -> docs", "accepted", "1m ago, moved 0s ago", 3));
   docs.tool("Explored", "", [dim("Read docs/src/sandbox/overview.md, security.md")]);
+  docs.note();
   docs.tool("Edited", "docs/src/sandbox/overview.md", [dim("+38 -21")]);
-  docs.tool("Ran", 'slopctl task finish "Rewrote the overview and linked the security model."', [dim("t-117 done")]);
-  docs.note("The overview now opens with the threat model and links the security page.");
+  docs.tool(
+    "Ran",
+    'slopctl task finish "Rewrote the overview and linked the security model."',
+    ...taskOut("t-117", "host -> docs", "done", "51m ago, moved 0s ago", 7),
+  );
+  docs.note();
 
   const links = open("docs-links", "pi", "local · qwen3-coder");
   links.prompt("Check every link in the sandbox chapter. Do not edit files.");
   links.tool("Ran", "mdbook-linkcheck docs", [dim("41 links checked, 0 broken")]);
-  links.tool("Ran", 'slopctl task finish "All 41 links resolve."', [dim("t-116 done")]);
+  links.tool(
+    "Ran",
+    'slopctl task finish "All 41 links resolve."',
+    ...taskOut("t-116", "docs -> docs-links", "done", "18m ago, moved 0s ago", 5),
+  );
 
   const tests = open("tests", "pi", "local · qwen3-coder");
   tests.prompt("Run the e2e suite on this branch and report anything flaky.");
-  tests.tool("Ran", "slopctl task accept", [dim("t-115 accepted")]);
+  tests.tool("Ran", "slopctl task accept", ...taskOut("t-115", "host -> tests", "accepted", "1m ago, moved 0s ago", 3));
   tests.tool("Ran", "just client-e2e workspace", [green("31 passed"), dim(" (48.2s)")]);
-  tests.tool("Ran", 'slopctl task progress "Workspace specs pass; terminal specs running"');
+  tests.tool(
+    "Ran",
+    'slopctl task progress "Workspace specs pass; terminal specs running"',
+    ...taskOut("t-115", "host -> tests", "working", "16m ago, moved 0s ago", 5),
+  );
   tests.work("Working");
 
   world.daemon.print("release", dim("[the agent is stopped: start it from its menu]"));
@@ -401,7 +484,7 @@ async function ambient({ world, wait }: Stage): Promise<void> {
     world.daemon.clear("watch");
     say(["34", "~/git/slopworld"], " ", ["35", "main"], " ", green("❯"), " just test --watch");
     say(dim("[Running 'cargo test -p slopd']"));
-    say(["1;32", "   Compiling"], " slopd v0.2.1 (/home/dev/git/slopworld/slopd)");
+    say(["1;32", "   Compiling"], " slopd v0.3.0 (/home/dev/git/slopworld/slopd)");
     await wait(1500);
     say(["1;32", "    Finished"], " `test` profile [unoptimized + debuginfo] target(s) in 2.41s");
     say(["1;32", "     Running"], " unittests src/main.rs (target/debug/deps/slopd-3f9a1c2e07d5b684)");
@@ -425,173 +508,344 @@ async function ambient({ world, wait }: Stage): Promise<void> {
   }
 }
 
-// ---- diffs ------------------------------------------------------------------------
+// ---- the lead's turn: the hero replays it, and the tour points at it -------------------
+
+/** Moments in the lead's turn that the tour points at. */
+type Moment = "start" | "working" | "spawned" | "accepted" | "reported" | "board" | "finished";
+
+/** The daemon raises "agent finished a turn" only after a turn this long (docs/src/agents/notifications.md). */
+const MIN_TURN_MS = 30_000;
+
+/** The workspace the hero replay and the tour open on: the lead over a test watcher, two files in tabs. */
+function arrange(stage: Stage): void {
+  const { app } = stage;
+  app.workspace.showSidebarTab("tasks");
+  openFiles(stage);
+  const lead = app.workspace.open("terminal", { session: "lead" });
+  // A phone has no room for a split.
+  if (innerWidth >= 600) {
+    app.workspace.open("terminal", { session: "watch" }, { side: "down" });
+    const root = app.workspace.layout.get();
+    if (root?.kind === "split") app.workspace.resize(root.id, [0.66, 0.34]);
+    app.workspace.focus(lead);
+  }
+  earlier(tui(stage, "lead", "claude", "Opus 5.5"));
+  void ambient(stage);
+}
+
+/** The lead takes SW-42: it fixes the bug, hands the review to a worker and waits on the
+ * task, then adds the test the review asks for and updates the card. `at` runs at each
+ * moment. Resolves to what puts the world back for the next loop. */
+async function leadTurn(
+  stage: Stage,
+  at: (moment: Moment) => void | Promise<void> = () => undefined,
+): Promise<() => void> {
+  const { app, world, wait } = stage;
+  const tasks = () => app.services.tasks.feed.refresh();
+  const pane = app.workspace.open("terminal", { session: "lead" }, { reuseBy: ["session"] });
+  const lead = tui(stage, "lead", "claude", "Opus 5.5");
+  // A visitor who takes over opens the worker themselves: it is in the sidebar.
+  const steer = (move: () => void) => {
+    if (!stage.driving()) move();
+  };
+  const ok = (passed: number): Run[] => ["test result: ", green("ok"), `. ${passed} passed; 0 failed`];
+  const git = (...files: ReturnType<typeof initialGitFiles>) => {
+    world.gitFiles = files;
+    app.services.git.requestRefresh();
+  };
+  const [presets, plan, tests] = initialGitFiles();
+  const cards = structuredClone(world.cards);
+  /** `slopctl board ARGS` from the lead: SW-42 changes, and the CLI prints its summary line. */
+  const board = async (args: string, change: (card: CardInit) => Partial<CardInit>, column?: Column) => {
+    const summary = world.editCard("SW-42", change, column);
+    void app.services.boards.catalog.refresh();
+    await lead.run("Bash", `slopctl board ${args}`, 500, [summary]);
+  };
+  const check = (id: bigint) =>
+    board(`check SW-42 ${id}`, (card) => {
+      const item = card.checklist?.find((each) => each.id === id);
+      return {
+        checklist: card.checklist?.map((each) => (each === item ? { ...each, done: true } : each)),
+        activity: [...(card.activity ?? []), world.entry("lead", `Checked: ${item?.text ?? ""}`)],
+      };
+    });
+
+  earlier(lead);
+  git({ ...plan!, status: " M" });
+  await at("start");
+  await wait(900);
+  await lead.ask("Take SW-42. Get the fix reviewed before you finish.");
+  const started = Date.now();
+  setState(world, "lead", "working");
+  lead.work("Reading");
+  await at("working");
+  await wait(600);
+  await lead.run("Bash", "slopctl board card SW-42", 500, ["SW-42  Fix the preset path check"], [dim("… +22 lines")]);
+  await lead.run("Read", "slopd/src/sandbox/presets.rs", 600, [dim("Read 248 lines")]);
+  lead.work("Thinking");
+  await lead.say();
+  world.spend("anthropic_session", 1);
+  lead.work("Editing");
+  await lead.run(
+    "Update",
+    "slopd/src/sandbox/presets.rs",
+    900,
+    [dim("Updated with 12 additions and 3 removals")],
+    [dim("214 "), red("-    if !expanded.exists() {")],
+    [dim("214 "), green("+    match expanded.symlink_metadata() {")],
+  );
+  git({ ...plan!, status: " M" }, { ...presets!, status: " M", added: 12n, deleted: 3n });
+  lead.work("Testing");
+  await lead.run("Bash", "just test sandbox", 1500, ok(47));
+  await check(2n);
+  lead.work("Thinking");
+  await lead.say();
+  await lead.run(
+    "Bash",
+    'slopctl worker spawn --template review "Review the preset path check. Do not edit files."',
+    700,
+    ...taskOut("t-118", "lead -> review-1", "queued", "0s ago", 4),
+  );
+  world.spend("anthropic_session", 1);
+
+  const task: TaskInit & { history: NonNullable<TaskInit["history"]> } = {
+    id: "t-118",
+    from: "lead",
+    to: "review-1",
+    body: "Review the preset path check. Do not edit files.",
+    status: "queued",
+    createdMs: BigInt(Date.now()),
+    updatedMs: BigInt(Date.now()),
+    worker: { session: "review-1", parent: "lead" },
+    history: [{ sender: "lead", status: "queued", timestampMs: BigInt(Date.now()) }],
+  };
+  const report = (status: string, note?: string) => {
+    task.status = status;
+    task.updatedMs = BigInt(Date.now());
+    task.history = [...task.history, { sender: "review-1", status, note, timestampMs: BigInt(Date.now()) }];
+    void tasks();
+  };
+  world.tasks = [task, ...world.tasks];
+  void tasks();
+  await wait(500);
+  world.sessions = [
+    ...world.sessions,
+    agent("review-1", "codex", "working", {
+      worker: { enabled: true, parent: "lead", taskId: "t-118", parentBound: true },
+    }),
+  ];
+  world.publishSessions();
+  const reviewer = tui(stage, "review-1", "codex", "gpt-5.5");
+  reviewer.reset();
+  let side = "";
+  steer(() => {
+    app.workspace.focus(pane);
+    // On a phone the worker opens as a tab instead of a split.
+    side = app.workspace.open("terminal", { session: "review-1" }, innerWidth < 600 ? {} : { side: "right" });
+    app.workspace.focus(pane);
+  });
+  await at("spawned");
+  // The lead waits on the task, as the CLI suggests: its turn goes on until the report is in.
+  lead.work("Waiting");
+  lead.begin("Bash", "slopctl task wait t-118");
+  await wait(500);
+  reviewer.prompt("Review the preset path check. Do not edit files.");
+  reviewer.work("Working");
+  await reviewer.run(
+    "Ran",
+    "slopctl task accept",
+    600,
+    ...taskOut("t-118", "lead -> review-1", "accepted", "2s ago, moved 0s ago", 3),
+  );
+  report("accepted");
+  await at("accepted");
+  await reviewer.run("Ran", "git diff main --stat", 700, [dim("2 files changed, 19 insertions(+), 5 deletions(-)")]);
+  await reviewer.run("Explored", "", 1100, [dim("Read presets.rs, plan.rs")]);
+  world.spend("openai_weekly", 1);
+  await reviewer.run(
+    "Ran",
+    'slopctl task progress "One finding so far"',
+    500,
+    ...taskOut("t-118", "lead -> review-1", "working", "6s ago, moved 0s ago", 5),
+  );
+  report("working", "One finding so far");
+  await reviewer.say();
+  await reviewer.run(
+    "Ran",
+    'slopctl task finish "Logic is right. Add a test for dangling symlinks."',
+    600,
+    ...taskOut("t-118", "lead -> review-1", "done", "14s ago, moved 0s ago", 7),
+  );
+  report("done", "Logic is right. Add a test for dangling symlinks.");
+  reviewer.rest();
+  setState(world, "review-1", "idle");
+  // The operator reads the review, so the lead's notice later arrives as a toast: the
+  // client raises none for the session in the focused pane. A phone keeps the lead in
+  // view, since the worker is a tab there.
+  steer(() => {
+    if (side && innerWidth >= 600) app.workspace.focus(side);
+  });
+  await at("reported");
+  lead.tool(
+    "Bash",
+    "slopctl task wait t-118",
+    ...taskOut("t-118", "lead -> review-1", "done", "15s ago, moved 0s ago", 7),
+  );
+  lead.work("Reading");
+  await lead.say();
+  lead.work("Editing");
+  await lead.run("Update", "slopd/src/sandbox/presets_tests.rs", 900, [dim("Added 7 lines")]);
+  git({ ...plan!, status: " M" }, { ...presets!, status: " M", added: 12n, deleted: 3n }, { ...tests!, status: "??" });
+  lead.work("Testing");
+  await lead.run("Bash", "just test sandbox", 1500, ok(48));
+  world.spend("anthropic_session", 1);
+  await at("board");
+  await check(3n);
+  await check(4n);
+  const note = "Dangling symlinks are skipped like missing binds, with a test. Ready in the Git tab.";
+  await board(`comment SW-42 "${note}"`, (card) => ({
+    comments: [...(card.comments ?? []), world.entry("lead", note)],
+  }));
+  await board(
+    "move-card SW-42 Review",
+    (card) => ({ activity: [...(card.activity ?? []), world.entry("lead", "Moved to Review")] }),
+    "review",
+  );
+  // The turn runs on until it is long enough for the daemon's notice.
+  lead.work("Thinking");
+  do await lead.say();
+  while (Date.now() - started < MIN_TURN_MS);
+  lead.rest();
+  setState(world, "lead", "idle");
+  const worked = Math.round((Date.now() - started) / 1000);
+  world.notify("turn_ended", "lead", "lead finished", `Worked for ${worked}s`);
+  await at("finished");
+
+  return () => {
+    if (side) app.workspace.close(side);
+    world.sessions = world.sessions.filter((each) => each.name !== "review-1");
+    world.tasks = world.tasks.filter((each) => each.id !== "t-118");
+    world.cards = cards;
+    world.settle();
+    world.spend();
+    world.publishSessions();
+    void tasks();
+    void app.services.boards.catalog.refresh();
+  };
+}
+
+/** The tour's pointer; made when the tour scene sets up. */
+let pointer: Spotlight | null = null;
+const query =
+  (selector: string): Target =>
+  () =>
+    document.querySelector(selector);
+/** The sidebar row of session `name`. */
+const row = (name: string) => query(`.sidebar-tree .tree-row[data-session="${name}"]`);
+/** The lead's group: the first one, top left, where `arrange` opens it. */
+const leadGroup = query(".group");
 
 const scenes: Record<string, Scene> = {
-  // An agent fixes a bug, spawns a review worker, and reads its report, while a shell
-  // reruns the tests underneath and two files sit open in tabs.
+  // An agent takes a card, fixes the bug, has a worker review it and updates the card,
+  // while a shell reruns the tests underneath and two files sit open in tabs.
   hero: {
-    setup(stage) {
-      const { app } = stage;
-      app.workspace.showSidebarTab("tasks");
-      openFiles(stage);
-      const lead = app.workspace.open("terminal", { session: "lead" });
-      // A phone has no room for a split.
-      if (innerWidth >= 600) {
-        app.workspace.open("terminal", { session: "watch" }, { side: "down" });
-        const root = app.workspace.layout.get();
-        if (root?.kind === "split") app.workspace.resize(root.id, [0.66, 0.34]);
-        app.workspace.focus(lead);
-      }
-      earlier(tui(stage, "lead", "claude", "Opus 5.5"));
-      void ambient(stage);
-    },
+    setup: arrange,
     async play(stage) {
-      const { app, world, wait } = stage;
-      const tasks = () => app.services.tasks.feed.refresh();
-      const pane = app.workspace.open("terminal", { session: "lead" }, { reuseBy: ["session"] });
-      const lead = tui(stage, "lead", "claude", "Opus 5.5");
-      // A visitor who takes over opens the worker themselves: it is in the sidebar.
-      const steer = (move: () => void) => {
-        if (!stage.driving()) move();
-      };
-      const ok = (passed: number): Run[] => ["test result: ", green("ok"), `. ${passed} passed; 0 failed`];
-
-      const git = (...files: ReturnType<typeof initialGitFiles>) => {
-        world.gitFiles = files;
-        app.services.git.requestRefresh();
-      };
-      const [presets, plan, tests] = initialGitFiles();
-      const started = Date.now();
-
-      earlier(lead);
-      git({ ...plan!, status: " M" });
-      await wait(900);
-      await lead.ask("Fix the preset path check, then get it reviewed.");
-      setState(world, "lead", "working");
-      lead.work("Reading");
-      await wait(700);
-      await lead.run("Read", "slopd/src/sandbox/presets.rs", 600, [dim("Read 248 lines")]);
-      lead.work("Thinking");
-      await lead.say(
-        "resolve_bind fails on any source that does not exist. A dangling symlink should be skipped like a missing bind.",
-      );
-      world.spend("anthropic_session", 1);
-      lead.work("Editing");
-      await lead.run(
-        "Update",
-        "slopd/src/sandbox/presets.rs",
-        900,
-        [dim("Updated with 12 additions and 3 removals")],
-        [dim("214 "), red("-    if !expanded.exists() {")],
-        [dim("214 "), green("+    match expanded.symlink_metadata() {")],
-      );
-      git({ ...plan!, status: " M" }, { ...presets!, status: " M", added: 12n, deleted: 3n });
-      lead.work("Testing");
-      await lead.run("Bash", "just test sandbox", 1500, ok(47));
-      lead.work("Thinking");
-      await lead.say("Tests pass. Handing the change to a reviewer.");
-      await lead.run(
-        "Bash",
-        'slopctl worker spawn --template review "Review the preset path check. Do not edit files."',
-        700,
-        [dim("task t-118 queued, worker review-1")],
-      );
-      world.spend("anthropic_session", 1);
-
-      const task: TaskInit & { history: NonNullable<TaskInit["history"]> } = {
-        id: "t-118",
-        from: "lead",
-        to: "review-1",
-        body: "Review the preset path check. Do not edit files.",
-        status: "queued",
-        createdMs: BigInt(Date.now()),
-        updatedMs: BigInt(Date.now()),
-        worker: { session: "review-1", parent: "lead" },
-        history: [{ sender: "lead", status: "queued", timestampMs: BigInt(Date.now()) }],
-      };
-      const report = (status: string, note?: string) => {
-        task.status = status;
-        task.updatedMs = BigInt(Date.now());
-        task.history = [...task.history, { sender: "review-1", status, note, timestampMs: BigInt(Date.now()) }];
-        void tasks();
-      };
-      world.tasks = [task, ...world.tasks];
-      void tasks();
-      await wait(500);
-      world.sessions = [
-        ...world.sessions,
-        agent("review-1", "codex", "working", {
-          worker: { enabled: true, parent: "lead", taskId: "t-118", parentBound: true },
-        }),
-      ];
-      world.publishSessions();
-      const reviewer = tui(stage, "review-1", "codex", "gpt-5.5");
-      reviewer.reset();
-      let side = "";
-      steer(() => {
-        app.workspace.focus(pane);
-        // On a phone the worker opens as a tab instead of a split.
-        side = app.workspace.open("terminal", { session: "review-1" }, innerWidth < 600 ? {} : { side: "right" });
-        app.workspace.focus(pane);
-      });
-      await lead.say("Waiting for review-1 to report on t-118.");
-      lead.rest();
-      setState(world, "lead", "idle");
-      await wait(500);
-      reviewer.prompt("Review the preset path check. Do not edit files.");
-      reviewer.work("Working");
-      await reviewer.run("Ran", "slopctl task accept", 600, [dim("t-118 accepted")]);
-      report("accepted");
-      await reviewer.run("Ran", "git diff main --stat", 700, [
-        dim("2 files changed, 19 insertions(+), 5 deletions(-)"),
-      ]);
-      await reviewer.run("Explored", "", 1100, [dim("Read presets.rs, plan.rs")]);
-      world.spend("openai_weekly", 1);
-      await reviewer.run("Ran", 'slopctl task progress "One finding so far"', 500);
-      report("working", "One finding so far");
-      await reviewer.say("No test covers a symlink whose target is gone. The logic itself is right.");
-      await reviewer.run("Ran", 'slopctl task finish "Logic is right. Add a test for dangling symlinks."', 600, [
-        dim("t-118 done"),
-      ]);
-      report("done", "Logic is right. Add a test for dangling symlinks.");
-      reviewer.rest();
-      setState(world, "review-1", "idle");
-      setState(world, "lead", "working");
-      lead.work("Reading");
-      await wait(700);
-      await lead.say("review-1 finished t-118: the logic is right, one test is missing.");
-      lead.work("Editing");
-      await lead.run("Update", "slopd/src/sandbox/presets_tests.rs", 900, [dim("Added 7 lines")]);
-      git(
-        { ...plan!, status: " M" },
-        { ...presets!, status: " M", added: 12n, deleted: 3n },
-        { ...tests!, status: "??" },
-      );
-      lead.work("Testing");
-      await lead.run("Bash", "just test sandbox", 1500, ok(48));
-      world.spend("anthropic_session", 1);
-      lead.work("Thinking");
-      await lead.say("Done. The change is ready for your review in the Git tab.");
-      lead.rest();
-      setState(world, "lead", "idle");
-      const worked = Math.round((Date.now() - started) / 1000);
-      world.notify("turn_ended", "lead", "lead finished", `Worked for ${worked}s`);
-      await wait(5000);
-
+      const reset = await leadTurn(stage);
+      await stage.wait(5000);
       // Back to the opening state for the next loop, unless a visitor is looking around in this one.
       await stage.replaying();
-      if (side) app.workspace.close(side);
-      world.sessions = world.sessions.filter((each) => each.name !== "review-1");
-      world.tasks = world.tasks.filter((each) => each.id !== "t-118");
-      world.settle();
-      world.spend();
-      world.publishSessions();
-      void tasks();
+      reset();
     },
   },
 
-  // A sandboxed shell looks for files that were never mounted.
+  // The first screen: the hero's turn with a pointer on each part of the client as it comes
+  // up, then the card the lead updated, the sandbox preview and the Git tab.
+  tour: {
+    setup(stage) {
+      arrange(stage);
+      pointer = spotlight(stage.driving);
+    },
+    async play(stage) {
+      const { app, world, wait, replaying } = stage;
+      const spot = pointer!;
+      const say: Record<Moment, [Target, string]> = {
+        start: [
+          query(".sidebar-tree"),
+          "Every agent and shell on the machine, and what each is doing: working, idle or waiting for you.",
+        ],
+        working: [leadGroup, "Each agent is the CLI you already use, in its own tmux session."],
+        spawned: [row("review-1"), "The lead hands the review to a worker. Delegation stays off until you allow it."],
+        accepted: [query(".sidebar-pane"), "The task keeps every report the worker sends."],
+        reported: [query(".usage-widget"), "What is left of your Claude and Codex plans."],
+        board: [leadGroup, "Agents read the board and update their cards with slopctl."],
+        finished: [query(".notices .notice"), "A notice when an agent finishes a turn, asks for input or exits."],
+      };
+      // Where the next moment follows too soon to read the caption, the turn waits.
+      const hold: Partial<Record<Moment, number>> = { start: 1800, spawned: 2600, accepted: 1000 };
+      const reset = await leadTurn(stage, async (moment) => {
+        spot.show(...say[moment]);
+        await wait(hold[moment] ?? 0);
+      });
+      await wait(4500);
+
+      await replaying();
+      const board = app.workspace.open("board", {}, { reuseBy: [] });
+      await wait(900);
+      await replaying();
+      app.workspace.setProps(board, { card: "c-SW-42" });
+      spot.show(
+        query(".card-window"),
+        "The card holds the work: checklist, comments and history, instead of scrollback.",
+      );
+      await wait(7000);
+      await replaying();
+      spot.hide();
+      app.workspace.setProps(board, { card: "" });
+      app.workspace.close(board);
+
+      const lead = app.hub.sessions.get().find((each) => each.name === "lead");
+      openSessionEditor(lead ?? (world.sessions.find((each) => each.name === "lead") as never));
+      await wait(500);
+      click("Preview");
+      spot.show(
+        query(".dialog"),
+        "Each agent starts in a Bubblewrap sandbox, with no VM. Before a launch, the preview lists what it will get.",
+      );
+      await wait(7500);
+      await replaying();
+      document.querySelector(".dialog")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+      app.workspace.showSidebarTab("git");
+      const diff = openDiff(stage, "slopd/src/sandbox/presets.rs");
+      spot.show(
+        query(".sidebar-pane"),
+        "The Git tab lists what changed. Read each diff, stage what you accept, commit.",
+      );
+      await wait(4000);
+      await replaying();
+      world.gitFiles = world.gitFiles.map((file) => ({
+        ...file,
+        status: file.status === "??" ? "A " : `${file.status.trim()} `,
+      }));
+      app.services.git.requestRefresh();
+      await wait(2600);
+      await replaying();
+      world.gitFiles = [];
+      app.services.git.requestRefresh();
+      await wait(2400);
+
+      await replaying();
+      spot.hide();
+      app.workspace.close(diff);
+      app.workspace.showSidebarTab("tasks");
+      reset();
+      await wait(1200);
+    },
+  },
+
+  // A sandboxed shell in a home it can see: hidden paths are empty, startup files are
+  // read-only, the rest of home is writable and the network answers.
   sandbox: {
     setup(stage) {
       const { app, world } = stage;
@@ -618,8 +872,10 @@ const scenes: Record<string, Scene> = {
       await wait(700);
       for (const command of [
         "ls ~/git",
+        "ls ~/git/billing",
         "ls ~/.ssh",
-        "cat ~/git/billing/.env",
+        "echo 'alias ll=\"ls -l\"' >> ~/.bashrc",
+        "touch ~/notes/scratch.md",
         "curl -sI https://crates.io | head -1",
       ]) {
         await stage.replaying();

@@ -60,4 +60,10 @@ describe("persona core bubble", () => {
       "There is no other side.",
     ]);
   });
+
+  it("leaves the sad tips out of the gentle list", () => {
+    expect(parseTips("Gentlemen, behold!\nThere is no other side. (\n", { gentle: true })).toEqual([
+      "Gentlemen, behold!",
+    ]);
+  });
 });

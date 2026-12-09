@@ -26,21 +26,26 @@
 <section class="hero">
   <div class="hero-copy">
     <h1 class="rise" style="--i:0">Run agents on your terms.<br>Stay in the loop.</h1>
-    <p class="lede rise" style="--i:1">SlopWorld is a workspace for coding agents that runs on your own machine. Terminals, files, Git, a board and tasks share one browser tab.</p>
+    <p class="lede rise" style="--i:1">SlopWorld is a workspace for coding agents that runs on your own Linux machine. Terminals, files, Git, a board and tasks share one browser tab.</p>
   </div>
   <div class="hero-act">
     <div class="cmd rise" style="--i:2" data-copy="curl -fsSL https://slopworld.space/install.py | python3 -">
       <span class="prompt">$</span><code>curl -fsSL https://slopworld.space/install.py | python3 -</code>
       <button type="button" aria-label="Copy install command">Copy</button>
     </div>
-    <p class="hero-links rise" style="--i:3"><a href="https://github.com/droserasprout/slopworld">★ Star on GitHub</a><a href="https://slopworld.space/getting-started/quickstart.html">Quickstart →</a><a href="app/demo.html?scene=hero" target="_blank" rel="noopener">Open the demo ↗</a></p>
+    <p class="hero-links rise" style="--i:3"><a href="https://github.com/droserasprout/slopworld">★ Star on GitHub</a><a href="https://slopworld.space/getting-started/quickstart.html">Quickstart →</a><a href="app/demo.html?scene=tour" target="_blank" rel="noopener">Open the demo ↗</a></p>
   </div>
+</section>
+
+<section class="first rise" style="--i:4">
+  <div class="frame" data-scene="tour" data-w="1280" data-h="720" data-mw="390" data-mh="640" data-mquery="sidebar=0" title="A tour of the client: agents, a worker and its task, the board, the sandbox and Git"></div>
+  <p class="first-note"><i class="live"></i>The real client on canned data, with no daemon behind it. Click it to take over.</p>
 </section>
 
 <section class="walk" id="walk">
   <header class="walk-head">
     <p class="eyebrow">One task, start to finish</p>
-    <p><i class="live"></i>A bug fix, from an agent's terminal to a commit. The client beside the steps is the real one on canned data, with no daemon behind it. Click it to take over.</p>
+    <p>A bug fix, from an agent's terminal to a commit, one step at a time.</p>
   </header>
   <div class="walk-body">
     <ol class="steps">
@@ -54,8 +59,8 @@
         <p class="num">2 · Sandbox</p>
         <h2>Each agent starts in a sandbox, with no VM.</h2>
         <p>A sandbox is a set of Linux namespaces set up by Bubblewrap. There is no virtual machine to boot and no image to build, and the agent uses the toolchains already on your machine.</p>
-        <p>The project is mounted. The rest of your home directory is not there. Network is private, host or none, set per agent. Before a launch, the agent editor lists what the next start will get.</p>
-        <p class="aside">Isolation, not a guarantee. <a href="https://slopworld.space/sandbox/security.html">Read the security model →</a></p>
+        <p>The agent sees your machine and can write where you can, except: keys, tokens, browser profiles, other projects and other agents' state are hidden, and shell startup files and <code>~/.config</code> are read-only. Network is private, host or none, set per agent. Before a launch, the agent editor lists what the next start will get.</p>
+        <p class="aside">It guards against an agent's mistakes, not against one working to escape. <a href="https://slopworld.space/sandbox/security.html">Read the security model →</a></p>
       </li>
       <li class="step" data-show="2">
         <p class="num">3 · Board</p>
@@ -123,7 +128,7 @@
   <img src="logo.png" alt="" width="128" height="128">
   <div class="pitch">
     <h2>Get slopping.</h2>
-    <p>One line on Debian, Ubuntu, Fedora or Arch. Prefer a container? <a href="https://slopworld.space/installation/sidecar.html">Run the daemon in Docker</a>.</p>
+    <p>One line on Debian 13+ (with tmux from trixie-backports), Ubuntu 26.10+, Fedora 43 or Arch (x86_64), with systemd. Prefer a container? The <a href="https://slopworld.space/installation/sidecar.html">Docker sidecar</a> is experimental.</p>
   </div>
   <div class="act">
     <div class="cmd" data-copy="curl -fsSL https://slopworld.space/install.py | python3 -">

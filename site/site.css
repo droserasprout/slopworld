@@ -85,12 +85,12 @@ code { font-family: var(--mono); font-size: 0.9em; color: var(--accent); }
 .btn.ghost { background: transparent; color: var(--fg-bright); border-color: var(--line); }
 .btn.ghost:hover { background: var(--surface-2); border-color: var(--accent-deep); box-shadow: none; }
 
-/* Hero: the statement on the left, the ways in on the right, set lower. No picture:
-   the client starts right below. */
+/* Hero: the statement on the left, the ways in on the right, set lower. Kept short, so
+   the client below it fits on the first screen. */
 .hero {
   max-width: var(--wrap);
   margin: 0 auto;
-  padding: 64px 24px 0;
+  padding: 28px 24px 0;
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   column-gap: 24px;
@@ -107,7 +107,7 @@ code { font-family: var(--mono); font-size: 0.9em; color: var(--accent); }
 }
 h1 {
   margin: 0;
-  font-size: clamp(34px, 4.3vw, 56px);
+  font-size: clamp(32px, 3.4vw, 46px);
   line-height: 1.1;
   letter-spacing: -0.03em;
   font-weight: 650;
@@ -116,15 +116,8 @@ h1 {
 /* Staggered entrance: each piece lifts into place, `--i` sets its turn. */
 .rise { animation: rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i) * 90ms + 60ms); }
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
-.lede { margin: 24px 0 0; font-size: 18px; color: var(--fg-muted); max-width: 34em; }
+.lede { margin: 16px 0 0; font-size: 17.5px; color: var(--fg-muted); max-width: 36em; }
 .hero-links { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 16px 0 0; font-size: 15px; }
-.hero-links a { color: var(--fg-muted); }
-.hero-links a:hover { color: var(--fg-bright); text-decoration: none; }
-.cta { display: flex; flex-wrap: wrap; gap: 14px; align-items: stretch; }
-.fineprint { margin: 18px 0 0; font-size: 14px; color: var(--fg-faint); }
-
-.cmd { margin-top: 32px; }
-.hero-links { display: flex; gap: 26px; margin: 18px 0 0; font-size: 15px; }
 .hero-links a { color: var(--fg-muted); }
 .hero-links a:hover { color: var(--fg-bright); text-decoration: none; }
 .cta { display: flex; flex-wrap: wrap; gap: 14px; align-items: stretch; }
@@ -196,7 +189,11 @@ h1 {
 .frame .bar { position: absolute; right: 10px; bottom: 10px; z-index: 1; display: none; gap: 6px; }
 .frame.driven .bar { display: flex; }
 .frame .bar > *:hover { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-.caption { display: flex; align-items: center; gap: 9px; margin: 14px 0 0; font-size: 13px; color: var(--fg-faint); }
+/* The first screen ends with the client touring itself, sized so all of it shows under
+   the headline on a laptop; it never shrinks below 720px wide, or past the column. */
+.first { max-width: var(--wrap); margin: 30px auto 0; padding: 0 24px; }
+.first .frame { width: min(100%, max(720px, calc((100svh - 330px) * 1280 / 720))); margin: 0 auto; }
+.first-note { display: flex; align-items: center; justify-content: center; gap: 9px; margin: 12px 0 0; font-size: 13.5px; color: var(--fg-faint); }
 .live { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex: none; animation: pulse 1.8s infinite; }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(155, 176, 102, 0.6); } 70%, 100% { box-shadow: 0 0 0 7px rgba(155, 176, 102, 0); } }
 
@@ -207,7 +204,6 @@ h1 {
 .walk-head { display: flex; align-items: baseline; gap: 22px; padding-top: 22px; border-top: 1px solid var(--line); }
 .walk-head .eyebrow { margin: 0; flex: none; color: var(--accent); }
 .walk-head p:last-child { margin: 0; font-size: 15px; color: var(--fg-faint); }
-.walk-head .live { display: inline-block; margin-right: 9px; vertical-align: middle; }
 .walk-body { display: grid; grid-template-columns: minmax(240px, 330px) minmax(0, 1fr); column-gap: 52px; }
 /* The room below the last step keeps the client pinned until that step has passed the middle. */
 .steps { list-style: none; margin: 0; padding: 0 0 12vh; }

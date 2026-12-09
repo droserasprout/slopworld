@@ -15,14 +15,13 @@ function geometry(frame) {
   const narrow = Boolean(data.mw) && frame.clientWidth < 560;
   const width = Number(narrow ? data.mw : data.w);
   const height = Number(narrow ? data.mh : data.h);
-  // data-vw shows only the left part of the client, such as the sidebar.
-  return { narrow, width, height, visible: Number(data.vw ?? width) };
+  return { narrow, width, height };
 }
 
 function mountFrame(frame, extra) {
   const data = frame.dataset;
-  const { narrow, width, height, visible } = geometry(frame);
-  frame.style.aspectRatio = `${visible} / ${height}`;
+  const { narrow, width, height } = geometry(frame);
+  frame.style.aspectRatio = `${width} / ${height}`;
 
   const query = [`scene=${data.scene}`, data.query, narrow && data.mquery, reduced && "still=1", extra].filter(Boolean);
   const iframe = document.createElement("iframe");
@@ -31,7 +30,7 @@ function mountFrame(frame, extra) {
   iframe.style.width = `${width}px`;
   iframe.style.height = `${height}px`;
   const fit = () => {
-    iframe.style.transform = `scale(${frame.clientWidth / visible})`;
+    iframe.style.transform = `scale(${frame.clientWidth / width})`;
   };
   new ResizeObserver(fit).observe(frame);
   fit();
@@ -95,8 +94,15 @@ const away = new IntersectionObserver((entries) => {
 
 // Reserve the space before the client loads, so nothing jumps.
 function reserve(frame) {
-  const { visible, height } = geometry(frame);
-  frame.style.aspectRatio = `${visible} / ${height}`;
+  const { width, height } = geometry(frame);
+  frame.style.aspectRatio = `${width} / ${height}`;
+}
+
+// The first screen's client tours itself as soon as the page is up.
+for (const frame of document.querySelectorAll(".first .frame")) {
+  reserve(frame);
+  mountFrame(frame);
+  away.observe(frame);
 }
 const loader = new IntersectionObserver(
   (entries) => {
@@ -145,11 +151,14 @@ if (wide.matches) {
     }
   };
   let queued = false;
+  const walk = document.querySelector(".walk");
   const onScroll = () => {
     if (queued) return;
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
+      // The first screen has its own client: the walk's load once the walk comes into view.
+      if (walk.getBoundingClientRect().top > innerHeight) return;
       const middle = innerHeight / 2;
       let index = 0;
       steps.forEach((step, each) => {

@@ -15,10 +15,29 @@ import type { DemoDaemon } from "./daemon";
 
 export type SessionInit = MessageInitShape<typeof SessionViewSchema>;
 export type TaskInit = MessageInitShape<typeof TaskSchema>;
-type CardInit = MessageInitShape<typeof BoardCardSchema>;
+export type CardInit = MessageInitShape<typeof BoardCardSchema>;
 type ProjectInit = MessageInitShape<typeof ProjectSchema>;
 type LibraryInit = MessageInitShape<typeof LibraryItemSchema>;
 type NoticeInit = MessageInitShape<typeof NotificationSchema>;
+/** The parts of the agent editor's draft the launch preview repeats. */
+interface PreviewDraft {
+  command?: string;
+  sandbox?: string[];
+  network?: string;
+  limits?: { memoryMb?: number; pids?: number; nofile?: number; cpuPct?: number };
+  autostart?: boolean;
+  autoResume?: boolean;
+  persistentTmp?: boolean;
+}
+/** A column of the demo board. */
+export type Column = "todo" | "doing" | "review" | "done";
+/** Board edits as the client sends them (`BoardEdit` in the protocol). */
+type BoardEdit = Partial<Record<"action" | "card" | "column" | "before" | "text", string>> & { entryId?: bigint };
+/** Each agent preset's private transcript paths, as its preset lists them. */
+const PRIVATE: Record<string, string[]> = {
+  claude: ["~/.claude/projects", "/tmp/claude-0"],
+  codex: ["~/.codex/sessions", "~/.codex/archived_sessions"],
+};
 
 export const HOME = "/home/dev";
 export const ROOT = `${HOME}/git/slopworld`;
@@ -376,7 +395,7 @@ export class World {
       { case: "library", value: { library: libraryItems } },
       { case: "usage", value: this.usage() },
     ];
-    daemon.on("health", () => ({ ok: true, version: "0.2.1", hostname: "tank", protocolVersion: 2 }));
+    daemon.on("health", () => ({ ok: true, version: "0.3.0", hostname: "tank", protocolVersion: 2 }));
     daemon.on("sessions", () => ({ sessions: this.sessions }));
     daemon.on("session", ({ params }) => this.sessions.find((each) => each.name === params.name));
     daemon.on("projects", () => ({ projects: [project] }));
@@ -470,50 +489,71 @@ export class World {
     daemon.dismissed = (ids, session) => this.settle(session ?? "", ids);
     this.#changes(daemon);
     // The fields and their wording follow the daemon's own projection (`settings_preview` in slopd).
-    daemon.change("settingsPreview", () => ({
-      title: "Effective settings for next start",
-      subtitle: `Project: slopworld — ${ROOT}`,
-      notes: [
-        "This is saved or draft configuration. It does not describe a running process. The daemon checks mount existence and protected paths at launch.",
-      ],
-      fields: [
-        { label: "Command", values: ["claude — selected command preset"] },
-        { label: "Network", values: ["private — agent setting"] },
-        { label: "DNS", values: ["System resolver — agent setting"] },
-        {
-          label: "Resource limits",
-          values: [
-            "Memory (MiB): 8192 — agent setting",
-            "Processes: no configured cap — agent setting",
-            "Open files: no configured cap — agent setting",
-            "CPU (%): 400 — agent setting",
-          ],
-        },
-        { label: "Sandbox contributions", values: ["global — global", "claude — command + agent", "rust — agent"] },
-        { label: "Allowed", values: ["SlopWorld control — agent"] },
-        {
-          label: "Startup and session behavior",
-          values: [
-            "Start with daemon: true",
-            "Auto-resume: true",
-            "Persistent /tmp: false",
-            "Library prompts are inserted manually from the terminal context menu",
-          ],
-        },
-        {
-          label: "Project mounts (next start)",
-          values: [
-            "~/git/slopworld → ~/git/slopworld — read-write",
-            "~/.cargo/registry → ~/.cargo/registry — shared cache",
-          ],
-        },
-        { label: "Hidden paths", values: ["~/.ssh", "~/.gnupg", "~/.aws"] },
-        { label: "Read-only paths", values: ["~/.config/git", "~/.rustup", "~/.cargo/bin"] },
-        { label: "Writable paths", values: ["~/.claude", "~/.claude.json"] },
-        { label: "Hidden environment", values: ["*_TOKEN", "*_SECRET", "AWS_*"] },
-        { label: "Set environment (final)", values: ["CARGO_TERM_COLOR=always", "DISABLE_AUTOUPDATER=1"] },
-      ],
-    }));
+    // The values come from the editor's draft, so a change in another tab shows here.
+    daemon.change("settingsPreview", ({ request }) => {
+      const draft = (request.session ?? {}) as PreviewDraft;
+      const limits = draft.limits ?? {};
+      const cap = (label: string, value?: number) => `${label}: ${value ? value : "no configured cap"} — agent setting`;
+      const command = draft.command || "claude";
+      const presets = draft.sandbox ?? [command];
+      const rust = presets.includes("rust");
+      return {
+        title: "Effective settings for next start",
+        subtitle: `Project: slopworld — ${ROOT}`,
+        notes: [
+          "This is saved or draft configuration. It does not describe a running process. The daemon checks mount existence and protected paths at launch.",
+        ],
+        fields: [
+          { label: "Command", values: [`${command} — selected command preset`] },
+          { label: "Network", values: [`${draft.network || "private"} — agent setting`] },
+          { label: "DNS", values: ["System resolver — agent setting"] },
+          {
+            label: "Resource limits",
+            values: [
+              cap("Memory (MiB)", limits.memoryMb),
+              cap("Processes", limits.pids),
+              cap("Open files", limits.nofile),
+              cap("CPU (%)", limits.cpuPct),
+            ],
+          },
+          {
+            label: "Sandbox contributions",
+            values: [
+              "global — global",
+              ...presets.map((name) => `${name} — ${name === command ? "command + agent" : "agent"}`),
+            ],
+          },
+          { label: "Allowed", values: ["SlopWorld control — agent"] },
+          {
+            label: "Startup and session behavior",
+            values: [
+              `Start with daemon: ${draft.autostart ?? true}`,
+              `Auto-resume: ${draft.autoResume ?? true}`,
+              `Persistent /tmp: ${draft.persistentTmp ?? false}`,
+              "Library prompts are inserted manually from the terminal context menu",
+            ],
+          },
+          {
+            label: "Project mounts (next start)",
+            values: [
+              "~/git/slopworld → ~/git/slopworld — read-write",
+              "~/.cargo/registry → ~/.cargo/registry — shared cache",
+              "~/git/billing — hidden",
+            ],
+          },
+          // From the built-in presets (slopd/presets): hide-ssh, hide-gpg, hide-agents, hide-cloud,
+          // protect-startup and the agent's own preset.
+          { label: "Hidden paths", values: ["~/.ssh", "~/.gnupg", "~/.claude", "~/.codex", "~/.pi", "~/.aws"] },
+          {
+            label: "Read-only paths",
+            values: ["~/.profile", "~/.bashrc", "~/.zshrc", "~/.config", ...(rust ? ["~/.rustup"] : [])],
+          },
+          ...(PRIVATE[command] ? [{ label: "Private paths", values: PRIVATE[command] }] : []),
+          { label: "Hidden environment", values: ["SSH_AUTH_SOCK", "GPG_AGENT_INFO", "*_TOKEN", "AWS_*"] },
+          { label: "Set environment (final)", values: ["CARGO_TERM_COLOR=always", "DISABLE_AUTOUPDATER=1"] },
+        ],
+      };
+    });
   }
 
   /** Notifications nobody has looked at yet, as the daemon keeps them. */
@@ -679,10 +719,44 @@ export class World {
     });
 
     daemon.change("boards", ({ request }) => {
-      this.#editBoard(request as Record<string, string>);
+      this.#editBoard(request as BoardEdit);
       return this.boards();
     });
   }
+
+  /** Change card `key`, and move it to the end of `column` when given, as `board move-card`
+   * does without `--before`. Returns the line `slopctl` prints for the card afterwards
+   * (`card_summary`). */
+  editCard(key: string, change: (card: CardInit) => Partial<CardInit>, column?: Column): string {
+    const columns = Object.keys(this.cards) as Column[];
+    const home = columns.find((each) => this.cards[each].some((card) => card.key === key));
+    const found = home && this.cards[home].find((card) => card.key === key);
+    if (!home || !found) return "";
+    const changed = { ...found, ...change(found) } as CardInit;
+    if (column && column !== home) {
+      this.cards[home] = this.cards[home].filter((card) => card !== found);
+      this.cards[column] = [...this.cards[column], changed];
+    } else this.cards[home] = this.cards[home].map((card) => (card === found ? changed : card));
+    const name = this.boards().boards[0]!.columns.find((each) => each.id === (column ?? home))!.name;
+    const checklist = changed.checklist ?? [];
+    const comments = changed.comments?.length ?? 0;
+    return [
+      changed.key,
+      name,
+      changed.title,
+      ...(changed.labels ?? []).map((label) => `#${label}`),
+      ...(changed.assignee ? [`@${changed.assignee}`] : []),
+      ...(changed.priority ? [`!${changed.priority}`] : []),
+      ...(checklist.length ? [`${checklist.filter((item) => item.done).length}/${checklist.length} done`] : []),
+      ...(comments ? [`${comments} comment${comments === 1 ? "" : "s"}`] : []),
+    ].join("  ");
+  }
+
+  /** A comment or activity entry written now by `author`. */
+  entry(author: string, text: string) {
+    return comment(Date.now() + ++this.#entries, author, text, 0);
+  }
+  #entries = 0;
 
   #fresh(base: string): string {
     let name = base;
@@ -699,7 +773,7 @@ export class World {
   }
 
   /** The card edits a visitor is likely to try. The rest leave the board as it is. */
-  #editBoard({ action, card: id, column, before, text }: Record<string, string>): void {
+  #editBoard({ action, card: id, column, before, text, entryId }: BoardEdit): void {
     const columns = Object.keys(this.cards) as (keyof World["cards"])[];
     const home = columns.find((each) => this.cards[each].some((card) => card.id === id));
     const found = home && this.cards[home].find((card) => card.id === id);
@@ -728,6 +802,11 @@ export class World {
     else if (action === "unlabel") update({ labels: (found.labels ?? []).filter((label) => label !== text) });
     else if (action === "comment" && text) {
       update({ comments: [...(found.comments ?? []), comment(Date.now(), "host", text, 0)] });
+    } else if (action === "check" || action === "uncheck") {
+      const done = action === "check";
+      update({
+        checklist: (found.checklist ?? []).map((item) => (item.id === entryId ? { ...item, done } : item)),
+      });
     }
   }
 
