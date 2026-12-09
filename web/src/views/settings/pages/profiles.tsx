@@ -141,6 +141,7 @@ export function ProfilesSection() {
           <Button
             kind="danger"
             disabled={profile.running.length > 0}
+            title={profile.running.length ? stopFirst(profile.running) : undefined}
             onClick={() =>
               confirmDialog(
                 `Delete the ${entry.label} profile “${profile.name}” with its login and transcripts?${
@@ -153,6 +154,9 @@ export function ProfilesSection() {
           >
             Delete
           </Button>
+          <Show when={profile.running.length}>
+            <span class="muted">{stopFirst(profile.running)}</span>
+          </Show>
         </div>
       ),
     },
@@ -186,4 +190,9 @@ export function ProfilesSection() {
       </For>
     </section>
   );
+}
+
+/** Why Delete is disabled: the profile's files are in use while its agents run. */
+function stopFirst(running: readonly string[]): string {
+  return `Stop ${running.join(", ")} to delete this profile.`;
 }
