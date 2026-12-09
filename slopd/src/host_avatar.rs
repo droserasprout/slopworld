@@ -67,7 +67,9 @@ impl HostAvatar {
 
     /// For the daemon's own user and data directory.
     pub(crate) fn from_env() -> Self {
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default();
         let user = std::env::var("USER").unwrap_or_default();
         Self::new(crate::paths::data_root(), home, user)
     }
@@ -76,17 +78,28 @@ impl HostAvatar {
     /// unrecognised file is skipped as if it were missing.
     pub(crate) fn read(&self) -> Option<Avatar> {
         if let Some((mime, data)) = read_image(&stored(&self.data)) {
-            return Some(Avatar { mime, data, uploaded: true });
+            return Some(Avatar {
+                mime,
+                data,
+                uploaded: true,
+            });
         }
         system_candidates(&self.home, &self.user)
             .iter()
             .find_map(|path| read_image(path))
-            .map(|(mime, data)| Avatar { mime, data, uploaded: false })
+            .map(|(mime, data)| Avatar {
+                mime,
+                data,
+                uploaded: false,
+            })
     }
 
     pub(crate) fn save(&self, data: &[u8]) -> Result<()> {
         anyhow::ensure!(data.len() <= MAX_BYTES, "The picture is larger than 2 MiB.");
-        anyhow::ensure!(sniff(data).is_some(), "Use a PNG, JPEG, GIF or WebP picture.");
+        anyhow::ensure!(
+            sniff(data).is_some(),
+            "Use a PNG, JPEG, GIF or WebP picture."
+        );
         crate::paths::write_atomic_bytes(&stored(&self.data), data, Some(0o600))
             .context("saving the avatar")
     }

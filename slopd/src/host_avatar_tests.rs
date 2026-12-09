@@ -5,7 +5,11 @@ const JPEG: &[u8] = b"\xff\xd8\xff\xe0 rest";
 
 fn fixture() -> (tempfile::TempDir, HostAvatar) {
     let root = tempfile::tempdir().unwrap();
-    let avatar = HostAvatar::new(root.path().join("data"), root.path().join("home"), String::new());
+    let avatar = HostAvatar::new(
+        root.path().join("data"),
+        root.path().join("home"),
+        String::new(),
+    );
     std::fs::create_dir_all(root.path().join("home")).unwrap();
     (root, avatar)
 }
@@ -35,7 +39,10 @@ fn an_upload_overrides_the_system_picture_until_removed() {
 
     avatar.save(JPEG).unwrap();
     let uploaded = avatar.read().unwrap();
-    assert_eq!((uploaded.mime, uploaded.uploaded, uploaded.data.as_slice()), ("image/jpeg", true, JPEG));
+    assert_eq!(
+        (uploaded.mime, uploaded.uploaded, uploaded.data.as_slice()),
+        ("image/jpeg", true, JPEG)
+    );
     avatar.remove().unwrap();
     avatar.remove().unwrap();
     assert!(!avatar.read().unwrap().uploaded);
