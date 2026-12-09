@@ -27,8 +27,11 @@ function mountFrame(frame, extra) {
   iframe.tabIndex = -1;
   iframe.style.width = `${width}px`;
   iframe.style.height = `${height}px`;
+  // Scale to the content box: the frame's padding is its decoration (site.css).
   const fit = () => {
-    iframe.style.transform = `scale(${frame.clientWidth / width})`;
+    const style = getComputedStyle(frame);
+    const inner = frame.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+    iframe.style.transform = `scale(${inner / width})`;
   };
   new ResizeObserver(fit).observe(frame);
   fit();
@@ -207,30 +210,41 @@ for (const box of document.querySelectorAll("[data-copy]")) {
   });
 }
 
-// ---- Typeface trial (temporary) ----------------------------------------------------
-// ?font= picks one of the typefaces in fonts/options.css; the menu bottom left switches
-// between them in place. Goes once one is chosen.
+// ---- Typeface and frame trial (temporary) -----------------------------------------
+// ?font= and ?frame= pick among the options site.css and fonts/options.css define; the menus
+// bottom left switch between them in place. Goes once they are chosen.
 {
-  const fonts = {
-    exo: "Exo 2 + Share Tech Mono",
-    chakra: "Chakra Petch + Share Tech Mono",
-    oxanium: "Oxanium + Share Tech Mono",
-    space: "Space Grotesk + Space Mono",
-    verdana: "Verdana (system fonts)",
+  const trials = {
+    font: {
+      label: "Typeface",
+      fallback: "exo",
+      options: {
+        exo: "Exo 2 + Share Tech Mono",
+        chakra: "Chakra Petch + Share Tech Mono",
+        oxanium: "Oxanium + Share Tech Mono",
+        space: "Space Grotesk + Space Mono",
+        verdana: "Verdana (system fonts)",
+      },
+    },
+    frame: { label: "Frame", fallback: "bevel", options: { bevel: "Bevel", gold: "Old gold", tape: "Caution tape" } },
   };
   const params = new URLSearchParams(location.search);
-  const current = Object.hasOwn(fonts, params.get("font")) ? params.get("font") : "exo";
-  document.documentElement.dataset.font = current;
-  const box = document.createElement("label");
-  box.className = "font-try";
-  box.append("Typeface");
-  const select = document.createElement("select");
-  for (const [value, label] of Object.entries(fonts)) select.add(new Option(label, value, false, value === current));
-  select.addEventListener("change", () => {
-    document.documentElement.dataset.font = select.value;
-    params.set("font", select.value);
-    history.replaceState(null, "", `?${params}${location.hash}`);
-  });
-  box.append(select);
+  const box = document.createElement("div");
+  box.className = "try";
+  for (const [key, trial] of Object.entries(trials)) {
+    const current = Object.hasOwn(trial.options, params.get(key)) ? params.get(key) : trial.fallback;
+    document.documentElement.dataset[key] = current;
+    const label = document.createElement("label");
+    label.append(trial.label);
+    const select = document.createElement("select");
+    for (const [value, name] of Object.entries(trial.options)) select.add(new Option(name, value, false, value === current));
+    select.addEventListener("change", () => {
+      document.documentElement.dataset[key] = select.value;
+      params.set(key, select.value);
+      history.replaceState(null, "", `?${params}${location.hash}`);
+    });
+    label.append(select);
+    box.append(label);
+  }
   document.body.append(box);
 }
