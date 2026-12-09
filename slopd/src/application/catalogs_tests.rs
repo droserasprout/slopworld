@@ -25,25 +25,31 @@ fn overlapping_pollers_claim_each_catalog_once_without_delaying_other_catalogs()
 }
 
 #[test]
-fn a_failed_preset_stamp_is_not_retried_until_the_files_change() {
-    let first = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
-    let second = first + std::time::Duration::from_secs(1);
-    let mut stamps = PresetStamps::default();
+fn the_poller_skips_a_failed_stamp_until_the_files_change() {
+    let at = |secs| Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs));
+    let mut stamps = Stamps::default();
     let attempts = std::cell::Cell::new(0);
     let fail = || {
         attempts.set(attempts.get() + 1);
-        false
+        Err(())
     };
-    assert!(!stamps.reload_if_new(Some(first), fail));
-    assert!(!stamps.reload_if_new(Some(first), fail));
+    stamps.reload_if_new(at(1), false, fail).unwrap_err();
+    assert_eq!(stamps.reload_if_new(at(1), false, fail), Ok(false));
     assert_eq!(attempts.get(), 1);
-    assert!(!stamps.reload_if_new(Some(second), fail));
+    // A mutation retries the same stamp to report its error.
+    stamps.reload_if_new(at(1), true, fail).unwrap_err();
     assert_eq!(attempts.get(), 2);
-    assert!(stamps.reload_if_new(Some(second + std::time::Duration::from_secs(1)), || true));
+    stamps.reload_if_new(at(2), false, fail).unwrap_err();
+    assert_eq!(attempts.get(), 3);
+    assert_eq!(
+        stamps.reload_if_new(at(3), false, || Ok::<_, ()>(())),
+        Ok(true)
+    );
     assert_eq!(stamps.failed, None);
-    assert!(
-        !stamps.reload_if_new(Some(second + std::time::Duration::from_secs(1)), || panic!(
-            "reloaded an unchanged stamp"
-        ))
+    assert_eq!(
+        stamps.reload_if_new(at(3), true, || -> Result<(), ()> {
+            panic!("reloaded an unchanged stamp")
+        }),
+        Ok(false)
     );
 }

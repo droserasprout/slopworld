@@ -88,7 +88,7 @@ async fn save(m: App, body: wire::Station, original_id: Option<String>) -> ApiRe
 }
 
 async fn reload_after_mutation(m: &App) -> Result<(), super::super::ApiError> {
-    m.services.reload_jukebox_if_changed(&m.sessions).await.map_err(|error| {
+    m.services.reload_jukebox_if_changed(&m.sessions, true).await.map_err(|error| {
         err(StatusCode::INTERNAL_SERVER_ERROR, format!(
             "The change was saved to disk, but the live jukebox catalog could not reload. Fix the station definitions to apply it: {error:#}"
         ))

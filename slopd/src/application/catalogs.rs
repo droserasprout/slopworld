@@ -6,8 +6,8 @@ use std::time::SystemTime;
 
 /// Catalogs retain separate timestamps because their reload deadlines differ.
 pub(crate) struct CatalogState {
-    presets_mtime: Mutex<PresetStamps>,
-    jukebox_mtime: Mutex<Option<SystemTime>>,
+    presets_mtime: Mutex<Stamps>,
+    jukebox_mtime: Mutex<Stamps>,
     pub(crate) config_checked: AtomicU64,
     pub(crate) presets_checked: AtomicU64,
     pub(crate) jukebox_checked: AtomicU64,
@@ -19,11 +19,8 @@ impl CatalogState {
         jukebox_mtime: Option<SystemTime>,
     ) -> Self {
         Self {
-            presets_mtime: Mutex::new(PresetStamps {
-                seen: presets_mtime,
-                failed: None,
-            }),
-            jukebox_mtime: Mutex::new(jukebox_mtime),
+            presets_mtime: Mutex::new(Stamps::loaded(presets_mtime)),
+            jukebox_mtime: Mutex::new(Stamps::loaded(jukebox_mtime)),
             config_checked: AtomicU64::new(0),
             presets_checked: AtomicU64::new(0),
             jukebox_checked: AtomicU64::new(0),
@@ -32,27 +29,38 @@ impl CatalogState {
 }
 
 /// The loaded stamp, and the stamp whose reload last failed.
-/// A failed stamp is not retried, so a broken file warns once per change.
+/// The poller does not retry a failed stamp, so a broken file warns once per change.
 #[derive(Default)]
-struct PresetStamps {
+struct Stamps {
     seen: Option<SystemTime>,
     failed: Option<Option<SystemTime>>,
 }
 
-impl PresetStamps {
-    fn reload_if_new(&mut self, disk: Option<SystemTime>, reload: impl FnOnce() -> bool) -> bool {
-        if self.seen == disk || self.failed == Some(disk) {
-            return false;
+impl Stamps {
+    fn loaded(seen: Option<SystemTime>) -> Self {
+        Self { seen, failed: None }
+    }
+
+    /// Reload when the disk stamp is new. With `retry_failed`, a stamp whose
+    /// reload failed is tried again, so a caller can report the error itself.
+    fn reload_if_new<E>(
+        &mut self,
+        disk: Option<SystemTime>,
+        retry_failed: bool,
+        reload: impl FnOnce() -> Result<(), E>,
+    ) -> Result<bool, E> {
+        if self.seen == disk || (!retry_failed && self.failed == Some(disk)) {
+            return Ok(false);
         }
-        if reload() {
-            *self = Self {
-                seen: disk,
-                failed: None,
-            };
-            true
-        } else {
-            self.failed = Some(disk);
-            false
+        match reload() {
+            Ok(()) => {
+                *self = Self::loaded(disk);
+                Ok(true)
+            }
+            Err(error) => {
+                self.failed = Some(disk);
+                Err(error)
+            }
         }
     }
 }
@@ -105,11 +113,10 @@ impl CatalogState {
             jukebox_loaded.then_some(jukebox).flatten(),
         );
         if !presets_loaded {
-            state
-                .presets_mtime
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .failed = Some(presets);
+            lock(&state.presets_mtime).failed = Some(presets);
+        }
+        if !jukebox_loaded {
+            lock(&state.jukebox_mtime).failed = Some(jukebox);
         }
         state
     }
@@ -134,31 +141,25 @@ impl CatalogState {
     }
     /// Blocking: scans disk under the stamp mutex.
     pub(crate) fn reload_presets_if_changed(&self) -> bool {
-        {
-            let mut stamps = self
-                .presets_mtime
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            stamps.reload_if_new(crate::presets::Table::stamp(), crate::presets::reload)
-        }
+        lock(&self.presets_mtime)
+            .reload_if_new(crate::presets::Table::stamp(), false, || {
+                crate::presets::reload().then_some(()).ok_or(())
+            })
+            .unwrap_or(false)
     }
-    pub(crate) fn reload_jukebox_if_changed(&self) -> anyhow::Result<bool> {
-        let reloaded = {
-            let mut seen = self
-                .jukebox_mtime
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            let disk = crate::paths::dir_stamp(&crate::jukebox::Catalog::dir());
-            if *seen == disk {
-                false
-            } else {
-                crate::jukebox::reload()?;
-                *seen = disk;
-                true
-            }
-        };
-        Ok(reloaded)
+    /// Blocking: scans disk under the stamp mutex.
+    /// The poller skips a stamp that already failed; a mutation retries it to report the error.
+    pub(crate) fn reload_jukebox_if_changed(&self, retry_failed: bool) -> anyhow::Result<bool> {
+        lock(&self.jukebox_mtime).reload_if_new(
+            crate::paths::dir_stamp(&crate::jukebox::Catalog::dir()),
+            retry_failed,
+            crate::jukebox::reload,
+        )
     }
+}
+
+fn lock(stamps: &Mutex<Stamps>) -> std::sync::MutexGuard<'_, Stamps> {
+    stamps.lock().unwrap_or_else(|error| error.into_inner())
 }
 
 #[cfg(test)]

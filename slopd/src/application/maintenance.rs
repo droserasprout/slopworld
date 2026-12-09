@@ -37,7 +37,7 @@ impl Services {
             self.reload_presets_if_changed(sessions).await;
         }
         if self.catalogs.claim(Catalog::Jukebox, now)
-            && let Err(error) = self.reload_jukebox_if_changed(sessions).await
+            && let Err(error) = self.reload_jukebox_if_changed(sessions, false).await
         {
             tracing::warn!("jukebox definitions are not reloadable: {error:#}");
         }
@@ -64,11 +64,13 @@ impl Services {
     pub(crate) async fn reload_jukebox_if_changed(
         &self,
         sessions: &Arc<SessionRuntime>,
+        retry_failed: bool,
     ) -> anyhow::Result<bool> {
         let catalogs = self.catalogs.clone();
-        let reloaded = tokio::task::spawn_blocking(move || catalogs.reload_jukebox_if_changed())
-            .await
-            .map_err(|error| anyhow::anyhow!("jukebox reload worker failed: {error}"))??;
+        let reloaded =
+            tokio::task::spawn_blocking(move || catalogs.reload_jukebox_if_changed(retry_failed))
+                .await
+                .map_err(|error| anyhow::anyhow!("jukebox reload worker failed: {error}"))??;
         if !reloaded {
             return Ok(false);
         }

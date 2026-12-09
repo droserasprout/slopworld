@@ -66,7 +66,7 @@ async fn mutations_report_reload_failure_and_recover_after_definition_repair() {
     assert!(
         !manager
             .services
-            .reload_jukebox_if_changed(&manager.sessions)
+            .reload_jukebox_if_changed(&manager.sessions, true)
             .await
             .unwrap()
     );
@@ -95,14 +95,14 @@ async fn mutations_report_reload_failure_and_recover_after_definition_repair() {
         }
         manager
             .services
-            .reload_jukebox_if_changed(&manager.sessions)
+            .reload_jukebox_if_changed(&manager.sessions, true)
             .await
             .unwrap_err();
         std::fs::remove_file(&broken).unwrap();
         assert!(
             manager
                 .services
-                .reload_jukebox_if_changed(&manager.sessions)
+                .reload_jukebox_if_changed(&manager.sessions, true)
                 .await
                 .unwrap()
         );
@@ -110,7 +110,7 @@ async fn mutations_report_reload_failure_and_recover_after_definition_repair() {
         assert!(
             !manager
                 .services
-                .reload_jukebox_if_changed(&manager.sessions)
+                .reload_jukebox_if_changed(&manager.sessions, true)
                 .await
                 .unwrap()
         );
