@@ -17,7 +17,8 @@ fn startup_keeps_valid_presets_while_reload_rejects_partial_catalogs() {
     startup.merge_user_dirs(&root);
     assert_eq!(startup.commands.len(), 1);
     assert_eq!(startup.command("tool").unwrap().cmd, "tool");
-    Table::try_load_from(&root).unwrap_err();
+    let error = format!("{:#}", Table::try_load_from(&root).unwrap_err());
+    assert!(error.contains("broken.toml"), "{error}");
     std::fs::remove_file(dir.join("broken.toml")).unwrap();
     assert!(
         Table::try_load_from(&root)

@@ -377,7 +377,8 @@ impl Table {
             }
             tracing::warn!("reading {}: {error}", dir.display());
             Ok(())
-        })?;
+        })
+        .map_err(|error| anyhow::anyhow!("reading {}: {error}", dir.display()))?;
         for path in paths
             .into_iter()
             .filter(|p| p.extension().is_some_and(|x| x == "toml"))
@@ -386,10 +387,11 @@ impl Table {
                 .map_err(anyhow::Error::from)
                 .and_then(|text| self.parse_user_definition(kind, &path, &text));
             if let Err(error) = result {
+                let error = error.context(format!("definition {}", path.display()));
                 if strict {
                     return Err(error);
                 }
-                tracing::warn!("reading definition {}: {error}", path.display());
+                tracing::warn!("reading {error:#}");
             }
         }
         Ok(())

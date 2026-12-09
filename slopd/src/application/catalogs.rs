@@ -6,7 +6,7 @@ use std::time::SystemTime;
 
 /// Catalogs retain separate timestamps because their reload deadlines differ.
 pub(crate) struct CatalogState {
-    presets_mtime: Mutex<Option<SystemTime>>,
+    presets_mtime: Mutex<PresetStamps>,
     jukebox_mtime: Mutex<Option<SystemTime>>,
     pub(crate) config_checked: AtomicU64,
     pub(crate) presets_checked: AtomicU64,
@@ -19,11 +19,40 @@ impl CatalogState {
         jukebox_mtime: Option<SystemTime>,
     ) -> Self {
         Self {
-            presets_mtime: Mutex::new(presets_mtime),
+            presets_mtime: Mutex::new(PresetStamps {
+                seen: presets_mtime,
+                failed: None,
+            }),
             jukebox_mtime: Mutex::new(jukebox_mtime),
             config_checked: AtomicU64::new(0),
             presets_checked: AtomicU64::new(0),
             jukebox_checked: AtomicU64::new(0),
+        }
+    }
+}
+
+/// The loaded stamp, and the stamp whose reload last failed.
+/// A failed stamp is not retried, so a broken file warns once per change.
+#[derive(Default)]
+struct PresetStamps {
+    seen: Option<SystemTime>,
+    failed: Option<Option<SystemTime>>,
+}
+
+impl PresetStamps {
+    fn reload_if_new(&mut self, disk: Option<SystemTime>, reload: impl FnOnce() -> bool) -> bool {
+        if self.seen == disk || self.failed == Some(disk) {
+            return false;
+        }
+        if reload() {
+            *self = Self {
+                seen: disk,
+                failed: None,
+            };
+            true
+        } else {
+            self.failed = Some(disk);
+            false
         }
     }
 }
@@ -71,10 +100,18 @@ impl CatalogState {
                 tracing::warn!("jukebox definitions are not reloadable: {error:#}")
             })
             .is_ok();
-        Self::new(
+        let state = Self::new(
             presets_loaded.then_some(presets).flatten(),
             jukebox_loaded.then_some(jukebox).flatten(),
-        )
+        );
+        if !presets_loaded {
+            state
+                .presets_mtime
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .failed = Some(presets);
+        }
+        state
     }
     pub(crate) fn claim(&self, catalog: Catalog, now: u64) -> bool {
         let (clock, period) = match catalog {
@@ -98,17 +135,11 @@ impl CatalogState {
     /// Blocking: scans disk under the stamp mutex.
     pub(crate) fn reload_presets_if_changed(&self) -> bool {
         {
-            let mut seen = self
+            let mut stamps = self
                 .presets_mtime
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
-            let disk = crate::presets::Table::stamp();
-            if *seen == disk || !crate::presets::reload() {
-                false
-            } else {
-                *seen = disk;
-                true
-            }
+            stamps.reload_if_new(crate::presets::Table::stamp(), crate::presets::reload)
         }
     }
     pub(crate) fn reload_jukebox_if_changed(&self) -> anyhow::Result<bool> {
