@@ -123,16 +123,21 @@ const loader = new IntersectionObserver(
 const steps = [...document.querySelectorAll(".step")];
 const staged = [...document.querySelectorAll(".screen .frame")];
 const scenesOf = (step) => (step ? step.dataset.show.split(" ").map((each) => staged[Number(each)]) : []);
+// A step's clouds (what it runs and is built on) float over the client that shows it.
+const clouds = steps.map((step) => step.querySelector(".clouds"));
 const wide = matchMedia("(min-width: 1001px)");
 // The two layouts load their frames differently, so crossing over starts the page again.
 wide.addEventListener("change", () => location.reload());
 
 if (wide.matches) {
+  const screen = document.querySelector(".screen");
+  for (const group of clouds) if (group) screen.append(group);
   let active = -1;
   const show = (index) => {
     if (index === active) return;
     active = index;
     steps.forEach((step, each) => step.classList.toggle("on", each === index));
+    clouds.forEach((group, each) => group?.classList.toggle("on", each === index));
     const now = scenesOf(steps[index]);
     // The next step's scenes load ahead of their turn.
     for (const frame of [...now, ...scenesOf(steps[index + 1])]) {
@@ -173,6 +178,7 @@ if (wide.matches) {
     step.classList.add("on");
     for (const frame of scenesOf(step)) if (!frame.closest(".step")) step.append(frame);
   }
+  for (const group of clouds) group?.classList.add("on");
   for (const frame of staged) {
     reserve(frame);
     loader.observe(frame);

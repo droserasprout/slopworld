@@ -251,45 +251,49 @@ h1 {
 }
 .screen .frame.tall.driven { outline: 2px solid var(--accent); }
 
-/* Small blocks naming what it runs and what it is built on; each sits a little off the row and drifts. */
-.tools {
-  max-width: var(--wrap);
-  margin: 90px auto 0;
-  padding: 0 24px;
-  list-style: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 12px 10px;
-}
-.tools li {
+/* What a step runs and is built on, as clouds. On a wide page site.js moves them onto the
+   pinned client, each at its --x and --y, and they blow in with their step; on a narrow one
+   they sit on the step's own client. A cloud is a pill with two puffs; one drop shadow
+   falls from the whole shape. */
+.clouds { list-style: none; margin: 0; padding: 0; pointer-events: none; }
+.cloud {
+  --cloud: #e9e1cd;
+  position: relative;
   display: flex;
   flex-direction: column;
-  padding: 7px 12px 8px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface-1);
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--fg-faint);
-  animation: drift 8s ease-in-out infinite;
+  align-items: center;
+  width: max-content;
+  min-width: 76px;
+  padding: 9px 18px 8px;
+  border-radius: 999px;
+  background: var(--cloud);
+  font-size: 11px;
+  line-height: 1.3;
+  color: #6b5d47;
+  filter: drop-shadow(0 12px 12px rgb(0 0 0 / 0.5));
+  opacity: 0;
+  transform: translateX(-18px);
+  transition: opacity 0.5s, transform 1s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: float 12s ease-in-out infinite;
 }
-.tools b { font: 500 13px var(--mono); color: var(--fg-bright); }
-.tools li:nth-child(3n) { margin-top: 12px; animation-delay: -2.6s; }
-.tools li:nth-child(4n + 1) { margin-top: 5px; animation-delay: -5.1s; }
-.tools li:nth-child(5n + 2) { margin-top: 18px; animation-delay: -6.7s; }
-.tools .label {
-  padding: 8px 4px 0 0;
-  border: 0;
-  background: none;
-  font: 500 12px/1 var(--mono);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--accent);
-  animation: none;
-}
-.tools .label:not(:first-child) { margin-left: 18px; }
-@keyframes drift { 50% { transform: translateY(-5px); } }
+.cloud::before, .cloud::after { content: ""; position: absolute; z-index: -1; border-radius: 50%; background: var(--cloud); }
+.cloud::before { width: 40px; height: 40px; left: 12%; top: -16px; }
+.cloud::after { width: 28px; height: 28px; right: 14%; top: -9px; }
+.cloud:nth-child(even)::before { left: auto; right: 11%; width: 36px; height: 36px; top: -14px; }
+.cloud:nth-child(even)::after { right: auto; left: 15%; top: -8px; }
+.cloud b { font: 600 13.5px/1.25 var(--mono); color: #1f180e; }
+.cloud:nth-child(3n + 2) { animation-duration: 15s; animation-delay: -4s; }
+.cloud:nth-child(3n) { animation-duration: 10s; animation-delay: -7s; }
+.clouds.on .cloud { opacity: 1; transform: none; }
+.clouds.on .cloud:nth-child(2) { transition-delay: 0.07s; }
+.clouds.on .cloud:nth-child(3) { transition-delay: 0.14s; }
+.clouds.on .cloud:nth-child(4) { transition-delay: 0.21s; }
+.clouds.on .cloud:nth-child(5) { transition-delay: 0.28s; }
+.clouds.on .cloud:nth-child(6) { transition-delay: 0.35s; }
+.clouds.on .cloud:nth-child(7) { transition-delay: 0.42s; }
+@keyframes float { 50% { translate: 10px -4px; } }
+.screen .clouds { position: absolute; inset: 0; z-index: 3; }
+.screen .cloud { position: absolute; left: var(--x); top: var(--y); }
 
 /* Perks: a plain ledger rather than cards. */
 .perks {
@@ -350,16 +354,15 @@ footer {
 @media (max-width: 1000px) {
   .hero { display: block; padding-top: 36px; }
   .hero-act { margin-top: 30px; }
-  .tools .label { flex-basis: 100%; margin-left: 0; }
-  .tools { gap: 8px; }
-  .tools li:not(.label) { margin-top: 0; padding: 5px 10px; }
-  .tools span { display: none; }
   .walk { margin-top: 56px; }
   .walk-body { display: block; }
   .steps { padding: 0; }
   .stage { display: none; }
   .step { min-height: 0; opacity: 1; margin-bottom: 64px; }
   .step .frame { margin-top: 12px; }
+  /* The clouds' lower edge rests on the client below them. */
+  .step .clouds { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 22px 10px; margin: 30px 0 -30px 6px; }
+  .step .cloud:nth-child(odd) { margin-bottom: 7px; }
   .step .frame.tall { width: min(290px, 80%); align-self: center; border-radius: 26px; }
   .perks { display: block; }
   .perks h3 { margin-bottom: 26px; }
