@@ -3,3 +3,8 @@ rustflags = ["-C", "link-arg=-fuse-ld=lld"]
 
 [target.x86_64-unknown-linux-musl]
 rustflags = ["-C", "link-arg=-fuse-ld=lld"]
+
+# aws-lc-sys links a system AWS-LC when it finds one, and -lcrypto then resolves to
+# OpenSSL's libcrypto. Always build the bundled copy.
+[env]
+AWS_LC_SYS_USE_SYSTEM = "0"
