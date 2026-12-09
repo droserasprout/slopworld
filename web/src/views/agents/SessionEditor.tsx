@@ -17,6 +17,7 @@ import { useSubmission } from "../../ui/kit/submission";
 import { useValue } from "../../ui/reactive";
 import { editProject } from "../projects/ProjectEditor";
 import { daemonSettings } from "../settings/ConfigPage";
+import { ResetControl } from "../settings/controls";
 import { MissingProfile, useProfiles } from "../settings/pages/profiles";
 import { hostControlPresets, SwitchHelpButton, switchGroups, switchOwned } from "../settings/pages/sandboxAccess";
 import { presetWarning } from "../settings/presetWarnings";
@@ -34,6 +35,7 @@ import {
   templateSettings,
 } from "./sessionDraft";
 import { openTerminal, retargetTerminals } from "./sessionUi";
+import "../settings/settings.css";
 import "./agents.css";
 
 export type EditorMode = "edit" | "duplicate";
@@ -211,10 +213,11 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
       owned(),
     ).map((preset) => `the ${preset.name} preset`),
   ];
-  const setSwitch = (id: string, value: string) => {
+  // An agent keeps a switch of its own only while it differs from Settings; reset follows Settings again.
+  const setSwitch = (id: string, on?: boolean) => {
     const allow = { ...(draft().allow ?? {}) };
-    if (value === "") delete allow[id];
-    else allow[id] = value === "on";
+    if (on === undefined || on === globalAllow(id)) delete allow[id];
+    else allow[id] = on;
     patch({ allow });
   };
   const commands = () => presets()?.commands ?? [];
@@ -619,18 +622,18 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
                             {entry.label}
                             <SwitchHelpButton entry={entry} catalog={sandboxCatalog()} />
                           </span>
-                          <Select
-                            value={() => {
-                              const own = draft().allow?.[entry.id];
-                              return own === undefined ? "" : own ? "on" : "off";
-                            }}
-                            onChange={(value) => setSwitch(entry.id, value)}
-                            options={[
-                              { value: "", label: `Settings default (${globalAllow(entry.id) ? "allowed" : "off"})` },
-                              { value: "on", label: "Allow" },
-                              { value: "off", label: "Off" },
-                            ]}
-                          />
+                          <div class="agent-switch">
+                            <Checkbox
+                              bare
+                              label={entry.label}
+                              checked={() => switchOn(entry.id)}
+                              onChange={(on) => setSwitch(entry.id, on)}
+                            />
+                            <ResetControl
+                              label={entry.label}
+                              reset={draft().allow?.[entry.id] === undefined ? undefined : () => setSwitch(entry.id)}
+                            />
+                          </div>
                           <span class="field-hint">{entry.allows}</span>
                         </div>
                       )}
