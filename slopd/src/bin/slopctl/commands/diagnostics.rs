@@ -77,11 +77,18 @@ fn render_sandbox(v: &Value) -> String {
         for section in [
             "limits",
             "pasta",
+            "launcher",
             "bwrap",
+            "descriptor",
             "environment",
             "mounts",
             "command",
         ] {
+            // Only launches with secrets have a launcher and descriptor options.
+            let optional = matches!(section, "launcher" | "descriptor");
+            if optional && plan[section].as_array().is_none_or(Vec::is_empty) {
+                continue;
+            }
             writeln!(out, "{section}:").expect("writing to a String cannot fail");
             if let Some(args) = plan[section].as_array() {
                 if args.is_empty() {

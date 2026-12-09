@@ -450,3 +450,19 @@ async fn process_observation_falls_back_without_inventing_a_vanished_root() {
             .any(|process| process.pid == std::process::id())
     );
 }
+
+#[test]
+fn a_plan_with_launch_secrets_fits_the_wire_report() {
+    let mut view = plan(Vec::new());
+    view.launcher = vec!["slopd".into(), "launch".into()];
+    view.descriptor = vec![
+        "--setenv".into(),
+        "SLOPWORLD_TOKEN".into(),
+        "<redacted>".into(),
+    ];
+    let report = serde_json::json!({ "session": "test", "host": false, "plan": view });
+    let wire: crate::shared::wire::SandboxReport = serde_json::from_value(report).unwrap();
+    let plan = wire.plan.unwrap();
+    assert_eq!(plan.launcher, view.launcher);
+    assert_eq!(plan.descriptor, view.descriptor);
+}

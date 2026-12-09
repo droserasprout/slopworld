@@ -138,3 +138,13 @@ fn human_sandbox_inspection_fetches_encoded_session_and_propagates_refusal() {
         }
     }
 }
+
+#[test]
+fn sandbox_plan_shows_launcher_and_descriptor_only_when_present() {
+    assert_eq!(
+        render_sandbox(&json!({"session": "agent", "plan": {
+            "pasta": ["pasta"], "launcher": ["slopd", "launch"], "bwrap": ["bwrap"],
+            "descriptor": ["--setenv", "TOKEN"], "command": ["agent"]}})),
+        "session   agent\nlimits:\npasta:\n  pasta\nlauncher:\n  slopd\n  launch\nbwrap:\n  bwrap\ndescriptor:\n  --setenv\n  TOKEN\nenvironment:\nmounts:\ncommand:\n  agent\nlive      unknown\ncompare   unknown\n"
+    );
+}

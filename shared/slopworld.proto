@@ -1110,6 +1110,10 @@ message LaunchPlan {
   repeated string mounts = 7;
   repeated string command = 8;
   repeated string argv = 9;
+  // Descriptor launcher between pasta and bwrap; empty without launch secrets.
+  repeated string launcher = 10;
+  // The descriptor's bwrap options with values redacted: names and precedence only.
+  repeated string descriptor = 11;
 }
 
 message ProcessView {
