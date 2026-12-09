@@ -91,14 +91,19 @@ fn set_private_mode(_path: &Path, _mode: Option<u32>) -> Result<()> {
 /// The caller chooses whether the destination has a private mode.
 /// Ordinary catalogs pass `None` and retain their umask policy.
 pub fn write_atomic(path: &Path, text: &str, mode: Option<u32>) -> Result<()> {
-    publish_atomic(path, text, mode, false)
+    publish_atomic(path, text.as_bytes(), mode, false)
+}
+
+/// [`write_atomic`] for binary contents.
+pub(crate) fn write_atomic_bytes(path: &Path, bytes: &[u8], mode: Option<u32>) -> Result<()> {
+    publish_atomic(path, bytes, mode, false)
 }
 
 pub(crate) fn create_atomic(path: &Path, text: &str, mode: Option<u32>) -> Result<()> {
-    publish_atomic(path, text, mode, true)
+    publish_atomic(path, text.as_bytes(), mode, true)
 }
 
-fn publish_atomic(path: &Path, text: &str, mode: Option<u32>, exclusive: bool) -> Result<()> {
+fn publish_atomic(path: &Path, bytes: &[u8], mode: Option<u32>, exclusive: bool) -> Result<()> {
     use std::io::Write;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -119,7 +124,7 @@ fn publish_atomic(path: &Path, text: &str, mode: Option<u32>, exclusive: bool) -
             .open(&tmp)
             .with_context(|| format!("creating {}", tmp.display()))?;
         created = true;
-        file.write_all(text.as_bytes())
+        file.write_all(bytes)
             .with_context(|| format!("writing {}", tmp.display()))?;
         // Sync before the rename publishes, or a crash can leave an empty or truncated file.
         file.sync_data()

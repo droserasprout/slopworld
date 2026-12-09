@@ -31,6 +31,8 @@ import {
   GitPatchReqSchema,
   GitResultSchema,
   HealthSchema,
+  HostAvatarSchema,
+  HostAvatarUploadSchema,
   ImageResultSchema,
   JukeboxCatalogSchema,
   JukeboxLikeSchema,
@@ -103,6 +105,13 @@ export const routes = {
     path: "/api/boards/attachments/:id",
     scope: "scoped",
     GET: [EmptySchema, BoardAttachmentDataSchema],
+  },
+  hostAvatar: {
+    path: "/api/host/avatar",
+    scope: "root",
+    GET: [EmptySchema, HostAvatarSchema],
+    PUT: [HostAvatarUploadSchema, HostAvatarSchema],
+    DELETE: [EmptySchema, HostAvatarSchema],
   },
   health: {
     path: "/api/health",

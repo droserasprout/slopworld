@@ -229,6 +229,16 @@ fn root_io_routes(m: App) -> Router<App> {
         .route(routes::PROFILES, get(profiles).post(create_profile))
         .route(routes::PROFILE, delete(delete_profile))
         .route(routes::PROFILE_IMPORT, post(import_profile))
+        // An upload is at most the avatar limit plus its protobuf framing.
+        .route(
+            routes::HOST_AVATAR,
+            get(get_host_avatar)
+                .put(put_host_avatar)
+                .delete(delete_host_avatar)
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    crate::host_avatar::MAX_BYTES + 64 * 1024,
+                )),
+        )
         .layer(middleware::from_fn_with_state(m, require_root_io))
 }
 

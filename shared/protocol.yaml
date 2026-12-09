@@ -21,6 +21,14 @@ http:
       path: "/api/boards/attachments/:id"
       methods: [GET]
       scope: scoped
+    host_avatar:
+      protobuf:
+        GET: [Empty, HostAvatar]
+        PUT: [HostAvatarUpload, HostAvatar]
+        DELETE: [Empty, HostAvatar]
+      path: "/api/host/avatar"
+      methods: [GET, PUT, DELETE]
+      scope: root
     health:
       protobuf:
         GET: [Empty, Health]

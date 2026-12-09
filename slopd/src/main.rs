@@ -18,6 +18,7 @@ mod endpoint;
 mod files;
 mod fonts;
 mod git;
+mod host_avatar;
 mod jukebox;
 mod jukebox_likes;
 mod latency;

@@ -36,6 +36,7 @@ enum RequestKind {
     FileReq,
     GitMutationReq,
     GitPatchReq,
+    HostAvatarUpload,
     JukeboxLike,
     JukeboxLikesEdit,
     LabelReq,
@@ -76,6 +77,7 @@ enum ResponseKind {
     FileStatResult,
     GitResult,
     Health,
+    HostAvatar,
     ImageResult,
     JukeboxCatalog,
     JukeboxLikes,
@@ -116,6 +118,13 @@ type Route = (&'static str, RequestKind, ResponseKind);
 const ROUTES: &[Route] = &[
     ("GET /api/boards", Req::Empty, Resp::BoardCatalog),
     ("POST /api/boards", Req::BoardEdit, Resp::BoardCatalog),
+    ("GET /api/host/avatar", Req::Empty, Resp::HostAvatar),
+    (
+        "PUT /api/host/avatar",
+        Req::HostAvatarUpload,
+        Resp::HostAvatar,
+    ),
+    ("DELETE /api/host/avatar", Req::Empty, Resp::HostAvatar),
     ("GET /api/health", Req::Empty, Resp::Health),
     ("GET /api/sessions", Req::Empty, Resp::SessionsReply),
     ("POST /api/sessions", Req::SessionConfig, Resp::Ack),
@@ -350,6 +359,7 @@ pub(crate) fn encode_request(method: &str, path: &str, value: Value) -> anyhow::
         RequestKind::FileReq => encode_wire::<wire::FileReq>(value),
         RequestKind::GitMutationReq => encode_wire::<wire::GitMutationReq>(value),
         RequestKind::GitPatchReq => encode_wire::<wire::GitPatchReq>(value),
+        RequestKind::HostAvatarUpload => encode_wire::<wire::HostAvatarUpload>(value),
         RequestKind::JukeboxLike => encode_wire::<wire::JukeboxLike>(value),
         RequestKind::JukeboxLikesEdit => encode_wire::<wire::JukeboxLikesEdit>(value),
         RequestKind::LabelReq => encode_wire::<wire::LabelReq>(value),
@@ -402,6 +412,7 @@ pub(crate) fn decode_response(method: &str, path: &str, value: &[u8]) -> anyhow:
         }
         ResponseKind::GitResult => Ok(serde_json::to_value(wire::GitResult::decode(value)?)?),
         ResponseKind::Health => Ok(serde_json::to_value(wire::Health::decode(value)?)?),
+        ResponseKind::HostAvatar => Ok(serde_json::to_value(wire::HostAvatar::decode(value)?)?),
         ResponseKind::ImageResult => Ok(serde_json::to_value(wire::ImageResult::decode(value)?)?),
         ResponseKind::JukeboxCatalog => {
             Ok(serde_json::to_value(wire::JukeboxCatalog::decode(value)?)?)
@@ -506,6 +517,9 @@ pub(crate) fn decode_request(method: &str, path: &str, value: &[u8]) -> anyhow::
             Ok(serde_json::to_value(wire::GitMutationReq::decode(value)?)?)
         }
         RequestKind::GitPatchReq => Ok(serde_json::to_value(wire::GitPatchReq::decode(value)?)?),
+        RequestKind::HostAvatarUpload => Ok(serde_json::to_value(wire::HostAvatarUpload::decode(
+            value,
+        )?)?),
         RequestKind::JukeboxLike => Ok(serde_json::to_value(wire::JukeboxLike::decode(value)?)?),
         RequestKind::JukeboxLikesEdit => Ok(serde_json::to_value(wire::JukeboxLikesEdit::decode(
             value,
@@ -571,6 +585,7 @@ pub(crate) fn encode_response(method: &str, path: &str, value: Value) -> anyhow:
         ResponseKind::FileStatResult => encode_wire::<wire::FileStatResult>(value),
         ResponseKind::GitResult => encode_wire::<wire::GitResult>(value),
         ResponseKind::Health => encode_wire::<wire::Health>(value),
+        ResponseKind::HostAvatar => encode_wire::<wire::HostAvatar>(value),
         ResponseKind::ImageResult => encode_wire::<wire::ImageResult>(value),
         ResponseKind::JukeboxCatalog => encode_wire::<wire::JukeboxCatalog>(value),
         ResponseKind::JukeboxLikes => encode_wire::<wire::JukeboxLikes>(value),

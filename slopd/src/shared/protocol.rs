@@ -10,6 +10,7 @@ pub(crate) const WS_PATH: &str = "/ws";
 pub(crate) mod routes {
     pub(crate) const BOARDS: &str = "/api/boards";
     pub(crate) const BOARD_ATTACHMENT: &str = "/api/boards/attachments/:id";
+    pub(crate) const HOST_AVATAR: &str = "/api/host/avatar";
     pub(crate) const HEALTH: &str = "/api/health";
     pub(crate) const SESSIONS: &str = "/api/sessions";
     pub(crate) const SESSION_CREATE: &str = "/api/sessions";

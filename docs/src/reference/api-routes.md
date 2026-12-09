@@ -21,6 +21,9 @@ See [Authorization](api.md#authorization).
 | `GET` | `/api/client/preferences/:device` | `root-only` | `Empty` | `ClientPreferences` |
 | `PUT` | `/api/client/preferences/:device` | `root-only` | `ClientPreferencesUpdate` | `ClientPreferences` |
 | `GET` | `/api/health` | `scoped` | `Empty` | `Health` |
+| `DELETE` | `/api/host/avatar` | `root-only` | `Empty` | `HostAvatar` |
+| `GET` | `/api/host/avatar` | `root-only` | `Empty` | `HostAvatar` |
+| `PUT` | `/api/host/avatar` | `root-only` | `HostAvatarUpload` | `HostAvatar` |
 | `GET` | `/api/jukebox` | `root-only` | `Empty` | `JukeboxCatalog` |
 | `GET` | `/api/jukebox/likes` | `root-only` | `Empty` | `JukeboxLikes` |
 | `POST` | `/api/jukebox/likes` | `root-only` | `JukeboxLike` | `Ack` |
@@ -32,6 +35,10 @@ See [Authorization](api.md#authorization).
 | `POST` | `/api/jukebox/recognize` | `root-only` | `RecognizeReq` | `RecognizeResult` |
 | `POST` | `/api/librespot` | `root-only` | `RedrawReq` | `LibrespotResult` |
 | `POST` | `/api/ncspot` | `root-only` | `RedrawReq` | `SessionResult` |
+| `GET` | `/api/profiles` | `root-only` | `Empty` | `ProfilesReply` |
+| `POST` | `/api/profiles` | `root-only` | `CreateProfileReq` | `Ack` |
+| `DELETE` | `/api/profiles/:app/:name` | `root-only` | `Empty` | `Ack` |
+| `POST` | `/api/profiles/:app/:name/import` | `root-only` | `Empty` | `Ack` |
 | `POST` | `/api/timers/:name/run` | `root-only` | `Empty` | `Ack` |
 | `POST` | `/api/timers/preview` | `root-only` | `TimerConfig` | `TimerPreview` |
 | `GET` | `/api/usage` | `root-only` | `Empty` | `UsageSnapshot` |

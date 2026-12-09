@@ -1388,6 +1388,18 @@ message BoardAttachmentData {
   string mime = 1;
   bytes data = 2;
 }
+// The host's picture: an upload from Settings, else the desktop's picture of the
+// daemon's user. Empty data: neither exists, and clients show initials.
+message HostAvatar {
+  string mime = 1;
+  bytes data = 2;
+  // The picture is an upload; removing it shows the desktop's picture again.
+  bool uploaded = 3;
+}
+// PNG, JPEG, GIF or WebP, at most 2 MiB; the daemon reads the type from the bytes.
+message HostAvatarUpload {
+  bytes data = 1;
+}
 message BoardCheckItem {
   int64 id = 1;
   string text = 2;
