@@ -38,7 +38,7 @@ pub(crate) fn sniff(data: &[u8]) -> Option<&'static str> {
         Some("image/jpeg")
     } else if data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a") {
         Some("image/gif")
-    } else if data.len() >= 12 && data.starts_with(b"RIFF") && &data[8..12] == b"WEBP" {
+    } else if data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WEBP".as_slice()) {
         Some("image/webp")
     } else {
         None
