@@ -98,7 +98,7 @@ code { font-family: var(--mono); font-size: 0.9em; color: var(--accent); }
 }
 .hero-copy { grid-column: 1 / span 7; }
 .hero-act { grid-column: 9 / -1; padding-bottom: 6px; }
-.eyebrow, .num {
+.num {
   font: 500 12.5px/1 var(--mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -201,9 +201,6 @@ h1 {
 /* The walk: one task told in steps on the left, while one client stays pinned on the
    right and changes scene with the step in the middle of the window (site.js). */
 .walk { max-width: 1560px; margin: 84px auto 0; padding: 0 24px; }
-.walk-head { display: flex; align-items: baseline; gap: 22px; padding-top: 22px; border-top: 1px solid var(--line); }
-.walk-head .eyebrow { margin: 0; flex: none; color: var(--accent); }
-.walk-head p:last-child { margin: 0; font-size: 15px; color: var(--fg-faint); }
 .walk-body { display: grid; grid-template-columns: minmax(240px, 330px) minmax(0, 1fr); column-gap: 52px; }
 /* The room below the last step keeps the client pinned until that step has passed the middle. */
 .steps { list-style: none; margin: 0; padding: 0 0 12vh; }
@@ -358,8 +355,6 @@ footer {
   .tools li:not(.label) { margin-top: 0; padding: 5px 10px; }
   .tools span { display: none; }
   .walk { margin-top: 56px; }
-  .walk-head { display: block; margin-bottom: 44px; }
-  .walk-head .eyebrow { margin-bottom: 10px; }
   .walk-body { display: block; }
   .steps { padding: 0; }
   .stage { display: none; }

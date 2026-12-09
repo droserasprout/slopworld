@@ -43,16 +43,12 @@
 </section>
 
 <section class="walk" id="walk">
-  <header class="walk-head">
-    <p class="eyebrow">One task, start to finish</p>
-    <p>A bug fix, from an agent's terminal to a commit, one step at a time.</p>
-  </header>
   <div class="walk-body">
     <ol class="steps">
       <li class="step" data-show="0">
         <p class="num">1 · Agents</p>
-        <h2>Agents are rows in the sidebar and terminals in the workspace.</h2>
-        <p>Each agent is the CLI you already use, in its own tmux session. The sidebar shows which ones are working, which are idle and which are waiting for you.</p>
+        <h2>Claude Code, Codex or any CLI, each in its own tmux session.</h2>
+        <p>The sidebar shows which agents are working, which are idle and which are waiting for you. From a shell on the daemon's machine, <code>tmux -L slopworld attach -t NAME</code> opens the same session.</p>
         <p>Here the lead fixes a bug, then spawns a worker to review the change. Delegation is off until you allow it, per agent and per worker template. A task keeps every progress report its worker sent.</p>
       </li>
       <li class="step" data-show="1">
@@ -127,7 +123,7 @@
 <section class="install" id="install">
   <img src="logo.png" alt="" width="128" height="128">
   <div class="pitch">
-    <h2>Get slopping.</h2>
+    <h2>Install</h2>
     <p>One line on Debian 13+ (with tmux from trixie-backports), Ubuntu 26.10+, Fedora 43 or Arch (x86_64), with systemd. Prefer a container? The <a href="https://slopworld.space/installation/sidecar.html">Docker sidecar</a> is experimental.</p>
   </div>
   <div class="act">
@@ -147,7 +143,7 @@
 </main>
 
 <footer>
-  <span>Made with slop by <a href="https://github.com/droserasprout">droserasprout</a>.</span>
+  <span>Made by <a href="https://github.com/droserasprout">droserasprout</a>.</span>
   <nav>
     <a href="https://slopworld.space/">Docs</a>
     <a href="https://slopworld.space/resources/changelog.html">Changelog</a>
