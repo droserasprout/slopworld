@@ -11,7 +11,7 @@ const STYLE = `
   box-shadow: 3px 3px 0 rgb(0 0 0 / 0.55); }
 .demo-spot.on, .demo-caption.on { visibility: visible; }`;
 
-/** Where the ring goes: looked up again on every frame, as panes open, move and close. */
+/** Where the ring goes: looked up again every FOLLOW_MS, as panes open, move and close. */
 export type Target = () => Element | null | undefined;
 
 export interface Spotlight {
@@ -22,6 +22,14 @@ export interface Spotlight {
 
 const GAP = 10;
 const EDGE = 8;
+/** How often the ring looks for its target again: panes open, move and close under it. */
+const FOLLOW_MS = 100;
+
+/** Set a style property only when it changes, so a still pointer costs the page nothing. */
+function put(element: HTMLElement, property: "top" | "left" | "width" | "height", value: number): void {
+  const next = `${Math.round(value)}px`;
+  if (element.style[property] !== next) element.style[property] = next;
+}
 
 /** `quiet` puts the pointer away for good once it holds, as when a visitor takes over. */
 export function spotlight(quiet: () => boolean = () => false): Spotlight {
@@ -35,12 +43,15 @@ export function spotlight(quiet: () => boolean = () => false): Spotlight {
   document.body.append(ring, caption);
 
   let target: Target | null = null;
+  // One follow loop at a time, also when the pointer hides and shows again within a tick.
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const hide = () => {
     target = null;
     ring.classList.remove("on");
     caption.classList.remove("on");
   };
   const place = () => {
+    clearTimeout(timer);
     if (target && quiet()) hide();
     if (!target) return;
     const box = target()?.getBoundingClientRect();
@@ -51,19 +62,19 @@ export function spotlight(quiet: () => boolean = () => false): Spotlight {
     let top = innerHeight - height - EDGE * 2;
     let left = (innerWidth - width) / 2;
     if (box && shown) {
-      ring.style.top = `${box.top - 3}px`;
-      ring.style.left = `${box.left - 3}px`;
-      ring.style.width = `${box.width + 6}px`;
-      ring.style.height = `${box.height + 6}px`;
+      put(ring, "top", box.top - 3);
+      put(ring, "left", box.left - 3);
+      put(ring, "width", box.width + 6);
+      put(ring, "height", box.height + 6);
       // Below the ring if it fits, else above it, else inside its lower edge.
       if (box.bottom + GAP + height <= innerHeight - EDGE) top = box.bottom + GAP;
       else if (box.top - GAP - height >= EDGE) top = box.top - GAP - height;
       else top = box.bottom - height - GAP * 2;
       left = box.left + Math.min(box.width - width, 24);
     }
-    caption.style.top = `${Math.max(EDGE, top)}px`;
-    caption.style.left = `${Math.min(Math.max(EDGE, left), innerWidth - width - EDGE)}px`;
-    requestAnimationFrame(place);
+    put(caption, "top", Math.max(EDGE, top));
+    put(caption, "left", Math.min(Math.max(EDGE, left), innerWidth - width - EDGE));
+    timer = setTimeout(place, FOLLOW_MS);
   };
 
   return {
@@ -73,7 +84,7 @@ export function spotlight(quiet: () => boolean = () => false): Spotlight {
       target = next;
       caption.textContent = text;
       caption.classList.add("on");
-      if (idle) requestAnimationFrame(place);
+      if (idle) place();
     },
     hide,
   };
