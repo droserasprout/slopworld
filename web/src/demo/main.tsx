@@ -1,8 +1,9 @@
 //! Landing-page demo entry: the real client on `DemoDaemon` instead of a daemon.
 //!
 //! `?scene=NAME` picks what `scenes.ts` shows and replays. Nothing here reaches a
-//! network: every request is answered in the page.
+//! network: every request is answered in the page, and nothing is saved in the browser.
 
+import "./memory-storage";
 import { render } from "@solidjs/web";
 import { workspaceCommands } from "../app/commands";
 import { type AppContext, AppCtx, installApp } from "../app/context";
