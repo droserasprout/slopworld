@@ -80,7 +80,8 @@ export function runSessionAction(app: AppContext, session: SessionView, action: 
   void app.services.sessions
     .action(session, action)
     .then((result) => {
-      if (result && action === "resume") openTerminal(app, result.name);
+      // A started agent is what the user wants to type into next, wherever it was started from.
+      if (action !== "stop") openTerminal(app, result?.name ?? session.name);
     })
     .catch((error) => {
       if (action === "stop") showActionError(`Could not stop ${session.name}`, error);
