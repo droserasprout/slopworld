@@ -1,5 +1,5 @@
 //! The card actions the card window's Actions column and a card's right-click menu
-//! share: Delegate to agent, Spawn worker and Delete card. Each acts on one card
+//! share: Spawn worker and Delete card. Each acts on one card
 //! through the view's `save`, which shows a failed change above the board.
 //! `cardMenu.ts` owns the menu's rows; `CardWindow` owns the window.
 
@@ -8,7 +8,7 @@ import type { BoardChange } from "../../app/services/boards";
 import type { BoardCard, ProjectBoard } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { confirmAction } from "../../ui/kit/overlay";
-import { openAssignmentDialog, openWorkerDialog } from "../agents/TaskDialogs";
+import { openWorkerDialog } from "../agents/TaskDialogs";
 
 /**
  * Save without waiting on the outcome: the board's `edit` already shows a failure above
@@ -54,10 +54,6 @@ function attachTask(target: CardTarget): (task: string) => void {
     void target
       .save({ action: "link", kind: "task", text: task })
       .catch((failure) => target.onError(`Could not attach task ${task}. ${describeError(failure)}`));
-}
-
-export function delegateCard(target: CardTarget, body: string = cardBrief(target.card)): void {
-  openAssignmentDialog(target.card.assignee, { body, created: attachTask(target) });
 }
 
 export function spawnCardWorker(target: CardTarget, project: string, body: string = cardBrief(target.card)): void {

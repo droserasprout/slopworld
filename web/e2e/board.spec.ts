@@ -70,7 +70,6 @@ test("a right-click on a card offers the card window's actions", async ({ page }
   // The menu opens without opening the card, and Escape leaves the card as it was.
   await card("Menu card").click({ button: "right" });
   await expect(item("Open card")).toBeVisible();
-  await expect(item("Delegate to agent")).toBeVisible();
   await expect(item("Spawn worker")).toBeVisible();
   await expect(window).toBeHidden();
   await page.keyboard.press("Escape");

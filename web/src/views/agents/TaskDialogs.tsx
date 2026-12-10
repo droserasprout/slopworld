@@ -250,10 +250,10 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
   );
 }
 
-export function openAssignmentDialog(recipient = "", options: TaskDialogOptions = {}): void {
+export function openAssignmentDialog(recipient = ""): void {
   openDialog(
     recipient ? `Delegate task to '${recipient}'` : "Delegate task",
-    (close) => <AssignmentDialog recipient={recipient} close={close} options={options} />,
+    (close) => <AssignmentDialog recipient={recipient} close={close} />,
     { resizable: true, minSize: "initial" },
   );
 }
@@ -263,13 +263,13 @@ export function eligibleRecipient(session: Pick<SessionView, "host" | "ephemeral
   return !session.host && !session.ephemeral && !!session.name;
 }
 
-function AssignmentDialog(props: { recipient: string; close: () => void; options: TaskDialogOptions }) {
+function AssignmentDialog(props: { recipient: string; close: () => void }) {
   const app = useApp();
   const { tasks } = app.services;
   const generation = app.hub.generation;
   const choices = useValue(app.hub.sessions);
   const [recipient, setRecipient] = createSignal(props.recipient);
-  const [body, setBody] = createSignal(props.options.body ?? "");
+  const [body, setBody] = createSignal("");
   const submit = useSubmission();
   const candidates = () =>
     choices()
@@ -288,10 +288,7 @@ function AssignmentDialog(props: { recipient: string; close: () => void; options
             if (!ready()) throw new Error("Choose an available agent and enter a task.");
             return tasks.assign(recipient(), body().trim());
           },
-          (task) => {
-            props.close();
-            if (task) props.options.created?.(task);
-          },
+          () => props.close(),
         );
       }}
     >

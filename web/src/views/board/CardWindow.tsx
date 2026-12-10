@@ -1,8 +1,8 @@
 //! The open card, as a
 //! Trello-style card window over the board: the title edited in place, the list it
 //! is in, the assignee, the description, link chips with an editor that suggests
-//! worktrees, tasks and cards, the card's feed, and the card actions (Delegate to
-//! agent, Spawn worker, Archive, Delete card). Read-only boards and archived cards show
+//! worktrees, tasks and cards, the card's feed, and the card actions (Spawn
+//! worker, Archive, Delete card). Read-only boards and archived cards show
 //! the same content; an archived card says when it was archived and offers Restore.
 
 import type { JSX } from "@solidjs/web";
@@ -38,7 +38,6 @@ import {
   boardProject,
   type CardTarget,
   cardBrief,
-  delegateCard,
   deleteCard,
   namedProjects,
   quietly,
@@ -111,7 +110,6 @@ export function CardWindow(props: {
   const target = (): CardTarget => ({ app, card: props.card, save, onError: props.onError });
   /** A task prefilled from the card: its title, then the description as currently edited. */
   const brief = () => cardBrief(props.card, description());
-  const delegate = () => delegateCard(target(), brief());
   const spawn = (anchor: HTMLElement) => {
     const name = projectName();
     const open = (project: string) => spawnCardWorker(target(), project, brief());
@@ -476,9 +474,6 @@ export function CardWindow(props: {
           <Show when={props.writable}>
             <aside class="card-window-actions" aria-label="Card actions">
               <h4>Actions</h4>
-              <button type="button" class="card-action" disabled={!editable()} onClick={delegate}>
-                <Icon slot="agents" /> Delegate to agent
-              </button>
               <button
                 type="button"
                 class="card-action"

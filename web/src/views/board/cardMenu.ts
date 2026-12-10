@@ -23,7 +23,6 @@ export interface CardMenuContext {
   open(): void;
   /** Save one change to this card; failures show above the board. */
   save(body: BoardChange): void;
-  delegate(): void;
   spawn(project: string): void;
   archive(): void;
   remove(): void;
@@ -78,7 +77,6 @@ export function cardMenuItems(context: CardMenuContext): MenuItem[] {
       children: () => pick(PRIORITIES, card.priority, (priority) => ({ action: "priority", text: priority })),
     },
     SEPARATOR,
-    { label: "Delegate to agent", disabled, tip, run: context.delegate },
     context.project
       ? { label: "Spawn worker", disabled, tip, run: () => context.spawn(context.project!) }
       : {

@@ -31,15 +31,7 @@ import {
   shownBoard,
 } from "./boardModel";
 import { CardWindow } from "./CardWindow";
-import {
-  boardProject,
-  type CardTarget,
-  delegateCard,
-  deleteCard,
-  namedProjects,
-  quietly,
-  spawnCardWorker,
-} from "./cardActions";
+import { boardProject, type CardTarget, deleteCard, namedProjects, quietly, spawnCardWorker } from "./cardActions";
 import { cardMenuItems, selectionMenuItems } from "./cardMenu";
 import "./board.css";
 
@@ -319,7 +311,6 @@ function BoardView(props: ViewProps) {
         projects: namedProjects(projects),
         open: () => showCard(current.id, card.id),
         save: quietly(save),
-        delegate: () => delegateCard(target),
         spawn: (project) => spawnCardWorker(target, project),
         archive: () => quietly(save)({ action: "archive-card" }),
         remove: () => deleteCard(target),
