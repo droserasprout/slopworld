@@ -136,6 +136,8 @@ test("Search opens a match in its own code pane at the line and jumps within it"
 const agents = (page: Page) => page.getByRole("tree", { name: "Agents" });
 
 test("the ~ host shell is temporary: stopping it removes its row", async ({ page }) => {
+  // The session list lands after "connected": wait for a fixture row before counting rows.
+  await expect(agents(page).locator(`[data-session="${process.env.SLOPWORLD_E2E_SESSION}"]`)).toBeVisible();
   const before = await agents(page)
     .locator("[data-session]")
     .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-session")));

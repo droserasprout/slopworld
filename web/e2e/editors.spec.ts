@@ -102,7 +102,7 @@ test("the agent editor saves every tab and reopens with the saved values", async
   await pick(page, dialog, "Network", /^Host network/);
   await pick(page, dialog, "DNS", "Custom DNS servers");
   await input(dialog, "DNS servers").fill("1.1.1.1 1.1.1.1");
-  await expect(dialog.getByText("Additional sandbox presets")).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Presets" })).toBeVisible();
 
   await dialog.getByRole("tab", { name: "Resource limits" }).click();
   await input(dialog, "Memory (MiB)").fill("-5");
@@ -309,7 +309,7 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("menuitem", { name: "Project", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "New project" });
-  await expect(dialog.getByRole("tab")).toHaveText(["General", "Mounts", "Boards", "Worktrees"]);
+  await expect(dialog.getByRole("tab")).toHaveText(["General", "Access", "Boards", "Worktrees"]);
   await input(dialog, "Name").fill(name);
 
   // The daemon-side Browse dialog walks to the fixture and fills Directory.
@@ -327,7 +327,7 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
   await browse.getByRole("button", { name: "Use this directory" }).click();
   await expect(input(dialog, "Directory")).toHaveValue(repo);
 
-  await dialog.getByRole("tab", { name: "Mounts" }).click();
+  await dialog.getByRole("tab", { name: "Access" }).click();
   await expect(dialog.locator(".mount-row").first().locator("input").first()).toHaveValue(repo);
   await dialog.getByRole("button", { name: "Add path" }).click();
   const extra = dialog.locator(".mount-row").nth(1);

@@ -24,8 +24,9 @@ export { expect };
 export async function cleaned(response: APIResponse, ...tolerated: number[]): Promise<void> {
   const status = response.status();
   const body = await response.text();
-  // The daemon answers a session it does not know with 400 "no such session".
-  const gone = status === 404 || (status === 400 && body.includes("no such session"));
+  // The daemon answers a missing session, project or Library item with 400 and a message.
+  const missing = ["no such session", "does not exist.", "no such library item"];
+  const gone = status === 404 || (status === 400 && missing.some((text) => body.includes(text)));
   expect(response.ok() || gone || tolerated.includes(status), `${response.url()}: HTTP ${status} ${body}`).toBe(true);
 }
 
