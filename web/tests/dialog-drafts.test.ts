@@ -1,13 +1,20 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
-import { AgentTemplateSchema, CommandPresetSchema, SandboxPresetSchema } from "../src/protocol/gen/slopworld_pb";
+import {
+  AgentTemplateSchema,
+  CommandPresetSchema,
+  SandboxPresetSchema,
+  SessionViewSchema,
+} from "../src/protocol/gen/slopworld_pb";
 import { call } from "../src/protocol/rpc";
 import { copyName } from "../src/ui/kit/copyName";
 import {
+  errandDraft,
   launchCommand,
   limitText,
   parseDns,
   parseLimits,
+  sandboxChoices,
   sandboxDependencies,
   templateRequest,
   templateSettings,
@@ -81,6 +88,65 @@ describe("agent and template drafts", () => {
     expect(() => templateRequest({ sandbox: ["missing"] }, "", 0n, undefined, definitions)).toThrow(
       "Unknown sandbox preset: missing",
     );
+  });
+
+  it("groups sandbox presets by where they come from and offers only custom ones", () => {
+    const catalog = [
+      create(SandboxPresetSchema, { name: "global", source: "system", tmux: true }),
+      create(SandboxPresetSchema, { name: "command", source: "system", requires: ["shared"] }),
+      create(SandboxPresetSchema, { name: "shared", source: "system" }),
+      create(SandboxPresetSchema, { name: "network", source: "system" }),
+      create(SandboxPresetSchema, { name: "cache", source: "user", description: "Build cache" }),
+      create(SandboxPresetSchema, { name: "secrets", source: "user", warningLevel: "sensitive" }),
+    ];
+    const { choices, warnings } = sandboxChoices({
+      selected: ["secrets", "gone"],
+      inherited: ["command"],
+      catalog,
+      switchOwned: new Set(["network"]),
+      template: false,
+    });
+    expect(choices.map(({ key, group, on, locked }) => [key, group, on, !!locked])).toEqual([
+      ["command", "From command", true, true],
+      ["shared", "Required by selected presets", true, true],
+      ["gone", "Added by this agent", true, false],
+      ["secrets", "Added by this agent", true, false],
+      ["cache", "Available additions", false, false],
+    ]);
+    expect(choices.find((choice) => choice.key === "gone")).toMatchObject({ label: "gone (missing)", warn: true });
+    expect(choices.find((choice) => choice.key === "cache")).toMatchObject({ tip: "Build cache", warn: false });
+    expect(warnings).toEqual([
+      "Sensitive access via secrets: Access declared by this preset.",
+      "Host control via global: Can control host terminals through the daemon's tmux socket.",
+    ]);
+    const owned = sandboxChoices({
+      selected: ["network"],
+      inherited: [],
+      catalog,
+      switchOwned: new Set(["network"]),
+      template: true,
+    }).choices.find((choice) => choice.key === "network");
+    expect(owned).toMatchObject({ label: "network (ignored: use the Access switches)", group: "Added by template" });
+  });
+
+  it("copies an errand's launch settings, as it has no saved config to load", () => {
+    const errand = create(SessionViewSchema, {
+      name: "errand",
+      project: "web",
+      worktree: "fix",
+      ephemeral: true,
+      launch: { command: "agent", args: "--fast", sandbox: ["cache"], autostart: true, initialPrompt: "Go" },
+    });
+    expect(errandDraft(errand)).toMatchObject({
+      project: "web",
+      worktree: "fix",
+      command: "agent",
+      args: "--fast",
+      sandbox: ["cache"],
+      autostart: true,
+      initialPrompt: "Go",
+    });
+    expect(errandDraft(errand).name).toBeUndefined();
   });
 });
 

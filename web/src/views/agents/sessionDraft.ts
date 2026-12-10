@@ -1,8 +1,17 @@
 //! Agent form parsing and portable template snapshots.
 
 import type { SessionDraft } from "../../app/services/sessions";
-import type { AgentTemplate, CommandPreset, SandboxPreset } from "../../protocol/gen/slopworld_pb";
+import type {
+  AgentTemplate,
+  AgentTemplateDefaults,
+  CommandPreset,
+  SandboxPreset,
+  SessionLaunchView,
+  SessionView,
+} from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
+import type { Choice } from "../../ui/kit/Selector";
+import { presetWarning } from "../settings/presetWarnings";
 
 export const limitFields = {
   memoryMb: "Memory (MiB)",
@@ -56,23 +65,32 @@ export function parseDns(text: string): string[] {
   return servers;
 }
 
-export function templateSettings(template?: AgentTemplate): SessionDraft {
-  const defaults = template?.defaults;
+/** The launch settings a template's defaults and a session's launch view share. */
+function launchSettings(launch: AgentTemplateDefaults | SessionLaunchView | undefined): SessionDraft {
   return {
-    command: defaults?.command,
-    cmd: defaults?.cmd,
-    args: defaults?.args,
-    sandbox: defaults?.sandbox ?? [],
-    network: defaults?.network,
-    dns: defaults?.dns,
-    limits: defaults?.limits,
-    workers: defaults?.workers,
-    permissions: defaults?.permissions,
-    autostart: defaults?.autostart,
-    autoResume: defaults?.autoResume,
-    persistentTmp: defaults?.persistentTmp,
-    initialPrompt: defaults?.initialPrompt,
+    command: launch?.command,
+    cmd: launch?.cmd,
+    args: launch?.args,
+    sandbox: launch?.sandbox ?? [],
+    network: launch?.network,
+    dns: launch?.dns,
+    limits: launch?.limits,
+    workers: launch?.workers,
+    permissions: launch?.permissions,
+    autostart: launch?.autostart,
+    autoResume: launch?.autoResume,
+    persistentTmp: launch?.persistentTmp,
+    initialPrompt: launch?.initialPrompt,
   };
+}
+
+export function templateSettings(template?: AgentTemplate): SessionDraft {
+  return launchSettings(template?.defaults);
+}
+
+/** An errand has a launch view but no saved configuration: duplicating it starts from the view. */
+export function errandDraft(source: SessionView): SessionDraft {
+  return { project: source.project, worktree: source.worktree, ...launchSettings(source.launch) };
 }
 
 /**
@@ -134,5 +152,65 @@ export function templateRequest(
       persistentTmp: draft.persistentTmp,
       initialPrompt: draft.initialPrompt,
     },
+  };
+}
+
+/**
+ * The agent form's preset checklist: presets from the command and those they require
+ * (fixed), this agent's or template's own additions, then the custom presets on offer.
+ * Built-in presets are reached through the Access switches and app presets instead.
+ */
+export function sandboxChoices(input: {
+  /** The presets this agent or template adds. */
+  selected: readonly string[];
+  /** The presets its command brings. */
+  inherited: readonly string[];
+  catalog: readonly SandboxPreset[];
+  /** Presets an Access switch controls; choosing one here has no effect. */
+  switchOwned: ReadonlySet<string>;
+  template: boolean;
+}): { choices: Choice[]; warnings: string[] } {
+  const { selected, inherited, catalog } = input;
+  const required = sandboxDependencies([...inherited, ...selected], catalog);
+  const definitions = new Map(catalog.map((preset) => [preset.name, preset]));
+  const system = (name: string) => definitions.get(name)?.source === "system";
+  const names = [...new Set([...inherited, ...selected, ...required, ...definitions.keys()])]
+    .filter((name): name is string => !!name && name !== "global")
+    .sort((a, b) => Number(system(b)) - Number(system(a)) || a.localeCompare(b, undefined, { sensitivity: "base" }));
+  const groups = {
+    command: [] as Choice[],
+    required: [] as Choice[],
+    added: [] as Choice[],
+    available: [] as Choice[],
+  };
+  for (const name of names) {
+    const definition = definitions.get(name);
+    const warning = definition && presetWarning(definition, catalog);
+    const label = input.switchOwned.has(name)
+      ? `${name} (ignored: use the Access switches)`
+      : definition
+        ? name
+        : `${name} (missing)`;
+    const base = {
+      key: name,
+      label,
+      tip: [warning?.details, definition?.description].filter(Boolean).join("\n"),
+      warn: !definition || !!warning?.tone,
+    };
+    if (inherited.includes(name)) groups.command.push({ ...base, group: "From command", locked: true, on: true });
+    else if (required.has(name) && !selected.includes(name))
+      groups.required.push({ ...base, group: "Required by selected presets", locked: true, on: true });
+    if (selected.includes(name))
+      groups.added.push({ ...base, group: input.template ? "Added by template" : "Added by this agent", on: true });
+    else if (!inherited.includes(name) && !required.has(name) && definition?.source === "user")
+      groups.available.push({ ...base, group: "Available additions", on: false });
+  }
+  const warnings = [...inherited, ...selected, "global"].flatMap((name) => {
+    const definition = definitions.get(name);
+    return definition ? presetWarning(definition, catalog).details.split("\n").filter(Boolean) : [];
+  });
+  return {
+    choices: [...groups.command, ...groups.required, ...groups.added, ...groups.available],
+    warnings: [...new Set(warnings)],
   };
 }

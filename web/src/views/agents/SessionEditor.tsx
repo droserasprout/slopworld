@@ -4,7 +4,13 @@ import { createSignal, For, Match, onSettled, Show, Switch, untrack } from "soli
 import { useApp } from "../../app/context";
 import { requireConnection } from "../../app/services/connection";
 import type { SessionDraft } from "../../app/services/sessions";
-import type { AgentTemplate, CommandPreset, SessionView } from "../../protocol/gen/slopworld_pb";
+import type {
+  AgentTemplate,
+  CommandPreset,
+  ProfileApp,
+  ProfilesReply,
+  SessionView,
+} from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { sessionNameError } from "../../sidebar/agents/agentModel";
 import { copyName } from "../../ui/kit/copyName";
@@ -12,7 +18,7 @@ import { Button, Checkbox, Field, Select, Status, TextArea, TextInput } from "..
 import { openDialog } from "../../ui/kit/overlay";
 import { confirmSubmission, promptText } from "../../ui/kit/prompts";
 import { useDaemonRequest } from "../../ui/kit/request";
-import { type Choice, ChoiceList, Selector, type SelectorOption, TabbedForm } from "../../ui/kit/Selector";
+import { ChoiceList, Selector, type SelectorOption, TabbedForm } from "../../ui/kit/Selector";
 import { useSubmission } from "../../ui/kit/submission";
 import { useValue } from "../../ui/reactive";
 import { editProject } from "../projects/ProjectEditor";
@@ -20,16 +26,17 @@ import { daemonSettings } from "../settings/ConfigPage";
 import { ResetControl } from "../settings/controls";
 import { MissingProfile, useProfiles } from "../settings/pages/profiles";
 import { hostControlPresets, SwitchHelpButton, switchGroups, switchOwned } from "../settings/pages/sandboxAccess";
-import { presetWarning } from "../settings/presetWarnings";
 import { AgentPermissionsForm } from "./AgentPermissionsForm";
 import { ProjectField, ProjectMounts, useResource, WorktreeField } from "./forms";
 import {
+  errandDraft,
   launchCommand,
   limitFields,
   limitKeys,
   limitText,
   parseDns,
   parseLimits,
+  sandboxChoices,
   sandboxDependencies,
   templateRequest,
   templateSettings,
@@ -54,27 +61,35 @@ const flags = [
   { key: "persistentTmp", label: "Persistent /tmp" },
 ] as const;
 
+/**
+ * What the form edits: an agent (new, from a template, edited or duplicated), a
+ * template, or only a worker's permissions, which is an edited agent that is a worker.
+ */
+type Kind = "agent" | "template" | "worker";
+
 type FormOptions = {
+  kind: Exclude<Kind, "worker">;
   source?: SessionView;
   mode?: EditorMode;
   template?: AgentTemplate;
-  recipe?: boolean;
+  /** A template opened as a copy. */
   copy?: boolean;
 };
 
 export function openSessionEditor(source?: SessionView, mode: EditorMode = "edit"): void {
   openEditor(source ? (mode === "duplicate" ? `Copy of '${source.name}'` : `Edit '${source.name}'`) : "New agent", {
+    kind: "agent",
     source,
     mode,
   });
 }
 
 export function openAgentFromTemplate(template: AgentTemplate): void {
-  openEditor("New agent", { template });
+  openEditor("New agent", { kind: "agent", template });
 }
 
 export function openTemplateEditor(template?: AgentTemplate, copy = false): void {
-  openEditor(template?.version && !copy ? "Edit template" : "New template", { template, recipe: true, copy });
+  openEditor(template?.version && !copy ? "Edit template" : "New template", { kind: "template", template, copy });
 }
 
 function openEditor(title: string, options: FormOptions): void {
@@ -85,7 +100,8 @@ function SessionEditor(props: FormOptions & { close: () => void }) {
   const app = useApp();
   const loader = useSubmission();
   const source = props.source;
-  const worker = source?.worker?.enabled && props.mode !== "duplicate";
+  const kind: Kind =
+    props.kind === "agent" && source?.worker?.enabled && props.mode !== "duplicate" ? "worker" : props.kind;
   const template = props.template;
   const initialName =
     props.copy && template
@@ -99,36 +115,16 @@ function SessionEditor(props: FormOptions & { close: () => void }) {
     !source
       ? {
           ...templateSettings(template),
-          name: props.recipe ? initialName : "",
+          name: kind === "template" ? initialName : "",
         }
-      : worker
+      : kind === "worker"
         ? { workers: source.launch?.workers, permissions: source.launch?.permissions }
         : null,
   );
   onSettled(() => {
-    if (!source || worker) return;
-    // Errands have a launch view but no saved config to load.
-    const load = async (): Promise<SessionDraft> => {
-      if (props.mode !== "duplicate" || !source.ephemeral) return app.services.sessions.loadDraft(source);
-      const launch = source.launch;
-      return {
-        project: source.project,
-        worktree: source.worktree,
-        command: launch?.command,
-        cmd: launch?.cmd,
-        args: launch?.args,
-        sandbox: launch?.sandbox,
-        network: launch?.network,
-        dns: launch?.dns,
-        workers: launch?.workers,
-        permissions: launch?.permissions,
-        limits: launch?.limits,
-        autostart: launch?.autostart,
-        autoResume: launch?.autoResume,
-        persistentTmp: launch?.persistentTmp,
-        initialPrompt: launch?.initialPrompt,
-      };
-    };
+    if (!source || kind === "worker") return;
+    const load = async (): Promise<SessionDraft> =>
+      props.mode === "duplicate" && source.ephemeral ? errandDraft(source) : app.services.sessions.loadDraft(source);
     void loader.run(load, (saved) => {
       setInitial(
         props.mode === "duplicate"
@@ -151,12 +147,12 @@ function SessionEditor(props: FormOptions & { close: () => void }) {
   });
   return (
     <Show when={initial()} fallback={<Status busy={loader.busy()} error={loader.error()} />}>
-      {(draft) => <SessionForm {...props} initial={draft()} worker={!!worker} />}
+      {(draft) => <SessionForm {...props} kind={kind} initial={draft()} />}
     </Show>
   );
 }
 
-function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boolean; close: () => void }) {
+function SessionForm(props: Omit<FormOptions, "kind"> & { kind: Kind; initial: SessionDraft; close: () => void }) {
   const app = useApp();
   const { launchCatalog, library, boards, sessions } = app.services;
   const templates = useResource(launchCatalog.templates);
@@ -170,28 +166,23 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
   const generation = app.hub.generation;
   // The form owns its draft from here on; the loaded value seeds it once.
   const initial = untrack(() => props.initial);
-  const [tab, setTab] = createSignal<(typeof tabs)[number]["key"]>(
-    untrack(() => props.worker) ? "permissions" : "general",
-  );
+  const kind = untrack(() => props.kind);
+  const isTemplate = kind === "template";
+  const isWorker = kind === "worker";
+  const [tab, setTab] = createSignal<(typeof tabs)[number]["key"]>(isWorker ? "permissions" : "general");
   const [draft, setDraft] = createSignal(initial);
   const [dnsText, setDnsText] = createSignal(initial.dns?.servers?.join(", ") ?? "");
   const [limits, setLimits] = createSignal(limitText(initial.limits));
   const [description, setDescription] = createSignal(props.template?.description ?? "");
   const [version, setVersion] = createSignal(props.copy ? 0n : (props.template?.version ?? 0n));
   const save = useSubmission();
-  const editing = props.source && props.mode === "edit";
-  const nameError = () => (props.recipe || props.worker ? null : sessionNameError(draft().name?.trim() ?? ""));
+  const editing = kind === "agent" && props.source && props.mode === "edit";
+  const nameError = () => (kind === "agent" ? sessionNameError(draft().name?.trim() ?? "") : null);
   // A new agent starts at once; it cannot without its profile, which the form offers to create.
   const profileMissing = () =>
-    !editing &&
-    !props.recipe &&
-    !!profiles.value() &&
-    profileApps().some(
-      (entry) =>
-        !profiles.value()?.profiles.some((profile) => profile.app === entry.name && profile.name === profileName()),
-    );
+    !editing && kind === "agent" && missingProfiles(profileApps(), profiles.value(), profileName()).length > 0;
   const canSave = () =>
-    !save.busy() && !nameError() && !profileMissing() && (!props.worker || !!props.source?.worker?.parentBound);
+    !save.busy() && !nameError() && !profileMissing() && (!isWorker || !!props.source?.worker?.parentBound);
 
   const patch = (update: Partial<SessionDraft>) => setDraft((current) => ({ ...current, ...update }));
   const sandboxCatalog = () => presets()?.presets ?? [];
@@ -260,67 +251,20 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
       return `If blank, the daemon runs '${preset.cmd}'.${sandbox}`;
     }
     if (draft().cmd?.trim()) return "This custom command does not use an app preset or its sandbox settings.";
-    if (props.recipe) return "If blank, a new agent uses the destination daemon's default command.";
+    if (isTemplate) return "If blank, a new agent uses the destination daemon's default command.";
     const agent = editing ? props.source?.launch?.agent : undefined;
     return agent
       ? `If blank, the daemon runs its default agent ('${agent}').`
       : "If blank, the daemon runs its default agent.";
   };
-  const sandboxChoices = () => {
-    const selected = draft().sandbox ?? [];
-    const inherited = selectedCommand()?.sandbox ?? [];
-    const catalog = sandboxCatalog();
-    const required = sandboxDependencies([...inherited, ...selected], catalog);
-    const definitions = new Map(catalog.map((preset) => [preset.name, preset]));
-    const names = [...new Set([...inherited, ...selected, ...required, ...definitions.keys()])]
-      .filter((name): name is string => !!name && name !== "global")
-      .sort(
-        (a, b) =>
-          Number(definitions.get(b)?.source === "system") - Number(definitions.get(a)?.source === "system") ||
-          a.localeCompare(b, undefined, { sensitivity: "base" }),
-      );
-    const fromCommand: Choice[] = [];
-    const dependencies: Choice[] = [];
-    const additions: Choice[] = [];
-    const available: Choice[] = [];
-    for (const name of names) {
-      const definition = definitions.get(name);
-      const warning = definition && presetWarning(definition, catalog);
-      const switchControlled = owned().has(name);
-      const base = {
-        key: name,
-        label: switchControlled
-          ? `${name} (ignored: use the Access switches)`
-          : definition
-            ? name
-            : `${name} (missing)`,
-        tip: [warning?.details, definition?.description].filter(Boolean).join("\n"),
-        warn: !definition || !!warning?.tone,
-      };
-      if (inherited.includes(name)) fromCommand.push({ ...base, group: "From command", locked: true, on: true });
-      else if (required.has(name) && !selected.includes(name)) {
-        dependencies.push({ ...base, group: "Required by selected presets", locked: true, on: true });
-      }
-      if (selected.includes(name))
-        additions.push({
-          ...base,
-          group: props.recipe ? "Added by template" : "Added by this agent",
-          on: true,
-        });
-      // Built-in presets are reached through the switches and app presets; only custom ones are offered.
-      else if (!inherited.includes(name) && !required.has(name) && definition?.source === "user")
-        available.push({ ...base, group: "Available additions", on: false });
-    }
-    const warnings = [
-      ...new Set(
-        [...inherited, ...selected, "global"].flatMap((name) => {
-          const definition = definitions.get(name);
-          return definition ? presetWarning(definition, catalog).details.split("\n").filter(Boolean) : [];
-        }),
-      ),
-    ];
-    return { choices: [...fromCommand, ...dependencies, ...additions, ...available], warnings };
-  };
+  const presetChoices = () =>
+    sandboxChoices({
+      selected: draft().sandbox ?? [],
+      inherited: selectedCommand()?.sandbox ?? [],
+      catalog: sandboxCatalog(),
+      switchOwned: owned(),
+      template: isTemplate,
+    });
   const body = (): SessionDraft => ({
     ...draft(),
     name: draft().name?.trim(),
@@ -329,7 +273,7 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
   });
   const recipe = () => templateRequest(body(), description(), version(), selectedCommand(), sandboxCatalog());
   const previewBody = (): RequestOf<"settingsPreview", "POST"> =>
-    props.recipe
+    isTemplate
       ? { recipe: true, template: recipe() }
       : { existing: editing ? props.source?.name : undefined, session: body(), template: props.template };
 
@@ -361,13 +305,13 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
     void save.run(async () => {
       requireConnection(app.hub, generation);
       const source = props.source;
-      if (props.worker && source) {
+      if (isWorker && source) {
         await sessions.savePermissions(source, {
           taskId: source.worker?.taskId,
           permissions: draft().permissions ?? {},
           workers: draft().workers ?? {},
         });
-      } else if (props.recipe) {
+      } else if (isTemplate) {
         if (!draft().name?.trim()) throw new Error("Enter a template name.");
         await launchCatalog.saveTemplate(recipe(), version() ? props.template?.name : undefined);
       } else {
@@ -409,17 +353,17 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
   return (
     <form class="agent-form" aria-busy={save.busy() ? "true" : "false"} onSubmit={submit}>
       <TabbedForm
-        tabs={props.worker ? [tabs[3]] : tabs}
+        tabs={isWorker ? [tabs[3]] : tabs}
         active={tab}
         onSelect={setTab}
         footer={
           <>
-            <Show when={props.recipe && version() !== 0n}>
+            <Show when={isTemplate && version() !== 0n}>
               <Button disabled={save.busy()} onClick={reload}>
                 Reload
               </Button>
             </Show>
-            <Show when={editing && !props.worker && props.source}>
+            <Show when={editing && props.source}>
               {(source) => (
                 <>
                   <Button kind="danger" disabled={save.busy()} onClick={() => reset(source())}>
@@ -443,14 +387,14 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
         <fieldset class="agent-fields" disabled={save.busy()}>
           <Switch>
             <Match when={tab() === "general"}>
-              <Show when={props.template && !props.recipe}>
+              <Show when={props.template && !isTemplate}>
                 <Status>Template: {props.template?.name}. This agent copies its settings once.</Status>
               </Show>
-              <Field label={props.recipe ? "Template name" : "Name"} error={nameError()}>
+              <Field label={isTemplate ? "Template name" : "Name"} error={nameError()}>
                 <TextInput value={draft().name} onInput={(name) => patch({ name })} />
               </Field>
               <Show
-                when={props.recipe}
+                when={isTemplate}
                 fallback={
                   <>
                     <ProjectField
@@ -490,49 +434,13 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
                 />
               </Field>
               <Show when={profileApps().length > 0}>
-                {(() => {
-                  const known = (app: string) =>
-                    profiles.value()?.profiles.filter((profile) => profile.app === app) ?? [];
-                  const missingApps = () =>
-                    profiles.value()
-                      ? profileApps().filter((entry) => !known(entry.name).some((p) => p.name === profileName()))
-                      : [];
-                  const describe = (name: string) => {
-                    const found = profileApps().map((entry) => ({
-                      entry,
-                      profile: known(entry.name).find((profile) => profile.name === name),
-                    }));
-                    const missing = found.filter((item) => !item.profile);
-                    if (missing.length === found.length) return `${name} (does not exist)`;
-                    if (missing.length)
-                      return `${name} (no ${missing.map((item) => item.entry.label).join(" or ")} profile)`;
-                    return found.every((item) => item.profile?.loggedIn) ? name : `${name} (not logged in)`;
-                  };
-                  return (
-                    <>
-                      <Field
-                        label={`${profileApps()
-                          .map((entry) => entry.label)
-                          .join(" and ")} profile`}
-                        hint="Its settings, login, hooks and MCP servers. Manage profiles in Settings › Storage."
-                        error={profiles.error()}
-                      >
-                        <Select
-                          value={profileName}
-                          onChange={(profile) => patch({ profile })}
-                          options={[
-                            ...new Set([
-                              profiles.value()?.defaultName ?? "default",
-                              ...profileApps().flatMap((entry) => known(entry.name).map((profile) => profile.name)),
-                              profileName(),
-                            ]),
-                          ].map((name) => ({ value: name, label: describe(name) }))}
-                        />
-                      </Field>
-                      <For each={missingApps()}>{(entry) => <MissingProfile app={entry} name={profileName()} />}</For>
-                    </>
-                  );
-                })()}
+                <ProfileField
+                  apps={profileApps()}
+                  name={profileName()}
+                  profiles={profiles.value()}
+                  error={profiles.error()}
+                  onChange={(profile) => patch({ profile })}
+                />
               </Show>
               <Field label="Command line override" hint={commandNote()}>
                 <TextInput value={draft().cmd} onInput={(cmd) => patch({ cmd })} monospace />
@@ -543,7 +451,7 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
               <For each={flags}>
                 {({ key, label }) => (
                   <Show
-                    when={props.recipe}
+                    when={isTemplate}
                     fallback={
                       <Checkbox
                         label={label}
@@ -638,9 +546,9 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
                 )}
               </For>
               <h3>Presets</h3>
-              <For each={sandboxChoices().warnings}>{(warning) => <Status error={warning} />}</For>
+              <For each={presetChoices().warnings}>{(warning) => <Status error={warning} />}</For>
               <ChoiceList
-                choices={sandboxChoices().choices}
+                choices={presetChoices().choices}
                 empty="No custom presets. Add one in Settings › Sandbox › Presets."
                 onChange={(name, checked) =>
                   patch({
@@ -653,7 +561,7 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
             </Match>
             <Match when={tab() === "limits"}>
               <Show
-                when={props.recipe || capabilities()?.perSessionLimits}
+                when={isTemplate || capabilities()?.perSessionLimits}
                 fallback={
                   <Status>
                     This runtime does not support per-agent limits. Slopcar applies limits to the whole daemon.
@@ -680,7 +588,7 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
                 boards={boardCatalog()?.boards ?? []}
                 boardError={boardError()}
                 templates={templates() ?? []}
-                recipe={!!props.recipe}
+                recipe={isTemplate}
               />
             </Match>
             <Match when={tab() === "preview"}>
@@ -698,6 +606,60 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
         <Status busy={save.busy()} error={save.error()} />
       </div>
     </form>
+  );
+}
+
+/** The apps among `apps` with no profile called `name`; none while the profiles are unknown. */
+function missingProfiles(apps: readonly ProfileApp[], profiles: ProfilesReply | null, name: string): ProfileApp[] {
+  if (!profiles) return [];
+  return apps.filter(
+    (entry) => !profiles.profiles.some((profile) => profile.app === entry.name && profile.name === name),
+  );
+}
+
+/** The profile the agent's apps read their configuration from, offering to create a missing one. */
+function ProfileField(props: {
+  apps: readonly ProfileApp[];
+  name: string;
+  profiles: ProfilesReply | null;
+  error: string | null;
+  onChange: (name: string) => void;
+}) {
+  const known = (app: string) => props.profiles?.profiles.filter((profile) => profile.app === app) ?? [];
+  const describe = (name: string) => {
+    const found = props.apps.map((entry) => ({
+      entry,
+      profile: known(entry.name).find((profile) => profile.name === name),
+    }));
+    const missing = found.filter((item) => !item.profile);
+    if (missing.length === found.length) return `${name} (does not exist)`;
+    if (missing.length) return `${name} (no ${missing.map((item) => item.entry.label).join(" or ")} profile)`;
+    return found.every((item) => item.profile?.loggedIn) ? name : `${name} (not logged in)`;
+  };
+  const names = () => [
+    ...new Set([
+      props.profiles?.defaultName ?? "default",
+      ...props.apps.flatMap((entry) => known(entry.name).map((profile) => profile.name)),
+      props.name,
+    ]),
+  ];
+  return (
+    <>
+      <Field
+        label={`${props.apps.map((entry) => entry.label).join(" and ")} profile`}
+        hint="Its settings, login, hooks and MCP servers. Manage profiles in Settings › Storage."
+        error={props.error}
+      >
+        <Select
+          value={() => props.name}
+          onChange={props.onChange}
+          options={names().map((name) => ({ value: name, label: describe(name) }))}
+        />
+      </Field>
+      <For each={missingProfiles(props.apps, props.profiles, props.name)}>
+        {(entry) => <MissingProfile app={entry} name={props.name} />}
+      </For>
+    </>
   );
 }
 
