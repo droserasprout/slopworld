@@ -9,6 +9,7 @@ mod exec;
 pub(crate) mod mutation;
 mod parent;
 pub(crate) mod patch;
+mod untracked;
 
 pub use parent::Parent;
 
@@ -68,7 +69,6 @@ struct Counts {
 /// Enough for any working tree a person is actually reading. Past it the tree is not a tree
 /// any more, and a `git status` that long is a build directory somebody forgot to ignore.
 const LIMIT: usize = 2000;
-const NO_INDEX_CONCURRENCY: usize = 4;
 // The sidebar asks about every visible project at once. Share the expensive count budget
 // across repositories while leaving status-only reads free to deliver paths immediately.
 static NUMSTAT_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
@@ -391,7 +391,7 @@ async fn branch(root: &Path) -> String {
 /// Lines added and deleted per path, staged and unstaged together - `HEAD` is the comparison
 /// a reader means by "what has changed here". A repository with no commit has no `HEAD` to
 /// compare against, and the fallback is the index. Untracked paths have no blob for that
-/// comparison, so each gets the same no-index reading used by the diff pane. In an unborn
+/// comparison, so each gets the same no-index reading used by the diff pane ([`untracked`]). In an unborn
 /// repository, staged additions also need the no-index reading so later worktree edits are not
 /// lost behind the cached version.
 #[expect(
@@ -482,21 +482,9 @@ async fn numstat(root: &Path, rows: &[StatusRow]) -> Counts {
         .filter(|path| !path.ends_with('/') && !is_directory(root, path))
         .cloned()
         .collect::<Vec<_>>();
-    crate::perf::count("git-no-index-files", untracked.len() as u64);
-    let no_index = stream::iter(untracked.into_iter().map(|path| async move {
-        let count = no_index_numstat(root, &path).await;
-        (path, count)
-    }))
-    .buffer_unordered(NO_INDEX_CONCURRENCY)
-    .collect::<Vec<_>>()
-    .await;
-    for (path, count) in no_index {
-        if let Some(count) = count {
-            counts.insert(path, count);
-        } else {
-            complete = false;
-        }
-    }
+    let untracked = untracked::count(root, untracked).await;
+    complete &= untracked.complete;
+    counts.extend(untracked.by_path);
 
     Counts {
         by_path: counts,
