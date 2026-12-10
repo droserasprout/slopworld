@@ -389,7 +389,15 @@ export class GitService {
   }
 
   #set(scope: BrowseScope, patch: Partial<GitRepo>): GitRepo {
-    const next = { ...this.get(scope), ...patch, scope };
+    const previous = this.get(scope);
+    // Keep unchanged rows the same objects: the tree is keyed by node, and rebuilding every
+    // row of a large checkout on each poll stalls the page (typing included).
+    if (patch.sections) patch = { ...patch, sections: reuseNodes(previous.sections, patch.sections) };
+    if (patch.parent?.section && previous.parent?.section) {
+      const section = reuseNode(previous.parent.section, patch.parent.section);
+      patch = { ...patch, parent: { ...patch.parent, section } };
+    }
+    const next = { ...previous, ...patch, scope };
     const repos = new Map(this.repos.get());
     repos.set(scope.key, next);
     this.repos.set(repos);
@@ -558,4 +566,36 @@ function withCounts(node: GitNode, lookup: (rel: string, untracked: boolean) => 
     copy.deleted = file.deleted === undefined ? -1 : Number(file.deleted);
   }
   return copy;
+}
+
+/** `next`, sharing every node of `previous` that is equal to its counterpart. */
+function reuseNodes(previous: readonly GitNode[], next: readonly GitNode[]): readonly GitNode[] {
+  if (previous === next) return previous;
+  const byKey = new Map(previous.map((node) => [nodeKey(node), node]));
+  const kept = next.map((node) => {
+    const old = byKey.get(nodeKey(node));
+    return old ? reuseNode(old, node) : node;
+  });
+  return kept.length === previous.length && kept.every((node, i) => node === previous[i]) ? previous : kept;
+}
+
+/** `previous` when `next` shows the same thing; otherwise `next` with equal descendants shared. */
+function reuseNode(previous: GitNode, next: GitNode): GitNode {
+  if (previous === next) return previous;
+  const kids = reuseNodes(previous.kids, next.kids);
+  const same =
+    kids === previous.kids &&
+    previous.name === next.name &&
+    previous.rel === next.rel &&
+    previous.staged === next.staged &&
+    previous.committed === next.committed &&
+    previous.section === next.section &&
+    previous.directory === next.directory &&
+    previous.depth === next.depth &&
+    previous.status.pair === next.status.pair &&
+    previous.source === next.source &&
+    previous.added === next.added &&
+    previous.deleted === next.deleted;
+  if (same) return previous;
+  return kids === next.kids ? next : { ...next, kids: kids as GitNode[] };
 }

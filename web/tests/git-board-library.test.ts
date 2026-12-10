@@ -229,6 +229,45 @@ describe("Git changes", () => {
     hub.stop();
   });
 
+  it("keeps unchanged rows the same objects across polls, replacing only what changed", async () => {
+    let edited = false;
+    const hub = await connect((_method, url) => {
+      const counts = !url.includes("counts=false");
+      const files = [
+        { path: "a/one.txt", status: " M", added: 1n, deleted: 0n },
+        { path: "a/two.txt", status: " M", added: edited ? 9n : 2n, deleted: 0n },
+        { path: "b/three.txt", status: "??", added: 3n, deleted: 0n },
+      ].map(({ added, deleted, ...file }) => create(GitFileSchema, counts ? { ...file, added, deleted } : file));
+      return toBinary(
+        GitResultSchema,
+        create(GitResultSchema, { repo: true, root: "/demo", changed: 3n, files, countsComplete: counts }),
+      );
+    });
+    const projects = {
+      current: (current: BrowseScope) => current,
+      scopes: new Value([scope]),
+      selected: new Value([scope]),
+    } as unknown as ProjectsService;
+    const service = new GitService(hub, projects);
+    await service.fetch(scope);
+    await vi.waitFor(() => expect(service.get(scope).countsComplete).toBe(true));
+    const first = service.get(scope).sections;
+    await service.fetch(scope);
+    await vi.waitFor(() => expect(service.get(scope).countsComplete).toBe(true));
+    expect(service.get(scope).sections).toBe(first);
+
+    edited = true;
+    await service.fetch(scope);
+    await vi.waitFor(() => expect(service.get(scope).sections[0]!.kids[0]!.kids[1]!.added).toBe(9));
+    const [unstaged] = service.get(scope).sections;
+    const [a, b] = unstaged!.kids;
+    expect(unstaged).not.toBe(first[0]);
+    expect(a).not.toBe(first[0]!.kids[0]);
+    expect(a!.kids[0]).toBe(first[0]!.kids[0]!.kids[0]);
+    expect(b).toBe(first[0]!.kids[1]);
+    hub.stop();
+  });
+
   it("drops a status reply from a replaced connection, and the next poll reads again", async () => {
     const old = deferred<Uint8Array>();
     let reads = 0;
