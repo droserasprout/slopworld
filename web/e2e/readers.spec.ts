@@ -258,3 +258,28 @@ test("a file over the read limit opens as its head, read-only", async ({ page })
   await expect(editor).toHaveAttribute("contenteditable", "false");
   await expect(visible.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
 });
+
+test("Files and readers follow the disk without polling it", async ({ page }) => {
+  const docs = join(dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!), "docs");
+  const added = join(docs, "added.md");
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname === "/api/browse" || pathname === "/api/files/stat") reads.push(pathname);
+  });
+  await openDoc(page, "live.md");
+  // The reader's first check comes within five seconds and arms its watch.
+  await page.waitForTimeout(8_000);
+  reads.length = 0;
+  await page.waitForTimeout(8_000);
+  expect(reads).toEqual([]);
+  const row = page.getByRole("region", { name: "Files" }).locator(".browse-row").filter({ hasText: "added.md" });
+  try {
+    await writeFile(added, "# Added\n");
+    await expect(row).toBeVisible({ timeout: 2_000 });
+  } finally {
+    await unlink(added);
+  }
+  await expect(row).toHaveCount(0, { timeout: 4_000 });
+  expect(reads.length).toBeLessThanOrEqual(4);
+});
