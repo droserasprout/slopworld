@@ -69,6 +69,7 @@ impl Tmux {
     pub async fn ensure_server(&self) -> Result<()> {
         if self.server_running().await? {
             self.configure_emoji_widths().await;
+            self.configure_terminal_colors().await;
             self.configure_application_titles().await?;
             return Ok(());
         }
@@ -118,6 +119,7 @@ impl Tmux {
                 .await,
         );
         self.configure_emoji_widths().await;
+        self.configure_terminal_colors().await;
         self.configure_application_titles().await?;
         Ok(())
     }
@@ -143,6 +145,43 @@ impl Tmux {
             .args(["start-server", ";", "set-option", "-s", "exit-empty", "off"])
             .status()
             .await
+    }
+
+    /// Answer programs that query the terminal's colors with `colors`, and tell those that
+    /// asked to hear of theme changes. A server started later takes them too.
+    pub(crate) async fn set_terminal_colors(&self, colors: TerminalColors) {
+        {
+            let mut current = self.terminal_colors.lock().await;
+            if *current == Some(colors) {
+                return;
+            }
+            *current = Some(colors);
+        }
+        if matches!(self.server_running().await, Ok(true)) {
+            self.configure_terminal_colors().await;
+        }
+    }
+
+    /// Control clients have no colors of their own, so tmux would report black; it answers
+    /// from the window style instead.
+    async fn configure_terminal_colors(&self) {
+        // Held through the command, so an older report never lands after a newer one.
+        let current = self.terminal_colors.lock().await;
+        let Some(colors) = *current else {
+            return;
+        };
+        let hex = |[r, g, b]: [u8; 3]| format!("#{r:02x}{g:02x}{b:02x}");
+        let style = format!(
+            "fg={},bg={}",
+            hex(colors.foreground),
+            hex(colors.background)
+        );
+        if let Err(error) = self
+            .run(&["set-option", "-wg", "window-style", &style])
+            .await
+        {
+            tracing::warn!("cannot set tmux terminal colors: {error:#}");
+        }
     }
 
     async fn configure_emoji_widths(&self) {

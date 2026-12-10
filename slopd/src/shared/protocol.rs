@@ -123,6 +123,8 @@ pub(crate) mod messages {
     pub(crate) const AUDIO: &str = "audio";
     pub(crate) const FOCUS: &str = "focus";
     pub(crate) const DISMISS: &str = "dismiss";
+    pub(crate) const ACK: &str = "ack";
+    pub(crate) const TERMINAL_COLORS: &str = "terminal_colors";
 }
 
 pub(crate) mod enums {

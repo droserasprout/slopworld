@@ -123,7 +123,8 @@ pub(super) async fn dispatch_client_msg(
             | ClientMsg::Scroll(_)
             | ClientMsg::Focus { .. }
             | ClientMsg::Dismiss { .. }
-            | ClientMsg::Ack { .. } => {}
+            | ClientMsg::Ack { .. }
+            | ClientMsg::TerminalColors(_) => {}
             ClientMsg::Mouse(req) => handle_mouse(req, m, cap).await,
             ClientMsg::Paste(req) => handle_paste(req, m, cap, tx).await,
             ClientMsg::PastePrompt(req) => handle_prompt(req, m, cap, tx).await,
@@ -181,6 +182,11 @@ async fn handle_connection_msg(
             }
         }
         ClientMsg::Ack { messages } => tx.window.ack(messages),
+        ClientMsg::TerminalColors(colors) => {
+            if cap.may_create() {
+                m.sessions.tmux.set_terminal_colors(colors).await;
+            }
+        }
         other => return Err(other),
     }
     Ok(())

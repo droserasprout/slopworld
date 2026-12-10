@@ -7,6 +7,7 @@ import { type AppContext, AppCtx, installApp } from "./app/context";
 import { watchLayoutRedraw } from "./app/layoutRedraw";
 import { bindNotifications } from "./app/notifications";
 import { createServices } from "./app/services";
+import { bindTerminalColors } from "./app/terminalColors";
 import { Hub } from "./hub/hub";
 import { guardMiddleClickPaste } from "./platform/clipboard";
 import { suppressNativeContextMenu } from "./platform/contextMenu";
@@ -47,6 +48,7 @@ bindNotifications(app);
 watchReaderFiles(app);
 watchBundleUpdates(() => clientUpdate.set(true));
 applyAppearance(services.preferences);
+bindTerminalColors(app);
 hub.start();
 (globalThis as { slopApp?: AppContext }).slopApp = app;
 

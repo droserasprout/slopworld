@@ -19,6 +19,47 @@ fn mock_tmux(root: &std::path::Path, script: &str) {
 }
 
 #[tokio::test]
+async fn terminal_colors_reach_running_and_later_servers() {
+    let owner = crate::test_support::TmuxSocket::new();
+    let tmux = Tmux::new(&owner.path);
+    let style = async || {
+        let shown = tmux.run(&["show-options", "-wgv", "window-style"]).await;
+        shown.unwrap().trim().to_owned()
+    };
+    let dark = TerminalColors {
+        foreground: [0xd3, 0xcb, 0xb8],
+        background: [0x14, 0x12, 0x0e],
+    };
+    tmux.set_terminal_colors(dark).await;
+    assert!(
+        !tmux.server_running().await.unwrap(),
+        "a report starts no server"
+    );
+
+    tmux.run(&[
+        "-f",
+        "/dev/null",
+        "new-session",
+        "-d",
+        "-s",
+        "fixture",
+        "sleep",
+        "60",
+    ])
+    .await
+    .unwrap();
+    tmux.ensure_server().await.unwrap();
+    assert_eq!(style().await, "fg=#d3cbb8,bg=#14120e");
+
+    tmux.set_terminal_colors(TerminalColors {
+        foreground: [0x58, 0x6e, 0x75],
+        background: [0xfd, 0xf6, 0xe3],
+    })
+    .await;
+    assert_eq!(style().await, "fg=#586e75,bg=#fdf6e3");
+}
+
+#[tokio::test]
 async fn systemd_startup_uses_distinct_units_for_sockets_and_restarts() {
     let Some(root) = isolated_tmux() else {
         return;

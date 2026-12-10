@@ -44,6 +44,13 @@ title source, `pane_title` and window name. Capture reports the marked text whil
 that snapshot still matches, so any later title tmux sees wins; a later title tmux
 can hold removes the mark. A title cleared while no reader is attached is lost on 3.7.
 
+Programs ask the terminal for its colors to pick a light or dark theme. tmux answers
+those queries itself, and control clients have no colors, so it would report black.
+The focused client reports its palette (`web/src/app/terminalColors.ts`), and
+`Tmux::set_terminal_colors` makes it the global `window-style`; tmux answers from that and
+notifies programs that subscribed to theme changes (mode 2031). One answer serves every
+client. The style is never part of captured cells, so each client still draws its own theme.
+
 Every name target is exact (`session_target`, `window_target`, `pane_target`). A bare
 name falls back to a unique prefix once the exact session is gone (a vanished `claude`
 resolves to `claude-2`), and option and hook commands read it first as a window in

@@ -45,6 +45,18 @@ pub(super) fn decode(bytes: &[u8]) -> anyhow::Result<ClientMsg> {
             P::Ack(v) => ClientMsg::Ack {
                 messages: v.messages,
             },
+            P::TerminalColors(v) => {
+                let color = |packed: u32| {
+                    let [0, r, g, b] = packed.to_be_bytes() else {
+                        anyhow::bail!("not a 24-bit color");
+                    };
+                    Ok([r, g, b])
+                };
+                ClientMsg::TerminalColors(crate::tmux::TerminalColors {
+                    foreground: color(v.foreground)?,
+                    background: color(v.background)?,
+                })
+            }
         },
     )
 }

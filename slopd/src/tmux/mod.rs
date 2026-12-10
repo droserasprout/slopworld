@@ -64,12 +64,20 @@ struct RenameTestControls {
     pause: Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>,
 }
 
+/// The colors terminals draw unstyled cells with, as RGB.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TerminalColors {
+    pub foreground: [u8; 3],
+    pub background: [u8; 3],
+}
+
 /// Use a private server socket to keep daemon sessions separate from the user's tmux sessions.
 #[derive(Clone)]
 pub struct Tmux {
     socket: String,
     verbatim_paste: Arc<tokio::sync::OnceCell<bool>>,
     commands: Arc<commands::CommandClient>,
+    terminal_colors: Arc<tokio::sync::Mutex<Option<TerminalColors>>>,
     #[cfg(test)]
     rename_test: Arc<Mutex<RenameTestControls>>,
     #[cfg(test)]
@@ -166,6 +174,7 @@ impl Tmux {
             socket: socket.into(),
             verbatim_paste: Arc::default(),
             commands: Arc::default(),
+            terminal_colors: Arc::default(),
             #[cfg(test)]
             rename_test: Arc::default(),
             #[cfg(test)]

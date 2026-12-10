@@ -42,6 +42,22 @@ fn redraw_preserves_optional_dimensions_and_rejects_overflow() {
 }
 
 #[test]
+fn terminal_colors_are_24_bit() {
+    let colors = |foreground| {
+        command(Payload::TerminalColors(wire::TerminalColorsReq {
+            foreground,
+            background: 0xfdf6e3,
+        }))
+    };
+    assert!(matches!(
+        colors(0x586e75).unwrap(),
+        ClientMsg::TerminalColors(colors)
+            if colors.foreground == [0x58, 0x6e, 0x75] && colors.background == [0xfd, 0xf6, 0xe3]
+    ));
+    assert!(colors(0x0100_0000).is_err());
+}
+
+#[test]
 fn subscriptions_require_names() {
     let name = wire::NameReq {
         row_delta: None,

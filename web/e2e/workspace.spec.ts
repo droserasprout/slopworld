@@ -4,6 +4,7 @@ import { request } from "node:http";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { fromBinary } from "@bufbuild/protobuf";
+import type { AppContext } from "../src/app/context";
 import { ClientMessageSchema } from "../src/protocol/gen/slopworld_pb";
 import { cleaned, expect, type Page, runPaletteCommand, test } from "./fixtures";
 
@@ -213,6 +214,38 @@ test("the gear brings a Settings tab hidden behind a terminal forward instead of
   await expect(page.locator(".settings-view")).toBeVisible();
   await gear.click();
   await expect(page.locator(".settings-view")).toHaveCount(0);
+});
+
+test("a terminal program reads the client's light or dark background", async ({ page }) => {
+  await openShell(page);
+  const input = terminalInput(page);
+  const setMode = (mode: string) =>
+    page.evaluate((value) => {
+      const app = (globalThis as unknown as { slopApp: AppContext }).slopApp;
+      app.services.preferences.set("shared", "colorMode", value);
+    }, mode);
+  // The 24-byte reply to OSC 11, as tmux gives it to the program in the pane.
+  const query = `stty raw -echo; printf '\\033]11;?\\007'; head -c 24 | tr -dc 'a-z0-9:/'; stty sane; echo`;
+  for (const [mode, background] of [
+    ["light", "11rgb:fdfd/f6f6/e3e3"],
+    ["dark", null],
+  ] as const) {
+    await setMode(mode);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", mode);
+    const color = await page
+      .locator(".terminal-canvas")
+      .first()
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+    const hex = color
+      .match(/\d+/g)!
+      .slice(0, 3)
+      .map((part) => Number(part).toString(16).padStart(2, "0").repeat(2))
+      .join("/");
+    if (background) expect(`11rgb:${hex}`).toBe(background);
+    await input.pressSequentially(query);
+    await input.press("Enter");
+    await expectTerminalLine(page, `11rgb:${hex}`);
+  }
 });
 
 test("an open terminal resumes after the daemon restarts", async ({ page }) => {

@@ -321,6 +321,8 @@ pub(crate) enum ClientMsg {
     Ack {
         messages: u64,
     },
+    /// The focused client's default terminal colors.
+    TerminalColors(crate::tmux::TerminalColors),
 }
 
 pub(crate) use crate::music::AudioReq;

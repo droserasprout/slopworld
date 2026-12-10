@@ -570,6 +570,8 @@ websocket:
     - audio
     - focus
     - dismiss
+    - ack
+    - terminal_colors
 
 enums:
   agent_state: [down, working, idle]
