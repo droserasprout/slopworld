@@ -45,7 +45,7 @@ pub(crate) struct Report {
 }
 
 impl Report {
-    fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.armed.is_empty() && self.changed.is_empty() && self.lost.is_empty()
     }
 }
@@ -262,7 +262,7 @@ fn watch_folder(inotify: &Inotify, folder: &str) -> Option<WatchDescriptor> {
 
 /// Network and FUSE mounts (Docker Desktop shares among them) accept watches but stay
 /// silent about changes made on the other side.
-fn reports_changes(folder: &str) -> bool {
+pub(crate) fn reports_changes(folder: &str) -> bool {
     const SILENT: [u32; 8] = [
         0x6969,      // NFS
         0x517b,      // SMB

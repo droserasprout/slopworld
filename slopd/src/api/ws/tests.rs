@@ -2937,6 +2937,7 @@ async fn watched_folders_report_changes_to_clients_that_can_browse() {
             payload: Some(C::Watch(wire::WatchReq {
                 directories: vec![path.clone()],
                 files: Vec::new(),
+                checkouts: Vec::new(),
             })),
         };
         client

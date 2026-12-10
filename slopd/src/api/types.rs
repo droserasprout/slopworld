@@ -330,6 +330,7 @@ pub(crate) enum ClientMsg {
     Watch {
         directories: Vec<String>,
         files: Vec<String>,
+        checkouts: Vec<String>,
     },
 }
 

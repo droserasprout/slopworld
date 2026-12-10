@@ -11,6 +11,7 @@ mod parent;
 pub(crate) mod patch;
 mod stamp;
 mod untracked;
+pub(crate) mod watch;
 
 pub use parent::Parent;
 

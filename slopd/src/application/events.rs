@@ -67,7 +67,8 @@ pub enum Event {
     },
     /// Sent on the socket that asked to watch the paths, never broadcast.
     FilesChanged {
-        report: crate::files::watch::Report,
+        files: crate::files::watch::Report,
+        checkouts: crate::files::watch::Report,
     },
 }
 

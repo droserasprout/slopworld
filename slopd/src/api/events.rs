@@ -108,11 +108,16 @@ impl Event {
                 Self::Attention { pending } => Payload::Attention(wire::Attention {
                     pending: project(pending)?,
                 }),
-                Self::FilesChanged { report } => Payload::FilesChanged(wire::FilesChanged {
-                    armed: report.armed.iter().cloned().collect(),
-                    changed: report.changed.iter().cloned().collect(),
-                    lost: report.lost.iter().cloned().collect(),
-                }),
+                Self::FilesChanged { files, checkouts } => {
+                    Payload::FilesChanged(wire::FilesChanged {
+                        armed: files.armed.iter().cloned().collect(),
+                        changed: files.changed.iter().cloned().collect(),
+                        lost: files.lost.iter().cloned().collect(),
+                        armed_checkouts: checkouts.armed.iter().cloned().collect(),
+                        changed_checkouts: checkouts.changed.iter().cloned().collect(),
+                        lost_checkouts: checkouts.lost.iter().cloned().collect(),
+                    })
+                }
             }),
         })
     }

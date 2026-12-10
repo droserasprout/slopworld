@@ -116,11 +116,8 @@ fn every_event_encodes_its_protobuf_payload() {
         ),
         (
             Event::FilesChanged {
-                report: crate::files::watch::Report {
-                    armed: ["/a".to_owned()].into(),
-                    changed: ["/b".to_owned()].into(),
-                    lost: ["/c".to_owned()].into(),
-                },
+                files: report("/a", "/b", "/c"),
+                checkouts: report("/d", "/e", "/f"),
             },
             "files_changed",
         ),
@@ -158,10 +155,26 @@ fn every_event_encodes_its_protobuf_payload() {
                     (files.armed, files.changed, files.lost),
                     (vec!["/a".into()], vec!["/b".into()], vec!["/c".into()])
                 );
+                assert_eq!(
+                    (
+                        files.armed_checkouts,
+                        files.changed_checkouts,
+                        files.lost_checkouts
+                    ),
+                    (vec!["/d".into()], vec!["/e".into()], vec!["/f".into()])
+                );
                 "files_changed"
             }
         };
         assert_eq!(actual, expected);
+    }
+}
+
+fn report(armed: &str, changed: &str, lost: &str) -> crate::files::watch::Report {
+    crate::files::watch::Report {
+        armed: [armed.to_owned()].into(),
+        changed: [changed.to_owned()].into(),
+        lost: [lost.to_owned()].into(),
     }
 }
 

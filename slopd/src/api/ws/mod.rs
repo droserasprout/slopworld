@@ -467,8 +467,8 @@ impl CommandIntake {
                         }
                         continue;
                     }
-                    if let ClientMsg::Watch { directories, files } = cm {
-                        let request = watch::WatchRequest { directories, files };
+                    if let ClientMsg::Watch { directories, files, checkouts } = cm {
+                        let request = watch::WatchRequest { directories, files, checkouts };
                         self.watcher.request(request, cap, &self.tx);
                         continue;
                     }

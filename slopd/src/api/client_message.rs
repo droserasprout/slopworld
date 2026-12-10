@@ -60,6 +60,7 @@ pub(super) fn decode(bytes: &[u8]) -> anyhow::Result<ClientMsg> {
             P::Watch(v) => ClientMsg::Watch {
                 directories: v.directories,
                 files: v.files,
+                checkouts: v.checkouts,
             },
         },
     )

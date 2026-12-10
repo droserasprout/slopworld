@@ -1189,6 +1189,8 @@ message WatchReq {
   repeated string directories = 1;
   // Reported when the file is written, replaced or removed.
   repeated string files = 2;
+  // Reported when the Git status of the checkout may differ.
+  repeated string checkouts = 3;
 }
 
 // How many daemon messages this socket has handled, counting from its first. Sent only
@@ -1279,6 +1281,9 @@ message FilesChanged {
   repeated string changed = 2;
   // Watched no longer.
   repeated string lost = 3;
+  repeated string armed_checkouts = 4;
+  repeated string changed_checkouts = 5;
+  repeated string lost_checkouts = 6;
 }
 
 // One delivery. `in_app` and `os` are the global channels; `os` is set only on the

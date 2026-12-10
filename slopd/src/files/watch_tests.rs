@@ -188,3 +188,96 @@ fn an_overflowed_queue_reports_every_watched_path() {
     });
     assert_eq!(drain(&mut watches).changed, set(&[dir.path(), &file]));
 }
+
+/// What a client shows of a path: a folder's entries or a file's stamp.
+async fn read(path: &Path, folder: bool) -> String {
+    if folder {
+        match crate::files::browse::list_dir(path, true, true, 500, "", false).await {
+            Ok(listing) => format!("{:?} {:?}", listing.dirs, listing.files),
+            Err(error) => format!("{error}"),
+        }
+    } else {
+        let stat = crate::files::preview::reader_stat(path).await.unwrap();
+        format!("{} {}", stat.is_file, stat.stamp)
+    }
+}
+
+/// A client that reads reported paths, and polls only unwatched ones, must show what one
+/// that polls every path shows.
+#[tokio::test]
+async fn reading_on_reports_matches_polling_through_random_edits() {
+    use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
+    const FOLDERS: [&str; 4] = ["a", "a/b", "c", "c/d"];
+    const FILES: [&str; 3] = ["x", "y", "z"];
+    for seed in 0..20 {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let folders: Vec<String> = FOLDERS.iter().map(|f| text(&root.join(f))).collect();
+        let files: Vec<String> = folders
+            .iter()
+            .flat_map(|folder| FILES.map(|file| format!("{folder}/{file}")))
+            .collect();
+        for folder in &folders {
+            fs::create_dir_all(folder).unwrap();
+        }
+        let mut rng = StdRng::seed_from_u64(seed);
+        let mut watches = FileWatches::new().unwrap();
+        watches.request(folders.clone(), files.clone());
+        let mut notified: HashMap<&String, String> = HashMap::new();
+        let mut watched: HashSet<String> = HashSet::new();
+        let mut log = Vec::new();
+        for step in 0..60 {
+            let folder = folders.choose(&mut rng).unwrap();
+            let path = Path::new(files.choose(&mut rng).unwrap());
+            let other = Path::new(files.choose(&mut rng).unwrap());
+            let kind = rng.gen_range(0..10);
+            log.push(format!(
+                "{kind}: {folder}, {}, {}",
+                path.display(),
+                other.display()
+            ));
+            match kind {
+                0..=2 => drop(fs::write(path, step.to_string())),
+                3 => drop(fs::remove_file(path)),
+                4 => drop(fs::rename(path, other)),
+                // A link to a watched path would hide from its listing while that is missing, and
+                // only the minute read catches that.
+                5 => drop(std::os::unix::fs::symlink("/etc/hostname", path)),
+                6 => drop(fs::create_dir_all(path)),
+                7 => drop(fs::create_dir_all(folder)),
+                8 => drop(fs::remove_dir_all(folder)),
+                _ => drop(fs::rename(folder, root.join("moved"))),
+            }
+            // Folders moved with an ancestor, and files that became symlinks, wait for
+            // the client to repeat its request.
+            if kind == 5 || kind == 9 || rng.gen_bool(0.1) {
+                watches.request(folders.clone(), files.clone());
+            }
+            if kind == 9 {
+                drop(fs::remove_dir_all(root.join("moved")));
+            }
+            let report = drain(&mut watches);
+            watched.extend(report.armed.iter().cloned());
+            for path in &report.lost {
+                watched.remove(path);
+            }
+            for (paths, folder) in [(&folders, true), (&files, false)] {
+                for path in paths {
+                    let reported = [&report.armed, &report.changed, &report.lost]
+                        .iter()
+                        .any(|paths| paths.contains(path));
+                    let polled = read(Path::new(path), folder).await;
+                    if reported || !watched.contains(path) {
+                        notified.insert(path, polled.clone());
+                    }
+                    assert_eq!(
+                        notified.get(path),
+                        Some(&polled),
+                        "seed {seed}, step {step}, {path} after {:#?}",
+                        log.iter().rev().take(5).collect::<Vec<_>>()
+                    );
+                }
+            }
+        }
+    }
+}
