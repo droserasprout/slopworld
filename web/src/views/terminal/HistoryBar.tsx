@@ -1,5 +1,4 @@
-//! Scrollbar over the right edge of a terminal while it shows history
-//!.
+//! Scrollbar over the right edge of a terminal while it shows history.
 //!
 //! It appears only once history is on screen and steals no terminal column: the
 //! narrow thumb is drawn over the last cells and its hit area is wider than it looks.
