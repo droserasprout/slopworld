@@ -126,6 +126,7 @@ async fn drive_socket_commands(
         subs: WsSubs::default(),
         auth_changes: manager.config_authority.auth_changes(),
         scrolls: ScrollReplies::new(),
+        watcher: super::watch::FileWatcher::default(),
     };
     let app = manager.clone();
     let driving = tokio::spawn(async move {
@@ -1263,6 +1264,7 @@ async fn panel_switch_and_unsubscribe_overtake_an_unfinished_history_capture() {
         subs: subs.clone(),
         auth_changes: manager.config_authority.auth_changes(),
         scrolls,
+        watcher: super::watch::FileWatcher::default(),
     };
     let driving = tokio::spawn(async move {
         let (_closed, mut closing) = tokio::sync::watch::channel(false);
@@ -1675,6 +1677,7 @@ async fn deleted_sessions_release_socket_subscriptions_without_unsubscribe() {
         subs: subs.clone(),
         auth_changes: manager.config_authority.auth_changes(),
         scrolls: ScrollReplies::new(),
+        watcher: super::watch::FileWatcher::default(),
     };
     for name in &names {
         intake.tx.set_row_delta(name, true);
@@ -2899,4 +2902,84 @@ async fn dismissing_needs_input_clears_the_bell() {
     )
     .await;
     assert!(!manager.sessions.bell_for_test("a").await);
+}
+
+#[tokio::test]
+async fn watched_folders_report_changes_to_clients_that_can_browse() {
+    use crate::shared::wire::{self, client_message::Payload as C};
+    use futures::SinkExt;
+    use prost::Message as _;
+
+    for (cap, browses) in [(Cap::Root, true), (scoped(&["a"], Level::Rw), false)] {
+        let manager = crate::application::test_application(crate::config::Config::default());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_str().unwrap().to_owned();
+        let (socket, mut client, server) = raw_socket_pair().await;
+        let (tx, rx) = socket.split();
+        let mut intake = CommandIntake {
+            tx: WsTx::new(
+                tx,
+                &manager,
+                &cap,
+                manager.config_authority.root_generation(),
+            ),
+            rx,
+            subs: WsSubs::default(),
+            auth_changes: manager.config_authority.auth_changes(),
+            scrolls: ScrollReplies::new(),
+            watcher: super::watch::FileWatcher::default(),
+        };
+        let driving = tokio::spawn(async move {
+            let (_closed, mut closing) = tokio::sync::watch::channel(false);
+            intake.run(&manager, &cap, &mut closing).await
+        });
+        let request = wire::ClientMessage {
+            payload: Some(C::Watch(wire::WatchReq {
+                directories: vec![path.clone()],
+                files: Vec::new(),
+            })),
+        };
+        client
+            .send(tokio_tungstenite::tungstenite::Message::Binary(
+                request.encode_to_vec(),
+            ))
+            .await
+            .unwrap();
+        if browses {
+            let armed = next_files_changed(&mut client).await;
+            assert_eq!((armed.armed, armed.changed), (vec![path.clone()], vec![]));
+            let started = std::time::Instant::now();
+            for name in ["x", "y"] {
+                std::fs::write(dir.path().join(name), "1").unwrap();
+            }
+            let changed = next_files_changed(&mut client).await;
+            assert_eq!((changed.armed, changed.changed), (vec![], vec![path]));
+            // The previous report was just sent, so this one waits its turn.
+            assert!(started.elapsed() > Duration::from_secs(1));
+        } else {
+            let silent = tokio::time::timeout(Duration::from_millis(600), client.next()).await;
+            assert!(silent.is_err(), "a scoped client got {silent:?}");
+        }
+        client.close(None).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2), driving)
+            .await
+            .unwrap()
+            .unwrap();
+        server.abort();
+    }
+}
+
+async fn next_files_changed(client: &mut ClientSocket) -> crate::shared::wire::FilesChanged {
+    use crate::shared::wire;
+    use prost::Message as _;
+    let message = tokio::time::timeout(Duration::from_secs(5), client.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let event = wire::Event::decode(message.into_data().as_ref()).unwrap();
+    let Some(wire::event::Payload::FilesChanged(files)) = event.payload else {
+        panic!("expected a file report, got {event:?}");
+    };
+    files
 }

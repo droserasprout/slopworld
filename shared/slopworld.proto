@@ -1178,7 +1178,17 @@ message ClientMessage {
     DismissReq dismiss = 12;
     AckReq ack = 13;
     TerminalColorsReq terminal_colors = 14;
+    WatchReq watch = 15;
   }
+}
+
+// The absolute host paths this client shows, replacing its previous request. Repeating a
+// request arms paths that appeared since. Unarmed paths are the client's to poll.
+message WatchReq {
+  // Reported when an entry is added, removed or renamed.
+  repeated string directories = 1;
+  // Reported when the file is written, replaced or removed.
+  repeated string files = 2;
 }
 
 // How many daemon messages this socket has handled, counting from its first. Sent only
@@ -1258,7 +1268,17 @@ message Event {
     ClientPreferencesChanged client_preferences_changed = 10;
     Notification notification = 11;
     Attention attention = 12;
+    FilesChanged files_changed = 13;
   }
+}
+
+// Paths of this socket's `WatchReq` to read again.
+message FilesChanged {
+  // Watched from now on.
+  repeated string armed = 1;
+  repeated string changed = 2;
+  // Watched no longer.
+  repeated string lost = 3;
 }
 
 // One delivery. `in_app` and `os` are the global channels; `os` is set only on the

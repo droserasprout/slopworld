@@ -42,6 +42,7 @@ fn empty_screen() -> ScreenView {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one case per event")]
 fn every_event_encodes_its_protobuf_payload() {
     let screen = empty_screen();
     // Exercise the production encoder, including its Serde-to-Protobuf projections.
@@ -113,6 +114,16 @@ fn every_event_encodes_its_protobuf_payload() {
             },
             "attention",
         ),
+        (
+            Event::FilesChanged {
+                report: crate::files::watch::Report {
+                    armed: ["/a".to_owned()].into(),
+                    changed: ["/b".to_owned()].into(),
+                    lost: ["/c".to_owned()].into(),
+                },
+            },
+            "files_changed",
+        ),
     ];
 
     for (event, expected) in events {
@@ -141,6 +152,13 @@ fn every_event_encodes_its_protobuf_payload() {
             Payload::Attention(attention) => {
                 assert_eq!(attention.pending.len(), 1);
                 "attention"
+            }
+            Payload::FilesChanged(files) => {
+                assert_eq!(
+                    (files.armed, files.changed, files.lost),
+                    (vec!["/a".into()], vec!["/b".into()], vec!["/c".into()])
+                );
+                "files_changed"
             }
         };
         assert_eq!(actual, expected);

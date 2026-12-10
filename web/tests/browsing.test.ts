@@ -1,4 +1,4 @@
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { checkoutPath, FilesService } from "../src/app/services/files";
 import type { PreferenceLayer } from "../src/app/services/preferences";
@@ -8,7 +8,9 @@ import { Hub } from "../src/hub/hub";
 import { Value } from "../src/hub/value";
 import {
   BrowseResultSchema,
+  type ClientMessage,
   EventSchema,
+  type FilesChangedSchema,
   ProjectsReplySchema,
   SearchResultSchema,
   SessionViewSchema,
@@ -23,6 +25,7 @@ import { agentTree } from "../src/sidebar/tree/policy";
 import "../src/views/index";
 import { parseLineTarget, resolveRelative } from "../src/views/readers/targets";
 import { viewDefinition } from "../src/views/registry";
+import { fromBinaryClient } from "./support";
 
 function deferred<T>() {
   let resolve!: (result: T) => void;
@@ -60,6 +63,19 @@ class BrowseTransport implements Transport {
   phase = "ready";
   failMutation = false;
   failWorktreeList = false;
+  emptyDirs: string[] = [];
+  #handlers: SocketHandlers | undefined;
+  readonly #sent: ClientMessage["payload"][] = [];
+
+  filesChanged(value: MessageInitShape<typeof FilesChangedSchema>): void {
+    this.#handlers!.message(toBinary(EventSchema, create(EventSchema, { payload: { case: "filesChanged", value } })));
+  }
+
+  watching() {
+    const last = this.#sent.filter((payload) => payload.case === "watch").at(-1);
+    return last?.case === "watch" ? { directories: last.value.directories, files: last.value.files } : undefined;
+  }
+
   search = (query: URLSearchParams) => Promise.resolve(matches(query.get("path")!, query.get("q")!));
 
   async http(method: HttpMethod, target: string): Promise<Uint8Array> {
@@ -87,7 +103,10 @@ class BrowseTransport implements Transport {
       case "/api/browse": {
         const path = url.searchParams.get("path")!;
         this.directories.push(path);
-        return toBinary(BrowseResultSchema, create(BrowseResultSchema, { path, files: ["main.rs"] }));
+        return toBinary(
+          BrowseResultSchema,
+          create(BrowseResultSchema, { path, files: ["main.rs"], emptyDirs: this.emptyDirs }),
+        );
       }
       case "/api/files":
         if (this.failMutation && method !== "GET") throw new Error("permission denied");
@@ -96,6 +115,7 @@ class BrowseTransport implements Transport {
   }
 
   async connect(handlers: SocketHandlers): Promise<DaemonSocket> {
+    this.#handlers = handlers;
     // Like `send_initial_snapshot`: the projects push follows the open socket.
     setTimeout(
       () =>
@@ -109,7 +129,7 @@ class BrowseTransport implements Transport {
         ),
       0,
     );
-    return { send() {}, close() {} };
+    return { send: (bytes) => void this.#sent.push(fromBinaryClient(bytes).payload), close() {} };
   }
 }
 
@@ -324,6 +344,45 @@ describe("shared checkout browsing", () => {
     release();
     files.refresh();
     expect(transport.directories).toHaveLength(2);
+  });
+
+  it("reads a watched folder when it changes, and polls it only until the daemon confirms", async () => {
+    const { transport, projects, files } = await setup();
+    const scope = projects.selected.get()[0]!;
+    transport.emptyDirs = ["empty"];
+    const release = files.listing({ scope, path: "" }).retain();
+    await tick();
+    const reads = () => transport.directories.length;
+    expect(reads()).toBe(1);
+    expect(transport.watching()).toEqual({ directories: ["/repo", "/repo/empty"], files: ["/repo/.gitignore"] });
+    files.poll();
+    await tick();
+    expect(reads()).toBe(2);
+    // The confirmation covers changes made before it: one more read.
+    transport.filesChanged({ armed: ["/repo", "/repo/empty", "/repo/.gitignore"] });
+    await tick();
+    expect(reads()).toBe(3);
+    files.poll();
+    await tick();
+    expect(reads()).toBe(3);
+
+    transport.emptyDirs = [];
+    transport.filesChanged({ changed: ["/repo", "/repo/empty"] });
+    await tick();
+    expect(reads()).toBe(4);
+    expect(transport.watching()?.directories).toEqual(["/repo"]);
+    transport.filesChanged({ changed: ["/repo/.gitignore"] });
+    await tick();
+    expect(reads()).toBe(5);
+
+    transport.filesChanged({ lost: ["/repo"] });
+    await tick();
+    files.poll();
+    await tick();
+    expect(reads()).toBe(7);
+    release();
+    await tick();
+    expect(transport.watching()).toEqual({ directories: [], files: [] });
   });
 
   it("refreshes a shown listing after reconnect only once the catalog is current", async () => {

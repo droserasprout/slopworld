@@ -117,14 +117,15 @@ pub(super) async fn dispatch_client_msg(
             ClientMsg::Unsub { name } => handle_unsub(name, m, tx, subs).await,
             ClientMsg::Keys(req) => handle_keys(req, m, cap, tx).await,
             ClientMsg::Resize(req) => handle_resize(req, m, cap, tx).await,
-            // Scroll requests are intercepted by ws_run so capture work can run in its bounded
-            // lane without stopping command intake.
+            // Scroll and watch requests are intercepted by socket intake, so captures and
+            // filesystem work run in their own lanes without stopping it.
             ClientMsg::Sub { .. }
             | ClientMsg::Scroll(_)
             | ClientMsg::Focus { .. }
             | ClientMsg::Dismiss { .. }
             | ClientMsg::Ack { .. }
-            | ClientMsg::TerminalColors(_) => {}
+            | ClientMsg::TerminalColors(_)
+            | ClientMsg::Watch { .. } => {}
             ClientMsg::Mouse(req) => handle_mouse(req, m, cap).await,
             ClientMsg::Paste(req) => handle_paste(req, m, cap, tx).await,
             ClientMsg::PastePrompt(req) => handle_prompt(req, m, cap, tx).await,

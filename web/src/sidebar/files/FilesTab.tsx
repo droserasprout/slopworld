@@ -99,7 +99,7 @@ function FilesActions() {
   );
 }
 
-/** Loaded folders refresh this often while Files is open. */
+/** Loaded folders the daemon does not watch refresh this often while Files is open. */
 const POLL_MS = 2000;
 const INDENT = 11;
 
@@ -121,7 +121,7 @@ function FilesTab() {
   onSettled(() => library.items.retain());
   onSettled(() =>
     visiblePoll(hub.page, POLL_MS, () => {
-      if (hub.connected) files.refresh();
+      if (hub.connected) files.poll();
     }),
   );
 

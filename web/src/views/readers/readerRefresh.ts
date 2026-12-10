@@ -1,10 +1,12 @@
-//! Keep open readers on their files. Every five seconds each open reader's file
-//! is checked, one request at a time so many pinned readers cannot crowd out browsing.
+//! Keep open readers on their files. The daemon reports changes to files it can watch;
+//! the others are checked every five seconds, and those every minute. One request at a
+//! time, so many pinned readers cannot crowd out browsing.
 //! A file that is gone closes its reader; a changed stamp reloads it in place.
 //! Editors and diffs are left alone.
 
 import type { AppContext } from "../../app/context";
 import type { FileTarget } from "../../app/services/files";
+import { WATCHED_POLL_MS } from "../../hub/fileWatches";
 import { Value } from "../../hub/value";
 import { visiblePoll } from "../../platform/pageVisibility";
 import { findPane, groups, type PaneRef } from "../../workspace/layout";
@@ -13,6 +15,11 @@ const INTERVAL_MS = 5000;
 
 /** Bumped per pane when its file changed; the reader reloads on it. */
 export const readerRevisions = new Value<ReadonlyMap<string, number>>(new Map());
+
+interface Watch {
+  readonly path: string;
+  readonly release: () => void;
+}
 
 interface Probe {
   readonly paneId: string;
@@ -46,7 +53,11 @@ function probes(app: AppContext): Probe[] {
 export function watchReaderFiles(app: AppContext): () => void {
   // Stamps by pane identity: the first check sets the baseline, a failed one keeps it.
   const stamps = new Map<string, string>();
+  const checkedAt = new Map<string, number>();
+  const watches = new Map<string, Watch>();
   let checking = false;
+  /** A file changed while a sweep was under way. */
+  let again = false;
 
   const current = (probe: Probe): PaneRef | undefined => {
     const layout = app.workspace.layout.get();
@@ -56,10 +67,12 @@ export function watchReaderFiles(app: AppContext): () => void {
 
   async function check(probe: Probe): Promise<void> {
     const generation = app.hub.generation;
+    checkedAt.set(probe.identity, Date.now());
     let result: { isFile: boolean; stamp: string };
     try {
       result = await app.services.files.stat(probe.target);
     } catch {
+      checkedAt.delete(probe.identity);
       return;
     }
     if (generation !== app.hub.generation || !current(probe)) return;
@@ -77,10 +90,37 @@ export function watchReaderFiles(app: AppContext): () => void {
     readerRevisions.set(next);
   }
 
+  /** Follow each open reader's file at its current host path. */
+  function watchFiles(list: readonly Probe[]): void {
+    const { files } = app.services;
+    const live = new Map(list.map((probe) => [probe.identity, files.hostPath(probe.target)]));
+    for (const [identity, { path, release }] of watches) {
+      if (live.get(identity) === path) continue;
+      release();
+      watches.delete(identity);
+    }
+    for (const [identity, path] of live) {
+      if (!path || watches.has(identity)) continue;
+      const release = files.watches.watch("file", path, () => {
+        checkedAt.delete(identity);
+        run();
+      });
+      watches.set(identity, { path, release });
+    }
+    for (const held of [stamps, checkedAt])
+      for (const identity of held.keys()) if (!live.has(identity)) held.delete(identity);
+  }
+
+  function due({ identity }: Probe): boolean {
+    const watch = watches.get(identity);
+    const at = checkedAt.get(identity);
+    if (at === undefined || !watch || !app.services.files.watches.watched(watch.path)) return true;
+    return Date.now() - at >= WATCHED_POLL_MS;
+  }
+
   async function sweep(): Promise<void> {
     const list = probes(app);
-    const live = new Set(list.map(({ identity }) => identity));
-    for (const identity of stamps.keys()) if (!live.has(identity)) stamps.delete(identity);
+    watchFiles(list);
     const layout = app.workspace.layout.get();
     const revisions = readerRevisions.get();
     const open = [...revisions.keys()].filter((paneId) => layout && findPane(layout, paneId));
@@ -88,15 +128,30 @@ export function watchReaderFiles(app: AppContext): () => void {
       readerRevisions.set(new Map(open.map((paneId) => [paneId, revisions.get(paneId)!])));
     for (const probe of list) {
       if (!app.hub.connected) return;
-      await check(probe);
+      if (due(probe)) await check(probe);
     }
   }
 
-  return visiblePoll(app.hub.page, INTERVAL_MS, () => {
-    if (checking || !app.hub.connected) return;
+  function run(): void {
+    if (!app.hub.connected) return;
+    if (checking) {
+      again = true;
+      return;
+    }
     checking = true;
     void sweep().finally(() => {
       checking = false;
+      if (!again) return;
+      again = false;
+      run();
     });
-  });
+  }
+
+  const stop = visiblePoll(app.hub.page, INTERVAL_MS, run);
+  return () => {
+    stop();
+    again = false;
+    for (const { release } of watches.values()) release();
+    watches.clear();
+  };
 }

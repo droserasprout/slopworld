@@ -65,6 +65,10 @@ pub enum Event {
     Attention {
         pending: Vec<super::notifications::NotificationView>,
     },
+    /// Sent on the socket that asked to watch the paths, never broadcast.
+    FilesChanged {
+        report: crate::files::watch::Report,
+    },
 }
 
 /// Shared event with lazy wire encoding. Keep the payload available for per-client filtering.

@@ -557,6 +557,7 @@ websocket:
     - client_preferences_changed
     - notification
     - attention
+    - files_changed
   messages:
     - redraw
     - sub
@@ -572,6 +573,7 @@ websocket:
     - dismiss
     - ack
     - terminal_colors
+    - watch
 
 enums:
   agent_state: [down, working, idle]

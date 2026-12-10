@@ -326,6 +326,11 @@ pub(crate) enum ClientMsg {
     },
     /// The focused client's default terminal colors.
     TerminalColors(crate::tmux::TerminalColors),
+    /// Host paths to report changes of, replacing the socket's last request.
+    Watch {
+        directories: Vec<String>,
+        files: Vec<String>,
+    },
 }
 
 pub(crate) use crate::music::AudioReq;

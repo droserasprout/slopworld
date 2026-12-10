@@ -108,6 +108,7 @@ pub(crate) mod events {
     pub(crate) const CLIENT_PREFERENCES_CHANGED: &str = "client_preferences_changed";
     pub(crate) const NOTIFICATION: &str = "notification";
     pub(crate) const ATTENTION: &str = "attention";
+    pub(crate) const FILES_CHANGED: &str = "files_changed";
 }
 
 pub(crate) mod messages {
@@ -125,6 +126,7 @@ pub(crate) mod messages {
     pub(crate) const DISMISS: &str = "dismiss";
     pub(crate) const ACK: &str = "ack";
     pub(crate) const TERMINAL_COLORS: &str = "terminal_colors";
+    pub(crate) const WATCH: &str = "watch";
 }
 
 pub(crate) mod enums {

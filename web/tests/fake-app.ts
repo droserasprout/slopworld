@@ -4,11 +4,19 @@ import { create, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import { vi } from "vitest";
 import type { AppContext } from "../src/app/context";
 import type { BrowseScope } from "../src/app/services/projects";
+import { FileWatches } from "../src/hub/fileWatches";
 import { Hub, type HubClock } from "../src/hub/hub";
 import { Value } from "../src/hub/value";
-import { EventSchema, type SessionViewSchema } from "../src/protocol/gen/slopworld_pb";
+import type { PageVisibility } from "../src/platform/pageVisibility";
+import {
+  type ClientMessage,
+  EventSchema,
+  type FilesChangedSchema,
+  type SessionViewSchema,
+} from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
 import { Workspace } from "../src/workspace/workspace";
+import { fromBinaryClient } from "./support";
 
 class ManualClock implements HubClock {
   #id = 0;
@@ -31,13 +39,14 @@ class FakeDaemon implements Transport {
   readonly kind = "browser";
   handlers: SocketHandlers | null = null;
   readonly calls: string[] = [];
+  readonly sent: ClientMessage["payload"][] = [];
   async http(method: HttpMethod, path: string): Promise<Uint8Array> {
     this.calls.push(`${method} ${path}`);
     return new Uint8Array();
   }
   async connect(handlers: SocketHandlers): Promise<DaemonSocket> {
     this.handlers = handlers;
-    return { send() {}, close() {} };
+    return { send: (bytes) => void this.sent.push(fromBinaryClient(bytes).payload), close() {} };
   }
 }
 
@@ -45,10 +54,10 @@ export type SessionInit = MessageInitShape<typeof SessionViewSchema>;
 
 const scope = { key: "k", root: "/repo", project: "p", projectId: "p" } as BrowseScope;
 
-export function fakeApp() {
+export function fakeApp(page?: PageVisibility) {
   const transport = new FakeDaemon();
   const clock = new ManualClock();
-  const hub = new Hub(transport, clock);
+  const hub = new Hub(transport, clock, page);
   const workspace = new Workspace(() => true);
   const stat = vi.fn(async (_target: { path: string }) => ({ isFile: true, stamp: "1" }));
   const deviceLayer = new Value<{ shared: Record<string, unknown>; device: Record<string, unknown> }>({
@@ -60,7 +69,11 @@ export function fakeApp() {
     workspace,
     services: {
       projects: { knownScopes: new Value([scope]) },
-      files: { stat },
+      files: {
+        stat,
+        hostPath: ({ path }: { path: string }) => `${scope.root}/${path}`,
+        watches: new FileWatches(hub),
+      },
       preferences: { layers: deviceLayer },
     },
   } as unknown as AppContext;
@@ -91,6 +104,16 @@ export function fakeApp() {
       transport.handlers!.message(
         toBinary(EventSchema, create(EventSchema, { payload: { case: "sessions", value: { sessions } } })),
       );
+    },
+    filesChanged(value: MessageInitShape<typeof FilesChangedSchema>) {
+      transport.handlers!.message(
+        toBinary(EventSchema, create(EventSchema, { payload: { case: "filesChanged", value } })),
+      );
+    },
+    /** The last paths this client asked the daemon to watch. */
+    watchRequest() {
+      const last = transport.sent.filter((payload) => payload.case === "watch").at(-1);
+      return last?.case === "watch" ? { directories: last.value.directories, files: last.value.files } : undefined;
     },
     stops: () => transport.calls.filter((call) => call.endsWith("/stop")),
     settle,

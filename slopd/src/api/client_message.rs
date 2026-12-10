@@ -57,6 +57,10 @@ pub(super) fn decode(bytes: &[u8]) -> anyhow::Result<ClientMsg> {
                     background: color(v.background)?,
                 })
             }
+            P::Watch(v) => ClientMsg::Watch {
+                directories: v.directories,
+                files: v.files,
+            },
         },
     )
 }

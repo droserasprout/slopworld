@@ -1,5 +1,6 @@
 //! Lazy file listings, bounded readers, and file actions over the daemon routes.
 
+import { FileWatches, WATCHED_POLL_MS } from "../../hub/fileWatches";
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
 import { Value } from "../../hub/value";
@@ -31,10 +32,17 @@ function quote(value: string): string {
 interface TreeListing {
   resource: Resource<BrowseResult>;
   users: number;
+  /** The host folder of the last read, and when that was. */
+  path?: string;
+  readAt: number;
+  /** Held while shown, by `${kind} ${path}`. */
+  readonly watches: Map<string, () => void>;
 }
 
 /** Listings no folder shows any more, kept so reopening one shows it at once. */
 const IDLE_LISTINGS = 64;
+/** Empty folders of a listing watched for their first entry, which gives them an arrow. */
+const WATCHED_EMPTY_DIRS = 32;
 
 export interface FileTarget {
   scope: BrowseScope;
@@ -49,11 +57,13 @@ export class FilesService {
   /** The row Files should show and highlight. */
   readonly focus = new Value<{ readonly scope: string; readonly path: string } | null>(null);
   readonly #listings = new Map<string, TreeListing>();
+  readonly watches: FileWatches;
 
   constructor(
     readonly hub: Hub,
     readonly projects: ProjectsService,
   ) {
+    this.watches = new FileWatches(hub);
     this.listingOptions.subscribe(() => this.refresh());
     this.projects.scopes.subscribe(() => this.refresh());
   }
@@ -69,6 +79,15 @@ export class FilesService {
     const path = checkoutPath(current.root, target.path);
     if (!path) throw new Error("Invalid checkout path.");
     return { current, path };
+  }
+
+  /** The target's host path while its checkout is shown. */
+  hostPath(target: FileTarget): string | undefined {
+    try {
+      return this.#path(target).path;
+    } catch {
+      return undefined;
+    }
   }
 
   directoryKey({ scope, path }: FileTarget): string {
@@ -102,23 +121,29 @@ export class FilesService {
     const key = this.directoryKey(target);
     let listing = this.#listings.get(key);
     if (!listing) {
-      listing = {
+      const created: TreeListing = {
         users: 0,
+        readAt: 0,
+        watches: new Map(),
         resource: new Resource(this.hub, {
           // Listings read through the checkout catalog, which refreshes them once current.
           connectRefresh: false,
           load: async (hub) => {
             const { path } = this.#path(target);
+            created.path = path;
+            created.readAt = Date.now();
             const { hidden, ignored } = this.listingOptions.get();
             const result = await hub.call("browse", "GET", {
               query: { path, files: true, hidden, gitignore: !ignored },
             });
             if (result.path !== path) throw new Error("The daemon resolved this directory to a different path.");
             this.#path(target);
+            if (created.users) this.#watchListing(created, result);
             return result;
           },
         }),
       };
+      listing = created;
       this.#listings.set(key, listing);
     }
     const entry = listing;
@@ -134,10 +159,58 @@ export class FilesService {
           if (released) return;
           released = true;
           release();
-          if (--entry.users === 0) this.#idle(key, entry);
+          if (--entry.users === 0) {
+            for (const unwatch of entry.watches.values()) unwatch();
+            entry.watches.clear();
+            this.#idle(key, entry);
+          }
         };
       },
     };
+  }
+
+  /** Follow what a listing shows: its entries, its empty folders, its ignore rules. */
+  #watchListing(entry: TreeListing, { path, emptyDirs }: BrowseResult): void {
+    const within = (name: string) => `${path === "/" ? "" : path}/${name}`;
+    // One report can name several of these paths.
+    let queued = false;
+    const reread = () => {
+      if (queued) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
+        if (entry.users) void entry.resource.refresh();
+      });
+    };
+    const wanted = new Map<string, () => () => void>();
+    wanted.set(`directory ${path}`, () => this.watches.watch("directory", path, reread));
+    for (const directory of emptyDirs.slice(0, WATCHED_EMPTY_DIRS).map(within))
+      wanted.set(`directory ${directory}`, () =>
+        // This read showed it empty; only a later entry matters.
+        this.watches.watch("directory", directory, (event) => event !== "armed" && reread()),
+      );
+    const rules = within(".gitignore");
+    wanted.set(`file ${rules}`, () =>
+      this.watches.watch("file", rules, (event) => {
+        // Rules reach every folder below; a new watch alone changes none of them.
+        if (event === "changed") this.refresh();
+      }),
+    );
+    for (const [key, unwatch] of entry.watches) {
+      if (wanted.has(key)) continue;
+      unwatch();
+      entry.watches.delete(key);
+    }
+    for (const [key, watch] of wanted) if (!entry.watches.has(key)) entry.watches.set(key, watch());
+  }
+
+  /** Read again the shown folders whose changes the daemon does not report. */
+  poll(): void {
+    for (const { resource, users, path, readAt } of this.#listings.values()) {
+      if (!users) continue;
+      if (path && this.watches.watched(path) && Date.now() - readAt < WATCHED_POLL_MS) continue;
+      void resource.refresh();
+    }
   }
 
   /** Mark a listing most recently used, then evict the oldest idle ones past the limit. */

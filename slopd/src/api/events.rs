@@ -65,7 +65,8 @@ impl Event {
             | Self::Jukebox { .. }
             | Self::ClientPreferencesChanged { .. }
             | Self::Notification { .. }
-            | Self::Attention { .. } => "websocket-event-bytes-other",
+            | Self::Attention { .. }
+            | Self::FilesChanged { .. } => "websocket-event-bytes-other",
         }
     }
 
@@ -106,6 +107,11 @@ impl Event {
                 }
                 Self::Attention { pending } => Payload::Attention(wire::Attention {
                     pending: project(pending)?,
+                }),
+                Self::FilesChanged { report } => Payload::FilesChanged(wire::FilesChanged {
+                    armed: report.armed.iter().cloned().collect(),
+                    changed: report.changed.iter().cloned().collect(),
+                    lost: report.lost.iter().cloned().collect(),
                 }),
             }),
         })

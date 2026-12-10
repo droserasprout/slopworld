@@ -15,6 +15,14 @@ lines within the limit, flagged `truncated`, and the client opens it read-only.
 `api/compression.rs` gzips read, patch, browse and search replies of 16 KiB or more for
 peers off loopback; loopback, including a reverse proxy on the same host, gets them as is.
 
+`files/watch.rs` watches the folders and files one socket names in `WatchReq` (the full
+set each time), over that socket's own inotify instance; `api/ws/watch.rs` sends the
+data-free `FilesChanged`, at most one per two seconds. The client reads through the
+ordinary routes and may stop polling a path only between its `armed` and `lost` reports,
+keeping a one-minute read. Unarmed on purpose: network and FUSE mounts, which accept a
+watch but stay silent, and symlinked files. Renaming an ancestor sends a watched folder
+no event, so the client repeats its request every minute to resolve the paths again.
+
 `files/edit.rs` saves editor text only when the file still matches the pane's baseline.
 It writes a synced temporary file and renames it over the original, then syncs the
 directory. A file with more than one hard link is rewritten in place instead, so its

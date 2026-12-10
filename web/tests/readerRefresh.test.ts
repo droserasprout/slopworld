@@ -103,4 +103,68 @@ describe("reader file refresh (watchReaderFiles)", () => {
     await sweep();
     expect(fake.stat).toHaveBeenCalledTimes(1);
   });
+
+  describe("with the daemon watching", () => {
+    async function watched() {
+      const fake = await setup();
+      const pane = open(fake.workspace, "a.md");
+      await sweep();
+      expect(fake.watchRequest()).toEqual({ directories: [], files: ["/repo/a.md"] });
+      fake.filesChanged({ armed: ["/repo/a.md"] });
+      await vi.advanceTimersByTimeAsync(0);
+      fake.stat.mockClear();
+      return { ...fake, pane };
+    }
+
+    it("checks a file when it changes and otherwise once a minute", async () => {
+      const { filesChanged, stat, stop, pane } = await watched();
+      await vi.advanceTimersByTimeAsync(50_000);
+      expect(stat).not.toHaveBeenCalled();
+      const before = readerRevisions.get().get(pane) ?? 0;
+      stat.mockResolvedValue({ isFile: true, stamp: "2" });
+      filesChanged({ changed: ["/repo/a.md"] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stat).toHaveBeenCalledTimes(1);
+      expect(readerRevisions.get().get(pane)).toBe(before + 1);
+      await vi.advanceTimersByTimeAsync(65_000);
+      expect(stat).toHaveBeenCalledTimes(2);
+      stop();
+    });
+
+    it("checks again when the file changes during a check", async () => {
+      const { filesChanged, stat, stop } = await watched();
+      const probe = deferred<{ isFile: boolean; stamp: string }>();
+      stat.mockReturnValueOnce(probe.promise);
+      filesChanged({ changed: ["/repo/a.md"] });
+      filesChanged({ changed: ["/repo/a.md"] });
+      expect(stat).toHaveBeenCalledTimes(1);
+      probe.resolve({ isFile: true, stamp: "1" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stat).toHaveBeenCalledTimes(2);
+      stop();
+    });
+
+    it("polls again once the watch is lost or the connection is replaced", async () => {
+      const { filesChanged, reconnect, stat, stop } = await watched();
+      filesChanged({ lost: ["/repo/a.md"] });
+      await sweep();
+      await sweep();
+      expect(stat).toHaveBeenCalledTimes(3);
+      filesChanged({ armed: ["/repo/a.md"] });
+      await reconnect();
+      stat.mockClear();
+      await sweep();
+      await sweep();
+      expect(stat).toHaveBeenCalledTimes(2);
+      stop();
+    });
+
+    it("stops watching a closed reader's file", async () => {
+      const { workspace, watchRequest, stop, pane } = await watched();
+      workspace.close(pane);
+      await sweep();
+      expect(watchRequest()).toEqual({ directories: [], files: [] });
+      stop();
+    });
+  });
 });

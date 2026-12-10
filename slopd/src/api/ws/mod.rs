@@ -5,6 +5,7 @@ mod commands;
 mod deltas;
 mod flow;
 mod outbound;
+mod watch;
 
 #[cfg(test)]
 use commands::handle_client_msg;
@@ -365,6 +366,7 @@ async fn ws_run(socket: WebSocket, m: App, cap: Cap, generation: u64, root_gener
         subs: subs.clone(),
         auth_changes,
         scrolls: ScrollReplies::new(),
+        watcher: watch::FileWatcher::default(),
     };
     let (closed, mut closing) = tokio::sync::watch::channel(false);
     drive_connection(pump, intake.run(&m, &cap, &mut closing), closed).await;
@@ -427,6 +429,7 @@ struct CommandIntake {
     subs: WsSubs,
     auth_changes: broadcast::Receiver<AuthChange>,
     scrolls: ScrollReplies,
+    watcher: watch::FileWatcher,
 }
 
 impl CommandIntake {
@@ -462,6 +465,11 @@ impl CommandIntake {
                         if !self.scrolls.enqueue(req, m, cap, &self.tx) {
                             tracing::debug!("dropping a scroll request over the queue limit");
                         }
+                        continue;
+                    }
+                    if let ClientMsg::Watch { directories, files } = cm {
+                        let request = watch::WatchRequest { directories, files };
+                        self.watcher.request(request, cap, &self.tx);
                         continue;
                     }
                     // History replies carry their session and request identity. Keep
