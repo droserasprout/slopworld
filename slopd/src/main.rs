@@ -185,6 +185,23 @@ async fn run() -> Result<()> {
     tracing::info!("listening on http://{bind}");
     endpoint::write(&bind, &m.config_authority.snapshot().await.daemon.token).await?;
 
+    let served = serve(listener, app, services).await;
+
+    // Withdraw even on failure: the descriptor holds the root token and advertises the daemon.
+    endpoint::remove();
+
+    for running in loops {
+        running.abort();
+    }
+    Ok(served?)
+}
+
+/// Serve until SIGTERM or Ctrl+C, then let open requests finish for at most [`DRAIN`].
+async fn serve(
+    listener: tokio::net::TcpListener,
+    app: axum::Router,
+    services: Arc<application::Services>,
+) -> std::io::Result<()> {
     // Peer addresses let remote-only work (reply compression) skip loopback clients.
     let (stopping, stopped) = tokio::sync::oneshot::channel();
     let serving = axum::serve(
@@ -195,22 +212,16 @@ async fn run() -> Result<()> {
         shutdown().await;
         services.radio_listeners.shutdown();
         tracing::info!("shutting down (tmux sessions keep running)");
-        drop(stopping.send(()));
+        if stopping.send(()).is_err() {
+            tracing::debug!("serving ended before its drain deadline could start");
+        }
     });
-    let served = drained(
+    drained(
         std::future::IntoFuture::into_future(serving),
         stopped,
         DRAIN,
     )
-    .await;
-
-    // Withdraw even on failure: the descriptor holds the root token and advertises the daemon.
-    endpoint::remove();
-
-    for running in loops {
-        running.abort();
-    }
-    Ok(served?)
+    .await
 }
 
 /// Usage polling runs even when disabled, so enabling it needs no restart.

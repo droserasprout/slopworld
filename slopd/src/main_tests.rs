@@ -992,8 +992,8 @@ async fn shutdown_gives_up_on_a_request_that_never_finishes() {
     let (signal, signalled) = tokio::sync::oneshot::channel::<()>();
     let (stopping, stopped) = tokio::sync::oneshot::channel();
     let serving = axum::serve(listener, app).with_graceful_shutdown(async move {
-        drop(signalled.await);
-        drop(stopping.send(()));
+        signalled.await.unwrap();
+        stopping.send(()).unwrap();
     });
     let server = tokio::spawn(drained(
         std::future::IntoFuture::into_future(serving),
@@ -1040,9 +1040,7 @@ async fn the_drain_deadline_waits_for_shutdown_to_begin() {
     let (stopping, stopped) = tokio::sync::oneshot::channel::<()>();
     drop(stopping);
     let waiting = drained(std::future::pending(), stopped, Duration::from_millis(10));
-    assert!(
-        tokio::time::timeout(Duration::from_millis(300), waiting)
-            .await
-            .is_err()
-    );
+    tokio::time::timeout(Duration::from_millis(300), waiting)
+        .await
+        .expect_err("ended without shutdown");
 }
