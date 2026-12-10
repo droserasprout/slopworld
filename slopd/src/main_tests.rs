@@ -7,6 +7,7 @@ use axum::body::Body;
 use axum::http::Request;
 use futures::{SinkExt, StreamExt};
 use prost::Message;
+use std::time::Duration;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tower::ServiceExt;
 
@@ -967,5 +968,81 @@ async fn pairing_authenticates_http_and_same_origin_sockets_until_revoked() {
     assert_eq!(
         app.oneshot(health()).await.unwrap().status(),
         StatusCode::UNAUTHORIZED
+    );
+}
+
+/// A request that never completes held graceful shutdown until systemd's SIGKILL (SW-148).
+#[tokio::test]
+async fn shutdown_gives_up_on_a_request_that_never_finishes() {
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let app = axum::Router::new()
+        .route(
+            "/stuck",
+            axum::routing::get({
+                let entered = entered.clone();
+                move || async move {
+                    entered.notify_one();
+                    std::future::pending::<()>().await;
+                }
+            }),
+        )
+        .layer(middleware::from_fn(request_timing::track));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (signal, signalled) = tokio::sync::oneshot::channel::<()>();
+    let (stopping, stopped) = tokio::sync::oneshot::channel();
+    let serving = axum::serve(listener, app).with_graceful_shutdown(async move {
+        drop(signalled.await);
+        drop(stopping.send(()));
+    });
+    let server = tokio::spawn(drained(
+        std::future::IntoFuture::into_future(serving),
+        stopped,
+        Duration::from_millis(200),
+    ));
+
+    let mut client = tokio::net::TcpStream::connect(address).await.unwrap();
+    tokio::io::AsyncWriteExt::write_all(&mut client, b"GET /stuck HTTP/1.1\r\nHost: x\r\n\r\n")
+        .await
+        .unwrap();
+    entered.notified().await;
+    assert!(
+        request_timing::in_flight()
+            .iter()
+            .any(|request| request.starts_with("GET /stuck ")),
+        "{:?}",
+        request_timing::in_flight()
+    );
+
+    signal.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), server)
+        .await
+        .expect("shutdown waited for the stuck request")
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn serving_that_ends_first_returns_its_own_result() {
+    let (_stopping, stopped) = tokio::sync::oneshot::channel();
+    let result = drained(
+        async { Err(std::io::Error::other("listener failed")) },
+        stopped,
+        Duration::from_secs(5),
+    )
+    .await;
+    assert_eq!(result.unwrap_err().to_string(), "listener failed");
+}
+
+/// The deadline starts only once shutdown began; a dropped signal sender is not shutdown.
+#[tokio::test]
+async fn the_drain_deadline_waits_for_shutdown_to_begin() {
+    let (stopping, stopped) = tokio::sync::oneshot::channel::<()>();
+    drop(stopping);
+    let waiting = drained(std::future::pending(), stopped, Duration::from_millis(10));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(300), waiting)
+            .await
+            .is_err()
     );
 }

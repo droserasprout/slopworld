@@ -120,3 +120,37 @@ fn interned_names_are_stable() {
     assert!(std::ptr::eq(first, second));
     assert_eq!(first, "http GET /api/git");
 }
+
+/// A request that is cancelled before its response leaves the in-flight list too.
+#[tokio::test]
+async fn a_cancelled_request_leaves_the_in_flight_list() {
+    async fn handler() -> &'static str {
+        std::future::pending::<()>().await;
+        "never"
+    }
+    let app = Router::new()
+        .route("/api/in-flight-probe", get(handler))
+        .layer(middleware::from_fn(track));
+    let probe = |list: Vec<String>| {
+        list.iter()
+            .any(|request| request.starts_with("GET /api/in-flight-probe "))
+    };
+    let request = tokio::spawn(
+        app.oneshot(
+            Request::builder()
+                .uri("/api/in-flight-probe")
+                .body(Body::empty())
+                .unwrap(),
+        ),
+    );
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !probe(in_flight()) {
+            tokio::time::sleep(STEP).await;
+        }
+    })
+    .await
+    .expect("the running request is listed");
+    request.abort();
+    drop(request.await);
+    assert!(!probe(in_flight()), "{:?}", in_flight());
+}

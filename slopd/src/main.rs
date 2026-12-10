@@ -197,19 +197,12 @@ async fn run() -> Result<()> {
         tracing::info!("shutting down (tmux sessions keep running)");
         drop(stopping.send(()));
     });
-    // Graceful shutdown waits for every open request and connection without limit.
-    let served = tokio::select! {
-        biased;
-        served = std::future::IntoFuture::into_future(serving) => served,
-        () = drain_deadline(stopped) => {
-            tracing::warn!(
-                in_flight = ?request_timing::in_flight(),
-                "connections still open {}s after shutdown began; exiting without them",
-                DRAIN.as_secs()
-            );
-            Ok(())
-        }
-    };
+    let served = drained(
+        std::future::IntoFuture::into_future(serving),
+        stopped,
+        DRAIN,
+    )
+    .await;
 
     // Withdraw even on failure: the descriptor holds the root token and advertises the daemon.
     endpoint::remove();
@@ -252,12 +245,35 @@ fn watch_loop(name: &'static str, handle: tokio::task::JoinHandle<()>) -> tokio:
     abort
 }
 
-/// Ends [`DRAIN`] after graceful shutdown began; never if serving ended first.
-async fn drain_deadline(stopped: tokio::sync::oneshot::Receiver<()>) {
-    if stopped.await.is_err() {
-        std::future::pending::<()>().await;
+/// Serve until `serving` ends, or until `drain` has passed since `stopped` fired: graceful
+/// shutdown waits for every open request and connection without limit. If `stopped` is
+/// dropped without firing, only `serving` ends it.
+async fn drained<F>(
+    serving: F,
+    stopped: tokio::sync::oneshot::Receiver<()>,
+    drain: std::time::Duration,
+) -> std::io::Result<()>
+where
+    F: std::future::Future<Output = std::io::Result<()>>,
+{
+    let deadline = async move {
+        if stopped.await.is_err() {
+            std::future::pending::<()>().await;
+        }
+        tokio::time::sleep(drain).await;
+    };
+    tokio::select! {
+        biased;
+        served = serving => served,
+        () = deadline => {
+            tracing::warn!(
+                in_flight = ?request_timing::in_flight(),
+                "connections still open {:.1}s after shutdown began; exiting without them",
+                drain.as_secs_f64()
+            );
+            Ok(())
+        }
     }
-    tokio::time::sleep(DRAIN).await;
 }
 
 /// Wait for Ctrl+C or SIGTERM to begin graceful HTTP shutdown.
