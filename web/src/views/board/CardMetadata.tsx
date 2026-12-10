@@ -8,6 +8,7 @@ import { type BoardChange, PICTURE_LIMIT, PICTURE_TYPES } from "../../app/servic
 import type { BoardAttachment, BoardCard, BoardCheckItem, ProjectBoard } from "../../protocol/gen/slopworld_pb";
 import { Icon } from "../../ui/kit/Icon";
 import { checklistProgress, labelHue, labelSuggestions } from "./boardModel";
+import { quietly } from "./cardActions";
 
 /** The daemon's limit on one label (`LABEL_LIMIT`). */
 const LABEL_LIMIT = 40;
@@ -72,7 +73,7 @@ export function CardLabels(props: {
                   aria-label={`Remove label ${label()}`}
                   title="Remove label"
                   disabled={!props.editable}
-                  onClick={() => void props.save({ action: "unlabel", text: label() }).catch(() => {})}
+                  onClick={() => quietly(props.save)({ action: "unlabel", text: label() })}
                 >
                   <Icon slot="cross" />
                 </button>
@@ -242,7 +243,7 @@ function CheckRow(props: {
   // Null until edited, so a polled snapshot never replaces text being typed.
   const [draft, setDraft] = createSignal<string | null>(null);
   const entry = () => ({ entryId: props.item.id });
-  const quiet = (body: BoardChange) => void props.save({ ...entry(), ...body }).catch(() => {});
+  const quiet = (body: BoardChange) => quietly(props.save)({ ...entry(), ...body });
   const commit = () => {
     const text = draft()?.trim();
     setDraft(null);
@@ -373,7 +374,7 @@ export function CardPictures(props: {
                       aria-label={`Remove ${picture().name}`}
                       title="Remove picture"
                       disabled={!props.editable}
-                      onClick={() => void props.save({ action: "detach", text: picture().id }).catch(() => {})}
+                      onClick={() => quietly(props.save)({ action: "detach", text: picture().id })}
                     >
                       <Icon slot="cross" />
                     </button>

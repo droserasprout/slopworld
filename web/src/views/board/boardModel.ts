@@ -179,6 +179,11 @@ export function archivedCards(board: ProjectBoard, search: string, assignee: str
 }
 
 /** A card by ID on the boards, or among the archived cards the catalog carries. */
+/** The given card IDs that are on `board`, in board order. */
+export function inBoardOrder(board: ProjectBoard, ids: ReadonlySet<string>): string[] {
+  return board.columns.flatMap((column) => column.cards.flatMap((card) => (ids.has(card.id) ? [card.id] : [])));
+}
+
 export function findCard(boards: readonly ProjectBoard[], id: string): CardRef | undefined {
   for (const board of boards) {
     for (const column of board.columns) {

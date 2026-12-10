@@ -18,6 +18,7 @@ import { confirmAction, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import type { BoardDrag, DragState } from "./boardDrag";
 import { assigneeLabel, type ColumnView, checklistProgress, initials, labelHue, priorityLabel } from "./boardModel";
+import { quietly } from "./cardActions";
 
 export function BoardLists(props: {
   board: ProjectBoard;
@@ -29,6 +30,8 @@ export function BoardLists(props: {
   edit: (body: BoardChange) => Promise<void>;
   /** Open a card's right-click menu at the pointer. */
   cardMenu: (event: MouseEvent, card: BoardCard) => void;
+  /** Enter or Space on a focused card: open it, or with Ctrl toggle it in the selection. */
+  activate: (card: string, toggle: boolean) => void;
   /** Cards picked with Ctrl-click. */
   selected: ReadonlySet<string>;
   ref: (element: HTMLElement) => void;
@@ -59,7 +62,7 @@ export function BoardLists(props: {
             "Archive list",
             `Archive all ${column.total} cards in ${column.name}? Restore them from Archived.`,
             "Archive cards",
-            () => void save({ action: "archive-column", column: column.id }).catch(() => {}),
+            () => quietly(save)({ action: "archive-column", column: column.id }),
           ),
       },
       {
@@ -70,7 +73,7 @@ export function BoardLists(props: {
           : column.total > 0
             ? "Move or delete its cards first."
             : undefined,
-        run: () => void save({ action: "remove-column", column: column.id }).catch(() => {}),
+        run: () => quietly(save)({ action: "remove-column", column: column.id }),
       },
     ]);
 
@@ -93,6 +96,7 @@ export function BoardLists(props: {
                 startRenaming={() => setRenaming(column().id)}
                 menu={(anchor) => columnMenu(anchor, column())}
                 cardMenu={props.cardMenu}
+                activate={props.activate}
                 selected={props.selected}
                 save={save}
               />
@@ -138,6 +142,7 @@ function List(props: {
   stopRenaming: () => void;
   menu: (anchor: HTMLElement) => void;
   cardMenu: (event: MouseEvent, card: BoardCard) => void;
+  activate: (card: string, toggle: boolean) => void;
   selected: ReadonlySet<string>;
   save: (body: BoardChange) => Promise<void>;
 }): JSX.Element {
@@ -217,6 +222,7 @@ function List(props: {
                   draggable={props.writable && !props.busy}
                   drag={props.drag}
                   menu={props.cardMenu}
+                  activate={props.activate}
                   selected={props.selected.has(card().id)}
                 />
               )}
@@ -255,6 +261,7 @@ function CardTile(props: {
   draggable: boolean;
   drag?: BoardDrag;
   menu?: (event: MouseEvent, card: BoardCard) => void;
+  activate?: (card: string, toggle: boolean) => void;
   selected?: boolean;
   ghost?: boolean;
 }): JSX.Element {
@@ -280,8 +287,7 @@ function CardTile(props: {
         if (event.key !== "Enter" && event.key !== " ") return;
         event.preventDefault();
         // Ctrl+Enter or Ctrl+Space picks the card like Ctrl-click.
-        const name = event.ctrlKey || event.metaKey ? "board-select-card" : "board-open-card";
-        element.dispatchEvent(new CustomEvent(name, { bubbles: true, detail: props.card.id }));
+        props.activate?.(props.card.id, event.ctrlKey || event.metaKey);
       }}
     >
       <Show when={props.card.labels.length}>

@@ -41,6 +41,7 @@ import {
   delegateCard,
   deleteCard,
   namedProjects,
+  quietly,
   spawnCardWorker,
 } from "./cardActions";
 
@@ -69,7 +70,7 @@ export function CardWindow(props: {
   const editable = () => props.writable && !props.busy;
   const ids = () => ({ board: props.board.id, card: props.card.id });
   const save = (body: BoardChange) => props.edit({ ...ids(), ...body });
-  const quiet = (body: BoardChange) => void save(body).catch(() => {});
+  const quiet = quietly(save);
   /** The card's list; for an archived card, the list it left. */
   const column = () =>
     props.board.columns.find((each) =>
@@ -126,7 +127,7 @@ export function CardWindow(props: {
   const archive = () => {
     const card = ids();
     props.close();
-    void props.edit({ ...card, action: "archive-card" }).catch(() => {});
+    quietly(props.edit)({ ...card, action: "archive-card" });
   };
   const archivedMs = () => Number(props.card.archivedMs);
 

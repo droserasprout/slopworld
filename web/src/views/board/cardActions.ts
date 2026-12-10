@@ -10,6 +10,14 @@ import { describeError } from "../../protocol/wire";
 import { confirmAction } from "../../ui/kit/overlay";
 import { openAssignmentDialog, openWorkerDialog } from "../agents/TaskDialogs";
 
+/**
+ * Save without waiting on the outcome: the board's `edit` already shows a failure above
+ * the board, so the rejection only stops callers that chain on success.
+ */
+export function quietly<T>(save: (body: T) => Promise<unknown>): (body: T) => void {
+  return (body) => void save(body).catch(() => {});
+}
+
 export interface CardTarget {
   readonly app: AppContext;
   readonly card: BoardCard;
@@ -64,7 +72,7 @@ export function deleteCard(target: CardTarget): void {
     "Delete this card with its comments and links?",
     "Delete card",
     () => {
-      if (generation === target.app.hub.generation) void target.save({ action: "remove-card" }).catch(() => {});
+      if (generation === target.app.hub.generation) quietly(target.save)({ action: "remove-card" });
       else target.onError("Connection changed. Reopen the card before deleting it.");
     },
     true,

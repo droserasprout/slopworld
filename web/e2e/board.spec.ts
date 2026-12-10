@@ -170,6 +170,18 @@ test("Ctrl-click selects cards for one change to all of them", async ({ page }) 
   await expect(card("Second pick")).toHaveCount(0);
   await card("Left alone").click();
   await expect(window).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(window).toBeHidden();
+
+  // From the keyboard: Ctrl+Enter picks a focused card, Enter opens it.
+  await card("Left alone").focus();
+  await page.keyboard.press("Control+Enter");
+  await expect(card("Left alone")).toHaveAttribute("aria-pressed", "true");
+  await expect(window).toBeHidden();
+  await page.keyboard.press("Control+Enter");
+  await expect(card("Left alone")).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("Enter");
+  await expect(window).toBeVisible();
 });
 
 test("archived cards leave the lists, stay searchable and come back on Restore", async ({ page }) => {

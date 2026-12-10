@@ -26,11 +26,20 @@ import {
   boardColumns,
   boardLabel,
   findCard,
+  inBoardOrder,
   type PendingMove,
   shownBoard,
 } from "./boardModel";
 import { CardWindow } from "./CardWindow";
-import { boardProject, type CardTarget, delegateCard, deleteCard, namedProjects, spawnCardWorker } from "./cardActions";
+import {
+  boardProject,
+  type CardTarget,
+  delegateCard,
+  deleteCard,
+  namedProjects,
+  quietly,
+  spawnCardWorker,
+} from "./cardActions";
 import { cardMenuItems, selectionMenuItems } from "./cardMenu";
 import "./board.css";
 
@@ -132,6 +141,7 @@ function BoardView(props: ViewProps) {
   };
   const closeCard = () => app.workspace.setProps(props.pane.id, { card: "" });
 
+  /** Save one change; a failure shows above the board and still rejects, for callers that chain on success. */
   const edit = async (body: BoardChange) => {
     setError(null);
     try {
@@ -139,6 +149,21 @@ function BoardView(props: ViewProps) {
     } catch (failure) {
       setError(describeError(failure));
       throw failure;
+    }
+  };
+  const send = quietly(edit);
+  /**
+   * One change per card, in the order given; a reconnect between saves stops the rest,
+   * since the board may have changed meanwhile.
+   */
+  const editEach = async (cards: readonly string[], change: (card: string) => BoardChange, stopped: string) => {
+    const generation = app.hub.generation;
+    for (const card of cards) {
+      if (generation !== app.hub.generation) {
+        setError(stopped);
+        return;
+      }
+      await edit(change(card));
     }
   };
 
@@ -153,23 +178,15 @@ function BoardView(props: ViewProps) {
     if (unchanged(next) || service.busy.get()) return;
     setPending(next);
     // Each card goes before the same neighbour, in board order, so the group keeps its order.
-    const save = async () => {
-      if (move.kind === "column") {
-        await edit({ action: "move-column", board: current.id, column: move.id, before: move.before });
-        return;
-      }
-      const generation = app.hub.generation;
-      for (const card of move.group) {
-        if (generation !== app.hub.generation) {
-          setError("Connection changed. Some selected cards were not moved.");
-          return;
-        }
-        await edit({ action: "move-card", board: current.id, card, column: move.column, before: move.before });
-      }
-    };
-    void save()
-      .catch(() => {})
-      .finally(() => setPending((shown) => (shown === next ? null : shown)));
+    const save =
+      move.kind === "column"
+        ? edit({ action: "move-column", board: current.id, column: move.id, before: move.before })
+        : editEach(
+            move.group,
+            (card) => ({ action: "move-card", board: current.id, card, column: move.column, before: move.before }),
+            "Connection changed. Some selected cards were not moved.",
+          );
+    void save.catch(() => {}).finally(() => setPending((shown) => (shown === next ? null : shown)));
   };
   /** A drop back where the item started changes nothing; the daemon would still log it. */
   const unchanged = (move: PendingMove): boolean => {
@@ -187,26 +204,29 @@ function BoardView(props: ViewProps) {
     return (column.cards[index + 1]?.id ?? "") === move.before;
   };
 
+  /** A click or Enter on a card opens it; with Ctrl it toggles the card in the selection. */
+  const activate = (id: string, toggle: boolean) => {
+    const current = board();
+    if (!current) return;
+    if (toggle && writable()) {
+      toggleSelected(id);
+      return;
+    }
+    clearSelection();
+    showCard(current.id, id);
+  };
+
   const drag = new BoardDrag(
     () => lists,
     (kind, id, toggle) => {
-      if (kind !== "card" || drag.suppressClick()) return;
-      if (toggle && writable()) {
-        toggleSelected(id);
-        return;
-      }
-      clearSelection();
-      showCard(board()!.id, id);
+      if (kind === "card" && !drag.suppressClick()) activate(id, toggle);
     },
     drop,
     // A grabbed card of a selection carries the whole selection along.
     (_kind, id) => {
       const picked = selected();
       const current = board();
-      if (picked.size < 2 || !picked.has(id) || !current) return [id];
-      return current.columns.flatMap((column) =>
-        column.cards.flatMap((card) => (picked.has(card.id) ? [card.id] : [])),
-      );
+      return picked.size < 2 || !picked.has(id) || !current ? [id] : inBoardOrder(current, picked);
     },
   );
 
@@ -253,28 +273,16 @@ function BoardView(props: ViewProps) {
     },
   );
   onSettled(() => {
-    // Enter or Space on a focused card opens it (`CardTile`).
-    const open = (event: Event) => {
-      const current = board();
-      if (current) showCard(current.id, (event as CustomEvent<string>).detail);
-    };
-    const select = (event: Event) => {
-      if (writable()) toggleSelected((event as CustomEvent<string>).detail);
-    };
     // Escape drops the selection unless a menu, dialog or open card takes it first.
     const dropSelection = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.defaultPrevented && selected().size && !props.pane.props.card) {
         clearSelection();
       }
     };
-    view.addEventListener("board-open-card", open);
-    view.addEventListener("board-select-card", select);
     view.addEventListener("keydown", dropSelection);
     const releaseTouch = drag.holdTouch(view);
     return () => {
       releaseTouch();
-      view.removeEventListener("board-open-card", open);
-      view.removeEventListener("board-select-card", select);
       view.removeEventListener("keydown", dropSelection);
       drag.cancel();
     };
@@ -308,10 +316,10 @@ function BoardView(props: ViewProps) {
         project: boardProject(projects, current),
         projects: namedProjects(projects),
         open: () => showCard(current.id, card.id),
-        save: (body) => void save(body).catch(() => {}),
+        save: quietly(save),
         delegate: () => delegateCard(target),
         spawn: (project) => spawnCardWorker(target, project),
-        archive: () => void save({ action: "archive-card" }).catch(() => {}),
+        archive: () => quietly(save)({ action: "archive-card" }),
         remove: () => deleteCard(target),
       }),
     );
@@ -319,20 +327,13 @@ function BoardView(props: ViewProps) {
 
   /** The menu on a card of the selection: each change saves card by card, in board order. */
   const selectionMenu = (event: MouseEvent, current: ProjectBoard, picked: ReadonlySet<string>) => {
-    const cards = current.columns.flatMap((column) =>
-      column.cards.flatMap((card) => (picked.has(card.id) ? [card.id] : [])),
-    );
-    const generation = app.hub.generation;
-    const saveAll = async (body: BoardChange) => {
-      for (const id of cards) {
-        // A reconnect between saves stops the rest: the board may have changed meanwhile.
-        if (generation !== app.hub.generation) {
-          setError("Connection changed. Some selected cards were not changed.");
-          return;
-        }
-        await edit({ board: current.id, card: id, ...body });
-      }
-    };
+    const cards = inBoardOrder(current, picked);
+    const saveAll = (body: BoardChange) =>
+      editEach(
+        cards,
+        (card) => ({ board: current.id, card, ...body }),
+        "Connection changed. Some selected cards were not changed.",
+      );
     openMenu(
       event.clientX,
       event.clientY,
@@ -342,7 +343,7 @@ function BoardView(props: ViewProps) {
         admin: admin(),
         busy: service.busy.get(),
         assignees: assigneeChoices(current, app.hub.sessions.get()),
-        saveAll: (body) => void saveAll(body).catch(() => {}),
+        saveAll: quietly(saveAll),
         archiveAll: () =>
           void saveAll({ action: "archive-card" })
             .then(clearSelection)
@@ -372,8 +373,7 @@ function BoardView(props: ViewProps) {
       `Permanently delete ${boardLabel(boards(), current)} and its ${cards} remaining cards?`,
       "Delete archive",
       () => {
-        if (generation === app.hub.generation)
-          void edit({ action: "delete-archive", board: current.id, confirm: true }).catch(() => {});
+        if (generation === app.hub.generation) send({ action: "delete-archive", board: current.id, confirm: true });
         else setError("Connection changed. Reopen the archive before deleting it.");
       },
       true,
@@ -520,6 +520,7 @@ function BoardView(props: ViewProps) {
                   drag={drag}
                   edit={edit}
                   cardMenu={cardMenu}
+                  activate={activate}
                   selected={selected()}
                   ref={(element) => {
                     lists = element;
@@ -534,7 +535,7 @@ function BoardView(props: ViewProps) {
                 writable={writable()}
                 busy={busy()}
                 open={(card) => showCard(current().id, card)}
-                restore={(card) => void edit({ action: "restore-card", board: current().id, card }).catch(() => {})}
+                restore={(card) => send({ action: "restore-card", board: current().id, card })}
               />
             </Show>
             {/* Keyed by card ID: a catalog refresh updates the window instead of remounting its drafts. */}
