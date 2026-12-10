@@ -14,7 +14,7 @@ use tokio::sync::broadcast;
 use tokio::time::{Instant, sleep_until};
 
 use super::super::App;
-use super::{WatchGuard, WsSubs, WsTx};
+use super::{WatchGuard, WsSubs, WsTx, flow};
 use crate::application::{Event, EventMessage};
 use crate::credentials::Cap;
 
@@ -322,6 +322,14 @@ async fn receive_events(
 async fn write_events(tx: &WsTx, cap: &Cap, outbox: &Outbox) -> Result<(), axum::Error> {
     let mut last_frames = Instant::now() - FRAME_COALESCE;
     loop {
+        // While the client is behind, frames keep replacing each other in the outbox
+        // rather than queueing in socket buffers ahead of the next echo.
+        tx.window.wait_open().await.map_err(|flow::Stalled| {
+            axum::Error::new(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "client stopped acknowledging",
+            ))
+        })?;
         match outbox.next(last_frames).await {
             Outgoing::Control(event) => send(tx, cap, &event).await?,
             Outgoing::Frames(frames) => {
@@ -393,6 +401,7 @@ pub(super) async fn send_authorized(
         let bytes = tx.wire_bytes(bytes).map_err(axum::Error::new)?;
         // Compare with the per-event lanes to measure negotiated compression.
         crate::perf::count("websocket-bytes", bytes.len() as u64);
+        tx.window.sent(bytes.len());
         // Preserve authorization through publication, but evict a stalled peer
         // before its backpressure can indefinitely prevent lifecycle or revocation.
         let result = tokio::time::timeout(SEND_DEADLINE, writer.send(Message::Binary(bytes)))

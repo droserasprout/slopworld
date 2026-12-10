@@ -3,6 +3,7 @@
 
 mod commands;
 mod deltas;
+mod flow;
 mod outbound;
 
 #[cfg(test)]
@@ -43,6 +44,8 @@ struct WsTx {
     root_generation: Option<u64>,
     /// Names this socket to the terminal size policy.
     connection: crate::session::ConnectionId,
+    /// Record writes only while holding `sink`, so sizes follow wire order.
+    window: Arc<flow::SendWindow>,
 }
 
 impl WsTx {
@@ -60,6 +63,7 @@ impl WsTx {
             sessions: m.sessions.clone(),
             root_generation: cap.may_create().then_some(root_generation),
             connection: crate::session::ConnectionId::next(),
+            window: Arc::default(),
         }
     }
 

@@ -528,6 +528,37 @@ describe("Hub terminal visibility", () => {
 });
 
 describe("Hub connection lifecycle", () => {
+  it("acknowledges every handled message, early ones included, to a daemon that paces frames", async () => {
+    const transport = new FakeTransport();
+    const connect = transport.connect.bind(transport);
+    transport.connect = async (handlers) => {
+      const socket = await connect(handlers);
+      handlers.message(event({ payload: { case: "capabilities", value: { frameAcks: true } } }));
+      handlers.message(runs("shell", 0n));
+      return socket;
+    };
+    const hub = new Hub(transport, new FakeClock());
+    hub.start();
+    await tick();
+    const socket = transport.sockets[0]!;
+    socket.handlers.message(screenEvent("shell", 1n, ["a"]));
+    const acks = socket.sent
+      .map((bytes) => fromBinaryClient(bytes).payload)
+      .flatMap((payload) => (payload.case === "ack" ? [payload.value.messages] : []));
+    expect(acks).toEqual([1n, 2n, 3n]);
+  });
+
+  it("sends no acknowledgements to a daemon without frame pacing", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock());
+    hub.start();
+    await tick();
+    const socket = transport.sockets[0]!;
+    socket.handlers.message(event({ payload: { case: "capabilities", value: {} } }));
+    socket.handlers.message(runs("shell", 0n));
+    expect(socket.sent.map((bytes) => fromBinaryClient(bytes).payload.case)).not.toContain("ack");
+  });
+
   it("replays messages a transport delivers before its connect resolves", async () => {
     const transport = new FakeTransport();
     const connect = transport.connect.bind(transport);

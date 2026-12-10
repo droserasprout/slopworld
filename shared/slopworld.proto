@@ -462,6 +462,8 @@ message Capabilities {
   bool songrec = 14;
   // librespot is on the daemon's PATH: Spotify can play on "This device".
   bool librespot = 15;
+  // Live frames are paced by the client's `AckReq`s.
+  bool frame_acks = 16;
 }
 
 message TerminalCapabilities {
@@ -1169,7 +1171,14 @@ message ClientMessage {
     AudioRequest audio = 10;
     FocusReq focus = 11;
     DismissReq dismiss = 12;
+    AckReq ack = 13;
   }
+}
+
+// How many daemon messages this socket has handled, counting from its first. Sent only
+// to a daemon that reports `frame_acks`; it paces live frames to what the client takes in.
+message AckReq {
+  uint64 messages = 1;
 }
 
 // The client window gained or lost focus.

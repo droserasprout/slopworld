@@ -54,6 +54,14 @@ control events, so other panes' output cannot push a slow peer off the ring. Sen
 timeout/failure, broadcast lag, and more than 256 queued control events close the
 socket so reconnect restores catalogs and terminal state; every write, the lag close
 included, has the same deadline.
+Kernel and proxy buffers accept frames far faster than a slow link drains them, so
+coalescing alone never engages there and an echo queues behind seconds of other panes'
+output. A client whose daemon reports `frame_acks` therefore acknowledges every message it
+has handled (`AckReq`, a running count per socket), and the pump stops starting writes while
+64 KiB is unacknowledged (`api/ws/flow.rs`); frames keep replacing each other in the outbox
+meanwhile. Writes record their size before they go out, in wire order, so a count never
+names an unrecorded message. A socket that has not acknowledged yet is never paced (older
+clients); one that stops acknowledging for 15 s is closed.
 Deleting or renaming a session retires its watch generation and wakes socket intake to release
 the subscription. A reused name requires a fresh subscription; stopping a retained
 session preserves its subscriptions.

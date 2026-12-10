@@ -122,7 +122,8 @@ pub(super) async fn dispatch_client_msg(
             ClientMsg::Sub { .. }
             | ClientMsg::Scroll(_)
             | ClientMsg::Focus { .. }
-            | ClientMsg::Dismiss { .. } => {}
+            | ClientMsg::Dismiss { .. }
+            | ClientMsg::Ack { .. } => {}
             ClientMsg::Mouse(req) => handle_mouse(req, m, cap).await,
             ClientMsg::Paste(req) => handle_paste(req, m, cap, tx).await,
             ClientMsg::PastePrompt(req) => handle_prompt(req, m, cap, tx).await,
@@ -179,6 +180,7 @@ async fn handle_connection_msg(
                 handle_dismiss(m, &ids, session).await;
             }
         }
+        ClientMsg::Ack { messages } => tx.window.ack(messages),
         other => return Err(other),
     }
     Ok(())

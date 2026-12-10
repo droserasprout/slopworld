@@ -84,6 +84,8 @@ interface Live {
    * numbers runs afresh and drops input naming the old run, so it waits for the new one.
    */
   held: ClientPayload[] | null;
+  /** Daemon messages handled on this socket, which an `ack` reports (`frameAcks`). */
+  handled: number;
 }
 
 export class Hub {
@@ -189,7 +191,7 @@ export class Hub {
     // Commit the connection, then restore everything that belongs to a socket.
     const early = this.#early?.generation === generation ? this.#early.messages : [];
     this.#early = null;
-    this.#live = { generation, socket, deltas: new LiveDeltas(), held: [] };
+    this.#live = { generation, socket, deltas: new LiveDeltas(), held: [], handled: 0 };
     if (this.endpointIdentity.get() !== socket.endpointIdentity) {
       this.health.set(null);
       this.sessionsKnown.set(false);
@@ -295,6 +297,15 @@ export class Hub {
       if (this.#early?.generation === generation) this.#early.messages.push(bytes);
       return;
     }
+    live.handled++;
+    this.#handle(live, bytes);
+    // Acknowledge once handled, so a busy page slows its frames as a slow link does.
+    // The first message carries the capabilities that allow it.
+    if (this.#live === live && this.capabilities.get()?.frameAcks)
+      live.socket.send(encodeClient({ case: "ack", value: { messages: BigInt(live.handled) } }));
+  }
+
+  #handle(live: Live, bytes: Uint8Array): void {
     let event: Event;
     try {
       event = decodeEvent(bytes);

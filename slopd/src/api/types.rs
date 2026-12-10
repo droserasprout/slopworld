@@ -317,6 +317,10 @@ pub(crate) enum ClientMsg {
         ids: Vec<u64>,
         session: Option<String>,
     },
+    /// Messages the client has handled on this socket; paces live frames (`ws/flow.rs`).
+    Ack {
+        messages: u64,
+    },
 }
 
 pub(crate) use crate::music::AudioReq;

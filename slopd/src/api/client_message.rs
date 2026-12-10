@@ -42,6 +42,9 @@ pub(super) fn decode(bytes: &[u8]) -> anyhow::Result<ClientMsg> {
                 ids: v.ids,
                 session: v.session,
             },
+            P::Ack(v) => ClientMsg::Ack {
+                messages: v.messages,
+            },
         },
     )
 }

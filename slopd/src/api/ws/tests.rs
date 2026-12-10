@@ -836,6 +836,55 @@ async fn subscriptions_filter_frames_and_flush_latest_frames_before_control_even
 }
 
 #[tokio::test]
+async fn a_paced_socket_holds_frames_until_acknowledged_and_sends_only_the_latest() {
+    use crate::shared::wire::event::Payload as P;
+    let manager = crate::application::test_application(crate::config::Config::default());
+    let mut socket = socket_pair().await;
+    let subs: WsSubs = Default::default();
+    let cap = scoped(&["a"], Level::Ro);
+    for cm in [
+        ClientMsg::Sub {
+            name: "a".into(),
+            row_delta: false,
+        },
+        ClientMsg::Ack { messages: 0 },
+    ] {
+        assert!(Box::pin(handle_client_msg(cm, &manager, &cap, &socket.tx, &subs)).await);
+    }
+    // One unacknowledged message fills the window, as a slow link would.
+    socket.tx.window.sent(flow::WINDOW_BYTES);
+    let (events, rx) = broadcast::channel(32);
+    let pump = spawn_frame_pump(rx, socket.tx.clone(), subs.clone(), cap.clone());
+    for seq in 1..=5 {
+        events
+            .send(message(Event::Screen {
+                screen: screen("a", seq),
+            }))
+            .ok()
+            .unwrap();
+    }
+    tokio::time::timeout(Duration::from_millis(100), socket.client.next())
+        .await
+        .expect_err("a full window must hold frames");
+
+    let ack = ClientMsg::Ack { messages: 1 };
+    assert!(Box::pin(handle_client_msg(ack, &manager, &cap, &socket.tx, &subs)).await);
+    match receive(&mut socket.client).await {
+        P::Screen(s) => assert_eq!(s.seq, 5, "held frames coalesce to the latest"),
+        other => panic!("expected a screen, got {other:?}"),
+    }
+    tokio::time::timeout(Duration::from_millis(50), socket.client.next())
+        .await
+        .expect_err("superseded frames are never sent");
+    drop(events);
+    tokio::time::timeout(Duration::from_secs(2), pump)
+        .await
+        .unwrap()
+        .unwrap();
+    subs.lock().await.clear();
+}
+
+#[tokio::test]
 async fn scroll_replies_keep_request_order_and_skip_missing_or_cancelled_captures() {
     use crate::shared::wire::event::Payload as P;
     let mut socket = socket_pair().await;

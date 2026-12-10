@@ -21,6 +21,8 @@ pub struct Capabilities {
     pub ncspot: bool,
     pub songrec: bool,
     pub librespot: bool,
+    /// Sockets pace live frames to the client's acknowledgements (`api/ws/flow.rs`).
+    pub frame_acks: bool,
     pub landlock_available: bool,
     pub desktop_open: bool,
     pub per_session_limits: bool,
@@ -56,6 +58,7 @@ pub fn capabilities(output_open: bool) -> Capabilities {
         ncspot: ncspot_available(),
         songrec: !sidecar && find_executable("songrec").is_some(),
         librespot: !sidecar && cfg!(target_os = "linux") && find_executable("librespot").is_some(),
+        frame_acks: true,
         landlock_available: crate::worktrees::write_guard::available(),
         desktop_open: !sidecar,
         per_session_limits: !sidecar,
