@@ -4,7 +4,7 @@
 //! checkout is unfolded; agents change working trees without telling the client.
 
 import type { JSX } from "@solidjs/web";
-import { For, onSettled, Show } from "solid-js";
+import { createMemo, For, onSettled, Show, untrack } from "solid-js";
 import { type AppContext, currentApp, useApp } from "../../app/context";
 import type { FileTarget } from "../../app/services/files";
 import {
@@ -275,7 +275,13 @@ function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number }) {
   const open = () => !folds().has(key());
   const expandable = () => props.node.section || (props.node.directory && props.node.kids.length > 0);
   const act = (action: RowAct) => runAct(app, props.repo, props.node, action);
-  const tail = () => rowTail(props.repo, props.node);
+  // Every poll replaces the repo object; rebuild the figures only when what they show changed.
+  const tailInputs = createMemo(() => tailKey(props.repo, props.node));
+  const tail = createMemo(() => {
+    const node = props.node;
+    tailInputs();
+    return untrack(() => rowTail(props.repo, node));
+  });
   return (
     <>
       <div
@@ -334,6 +340,17 @@ const sectionClass = (node: GitNode) =>
 
 const markTone = (status: GitStatus): "faint" | "bad" | "yes" | "warn" =>
   status.unknown || status.untracked ? "faint" : status.unmerged ? "bad" : status.isStaged ? "yes" : "warn";
+
+/** What `rowTail` reads from the repo besides the node itself. */
+function tailKey(repo: GitRepo, node: GitNode): string {
+  if (node.section) {
+    const parent = repo.parent;
+    return node.committed && parent
+      ? `${parent.changes.size} ${parent.truncated} ${parent.countsComplete} ${parent.added} ${parent.deleted}`
+      : "";
+  }
+  return String(node.committed ? !!repo.parent?.countsComplete : repo.countsComplete && !repo.truncated);
+}
 
 /** Status mark and line counts; a Committed section counts its commits. */
 function rowTail(repo: GitRepo, node: GitNode): JSX.Element | undefined {
