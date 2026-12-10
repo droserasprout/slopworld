@@ -83,32 +83,31 @@ describe("task board filters and selection", () => {
   ];
 
   it("unticks one value from all and keeps the rest", () => {
-    const selection = new FilterSelection<string>();
-    selection.toggle("a", ["a", "b"]);
+    const selection = new FilterSelection<string>().toggle("a", ["a", "b"]);
     expect([selection.allSelected, selection.contains("a"), selection.contains("b")]).toEqual([false, false, true]);
   });
 
   it("matches status, direction and agent, and counts open visible tasks", () => {
-    const filters = new TaskFilters();
+    let filters = new TaskFilters();
     let rows = taskRows(tasks, filters);
     expect(rows.visible.map(({ id }) => id)).toEqual(["in", "out", "peer"]);
     // The done peer task is visible but not counted.
     expect([rows.incoming, rows.outgoing, rows.peer]).toEqual([1, 1, 0]);
     expect(headerText(rows, 3, false, 0)).toBe("3 tasks  ·  1 incoming  ·  1 sent");
 
-    filters.direction.toggle("outgoing", ["incoming", "outgoing", "peer"]);
+    filters = filters.with({ direction: filters.direction.toggle("outgoing", ["incoming", "outgoing", "peer"]) });
     rows = taskRows(tasks, filters);
     expect(rows.visible.map(({ id }) => id)).toEqual(["in", "peer"]);
     expect(headerText(rows, 3, filters.filtering, 2)).toBe("2 of 3 tasks  ·  1 incoming  ·  0 sent  ·  2 selected");
 
-    filters.clear();
-    filters.agent.toggle("bob", ["alice", "bob", "carol"]);
+    filters = filters.clear();
+    filters = filters.with({ agent: filters.agent.toggle("bob", ["alice", "bob", "carol"]) });
     // bob -> carol still matches through carol.
     expect(taskRows(tasks, filters).visible.map(({ id }) => id)).toEqual(["out", "peer"]);
 
-    filters.toggleAll();
+    filters = filters.toggleAll();
     expect(filters.filtering).toBe(false);
-    filters.toggleAll();
+    filters = filters.toggleAll();
     expect(taskRows(tasks, filters).visible).toEqual([]);
   });
 
@@ -117,14 +116,13 @@ describe("task board filters and selection", () => {
   });
 
   it("selects ranges from the anchor and acts on the selection only when the row is in it", () => {
-    const selection = new TaskSelection();
-    selection.only(tasks[0]!);
-    selection.range(tasks[2]!, tasks, false);
+    let selection = new TaskSelection().only(tasks[0]!).range(tasks[2]!, tasks, false);
     expect([...selection.ids]).toEqual(["in", "out", "peer"]);
-    selection.toggle(tasks[1]!);
+    selection = selection.toggle(tasks[1]!);
     expect(selection.for(tasks[0]!, tasks).map(({ id }) => id)).toEqual(["in", "peer"]);
     expect(selection.for(tasks[1]!, tasks).map(({ id }) => id)).toEqual(["out"]);
-    selection.prune([tasks[0]!]);
+    expect(selection.prune(tasks)).toBe(selection);
+    selection = selection.prune([tasks[0]!]);
     expect([...selection.ids]).toEqual(["in"]);
     expect(selection.anchor).toBeNull();
   });

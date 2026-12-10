@@ -24,10 +24,13 @@ export const DIRECTION_LABELS: Record<TaskDirection, string> = {
   peer: "Between agents",
 };
 
+/** The three task filters. Immutable: each change returns new filters. */
 export class TaskFilters {
-  readonly status = new FilterSelection<TaskStatus>();
-  readonly direction = new FilterSelection<TaskDirection>();
-  readonly agent = new FilterSelection<string>();
+  constructor(
+    readonly status = new FilterSelection<TaskStatus>(),
+    readonly direction = new FilterSelection<TaskDirection>(),
+    readonly agent = new FilterSelection<string>(),
+  ) {}
 
   get filtering(): boolean {
     return !this.status.allSelected || !this.direction.allSelected || !this.agent.allSelected;
@@ -49,20 +52,24 @@ export class TaskFilters {
     );
   }
 
-  clear(): void {
-    this.status.selectAll();
-    this.direction.selectAll();
-    this.agent.selectAll();
+  /** These filters with some of them replaced. */
+  with(change: Partial<Pick<TaskFilters, "status" | "direction" | "agent">>): TaskFilters {
+    return new TaskFilters(
+      change.status ?? this.status,
+      change.direction ?? this.direction,
+      change.agent ?? this.agent,
+    );
+  }
+
+  clear(): TaskFilters {
+    return this.filtering ? new TaskFilters() : this;
   }
 
   /** "All tasks": clear when filtering, otherwise untick everything. */
-  toggleAll(): void {
-    if (this.filtering) this.clear();
-    else {
-      this.status.deselectAll();
-      this.direction.deselectAll();
-      this.agent.deselectAll();
-    }
+  toggleAll(): TaskFilters {
+    return this.filtering
+      ? this.clear()
+      : new TaskFilters(this.status.deselectAll(), this.direction.deselectAll(), this.agent.deselectAll());
   }
 }
 
@@ -120,38 +127,42 @@ export function agentNames(sessions: readonly { name: string; host?: boolean }[]
  * so a hidden selected task stays selected.
  */
 export class TaskSelection {
-  readonly ids = new Set<string>();
-  anchor: string | null = null;
+  constructor(
+    readonly ids: ReadonlySet<string> = new Set(),
+    readonly anchor: string | null = null,
+  ) {}
 
   has(task: Task): boolean {
     return !!task.id && this.ids.has(task.id);
   }
 
-  only(task: Task): void {
-    this.ids.clear();
-    if (task.id) this.ids.add(task.id);
-    this.anchor = task.id || null;
+  only(task: Task): TaskSelection {
+    return new TaskSelection(new Set(task.id ? [task.id] : []), task.id || null);
   }
 
-  toggle(task: Task): void {
-    if (!task.id) return;
-    if (!this.ids.delete(task.id)) this.ids.add(task.id);
-    this.anchor = task.id;
+  toggle(task: Task): TaskSelection {
+    if (!task.id) return this;
+    const ids = new Set(this.ids);
+    if (!ids.delete(task.id)) ids.add(task.id);
+    return new TaskSelection(ids, task.id);
+  }
+
+  /** The same tasks with `task` as the anchor for a following Shift-click. */
+  anchoredAt(task: Task): TaskSelection {
+    return new TaskSelection(this.ids, task.id);
   }
 
   /** Shift selects anchor..task among visible rows; Ctrl+Shift adds the range. */
-  range(task: Task, visible: readonly Task[], extend: boolean): void {
+  range(task: Task, visible: readonly Task[], extend: boolean): TaskSelection {
     const anchor = visible.findIndex(({ id }) => id === this.anchor);
     const current = visible.findIndex(({ id }) => id === task.id);
-    if (anchor < 0 || current < 0) {
-      this.only(task);
-      return;
-    }
-    if (!extend) this.ids.clear();
+    if (anchor < 0 || current < 0) return this.only(task);
+    const ids = new Set(extend ? this.ids : []);
     for (let i = Math.min(anchor, current); i <= Math.max(anchor, current); i++) {
       const id = visible[i]!.id;
-      if (id) this.ids.add(id);
+      if (id) ids.add(id);
     }
+    return new TaskSelection(ids, this.anchor);
   }
 
   /** The selection a row menu acts on: every selected task when the row is one of them. */
@@ -160,9 +171,11 @@ export class TaskSelection {
     return selected.some(({ id }) => id === task.id) ? selected : [task];
   }
 
-  prune(all: readonly Task[]): void {
+  /** The selection without tasks that are gone; unchanged when every one is still there. */
+  prune(all: readonly Task[]): TaskSelection {
     const live = new Set(all.map(({ id }) => id));
-    for (const id of this.ids) if (!live.has(id)) this.ids.delete(id);
-    if (this.anchor !== null && !live.has(this.anchor)) this.anchor = null;
+    const anchor = this.anchor !== null && !live.has(this.anchor) ? null : this.anchor;
+    const ids = [...this.ids].filter((id) => live.has(id));
+    return ids.length === this.ids.size && anchor === this.anchor ? this : new TaskSelection(new Set(ids), anchor);
   }
 }

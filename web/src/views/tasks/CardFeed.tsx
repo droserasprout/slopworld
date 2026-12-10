@@ -4,11 +4,12 @@
 //! through the shared preference `taskFeedDismissals`.
 
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
 import { type AppContext, useApp } from "../../app/context";
 import type { BoardChange } from "../../app/services/boards";
 import type { BoardCard, ProjectBoard, Task } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
+import { useMinuteClock } from "../../ui/clock";
 import { Button, Select, TextInput } from "../../ui/kit/Fields";
 import { Icon } from "../../ui/kit/Icon";
 import { type MenuItem, openMenuUnder } from "../../ui/kit/overlay";
@@ -51,11 +52,7 @@ export function CardFeed(props: {
   const [filter, setFilter] = createSignal<FeedFilter>("All");
   const [comment, setComment] = createSignal("");
   const [editing, setEditing] = createSignal<bigint | null>(null);
-  const [now, setNow] = createSignal(Date.now());
-  onSettled(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  });
+  const now = useMinuteClock();
 
   const save = (body: BoardChange, done?: () => void) => {
     props.onError(null);

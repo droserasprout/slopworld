@@ -3,7 +3,7 @@
 //! Each level keeps its filter and selection while a deeper one is open; Escape or
 //! Backspace on an empty filter goes back. Ranking lives in `workspace/paletteSearch`.
 
-import { createMemo, createSignal, For, flush, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { type AppContext, useApp } from "../app/context";
 import { readLocal, writeLocal } from "../app/services/preferences";
 import { Value } from "../hub/value";
@@ -103,14 +103,20 @@ function commandGroup(command: Command): string {
   return command.group ?? command.category ?? "General";
 }
 
+/** A filter and the selected row in it. */
+interface Place {
+  readonly filter: string;
+  readonly index: number;
+}
+
 interface Level {
   readonly prompt: string;
   readonly command?: string;
   readonly source: () => CommandChoice[];
-  entries: CommandChoice[];
-  /** The filter and selection this level had when a deeper one opened. */
-  filter: string;
-  index: number;
+  /** The rows, read from `source` when the level opens and again after a checklist tick. */
+  readonly entries: readonly CommandChoice[];
+  /** Where going back returns to; null for a level opened directly (Add…, a picker's chord). */
+  readonly below: Place | null;
 }
 
 interface Row {
@@ -124,6 +130,8 @@ interface Row {
   readonly checked?: boolean;
   readonly nested?: boolean;
   readonly choose: () => void;
+  /** Space on a checklist row: tick it and stay. */
+  readonly toggle?: () => void;
 }
 
 export function CommandPalette() {
@@ -142,11 +150,7 @@ function PaletteBody() {
   const [query, setQuery] = createSignal("");
   const [index, setIndex] = createSignal(0);
   const [revision, setRevision] = createSignal(0);
-  const [levels, setLevels] = createSignal<Level[]>([]);
-  // The command list's own filter and selection, kept while a level is open.
-  let root = { filter: "", index: 0 };
-  // A level opened directly (Add…, a picker's chord) has no list behind it to return to.
-  let direct = false;
+  const [levels, setLevels] = createSignal<readonly Level[]>([]);
   let input!: HTMLInputElement;
   let list!: HTMLUListElement;
 
@@ -161,29 +165,25 @@ function PaletteBody() {
     input.value = text;
     setIndex(at);
   };
-  const enter = (level: Omit<Level, "entries" | "filter" | "index">, replace = false) => {
-    const current = levels().at(-1);
-    if (current) {
-      current.filter = query();
-      current.index = index();
-    } else root = { filter: query(), index: index() };
-    const next: Level = { ...level, entries: level.source(), filter: "", index: 0 };
-    setLevels((stack) => (replace ? [next] : [...stack, next]));
+  /** Open a level over what is shown, or `direct`ly in place of every level. */
+  const enter = (level: Pick<Level, "prompt" | "command" | "source">, direct = false) => {
+    const next: Level = {
+      ...level,
+      entries: level.source(),
+      below: direct ? null : { filter: query(), index: index() },
+    };
+    setLevels((stack) => (direct ? [next] : [...stack, next]));
     setFilter("");
     input.focus();
   };
   const back = () => {
-    direct = false;
-    const stack = levels().slice(0, -1);
-    setLevels(stack);
-    const restored = stack.at(-1) ?? root;
+    const restored = levels().at(-1)?.below ?? { filter: "", index: 0 };
+    setLevels((stack) => stack.slice(0, -1));
     setFilter(restored.filter, restored.index);
     input.focus();
   };
-  const startAt = (level: PaletteLevel) => {
+  const startAt = (level: PaletteLevel) =>
     enter({ prompt: level.title, command: level.command, source: level.entries }, true);
-    direct = true;
-  };
 
   onSettled(() => {
     const start = paletteStart.get();
@@ -238,8 +238,22 @@ function PaletteBody() {
           entry.run?.();
           track(level.command);
         },
+        toggle:
+          entry.checked === undefined
+            ? undefined
+            : () => {
+                entry.run?.();
+                track(level.command);
+                reread(level);
+              },
       };
     });
+  };
+  /** Ask a checklist level for its rows again, keeping the selection on the same line. */
+  const reread = (level: Level) => {
+    const next: Level = { ...level, entries: level.source() };
+    setLevels((stack) => stack.map((each) => (each === level ? next : each)));
+    setIndex((kept) => Math.min(kept, Math.max(0, levelRows(next).length - 1)));
   };
 
   const commandRows = (): Row[] => {
@@ -323,21 +337,9 @@ function PaletteBody() {
     if (!row || row.disabled) return;
     row.choose();
   };
-  /** Space on a checklist row ticks it and stays; the rows are asked for again. */
   const toggle = () => {
-    const level = levels().at(-1);
     const row = rows()[index()];
-    if (!level || !row || row.disabled || row.checked === undefined) return;
-    const choices = level.entries.filter((entry) => !entry.separator);
-    const entry = choices.find((each, at) => `${at}:${each.label}` === row.key);
-    entry?.run?.();
-    track(level.command);
-    const kept = index();
-    level.entries = level.source();
-    setLevels((stack) => [...stack]);
-    // Reads return the value from before the write until it flushes.
-    flush();
-    setIndex(Math.min(kept, Math.max(0, rows().length - 1)));
+    if (row && !row.disabled) row.toggle?.();
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -345,7 +347,7 @@ function PaletteBody() {
     switch (e.key) {
       case "Escape":
         e.preventDefault();
-        if (levels().length > 1 || (levels().length && !direct)) back();
+        if (levels().at(-1)?.below) back();
         else close();
         break;
       case "Backspace":

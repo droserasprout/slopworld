@@ -1,4 +1,4 @@
-//! Agent pickers mirror CommandPalette.Commands and CommandPalette.Submenus.
+//! Agent commands for the palette: pickers by agent state and the status filter.
 import type { AppContext } from "../../app/context";
 import { visibleAgentState } from "../../app/services/sessions";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
@@ -57,7 +57,7 @@ export function agentCommands(app: AppContext): Command[] {
       run: () => openPaletteAt(app, { title: `Agent: ${title}`, command: `agent.${id}`, entries: children }),
     };
   };
-  // CommandPalette.AgentsSub: by visible state, temporary sessions excluded.
+  // Agents by visible state, temporary sessions excluded.
   const live = (s: SessionView) => !s.ephemeral && visibleAgentState(s) !== "down";
   const down = (s: SessionView) => !s.ephemeral && visibleAgentState(s) === "down";
   const noState = "(no agents in that state)";

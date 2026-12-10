@@ -8,6 +8,7 @@ import { type AppContext, useApp } from "../../app/context";
 import { compactAge, type TaskStatus, taskDirection, taskStatus, taskSummary } from "../../app/services/tasks";
 import { Value } from "../../hub/value";
 import type { Task } from "../../protocol/gen/slopworld_pb";
+import { useMinuteClock } from "../../ui/clock";
 import { fail } from "../../ui/kit/failure";
 import { type MenuItem, openMenu, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
@@ -21,6 +22,7 @@ import {
   headerText,
   TASK_DIRECTIONS,
   TASK_STATUSES,
+  type TaskDirection,
   TaskFilters,
   TaskSelection,
   taskRows,
@@ -28,20 +30,35 @@ import {
 import "./tasks.css";
 
 /** Board state outlives the tab: filters and selection survive switching tabs. */
-const filters = new TaskFilters();
-const selection = new TaskSelection();
-/** Bumped after a filter or selection change; both are plain mutable models. */
-const revision = new Value(0);
-const changed = () => revision.set(revision.get() + 1);
+const filters = new Value(new TaskFilters());
+const selection = new Value(new TaskSelection());
 
 function resetTaskFilters(): void {
-  filters.clear();
-  changed();
+  filters.set(filters.get().clear());
 }
+
+/** One of the three filters: read from, and replaced in, `filters`. */
+interface FilterSlot<T> {
+  get(): FilterSelection<T>;
+  set(next: FilterSelection<T>): void;
+}
+
+const statusFilter: FilterSlot<TaskStatus> = {
+  get: () => filters.get().status,
+  set: (status) => filters.set(filters.get().with({ status })),
+};
+const directionFilter: FilterSlot<TaskDirection> = {
+  get: () => filters.get().direction,
+  set: (direction) => filters.set(filters.get().with({ direction })),
+};
+const agentFilter: FilterSlot<string> = {
+  get: () => filters.get().agent,
+  set: (agent) => filters.set(filters.get().with({ agent })),
+};
 
 function selectionItems<T>(
   all: string,
-  choice: FilterSelection<T>,
+  choice: FilterSlot<T>,
   values: () => readonly T[],
   label: (value: T) => string,
 ): MenuItem[] {
@@ -49,22 +66,16 @@ function selectionItems<T>(
   return [
     {
       label: all,
-      checked: () => choice.allSelected,
+      checked: () => choice.get().allSelected,
       keepOpen: true,
-      run: () => {
-        choice.toggleAll();
-        changed();
-      },
+      run: () => choice.set(choice.get().toggleAll()),
     },
     ...listed.map(
       (value): MenuItem => ({
         label: label(value),
-        checked: () => choice.contains(value),
+        checked: () => choice.get().contains(value),
         keepOpen: true,
-        run: () => {
-          choice.toggle(value, listed);
-          changed();
-        },
+        run: () => choice.set(choice.get().toggle(value, listed)),
       }),
     ),
   ];
@@ -75,21 +86,18 @@ function filterItems(app: AppContext): MenuItem[] {
   return [
     {
       label: "All tasks",
-      checked: () => !filters.filtering,
+      checked: () => !filters.get().filtering,
       keepOpen: true,
-      run: () => {
-        filters.toggleAll();
-        changed();
-      },
+      run: () => filters.set(filters.get().toggleAll()),
     },
     {
       label: "Status",
       children: () =>
-        selectionItems<TaskStatus>(
+        selectionItems(
           "All statuses",
-          filters.status,
+          statusFilter,
           () => TASK_STATUSES,
-          (status) => status,
+          (s) => s,
         ),
     },
     {
@@ -97,12 +105,12 @@ function filterItems(app: AppContext): MenuItem[] {
       children: () =>
         selectionItems(
           "All directions",
-          filters.direction,
+          directionFilter,
           () => TASK_DIRECTIONS,
           (d) => DIRECTION_LABELS[d],
         ),
     },
-    { label: "Agent", children: () => selectionItems("All agents", filters.agent, agents, (name) => name) },
+    { label: "Agent", children: () => selectionItems("All agents", agentFilter, agents, (name) => name) },
   ];
 }
 
@@ -126,8 +134,8 @@ export function refreshTasks(app: AppContext): void {
 
 function TasksActions() {
   const app = useApp();
-  const tick = useValue(revision);
-  const filtering = () => (tick(), filters.filtering);
+  const shown = useValue(filters);
+  const filtering = () => shown().filtering;
   return (
     <>
       <span id="tasks-filter" style={{ display: "contents" }}>
@@ -163,42 +171,36 @@ function TasksTab() {
   const feed = useValue(tasks.feed.value);
   const loadError = useValue(tasks.feed.error);
   const status = useValue(app.hub.status);
-  const tick = useValue(revision);
+  const shownFilters = useValue(filters);
+  const picked = useValue(selection);
+  const now = useMinuteClock();
   onSettled(() => {
     const release = tasks.retain();
     // Entering the tab reads the board again.
     void tasks.feed.refresh().catch(() => {});
-    // Ages tick by the minute at most; redraw them twice a minute.
-    const timer = setInterval(changed, 30_000);
-    return () => {
-      clearInterval(timer);
-      release();
-    };
+    return release;
   });
 
   const all = () => feed() ?? [];
-  const rows = createMemo(() => {
-    tick();
-    return taskRows(all(), filters);
-  });
+  const rows = createMemo(() => taskRows(all(), shownFilters()));
   // Selection is pruned against every task, never the filter.
-  createEffect(all, (list) => selection.prune(list));
+  createEffect(all, (list) => selection.set(selection.get().prune(list)));
 
   const click = (event: MouseEvent, task: Task) => {
-    if (event.shiftKey) selection.range(task, rows().visible, event.ctrlKey);
-    else if (event.ctrlKey || event.metaKey) selection.toggle(task);
+    const current = selection.get();
+    if (event.shiftKey) selection.set(current.range(task, rows().visible, event.ctrlKey));
+    else if (event.ctrlKey || event.metaKey) selection.set(current.toggle(task));
     else {
-      selection.only(task);
+      selection.set(current.only(task));
       openTask(app, task.id);
     }
-    changed();
   };
   const menu = (event: MouseEvent, task: Task) => {
     event.preventDefault();
-    if (!selection.has(task)) selection.only(task);
-    else selection.anchor = task.id;
-    changed();
-    const items = taskMenu(app, task, selection.for(task, all()));
+    const current = selection.get();
+    const next = current.has(task) ? current.anchoredAt(task) : current.only(task);
+    selection.set(next);
+    const items = taskMenu(app, task, next.for(task, all()));
     if (items.length) openMenu(event.clientX, event.clientY, items);
   };
 
@@ -226,7 +228,7 @@ function TasksTab() {
           </Show>
         }
       >
-        <p class="tasks-header">{(tick(), headerText(rows(), all().length, filters.filtering, selection.ids.size))}</p>
+        <p class="tasks-header">{headerText(rows(), all().length, shownFilters().filtering, picked().ids.size)}</p>
         <ul class="tasks-list" role="listbox" aria-multiselectable="true" aria-label="Tasks">
           <For each={rows().visible} keyed={(task) => task.id}>
             {(task) => {
@@ -234,8 +236,8 @@ function TasksTab() {
               return (
                 <li
                   role="option"
-                  aria-selected={(tick(), selection.has(task())) ? "true" : "false"}
-                  class={["task-row", STATUS_CLASS[state()], { selected: (tick(), selection.has(task())) }]}
+                  aria-selected={picked().has(task()) ? "true" : "false"}
+                  class={["task-row", STATUS_CLASS[state()], { selected: picked().has(task()) }]}
                   onClick={(event) => click(event, task())}
                   onContextMenu={(event) => menu(event, task())}
                 >
@@ -243,7 +245,7 @@ function TasksTab() {
                     <span class="task-dot" aria-hidden="true" />
                     <span class="task-direction">{taskDirection(task())}</span>
                     <span class="task-status">{state()}</span>
-                    <span class="task-age">{(tick(), compactAge(task().updatedMs))}</span>
+                    <span class="task-age">{compactAge(task().updatedMs, now())}</span>
                   </span>
                   <span class="task-summary">{taskSummary(task())}</span>
                 </li>

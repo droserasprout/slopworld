@@ -1,43 +1,33 @@
 //! A multi-choice filter that starts with everything selected: "all" keeps including values that appear later.
+//! Immutable: every change returns a new selection, so holders publish it through a `Value`.
 
 export class FilterSelection<T> {
-  #selected = new Set<T>();
-  #all = true;
-
-  get allSelected(): boolean {
-    return this.#all;
-  }
-
-  /** The explicit choice; meaningful only when not `allSelected`. */
-  get selected(): ReadonlySet<T> {
-    return this.#selected;
-  }
+  constructor(
+    readonly allSelected = true,
+    /** The explicit choice; meaningful only when not `allSelected`. */
+    readonly selected: ReadonlySet<T> = new Set(),
+  ) {}
 
   contains(value: T): boolean {
-    return this.#all || this.#selected.has(value);
+    return this.allSelected || this.selected.has(value);
   }
 
-  selectAll(): void {
-    this.#selected.clear();
-    this.#all = true;
+  selectAll(): FilterSelection<T> {
+    return this.allSelected ? this : new FilterSelection<T>();
   }
 
-  deselectAll(): void {
-    this.#selected.clear();
-    this.#all = false;
+  deselectAll(): FilterSelection<T> {
+    return new FilterSelection<T>(false);
   }
 
-  toggleAll(): void {
-    if (this.#all) this.deselectAll();
-    else this.selectAll();
+  toggleAll(): FilterSelection<T> {
+    return this.allSelected ? this.deselectAll() : this.selectAll();
   }
 
   /** Unticking one value from "all" keeps every other listed value. */
-  toggle(value: T, values: Iterable<T>): void {
-    if (this.#all) {
-      for (const each of values) this.#selected.add(each);
-      this.#all = false;
-    }
-    if (!this.#selected.delete(value)) this.#selected.add(value);
+  toggle(value: T, values: Iterable<T>): FilterSelection<T> {
+    const next = new Set(this.allSelected ? values : this.selected);
+    if (!next.delete(value)) next.add(value);
+    return new FilterSelection(false, next);
   }
 }

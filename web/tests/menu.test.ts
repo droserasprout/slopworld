@@ -212,16 +212,16 @@ describe("placement", () => {
 
 describe("filter selection", () => {
   it("leaves All by checking the catalog, so the clicked row turns off", () => {
-    const filter = new FilterSelection<string>();
-    expect(filter.contains("a")).toBe(true);
-    filter.toggle("a", ["a", "b"]);
+    const all = new FilterSelection<string>();
+    expect(all.contains("a")).toBe(true);
+    const filter = all.toggle("a", ["a", "b"]);
     expect(filter.allSelected).toBe(false);
     expect(filter.contains("a")).toBe(false);
     expect(filter.contains("b")).toBe(true);
-    filter.toggleAll();
-    expect(filter.allSelected).toBe(true);
-    filter.toggleAll();
-    expect(filter.contains("b")).toBe(false);
+    // Changes return a new selection and leave the old one as it was.
+    expect(all.contains("a")).toBe(true);
+    expect(filter.toggleAll().allSelected).toBe(true);
+    expect(filter.toggleAll().toggleAll().contains("b")).toBe(false);
   });
 });
 

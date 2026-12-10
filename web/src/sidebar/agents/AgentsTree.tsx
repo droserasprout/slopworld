@@ -7,6 +7,7 @@ import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Sw
 import { type AppContext, currentApp, useApp } from "../../app/context";
 import { visibleAgentState } from "../../app/services/sessions";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
+import { useMinuteClock } from "../../ui/clock";
 import { Status } from "../../ui/kit/Fields";
 import { type MenuItem, openMenu, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
@@ -77,24 +78,6 @@ function indicators(session: SessionView): string {
 }
 
 const stateNames = { down: "down", idle: "idle", working: "working" } as const;
-
-// One shared minute clock keeps every age label current without per-row timers.
-// It runs while at least one tree is mounted.
-const [now, setNow] = createSignal(Date.now());
-let clockUsers = 0;
-let clockTimer: ReturnType<typeof setInterval> | undefined;
-function useMinuteClock(): () => number {
-  onSettled(() => {
-    if (clockUsers++ === 0) {
-      setNow(Date.now());
-      clockTimer = setInterval(() => setNow(Date.now()), 30_000);
-    }
-    return () => {
-      if (--clockUsers === 0) clearInterval(clockTimer);
-    };
-  });
-  return now;
-}
 
 // ---- menus -------------------------------------------------------------------
 

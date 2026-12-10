@@ -32,24 +32,22 @@ import "../browse/browse.css";
 import "./library.css";
 
 // View state outlives the tab; folds are in memory only.
-const projectFilter = new FilterSelection<string>();
+const projectFilter = new Value(new FilterSelection<string>());
 const folded = new Value<ReadonlySet<string>>(new Set());
-const filterRevision = new Value(0);
 const selectedKey = new Value<string | null>(null);
 const query = new Value("");
 const kind = new Value("");
 /** Section keys in the last build, for Fold all. */
-let shownSections: readonly string[] = [];
+const shownSections = new Value<readonly string[]>([]);
 
-function filterChanged(): void {
-  filterRevision.set(filterRevision.get() + 1);
+function setProjectFilter(next: FilterSelection<string>): void {
+  projectFilter.set(next);
   // Catalog rows ("action:") are selected only while visible.
   if (selectedKey.get()?.startsWith("action:")) selectedKey.set(null);
 }
 
 function resetLibraryProjectFilter(): void {
-  projectFilter.selectAll();
-  filterChanged();
+  setProjectFilter(projectFilter.get().selectAll());
 }
 
 function projectNames(app: AppContext): string[] {
@@ -60,26 +58,19 @@ function projectNames(app: AppContext): string[] {
 
 function projectFilterItems(app: AppContext): MenuItem[] {
   const all = () => [...projectNames(app), NO_PROJECT];
-  const toggle = (key: string) => {
-    projectFilter.toggle(key, all());
-    filterChanged();
-  };
   return [
     {
       label: "All projects",
-      checked: () => projectFilter.allSelected,
+      checked: () => projectFilter.get().allSelected,
       keepOpen: true,
-      run: () => {
-        projectFilter.toggleAll();
-        filterChanged();
-      },
+      run: () => setProjectFilter(projectFilter.get().toggleAll()),
     },
     ...all().map(
       (key): MenuItem => ({
         label: key,
-        checked: () => projectFilter.contains(key),
+        checked: () => projectFilter.get().contains(key),
         keepOpen: true,
-        run: () => toggle(key),
+        run: () => setProjectFilter(projectFilter.get().toggle(key, all())),
       }),
     ),
   ];
@@ -95,18 +86,21 @@ export function refreshLibrary(app: AppContext): Promise<void> {
   ]).then(() => undefined);
 }
 
-const allFolded = () => shownSections.length > 0 && shownSections.every((key) => folded.get().has(key));
+function allFolded(sections = shownSections.get(), folds = folded.get()): boolean {
+  return sections.length > 0 && sections.every((key) => folds.has(key));
+}
 
 function setAllFolded(value: boolean): void {
-  folded.set(value ? new Set([...shownSections, ...MAIN_CATEGORIES]) : new Set());
+  folded.set(value ? new Set([...shownSections.get(), ...MAIN_CATEGORIES]) : new Set());
 }
 
 function LibraryActions() {
   const app = useApp();
   const foldState = useValue(folded);
-  const revision = useValue(filterRevision);
-  const isFolded = () => (foldState(), allFolded());
-  const filtering = () => (revision(), !projectFilter.allSelected);
+  const sections = useValue(shownSections);
+  const filter = useValue(projectFilter);
+  const isFolded = () => allFolded(sections(), foldState());
+  const filtering = () => !filter().allSelected;
   return (
     <>
       <TabAction
@@ -119,7 +113,7 @@ function LibraryActions() {
         active={filtering()}
         tip={
           filtering()
-            ? `Showing ${projectFilterLabel(projectFilter)} in Library. Click to change the project filter.`
+            ? `Showing ${projectFilterLabel(filter())} in Library. Click to change the project filter.`
             : "Library shows every project. Click to filter the list."
         }
         reset={resetLibraryProjectFilter}
@@ -147,7 +141,7 @@ function LibraryTab() {
   const catalogError = useValue(projects.catalog.error);
   const status = useValue(app.hub.status);
   const layers = useValue(preferences.layers);
-  const revision = useValue(filterRevision);
+  const filter = useValue(projectFilter);
   const foldState = useValue(folded);
   const selected = useValue(selectedKey);
   const search = useValue(query);
@@ -168,9 +162,8 @@ function LibraryTab() {
     };
   });
 
-  const sections = createMemo(() => {
-    revision();
-    return buildSections({
+  const sections = createMemo(() =>
+    buildSections({
       items: items() ?? [],
       templates: templates() ?? [],
       projects: (catalog() ?? []).map(({ project, worktrees }) => ({ project, worktrees })),
@@ -178,12 +171,12 @@ function LibraryTab() {
       appPresets: presets()?.commands ?? [],
       query: search(),
       kind: type(),
-      projectFilter,
-    });
-  });
+      projectFilter: filter(),
+    }),
+  );
   // Fold All reads the shown sections from outside the component.
   createEffect(sections, (built) => {
-    shownSections = built.map(({ key }) => key);
+    shownSections.set(built.map(({ key }) => key));
   });
   const selectedRow = createMemo(() => {
     const key = selected();
@@ -197,7 +190,7 @@ function LibraryTab() {
   const error = () => {
     const worktreeError =
       !type() || type() === "Worktrees"
-        ? (catalog() ?? []).find((entry) => entry.error && projectFilter.contains(entry.project.name ?? ""))
+        ? (catalog() ?? []).find((entry) => entry.error && filter().contains(entry.project.name ?? ""))
         : undefined;
     return (
       itemsError() ??
@@ -212,8 +205,8 @@ function LibraryTab() {
       ? `daemon ${status().kind}`
       : search() || type()
         ? "No matching entries."
-        : !projectFilter.allSelected
-          ? `No library entries in ${projectFilterLabel(projectFilter)}.`
+        : !filter().allSelected
+          ? `No library entries in ${projectFilterLabel(filter())}.`
           : "No library entries yet. Press + at the foot of the panel.";
 
   const click = (event: MouseEvent, row: LibraryRow) => {
@@ -343,5 +336,5 @@ export const libraryTab: SidebarTab = {
   refresh: (app) => {
     app.commands.run("library.refresh");
   },
-  folds: { allFolded, setAll: setAllFolded },
+  folds: { allFolded: () => allFolded(), setAll: setAllFolded },
 };

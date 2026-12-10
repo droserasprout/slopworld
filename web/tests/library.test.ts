@@ -115,8 +115,7 @@ describe("library sections", () => {
   });
 
   it("applies the Library's own project filter to project entries only", () => {
-    const filter = new FilterSelection<string>();
-    filter.toggle("web", ["api", "web", NO_PROJECT]);
+    const filter = new FilterSelection<string>().toggle("web", ["api", "web", NO_PROJECT]);
     const sections = buildSections(inputs({ projectFilter: filter }));
     expect(sections.find(({ key }) => key === CATEGORY.prompts)!.rows.map(({ label }) => label)).toEqual(["zeta"]);
     expect(sections.find(({ key }) => key === CATEGORY.projects)!.rows.map(({ label }) => label)).toEqual(["api"]);

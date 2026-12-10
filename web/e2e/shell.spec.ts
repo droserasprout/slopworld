@@ -122,3 +122,21 @@ test("the SlopWorld mark's menu and Help: Hint show the persona core's bubble", 
   const mark = (await page.locator(".statusbar-mark").boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(mark.y);
 });
+
+test("Space ticks a palette checklist row in place", async ({ page }) => {
+  await palette(page, "View: Filter Agents by Status");
+  const dialog = page.getByRole("dialog", { name: "Command palette" });
+  await expect(dialog.locator(".palette-prompt")).toHaveText("View: Filter Agents by Status:");
+  const row = (label: string) => dialog.locator(".palette-item").filter({ hasText: label });
+  await expect(row("All").locator(".palette-tick")).toHaveAttribute("aria-label", "Selected");
+  await dialog.getByRole("textbox").press("Space");
+  // The rows are read again and the selection stays on the ticked row.
+  await expect(row("All").locator(".palette-tick")).toHaveAttribute("aria-label", "Unselected");
+  await expect(row("All")).toHaveClass(/selected/);
+  await expect(dialog.locator(".palette-prompt")).toHaveText("View: Filter Agents by Status:");
+  await dialog.getByRole("textbox").press("Space");
+  await expect(row("All").locator(".palette-tick")).toHaveAttribute("aria-label", "Selected");
+  await page.keyboard.press("Escape");
+  await expect(dialog.locator(".palette-prompt")).toHaveCount(0);
+  await expect(dialog.getByRole("textbox")).toHaveValue("View: Filter Agents by Status");
+});
