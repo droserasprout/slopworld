@@ -91,9 +91,7 @@ function JukeboxView() {
               value={Math.round(playback().volume * 100)}
               disabled={!canPlay()}
               onChange={(event) => {
-                const volume = event.currentTarget.valueAsNumber / 100;
-                jukebox.setVolume(volume);
-                if (!isHost()) app.services.preferences.set("device", "radioVolume", volume);
+                jukebox.setVolume(event.currentTarget.valueAsNumber / 100);
               }}
             />
           </label>

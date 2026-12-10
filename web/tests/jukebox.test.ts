@@ -2,6 +2,7 @@ import { create, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/p
 import { expect, it, vi } from "vitest";
 import { JukeboxService, likeStamp, navigate, titleParts } from "../src/app/services/jukebox";
 import { Hub } from "../src/hub/hub";
+import { Value } from "../src/hub/value";
 import { LocalPlayback } from "../src/platform/audio";
 import {
   AudioStateSchema,
@@ -93,16 +94,77 @@ class Decoder extends EventTarget {
   }
 }
 
-async function fixture(radio?: LocalPlayback) {
+/** The device preference layer, in memory. */
+function devicePreferences(device: Record<string, unknown> = {}) {
+  const layers = new Value({ shared: {} as Record<string, unknown>, device });
+  return {
+    layers,
+    set(scope: "shared" | "device", key: string, value: unknown) {
+      layers.set({ ...layers.get(), [scope]: { ...layers.get()[scope], [key]: value } });
+    },
+    reset(scope: "shared" | "device", key: string) {
+      const { [key]: _gone, ...rest } = layers.get()[scope];
+      layers.set({ ...layers.get(), [scope]: rest });
+    },
+  };
+}
+
+async function fixture(radio?: LocalPlayback, preferences = devicePreferences()) {
   const daemon = new Daemon();
   daemon.answers.set("/api/jukebox", Promise.resolve(catalog("station")));
   const hub = new Hub(daemon, { setTimeout: () => 0, clearTimeout() {} });
-  const jukebox = new JukeboxService(hub, radio);
+  const jukebox = new JukeboxService(hub, preferences, radio);
   hub.start();
   await settle();
   daemon.push({ case: "capabilities", value: { audioPlayback: true, radioRelay: true, ncspot: true } });
-  return { daemon, hub, jukebox };
+  return { daemon, hub, jukebox, preferences };
 }
+
+it("keeps this device's jukebox settings in the device preferences and follows changes there", async () => {
+  const saved = new Map<string, string>();
+  const preferences = devicePreferences({ radioOutput: "local", radioVolume: 0.25, radio: "station:main" });
+  const daemon = new Daemon();
+  daemon.answers.set("/api/jukebox", Promise.resolve(catalog("station")));
+  const hub = new Hub(daemon, { setTimeout: () => 0, clearTimeout() {} });
+  const storage = {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value),
+  } as unknown as Storage;
+  const jukebox = new JukeboxService(hub, preferences, undefined, storage);
+  expect([jukebox.output.get(), jukebox.playback.get().volume, jukebox.selection.get()]).toEqual([
+    "local",
+    0.25,
+    { station: "station", stream: "main" },
+  ]);
+
+  jukebox.setVolume(0.75);
+  jukebox.mute(true);
+  jukebox.setHidden("spotify", true);
+  expect(preferences.layers.get().device).toMatchObject({
+    radioVolume: 0.75,
+    radioMute: true,
+    radioHiddenSources: ["spotify"],
+  });
+  jukebox.setHidden("spotify", false);
+  jukebox.resetVolume();
+  jukebox.resetMute();
+  expect(preferences.layers.get().device).not.toHaveProperty("radioVolume");
+  expect(preferences.layers.get().device).not.toHaveProperty("radioMute");
+  expect(preferences.layers.get().device).not.toHaveProperty("radioHiddenSources");
+  expect([jukebox.playback.get().volume, jukebox.muted.get()]).toEqual([0.5, false]);
+
+  // Another client of this device, or the daemon, changes them.
+  preferences.set("device", "radioVolume", 0.1);
+  preferences.set("device", "radioHiddenSources", ["station"]);
+  expect([jukebox.playback.get().volume, jukebox.hidden.get()]).toEqual([0.1, ["station"]]);
+  jukebox.resetOutput();
+  expect(jukebox.output.get()).toBe("host");
+  expect(preferences.layers.get().device).not.toHaveProperty("radioOutput");
+
+  // The browser keeps only what the device preferences do not hold.
+  jukebox.setNotices(true);
+  expect(JSON.parse(saved.get("slopworld.jukebox")!)).toEqual({ notices: true, playing: false });
+});
 
 it("on desktop, plays the server player again when the first state after a restart finds it stopped", async () => {
   const saved = new Map<string, string>([["slopworld.jukebox", JSON.stringify({ playing: true })]]);
@@ -116,7 +178,7 @@ it("on desktop, plays the server player again when the first state after a resta
     daemon.answers.set("/api/jukebox", Promise.resolve(catalog("station")));
     daemon.answers.set("/api/audio", Promise.resolve(toBinary(AudioStateSchema, create(AudioStateSchema, {}))));
     const hub = new Hub(daemon, { setTimeout: () => 0, clearTimeout() {} });
-    const jukebox = new JukeboxService(hub, undefined, storage);
+    const jukebox = new JukeboxService(hub, devicePreferences(), undefined, storage);
     hub.start();
     await settle();
     daemon.push({ case: "capabilities", value: { audioPlayback: true } });
@@ -383,7 +445,7 @@ it("steps through visible stations locally at the closest rate, lower on a tie",
   const { hub, jukebox, made } = await localFixture(
     stations({ id: "one", rates: [128] }, { id: "hidden", rates: [128] }, { id: "two", rates: [96, 160] }),
   );
-  jukebox.hidden.set(["hidden"]);
+  jukebox.setHidden("hidden", true);
   const playing = () => Object.fromEntries(new URL(made.at(-1)!.src, "http://client").searchParams);
   jukebox.playStation("one", "128");
   jukebox.next();
@@ -399,7 +461,7 @@ it("steps through visible stations locally at the closest rate, lower on a tie",
 
 it("sends server transport with this client's hidden sources", async () => {
   const { daemon, hub, jukebox } = await fixture();
-  jukebox.hidden.set(["station"]);
+  jukebox.setHidden("station", true);
   for (const [run, action] of [
     [() => jukebox.previous(), "previous"],
     [() => jukebox.next(), "next"],

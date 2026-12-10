@@ -1,12 +1,11 @@
 //! Apply accepted preferences to the existing command, font and file owners.
 
 import type { AppContext } from "../../app/context";
-import { sourceKey } from "../../app/services/jukebox";
 import { object } from "../../app/services/preferences";
 import { DEFAULT_TERMINAL_FONT, setTerminalFont, terminalFontPreference } from "../../platform/fonts";
 
 export function bindPreferences(app: AppContext): void {
-  const { preferences, files, jukebox } = app.services;
+  const { preferences, files } = app.services;
   let shortcuts: unknown;
   let updatingFont = false;
   const update = () => {
@@ -29,22 +28,12 @@ export function bindPreferences(app: AppContext): void {
       setTerminalFont({ family, size });
       updatingFont = false;
     }
-    jukebox.applyDevicePreferences(device);
     const hidden = device.sidebarHiddenFiles === true;
     const ignored = device.sidebarIgnoredFiles === true;
     const options = files.listingOptions.get();
     if (hidden !== options.hidden || ignored !== options.ignored) files.listingOptions.set({ hidden, ignored });
   };
   preferences.layers.subscribe(update);
-  jukebox.muted.subscribe((muted) => preferences.set("device", "radioMute", muted));
-  jukebox.output.subscribe((output) => {
-    // Desktop only offers the daemon output; leave an imported browser output untouched.
-    if (app.hub.transport.kind === "browser") preferences.set("device", "radioOutput", output);
-  });
-  // Unset is the OST station, saved as `ost`.
-  jukebox.selection.subscribe((selection) =>
-    preferences.set("device", "radio", selection ? sourceKey(selection) : "ost"),
-  );
   terminalFontPreference.subscribe(({ size, family }) => {
     if (updatingFont) return;
     preferences.set("device", "terminalSize", size);

@@ -10,6 +10,7 @@ import type { RequestOf } from "../../protocol/rpc";
 import { type ClientPayload, describeError } from "../../protocol/wire";
 import { showNotice } from "../../ui/kit/notice";
 import { requireConnection } from "./connection";
+import type { PreferencesService } from "./preferences";
 
 type Output = "host" | "local";
 type StationSelection = { station: string; stream: string };
@@ -19,17 +20,21 @@ type Direction = "previous" | "next" | "shuffle";
 type Preset = RequestOf<"jukeboxPresets", "POST">;
 type AudioCommand = Extract<ClientPayload, { case: "audio" }>["value"];
 
-interface Preferences {
-  output: Output;
-  volume: number;
+/**
+ * What this browser keeps beside the device preferences: track notices follow the
+ * browser's notification permission, and the desktop's last-seen playing state is not a choice.
+ */
+interface BrowserState {
   notices: boolean;
-  station?: StationSelection;
   /** Desktop: the server player was playing when this app last saw it. */
   playing?: boolean;
 }
 
+/** The device preference layer that holds this device's output, volume, station, mute and hidden sources. */
+export type DevicePreferences = Pick<PreferencesService, "layers" | "set" | "reset">;
+
 /** The device preference `radio`: `station:stream`; `ost` names the OST station. */
-export function sourceKey(source: StationSelection): string {
+function sourceKey(source: StationSelection): string {
   return `${source.station}:${source.stream}`;
 }
 
@@ -39,8 +44,9 @@ function parseSource(value: string): StationSelection | "ost" | undefined {
   return colon > 0 ? { station: value.slice(0, colon), stream: value.slice(colon + 1) } : undefined;
 }
 
-const PREFERENCES = "slopworld.jukebox";
-const defaults: Preferences = { output: "host", volume: 0.5, notices: false };
+const BROWSER_STATE = "slopworld.jukebox";
+/** This device's volume until it chooses one. */
+const DEFAULT_VOLUME = 0.5;
 
 function browserStorage(): Storage | undefined {
   try {
@@ -50,25 +56,39 @@ function browserStorage(): Storage | undefined {
   }
 }
 
-function readPreferences(storage?: Storage): Preferences {
+function readBrowserState(storage?: Storage): BrowserState {
   try {
-    const saved = JSON.parse(storage?.getItem(PREFERENCES) ?? "{}") as Partial<Preferences>;
-    return {
-      output: saved.output === "local" ? "local" : "host",
-      volume:
-        typeof saved.volume === "number" && Number.isFinite(saved.volume)
-          ? Math.max(0, Math.min(1, saved.volume))
-          : defaults.volume,
-      notices: saved.notices === true,
-      playing: saved.playing === true,
-      station:
-        typeof saved.station?.station === "string" && typeof saved.station?.stream === "string"
-          ? saved.station
-          : undefined,
-    };
+    const saved = JSON.parse(storage?.getItem(BROWSER_STATE) ?? "{}") as Partial<BrowserState>;
+    return { notices: saved.notices === true, playing: saved.playing === true };
   } catch {
-    return { ...defaults };
+    return { notices: false };
   }
+}
+
+/** The device layer's jukebox settings, each undefined while unset or malformed. */
+function deviceSettings(device: Readonly<Record<string, unknown>>): {
+  output?: Output;
+  volume?: number;
+  station?: StationSelection;
+  stationSaved: boolean;
+  muted?: boolean;
+  hidden: string[];
+} {
+  const saved = typeof device.radio === "string" ? parseSource(device.radio) : undefined;
+  return {
+    output: device.radioOutput === "local" ? "local" : device.radioOutput === "host" ? "host" : undefined,
+    volume:
+      typeof device.radioVolume === "number" && Number.isFinite(device.radioVolume)
+        ? Math.max(0, Math.min(1, device.radioVolume))
+        : undefined,
+    /** `ost` and an unset value both mean the OST station. */
+    station: saved === "ost" ? undefined : saved,
+    stationSaved: saved !== undefined,
+    muted: typeof device.radioMute === "boolean" ? device.radioMute : undefined,
+    hidden: Array.isArray(device.radioHiddenSources)
+      ? device.radioHiddenSources.filter((source): source is string => typeof source === "string")
+      : [],
+  };
 }
 
 /** Streams by distance from `rate`, the lower rate first on a tie. */
@@ -170,7 +190,7 @@ export class JukeboxService {
     phase: "idle",
     label: "",
     title: "",
-    volume: defaults.volume,
+    volume: DEFAULT_VOLUME,
     raw: "",
     artist: "",
     song: "",
@@ -196,17 +216,21 @@ export class JukeboxService {
 
   constructor(
     readonly hub: Hub,
+    private readonly preferences: DevicePreferences,
     private readonly radio = new LocalPlayback(),
     private readonly storage = browserStorage(),
   ) {
-    const preferences = readPreferences(storage);
+    const state = readBrowserState(storage);
+    const device = deviceSettings(preferences.layers.get().device);
     this.likes = new Resource(hub, { load: (hub) => hub.call("jukeboxLikes", "GET") });
     // The desktop IPC transport does not expose a streaming media origin.
-    this.output = new Value(hub.transport.kind === "browser" ? preferences.output : "host");
-    this.notices = new Value(preferences.notices);
-    this.#volume = preferences.volume;
-    this.#playing = preferences.playing === true;
-    this.selection = new Value<StationSelection | undefined>(preferences.station);
+    this.output = new Value(hub.transport.kind === "browser" ? (device.output ?? "host") : "host");
+    this.notices = new Value(state.notices);
+    this.#volume = device.volume ?? DEFAULT_VOLUME;
+    this.#playing = state.playing === true;
+    this.selection = new Value<StationSelection | undefined>(device.station);
+    this.muted.set(device.muted ?? false);
+    this.hidden.set(device.hidden);
     radio.setVolume(this.#volume);
     this.catalog = new Resource(hub, {
       refreshOn: ["jukebox"],
@@ -260,6 +284,7 @@ export class JukeboxService {
       this.shared.publish(null);
       this.radio.stop();
     });
+    preferences.layers.subscribe(({ device }) => this.#applyDevice(device));
     this.shared.retain();
     this.catalog.retain();
     this.#publish();
@@ -292,31 +317,46 @@ export class JukeboxService {
     this.radio.stop();
   }
 
-  applyDevicePreferences(device: Readonly<Record<string, unknown>>): void {
-    const hidden = Array.isArray(device.radioHiddenSources)
-      ? device.radioHiddenSources.filter((source): source is string => typeof source === "string")
-      : [];
-    this.hidden.set(hidden);
-    if (device.radioOutput === "local" || device.radioOutput === "host") this.setOutput(device.radioOutput);
-    if (typeof device.radioVolume === "number" && device.radioVolume !== this.#volume) {
-      this.#volume = Math.max(0, Math.min(1, device.radioVolume));
+  /** Device preferences changed, here or on another client of this device. */
+  #applyDevice(device: Readonly<Record<string, unknown>>): void {
+    const saved = deviceSettings(device);
+    this.hidden.set(saved.hidden);
+    if (saved.output) this.setOutput(saved.output);
+    if (saved.volume !== undefined && saved.volume !== this.#volume) {
+      this.#volume = saved.volume;
       this.radio.setVolume(this.#volume);
       this.#publish();
     }
     // Another device's choice applies here only while this one is not playing.
-    const saved = typeof device.radio === "string" ? parseSource(device.radio) : undefined;
-    const next = saved === "ost" ? undefined : saved;
-    if (saved && next?.station !== this.selection.get()?.station && !this.#localActive()) {
-      this.selection.set(next);
-      this.#save();
+    if (saved.stationSaved && saved.station?.station !== this.selection.get()?.station && !this.#localActive()) {
+      this.selection.set(saved.station);
       this.#publish();
     }
-    if (typeof device.radioMute === "boolean") this.muted.set(device.radioMute);
+    if (saved.muted !== undefined) this.muted.set(saved.muted);
+  }
+
+  /** Choose this device's station and remember it; unset is the OST station, saved as `ost`. */
+  #select(selection: StationSelection | undefined): void {
+    this.selection.set(selection);
+    this.preferences.set("device", "radio", selection ? sourceKey(selection) : "ost");
+  }
+
+  #setMuted(value: boolean): void {
+    this.muted.set(value);
+    this.preferences.set("device", "radioMute", value);
+  }
+
+  /** Show or hide a source in the station choices. */
+  setHidden(source: string, hidden: boolean): void {
+    const others = this.hidden.get().filter((id) => id !== source);
+    const next = hidden ? [...others, source] : others;
+    if (next.length) this.preferences.set("device", "radioHiddenSources", next);
+    else this.preferences.reset("device", "radioHiddenSources");
   }
 
   mute(value: boolean): void {
     if (value === this.muted.get()) return;
-    this.muted.set(value);
+    this.#setMuted(value);
     if (value) this.pause();
     else this.play();
   }
@@ -436,8 +476,20 @@ export class JukeboxService {
     this.#lastTitle = "";
     this.radio.stop();
     this.output.set(output);
-    this.#save();
+    this.preferences.set("device", "radioOutput", output);
     this.#publish();
+  }
+
+  /** Back to the daemon's shared player, the default output. */
+  resetOutput(): void {
+    this.setOutput("host");
+    this.preferences.reset("device", "radioOutput");
+  }
+
+  /** Unmute and forget the choice. */
+  resetMute(): void {
+    this.mute(false);
+    this.preferences.reset("device", "radioMute");
   }
 
   setNotices(enabled: boolean): void {
@@ -455,15 +507,14 @@ export class JukeboxService {
     this.#supersede();
     const revision = this.#revision;
     const current = () => this.hub.generation === generation && revision === this.#revision;
-    this.muted.set(false);
+    this.#setMuted(false);
     this.openingSpotify.set(true);
     try {
       const reply = await this.hub.call("librespot", "POST");
       if (!current()) return;
       if (!reply.ok || !reply.session) throw new Error("The daemon did not start the Spotify device.");
       this.spotifyDevice.set(reply.session);
-      this.selection.set({ station: SPOTIFY_STATION, stream: "librespot" });
-      this.#save();
+      this.#select({ station: SPOTIFY_STATION, stream: "librespot" });
       this.#playSpotify();
       if (reply.signIn) {
         await this.hub.refreshSessions(generation);
@@ -497,7 +548,7 @@ export class JukeboxService {
   }
 
   playStation(station: string, stream: string): void {
-    this.muted.set(false);
+    this.#setMuted(false);
     if (this.output.get() === "host") {
       this.#send({ change: { case: "selection", value: { station, stream } }, keepVolume: true });
       return;
@@ -514,8 +565,7 @@ export class JukeboxService {
     }
     this.#supersede();
     if (this.selection.get()?.station !== station) this.#entry = 0;
-    this.selection.set({ station, stream });
-    this.#save();
+    this.#select({ station, stream });
     if (requested.playlist) {
       const advance = () => {
         this.#entry++;
@@ -538,7 +588,7 @@ export class JukeboxService {
 
   /** Select and start the OST station. */
   pickOst(): void {
-    this.muted.set(false);
+    this.#setMuted(false);
     if (this.output.get() === "host") {
       this.#transport("ost");
       return;
@@ -559,7 +609,7 @@ export class JukeboxService {
   }
 
   play(): void {
-    this.muted.set(false);
+    this.#setMuted(false);
     if (this.output.get() === "host") this.#transport("play");
     else this.#playLocalSelection();
   }
@@ -577,9 +627,19 @@ export class JukeboxService {
     } else {
       this.#volume = volume;
       this.radio.setVolume(volume);
-      this.#save();
+      this.preferences.set("device", "radioVolume", volume);
       this.#publish();
     }
+  }
+
+  /** The output's default volume: full for the shared player, the device default here. */
+  defaultVolume(): number {
+    return this.output.get() === "host" ? 1 : DEFAULT_VOLUME;
+  }
+
+  resetVolume(): void {
+    this.setVolume(this.defaultVolume());
+    if (this.output.get() === "local") this.preferences.reset("device", "radioVolume");
   }
 
   async openSpotify(openSession: (session: string) => void): Promise<void> {
@@ -739,7 +799,7 @@ export class JukeboxService {
         base: {
           phase: state?.playing ? "playing" : state?.active ? "starting" : state?.error ? "error" : "idle",
           label: spotify ? "Spotify" : this.#stationName(selection?.station),
-          volume: state?.volume ?? defaults.volume,
+          volume: state?.volume ?? DEFAULT_VOLUME,
           error: state?.error,
         },
         raw: state?.title?.trim() ?? "",
@@ -793,14 +853,8 @@ export class JukeboxService {
   #save(): void {
     try {
       this.storage?.setItem(
-        PREFERENCES,
-        JSON.stringify({
-          output: this.output.get(),
-          volume: this.#volume,
-          notices: this.notices.get(),
-          station: this.selection.get(),
-          playing: this.#playing,
-        } satisfies Preferences),
+        BROWSER_STATE,
+        JSON.stringify({ notices: this.notices.get(), playing: this.#playing } satisfies BrowserState),
       );
     } catch {
       // Playback remains usable with browser storage disabled.

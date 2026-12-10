@@ -11,7 +11,7 @@ import { openJukeboxHistory } from "../../jukebox/JukeboxHistory";
 import { recognizeLabel, serverUnavailable } from "../../jukebox/jukeboxMenu";
 import { editStation, removeStation } from "../../jukebox/StationEditor";
 import { type ConfigField, DaemonForm, daemonSettings } from "../ConfigPage";
-import { controls, Group, ResetControl, SettingRow } from "../controls";
+import { Group, ResetControl, SettingRow } from "../controls";
 
 export function AudioSettings() {
   const app = useApp();
@@ -19,7 +19,6 @@ export function AudioSettings() {
     hub,
     services: { jukebox },
   } = app;
-  const c = controls();
   const capabilities = useValue(hub.capabilities);
   const status = useValue(hub.status);
   const presets = useValue(jukebox.presets.value);
@@ -39,7 +38,6 @@ export function AudioSettings() {
   const recognizable = () => playback().phase === "playing" && !playback().spotify && !playback().playlist;
   const online = () => status().kind === "connected";
   const host = () => output() === "host";
-  const defaultVolume = () => (host() ? 1 : 0.5);
   const spotify = () => capabilities()?.ncspot === true;
   // This device plays Spotify through librespot; the daemon host through ncspot.
   const spotifyHere = () => !host() && capabilities()?.librespot === true;
@@ -80,11 +78,7 @@ export function AudioSettings() {
       cell: (source) => {
         const label = `Show ${source.name}`;
         const show = () => !hidden().includes(source.id);
-        const set = (visible: boolean) => {
-          const next = visible ? hidden().filter((id) => id !== source.id) : [...hidden(), source.id];
-          if (next.length) c.set("device", "radioHiddenSources", next);
-          else c.reset("device", "radioHiddenSources");
-        };
+        const set = (visible: boolean) => jukebox.setHidden(source.id, !visible);
         return (
           <div class="settings-inline">
             <Checkbox
@@ -131,11 +125,9 @@ export function AudioSettings() {
         <SettingRow
           label="Volume"
           reset={
-            canPlay() && playback().volume !== defaultVolume()
-              ? () => {
-                  jukebox.setVolume(defaultVolume());
-                  if (!host()) c.reset("device", "radioVolume");
-                }
+            // Read the output so the default follows it.
+            canPlay() && (output(), playback().volume !== jukebox.defaultVolume())
+              ? () => jukebox.resetVolume()
               : undefined
           }
         >
@@ -146,37 +138,15 @@ export function AudioSettings() {
             max="100"
             value={Math.round(playback().volume * 100)}
             onChange={(event) => {
-              const volume = event.currentTarget.valueAsNumber / 100;
-              jukebox.setVolume(volume);
-              if (!host()) c.set("device", "radioVolume", volume);
+              jukebox.setVolume(event.currentTarget.valueAsNumber / 100);
             }}
           />
         </SettingRow>
-        <SettingRow
-          label="Mute"
-          reset={
-            muted()
-              ? () => {
-                  jukebox.mute(false);
-                  c.reset("device", "radioMute");
-                }
-              : undefined
-          }
-        >
+        <SettingRow label="Mute" reset={muted() ? () => jukebox.resetMute() : undefined}>
           <Checkbox bare label="Mute" checked={muted} onChange={(value) => jukebox.mute(value)} />
         </SettingRow>
         <Show when={hub.transport.kind === "browser"}>
-          <SettingRow
-            label="Playback location"
-            reset={
-              !host()
-                ? () => {
-                    jukebox.setOutput("host");
-                    c.reset("device", "radioOutput");
-                  }
-                : undefined
-            }
-          >
+          <SettingRow label="Playback location" reset={!host() ? () => jukebox.resetOutput() : undefined}>
             <Selector<"host" | "local">
               label="Playback location"
               value={output}

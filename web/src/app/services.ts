@@ -45,7 +45,7 @@ export function createServices(hub: Hub): Services {
     boards: new BoardsService(hub),
     git: new GitService(hub, projects),
     hostAvatar: new HostAvatarService(hub),
-    jukebox: new JukeboxService(hub),
+    jukebox: new JukeboxService(hub, preferences),
     library: new LibraryService(hub),
     notifications: new NotificationsService(hub),
     preferences,
