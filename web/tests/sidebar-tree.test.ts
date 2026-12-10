@@ -149,15 +149,15 @@ describe("open views", () => {
 });
 
 describe("workspace tree", () => {
-  it("lists every non-terminal pane in an Open section above the sessions", () => {
+  it("lists open panes above the sessions, without terminals, Settings and Board", () => {
     const terminal = pane("terminal", { session: "x" });
-    const settings = pane("settings");
+    const help = pane("help");
     const reader = pane("reader", { scope: "s", path: "a.ts", source: "files" });
-    const layout = group([terminal, settings, reader], reader.id);
+    const layout = group([terminal, pane("settings"), pane("board"), help, reader], reader.id);
     const roots = workspaceTree(layout, { sessions: [session({ name: "x", project: "p" })], projects: [] });
     expect(picture(flatten(roots, new Set()))).toEqual([
       "[Open]",
-      `pane:${settings.id}`,
+      `pane:${help.id}`,
       `pane:${reader.id}`,
       "#p 0/1",
       "x",
@@ -165,12 +165,12 @@ describe("workspace tree", () => {
     expect(roots[0]!.kind).toBe("section");
     const views = roots[0]!.children;
     expect(views.map((node) => node.kind === "view" && [node.view, node.collection, node.shown])).toEqual([
-      ["settings", null, false],
+      ["help", null, false],
       ["reader", "files", true],
     ]);
     // Folding the section hides its rows; no panes means no section at all.
     expect(picture(flatten(roots, new Set(["section:open"])))).toEqual(["[Open]", "#p 0/1", "x"]);
-    expect(workspaceTree(group([terminal]), { sessions: [], projects: [] })).toEqual([]);
+    expect(workspaceTree(group([terminal, pane("settings")]), { sessions: [], projects: [] })).toEqual([]);
   });
 });
 
@@ -270,9 +270,7 @@ describe("view history restore", () => {
       projects: {
         catalog: { value: new Value(null) },
         projectFilter: new Value(null),
-        choices: new Value({}),
         projectVisibility: () => () => true,
-        sessionChosen: () => true,
       },
       preferences: { layers: new Value({ shared: {}, device: {} }), set: () => {} },
     } as unknown as ConstructorParameters<typeof SidebarModel>[0];

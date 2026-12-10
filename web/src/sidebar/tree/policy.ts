@@ -10,12 +10,12 @@
 //! sessions other than hosts, errands and workers.
 //!
 //! Open panes: every non-terminal pane in workspace order, in an Open section above
-//! the sessions (terminal panes are their session rows). File readers and diffs
+//! the sessions (terminal panes are their session rows; Settings and Board have none). File readers and diffs
 //! keep separate preview collections: Files and Git share one, Search has its own.
 
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import type { LayoutNode } from "../../workspace/layout";
-import { groups } from "../../workspace/layout";
+import { groups, OVERLAY_VIEWS } from "../../workspace/layout";
 import {
   OPEN_SECTION,
   type ProjectNode,
@@ -179,13 +179,13 @@ export function viewCollection(view: string, props: Readonly<Record<string, stri
 }
 
 /** Pane nodes in workspace order: groups left to right, panes in order. Terminals
- *  are session rows, so they are left out. `filesOnly` keeps preview-slot views. */
+ *  are session rows and overlay views have none, so both are left out. `filesOnly` keeps preview-slot views. */
 export function openViewNodes(layout: LayoutNode | null, filesOnly = true): ViewNode[] {
   if (!layout) return [];
   const nodes: ViewNode[] = [];
   for (const group of groups(layout)) {
     for (const pane of group.panes) {
-      if (pane.view === "terminal") continue;
+      if (pane.view === "terminal" || OVERLAY_VIEWS.has(pane.view)) continue;
       const collection = viewCollection(pane.view, pane.props);
       if (filesOnly && !collection) continue;
       nodes.push({

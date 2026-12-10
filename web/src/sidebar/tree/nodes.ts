@@ -30,7 +30,7 @@ export interface ProjectNode {
   readonly children: readonly TreeNode[];
 }
 
-/** A workspace pane other than a terminal: files, diffs, settings, board and so on. */
+/** A workspace pane other than a terminal: files, diffs, tasks and so on. */
 export interface ViewNode {
   readonly kind: "view";
   readonly id: string;

@@ -43,11 +43,13 @@ import {
 import { cardMenuItems, selectionMenuItems } from "./cardMenu";
 import "./board.css";
 
+/** F10: close Board when focused, else open it or bring it forward. */
 export function toggleBoard(app: AppContext): void {
   const layout = app.workspace.layout.get();
   const board = layout && findView(layout, "board");
-  if (board) app.workspace.close(board.id);
-  else app.workspace.open("board");
+  if (!board) app.workspace.open("board");
+  else if (app.workspace.focused.get() === board.id) app.workspace.close(board.id);
+  else app.workspace.focus(board.id);
 }
 
 function BoardView(props: ViewProps) {

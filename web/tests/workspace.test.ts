@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PreferencesService } from "../src/app/services/preferences";
 import { Value } from "../src/hub/value";
-import { findPane, groups, type LayoutNode } from "../src/workspace/layout";
+import { findPane, findView, groups, type LayoutNode } from "../src/workspace/layout";
 import { Workspace } from "../src/workspace/workspace";
 
 function memoryStorage(): Storage {
@@ -43,6 +43,40 @@ describe("workspace store", () => {
     workspace.close(a);
     expect(workspace.layout.get()).toBeNull();
     expect(workspace.focused.get()).toBeNull();
+  });
+
+  it("returns from Settings to the pane used before it", () => {
+    const workspace = new Workspace(() => true);
+    const a = workspace.open("t", { n: "a" });
+    workspace.open("t", { n: "b" });
+    workspace.open("t", { n: "c" }, { side: "right" });
+    workspace.focus(a);
+    const settings = workspace.open("settings");
+    workspace.close(settings);
+    expect(workspace.focused.get()).toBe(a);
+    expect(groups(workspace.layout.get()!)[0]!.active).toBe(a);
+
+    // A pane closed meanwhile is skipped for the one before it.
+    const b = findView(workspace.layout.get()!, "t", { n: "b" })!.id;
+    workspace.focus(b);
+    workspace.focus(a);
+    const board = workspace.open("board");
+    workspace.close(a);
+    workspace.close(board);
+    expect(workspace.focused.get()).toBe(b);
+  });
+
+  it("does not bring up Settings left behind a pane that closes", () => {
+    const workspace = new Workspace(() => true);
+    const a = workspace.open("t", { n: "a" });
+    const b = workspace.open("t", { n: "b" });
+    const settings = workspace.open("settings");
+    workspace.focus(a);
+    workspace.focus(b);
+    workspace.close(b);
+    expect(workspace.focused.get()).toBe(a);
+    workspace.close(a);
+    expect(workspace.focused.get()).toBe(settings);
   });
 
   it("ignores a resize whose sizes do not match the split", () => {

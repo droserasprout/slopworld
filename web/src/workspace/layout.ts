@@ -48,6 +48,12 @@ export function pane(view: string, props: Record<string, string> = {}): PaneRef 
   return { id: newId("p"), view, props };
 }
 
+/**
+ * Views over the workspace rather than open in it: the tree and Alt+A/S leave them out,
+ * and closing one returns to the pane used before it.
+ */
+export const OVERLAY_VIEWS: ReadonlySet<string> = new Set(["settings", "board"]);
+
 // ---- queries -----------------------------------------------------------------
 
 export function groups(node: LayoutNode): Group[] {

@@ -15,7 +15,7 @@ the command palette or bind them in **Settings > Keyboard**.
 | Ctrl+backquote | Command palette | yes |
 | ? | Open or leave the keyboard shortcuts view | yes |
 | F9 | Fold/unfold the **Open** section of the Agents tree | yes |
-| F10 | Open/close Board | yes |
+| F10 | Open Board or bring it forward; close it when focused | yes |
 | F11 | Toggle window-manager fullscreen | yes |
 | F12 | Open/close terminal | yes |
 

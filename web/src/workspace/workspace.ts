@@ -13,10 +13,12 @@ import {
   closePane,
   findPane,
   findView,
+  type Group,
   groups,
   type LayoutNode,
   movePane,
   neighbor,
+  OVERLAY_VIEWS,
   type PaneRef,
   pane,
   parseLayout,
@@ -76,6 +78,8 @@ export class Workspace {
    */
   readonly closeGuards = new Map<string, () => boolean>();
 
+  /** Focused panes, most recent last; may name panes since closed. */
+  #recent: string[] = [];
   #selection: Selection = { active: {}, focused: null };
   #overlay: DeviceLayout = {
     sidebarTab: "files",
@@ -86,7 +90,11 @@ export class Workspace {
   constructor(
     readonly knownView: (view: string) => boolean,
     private readonly preferences?: PreferencesService,
-  ) {}
+  ) {
+    this.focused.subscribe((id) => {
+      if (id) this.#recent = [...this.#recent.filter((each) => each !== id), id];
+    });
+  }
 
   restore(): void {
     const saved = object(readLocal(STORAGE_KEY));
@@ -144,13 +152,29 @@ export class Workspace {
     const found = findPane(root, paneId);
     if (!found) return;
     if (this.closeGuards.get(paneId)?.() === false) return;
-    const next = closePane(root, paneId);
+    this.#recent = this.#recent.filter((id) => id !== paneId);
+    const closed = closePane(root, paneId);
+    const focused = this.focused.get() === paneId;
+    const successor = closed && this.#successor(closed, found, focused);
+    const next = closed && successor ? activate(closed, successor) : closed;
+    // Focus moves first: `#set` sends a focus left on the closed pane to the first group.
+    if (focused) this.focused.set(successor ?? (next ? groups(next)[0]!.active : null));
     this.#set(next);
-    if (this.focused.get() === paneId) {
-      const sameGroup = next ? groups(next).find((g) => g.id === found.group.id) : undefined;
-      this.focused.set(sameGroup?.active ?? (next ? groups(next)[0]!.active : null));
-      this.#cache();
+  }
+
+  /** The pane to show after a close: the last one used for an overlay view, else the group's neighbor. */
+  #successor(layout: LayoutNode, closed: { group: Group; pane: PaneRef }, focused: boolean): string | undefined {
+    if (focused && OVERLAY_VIEWS.has(closed.pane.view)) {
+      const last = this.#recent.filter((id) => findPane(layout, id)).at(-1);
+      if (last) return last;
     }
+    const group = groups(layout).find((each) => each.id === closed.group.id);
+    const neighbor = group?.panes.find((each) => each.id === group.active);
+    if (!group || !neighbor) return undefined;
+    // An overlay left behind this pane has no row, so it must not surface by itself.
+    if (closed.group.active !== closed.pane.id || !OVERLAY_VIEWS.has(neighbor.view)) return neighbor.id;
+    const listed = group.panes.filter((each) => !OVERLAY_VIEWS.has(each.view)).map((each) => each.id);
+    return this.#recent.filter((id) => listed.includes(id)).at(-1) ?? listed.at(-1) ?? neighbor.id;
   }
 
   focus(paneId: string): void {

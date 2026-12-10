@@ -1,7 +1,8 @@
 # Settings
 
 Open Settings with the gear icon in the top bar or the **Settings** command in the
-palette. Settings opens as tabs over the terminal pane.
+palette. Settings opens over the current pane; the gear
+closes it and returns to that pane.
 
 ## Applying changes
 
