@@ -14,6 +14,9 @@
 //!
 //! Work that a handler moves to a spawned task loses the task-local scope, so a boundary
 //! acquired there counts as `app`, not `lock`.
+//!
+//! [`in_flight`] lists the requests still running, so a shutdown that gives up waiting can
+//! name them.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -137,7 +140,9 @@ pub(crate) async fn track(req: Request, next: Next) -> Response {
     let method = req.method().clone();
     let phases = Arc::new(Phases::default());
     let started = Instant::now();
+    let running = Running::enter(format!("{method} {route}"), started);
     let mut response = CURRENT.scope(phases.clone(), next.run(req)).await;
+    drop(running);
     let breakdown = Breakdown::of(&phases, started.elapsed());
 
     if let Ok(value) = HeaderValue::from_str(&breakdown.header()) {
@@ -180,6 +185,49 @@ pub(crate) async fn track(req: Request, next: Next) -> Response {
         crate::perf::maybe_report();
     }
     response
+}
+
+/// Requests between routing and response headers, by entry number.
+fn running() -> &'static Mutex<HashMap<u64, (String, Instant)>> {
+    static RUNNING: OnceLock<Mutex<HashMap<u64, (String, Instant)>>> = OnceLock::new();
+    RUNNING.get_or_init(Default::default)
+}
+
+/// Registered while a request runs; a cancelled request leaves on drop as well.
+struct Running(u64);
+
+impl Running {
+    fn enter(label: String, started: Instant) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        running()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id, (label, started));
+        Self(id)
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        running()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.0);
+    }
+}
+
+/// Requests still running, oldest first, as `METHOD route (age)`.
+pub(crate) fn in_flight() -> Vec<String> {
+    let running = running()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut entries = running.values().collect::<Vec<_>>();
+    entries.sort_by_key(|(_, started)| *started);
+    entries
+        .into_iter()
+        .map(|(label, started)| format!("{label} ({:.1}s)", started.elapsed().as_secs_f64()))
+        .collect()
 }
 
 /// `perf` names are static. Route templates are a small fixed set, so leaking one name per

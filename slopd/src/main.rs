@@ -65,8 +65,24 @@ use axum::response::IntoResponse;
 use crate::config::Config;
 use clap::Parser;
 
-#[tokio::main]
-async fn main() -> Result<()> {
+/// After SIGTERM, how long open requests and connections may finish before the daemon exits
+/// without them. Clients reconnect to the next daemon; tmux sessions keep running.
+const DRAIN: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long blocking work (file reads, child waits) may hold the exit after serving ends.
+const RUNTIME_SHUTDOWN: std::time::Duration = std::time::Duration::from_secs(2);
+
+fn main() -> Result<()> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let result = runtime.block_on(run());
+    // Dropping a runtime waits for every blocking task without limit; a stuck one must not
+    // keep a stopping daemon alive until systemd kills it.
+    runtime.shutdown_timeout(RUNTIME_SHUTDOWN);
+    result
+}
+
+async fn run() -> Result<()> {
     // Local CLI exits and benchmarks must precede configuration and service startup.
     let args = cli::Args::parse();
     if args.perf_bench {
@@ -170,7 +186,8 @@ async fn main() -> Result<()> {
     endpoint::write(&bind, &m.config_authority.snapshot().await.daemon.token).await?;
 
     // Peer addresses let remote-only work (reply compression) skip loopback clients.
-    let served = axum::serve(
+    let (stopping, stopped) = tokio::sync::oneshot::channel();
+    let serving = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
@@ -178,8 +195,21 @@ async fn main() -> Result<()> {
         shutdown().await;
         services.radio_listeners.shutdown();
         tracing::info!("shutting down (tmux sessions keep running)");
-    })
-    .await;
+        drop(stopping.send(()));
+    });
+    // Graceful shutdown waits for every open request and connection without limit.
+    let served = tokio::select! {
+        biased;
+        served = std::future::IntoFuture::into_future(serving) => served,
+        () = drain_deadline(stopped) => {
+            tracing::warn!(
+                in_flight = ?request_timing::in_flight(),
+                "connections still open {}s after shutdown began; exiting without them",
+                DRAIN.as_secs()
+            );
+            Ok(())
+        }
+    };
 
     // Withdraw even on failure: the descriptor holds the root token and advertises the daemon.
     endpoint::remove();
@@ -220,6 +250,14 @@ fn watch_loop(name: &'static str, handle: tokio::task::JoinHandle<()>) -> tokio:
         }
     });
     abort
+}
+
+/// Ends [`DRAIN`] after graceful shutdown began; never if serving ended first.
+async fn drain_deadline(stopped: tokio::sync::oneshot::Receiver<()>) {
+    if stopped.await.is_err() {
+        std::future::pending::<()>().await;
+    }
+    tokio::time::sleep(DRAIN).await;
 }
 
 /// Wait for Ctrl+C or SIGTERM to begin graceful HTTP shutdown.
