@@ -756,6 +756,12 @@ button.card-link-label {
   align-items: center;
   gap: 6px;
 }
+/* The dark colors are unreadable on a light surface. */
+:root[data-theme="light"] .board-label {
+  background: hsl(var(--label-hue) 55% 45% / 0.16);
+  color: hsl(var(--label-hue) 75% 24%);
+  border-color: hsl(var(--label-hue) 55% 40% / 0.45);
+}
 .card-labels .board-label {
   font-size: var(--text-sm);
   padding: 2px 4px 2px 10px;
