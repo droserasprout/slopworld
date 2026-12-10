@@ -130,6 +130,10 @@ export interface GitRepo {
   /** Absent in a main worktree and outside a linked worktree. */
   readonly parent?: GitParentState;
   readonly nextRefresh: number;
+  /** The daemon's stamp for this snapshot; empty from a daemon without stamps. */
+  readonly stamp: string;
+  /** The stamp whose line counts are shown. Behind `stamp`, counting is still due. */
+  readonly countedStamp: string;
 }
 
 const recordKey = (path: string, untracked: boolean) => `${untracked ? "?" : " "}${path}`;
@@ -324,6 +328,8 @@ function emptyRepo(scope: BrowseScope): GitRepo {
     changes: new Map(),
     sections: [],
     nextRefresh: 0,
+    stamp: "",
+    countedStamp: "",
   };
 }
 
@@ -338,6 +344,14 @@ function sameStatus(repo: GitRepo, result: GitResult): boolean {
     if (!current || current.status !== file.status || current.source !== file.source) return false;
   }
   return paths === repo.changes.size;
+}
+
+function needsWorkingCounts(repo: GitRepo): boolean {
+  return !repo.truncated && repo.changed > 0;
+}
+
+function needsParentCounts(repo: GitRepo): boolean {
+  return !!repo.parent?.section && !repo.parent.truncated;
 }
 
 const POLL_MS = 5000;
@@ -421,7 +435,7 @@ export class GitService {
     this.#set(scope, { loading: false, nextRefresh: 0 });
   }
 
-  /** Read status, then line counts when the snapshot is complete. */
+  /** Read status, then line counts when the snapshot is complete and they may have moved. */
   async fetch(scope: BrowseScope): Promise<void> {
     if (!this.hub.connected) return;
     const connection = this.hub.generation;
@@ -430,7 +444,9 @@ export class GitService {
     this.#set(scope, { loading: true, error: undefined });
     let result: GitResult;
     try {
-      result = await this.hub.call("git", "GET", { query: { path: scope.root, counts: false } });
+      const { stamp } = this.get(scope);
+      const query = { path: scope.root, counts: false, ...(stamp && { stamp }) };
+      result = await this.hub.call("git", "GET", { query });
     } catch (error) {
       if (!this.#current(scope, generation, connection)) {
         this.#abandon(scope, generation);
@@ -453,6 +469,11 @@ export class GitService {
       this.#set(scope, { ...emptyRepo(scope), asked: true, nextRefresh: Date.now() + POLL_MS });
       return;
     }
+    if (result.unchanged) {
+      const repo = this.#set(scope, { loading: false, nextRefresh: Date.now() + POLL_MS });
+      if (repo.countedStamp !== repo.stamp) this.#countIfNeeded(repo, generation, connection);
+      return;
+    }
     const previous = this.get(scope);
     const sameTree =
       sameStatus(previous, result) &&
@@ -469,6 +490,7 @@ export class GitService {
       truncated: result.truncated,
       parent: parentState(result.parent, previous.root === result.root ? previous.parent : undefined),
       nextRefresh: Date.now() + POLL_MS,
+      stamp: result.stamp,
       ...(sameTree
         ? {}
         : {
@@ -480,9 +502,11 @@ export class GitService {
           }),
     });
     // Counts can change under the same rows: an edit to a modified file, a commit to a committed one.
-    const workingCounts = !repo.truncated && repo.changed > 0;
-    const parentCounts = !!repo.parent?.section && !repo.parent.truncated;
-    if (workingCounts || parentCounts) void this.#counts(scope, generation, connection);
+    this.#countIfNeeded(repo, generation, connection);
+  }
+
+  #countIfNeeded(repo: GitRepo, generation: number, connection: number): void {
+    if (needsWorkingCounts(repo) || needsParentCounts(repo)) void this.#counts(repo.scope, generation, connection);
   }
 
   /** Keep the usable tree if counting fails or the status moved on. */
@@ -516,6 +540,10 @@ export class GitService {
         countsComplete: true,
       };
     }
+    // A partial pass leaves the stamp behind, so the next poll counts again.
+    const working = !needsWorkingCounts(repo) || !!patch.sections;
+    const parentDone = !needsParentCounts(repo) || !!patch.parent;
+    if (working && parentDone) patch.countedStamp = repo.stamp;
     if (Object.keys(patch).length) this.#set(scope, patch);
   }
 

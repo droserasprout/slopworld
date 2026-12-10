@@ -9,6 +9,7 @@ mod exec;
 pub(crate) mod mutation;
 mod parent;
 pub(crate) mod patch;
+mod stamp;
 mod untracked;
 
 pub use parent::Parent;
@@ -48,6 +49,8 @@ pub struct Status {
     pub changes: Vec<Change>,
     /// A linked worktree's commits against the main worktree's branch.
     pub parent: Option<Parent>,
+    /// Moves when any of the above may read differently ([`stamp`]); `None` if unknown.
+    pub stamp: Option<String>,
 }
 
 /// A status row before it is exposed to the client. Git emits a rename's old path in a
@@ -146,9 +149,10 @@ pub async fn status_with_counts(
     // It can omit ignored trees, including build output and nested checkouts.
     // Expand ordinary untracked directories in one batch below.
     // Keep nested repositories as boundary rows.
-    let (rows_result, branch, parent) = tokio::join!(
+    let (rows_result, branch, head, parent) = tokio::join!(
         status_rows(&root),
         branch(&root),
+        stamp::head(&root),
         parent::parent(&root, include_counts)
     );
     let (rows, truncated) = rows_result?;
@@ -186,7 +190,7 @@ pub async fn status_with_counts(
     }
 
     changes.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok(Some(Status {
+    let mut status = Status {
         root,
         branch,
         changed,
@@ -196,7 +200,10 @@ pub async fn status_with_counts(
         counts_complete,
         changes,
         parent,
-    }))
+        stamp: None,
+    };
+    status.stamp = stamp::stamp(&status, &head).await;
+    Ok(Some(status))
 }
 
 /// Read the status stream only far enough to fill the sidebar tree. `status -z` puts the old name

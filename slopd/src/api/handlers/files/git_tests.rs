@@ -31,6 +31,7 @@ async fn unsupported_git_filename_returns_bad_request() {
             Query(GitReq {
                 path: fixture.to_str().unwrap().into(),
                 counts: Some(counts),
+                stamp: None,
             }),
         )
         .await
@@ -48,6 +49,7 @@ async fn non_repository_reply_keeps_requested_path() {
         Query(GitReq {
             path: fixture.to_str().unwrap().into(),
             counts: None,
+            stamp: None,
         }),
     )
     .await
@@ -82,6 +84,7 @@ async fn status_wire_distinguishes_uncounted_binary_and_zero_line_counts() {
             Query(GitReq {
                 path: fixture.to_str().unwrap().into(),
                 counts: Some(counts),
+                stamp: None,
             }),
         )
         .await
@@ -137,6 +140,7 @@ async fn rename_source_survives_status_wire_with_and_without_counts() {
             Query(GitReq {
                 path: fixture.to_str().unwrap().into(),
                 counts: Some(counts),
+                stamp: None,
             }),
         )
         .await
@@ -176,4 +180,38 @@ async fn mutation_resolves_nested_project_and_rejects_stale_root() {
     req.expected_root = repo.display().to_string();
     assert!(git_mutation(State(app), Proto(req)).await.unwrap().0.ok);
     git(&repo, &["ls-files", "--error-unmatch", "change"]);
+}
+
+#[tokio::test]
+async fn a_matching_stamp_answers_unchanged_until_the_checkout_moves() {
+    let fixture = crate::api::handlers::tests::fixture("git-wire-stamp");
+    git(&fixture, &["init", "-q"]);
+    std::fs::write(fixture.join("file"), "one\n").unwrap();
+    let manager = crate::application::test_application(crate::config::Config::default());
+    let read = async |counts, stamp: Option<&str>| {
+        let query = GitReq {
+            path: fixture.to_str().unwrap().into(),
+            counts: Some(counts),
+            stamp: stamp.map(str::to_owned),
+        };
+        git_status(State(manager.clone()), Query(query))
+            .await
+            .unwrap()
+            .0
+    };
+
+    let first = read(false, None).await;
+    assert!(!first.unchanged && !first.stamp.is_empty());
+    let same = read(false, Some(&first.stamp)).await;
+    assert!(same.repo && same.unchanged && same.files.is_empty());
+    assert_eq!(same.stamp, first.stamp);
+
+    let counted = read(true, Some(&first.stamp)).await;
+    assert!(!counted.unchanged && counted.counts_complete);
+    assert_eq!(counted.stamp, first.stamp);
+
+    std::fs::write(fixture.join("file"), "one\ntwo\n").unwrap();
+    let edited = read(false, Some(&first.stamp)).await;
+    assert!(!edited.unchanged);
+    assert_eq!(edited.files.len(), 1);
 }

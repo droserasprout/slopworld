@@ -1013,6 +1013,11 @@ message GitResult {
   // A linked worktree compares its commits with the main worktree's branch, or its commit
   // when detached. The fields below stay empty in the main worktree and outside a worktree.
   optional GitParent parent = 11;
+  // Moves when the status or its line counts may have changed. Send it back as `stamp` on a
+  // status-only read. Empty: unknown.
+  string stamp = 12;
+  // The request's stamp still holds: only `repo` and `stamp` are set.
+  bool unchanged = 13;
 }
 
 message GitParent {

@@ -26,12 +26,22 @@ pub(crate) async fn git_status(
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
 
-    let Some(st) = out else {
+    let Some(mut st) = out else {
         return Ok(Proto(wire::GitResult {
             path: path_text(&dir)?,
             ..Default::default()
         }));
     };
+    let stamp = st.stamp.take().unwrap_or_default();
+    // A counts read must answer with counts, so only a status-only read can be unchanged.
+    if q.counts == Some(false) && !stamp.is_empty() && q.stamp.as_deref() == Some(stamp.as_str()) {
+        return Ok(Proto(wire::GitResult {
+            repo: true,
+            stamp,
+            unchanged: true,
+            ..Default::default()
+        }));
+    }
     crate::perf::count("http-git-rows", st.changes.len() as u64);
     let parent = st.parent.map(|parent| wire::GitParent {
         name: parent.name,
@@ -56,6 +66,7 @@ pub(crate) async fn git_status(
         counts_complete: st.counts_complete,
         files: st.changes.into_iter().map(wire_file).collect(),
         parent,
+        stamp,
         ..Default::default()
     }))
 }

@@ -14,6 +14,10 @@ Nested repositories remain boundary rows; parent status does not recurse into th
 contents. Capped status exposes a lower-bound changed-path total and omits line
 counts, with completeness false. Optional count failure leaves status available.
 
+`git/stamp.rs` stamps each status. The client's poll sends the stamp back; while it still
+matches, the reply carries no rows and the client does not ask for counts again. Anything
+new that the reply or its counts depend on must move the stamp, or clients keep stale rows.
+
 `git/patch.rs` serves the diff pane's bounded unified patch on a route outside the
 session boundary. Git failures carry its stderr to the pane. Untracked files must
 resolve inside the repository, and symlinks are diffed as links, never followed.

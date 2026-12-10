@@ -193,6 +193,66 @@ describe("Git changes", () => {
     hub.stop();
   });
 
+  it("sends its stamp back and neither rebuilds nor recounts an unchanged status", async () => {
+    let stamp = "a";
+    let failCounts = true;
+    const urls: string[] = [];
+    const hub = await connect((_method, url) => {
+      urls.push(url);
+      const query = new URLSearchParams(url.split("?")[1]);
+      const counts = query.get("counts") !== "false";
+      if (!counts && query.get("stamp") === stamp)
+        return toBinary(GitResultSchema, create(GitResultSchema, { repo: true, stamp, unchanged: true }));
+      const file = { path: "f.txt", status: " M", ...(counts && { added: 2n, deleted: 1n }) };
+      return toBinary(
+        GitResultSchema,
+        create(GitResultSchema, {
+          repo: true,
+          root: "/demo",
+          branch: "main",
+          changed: 1n,
+          files: [create(GitFileSchema, file)],
+          countsComplete: counts && !failCounts,
+          stamp,
+        }),
+      );
+    });
+    const projects = {
+      current: (current: BrowseScope) => current,
+      scopes: new Value([scope]),
+      selected: new Value([scope]),
+    } as unknown as ProjectsService;
+    const service = new GitService(hub, projects);
+    const isCount = (url: string) => !url.includes("counts=false");
+    const poll = async () => {
+      urls.length = 0;
+      await service.fetch(scope);
+      await settle();
+      await settle();
+      return [urls.length, urls.filter(isCount).length];
+    };
+
+    expect(await poll()).toEqual([2, 1]);
+    expect(urls[0]).not.toContain("stamp=");
+    // An unfinished count is tried again even though the status is unchanged.
+    failCounts = false;
+    expect(await poll()).toEqual([2, 1]);
+    expect(urls[0]).toContain("stamp=a");
+    expect(service.get(scope)).toMatchObject({ branch: "main", countsComplete: true, loading: false });
+
+    const { sections, changes } = service.get(scope);
+    expect(await poll()).toEqual([1, 0]);
+    expect(service.get(scope).sections).toBe(sections);
+    expect(service.get(scope).changes).toBe(changes);
+    expect(service.get(scope).sections[0]!.kids[0]).toMatchObject({ added: 2, deleted: 1 });
+
+    // The same row under a new stamp: an edit, so it is counted again.
+    stamp = "b";
+    expect(await poll()).toEqual([2, 1]);
+    expect(await poll()).toEqual([1, 0]);
+    hub.stop();
+  });
+
   it("refreshes status after a rejected mutation and sends the snapshot's repository root", async () => {
     let reads = 0;
     const hub = await connect((method, url, body) => {

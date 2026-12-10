@@ -286,6 +286,9 @@ pub(crate) struct GitReq {
     /// Absent means counts are wanted.
     #[serde(default, deserialize_with = "optional_flag")]
     pub(crate) counts: Option<bool>,
+    /// The last status reply's stamp; a status-only read that still matches it is not resent.
+    #[serde(default)]
+    pub(crate) stamp: Option<String>,
 }
 
 pub(crate) enum ClientMsg {
