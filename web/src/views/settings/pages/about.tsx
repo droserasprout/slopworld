@@ -5,7 +5,7 @@ import { useApp } from "../../../app/context";
 import { describeError } from "../../../protocol/wire";
 import { openUrl } from "../../../terminal/links";
 import { Status } from "../../../ui/kit/Fields";
-import { type Column, Table } from "../../../ui/kit/Selector";
+import { type Column, Table } from "../../../ui/kit/Table";
 import attributions from "../attributions.json";
 
 const groups = [

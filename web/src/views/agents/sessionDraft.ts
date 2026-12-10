@@ -10,7 +10,7 @@ import type {
   SessionView,
 } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
-import type { Choice } from "../../ui/kit/Selector";
+import type { Choice } from "../../ui/kit/ChoiceList";
 import { presetWarning } from "../settings/presetWarnings";
 
 export const limitFields = {

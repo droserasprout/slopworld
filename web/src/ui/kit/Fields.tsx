@@ -4,7 +4,6 @@
 
 import type { JSX } from "@solidjs/web";
 import { type Accessor, Show } from "solid-js";
-import { Selector } from "./Selector";
 
 export function Button(props: {
   kind?: "primary" | "danger" | "plain";
@@ -101,21 +100,24 @@ export function TextArea(props: {
 }
 
 /** A single-value choice; drawn as the kit's menu selector. */
-export function Select<T extends string>(props: {
-  value: Accessor<T>;
-  options: readonly { value: T; label: string; disabled?: boolean; tip?: string }[];
-  onChange: (value: T) => void;
+/** A labelled form row with the control right-aligned. */
+export function FormRow(props: {
+  class?: string;
+  label: string;
+  hint?: string;
   disabled?: boolean;
-  placeholder?: string;
+  /** Shown after the label text, e.g. a help button. */
+  labelExtra?: JSX.Element;
+  children: JSX.Element;
 }) {
   return (
-    <Selector
-      value={props.value}
-      options={props.options}
-      onChange={props.onChange}
-      disabled={props.disabled}
-      placeholder={props.placeholder}
-    />
+    <div class={["form-row", props.class, { disabled: props.disabled }]}>
+      <span class="form-row-label" title={props.hint}>
+        {props.label}
+        {props.labelExtra}
+      </span>
+      <div class="form-row-control">{props.children}</div>
+    </div>
   );
 }
 

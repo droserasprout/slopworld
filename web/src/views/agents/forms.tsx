@@ -4,7 +4,8 @@ import { For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import type { Resource } from "../../hub/resource";
 import type { Worktree } from "../../protocol/gen/slopworld_pb";
-import { Field, Select } from "../../ui/kit/Fields";
+import { Field } from "../../ui/kit/Fields";
+import { Selector } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
 
 export function useResource<T>(resource: Resource<T>) {
@@ -25,7 +26,7 @@ export function ProjectField(props: {
   const error = useValue(catalog.error);
   return (
     <Field label={props.label ?? "Project"} error={error()}>
-      <Select
+      <Selector
         value={() => props.value ?? ""}
         onChange={(name) => {
           if (name === "@new") props.onCreate?.();
@@ -60,7 +61,7 @@ export function WorktreeField(props: {
   const worktrees = () => entry()?.worktrees.filter(({ id }) => id !== "main");
   return (
     <Field label="Worktree" error={entry()?.error}>
-      <Select
+      <Selector
         value={() => props.value}
         onChange={props.onChange}
         options={[

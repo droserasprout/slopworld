@@ -7,7 +7,7 @@ import { object } from "../../../app/services/preferences";
 import { usageIcons } from "../../../app/services/usageAppearance";
 import { Checkbox, TextInput } from "../../../ui/kit/Fields";
 import { IconPicker } from "../../../ui/kit/IconPicker";
-import { type Column, Table } from "../../../ui/kit/Selector";
+import { type Column, Table } from "../../../ui/kit/Table";
 import { useValue } from "../../../ui/reactive";
 import { type ConfigField, configKey, DaemonForm, daemonSettings, type FieldBinding } from "../ConfigPage";
 import { controls, SettingRow } from "../controls";

@@ -5,12 +5,13 @@ import { currentApp, useApp } from "../../app/context";
 import { requireConnection } from "../../app/services/connection";
 import type { Project, ProjectBoard } from "../../protocol/gen/slopworld_pb";
 import { copyName } from "../../ui/kit/copyName";
-import { Button, Checkbox, Field, Select, Status, TextInput } from "../../ui/kit/Fields";
+import { Button, Checkbox, Field, Status, TextInput } from "../../ui/kit/Fields";
 import { openDialog } from "../../ui/kit/overlay";
 import { browseDirectory } from "../../ui/kit/prompts";
 import { useDaemonRequest } from "../../ui/kit/request";
-import { TabbedForm } from "../../ui/kit/Selector";
+import { Selector } from "../../ui/kit/Selector";
 import { useSubmission } from "../../ui/kit/submission";
+import { TabbedForm } from "../../ui/kit/TabbedForm";
 import { useValue } from "../../ui/reactive";
 import { ProjectWorktrees } from "./ProjectWorktrees";
 import { type DraftMount, isPrimaryMount, projectRequest, temporaryPath } from "./projectDraft";
@@ -250,7 +251,7 @@ function ProjectEditor(props: {
               <div class="browse-toolbar">
                 <Button onClick={() => add({ from: "", to: "", mode: "rw" })}>Add path</Button>
                 <Button onClick={() => add({ from: "", to: "", mode: "hide" })}>Hide path</Button>
-                <Select
+                <Selector
                   value={mountProject}
                   options={[{ value: "", label: "Select a project" }, ...addable()]}
                   onChange={setMountProject}
@@ -275,7 +276,7 @@ function ProjectEditor(props: {
                       <input class="input mono" value={mount().to} readonly />
                     </Field>
                     <Field label="Access">
-                      <Select options={mountModes.slice(0, 2)} value={mode} onChange={setMode} />
+                      <Selector options={mountModes.slice(0, 2)} value={mode} onChange={setMode} />
                     </Field>
                   </div>
                 )}
@@ -303,7 +304,7 @@ function ProjectEditor(props: {
                         <TextInput monospace value={mount().to} onInput={(to) => update({ to })} />
                       </Field>
                       <Field label="Access">
-                        <Select
+                        <Selector
                           options={mountModes}
                           value={() => mount().mode}
                           onChange={(mode) => update(mode === "hide" ? { mode, from: "" } : { mode })}

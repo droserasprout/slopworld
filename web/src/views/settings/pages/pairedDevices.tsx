@@ -8,7 +8,7 @@ import type { BrowserSession } from "../../../protocol/gen/slopworld_pb";
 import { describeError } from "../../../protocol/wire";
 import { Button, Status } from "../../../ui/kit/Fields";
 import { confirmDialog } from "../../../ui/kit/prompts";
-import { type Column, Table } from "../../../ui/kit/Selector";
+import { type Column, Table } from "../../../ui/kit/Table";
 import { useValue } from "../../../ui/reactive";
 import { Group } from "../controls";
 

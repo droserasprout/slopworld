@@ -3,7 +3,8 @@
 import { For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import { openSession } from "../../sidebar/agents/AgentsTree";
-import { Button, Checkbox, EmptyState, Field, Select, Status } from "../../ui/kit/Fields";
+import { Button, Checkbox, EmptyState, Field, Status } from "../../ui/kit/Fields";
+import { Selector } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
 import type { ViewDefinition } from "../registry";
 import { editStation, removeStation } from "./StationEditor";
@@ -62,7 +63,7 @@ function JukeboxView() {
             <strong class="jukebox-title">{label()}</strong>
           </div>
           <Field label="Output">
-            <Select
+            <Selector
               value={output}
               options={app.hub.transport.kind === "browser" ? outputs : outputs.slice(0, 1)}
               onChange={(value) => jukebox.setOutput(value)}

@@ -10,9 +10,10 @@ import type { BoardChange } from "../../app/services/boards";
 import type { BoardCard, ProjectBoard, Task } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { useMinuteClock } from "../../ui/clock";
-import { Button, Select, TextInput } from "../../ui/kit/Fields";
+import { Button, TextInput } from "../../ui/kit/Fields";
 import { Icon } from "../../ui/kit/Icon";
 import { type MenuItem, openMenuUnder } from "../../ui/kit/overlay";
+import { Selector } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
 import { type ConversationEntry, ConversationFeed } from "./ConversationFeed";
 import { buildFeed, FEED_FILTERS, type FeedFilter, type FeedItem } from "./feed";
@@ -124,7 +125,7 @@ export function CardFeed(props: {
       <div class="task-feed-head">
         <span>Feed</span>
         <span class="task-feed-filter">
-          <Select
+          <Selector
             value={filter}
             onChange={setFilter}
             options={FEED_FILTERS.map((value) => ({ value, label: value }))}

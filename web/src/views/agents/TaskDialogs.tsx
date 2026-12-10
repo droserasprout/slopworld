@@ -3,9 +3,10 @@ import { useApp } from "../../app/context";
 import { requireConnection } from "../../app/services/connection";
 import { HOST } from "../../app/services/tasks";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
-import { Button, Checkbox, Field, Select, Status, TextArea, TextInput } from "../../ui/kit/Fields";
+import { Button, Checkbox, Field, Status, TextArea, TextInput } from "../../ui/kit/Fields";
 import { openDialog } from "../../ui/kit/overlay";
 import { useDaemonRequest } from "../../ui/kit/request";
+import { Selector } from "../../ui/kit/Selector";
 import { FormActions, useSubmission } from "../../ui/kit/submission";
 import { useValue } from "../../ui/reactive";
 import { canCreateWorktree, ProjectField, useResource, WorktreeField } from "./forms";
@@ -174,7 +175,7 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
     >
       <fieldset class="agent-fields" disabled={submit.busy()}>
         <Field label="Caller">
-          <Select
+          <Selector
             value={caller}
             onChange={chooseCaller}
             disabled={!!props.caller}
@@ -203,7 +204,7 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
           </Field>
         </Show>
         <Field label="Template" error={templateError()}>
-          <Select
+          <Selector
             value={selection}
             onChange={setTemplate}
             disabled={!available().length}
@@ -296,7 +297,7 @@ function AssignmentDialog(props: { recipient: string; close: () => void; options
     >
       <fieldset class="agent-fields" disabled={submit.busy()}>
         <Field label="Agent">
-          <Select
+          <Selector
             value={recipient}
             onChange={setRecipient}
             options={[

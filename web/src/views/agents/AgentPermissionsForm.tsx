@@ -3,8 +3,8 @@
 import { For, Show } from "solid-js";
 import type { SessionDraft } from "../../app/services/sessions";
 import type { AgentTemplate, ProjectBoard } from "../../protocol/gen/slopworld_pb";
-import { Checkbox, Field, Select, Status } from "../../ui/kit/Fields";
-import { MultiSelect } from "../../ui/kit/Selector";
+import { Checkbox, Field, Status } from "../../ui/kit/Fields";
+import { MultiSelect, Selector } from "../../ui/kit/Selector";
 
 const scopes = [
   { value: "deny", label: "Deny" },
@@ -67,7 +67,7 @@ export function AgentPermissionsForm(props: {
   return (
     <>
       <Field label="Board access">
-        <Select
+        <Selector
           value={() => permissions()?.boardAccess || "write"}
           onChange={(boardAccess) => setPermissions({ boardAccess })}
           options={["Off", "Read", "Write", "Admin"].map((label) => ({ value: label.toLowerCase(), label }))}
@@ -79,7 +79,7 @@ export function AgentPermissionsForm(props: {
       <For each={permissionFields}>
         {({ key, label, fallback }) => (
           <Field label={label}>
-            <Select
+            <Selector
               value={() => permissions()?.[key] || fallback}
               options={scopes}
               onChange={(value) => setPermissions({ [key]: value })}
@@ -88,7 +88,7 @@ export function AgentPermissionsForm(props: {
         )}
       </For>
       <Field label="Manage worktrees">
-        <Select
+        <Selector
           value={() => (permissions()?.worktrees ? "enabled" : "deny")}
           options={[
             { value: "deny", label: "Deny" },

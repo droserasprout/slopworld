@@ -4,9 +4,9 @@ import type { JSX } from "@solidjs/web";
 import { type Accessor, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import { object, type Scope } from "../../app/services/preferences";
-import { Checkbox } from "../../ui/kit/Fields";
+import { Checkbox, FormRow } from "../../ui/kit/Fields";
 import { Icon } from "../../ui/kit/Icon";
-import { FormRow, Selector, type SelectorOption } from "../../ui/kit/Selector";
+import { Selector, type SelectorOption } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
 import { bounded } from "../../ui/themes/themes";
 

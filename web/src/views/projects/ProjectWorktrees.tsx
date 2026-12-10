@@ -7,8 +7,8 @@ import type { Project, Worktree } from "../../protocol/gen/slopworld_pb";
 import { Button, Field, Status } from "../../ui/kit/Fields";
 import { openDialog } from "../../ui/kit/overlay";
 import { confirmSubmission } from "../../ui/kit/prompts";
-import { type Column, Table } from "../../ui/kit/Selector";
 import { FormActions, useSubmission } from "../../ui/kit/submission";
+import { type Column, Table } from "../../ui/kit/Table";
 import { useValue } from "../../ui/reactive";
 import { openTerminal } from "../agents/sessionUi";
 

@@ -260,13 +260,35 @@ describe("view history restore", () => {
     const { SidebarModel } = await import("../src/sidebar/tree/model");
     const { Value } = await import("../src/hub/value");
     const workspace = new Workspace(() => true);
+    const sessions = new Value<readonly SessionView[]>([]);
     const services = {
-      sessions: { find: (name: string) => (name ? session({ name }) : undefined) },
+      sessions: {
+        hub: { sessions },
+        list: () => sessions.get(),
+        find: (name: string) => (name ? session({ name }) : undefined),
+      },
+      projects: {
+        catalog: { value: new Value(null) },
+        projectFilter: new Value(null),
+        choices: new Value({}),
+        projectVisibility: () => () => true,
+        sessionChosen: () => true,
+      },
       preferences: { layers: new Value({ shared: {}, device: {} }), set: () => {} },
     } as unknown as ConstructorParameters<typeof SidebarModel>[0];
-    return { workspace, model: new SidebarModel(services, workspace) };
+    return { workspace, sessions, model: new SidebarModel(services, workspace) };
   }
   const reader = (path: string) => ({ scope: "s", path, line: "", source: "files", pinned: "1" });
+
+  it("publishes the agents tree again when the sessions or the layout change", async () => {
+    const { workspace, sessions, model } = await setup();
+    const names = () => model.agentRows().map(({ node }) => node.id);
+    expect(names()).toEqual([]);
+    sessions.set([session({ name: "alpha", project: "web" })]);
+    expect(names()).toEqual(["project:web", "session:alpha"]);
+    workspace.open("reader", reader("a.ts"));
+    expect(model.agentTree.get()[0]?.kind).toBe("section");
+  });
 
   it("Back focuses a pinned reader that is still open instead of replacing the focused one", async () => {
     const { workspace, model } = await setup();

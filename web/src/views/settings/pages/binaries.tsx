@@ -6,7 +6,7 @@ import { useApp } from "../../../app/context";
 import { Resource } from "../../../hub/resource";
 import { describeError } from "../../../protocol/wire";
 import { Button, Status } from "../../../ui/kit/Fields";
-import { type Column, Table } from "../../../ui/kit/Selector";
+import { type Column, Table } from "../../../ui/kit/Table";
 import { useValue } from "../../../ui/reactive";
 import { type BinarySpec, binaryInventory, binaryPaths } from "../binaryDiscovery";
 

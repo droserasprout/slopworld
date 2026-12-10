@@ -1,8 +1,8 @@
 //! Sidebar model: binds the node policy to live catalogs, the workspace and fold
 //! state, and owns keyboard navigation over the result.
 //!
-//! Framework-free. Components read the same inputs through signals and call the
-//! pure policy themselves; commands call `agentRows()`/`openFiles()` on demand.
+//! Framework-free. The Agents tree is published as a value that follows its catalogs,
+//! filters and the layout; commands call `agentRows()`/`openFiles()` on demand.
 //! Navigation: sessions and open files keep
 //! separate cursors, and returning to a group resumes at its last target.
 
@@ -14,7 +14,7 @@ import type { Workspace } from "../../workspace/workspace";
 import { matchesStatus, parseAgentStatus } from "../agents/agentModel";
 import { foldedIds, setFolded } from "./folds";
 import { ViewHistory, type ViewLocation } from "./history";
-import { type FlatRow, flatten, OPEN_SECTION, sessionOrder, type ViewNode } from "./nodes";
+import { type FlatRow, flatten, OPEN_SECTION, sessionOrder, type TreeNode, type ViewNode } from "./nodes";
 import { type AgentTreeInput, openViewNodes, workspaceTree } from "./policy";
 
 const IDENTITY: Readonly<Record<string, readonly string[]>> = {
@@ -59,6 +59,8 @@ export class SidebarModel {
   readonly treeSession = new Value<string | undefined>(undefined);
   /** Bumped when history moves, so palette availability can follow. */
   readonly historyRevision = new Value(0);
+  /** The Open section, then sessions and projects through the status, project and checkout filters. */
+  readonly agentTree: Value<readonly TreeNode[]>;
   #files: ReadonlySet<string>;
   #restoring = false;
 
@@ -67,6 +69,16 @@ export class SidebarModel {
     private readonly workspace: Workspace,
   ) {
     this.#files = new Set(this.openFiles().map(({ paneId }) => paneId));
+    this.agentTree = new Value<readonly TreeNode[]>(this.#agentTree());
+    const sources: readonly { subscribe(listener: () => void): unknown }[] = [
+      services.sessions.hub.sessions,
+      services.projects.catalog.value,
+      services.projects.projectFilter,
+      services.projects.choices,
+      services.preferences.layers,
+      workspace.layout,
+    ];
+    for (const source of sources) source.subscribe(() => this.agentTree.set(this.#agentTree()));
     workspace.focused.subscribe(() => {
       this.#rememberFocus();
       this.#visitFocused();
@@ -158,7 +170,12 @@ export class SidebarModel {
     this.historyRevision.set(this.historyRevision.get() + 1);
   }
 
-  agentInput(): AgentTreeInput {
+  /** Reads only the values the constructor subscribes `agentTree` to. */
+  #agentTree(): TreeNode[] {
+    return workspaceTree(this.workspace.layout.get(), this.#agentInput());
+  }
+
+  #agentInput(): AgentTreeInput {
     return {
       sessions: this.services.sessions.list(),
       projects: (this.services.projects.catalog.value.get() ?? []).map(({ project }) => project.name ?? ""),
@@ -176,8 +193,7 @@ export class SidebarModel {
 
   /** Visible tree rows: the Open section, then sessions and projects. */
   agentRows(): FlatRow[] {
-    const tree = workspaceTree(this.workspace.layout.get(), this.agentInput());
-    return flatten(tree, foldedIds(this.services.preferences.layers.get().device));
+    return flatten(this.agentTree.get(), foldedIds(this.services.preferences.layers.get().device));
   }
 
   /** Every open non-terminal pane, in workspace order. */

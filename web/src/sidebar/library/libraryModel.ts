@@ -133,14 +133,14 @@ export function buildSections(input: LibraryInputs): LibrarySection[] {
   // matches names and content with the untrimmed query.
   const textMatch = (name: string, text: string | undefined) =>
     contains(name, input.query) || contains(text, input.query);
-  for (const item of input.items) {
+  for (const item of [...input.items].sort((a, b) => ordinal(a.name ?? "", b.name ?? ""))) {
     if (!item.name || (item.project && !passesProject(input.projectFilter, item.project))) continue;
     const category = itemCategory(item);
-    if ((input.kind && input.kind !== category) || !textMatch(item.name, item.text)) continue;
+    if (!kindOn(category) || !textMatch(item.name, item.text)) continue;
     const icon: RowIcon = item.kind === "shell" ? "terminal" : item.kind === "fa" ? "files" : "library";
     add(category, { key: `item:${item.name}`, label: item.name, icon, target: { kind: "item", item } });
   }
-  for (const template of input.templates) {
+  for (const template of [...input.templates].sort((a, b) => ordinal(a.name, b.name))) {
     if (!kindOn(CATEGORY.templates) || !textMatch(template.name, template.description)) continue;
     add(CATEGORY.templates, {
       key: `template:${template.name}`,
@@ -150,71 +150,77 @@ export function buildSections(input: LibraryInputs): LibrarySection[] {
     });
   }
 
+  // Catalog sections keep the catalog's order; their search also matches the section's name.
+  const catalog = <T>(
+    category: Category,
+    entries: readonly T[],
+    texts: (entry: T) => (string | undefined)[],
+    row: (entry: T) => LibraryRow,
+  ) => {
+    if (!kindOn(category)) return;
+    for (const entry of entries) if (matchesAny(query, category, ...texts(entry))) add(category, row(entry));
+  };
   const projects = input.projects
     .filter(({ project }) => project.name && passesProject(input.projectFilter, project.name))
     .sort((a, b) => byName(a.project.name!, b.project.name!));
-  if (kindOn(CATEGORY.projects)) {
-    for (const { project } of projects) {
-      if (!matchesAny(query, CATEGORY.projects, project.name, project.dir)) continue;
-      add(CATEGORY.projects, {
-        key: `action:project:${project.name}`,
-        label: project.name!,
-        icon: "files",
-        target: { kind: "project", project },
-      });
-    }
-  }
-  if (kindOn(CATEGORY.worktrees)) {
-    for (const { project, worktrees } of projects) {
-      const sorted = [...worktrees].sort(
-        (a, b) => (a.id === "main" ? 0 : 1) - (b.id === "main" ? 0 : 1) || byName(a.name, b.name),
-      );
-      for (const tree of sorted) {
-        if (!matchesAny(query, CATEGORY.worktrees, project.name, treeName(tree), tree.path, tree.branch)) continue;
-        add(CATEGORY.worktrees, {
-          key: `action:worktree:${project.name}:${tree.id}`,
-          label: `${project.name}  ·  ${treeName(tree)}`,
-          icon: "git",
-          target: { kind: "worktree", project: project.name!, tree },
-        });
-      }
-    }
-  }
-  if (kindOn(CATEGORY.sandboxPresets)) {
-    for (const preset of [...input.sandboxPresets]
-      .filter(({ source }) => source !== "system")
-      .sort((a, b) => byName(a.name ?? "", b.name ?? ""))) {
-      if (!matchesAny(query, CATEGORY.sandboxPresets, preset.name, preset.description)) continue;
-      add(CATEGORY.sandboxPresets, {
-        key: `action:sandbox:${preset.name}`,
-        label: presetLabel(preset.name, preset.source),
-        icon: "shield",
-        target: { kind: "sandbox", preset },
-      });
-    }
-  }
-  if (kindOn(CATEGORY.appPresets)) {
-    for (const preset of [...input.appPresets]
-      .filter(({ source }) => source !== "system")
-      .sort((a, b) => byName(a.name ?? "", b.name ?? ""))) {
-      if (!matchesAny(query, CATEGORY.appPresets, preset.name, preset.description, preset.cmd)) continue;
-      add(CATEGORY.appPresets, {
-        key: `action:app:${preset.name}`,
-        label: presetLabel(preset.name, preset.source),
-        icon: "terminal",
-        target: { kind: "app", preset },
-      });
-    }
-  }
+  catalog(
+    CATEGORY.projects,
+    projects.map(({ project }) => project),
+    (project) => [project.name, project.dir],
+    (project) => ({
+      key: `action:project:${project.name}`,
+      label: project.name!,
+      icon: "files",
+      target: { kind: "project", project },
+    }),
+  );
+  catalog(
+    CATEGORY.worktrees,
+    projects.flatMap(({ project, worktrees }) =>
+      [...worktrees]
+        .sort((a, b) => (a.id === "main" ? 0 : 1) - (b.id === "main" ? 0 : 1) || byName(a.name, b.name))
+        .map((tree) => ({ project: project.name!, tree })),
+    ),
+    ({ project, tree }) => [project, treeName(tree), tree.path, tree.branch],
+    ({ project, tree }) => ({
+      key: `action:worktree:${project}:${tree.id}`,
+      label: `${project}  ·  ${treeName(tree)}`,
+      icon: "git",
+      target: { kind: "worktree", project, tree },
+    }),
+  );
+  catalog(
+    CATEGORY.sandboxPresets,
+    userPresets(input.sandboxPresets),
+    (preset) => [preset.name, preset.description],
+    (preset) => ({
+      key: `action:sandbox:${preset.name}`,
+      label: presetLabel(preset.name, preset.source),
+      icon: "shield",
+      target: { kind: "sandbox", preset },
+    }),
+  );
+  catalog(
+    CATEGORY.appPresets,
+    userPresets(input.appPresets),
+    (preset) => [preset.name, preset.description, preset.cmd],
+    (preset) => ({
+      key: `action:app:${preset.name}`,
+      label: presetLabel(preset.name, preset.source),
+      icon: "terminal",
+      target: { kind: "app", preset },
+    }),
+  );
 
   return CATEGORY_ORDER.flatMap((key) => {
     const list = rows.get(key);
-    if (!list?.length) return [];
-    // Library entries and templates sort by name; catalog sections keep their order.
-    const first = list[0]!.target.kind;
-    if (first === "item" || first === "template") list.sort((a, b) => ordinal(a.label, b.label));
-    return [{ key, rows: list }];
+    return list?.length ? [{ key, rows: list }] : [];
   });
+}
+
+/** The presets a user wrote or overrode, by name; built-in ones are reached elsewhere. */
+function userPresets<T extends { readonly name?: string; readonly source?: string }>(presets: readonly T[]): T[] {
+  return presets.filter(({ source }) => source !== "system").sort((a, b) => byName(a.name ?? "", b.name ?? ""));
 }
 
 // ---- details ---------------------------------------------------------------------

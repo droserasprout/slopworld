@@ -4,7 +4,7 @@ import { timeZones } from "../../platform/locale";
 import type { LibraryItem } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { copyName } from "../../ui/kit/copyName";
-import { Button, Checkbox, Field, Select, Status, TextArea, TextInput } from "../../ui/kit/Fields";
+import { Button, Checkbox, Field, Status, TextArea, TextInput } from "../../ui/kit/Fields";
 import { openDialog } from "../../ui/kit/overlay";
 import { Selector } from "../../ui/kit/Selector";
 import { FormActions, useSubmission } from "../../ui/kit/submission";
@@ -195,7 +195,7 @@ function LibraryEditor(props: {
               fallback={
                 <>
                   <Field label="Run using" error={templateError()}>
-                    <Select
+                    <Selector
                       value={() =>
                         draft().host ? "host" : draft().agentTemplate ? `template:${draft().agentTemplate}` : ""
                       }
@@ -229,7 +229,7 @@ function LibraryEditor(props: {
                   </Field>
                   <Show when={!textOnly()}>
                     <Field label="Run location">
-                      <Select
+                      <Selector
                         value={() => draft().link ?? "ask"}
                         onChange={(link) => update({ link })}
                         options={[
@@ -267,7 +267,7 @@ function LibraryEditor(props: {
               }
             >
               <Field label="After choosing the file action">
-                <Select
+                <Selector
                   value={() => draft().mode ?? "ask"}
                   onChange={(mode) => update({ mode })}
                   options={[
@@ -290,7 +290,7 @@ function LibraryEditor(props: {
             onChange={(enabled) => updateTimer({ enabled })}
           />
           <Field label="When">
-            <Select
+            <Selector
               value={() => timer().trigger ?? "interval"}
               onChange={setTrigger}
               options={[
@@ -345,7 +345,7 @@ function LibraryEditor(props: {
             </Field>
           </Show>
           <Field label="Action">
-            <Select
+            <Selector
               value={() => timer().action ?? "prompt"}
               onChange={(action) => {
                 if (action !== timer().action)
@@ -360,7 +360,7 @@ function LibraryEditor(props: {
           </Field>
           <Show when={timer().action === "prompt"}>
             <Field label="Target agent">
-              <Select
+              <Selector
                 value={() => timer().target ?? ""}
                 onChange={(target) => updateTimer({ target })}
                 options={optional([
@@ -378,14 +378,14 @@ function LibraryEditor(props: {
           </Show>
           <Show when={timer().action === "worker"}>
             <Field label="Worker template" error={templateError()}>
-              <Select
+              <Selector
                 value={() => timer().template ?? ""}
                 onChange={(template) => updateTimer({ template })}
                 options={optional(choices(templateNames(), timer().template))}
               />
             </Field>
             <Field label="Worker project">
-              <Select
+              <Selector
                 value={() => timer().project ?? ""}
                 onChange={(project) => updateTimer({ project })}
                 options={optional(choices(projectNames(), timer().project))}
@@ -396,7 +396,7 @@ function LibraryEditor(props: {
             when={timer().action === "shell"}
             fallback={
               <Field label={timer().action === "worker" ? "Task from prompt" : "Library Prompt"}>
-                <Select
+                <Selector
                   value={() => timer().prompt ?? ""}
                   onChange={(prompt) => (prompt === "@new" ? newPrompt() : updateTimer({ prompt }))}
                   options={[
@@ -413,7 +413,7 @@ function LibraryEditor(props: {
             }
           >
             <Field label="Library shell command">
-              <Select
+              <Selector
                 value={() => timer().shell ?? ""}
                 onChange={(shell) => updateTimer({ shell })}
                 options={optional(

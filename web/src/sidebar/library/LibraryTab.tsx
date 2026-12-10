@@ -7,10 +7,11 @@ import { createEffect, createMemo, For, onSettled, Show } from "solid-js";
 import { type AppContext, useApp } from "../../app/context";
 import { Value } from "../../hub/value";
 import { formatLocal } from "../../platform/locale";
-import { Button, Select, TextInput } from "../../ui/kit/Fields";
+import { Button, TextInput } from "../../ui/kit/Fields";
 import { fail } from "../../ui/kit/failure";
 import { Icon } from "../../ui/kit/Icon";
 import { type MenuItem, openMenuUnder } from "../../ui/kit/overlay";
+import { Selector } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
 import { openRowMenu, primaryAction, secondaryAction } from "../../views/library/libraryActions";
 import { HeadingRow, NoteRow } from "../browse/BrowseRows";
@@ -235,7 +236,7 @@ function LibraryTab() {
             list.scrollTop = 0;
           }}
         />
-        <Select
+        <Selector
           value={() => type()}
           onChange={(value) => {
             kind.set(value);

@@ -7,7 +7,7 @@ import type { AgentProfile, ProfileApp } from "../../../protocol/gen/slopworld_p
 import { describeError } from "../../../protocol/wire";
 import { Button, Status } from "../../../ui/kit/Fields";
 import { confirmDialog, promptText } from "../../../ui/kit/prompts";
-import { type Column, Table } from "../../../ui/kit/Selector";
+import { type Column, Table } from "../../../ui/kit/Table";
 import { useValue } from "../../../ui/reactive";
 
 const importNote =

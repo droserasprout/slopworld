@@ -13,13 +13,15 @@ import type {
 } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { sessionNameError } from "../../sidebar/agents/agentModel";
+import { ChoiceList } from "../../ui/kit/ChoiceList";
 import { copyName } from "../../ui/kit/copyName";
-import { Button, Checkbox, Field, Select, Status, TextArea, TextInput } from "../../ui/kit/Fields";
+import { Button, Checkbox, Field, Status, TextArea, TextInput } from "../../ui/kit/Fields";
 import { openDialog } from "../../ui/kit/overlay";
 import { confirmSubmission, promptText } from "../../ui/kit/prompts";
 import { useDaemonRequest } from "../../ui/kit/request";
-import { ChoiceList, Selector, type SelectorOption, TabbedForm } from "../../ui/kit/Selector";
+import { Selector, type SelectorOption } from "../../ui/kit/Selector";
 import { useSubmission } from "../../ui/kit/submission";
+import { TabbedForm } from "../../ui/kit/TabbedForm";
 import { useValue } from "../../ui/reactive";
 import { editProject } from "../projects/ProjectEditor";
 import { daemonSettings } from "../settings/ConfigPage";
@@ -461,7 +463,7 @@ function SessionForm(props: Omit<FormOptions, "kind"> & { kind: Kind; initial: S
                     }
                   >
                     <Field label={label}>
-                      <Select
+                      <Selector
                         value={() => (draft()[key] === undefined ? "" : String(draft()[key]))}
                         options={[
                           { value: "", label: "Session default" },
@@ -475,7 +477,7 @@ function SessionForm(props: Omit<FormOptions, "kind"> & { kind: Kind; initial: S
                 )}
               </For>
               <Field label="Initial Library Prompt">
-                <Select
+                <Selector
                   value={() => draft().initialPrompt ?? ""}
                   onChange={(initialPrompt) => patch({ initialPrompt })}
                   options={[
@@ -501,7 +503,7 @@ function SessionForm(props: Omit<FormOptions, "kind"> & { kind: Kind; initial: S
                 />
               </Field>
               <Field label="DNS">
-                <Select
+                <Selector
                   value={() => draft().dns?.mode ?? "resolved"}
                   onChange={(mode) => patch({ dns: { mode, servers: [] } })}
                   options={[
@@ -650,7 +652,7 @@ function ProfileField(props: {
         hint="Its settings, login, hooks and MCP servers. Manage profiles in Settings › Storage."
         error={props.error}
       >
-        <Select
+        <Selector
           value={() => props.name}
           onChange={props.onChange}
           options={names().map((name) => ({ value: name, label: describe(name) }))}

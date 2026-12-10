@@ -9,9 +9,10 @@ import { taskCanCancel, taskDirection, taskIncoming, taskIsClosed, taskStatus } 
 import { writeClipboard } from "../../platform/clipboard";
 import { formatLocal } from "../../platform/locale";
 import type { BoardCard, BoardCatalog, ProjectBoard, Task } from "../../protocol/gen/slopworld_pb";
-import { Button, Select } from "../../ui/kit/Fields";
+import { Button } from "../../ui/kit/Fields";
 import { fail } from "../../ui/kit/failure";
 import { openMenuUnder } from "../../ui/kit/overlay";
+import { Selector } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { CardFeed } from "./CardFeed";
@@ -113,7 +114,7 @@ function TaskDetail(props: ViewProps) {
                 {(link) => (
                   <div class="task-reader-row">
                     <Show when={linked().length > 1} fallback={<span>{cardLabel(link().card)}</span>}>
-                      <Select
+                      <Selector
                         value={() => link().card.id}
                         onChange={setCardId}
                         options={linked().map(({ card }) => ({ value: card.id, label: cardLabel(card) }))}

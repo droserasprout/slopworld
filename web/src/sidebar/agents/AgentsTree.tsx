@@ -38,7 +38,6 @@ import {
   type SessionNode,
   type ViewNode,
 } from "../tree/nodes";
-import { workspaceTree } from "../tree/policy";
 import { AttentionMark } from "./AttentionMark";
 import { allStatuses, parseAgentStatus, processName, rowSummary } from "./agentModel";
 import { statusChoices } from "./statusChoices";
@@ -119,25 +118,14 @@ function terminalPanes(app: AppContext, name: string): string[] {
 
 export function AgentsTree() {
   const app = useApp();
-  const sessions = useValue(app.hub.sessions);
   const sessionsKnown = useValue(app.hub.sessionsKnown);
-  const projects = useValue(app.services.projects.catalog.value);
-  const projectFilter = useValue(app.services.projects.projectFilter);
-  const checkoutChoices = useValue(app.services.projects.choices);
   const layout = useValue(app.workspace.layout);
   const focusedPane = useValue(app.workspace.focused);
   const layers = useValue(app.services.preferences.layers);
   const clock = useMinuteClock();
   const [cursor, setCursor] = createSignal<string>();
 
-  const tree = createMemo(() => {
-    sessions();
-    projects();
-    projectFilter();
-    checkoutChoices();
-    layers();
-    return workspaceTree(layout(), app.sidebar.agentInput());
-  });
+  const tree = useValue(app.sidebar.agentTree);
   const openSessions = createMemo(() => {
     const names = new Set<string>();
     const root = layout();
