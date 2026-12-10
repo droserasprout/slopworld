@@ -2,9 +2,7 @@
 
 import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 import { useApp } from "../../app/context";
-import { requireConnection } from "../../app/services/connection";
-import type { Hub } from "../../hub/hub";
-import type { Resource } from "../../hub/resource";
+import type { LaunchCatalog } from "../../app/services/catalog";
 import { Value } from "../../hub/value";
 import type { CommandPreset, PresetsReply, SandboxPreset } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
@@ -32,10 +30,9 @@ export function lines(value: string): string[] {
     .filter(Boolean);
 }
 
-/** Edits go onto the daemon's current preset: the PUT replaces the whole definition. */
-export async function savePresetChanges<T extends Preset>(
-  hub: Hub,
-  presets: Resource<PresetsReply>,
+/** Edits go onto the daemon's current preset, keeping fields changed elsewhere since it loaded. */
+export function savePresetChanges<T extends Preset>(
+  catalog: Pick<LaunchCatalog, "presets" | "savePreset">,
   editor: {
     kind: "sandbox_presets" | "app_presets";
     entries: (catalog: PresetsReply) => readonly T[];
@@ -45,21 +42,13 @@ export async function savePresetChanges<T extends Preset>(
   name: string,
   changes: Fields,
 ): Promise<void> {
-  const current = () => {
-    const reply = presets.value.get();
-    return reply ? editor.entries(reply).find((entry) => entry.name === name) : undefined;
-  };
-  const generation = requireConnection(hub);
-  const existed = !!current();
-  await presets.refresh();
-  requireConnection(hub, generation);
-  const failure = presets.error.get();
-  if (failure) throw new Error(failure);
-  const entry = current();
-  if (existed && !entry) throw new Error("This preset was removed on the daemon. Reload to see the current list.");
-  await hub.call("preset", "PUT", {
-    params: { kind: editor.kind, name },
-    body: { definition: editor.definition(entry, { ...editor.fieldsOf(entry), ...changes }) },
+  const find = (reply: PresetsReply | null) =>
+    reply ? editor.entries(reply).find((entry) => entry.name === name) : undefined;
+  const existed = !!find(catalog.presets.value.get());
+  return catalog.savePreset(editor.kind, name, (current) => {
+    const entry = find(current);
+    if (existed && !entry) throw new Error("This preset was removed on the daemon. Reload to see the current list.");
+    return editor.definition(entry, { ...editor.fieldsOf(entry), ...changes });
   });
 }
 
@@ -73,10 +62,9 @@ export function PresetEditor<T extends Preset>(props: {
 }) {
   const {
     hub,
-    services: {
-      launchCatalog: { presets },
-    },
+    services: { launchCatalog },
   } = useApp();
+  const { presets } = launchCatalog;
   const catalog = useValue(presets.value);
   const loading = useValue(presets.loading);
   const error = useValue(presets.error);
@@ -144,12 +132,11 @@ export function PresetEditor<T extends Preset>(props: {
     const request = ++revision;
     const generation = hub.generation;
     const current = () => request === revision && generation === hub.generation;
-    const params = { kind: props.kind, name };
     setBusy(true);
     setActionError("");
     try {
-      if (action === "copy") await hub.call("presetCopy", "POST", { params, body: { name: target } });
-      else await hub.call("preset", "DELETE", { params });
+      if (action === "copy") await launchCatalog.copyPreset(props.kind, name, target);
+      else await launchCatalog.removePreset(props.kind, name);
       if (!current()) return;
       daemonSettings(hub).draft(`${props.kind}/${target}`).discard();
       await presets.refresh();
@@ -332,7 +319,7 @@ export function PresetEditor<T extends Preset>(props: {
                         setNewNames((names) => names.filter((entry) => entry !== name));
                       }
                     }}
-                    save={(changes) => savePresetChanges(hub, presets, props, name, changes)}
+                    save={(changes) => savePresetChanges(launchCatalog, props, name, changes)}
                   />
                 }
               >

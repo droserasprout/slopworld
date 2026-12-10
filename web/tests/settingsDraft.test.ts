@@ -1,14 +1,12 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { expect, it } from "vitest";
 import { Hub } from "../src/hub/hub";
-import { Resource } from "../src/hub/resource";
 import {
   AckSchema,
   ConfigSchema,
   EventSchema,
   type PresetRequest,
   PresetRequestSchema,
-  type PresetsReply,
   PresetsReplySchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/types";
@@ -151,11 +149,19 @@ it("refuses a sandbox environment override that names a variable twice", async (
 it("saves a preset's edits onto the daemon's current definition, keeping fields changed elsewhere", async () => {
   const { savePresetChanges } = await import("../src/views/settings/PresetEditor");
   const { sandboxPresetForm } = await import("../src/views/settings/pages/sandbox");
+  const { createLaunchCatalog } = await import("../src/app/services/catalog");
   const puts: PresetRequest[] = [];
+  // The daemon's list; `null` once the preset is deleted there.
+  let rw: string[] | null = ["a"];
   const transport: Transport = {
     kind: "browser",
-    async http(method, _path, body) {
+    async http(method, path, body) {
       if (method === "PUT") puts.push(fromBinary(PresetRequestSchema, body!));
+      if (method === "GET" && path.endsWith("/presets"))
+        return toBinary(
+          PresetsReplySchema,
+          create(PresetsReplySchema, { presets: rw ? [{ name: "dev", source: "user", rw }] : [] }),
+        );
       return toBinary(AckSchema, create(AckSchema, { ok: true }));
     },
     async connect(): Promise<DaemonSocket> {
@@ -166,30 +172,20 @@ it("saves a preset's edits onto the daemon's current definition, keeping fields 
   const hub = new Hub(transport, { setTimeout: () => 0, clearTimeout: () => {} });
   hub.start();
   await tick();
-  let rw = ["a"];
-  const presets = new Resource<PresetsReply>(hub, {
-    load: async () => create(PresetsReplySchema, { presets: [{ name: "dev", source: "user", rw }] }),
-  });
-  presets.retain();
+  const catalog = createLaunchCatalog(hub);
+  catalog.presets.retain();
   await tick();
   rw = ["a", "b"];
-  await savePresetChanges(hub, presets, { kind: "sandbox_presets", ...sandboxPresetForm }, "dev", {
+  await savePresetChanges(catalog, { kind: "sandbox_presets", ...sandboxPresetForm }, "dev", {
     description: "edited",
   });
   const sent = puts[0]?.definition;
   expect(sent?.case).toBe("sandbox");
   expect(sent?.value).toMatchObject({ description: "edited", rw: ["a", "b"] });
 
-  rw = [];
-  const gone = new Resource<PresetsReply>(hub, {
-    load: async () => create(PresetsReplySchema, { presets: rw.length ? [{ name: "dev", source: "user" }] : [] }),
-  });
-  rw = ["a"];
-  gone.retain();
-  await tick();
-  rw = [];
+  rw = null;
   await expect(
-    savePresetChanges(hub, gone, { kind: "sandbox_presets", ...sandboxPresetForm }, "dev", { description: "x" }),
+    savePresetChanges(catalog, { kind: "sandbox_presets", ...sandboxPresetForm }, "dev", { description: "x" }),
   ).rejects.toThrow("removed on the daemon");
   expect(puts).toHaveLength(1);
   hub.stop();

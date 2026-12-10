@@ -144,7 +144,13 @@ export function StorageSettings(props: { agent: Value<string> }) {
                   confirm(
                     `Reset private state for ${session()}? The daemon stops the session and moves its state to trash.`,
                     () =>
-                      void mutate(() => hub.call("sessionStateReset", "POST", { params: { name: session() } }), true),
+                      // The sessions service refreshes the session list itself.
+                      void mutate(async () => {
+                        const view = app.services.sessions.find(session());
+                        if (!view) throw new Error(`${session()} is no longer a session. Refresh the list.`);
+                        await app.services.sessions.resetState(view);
+                        return { ok: true };
+                      }),
                   )
                 }
               >

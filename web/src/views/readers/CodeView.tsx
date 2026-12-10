@@ -1,7 +1,7 @@
 //! Browser file panes. A pinned editor owns its draft until saved or explicitly discarded.
 import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
 import { useApp } from "../../app/context";
-import { baseName, checkoutPath } from "../../app/services/files";
+import { baseName } from "../../app/services/files";
 import { readClipboard, writeClipboard } from "../../platform/clipboard";
 import { describeError } from "../../protocol/wire";
 import { Button, Status } from "../../ui/kit/Fields";
@@ -180,15 +180,12 @@ function CodeView(props: ViewProps) {
       const current = projects.current(scope);
       if (!owner || owner.root !== current.root || owner.endpoint !== endpoint())
         throw new Error("The checkout changed. Copy your edits before reopening this file.");
-      const path = checkoutPath(current.root, props.pane.props.path ?? "");
-      if (!path) throw new Error("Invalid file path.");
       const text = view.text();
-      await hub.call("saveText", "PUT", { body: { path, root: current.root, original: baseline, text } });
+      await files.saveText({ scope, path: props.pane.props.path ?? "" }, baseline, text);
       if (view === widget()) {
         baseline = text;
         setDirty(view.text() !== text);
       }
-      files.refresh();
       git.requestRefresh();
     } catch (e) {
       setError(describeError(e));

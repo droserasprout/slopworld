@@ -1,14 +1,14 @@
 //! Project identity, mount rows, and board settings share one draft across the tab rail.
 
-import { createEffect, createSignal, For, Match, Show, Switch } from "solid-js";
+import { createSignal, For, Match, Show, Switch } from "solid-js";
 import { currentApp, useApp } from "../../app/context";
 import { requireConnection } from "../../app/services/connection";
 import type { Project, ProjectBoard } from "../../protocol/gen/slopworld_pb";
-import { describeError } from "../../protocol/wire";
 import { copyName } from "../../ui/kit/copyName";
 import { Button, Checkbox, Field, Select, Status, TextInput } from "../../ui/kit/Fields";
 import { openDialog } from "../../ui/kit/overlay";
 import { browseDirectory } from "../../ui/kit/prompts";
+import { useDaemonRequest } from "../../ui/kit/request";
 import { TabbedForm } from "../../ui/kit/Selector";
 import { useSubmission } from "../../ui/kit/submission";
 import { useValue } from "../../ui/reactive";
@@ -74,8 +74,17 @@ function ProjectEditor(props: {
   const [temp, setTemp] = createSignal(initial?.temp ?? false);
   const [dir, setDir] = createSignal(initial?.dir ?? "");
   const [worktreeRoot, setWorktreeRoot] = createSignal(initial?.worktreeRoot ?? "");
-  const [preview, setPreview] = createSignal({ name: "", dir: "", error: "", pending: false });
-  const [previewRevision, retryPreview] = createSignal(0);
+  // A temporary project's directory is the daemon's to choose; it previews the path for the name.
+  const preview = useDaemonRequest(
+    hub,
+    () => (temp() && name().trim() ? name().trim() : undefined),
+    async (label) => {
+      const dir = await projects.preview(label);
+      if (!dir) throw new Error("Daemon preview did not include a path.");
+      return { name: label, dir };
+    },
+    { generation, delay: 200, retries: 2 },
+  );
   const [mode, setMode] = createSignal(primary?.mode ?? "rw");
   let nextId = 0;
   const [mounts, setMounts] = createSignal(
@@ -95,7 +104,7 @@ function ProjectEditor(props: {
   const [board, setBoard] = createSignal<{ enabled: boolean; name: string; prefix: string } | null>(null);
   let originalBoard: ProjectBoard | undefined;
 
-  const previewPath = () => temporaryPath(name(), preview());
+  const previewPath = () => temporaryPath(name(), preview.value() ?? { name: "", dir: "" });
   const activeDir = () => (temp() ? previewPath() : dir());
   const directoryMount = (): DraftMount | undefined => {
     const path = activeDir();
@@ -103,35 +112,6 @@ function ProjectEditor(props: {
     if (primary && path === initial?.dir) return { from: primary.from, to: primary.to, mode: mode() };
     return { from: path, to: path, mode: mode() };
   };
-
-  createEffect(
-    () => [name().trim(), temp(), previewRevision()] as const,
-    ([label, temporary]) => {
-      let active = true;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      setPreview({ name: label, dir: "", error: "", pending: temporary && !!label });
-      if (!temporary || !label) return;
-      const load = async (attempt: number) => {
-        setPreview({ name: label, dir: "", error: "", pending: true });
-        try {
-          requireConnection(hub, generation);
-          const path = await projects.preview(label);
-          if (!path) throw new Error("Daemon preview did not include a path.");
-          if (active) setPreview({ name: label, dir: path, error: "", pending: false });
-        } catch (failure) {
-          if (!active) return;
-          setPreview({ name: label, dir: "", error: describeError(failure), pending: false });
-          if (attempt < 3 && generation === hub.generation)
-            timer = setTimeout(() => void load(attempt + 1), 1000 * attempt);
-        }
-      };
-      timer = setTimeout(() => void load(1), 200);
-      return () => {
-        active = false;
-        clearTimeout(timer);
-      };
-    },
-  );
 
   const loadBoard = () => {
     if (!existing?.id) return;
@@ -252,12 +232,12 @@ function ProjectEditor(props: {
               >
                 <Field label="Directory">
                   <output class="input mono">
-                    {previewPath() || (preview().pending ? "Waiting for daemon preview" : "")}
+                    {previewPath() || (preview.busy() ? "Waiting for daemon preview" : "")}
                   </output>
                 </Field>
-                <Status error={preview().error} />
-                <Show when={preview().error}>
-                  <Button onClick={() => retryPreview((value) => value + 1)}>Retry preview</Button>
+                <Status error={preview.error()} />
+                <Show when={preview.error()}>
+                  <Button onClick={preview.retry}>Retry preview</Button>
                 </Show>
               </Show>
             </Match>

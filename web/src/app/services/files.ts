@@ -181,6 +181,12 @@ export class FilesService {
     return this.hub.call("image", "GET", { query: { path, root: current.root } }).then((reply) => reply.data);
   }
 
+  /** Replace a file's text; the daemon refuses when the file no longer holds `original`. */
+  async saveText(target: FileTarget, original: string, text: string): Promise<void> {
+    const { current, path } = this.#path(target);
+    await this.#write(() => this.hub.call("saveText", "PUT", { body: { path, root: current.root, original, text } }));
+  }
+
   async mutate(
     target: FileTarget,
     method: "POST" | "PUT" | "DELETE",

@@ -3,9 +3,9 @@ import { useApp } from "../../app/context";
 import { requireConnection } from "../../app/services/connection";
 import { HOST } from "../../app/services/tasks";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
-import { describeError } from "../../protocol/wire";
 import { Button, Checkbox, Field, Select, Status, TextArea, TextInput } from "../../ui/kit/Fields";
 import { openDialog } from "../../ui/kit/overlay";
+import { useDaemonRequest } from "../../ui/kit/request";
 import { FormActions, useSubmission } from "../../ui/kit/submission";
 import { useValue } from "../../ui/reactive";
 import { canCreateWorktree, ProjectField, useResource, WorktreeField } from "./forms";
@@ -54,8 +54,6 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
   const [template, setTemplate] = createSignal<string>();
   const [body, setBody] = createSignal(props.options.body ?? "");
   const [durable, setDurable] = createSignal(true);
-  const [attempt, retryBase] = createSignal(0);
-  const [resolved, setResolved] = createSignal({ key: "", commit: "", error: "", busy: false });
   const submit = useSubmission();
 
   const callers = () =>
@@ -74,7 +72,18 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
   const newWorktree = () => worktree() === "@new";
   const keyOf = (project: string, caller: string, base: string) => JSON.stringify([project, caller, base]);
   const baseKey = () => keyOf(project(), caller(), base().trim());
-  const commit = () => (resolved().key === baseKey() ? resolved().commit : "");
+  // A new worktree starts from the base revision the daemon resolves for the caller.
+  const resolved = useDaemonRequest(
+    hub,
+    () => (project() && newWorktree() ? { project: project(), caller: caller(), base: base().trim() } : undefined),
+    async ({ project, caller, base }) => {
+      const { commit } = await hub.call("worktreePreview", "POST", { body: { project, base }, caller: caller || HOST });
+      if (!commit) throw new Error("The daemon did not return a base revision.");
+      return { key: keyOf(project, caller, base), commit };
+    },
+    { generation, delay: 200 },
+  );
+  const commit = () => (resolved.value()?.key === baseKey() ? (resolved.value()?.commit ?? "") : "");
   const ready = () =>
     !!(
       project() &&
@@ -90,34 +99,6 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
       if (entry && id && id !== "@new" && !entry.worktrees.some((tree) => tree.id === id && tree.phase === "ready")) {
         setWorktree("");
       }
-    },
-  );
-
-  createEffect(
-    () => [project(), caller(), base().trim(), newWorktree(), attempt()] as const,
-    ([project, caller, base, newWorktree]) => {
-      if (!project || !newWorktree) return;
-      const key = keyOf(project, caller, base);
-      let active = true;
-      setResolved({ key, commit: "", error: "", busy: true });
-      const timer = setTimeout(async () => {
-        try {
-          requireConnection(hub, generation);
-          const { commit } = await hub.call("worktreePreview", "POST", {
-            body: { project, base },
-            caller: caller || HOST,
-          });
-          requireConnection(hub, generation);
-          if (!commit) throw new Error("The daemon did not return a base revision.");
-          if (active) setResolved({ key, commit, error: "", busy: false });
-        } catch (error) {
-          if (active) setResolved({ key, commit: "", error: describeError(error), busy: false });
-        }
-      }, 200);
-      return () => {
-        active = false;
-        clearTimeout(timer);
-      };
     },
   );
 
@@ -250,10 +231,10 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
           </Field>
           <Status>The new worktree uses committed files. Uncommitted changes stay in the caller’s checkout.</Status>
           <div class="agent-toolbar">
-            <Button disabled={resolved().busy} onClick={() => retryBase((value) => value + 1)}>
+            <Button disabled={resolved.busy()} onClick={resolved.retry}>
               Resolve base
             </Button>
-            <Status busy={resolved().busy} error={resolved().error}>
+            <Status busy={resolved.busy()} error={resolved.error()}>
               {commit()}
             </Status>
           </div>

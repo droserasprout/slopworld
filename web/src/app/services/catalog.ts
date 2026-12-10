@@ -2,8 +2,12 @@
 
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
+import type { PresetsReply } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { requireConnection } from "./connection";
+
+type PresetKind = "sandbox_presets" | "app_presets";
+type PresetDefinition = NonNullable<RequestOf<"preset", "PUT">["definition"]>;
 
 export function createLaunchCatalog(hub: Hub) {
   const templates = new Resource(hub, {
@@ -16,6 +20,16 @@ export function createLaunchCatalog(hub: Hub) {
   const profiles = new Resource(hub, {
     load: (hub) => hub.call("profiles", "GET"),
   });
+  /** Run a preset change, then reload the list whatever happened. */
+  const changePresets = async (run: () => Promise<unknown>) => {
+    const generation = requireConnection(hub);
+    try {
+      await run();
+    } finally {
+      if (generation === hub.generation) void presets.refresh();
+    }
+    requireConnection(hub, generation);
+  };
   /** Run a profile change, then reload the list whatever happened. */
   const changeProfiles = async (run: () => Promise<unknown>) => {
     const generation = requireConnection(hub);
@@ -67,14 +81,25 @@ export function createLaunchCatalog(hub: Hub) {
       void templates.refresh();
     },
     presets,
-    async removePreset(kind: "sandbox_presets" | "app_presets", name: string) {
+    /**
+     * Replace a preset, building its definition from the daemon's current list: the PUT
+     * replaces the whole definition, so edits made elsewhere must be read first.
+     */
+    async savePreset(kind: PresetKind, name: string, definition: (current: PresetsReply) => PresetDefinition) {
       const generation = requireConnection(hub);
-      try {
-        await hub.call("preset", "DELETE", { params: { kind, name } });
-      } finally {
-        if (generation === hub.generation) void presets.refresh();
-      }
+      await presets.refresh();
       requireConnection(hub, generation);
+      const failure = presets.error.get();
+      const current = presets.value.get();
+      if (failure || !current) throw new Error(failure ?? "The preset list did not load.");
+      const body = { definition: definition(current) };
+      await changePresets(() => hub.call("preset", "PUT", { params: { kind, name }, body }));
     },
+    copyPreset: (kind: PresetKind, name: string, target: string) =>
+      changePresets(() => hub.call("presetCopy", "POST", { params: { kind, name }, body: { name: target } })),
+    removePreset: (kind: PresetKind, name: string) =>
+      changePresets(() => hub.call("preset", "DELETE", { params: { kind, name } })),
   };
 }
+
+export type LaunchCatalog = ReturnType<typeof createLaunchCatalog>;

@@ -6,7 +6,7 @@
 
 import type { Hub } from "../hub/hub";
 import { BoardsService } from "./services/boards";
-import { createLaunchCatalog } from "./services/catalog";
+import { createLaunchCatalog, type LaunchCatalog } from "./services/catalog";
 import { FilesService } from "./services/files";
 import { GitService } from "./services/git";
 import { HostAvatarService } from "./services/hostAvatar";
@@ -32,7 +32,7 @@ export interface Services {
   files: FilesService;
   search: SearchService;
   sessions: Sessions;
-  launchCatalog: ReturnType<typeof createLaunchCatalog>;
+  launchCatalog: LaunchCatalog;
   tasks: Tasks;
   usage: ReturnType<typeof createUsage>;
 }

@@ -1,17 +1,17 @@
 //! Tabbed agent and template forms, with saved configuration as the edit baseline.
 
-import { createEffect, createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js";
+import { createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js";
 import { useApp } from "../../app/context";
 import { requireConnection } from "../../app/services/connection";
 import type { SessionDraft } from "../../app/services/sessions";
-import type { AgentTemplate, CommandPreset, SessionView, SettingsPreview } from "../../protocol/gen/slopworld_pb";
+import type { AgentTemplate, CommandPreset, SessionView } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
-import { describeError } from "../../protocol/wire";
 import { sessionNameError } from "../../sidebar/agents/agentModel";
 import { copyName } from "../../ui/kit/copyName";
 import { Button, Checkbox, Field, Select, Status, TextArea, TextInput } from "../../ui/kit/Fields";
 import { openDialog } from "../../ui/kit/overlay";
 import { confirmSubmission, promptText } from "../../ui/kit/prompts";
+import { useDaemonRequest } from "../../ui/kit/request";
 import { type Choice, ChoiceList, Selector, type SelectorOption, TabbedForm } from "../../ui/kit/Selector";
 import { useSubmission } from "../../ui/kit/submission";
 import { useValue } from "../../ui/reactive";
@@ -703,47 +703,13 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
 
 function SettingsPreviewPane(props: { request: () => RequestOf<"settingsPreview", "POST">; generation: number }) {
   const { hub } = useApp();
-  const [preview, setPreview] = createSignal<SettingsPreview | null>(null);
-  const [busy, setBusy] = createSignal(false);
-  const [error, setError] = createSignal<string | null>(null);
-  const [refresh, setRefresh] = createSignal(0);
-  createEffect(
-    () => {
-      refresh();
-      try {
-        return { body: props.request() };
-      } catch (error) {
-        return { error: describeError(error) };
-      }
-    },
-    (request) => {
-      setPreview(null);
-      setError(request.error ?? null);
-      setBusy(false);
-      if (!request.body) return;
-      let current = true;
-      setBusy(true);
-      void (async () => {
-        try {
-          requireConnection(hub, props.generation);
-          const result = await hub.call("settingsPreview", "POST", { body: request.body });
-          requireConnection(hub, props.generation);
-          if (current) setPreview(result);
-        } catch (error) {
-          if (current) setError(describeError(error));
-        } finally {
-          if (current) setBusy(false);
-        }
-      })();
-      return () => {
-        current = false;
-      };
-    },
-  );
+  const preview = useDaemonRequest(hub, props.request, (body) => hub.call("settingsPreview", "POST", { body }), {
+    generation: props.generation,
+  });
   return (
     <>
-      <Status busy={busy()} error={error()} />
-      <Show when={preview()}>
+      <Status busy={preview.busy()} error={preview.error()} />
+      <Show when={preview.value()}>
         {(result) => (
           <div class="agent-preview">
             <strong>{result().title}</strong>
@@ -766,7 +732,7 @@ function SettingsPreviewPane(props: { request: () => RequestOf<"settingsPreview"
           </div>
         )}
       </Show>
-      <Button onClick={() => setRefresh((revision) => revision + 1)} disabled={busy()}>
+      <Button onClick={preview.retry} disabled={preview.busy()}>
         Refresh preview
       </Button>
     </>
