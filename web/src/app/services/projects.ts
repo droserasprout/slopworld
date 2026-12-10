@@ -7,7 +7,6 @@ import type { Project, Worktree } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { describeError } from "../../protocol/wire";
 import type { PreferencesService } from "./preferences";
-import { MAIN, ScopeChoices, type ScopeSelection, scopeKey } from "./scopeChoices";
 
 // The empty project ID represents loose sessions. Null includes future projects;
 // an empty array deliberately hides every project and loose session.
@@ -37,16 +36,9 @@ interface ProjectEntry {
   error?: string;
 }
 
-/** Checkout choices are this browser's. */
-const choicesStorage = "slopworld.browse-scopes.v2";
-function savedChoices(): ScopeChoices {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(choicesStorage) ?? "[]");
-    if (Array.isArray(saved) && saved.every((key) => typeof key === "string")) return new ScopeChoices(saved);
-  } catch {
-    // The client can browse without browser storage.
-  }
-  return new ScopeChoices();
+/** A checkout's identity: project ID and worktree ID. */
+function scopeKey(projectId: string, worktree: string): string {
+  return JSON.stringify([projectId, worktree]);
 }
 
 export class ProjectsService {
@@ -54,7 +46,6 @@ export class ProjectsService {
   readonly acceptedGeneration = new Value(-1);
   readonly scopes = new Value<readonly BrowseScope[]>([]);
   readonly selected = new Value<readonly BrowseScope[]>([]);
-  readonly choices = new Value<ScopeChoices>(savedChoices());
   /**
    * A storage folder Files shows in place of the checkouts.
    * It is a scope without a project, so file reads and listings resolve against its path.
@@ -167,98 +158,18 @@ export class ProjectsService {
     return filter === null || filter.includes(projectId);
   }
 
-  /** Every worktree of a project, ready or not: Main first, then by name. */
-  worktrees(projectId: string): Worktree[] {
-    const entry = this.catalog.value.get()?.find(({ project }) => project.id === projectId);
-    return [...(entry?.worktrees ?? [])].sort(
-      (a, b) => Number(b.id === MAIN) - Number(a.id === MAIN) || a.name.localeCompare(b.name),
-    );
-  }
-
-  hasWorktrees(projectId: string): boolean {
-    return this.worktrees(projectId).some((tree) => tree.id !== MAIN);
-  }
-
-  chosen(projectId: string, worktree: string): boolean {
-    return this.choices.get().chosen(projectId, worktree);
-  }
-
-  /** Whether the Agents tree shows a session's checkout. */
-  sessionChosen(project: string, worktree: string): boolean {
-    const id = this.catalog.value.get()?.find((entry) => entry.project.name === project)?.project.id;
-    return !id || this.chosen(id, worktree || MAIN);
-  }
-
-  /** None, some or all of a shown project's checkouts are chosen. */
-  selection(projectId: string): ScopeSelection {
-    const trees = this.worktrees(projectId);
-    if (!this.passes(projectId) || !trees.length) return "none";
-    const chosen = trees.filter((tree) => this.chosen(projectId, tree.id)).length;
-    return chosen === 0 ? "none" : chosen === trees.length ? "all" : "some";
-  }
-
-  allChosen(projectId: string): boolean {
-    return this.choices.get().allChosen(projectId);
-  }
-
-  /** Flip one ready checkout; a hidden project is shown first, keeping its choices. */
-  toggleCheckout(projectId: string, worktree: string): void {
-    const hidden = !this.passes(projectId);
-    if (hidden) this.toggleProject(projectId);
-    if (hidden && this.chosen(projectId, worktree)) return;
-    const ready = this.worktrees(projectId)
-      .filter((tree) => tree.phase === "ready")
-      .map((tree) => tree.id);
-    this.#setChoices(this.choices.get().toggle(projectId, worktree, ready));
-  }
-
-  /** "All worktrees": off when on and shown, else on and the project shown. */
-  toggleAllWorktrees(projectId: string): void {
-    if (this.passes(projectId) && this.allChosen(projectId))
-      this.#setChoices(this.choices.get().deselectAll(projectId));
-    else this.selectAllWorktrees(projectId);
-  }
-
-  selectAllWorktrees(projectId: string): void {
-    this.#setChoices(this.choices.get().selectAll(projectId));
-    if (!this.passes(projectId)) this.toggleProject(projectId);
-  }
-
-  /** Middle-click on the filter: every project, every worktree. */
-  resetFilter(): void {
-    let choices = this.choices.get();
-    for (const { project } of this.catalog.value.get() ?? []) if (project.id) choices = choices.selectAll(project.id);
-    this.setProjectFilter(null);
-    this.#setChoices(choices);
-  }
-
-  /** Show a checkout just created or opened elsewhere: choose it and show its project. */
-  includeCheckout(project: string, worktree: string): void {
+  /** Show the project of a checkout just created or opened elsewhere. */
+  showProject(project: string): void {
     const id =
       this.catalog.value.get()?.find((entry) => entry.project.name === project)?.project.id ??
       this.scopes.get().find((entry) => entry.project === project)?.projectId;
     if (!id) return;
-    this.#setChoices(this.choices.get().select(id, worktree || MAIN));
     const filter = this.projectFilter.get();
     if (filter && !filter.includes(id)) this.setProjectFilter([...filter, id]);
   }
 
-  #setChoices(next: ScopeChoices): void {
-    if (JSON.stringify(next.save()) === JSON.stringify(this.choices.get().save())) return;
-    this.choices.set(next);
-    this.#selectScopes();
-    try {
-      localStorage.setItem(choicesStorage, JSON.stringify(next.save()));
-    } catch {
-      // The in-memory choices remain active.
-    }
-  }
-
   #selectScopes(): void {
-    const choices = this.choices.get();
-    const selected = this.scopes
-      .get()
-      .filter(({ projectId, worktree }) => choices.chosen(projectId, worktree) && this.passes(projectId));
+    const selected = this.scopes.get().filter(({ projectId }) => this.passes(projectId));
     const previous = this.selected.get();
     if (selected.length !== previous.length || selected.some((scope, index) => scope !== previous[index])) {
       this.selected.set(selected);
@@ -282,10 +193,6 @@ export class ProjectsService {
       )
     )
       return "Loading checkouts…";
-    const ids = new Set(visible.map(({ project }) => project.id));
-    if (this.scopes.get().some((scope) => ids.has(scope.projectId)) && !this.selected.get().length) {
-      return "No checkouts are selected in the sidebar filter.";
-    }
     if (visible.every(({ project }) => !project.dir)) return "No project has a directory yet.";
     return "No ready checkouts are available.";
   }
@@ -353,12 +260,12 @@ export class ProjectsService {
   }
 
   async saveWorktree(body: RequestOf<"worktrees", "POST">, id?: string): Promise<void> {
-    const tree = await this.#mutate(() =>
+    await this.#mutate(() =>
       id
         ? this.hub.call("worktree", "PUT", { params: { id }, query: { project: body.project }, body })
         : this.hub.call("worktrees", "POST", { body }),
     );
-    if (!id && body.project) this.includeCheckout(body.project, tree.id);
+    if (!id && body.project) this.showProject(body.project);
   }
 
   async removeWorktree(project: string, id: string): Promise<void> {

@@ -88,7 +88,7 @@ export class FilesService {
     const { scope, path } = target;
     // A reveal supersedes a focused storage folder.
     if (!scope.key.startsWith("storage:")) this.projects.storageFocus.set(null);
-    this.projects.includeCheckout(scope.project, scope.worktree);
+    this.projects.showProject(scope.project);
     const expanded = new Set(this.expanded.get());
     const parts = path ? path.split("/") : [];
     for (let depth = 0; depth < parts.length; depth++) {

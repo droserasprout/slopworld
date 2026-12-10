@@ -74,7 +74,6 @@ export class SidebarModel {
       services.sessions.hub.sessions,
       services.projects.catalog.value,
       services.projects.projectFilter,
-      services.projects.choices,
       services.preferences.layers,
       workspace.layout,
     ];
@@ -184,11 +183,8 @@ export class SidebarModel {
     };
   }
 
-  /** Status filter and checkout choice. */
   #sessionVisible(): (session: SessionView) => boolean {
-    const status = statusFilter(this.services.preferences.layers.get().device);
-    const { projects } = this.services;
-    return (session) => status(session) && projects.sessionChosen(session.project, session.worktree);
+    return statusFilter(this.services.preferences.layers.get().device);
   }
 
   /** Visible tree rows: the Open section, then sessions and projects. */

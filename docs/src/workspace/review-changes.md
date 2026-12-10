@@ -1,7 +1,7 @@
 # Git
 
-The **Git** tab shows changes in the checkouts enabled by the shared Project
-filter. Before reviewing an agent's work, select the checkout that agent used.
+The **Git** tab shows changes in every checkout of the projects enabled in the shared Project
+filter. To review an agent's work, expand the checkout that agent used.
 See [Project worktrees](project-worktrees.md#browse-several-checkouts) for filtering.
 
 ## Change review

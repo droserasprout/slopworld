@@ -1,9 +1,8 @@
 # Files and search
 
 Use **Files** to browse a checkout and **Search** to find text across checkouts.
-Both use the shared **Project** filter. Enable the Main checkout or worktrees you
-want to inspect; see [Browse several checkouts](project-worktrees.md#browse-several-checkouts).
-Changing this filter does not move an agent to another checkout.
+Both show every checkout of the projects enabled in the shared **Project** filter;
+see [Browse several checkouts](project-worktrees.md#browse-several-checkouts).
 
 ## Browse and open files
 

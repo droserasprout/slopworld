@@ -68,9 +68,8 @@ attempted; the command reports the ones it could not remove and exits with an er
 
 ## Browsing
 
-Use the Project filter in Files, Git, and Search to choose which checkouts to
-show. **Main** starts enabled; enable new worktrees as needed. These choices do
-not change agents' assigned checkouts.
+Files, Git, and Search show every checkout of the projects enabled in the Project
+filter. Fold the checkouts you are not using.
 
 <a id="access-and-related-guides"></a>
 <a id="worktree-cli-examples"></a>
@@ -79,4 +78,4 @@ not change agents' assigned checkouts.
 
 - [Project access](project-mounts.md#shared-cache-mounts) covers shared build caches.
 - [Using slopctl](../reference/slopctl.md) covers worktree and worker commands.
-- [Interface](../workspace/interface.md) covers browsing and checkout filters.
+- [Interface](../workspace/interface.md) covers browsing and the project filter.

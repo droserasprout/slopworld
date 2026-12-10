@@ -181,7 +181,7 @@ function ProjectEditor(props: {
           if (originalBoard) editBoard({ name: originalBoard.name, prefix: originalBoard.prefix });
         }
         await projects.save(existing, body);
-        if (!existing && body.name) projects.includeCheckout(body.name, "main");
+        if (!existing && body.name) projects.showProject(body.name);
         return body.name!;
       },
       (saved) => {

@@ -30,7 +30,7 @@ export function ProjectFilterButton() {
         !ready()
           ? "Waiting for the project catalog"
           : filter() === null
-            ? "Every project. Click to show only some of them, or choose worktrees. Middle-click to reset this filter."
+            ? "Every project. Click to show only some of them. Middle-click to reset this filter."
             : "Showing some projects. Click to tick another, or all of them. Middle-click to reset this filter."
       }
       onClick={(event) => openProjectFilter(projects, event.currentTarget)}
@@ -40,7 +40,7 @@ export function ProjectFilterButton() {
       onAuxClick={(event) => {
         if (event.button !== 1 || !ready()) return;
         event.preventDefault();
-        projects.resetFilter();
+        projects.setProjectFilter(null);
       }}
     >
       <span class="project-filter-label">{catalog() ? label() : "Projects"}</span>

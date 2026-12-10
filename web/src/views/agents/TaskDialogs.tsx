@@ -163,7 +163,7 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
                 .then((session) => {
                   if (checkout === "@new")
                     void projects.catalog.refresh().then(() => {
-                      if (generation === hub.generation) projects.includeCheckout(session.project, session.worktree);
+                      if (generation === hub.generation) projects.showProject(session.project);
                     });
                   if (session.runtime?.alive) openTerminal(app, session.name);
                 })

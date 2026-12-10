@@ -141,37 +141,21 @@ describe("shared checkout browsing", () => {
     expect(viewDefinition("reader")).toBeDefined();
   });
 
-  it("shows Main by default, worktrees by choice, and future worktrees under All worktrees", async () => {
+  it("shows every ready checkout of a project, including ones created later", async () => {
     const { transport, projects } = await setup();
-    transport.worktrees.push("topic");
-    await projects.catalog.refresh();
     const worktrees = () => projects.selected.get().map(({ worktree }) => worktree);
     expect(worktrees()).toEqual(["main"]);
-    expect(projects.selection("project-id")).toBe("some");
-    projects.toggleCheckout("project-id", "topic");
-    expect(worktrees()).toEqual(["main", "topic"]);
-    projects.toggleCheckout("project-id", "main");
-    expect(worktrees()).toEqual(["topic"]);
-    projects.toggleAllWorktrees("project-id");
-    transport.worktrees.push("later");
+    transport.worktrees.push("topic");
     await projects.catalog.refresh();
-    expect(worktrees()).toEqual(["main", "topic", "later"]);
-    // Unticking one leaves All with the rest still chosen.
-    projects.toggleCheckout("project-id", "later");
-    expect(projects.allChosen("project-id")).toBe(false);
     expect(worktrees()).toEqual(["main", "topic"]);
-    projects.toggleAllWorktrees("project-id");
-    projects.toggleAllWorktrees("project-id");
-    expect(worktrees()).toEqual([]);
-    expect(projects.selection("project-id")).toBe("none");
   });
 
-  it("filters projects independently of checkout choices and restores a hidden checkout on reveal", async () => {
+  it("hides a filtered project with its checkouts and shows it again on reveal", async () => {
     const { projects, transport, search, files } = await setup();
     transport.worktrees.push("topic");
     await projects.catalog.refresh();
     const [main, topic] = projects.scopes.get();
-    expect(projects.selected.get()).toEqual([main]);
+    expect(projects.selected.get()).toEqual([main, topic]);
     search.update({ q: "needle" });
     search.submit();
     await tick();
@@ -182,7 +166,7 @@ describe("shared checkout browsing", () => {
     expect(projects.selected.get()).toEqual([]);
     expect(search.results.value.get()).toEqual([]);
     projects.toggleProject("project-id");
-    expect(projects.selected.get()).toEqual([main]);
+    expect(projects.selected.get()).toEqual([main, topic]);
 
     projects.setProjectFilter([]);
     expect(projects.projectVisibility()("")).toBe(false);
