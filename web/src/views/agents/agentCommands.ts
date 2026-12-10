@@ -24,7 +24,7 @@ import {
   sessionCommands,
 } from "./sessionActions";
 import { openTerminal, runSessionAction } from "./sessionUi";
-import { openAssignmentDialog, openWorkerDialog } from "./TaskDialogs";
+import { openWorkerDialog } from "./TaskDialogs";
 
 export function agentCommands(app: AppContext): Command[] {
   const { sessions } = app.services;
@@ -86,7 +86,6 @@ export function agentCommands(app: AppContext): Command[] {
     picker("delete", "Delete", savedAgent, "(no agents)", (s) => removeSession(app, s)),
     picker("label", "Label", savedAgent, "(no agents)", openLabelDialog),
     picker("shell", "Shell", shellAgent, "(no saved agents with a project)", (s) => openAgentShell(app, s)),
-    picker("delegate-task", "Delegate task", savedAgent, "(no agents)", (s) => openAssignmentDialog(s.name)),
     picker("reset-state", "Reset private state", savedAgent, "(no agents)", (s) => resetPrivateState(app, s)),
     picker("storage", "Open Storage", savedAgent, "(no agents)", (s) => openAgentStorage(app, s.name)),
     ...sessionKeys(app),
@@ -104,7 +103,6 @@ export function agentCommands(app: AppContext): Command[] {
       children: statuses,
       run: () => openPaletteAt(app, { title: "View: Filter Agents by Status", entries: statuses }),
     },
-    { id: "tasks.assign", title: "Delegate task", category: "Tasks", run: () => openAssignmentDialog() },
     { id: "tasks.worker", title: "Spawn worker", category: "Tasks", run: () => openWorkerDialog() },
   ];
 }

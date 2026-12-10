@@ -4,7 +4,6 @@ import {
   SessionConfigSchema,
   SessionsReplySchema,
   TaskResultSchema,
-  TasksReplySchema,
   UpdateTaskReqSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import { cleaned, expect, type Page, test } from "./fixtures";
@@ -78,7 +77,7 @@ test("the Tasks tab lists, filters, opens, cancels and removes delegated tasks",
   await expect(reader).toContainText("This task is no longer available.");
 });
 
-test("Add › Task delegates from the dialog and the reader shows the agent's progress", async ({ page }) => {
+test("the task reader shows the agent's progress", async ({ page }) => {
   const agent = "delegate-target";
   const created = await page.request.post(`${url()}/api/sessions`, {
     headers: protobuf,
@@ -100,36 +99,12 @@ test("Add › Task delegates from the dialog and the reader shows the agent's pr
     await page.goto(url());
     await expect(page.locator(".status")).toHaveText("connected");
 
-    // Delegate task: eligible agents only, Delegate disabled until both are set.
-    await page.getByRole("button", { name: "Add", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Task", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Delegate task" });
-    const send = dialog.getByRole("button", { name: "Delegate" });
-    await expect(send).toBeDisabled();
-    const pick = dialog.getByRole("button", { name: "Agent", exact: true });
-    await expect(pick).toHaveText("Select an agent");
-    await pick.click();
-    // Host shells cannot receive tasks.
-    await expect(page.getByRole("menuitemcheckbox", { name: /^E2E-Shell/ })).toHaveCount(0);
-    await page.getByRole("menuitemcheckbox", { name: `${agent} · E2E-Checkout` }).click();
-    await expect(send).toBeDisabled();
-    await dialog.getByRole("textbox").fill("E2E delegated from the dialog");
-    await send.click();
-    await expect(dialog).toHaveCount(0);
+    const id = await delegate(page, agent, "E2E delegated task");
 
     await page.locator(".sidebar-tabs").getByRole("button", { name: "Tasks" }).click();
     const board = page.getByRole("region", { name: "Tasks", exact: true });
-    const row = board.getByRole("option").filter({ hasText: "E2E delegated from the dialog" });
+    const row = board.getByRole("option").filter({ hasText: "E2E delegated task" });
     await expect(row).toContainText(`you -> ${agent}`);
-    const tasks = fromBinary(
-      TasksReplySchema,
-      await (
-        await page.request.get(`${url()}/api/tasks`, {
-          headers: { "x-slop-session": "host" },
-        })
-      ).body(),
-    ).tasks;
-    const id = tasks.find((task) => task.body === "E2E delegated from the dialog")!.id;
 
     // The agent reports progress; the conversation reader shows it with the agent as sender.
     for (const [status, note] of [

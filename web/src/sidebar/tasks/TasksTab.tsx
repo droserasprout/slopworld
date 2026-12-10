@@ -207,7 +207,7 @@ function TasksTab() {
   const empty = () =>
     all().length === 0
       ? status().kind === "connected"
-        ? "No delegated tasks yet. Right-click an agent to send a task."
+        ? "No tasks yet. Right-click an agent to spawn a worker."
         : `daemon ${status().kind}`
       : "No tasks match the current filters.";
 

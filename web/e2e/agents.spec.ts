@@ -116,7 +116,6 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
       "Start",
       "Terminal",
       "Edit label",
-      "Delegate task",
       "Spawn worker",
       "Edit",
       "Duplicate",

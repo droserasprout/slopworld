@@ -9,7 +9,7 @@ import { openAgentStorage } from "../settings/SettingsView";
 import { openLabelDialog } from "./SessionDialogs";
 import { openSessionEditor } from "./SessionEditor";
 import { canAct, openTerminal, runSessionAction, showActionError } from "./sessionUi";
-import { openAssignmentDialog, openWorkerDialog } from "./TaskDialogs";
+import { openWorkerDialog } from "./TaskDialogs";
 
 export interface SessionCommand {
   readonly id: string;
@@ -162,7 +162,6 @@ export function sessionMenuItems(app: AppContext, session: SessionView): MenuIte
     { label: "Terminal", disabled: !alive, run: () => openTerminal(app, session.name) },
     { label: "Edit label", run: () => openLabelDialog(session) },
   );
-  if (savedAgent(session)) items.push({ label: "Delegate task", run: () => openAssignmentDialog(session.name) });
   if (!session.host && session.project) {
     items.push({ label: "Spawn worker", run: () => openWorkerDialog(session.project, session.name) });
   }

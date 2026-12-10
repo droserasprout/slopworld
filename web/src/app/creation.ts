@@ -4,7 +4,7 @@
 import type { MenuItem } from "../ui/kit/overlay";
 import { openHostShell } from "../views/agents/SessionDialogs";
 import { openAgentFromTemplate, openSessionEditor, openTemplateEditor } from "../views/agents/SessionEditor";
-import { eligibleRecipient, openAssignmentDialog, openWorkerDialog } from "../views/agents/TaskDialogs";
+import { openWorkerDialog } from "../views/agents/TaskDialogs";
 import { editLibraryItem, libraryKinds } from "../views/library/LibraryEditor";
 import { editProject } from "../views/projects/ProjectsView";
 import { openSettings } from "../views/settings/SettingsView";
@@ -29,7 +29,6 @@ export function creationEntries(app: AppContext): CreationEntry[] {
       )
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   };
-  const sessions = () => app.hub.sessions.get();
   return [
     { label: "Project", run: () => editProject() },
     {
@@ -57,11 +56,6 @@ export function creationEntries(app: AppContext): CreationEntry[] {
           run: () => openWorkerDialog(project.name),
         }));
       },
-    },
-    {
-      label: "Task",
-      enabled: () => sessions().some(eligibleRecipient),
-      run: () => openAssignmentDialog(),
     },
     { label: "Library", children: libraryCreationEntries },
     { label: "Sandbox preset", run: () => openSettings(app, "sandbox", true) },
