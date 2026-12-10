@@ -4,6 +4,7 @@
 //! `hub/resource.ts`. Views read services; they never call routes for state another
 //! service owns. Add a service by adding a field here and constructing it below.
 
+import { FileWatches } from "../hub/fileWatches";
 import type { Hub } from "../hub/hub";
 import { BoardsService } from "./services/boards";
 import { createLaunchCatalog, type LaunchCatalog } from "./services/catalog";
@@ -40,10 +41,11 @@ export interface Services {
 export function createServices(hub: Hub): Services {
   const preferences = new PreferencesService(hub);
   const projects = new ProjectsService(hub, preferences);
-  const files = new FilesService(hub, projects);
+  const watches = new FileWatches(hub);
+  const files = new FilesService(hub, projects, watches);
   return {
     boards: new BoardsService(hub),
-    git: new GitService(hub, projects),
+    git: new GitService(hub, projects, watches),
     hostAvatar: new HostAvatarService(hub),
     jukebox: new JukeboxService(hub, preferences),
     library: new LibraryService(hub),

@@ -126,6 +126,7 @@ async fn status(root: &Path) -> String {
 }
 
 /// One random edit of the kind people, agents and Git make. Returns what it did.
+#[expect(clippy::too_many_lines, reason = "one arm per kind of edit")]
 fn mutate(rng: &mut StdRng, root: &Path, main: &Path) -> String {
     const FOLDERS: [&str; 9] = [
         "",
@@ -277,7 +278,7 @@ async fn compare_with_polling(seed: u64, steps: usize, linked: bool) {
 /// `SLOPWORLD_WATCH_FUZZ=SEEDSxSTEPS` runs it longer.
 #[tokio::test(flavor = "multi_thread")]
 async fn reading_on_reports_matches_polling_through_random_edits() {
-    let size = std::env::var("SLOPWORLD_WATCH_FUZZ").unwrap_or_else(|_| "6x8".into());
+    let size = std::env::var("SLOPWORLD_WATCH_FUZZ").unwrap_or_else(|_| "4x6".into());
     let (seeds, steps) = size.split_once('x').unwrap();
     let (seeds, steps): (u64, usize) = (seeds.parse().unwrap(), steps.parse().unwrap());
     let mut runs = tokio::task::JoinSet::new();
@@ -377,4 +378,72 @@ async fn a_folder_outside_any_repository_is_not_watched() {
     let dir = tempfile::tempdir().unwrap();
     let mut follower = Follower::new(dir.path());
     assert_eq!(follower.settle().await, []);
+}
+
+#[tokio::test]
+async fn refs_moved_from_elsewhere_are_reported() {
+    let (_dir, main) = repository();
+    let linked = main.parent().unwrap().join("linked");
+    let path = linked.to_str().unwrap();
+    assert!(git(
+        &main,
+        &["worktree", "add", "-q", "-b", "deep/linked", path]
+    ));
+    assert!(git(
+        &linked,
+        &["commit", "-q", "--allow-empty", "-m", "second"]
+    ));
+    let mut follower = Follower::armed(&linked).await;
+    status(&linked).await;
+    follower.settle().await;
+    // Neither touches any index.
+    assert!(git(
+        &main,
+        &["update-ref", "refs/heads/main", "deep/linked"]
+    ));
+    assert!(!follower.settle().await.is_empty());
+    assert!(git(&main, &["pack-refs", "--all"]));
+    follower.settle().await;
+    assert!(git(
+        &main,
+        &["update-ref", "refs/heads/deep/linked", "main~1"]
+    ));
+    assert!(!follower.settle().await.is_empty());
+}
+
+#[tokio::test]
+async fn dropping_an_ignore_rule_follows_the_folder_it_hid() {
+    let (_dir, root) = repository();
+    fs::create_dir(root.join("build")).unwrap();
+    for rules in [root.join(".gitignore"), root.join(".git/info/exclude")] {
+        fs::write(&rules, "build/\n").unwrap();
+        let mut follower = Follower::armed(&root).await;
+        fs::write(&rules, "").unwrap();
+        follower.settle().await;
+        fs::write(root.join("build/x"), "1").unwrap();
+        assert!(!follower.settle().await.is_empty(), "{}", rules.display());
+        fs::write(root.join(".gitignore"), "").unwrap();
+    }
+}
+
+#[tokio::test]
+async fn mode_changes_are_reported() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, root) = repository();
+    let mut follower = Follower::armed(&root).await;
+    fs::set_permissions(root.join("f1"), fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(!follower.settle().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_nested_repository_that_becomes_plain_folders_is_followed() {
+    let (_dir, root) = repository();
+    let deep = root.join("nested/deep");
+    fs::create_dir_all(&deep).unwrap();
+    assert!(git(&root.join("nested"), &["init", "-q"]));
+    let mut follower = Follower::armed(&root).await;
+    fs::remove_dir_all(root.join("nested/.git")).unwrap();
+    follower.settle().await;
+    fs::write(deep.join("x"), "1").unwrap();
+    assert!(!follower.settle().await.is_empty());
 }

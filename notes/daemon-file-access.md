@@ -22,6 +22,10 @@ ordinary routes and may stop polling a path only between its `armed` and `lost` 
 keeping a one-minute read. Unarmed on purpose: network and FUSE mounts, which accept a
 watch but stay silent, and symlinked files. Renaming an ancestor sends a watched folder
 no event, so the client repeats its request every minute to resolve the paths again.
+Two more changes wait for the minute read: a listing hides a dangling symlink, so its
+target appearing elsewhere is unseen, and so is a collapsed folder losing its last entry.
+`git/watch.rs` follows [checkouts](daemon-git.md). The device preference `watchFiles`
+switches the client back to polling everything; `web/e2e/watching.spec.ts` compares both.
 
 `files/edit.rs` saves editor text only when the file still matches the pane's baseline.
 It writes a synced temporary file and renames it over the original, then syncs the

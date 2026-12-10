@@ -100,8 +100,6 @@ struct Watch {
     identity: (u64, u64),
     root: PathBuf,
     folders: HashMap<WatchDescriptor, (PathBuf, Role)>,
-    /// Ignored folders with tracked files in them.
-    tracked_ignored: HashSet<PathBuf>,
 }
 
 /// What one batch of events amounts to.
@@ -141,23 +139,6 @@ impl Watch {
                 bail!("the filesystem does not report changes");
             }
         }
-        let tracked = run(
-            root,
-            &[
-                "ls-files",
-                "--cached",
-                "--ignored",
-                "--exclude-standard",
-                "-z",
-            ],
-        )
-        .await?;
-        let tracked_ignored = tracked
-            .split_terminator('\0')
-            .flat_map(|file| Path::new(file).ancestors().skip(1))
-            .filter(|folder| !folder.as_os_str().is_empty())
-            .map(|folder| root.join(folder))
-            .collect();
 
         let inotify = Inotify::init(InitFlags::IN_NONBLOCK | InitFlags::IN_CLOEXEC)?;
         let mut watch = Self {
@@ -166,7 +147,6 @@ impl Watch {
             identity,
             root: root.clone(),
             folders: HashMap::new(),
-            tracked_ignored,
         };
         for folder in [git_dir, common, &common.join("info")] {
             watch.add(folder, Role::Metadata)?;
@@ -339,9 +319,7 @@ impl Watch {
             let ignored = self.ignored(&candidates).await;
             level = below
                 .into_iter()
-                .filter(|path| {
-                    !ignored.contains(&path.join("")) || self.tracked_ignored.contains(path)
-                })
+                .filter(|path| !ignored.contains(&path.join("")))
                 .collect();
         }
         Ok(())
@@ -378,7 +356,8 @@ impl Watch {
         });
     }
 
-    /// The paths Git ignores, or none when it cannot tell.
+    /// The paths Git ignores, or none when it cannot tell. A folder with tracked files in it
+    /// does not count.
     async fn ignored(&self, paths: &HashSet<PathBuf>) -> HashSet<PathBuf> {
         let none = HashSet::new();
         if paths.is_empty() {

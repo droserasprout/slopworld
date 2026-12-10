@@ -28,6 +28,7 @@ export function bindPreferences(app: AppContext): void {
       setTerminalFont({ family, size });
       updatingFont = false;
     }
+    files.watches.setEnabled(device.watchFiles !== false);
     const hidden = device.sidebarHiddenFiles === true;
     const ignored = device.sidebarIgnoredFiles === true;
     const options = files.listingOptions.get();

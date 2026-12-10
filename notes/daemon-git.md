@@ -24,3 +24,14 @@ resolve inside the repository, and symlinks are diffed as links, never followed.
 
 [Worktrees](daemon-worktrees.md) own checkout allocation/removal and metadata
 coordination. The Git UI (`web/src/sidebar/git/`, `web/src/views/git/`) owns presentation and interpreting partial replies. Root-only POST /api/git resolves the configured checkout and verifies the expected repository root. Rust owns stage, unstage, discard and commit arguments, rename sources and current status validation.
+
+`git/watch.rs` follows a checkout so the Git tab reads status only after a change. It
+watches every folder status would look into, asking `check-ignore` which to skip, plus
+`HEAD`, the index, refs and the shared folder of a linked worktree. Status may rewrite
+the index and so report one extra change; a second read finds nothing to rewrite.
+Anything that can change the set of folders (ignore rules, a nested `.git`, queue
+overflow) walks the checkout again. Unwatched checkouts stay polled: more than 10,000
+folders, or no watches left in the kernel. Its randomized test compares reading on
+reports with reading every time; `SLOPWORLD_WATCH_FUZZ=SEEDSxSTEPS` lengthens it. A
+polling read can rewrite the index and wake the watch, so a comparison must read for the
+reports first.

@@ -53,6 +53,11 @@ Changes apply live to timestamps.
 preference supplies the initial zone for new timers and displays occurrence
 timestamps without changing existing schedules.
 
+## Files and Git
+
+Files, Git and open readers follow changes on disk as they happen. Turn off **General >
+Files and Git > Watch for changes** to check every few seconds instead, on this device.
+
 ## Storage
 
 Open **Settings > Storage** to inspect private agent state and shared caches,

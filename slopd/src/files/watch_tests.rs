@@ -261,22 +261,21 @@ async fn reading_on_reports_matches_polling_through_random_edits() {
             for path in &report.lost {
                 watched.remove(path);
             }
-            for (paths, folder) in [(&folders, true), (&files, false)] {
-                for path in paths {
-                    let reported = [&report.armed, &report.changed, &report.lost]
-                        .iter()
-                        .any(|paths| paths.contains(path));
-                    let polled = read(Path::new(path), folder).await;
-                    if reported || !watched.contains(path) {
-                        notified.insert(path, polled.clone());
-                    }
-                    assert_eq!(
-                        notified.get(path),
-                        Some(&polled),
-                        "seed {seed}, step {step}, {path} after {:#?}",
-                        log.iter().rev().take(5).collect::<Vec<_>>()
-                    );
+            let paths = folders.iter().map(|path| (path, true));
+            for (path, folder) in paths.chain(files.iter().map(|path| (path, false))) {
+                let reported = [&report.armed, &report.changed, &report.lost]
+                    .iter()
+                    .any(|paths| paths.contains(path));
+                let polled = read(Path::new(path), folder).await;
+                if reported || !watched.contains(path) {
+                    notified.insert(path, polled.clone());
                 }
+                assert_eq!(
+                    notified.get(path),
+                    Some(&polled),
+                    "seed {seed}, step {step}, {path} after {:#?}",
+                    log.iter().rev().take(5).collect::<Vec<_>>()
+                );
             }
         }
     }

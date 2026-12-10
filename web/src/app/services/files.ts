@@ -57,13 +57,11 @@ export class FilesService {
   /** The row Files should show and highlight. */
   readonly focus = new Value<{ readonly scope: string; readonly path: string } | null>(null);
   readonly #listings = new Map<string, TreeListing>();
-  readonly watches: FileWatches;
-
   constructor(
     readonly hub: Hub,
     readonly projects: ProjectsService,
+    readonly watches = new FileWatches(hub),
   ) {
-    this.watches = new FileWatches(hub);
     this.listingOptions.subscribe(() => this.refresh());
     this.projects.scopes.subscribe(() => this.refresh());
   }
@@ -208,7 +206,7 @@ export class FilesService {
   poll(): void {
     for (const { resource, users, path, readAt } of this.#listings.values()) {
       if (!users) continue;
-      if (path && this.watches.watched(path) && Date.now() - readAt < WATCHED_POLL_MS) continue;
+      if (path && this.watches.watched("directory", path) && Date.now() - readAt < WATCHED_POLL_MS) continue;
       void resource.refresh();
     }
   }

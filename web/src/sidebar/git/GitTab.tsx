@@ -1,7 +1,7 @@
 //! Git sidebar: every shown checkout as a heading with its change
 //! counts, then Staged and Unstaged trees, and for a linked worktree ahead of the main
-//! worktree's branch a Committed tree from their merge base. Status polls every five seconds while a
-//! checkout is unfolded; agents change working trees without telling the client.
+//! worktree's branch a Committed tree from their merge base. An unfolded checkout follows the daemon's
+//! reports of changes to it: agents change working trees without telling the client.
 
 import type { JSX } from "@solidjs/web";
 import { createMemo, For, onSettled, Show, untrack } from "solid-js";
@@ -117,9 +117,12 @@ function GitTab() {
   onSettled(() => {
     // Opening the view reads every unfolded checkout again.
     for (const scope of unfolded()) void git.fetch(scope);
-    return visiblePoll(app.hub.page, 1000, () => {
-      if (app.hub.connected) git.refreshIfDue(unfolded());
-    });
+    git.follow(unfolded());
+    const stop = visiblePoll(app.hub.page, 1000, () => git.follow(unfolded()));
+    return () => {
+      stop();
+      git.follow([]);
+    };
   });
 
   return (

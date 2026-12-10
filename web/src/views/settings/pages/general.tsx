@@ -1,4 +1,4 @@
-//! General: connection, locale, your avatar, exit preferences, the raw daemon config editor and paired browsers.
+//! General: connection, locale, how files are followed, your avatar, exit preferences, the raw daemon config editor and paired browsers.
 
 import { createEffect, onSettled, Show } from "solid-js";
 import { useApp } from "../../../app/context";
@@ -68,6 +68,15 @@ export function GeneralSettings() {
             dateFormat: c.read("device", "dateFormat"),
           })}
         </output>
+      </Group>
+      <Group title="Files and Git" scope="device">
+        {c.check(
+          "device",
+          "watchFiles",
+          "Watch for changes",
+          true,
+          "Off, Files, Git and open readers check for changes every few seconds.",
+        )}
       </Group>
       <HostAvatarSettings />
       <Group title="Configuration" scope="daemon">

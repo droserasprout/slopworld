@@ -109,7 +109,7 @@ describe("reader file refresh (watchReaderFiles)", () => {
       const fake = await setup();
       const pane = open(fake.workspace, "a.md");
       await sweep();
-      expect(fake.watchRequest()).toEqual({ directories: [], files: ["/repo/a.md"] });
+      expect(fake.watchRequest()).toEqual({ directories: [], files: ["/repo/a.md"], checkouts: [] });
       fake.filesChanged({ armed: ["/repo/a.md"] });
       await vi.advanceTimersByTimeAsync(0);
       fake.stat.mockClear();
@@ -163,7 +163,7 @@ describe("reader file refresh (watchReaderFiles)", () => {
       const { workspace, watchRequest, stop, pane } = await watched();
       workspace.close(pane);
       await sweep();
-      expect(watchRequest()).toEqual({ directories: [], files: [] });
+      expect(watchRequest()).toEqual({ directories: [], files: [], checkouts: [] });
       stop();
     });
   });

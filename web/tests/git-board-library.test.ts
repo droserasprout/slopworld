@@ -1,5 +1,5 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BoardsService } from "../src/app/services/boards";
 import {
   changeTree,
@@ -12,6 +12,7 @@ import {
 } from "../src/app/services/git";
 import { LibraryService } from "../src/app/services/library";
 import type { BrowseScope, ProjectsService } from "../src/app/services/projects";
+import type { FileWatches } from "../src/hub/fileWatches";
 import { Hub } from "../src/hub/hub";
 import { Value } from "../src/hub/value";
 import { ManualVisibility } from "../src/platform/pageVisibility";
@@ -353,6 +354,75 @@ describe("Git changes", () => {
     service.refreshIfDue([scope]);
     await vi.waitFor(() => expect(service.branch(scope)).toBe("fresh"));
     expect(reads).toBe(2);
+    hub.stop();
+  });
+});
+
+describe("following checkouts", () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ["Date"] }));
+  afterEach(() => vi.useRealTimers());
+
+  it("reads a watched checkout on reports and once a minute, and an unwatched one every five seconds", async () => {
+    let reads = 0;
+    const replies: (() => void)[] = [];
+    let hold = false;
+    const reply = toBinary(GitResultSchema, create(GitResultSchema, { repo: true, root: "/demo", branch: "main" }));
+    const hub = await connect(async () => {
+      reads++;
+      if (hold) await new Promise<void>((resolve) => replies.push(resolve));
+      return reply;
+    });
+    let watched = false;
+    let report = () => {};
+    const release = vi.fn();
+    const watches = {
+      watched: () => watched,
+      watch: (kind: string, path: string, listener: () => void) => {
+        expect([kind, path]).toEqual(["checkout", scope.root]);
+        report = listener;
+        return release;
+      },
+    } as unknown as FileWatches;
+    const projects = {
+      current: (current: BrowseScope) => current,
+      scopes: new Value([scope]),
+      selected: new Value([scope]),
+    } as unknown as ProjectsService;
+    const service = new GitService(hub, projects, watches);
+    const tickAfter = async (ms: number) => {
+      vi.setSystemTime(Date.now() + ms);
+      service.follow([scope]);
+      await settle();
+    };
+    await tickAfter(0);
+    expect(reads).toBe(1);
+    await tickAfter(5_001);
+    expect(reads).toBe(2);
+
+    watched = true;
+    await tickAfter(50_000);
+    expect(reads).toBe(2);
+    report();
+    await settle();
+    expect(reads).toBe(3);
+
+    // A report during a read may be about something that read missed.
+    hold = true;
+    report();
+    await settle();
+    report();
+    await settle();
+    expect(reads).toBe(4);
+    hold = false;
+    replies[0]!();
+    await settle();
+    await tickAfter(1_000);
+    expect(reads).toBe(5);
+
+    await tickAfter(60_001);
+    expect(reads).toBe(6);
+    service.follow([]);
+    expect(release).toHaveBeenCalledTimes(1);
     hub.stop();
   });
 });

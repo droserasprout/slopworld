@@ -113,7 +113,9 @@ export function fakeApp(page?: PageVisibility) {
     /** The last paths this client asked the daemon to watch. */
     watchRequest() {
       const last = transport.sent.filter((payload) => payload.case === "watch").at(-1);
-      return last?.case === "watch" ? { directories: last.value.directories, files: last.value.files } : undefined;
+      return last?.case === "watch"
+        ? { directories: last.value.directories, files: last.value.files, checkouts: last.value.checkouts }
+        : undefined;
     },
     stops: () => transport.calls.filter((call) => call.endsWith("/stop")),
     settle,

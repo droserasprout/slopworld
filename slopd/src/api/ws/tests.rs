@@ -2914,6 +2914,12 @@ async fn watched_folders_report_changes_to_clients_that_can_browse() {
         let manager = crate::application::test_application(crate::config::Config::default());
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().to_str().unwrap().to_owned();
+        let init = crate::test_support::git()
+            .arg("-C")
+            .arg(&path)
+            .args(["init", "-q"])
+            .status();
+        assert!(init.unwrap().success());
         let (socket, mut client, server) = raw_socket_pair().await;
         let (tx, rx) = socket.split();
         let mut intake = CommandIntake {
@@ -2937,7 +2943,7 @@ async fn watched_folders_report_changes_to_clients_that_can_browse() {
             payload: Some(C::Watch(wire::WatchReq {
                 directories: vec![path.clone()],
                 files: Vec::new(),
-                checkouts: Vec::new(),
+                checkouts: vec![path.clone()],
             })),
         };
         client
@@ -2954,7 +2960,22 @@ async fn watched_folders_report_changes_to_clients_that_can_browse() {
                 std::fs::write(dir.path().join(name), "1").unwrap();
             }
             let changed = next_files_changed(&mut client).await;
-            assert_eq!((changed.armed, changed.changed), (vec![], vec![path]));
+            assert_eq!(
+                (changed.armed, changed.changed),
+                (vec![], vec![path.clone()])
+            );
+            // The checkout arms or reports in whichever of these messages it made.
+            let mut seen = [armed.armed_checkouts, changed.armed_checkouts].concat();
+            let mut edits = [armed.changed_checkouts, changed.changed_checkouts].concat();
+            while seen.is_empty() || edits.is_empty() {
+                if edits.is_empty() {
+                    std::fs::write(dir.path().join("z"), "1").unwrap();
+                }
+                let next = next_files_changed(&mut client).await;
+                seen.extend(next.armed_checkouts);
+                edits.extend(next.changed_checkouts);
+            }
+            assert!(seen.iter().chain(&edits).all(|each| *each == path));
             // The previous report was just sent, so this one waits its turn.
             assert!(started.elapsed() > Duration::from_secs(1));
         } else {

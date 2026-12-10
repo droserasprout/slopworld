@@ -1,7 +1,9 @@
 //! Git status per checkout: snapshots,
-//! the Staged/Unstaged trees, a linked worktree's Committed tree, a five-second poll, and typed mutations. Folding and
+//! the Staged/Unstaged trees, a linked worktree's Committed tree, reads on the daemon's reports (a five-second poll for
+//! checkouts it does not watch), and typed mutations. Folding and
 //! drawing belong to the Git tab; diffs open through `views/git/gitDiffs.ts`.
 
+import { FileWatches, WATCHED_POLL_MS } from "../../hub/fileWatches";
 import type { Hub } from "../../hub/hub";
 import { Value } from "../../hub/value";
 import type { GitFile, GitParent, GitResult } from "../../protocol/gen/slopworld_pb";
@@ -363,10 +365,15 @@ export class GitService {
   readonly nodes = new FoldState();
   readonly busy = new Value(false);
   readonly #generation = new Map<string, number>();
+  /** Checkouts whose status may have changed since their last read began. */
+  readonly #stale = new Set<string>();
+  /** Watches of the checkouts being followed, by scope key. */
+  readonly #watches = new Map<string, { readonly root: string; readonly release: () => void }>();
 
   constructor(
     readonly hub: Hub,
     readonly projects: ProjectsService,
+    readonly watches = new FileWatches(hub),
   ) {
     projects.scopes.subscribe((scopes) => {
       // Forget checkouts that left the catalog or moved; a moved root reads fresh.
@@ -441,6 +448,7 @@ export class GitService {
     const connection = this.hub.generation;
     const generation = (this.#generation.get(scope.key) ?? 0) + 1;
     this.#generation.set(scope.key, generation);
+    this.#stale.delete(scope.key);
     this.#set(scope, { loading: true, error: undefined });
     let result: GitResult;
     try {
@@ -554,8 +562,31 @@ export class GitService {
       const repo = this.get(scope);
       // A confirmed non-repository stays cached until an explicit refresh.
       if (repo.asked && !repo.isRepo && !repo.error) continue;
-      if (!repo.loading && now >= repo.nextRefresh) void this.fetch(scope);
+      const watched = this.#watches.has(scope.key) && this.watches.watched("checkout", scope.root);
+      const due = repo.nextRefresh + (watched ? WATCHED_POLL_MS - POLL_MS : 0);
+      if (!repo.loading && (this.#stale.has(scope.key) || now >= due)) void this.fetch(scope);
     }
+  }
+
+  /** Keep these checkouts current, and no others; call regularly while they are shown. */
+  follow(scopes: readonly BrowseScope[]): void {
+    const roots = new Map(scopes.map((scope) => [scope.key, scope.root]));
+    for (const [key, { root, release }] of this.#watches) {
+      if (roots.get(key) === root) continue;
+      release();
+      this.#watches.delete(key);
+    }
+    for (const scope of scopes) {
+      const { key, root } = scope;
+      if (this.#watches.has(key)) continue;
+      const release = this.watches.watch("checkout", root, () => {
+        this.#stale.add(key);
+        // A read under way may have missed it; the next call here starts another.
+        if (this.hub.connected) this.refreshIfDue([scope]);
+      });
+      this.#watches.set(key, { root, release });
+    }
+    if (this.hub.connected) this.refreshIfDue(scopes);
   }
 
   /** Read every shown checkout again: file actions and agents change working trees. */

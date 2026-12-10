@@ -114,7 +114,7 @@ export function watchReaderFiles(app: AppContext): () => void {
   function due({ identity }: Probe): boolean {
     const watch = watches.get(identity);
     const at = checkedAt.get(identity);
-    if (at === undefined || !watch || !app.services.files.watches.watched(watch.path)) return true;
+    if (at === undefined || !watch || !app.services.files.watches.watched("file", watch.path)) return true;
     return Date.now() - at >= WATCHED_POLL_MS;
   }
 
