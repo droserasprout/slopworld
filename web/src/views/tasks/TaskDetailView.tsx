@@ -19,7 +19,7 @@ import { senderLabel } from "./feed";
 import { cancelTasks, removeTasks, statusItems } from "./taskActions";
 import "./tasks.css";
 
-/** The text Copy task text puts on the clipboard (`TaskDetailView.DialogueText`). */
+/** The text Copy task text puts on the clipboard. */
 export function dialogueText(task: Task, stamp: (timeMs: number) => string): string {
   const messages = [`Message from ${senderLabel(task.from)}  ·  ${stamp(Number(task.createdMs))}`, task.body ?? ""];
   for (const update of task.history) {

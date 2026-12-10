@@ -279,7 +279,7 @@ export class TerminalRenderer {
 
   /**
    * One row: background, run backgrounds, the selection over them, then the glyphs, so
-   * selected text stays readable (`DrawSelection` tints rather than covers).
+   * selected text stays readable: the selection tints rather than covers.
    */
   #paintRow(row: number, line: string, cols: number, range?: RowRange, selectionColor = ""): void {
     const ctx = this.#ctx;

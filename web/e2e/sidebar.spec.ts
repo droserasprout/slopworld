@@ -313,7 +313,7 @@ test("Files rows take the catalog icon: names before the longest extension, dotf
   const svg = fileURLToPath(new URL("../../assets/fileicons/svg", import.meta.url));
   const url = async (icon: string) =>
     `data:image/svg+xml,${encodeURIComponent(await readFile(join(svg, `${icon}.svg`), "utf8"))}`;
-  // `FileIcons.Pick`: the name table wins (package.json, Cargo.lock, README.md), then the
+  // File icons: the name table wins (package.json, Cargo.lock, README.md), then the
   // longest extension (tar.gz before gz), else a plain page; a leading dot starts no extension.
   const cases: Record<string, string> = {
     "package.json": "nodejs",

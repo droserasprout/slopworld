@@ -19,7 +19,7 @@ import type { Fields } from "./draft";
 import { presetHierarchy } from "./presetHierarchy";
 import { presetWarning } from "./presetWarnings";
 
-/** A preset to select when its page opens, as the Library's Edit asks (`ModOptions.OpenSandboxPreset`). */
+/** A preset to select when its page opens, as the Library's Edit asks. */
 export const presetRequest = new Value<{ kind: "sandbox_presets" | "app_presets"; name: string } | null>(null);
 
 type Definition = NonNullable<RequestOf<"preset", "PUT">["definition"]>;

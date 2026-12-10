@@ -19,7 +19,7 @@ export interface CheckoutHeading {
 
 const projectKey = (scope: BrowseScope) => `project:${scope.projectId}`;
 
-/** `ContentTreeGroup.CheckoutLabel`: the worktree name and its branch. */
+/** A checkout's label: the worktree name and its branch. */
 export function checkoutLabel(scope: BrowseScope, branch?: string): string {
   const name = scope.worktree === "main" ? "" : scope.name;
   return !branch ? name : !name ? branch : `${name}  · ${branch}`;

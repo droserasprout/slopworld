@@ -80,7 +80,7 @@ export function readerStatus(
   return { action, icon, title, context, mainRoot, tooltip };
 }
 
-/** `TopBar.SoleMainCheckout`: the project's shown checkouts are only its main one. */
+/** Whether the project's shown checkouts are only its main one. */
 export function soleMainCheckout(scope: BrowseScope | undefined, selected: readonly BrowseScope[]): boolean {
   if (!scope) return false;
   const shown = selected.filter(({ projectId }) => projectId === scope.projectId);

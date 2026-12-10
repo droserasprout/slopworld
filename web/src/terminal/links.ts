@@ -1,7 +1,7 @@
 //! Hit testing for OSC 8 links, URLs and file paths printed in terminal rows.
 //!
 //! URLs open on the host; file paths go to the terminal's path menu, which checks
-//! them against the daemon first (`TerminalPanel.PathMenu`).
+//! them against the daemon first.
 
 import { invoke } from "@tauri-apps/api/core";
 import type { ClipboardHost } from "../platform/clipboard";
@@ -131,7 +131,7 @@ export function urlAt(frame: Frame, cell: Cell): { href: string; spans: LinkSpan
   }
 }
 
-/** A file path under a cell (`PathScan.At` on the row's text). */
+/** A file path under a cell, scanned in the row's text. */
 export function pathLinkAt(frame: Frame, cell: Cell): TerminalPathRequest | undefined {
   const row = scanRow(frame, cell.row, cell.col);
   if (row.hit < 0) return;

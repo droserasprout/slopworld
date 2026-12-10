@@ -422,7 +422,7 @@ export class Hub {
 
   /**
    * The last screen of a terminal no pane holds, kept so reopening it shows that screen
-   * until the daemon sends a new one (`TerminalSessionCaches`).
+   * until the daemon sends a new one.
    */
   lastFrame(name: string): Frame | undefined {
     return this.#lastFrames.get(name);

@@ -44,7 +44,7 @@ export function rowGlyphs(line: string, cols: number): (Glyph | undefined)[] {
 
 const isWordGlyph = (text: string) => /^[\p{L}\p{N}\p{M}_]/u.test(text);
 
-/** Columns up to the last non-blank glyph (`TerminalColumns.ContentColumns`). */
+/** Columns up to the last non-blank glyph. */
 export function contentColumns(line: string, cols: number): number {
   const cells = rowGlyphs(line, cols);
   let n = cells.length;
@@ -59,7 +59,7 @@ function bounds(line: string, col: number, cols: number, mode: SelectionMode): R
   let start = glyph?.col ?? col;
   let end = glyph?.end ?? col + 1;
   if (mode === "word") {
-    // A word, or the run of identical characters a non-word cell sits in (`WordRange`).
+    // A word, or the run of identical characters a non-word cell sits in.
     const anchor = glyph?.text ?? " ";
     const word = isWordGlyph(anchor);
     const same = (at: number) => {

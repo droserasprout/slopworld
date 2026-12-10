@@ -189,7 +189,7 @@ export class ProjectsService {
     return !id || this.chosen(id, worktree || MAIN);
   }
 
-  /** None, some or all of a shown project's checkouts are chosen (`BrowseScopeCatalog.Selection`). */
+  /** None, some or all of a shown project's checkouts are chosen. */
   selection(projectId: string): ScopeSelection {
     const trees = this.worktrees(projectId);
     if (!this.passes(projectId) || !trees.length) return "none";
@@ -212,7 +212,7 @@ export class ProjectsService {
     this.#setChoices(this.choices.get().toggle(projectId, worktree, ready));
   }
 
-  /** "All worktrees": off when on and shown, else on and the project shown (`SidebarScopes.ToggleAll`). */
+  /** "All worktrees": off when on and shown, else on and the project shown. */
   toggleAllWorktrees(projectId: string): void {
     if (this.passes(projectId) && this.allChosen(projectId))
       this.#setChoices(this.choices.get().deselectAll(projectId));

@@ -1,5 +1,4 @@
-// Agent, template, worker and project editors against the private daemon
-// (`EditSessionDialog`, `SaveAgentTemplateDialog`, `SpawnWorkerDialog`, `EditProjectDialog`).
+// Agent, template, worker and project editors against the private daemon.
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -554,7 +553,7 @@ async function failFirstSave(page: Page, method: string, path: string) {
   return { arrived, release };
 }
 
-/** `DialogSubmitState`: one pending save, the form locked meanwhile, a failure kept in place for retry. */
+/** Dialog submission: one pending save, the form locked meanwhile, a failure kept in place for retry. */
 async function expectSubmitState(
   dialog: Locator,
   save: { arrived: Promise<void>; release: () => void },

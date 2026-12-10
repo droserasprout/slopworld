@@ -26,7 +26,7 @@ export function openJukeboxMenu(app: AppContext, anchor?: Element, at?: { x: num
   else openMenu(at?.x ?? 0, at?.y ?? 0, items);
 }
 
-/** Why the shared player can't take commands, or undefined when it can (`Radio.ServerUnavailable`). */
+/** Why the shared player can't take commands, or undefined when it can. */
 export function serverUnavailable(app: AppContext): string | undefined {
   const caps = app.hub.capabilities.get();
   if (!app.hub.connected) return "daemon is offline";
@@ -105,7 +105,7 @@ function playSpotifyHere(app: AppContext): void {
   void app.services.jukebox.playSpotifyHere((session) => openSession(session, true));
 }
 
-/** `JukeboxMenu.RecognizeRow`: Cancel while running, Retry after a failure. */
+/** The Recognize row: Cancel while running, Retry after a failure. */
 export function recognizeLabel(recognition: Recognition): string {
   if (recognition.running) return "Cancel recognition…";
   return recognition.error ? "Recognize (retry)" : "Recognize";
@@ -134,7 +134,7 @@ function mark(label: string, selected: boolean, playing: boolean): string {
   return selected && playing ? `${label}  ♪` : label;
 }
 
-/** `JukeboxMenu.StationOptions`: Spotify, then the catalog, where the OST station leads. */
+/** Station choices: Spotify, then the catalog, where the OST station leads. */
 export function tuneOptions(app: AppContext): MenuItem[] {
   const { jukebox } = app.services;
   const caps = app.hub.capabilities.get();
@@ -197,7 +197,7 @@ function rateOptions(app: AppContext, station: Station): MenuItem[] {
     }));
 }
 
-/** `JukeboxMenu.OutputOptions`: this device, or the daemon's shared player. */
+/** Output choices: this device, or the daemon's shared player. */
 function outputOptions(app: AppContext): MenuItem[] {
   const { jukebox } = app.services;
   const hostname = app.hub.capabilities.get()?.hostname?.trim();

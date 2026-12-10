@@ -54,7 +54,7 @@ describe("parseLine", () => {
   });
 });
 
-/** Text a selection over columns `0..last` copies: each glyph once (`TerminalColumns.Slice`). */
+/** Text a selection over columns `0..last` copies: each glyph once. */
 function copied(line: string, last: number): string {
   const glyphs = rowGlyphs(line, last + 1);
   return glyphs
@@ -138,8 +138,7 @@ describe("parseLine, SGR cases", () => {
         key,
       ).toBe(true);
     }
-    // A marker shorter than the sequence clusters only what it counts; daemon columns rule
-    // (`SgrTests.EmojiSequences` expected one cluster here, which its own parser never built).
+    // A marker shorter than the sequence clusters only what it counts; daemon columns rule.
     const short = parse("\x1b[0m# \x1b[3;1z❤️‍🔥\x1b[6G E13.1 heart on fire");
     expect(short.map((r) => [r.col, r.cells, r.text, r.cluster]).slice(1, 3)).toEqual([
       [2, 1, "❤️‍", true],

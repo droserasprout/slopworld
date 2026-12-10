@@ -25,7 +25,7 @@ export interface AlertOptions {
   checkbox?: { label: string; onChange(value: boolean): void };
 }
 
-/** Informational message or question (`AlertDialog`). The message scrolls when long. */
+/** Informational message or question. The message scrolls when long. */
 export function showAlert(options: AlertOptions): () => void {
   return openDialog(
     options.title ?? "SlopWorld",
@@ -82,7 +82,7 @@ export function showAlert(options: AlertOptions): () => void {
   );
 }
 
-/** Confirm / Cancel (`ConfirmDialog`). Destructive actions get the danger button. */
+/** Confirm / Cancel. Destructive actions get the danger button. */
 export function confirmDialog(message: string, confirmed: () => void, destructive = false): () => void {
   return showAlert({
     title: "Confirm",
@@ -132,7 +132,7 @@ export interface TextPromptOptions {
   submit(value: string): void | Promise<void>;
 }
 
-/** One-line text form (`TextDialog`): note, field, error row, Cancel and an action. */
+/** One-line text form: note, field, error row, Cancel and an action. */
 export function promptText(options: TextPromptOptions): () => void {
   return openDialog(options.title, (close) => <TextForm options={options} close={close} />);
 }
@@ -187,7 +187,7 @@ function TextForm(props: { options: TextPromptOptions; close: () => void }) {
   );
 }
 
-/** Ask for one path component (`FileNameDialog`); the caller's row decides the operation. */
+/** Ask for one path component; the caller's row decides the operation. */
 export function promptFileName(
   title: string,
   initial: string,
@@ -197,7 +197,7 @@ export function promptFileName(
 }
 
 /**
- * Pick a directory on the daemon's host (`BrowseDialog`): the client may not see the
+ * Pick a directory on the daemon's host: the client may not see the
  * host filesystem, so the daemon lists it. Filter is case-sensitive and server-side.
  */
 export function browseDirectory(hub: Hub, start: string, pick: (path: string) => void): () => void {

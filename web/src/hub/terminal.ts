@@ -44,7 +44,7 @@ let nextRequestId = 0n;
 const MAX_HISTORY = 10_000;
 
 /**
- * Where a closed terminal was reading history (`TerminalHistoryRestore`): reopening the
+ * Where a closed terminal was reading history: reopening the
  * same run on the same connection returns there, moved by the rows that scrolled in.
  */
 export interface HistoryAnchor {
@@ -204,7 +204,7 @@ export class TerminalFeed {
     // The capture's own count places it, even when output parsed after its live sequence.
     const shift = live.scrolled - frame.scrolled;
     this.#rows.add(frame, shift === 0 && frame.seq === live.seq, shift);
-    // Captures fill a missing view; a shown one stays pinned (`TerminalHistory.TryView`).
+    // Captures fill a missing view; a shown one stays pinned.
     if (!this.#shownAtPosition()) this.#compose();
     this.#pump();
   }

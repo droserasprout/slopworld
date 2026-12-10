@@ -1,7 +1,7 @@
 //! Top bar context: the focused session's state icon, name and
 //! title, the focused view's icon and title, or the session count and daemon status
 //! when nothing is open. File readers show their file instead of their session
-//! (`PanelStatus`, `readerStatus.ts`). Right-click opens the item's sidebar menu (`StatusMenu`).
+//! (`readerStatus.ts`). Right-click opens the item's sidebar menu.
 //! The browser tab title follows the same item.
 
 import { createEffect, Match, Show, Switch } from "solid-js";
@@ -48,7 +48,7 @@ export function TopBarContext() {
       session: current.props.session,
     });
   };
-  /** A host shell or errand outside the main checkout names its checkout (`PanelStatus` context). */
+  /** A host shell or errand outside the main checkout names its checkout. */
   const checkout = () => {
     const current = session();
     if (!current || !(current.host || current.ephemeral) || !current.worktree || current.worktree === "main") return "";

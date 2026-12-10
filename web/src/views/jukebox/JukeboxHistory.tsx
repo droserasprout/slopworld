@@ -18,12 +18,12 @@ export function openJukeboxHistory(): void {
   openDialog("Jukebox history", () => <JukeboxHistory />, { wide: true, resizable: true });
 }
 
-/** The station's own provenance as one line (`JukeboxHistory.Entry.Original`). */
+/** The station's own provenance as one line. */
 function originalLine(like: Pick<JukeboxLike, "originalArtist" | "originalTitle">): string {
   return like.originalArtist ? `${like.originalArtist} - ${like.originalTitle}` : like.originalTitle;
 }
 
-/** "Artist - Title", or the title alone (`JukeboxHistory.Entry.Line`). */
+/** "Artist - Title", or the title alone. */
 function likeLine(like: Pick<JukeboxLike, "artist" | "title">): string {
   return like.artist ? `${like.artist} - ${like.title}` : like.title;
 }
@@ -186,7 +186,7 @@ function JukeboxHistory() {
   );
 }
 
-/** Read the likes document, then edit it (`JukeboxLikesFile.Edit`). */
+/** Read the likes document, then edit it. */
 export async function openLikesEditor(app: ReturnType<typeof useApp>): Promise<void> {
   try {
     const { likes } = app.services.jukebox;

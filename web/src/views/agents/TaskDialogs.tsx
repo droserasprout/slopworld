@@ -14,7 +14,7 @@ import { workerRequest } from "./workerDraft";
 
 const lastWorktree = new Map<string, string>();
 
-/** Prefill and follow-up for a dialog opened from a board card (`BoardView.Tasks`). */
+/** Prefill and follow-up for a dialog opened from a board card. */
 export interface TaskDialogOptions {
   readonly body?: string;
   /** Called with the created task's ID, which the card then links. */

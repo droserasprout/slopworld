@@ -28,13 +28,13 @@ export interface Choice {
   readonly label: string;
 }
 
-/** `Unassigned`, `You` for the host, otherwise the name (`AssigneeLabel`). */
+/** `Unassigned`, `You` for the host, otherwise the name. */
 export function assigneeLabel(name: string): string {
   return name === "" ? "Unassigned" : name === HOST ? "You" : name;
 }
 
 /**
- * Assignee choices (`AssigneeOptions`): Unassigned, You, agents before workers (by
+ * Assignee choices: Unassigned, You, agents before workers (by
  * name), then names already on the board's cards.
  */
 export function assigneeChoices(board: ProjectBoard, sessions: readonly SessionView[]): Choice[] {
@@ -65,7 +65,7 @@ function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** Board name, `(archived)`, and the ID when another board shares the name (`BoardLabel`). */
+/** Board name, `(archived)`, and the ID when another board shares the name. */
 export function boardLabel(boards: readonly ProjectBoard[], board: ProjectBoard): string {
   const name = board.name + (board.archived ? " (archived)" : "");
   return boards.filter((other) => other.name === board.name).length > 1 ? `${name} · ${board.id}` : name;
@@ -189,13 +189,13 @@ export function findCard(boards: readonly ProjectBoard[], id: string): CardRef |
   return undefined;
 }
 
-/** Every card on every board (`BoardCardLinks.Visible`). */
+/** Every card on every board. */
 function allCards(boards: readonly ProjectBoard[]): CardRef[] {
   return boards.flatMap((board) => board.columns.flatMap((column) => column.cards.map((card) => ({ board, card }))));
 }
 
 /**
- * A card link target (`BoardCardLinks.Resolve`): links store card IDs; a typed key
+ * A card link target: links store card IDs; a typed key
  * resolves when it is unique, or to the card on the owner's board.
  */
 export function resolveCard(
@@ -224,7 +224,7 @@ export interface LinkContext {
   readonly worktrees: readonly WorktreeTarget[];
 }
 
-/** How a link reads on the card (`DrawDetails`): card key and title, worktree label, task summary. */
+/** How a link reads on the card: card key and title, worktree label, task summary. */
 export function linkLabel(link: BoardLink, context: LinkContext): string {
   if (link.kind === "card") {
     const destination = resolveCard(context.boards, context.board, link.target);

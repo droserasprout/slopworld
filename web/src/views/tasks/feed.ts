@@ -98,12 +98,12 @@ function* moves(card: BoardCard): Generator<FeedItem> {
   }
 }
 
-/** `you` for the host, `unknown` for an empty sender (`ConversationReader.SenderLabel`). */
+/** `you` for the host, `unknown` for an empty sender. */
 export function senderLabel(sender: string): string {
   return sender === "host" ? "you" : sender || "unknown";
 }
 
-/** `just now`, `1 minute ago`, `3 hours ago`, `2 days ago` (`ConversationReader.RelativeTime`). */
+/** `just now`, `1 minute ago`, `3 hours ago`, `2 days ago`. */
 export function relativeTime(timeMs: number, nowMs = Date.now()): string {
   const minutes = Math.floor((nowMs - timeMs) / 60000);
   if (minutes < 1) return "just now";

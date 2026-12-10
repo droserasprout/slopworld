@@ -1,7 +1,7 @@
 //! Overlay host: renders the stack of menus and modal dialogs from `overlay.ts`.
 //!
-//! The dialog frame owns window lifetime (`UiWindow`): a title lane with an optional
-//! close cross, Escape, Tab kept inside the dialog (`FieldFocusScope`), and focus
+//! The dialog frame owns window lifetime: a title lane with an optional
+//! close cross, Escape, Tab kept inside the dialog, and focus
 //! returned to whatever held it before the dialog opened. Every dialog moves by its
 //! title (`UiWindow.draggable`); those opened `resizable` also get a corner grip.
 

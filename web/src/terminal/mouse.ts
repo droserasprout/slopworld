@@ -1,5 +1,5 @@
 //! Wheel routing. Preserve touchpad magnitudes while bounding a single app report.
-//! History moves by fractions of a line, applied once per frame (`SmoothScroll`).
+//! History moves by fractions of a line, applied once per frame.
 
 export type WheelAction =
   | { kind: "history"; lines: number }

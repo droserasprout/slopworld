@@ -60,7 +60,7 @@ export function editInEditor(app: AppContext, target: FileTarget, line = 0): voi
   openCodeFile(app, target, "edit", line, "files", true);
 }
 
-/** View / View source / Edit (`FilesActions.AddReaderActions`). Git may edit any present file. */
+/** View / View source / Edit. Git may edit any present file. */
 export function readerActions(
   app: AppContext,
   target: FileTarget,
@@ -87,7 +87,7 @@ export function readerActions(
   return items;
 }
 
-/** The "File actions" submenu, when the Library has any (`FilesActions.AddFileActions`). */
+/** The "File actions" submenu, when the Library has any. */
 export function fileActionItems(app: AppContext, target: FileTarget): MenuItem[] {
   const actions = app.services.library.items.value.get()?.filter((item) => item.kind === "fa") ?? [];
   if (!actions.length) return [];
@@ -164,7 +164,7 @@ function runFileAction(app: AppContext, target: FileTarget, action: LibraryItem)
 }
 
 /**
- * "Open in" (`FilesActions.AddOpenIn`): the daemon lists MIME handlers for the path.
+ * "Open in": the daemon lists MIME handlers for the path.
  * The list loads when the menu opens, so the submenu is usually ready by hover.
  */
 export function openInItems(app: AppContext, target: FileTarget): MenuItem[] {
@@ -210,7 +210,7 @@ export function openInItems(app: AppContext, target: FileTarget): MenuItem[] {
 }
 
 /**
- * The Files row or heading menu (`FilesActions.Menu`). `heading` adds the checkout's
+ * The Files row or heading menu. `heading` adds the checkout's
  * host terminal; the checkout root itself can't be renamed or removed.
  */
 export function fileMenu(
@@ -270,7 +270,7 @@ export function focusInFiles(app: AppContext, target: FileTarget): void {
   app.workspace.revealSidebarTab("files");
 }
 
-/** An open-file row: the file menu plus Focus in Files and Diff (`FilesActions.ReaderMenu`). */
+/** An open-file row: the file menu plus Focus in Files and Diff. */
 export function readerRowMenu(
   app: AppContext,
   target: FileTarget,

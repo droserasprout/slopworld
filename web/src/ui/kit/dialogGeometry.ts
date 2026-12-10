@@ -16,7 +16,7 @@ export interface Size {
   readonly height: number;
 }
 
-/** `UiWindow.MinimumSize` default. */
+/** The smallest size a dialog may be resized to. */
 export const DEFAULT_MIN_SIZE: Size = { width: 150, height: 150 };
 
 /** How much of a moved dialog must stay on screen so its title can be grabbed again. */

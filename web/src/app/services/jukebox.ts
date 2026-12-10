@@ -71,12 +71,12 @@ function readPreferences(storage?: Storage): Preferences {
   }
 }
 
-/** Streams by distance from `rate`, the lower rate first on a tie (`RadioNavigation.ClosestRate`). */
+/** Streams by distance from `rate`, the lower rate first on a tie. */
 function nearestStream(station: Station, rate = station.defaultRate) {
   return [...station.streams].sort((a, b) => Math.abs(a.rate - rate) - Math.abs(b.rate - rate) || a.rate - b.rate);
 }
 
-/** `RadioNavigation.Index`: wrap, and shuffle never repeats the current entry. */
+/** The entry `direction` moves to: wrap, and shuffle never repeats the current entry. */
 export function navigate(count: number, current: number, direction: Direction, random = Math.random): number {
   if (count === 0) return -1;
   if (direction === "shuffle") {
@@ -90,7 +90,7 @@ export function navigate(count: number, current: number, direction: Direction, r
 
 const titleRegexes = new Map<string, RegExp | null>();
 
-/** `Station.TryTitleParts`: the station's `title_regex`, case-insensitive, with named
+/** Artist and title by the station's `title_regex`, case-insensitive, with named
  * `artist` and `title` groups; both must be nonempty. */
 export function titleParts(pattern: string | undefined, raw: string): { artist: string; title: string } | undefined {
   if (!pattern || !raw) return undefined;
@@ -224,7 +224,7 @@ export class JukeboxService {
       snapshot: true,
     });
     this.catalog.value.subscribe((stations) => {
-      // Keep the saved selection so it plays again once the station returns (`RestoreBrowserCatalog`).
+      // Keep the saved selection so it plays again once the station returns.
       if (
         stations &&
         this.output.get() === "local" &&
@@ -333,7 +333,7 @@ export class JukeboxService {
     this.#navigate("shuffle");
   }
 
-  /** `Radio.Navigate`: shared transport on the server; tracks or visible stations here. */
+  /** Previous, next or shuffle: shared transport on the server; tracks or visible stations here. */
   #navigate(direction: Direction): void {
     // Spotify apps choose what librespot plays.
     if (this.#localSpotify()) return;
@@ -350,7 +350,7 @@ export class JukeboxService {
     if (station) this.playStation(station.id, nearestStream(station, rate)[0]!.key);
   }
 
-  /** `Radio.CaptureLike` + `JukeboxActions.Like`: one record, appended to the daemon's
+  /** Like what plays: one record, appended to the daemon's
    * likes document. */
   async like(): Promise<void> {
     const playback = this.playback.get();
@@ -382,7 +382,7 @@ export class JukeboxService {
     await this.likes.refresh();
   }
 
-  /** `Radio.Recognize` on the daemon: it records the station and runs songrec. The
+  /** Recognize the song on the daemon: it records the station and runs songrec. The
    * result applies only while the same track still plays. */
   async recognize(): Promise<void> {
     const playback = this.playback.get();
@@ -536,7 +536,7 @@ export class JukeboxService {
     });
   }
 
-  /** Select and start the OST station (`Radio.PickOst`). */
+  /** Select and start the OST station. */
   pickOst(): void {
     this.muted.set(false);
     if (this.output.get() === "host") {
@@ -707,7 +707,7 @@ export class JukeboxService {
     return this.catalog.value.get()?.find((station) => station.id === id)?.metadata?.name || id || "";
   }
 
-  /** `Radio.CurrentParts`: recognized values first, then the station's title regex. */
+  /** Artist and title: recognized values first, then the station's title regex. */
   #describe(source: PlaybackSource, recognized: { artist: string; title: string } | undefined): Playback {
     const { base, raw, spotify, station } = source;
     const entry = this.catalog.value.get()?.find(({ id }) => id === station?.station);

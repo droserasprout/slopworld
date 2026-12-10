@@ -80,7 +80,7 @@ function normalize(path: string): string | undefined {
 
 /**
  * Resolve a printed path against the terminal's working directory and require the
- * result to stay lexically below `root` (`PathScan.ResolveProjectPath`). Symlinks are
+ * result to stay lexically below `root`. Symlinks are
  * not followed; the daemon's read boundaries own physical containment.
  */
 export function resolveProjectPath(root: string, cwd: string | undefined, path: string): string | undefined {

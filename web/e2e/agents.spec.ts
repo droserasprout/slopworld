@@ -289,7 +289,7 @@ test("an agent that stops under its open terminal shows Agent is stopped with it
     await expect(page.getByRole("textbox", { name: `Terminal input for ${agent}` })).toBeVisible();
 
     await post(page, `sessions/${agent}/stop`, new Uint8Array());
-    // `TerminalPanel.DrawStopped`: the dead screen gives way to the session's own actions.
+    // A stopped session: the dead screen gives way to the session's own actions.
     const grid = page.getByRole("group", { name: `${agent} is stopped` });
     await expect(grid).toContainText("Agent is stopped");
     await expect(grid.getByRole("button", { name: /^Start/ })).toBeEnabled();

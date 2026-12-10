@@ -9,15 +9,15 @@ import type { Task, TaskBatchResult } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { requireConnection } from "./connection";
 
-/** The daemon's name for the operator (`WireProtocol.HostIdentity`). */
+/** The daemon's name for the operator. */
 export const HOST = "host";
 
 export const TASK_STATUSES = ["queued", "accepted", "working", "done", "failed", "canceled"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
-/** The statuses the host may set on an incoming task (`TaskActions.OpenMenu`). */
+/** The statuses the host may set on an incoming task. */
 export const SETTABLE_STATUSES: readonly TaskStatus[] = ["accepted", "working", "done", "failed"];
 
-/** Unknown wire values read as queued, as in `TaskInfo.ParseStatus`. */
+/** Unknown wire values read as queued. */
 export function taskStatus(value: string | undefined): TaskStatus {
   const status = (value ?? "").toLowerCase();
   return (TASK_STATUSES as readonly string[]).includes(status) ? (status as TaskStatus) : "queued";
@@ -46,7 +46,7 @@ export function taskDirection(task: Task): string {
       : `${task.from} -> ${task.to}`;
 }
 
-/** Collapse whitespace runs to single spaces and trim (`TaskInfo.OneLine`). */
+/** Collapse whitespace runs to single spaces and trim. */
 export function oneLine(text: string | undefined): string {
   return (text ?? "").split(/\s+/u).filter(Boolean).join(" ");
 }
@@ -62,7 +62,7 @@ export function taskSummary(task: Task): string {
   return `${one.slice(0, end).trimEnd()}...`;
 }
 
-/** Compact age: now, 12s, 5m, 3h, 2d (`TaskInfo.Age`). */
+/** Compact age: now, 12s, 5m, 3h, 2d. */
 export function compactAge(thenMs: bigint | number, nowMs = Date.now()): string {
   const seconds = Math.floor((nowMs - Number(thenMs)) / 1000);
   if (seconds <= 0) return "now";
@@ -72,12 +72,12 @@ export function compactAge(thenMs: bigint | number, nowMs = Date.now()): string 
   return `${Math.floor(seconds / 86400)}d`;
 }
 
-/** Palette row text (`CommandPalette.TaskLabel`). */
+/** Palette row text. */
 export function taskLabel(task: Task): string {
   return `${taskSummary(task)}  (${taskStatus(task.status)}, ${taskDirection(task)})  -  ${task.id}`;
 }
 
-/** A partial batch as one message (`TaskStore.BatchOutcome`); null when all went through. */
+/** A partial batch as one message; null when all went through. */
 export function batchError(result: TaskBatchResult): string | null {
   if (!result.failed.length && !result.unattempted.length) return null;
   const details = result.failed.map(({ id, error }) => `${id}: ${error}`).join("; ");

@@ -416,7 +416,7 @@ it("sends server transport with this client's hidden sources", async () => {
   hub.stop();
 });
 
-it("navigates like RadioNavigation.Index: wraps, and shuffle never repeats", () => {
+it("navigates: wraps, and shuffle never repeats", () => {
   expect(navigate(3, 2, "next")).toBe(0);
   expect(navigate(3, 0, "previous")).toBe(2);
   expect(navigate(3, -1, "previous")).toBe(2);
@@ -591,7 +591,7 @@ it("labels audio devices: system routes by name, others by name and id", () => {
   expect(deviceLabel({ id: "alsa_output.usb", name: "USB DAC" })).toBe("USB DAC (alsa_output.usb)");
 });
 
-it("searches liked songs as the mod did: any shown field, ignoring case, with an N of M count", () => {
+it("searches liked songs by any shown field, ignoring case, with an N of M count", () => {
   const like = (artist: string, title: string, source = "Radio X") =>
     create(JukeboxLikeSchema, { at: "2026-12-04T10:00:00Z", source, artist, title, originalTitle: `${title} (edit)` });
   const likes = [like("Boards of Canada", "Roygbiv"), like("Aphex Twin", "Xtal"), like("Autechre", "Bike", "FIP")];

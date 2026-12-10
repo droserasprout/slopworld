@@ -100,7 +100,7 @@ export function TextArea(props: {
   );
 }
 
-/** A single-value choice; drawn as the kit's menu selector (`UiSelector`). */
+/** A single-value choice; drawn as the kit's menu selector. */
 export function Select<T extends string>(props: {
   value: Accessor<T>;
   options: readonly { value: T; label: string; disabled?: boolean; tip?: string }[];

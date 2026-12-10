@@ -1,4 +1,4 @@
-//! The terminal pane's context menu (`TerminalPanel.Clipboard.OpenMenu`).
+//! The terminal pane's context menu.
 //!
 //! Order: a link's actions first when the pointer is on
 //! one, then the selection commands, Label, Prompts, Select all, Open beside, Close
@@ -113,7 +113,7 @@ export function terminalMenuItems(context: TerminalMenuContext): MenuItem[] {
   return items;
 }
 
-/** Running sessions in sidebar order (`TerminalInputController.OpenBesideOrder`). */
+/** Running sessions in sidebar order. */
 export function openBesideOrder(app: AppContext): string[] {
   const sessions = app.hub.sessions.get();
   return sessionOrder(app.sidebar.agentRows()).filter(

@@ -84,7 +84,7 @@ function TerminalView(props: ViewProps) {
   const [position, setPosition] = createSignal(0);
   const [waiting, setWaiting] = createSignal(true);
   const [feedback, setFeedback] = createSignal("");
-  // Keystrokes the hub could not send while the daemon was away (`DroppedKeys`).
+  // Keystrokes the hub could not send while the daemon was away.
   const [dropped, setDropped] = createSignal(0);
   const status = useValue(app.hub.status);
   const [hoverLink, setHoverLink] = createSignal<{
@@ -276,7 +276,7 @@ function TerminalView(props: ViewProps) {
       }),
   });
 
-  /** Link spans in pane coordinates, drawn over the canvas (`DrawHover`). */
+  /** Link spans in pane coordinates, drawn over the canvas. */
   function hoverBoxes(spans: readonly LinkSpan[]) {
     const metrics = renderer?.metrics;
     const frame = shown();
@@ -361,7 +361,7 @@ function TerminalView(props: ViewProps) {
     };
     const updateTheme = () => {
       const palette = terminalPalette(shared(), appearance.get());
-      // Theme selections are opaque colours meant as a tint (`HexColor.Hex(selection, 0.35f)`).
+      // Theme selections are opaque colours meant as a tint.
       selectionColor = palette.selection
         ? tint(palette.selection, 0.35)
         : getComputedStyle(host).getPropertyValue("--selection").trim();
@@ -560,7 +560,7 @@ function TerminalView(props: ViewProps) {
     ) {
       event.preventDefault();
       pendingScroll.stop();
-      // A page jump is not a gesture: no easing (`SmoothScroll.JumpTo`).
+      // A page jump is not a gesture: no easing.
       feed.scrollTo(Math.round(feed.position) + Math.max(1, live?.rows ?? 1) * (event.key === "PageUp" ? 1 : -1));
       return;
     }

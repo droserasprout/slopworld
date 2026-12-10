@@ -110,7 +110,7 @@ function BoardView(props: ViewProps) {
     setArchiveOpen(!archiveOpen());
   };
 
-  /** Switch boards (`PickBoard`): filters reset and any open card closes. */
+  /** Switch boards: filters reset and any open card closes. */
   const pick = (id: string) => {
     drag.cancel();
     clearSelection();
@@ -210,7 +210,7 @@ function BoardView(props: ViewProps) {
     },
   );
 
-  // The board changed under a drag (`Accept`): the moved item is gone or no longer writable.
+  // The board changed under a drag: the moved item is gone or no longer writable.
   createEffect(
     () => [board(), writable()] as const,
     ([current, canWrite]) => {

@@ -1,4 +1,4 @@
-//! Ctrl+click on a file path in a terminal (`TerminalPanel.PathMenu`).
+//! Ctrl+click on a file path in a terminal.
 //!
 //! The path resolves against the terminal's current directory, must stay inside the
 //! session's checkout, and must exist on the daemon host before a menu appears. The

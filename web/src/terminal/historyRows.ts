@@ -110,7 +110,7 @@ export class HistoryRows {
   }
 
   /**
-   * The next capture to ask for ahead of `target` (`PrefetchOffset`): half-screen
+   * The next capture to ask for ahead of `target`: half-screen
    * windows on stable boundaries, up to sixteen of them, about eight screens. Stable
    * boundaries keep a touchpad from asking for nearly identical captures every row.
    */

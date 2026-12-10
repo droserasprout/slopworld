@@ -1,5 +1,5 @@
 //! Scrollbar over the right edge of a terminal while it shows history
-//! (`TerminalPanel.DrawHistoryBar`, `HandleHistoryBarInput`).
+//!.
 //!
 //! It appears only once history is on screen and steals no terminal column: the
 //! narrow thumb is drawn over the last cells and its hit area is wider than it looks.

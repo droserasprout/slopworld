@@ -245,7 +245,7 @@ export function AudioSettings() {
 
 const SYSTEM_DEVICES: Readonly<Record<string, string>> = { pulse: "PulseAudio", default: "System default" };
 
-/** `AudioPage.DeviceLabel`: system routes by name, others by name and id. */
+/** An output device's label: system routes by name, others by name and id. */
 export function deviceLabel(device: { id: string; name?: string }): string {
   const system = SYSTEM_DEVICES[device.id];
   if (system) return system;

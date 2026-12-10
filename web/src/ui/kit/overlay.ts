@@ -22,7 +22,7 @@ export interface MenuItem {
   readonly tone?: MenuTone;
   readonly separator?: boolean;
   /**
-   * A tick column (`UiLayout.ToggleOption`). Space flips it and keeps the menu open;
+   * A tick column. Space flips it and keeps the menu open;
    * a click flips it and normally closes. An accessor reads live state after each flip.
    */
   readonly checked?: boolean | (() => boolean);
@@ -37,7 +37,7 @@ export interface MenuItem {
   readonly children?: () => readonly MenuItem[];
   /** On a submenu row: the label part runs this and the arrow opens the submenu. */
   readonly toggle?: () => void;
-  /** An editable row (`UiMenuInput`). The feature validates and submits; Enter submits. */
+  /** An editable row. The feature validates and submits; Enter submits. */
   readonly input?: {
     readonly placeholder: string;
     /** An error message, or null when the value is acceptable. */
@@ -80,7 +80,7 @@ export type Overlay =
       readonly id: number;
       readonly title: string;
       readonly wide?: boolean;
-      /** Whether the title carries a close cross (`UiWindow.Closable`). */
+      /** Whether the title carries a close cross. */
       readonly closable?: boolean;
       /** A corner grip resizes it (`Window.resizeable`); every dialog moves by its title. */
       readonly resizable?: boolean;
@@ -108,7 +108,7 @@ export function closeOverlay(id: number): void {
   if (closing.kind === "menu") closing.onClose?.();
 }
 
-/** Close every menu, e.g. before the screen they belong to is replaced (`UiMenu.CloseAll`). */
+/** Close every menu, e.g. before the screen they belong to is replaced. */
 function closeMenus(): void {
   for (const overlay of overlays.get()) if (overlay.kind === "menu") closeOverlay(overlay.id);
 }
@@ -123,7 +123,7 @@ export function openMenu(
   return openMenuAt({ x, y }, items, options);
 }
 
-/** Open a menu under a control (`UiSelector.Menu`), at least as wide as the control. */
+/** Open a menu under a control, at least as wide as the control. */
 export function openMenuUnder(element: Element, items: MenuItems, options: { onClose?: () => void } = {}): number {
   const box = element.getBoundingClientRect();
   return openMenuAt({ x: box.left, y: box.top, width: box.width, height: box.height }, items, {

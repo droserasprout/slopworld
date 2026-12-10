@@ -59,7 +59,7 @@ export function runItem(app: AppContext, item: LibraryItem, where: { project?: s
     .catch((error) => fail(`Run '${item.name}'`, error));
 }
 
-/** Every project, then a temporary one (`LibraryActions.WhereOptions`). */
+/** Every project, then a temporary one. */
 function whereItems(app: AppContext, item: LibraryItem): MenuItem[] {
   const projects = (app.services.projects.catalog.value.get() ?? []).map(({ project }) => project);
   return [
@@ -217,7 +217,7 @@ function rowMenu(app: AppContext, target: LibraryTarget): MenuItem[] {
   }
 }
 
-/** The details pane's primary button (`LibraryRowTarget.DetailsActions`). */
+/** The details pane's primary button. */
 export function primaryAction(app: AppContext, target: LibraryTarget): void {
   switch (target.kind) {
     case "item":

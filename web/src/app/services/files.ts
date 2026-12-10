@@ -46,7 +46,7 @@ export class FilesService {
   readonly expanded = new Value<ReadonlySet<string>>(new Set());
   /** Folded checkout and project headings. */
   readonly folds = new FoldState();
-  /** The row Files should show and highlight (`FilesView.FocusPath`). */
+  /** The row Files should show and highlight. */
   readonly focus = new Value<{ readonly scope: string; readonly path: string } | null>(null);
   readonly #listings = new Map<string, TreeListing>();
 
@@ -86,7 +86,7 @@ export class FilesService {
   /** Open the folders down to `target` in Files and mark it focused. */
   reveal(target: FileTarget): void {
     const { scope, path } = target;
-    // A reveal supersedes a focused storage folder (`FilesStore.ClearFocus`).
+    // A reveal supersedes a focused storage folder.
     if (!scope.key.startsWith("storage:")) this.projects.storageFocus.set(null);
     this.projects.includeCheckout(scope.project, scope.worktree);
     const expanded = new Set(this.expanded.get());
@@ -197,7 +197,7 @@ export class FilesService {
 
   /**
    * Run a prepared file-action command and return its output. A project's actions run
-   * in its scope; only paths outside any project run on the host (`FilesActions.ScopeAction`).
+   * in its scope; only paths outside any project run on the host.
    */
   async runAction(target: FileTarget, command: string): Promise<string> {
     const { current, path } = this.#path(target);
@@ -211,7 +211,7 @@ export class FilesService {
     });
   }
 
-  /** A file action in a held terminal (`FilesActions.OpenFileActionTerminal`). */
+  /** A file action in a held terminal. */
   async actionTerminal(target: FileTarget, command: string): Promise<string> {
     const { current, path } = this.#path(target);
     const host = !current.project;
@@ -234,7 +234,7 @@ export class FilesService {
     });
   }
 
-  /** "Shell here": a host shell in the folder, even for a sandboxed project (`ShellHere`). */
+  /** "Shell here": a host shell in the folder, even for a sandboxed project. */
   async terminal(target: FileTarget, directory: boolean): Promise<string> {
     const { current, path } = this.#path(target);
     const cwd = directory ? path : path.slice(0, path.lastIndexOf("/")) || "/";

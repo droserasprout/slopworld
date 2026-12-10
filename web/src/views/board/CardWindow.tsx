@@ -509,7 +509,7 @@ function grow(element: HTMLTextAreaElement): void {
 }
 
 /**
- * Add link (`DrawLinkEditor`): kind, a value with up to six suggestions, ✓ and ×.
+ * Add link: kind, a value with up to six suggestions, ✓ and ×.
  * A card value may be typed as its key; a worktree is picked by label and saved by path.
  */
 function LinkEditor(props: {

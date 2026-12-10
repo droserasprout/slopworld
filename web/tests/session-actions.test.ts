@@ -21,7 +21,7 @@ function session(init: { alive?: boolean; ephemeral?: boolean; worker?: boolean;
 const ids = (s: SessionView) => sessionCommands(app, s).map(({ id }) => id);
 
 describe("session actions", () => {
-  it("offers Remove on Delete for stopped workers and errands, as the mod's grid did", () => {
+  it("offers Remove on Delete for stopped workers and errands", () => {
     for (const stopped of [session({ ephemeral: true, worker: true }), session({ ephemeral: true })]) {
       const remove = sessionCommands(app, stopped).find(({ id }) => id === "remove");
       expect(remove?.key).toBe("Delete");

@@ -35,7 +35,7 @@ export const MAIN_CATEGORIES: readonly Category[] = [
   CATEGORY.appPresets,
 ];
 
-/** The project key for entries without a project (`Sidebar.NoProject`). */
+/** The project key for entries without a project. */
 export const NO_PROJECT = "(no project)";
 
 /** Manifest icon slots a row draws. */
@@ -75,7 +75,7 @@ export interface LibraryInputs {
   readonly projectFilter: FilterSelection<string>;
 }
 
-/** Shell scripts always run; prompts run with the host or an agent template (`LibraryItemInfo.Runnable`). */
+/** Shell scripts always run; prompts run with the host or an agent template. */
 export function runnable(item: LibraryItem): boolean {
   return (
     item.kind === "shell" || ((item.kind ?? "prompt") === "prompt" && (!!item.host || !!item.agentTemplate?.trim()))
@@ -130,7 +130,7 @@ export function buildSections(input: LibraryInputs): LibrarySection[] {
   };
 
   // Global entries stay; project entries follow the Library's own filter. Search
-  // matches names and content (`LibraryView.EnsureRows` uses the untrimmed query).
+  // matches names and content with the untrimmed query.
   const textMatch = (name: string, text: string | undefined) =>
     contains(name, input.query) || contains(text, input.query);
   for (const item of input.items) {
@@ -219,7 +219,7 @@ export function buildSections(input: LibraryInputs): LibrarySection[] {
 
 // ---- details ---------------------------------------------------------------------
 
-/** The first line of a text, marked when cut (`LibraryView.OneLine`). */
+/** The first line of a text, marked when cut. */
 export function firstLine(text: string | undefined): string {
   const value = (text ?? "").replace(/\r/g, "");
   const nl = value.indexOf("\n");
@@ -240,7 +240,7 @@ const FILE_MODES: Record<string, string> = {
   nothing: "Nothing",
 };
 
-/** Where an errand runs, in the few words a row has (`LibraryView.Where`). */
+/** Where an errand runs, in the few words a row has. */
 function where(item: LibraryItem): string {
   return item.link === "temp"
     ? "a temporary project"
@@ -302,7 +302,7 @@ function visible(lines: (string | undefined)[]): { lines: string[]; tooltip: str
   return { lines: kept, tooltip: kept.join("\n") };
 }
 
-/** Extra mounts beside the project directory itself (`ProjectInfo.IsPrimaryMount`). */
+/** Extra mounts beside the project directory itself. */
 export function projectSummary(project: Project): string {
   const normal = (path: string) => {
     const parts = path
@@ -397,7 +397,7 @@ export function rowDetails(target: LibraryTarget, stamp: (seconds: bigint) => st
 }
 
 function sandboxDetails(preset: SandboxPreset): string[] {
-  // Every path and variable the preset asks for (`PresetInfo.Gives`).
+  // Every path and variable the preset asks for.
   const gives = [
     ...(preset.tmux ? ["SlopWorld tmux socket"] : []),
     ...(preset.daemonConfig ? ["SlopWorld daemon config (read-only)"] : []),
@@ -418,7 +418,7 @@ function sandboxDetails(preset: SandboxPreset): string[] {
   ];
 }
 
-/** Row hover text: the summary plus the content's first line (`LibraryView.RowFor`). */
+/** Row hover text: the summary plus the content's first line. */
 export function rowTooltip(row: LibraryRow, stamp: (seconds: bigint) => string): string {
   const { target } = row;
   switch (target.kind) {
@@ -442,5 +442,5 @@ export function rowTooltip(row: LibraryRow, stamp: (seconds: bigint) => string):
   }
 }
 
-/** Menus exist for every row but presets (`LibraryRowTarget.HasMenu`). */
+/** Menus exist for every row but presets. */
 export const hasMenu = (target: LibraryTarget): boolean => target.kind !== "sandbox" && target.kind !== "app";

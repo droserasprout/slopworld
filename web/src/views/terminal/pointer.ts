@@ -27,7 +27,7 @@ interface Pane {
   copy(text: string, selection: ClipboardSelection): void;
   openUrl(href: string): void;
   openPath(request: TerminalPathRequest, x: number, y: number): void;
-  /** Hover moved onto, along or off a URL (`TerminalLinkService` hover). */
+  /** Hover moved onto, along or off a URL. */
   hover(link: { href: string; spans: readonly LinkSpan[] } | null): void;
   menu(parts: MenuParts): readonly MenuItem[];
   /** Show the touch bubble at a client position, or hide it. */
@@ -200,7 +200,7 @@ export class TerminalPointer {
       const nearby = click && Math.abs(cell.col - click.cell.col) <= 1 && cell.row === click.cell.row;
       const count = nearby && event.timeStamp - click.time <= 450 ? (click.count % 3) + 1 : 1;
       this.#click = { cell, time: event.timeStamp, count };
-      // A double-click past the row's text selects nothing (`DoubleClickSelect`).
+      // A double-click past the row's text selects nothing.
       const blank = count === 2 && cell.col >= contentColumns(frame.lines[cell.row] ?? "", frame.cols);
       this.#selection = new Selection(frame, cell, count === 1 || blank ? "cell" : count === 2 ? "word" : "line");
       this.pane.schedule();

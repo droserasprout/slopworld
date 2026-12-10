@@ -4,7 +4,7 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ClientMessageSchema, EventSchema } from "../src/protocol/gen/slopworld_pb";
 import { cleaned, expect, type Page, test } from "./fixtures";
 
-// Terminal history while output streams (`TerminalHistory`): live rows rebuilt from row
+// Terminal history while output streams: live rows rebuilt from row
 // deltas match the daemon's complete frames, a reader scrolled up stays in history, and
 // every history row it is shown is the row that was at that place in the output.
 

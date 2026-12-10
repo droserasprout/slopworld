@@ -109,7 +109,7 @@ export interface MultiChoice {
 }
 
 /**
- * Several independent toggles behind one control (`UiSelector.MultiSelectRow`). The
+ * Several independent toggles behind one control. The
  * summary lists the checked labels, or "None"; Space toggles without closing.
  */
 export function MultiSelect(props: {
@@ -183,7 +183,7 @@ export function MultiSelect(props: {
   );
 }
 
-/** A labelled form row with the control right-aligned (`UiSelector.DrawRow`). */
+/** A labelled form row with the control right-aligned. */
 export function FormRow(props: {
   class?: string;
   label: string;
@@ -217,7 +217,7 @@ export interface Choice {
 }
 
 /**
- * A framed, scrolling checkbox list with optional group headings (`UiChoiceList`).
+ * A framed, scrolling checkbox list with optional group headings.
  * Adapters compute implicit and locked state; the list only reports changes.
  */
 export function ChoiceList(props: {
@@ -278,7 +278,7 @@ export interface Column<T> {
 }
 
 /**
- * A compact settings table (`UiTable`): fixed columns keep their width, flexible ones
+ * A compact settings table: fixed columns keep their width, flexible ones
  * share the rest, and when the table is narrow fixed columns shrink together.
  */
 export function Table<T>(props: {
@@ -323,7 +323,7 @@ export function Table<T>(props: {
 }
 
 /**
- * A dialog or page with a left tab rail, a body and a footer (`TabbedFormLayout`).
+ * A dialog or page with a left tab rail, a body and a footer.
  * The rail is a tablist: Up/Down move between tabs.
  */
 export function TabbedForm<K extends string>(props: {

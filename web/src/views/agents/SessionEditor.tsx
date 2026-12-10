@@ -252,7 +252,7 @@ function SessionForm(props: FormOptions & { initial: SessionDraft; worker: boole
       { value: "@custom", label: "Custom command" },
     ];
   };
-  // `EditSessionDialog.CommandNote`.
+  // The hint under the command line override.
   const commandNote = () => {
     const preset = selectedCommand();
     if (preset) {

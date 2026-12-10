@@ -6,7 +6,7 @@
 
 import type { MenuItem } from "./overlay";
 
-/** How long the pointer rests on a row before its submenu opens (`UiMenu.OpenDelay`). */
+/** How long the pointer rests on a row before its submenu opens. */
 export const SUBMENU_DELAY_MS = 180;
 const MENU_MIN_WIDTH = 160;
 
@@ -25,7 +25,7 @@ export interface MenuLevel {
   open: number;
   /** Screen y of the parent row this level hangs from (submenus only). */
   readonly anchorY: number;
-  /** Rebuilds this level from live state after a toggle (`UiSubmenu.Children`). */
+  /** Rebuilds this level from live state after a toggle. */
   readonly source?: () => readonly MenuItem[];
 }
 
@@ -297,7 +297,7 @@ export function placeRoot(
 }
 
 /**
- * A submenu beside its parent (`MenuPlacement.Place`). It prefers a side clear of the
+ * A submenu beside its parent. It prefers a side clear of the
  * screen edge and of every ancestor, even if it must narrow; when both sides are
  * clear or blocked, it takes the side with room for its width, else the roomier one.
  * Neighbouring menus share `seam` pixels of border.

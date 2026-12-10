@@ -94,7 +94,7 @@ export function taskRows(tasks: readonly Task[], filters: TaskFilters): TaskRows
   return { visible, incoming, outgoing, peer };
 }
 
-/** `12 tasks  ·  1 incoming  ·  3 sent  ·  2 between agents  ·  2 selected` (`TasksView.DrawHeader`). */
+/** `12 tasks  ·  1 incoming  ·  3 sent  ·  2 between agents  ·  2 selected`. */
 export function headerText(rows: TaskRows, total: number, filtering: boolean, selected: number): string {
   const count = filtering ? `${rows.visible.length} of ${total}` : String(total);
   return (

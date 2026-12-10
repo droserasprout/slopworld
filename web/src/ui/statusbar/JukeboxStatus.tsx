@@ -18,7 +18,7 @@ export function JukeboxStatus() {
   const active = () => playback().phase === "playing" || playback().phase === "starting";
   const action = () => (active() ? "Pause" : playback().phase === "gesture" ? "Click to start" : "Play");
   const label = () => playback().title || playback().label || "Jukebox";
-  // `JukeboxMenu.IconTip`: the song alone for the OST, else the source above it.
+  // The icon's tip: the song alone for the OST, else the source above it.
   const tip = () => {
     const { phase, title, label } = playback();
     if (phase !== "playing" || !title) return "Jukebox";

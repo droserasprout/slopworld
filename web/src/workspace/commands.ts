@@ -96,7 +96,7 @@ export function chordOf(e: KeyboardEvent): string | null {
 
 /**
  * A chord as people read it on buttons, menus and the key-binding page
- * (`ShortcutLabels`): compact names, not DOM key names.
+ *: compact names, not DOM key names.
  */
 export function shortcutLabel(chord: string): string {
   const short: Record<string, string> = { Escape: "Esc", PageUp: "PgUp", PageDown: "PgDn", Backquote: "`" };

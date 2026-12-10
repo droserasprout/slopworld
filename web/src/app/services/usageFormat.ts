@@ -20,7 +20,7 @@ export function shownPercent(window: UsageWindow, spent: boolean): number {
   return spent ? window.pct : left(window);
 }
 
-/** The short figure beside a row's icon (`UsageReadout.Count`). */
+/** The short figure beside a row's icon. */
 export function chipText(window: UsageWindow | undefined, spent: boolean): string {
   if (!window) return UNSAID;
   if (!isMoney(window)) return `${Math.round(shownPercent(window, spent))}%`;
@@ -30,7 +30,7 @@ export function chipText(window: UsageWindow | undefined, spent: boolean): strin
   return money(Math.max(0, window.limit - window.amount!));
 }
 
-/** The amount line for money windows (`UsageReadout.Detail` without the name). */
+/** The amount line for money windows, without the name. */
 export function amountText(window: UsageWindow, spent: boolean): string | undefined {
   if (!isMoney(window)) return undefined;
   const limit = window.limit !== undefined && window.limit >= 0 ? window.limit : undefined;
@@ -40,7 +40,7 @@ export function amountText(window: UsageWindow, spent: boolean): string | undefi
   return `${exact(Math.max(0, limit - window.amount!))} left of ${exact(limit)}`;
 }
 
-/** A countdown to a reset hours out does not need its seconds (`UsageReadout.Span`). */
+/** A countdown to a reset hours out does not need its seconds. */
 export function span(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
   if (s > 86_400) return `${Math.floor(s / 86_400)}d ${Math.floor((s % 86_400) / 3600)}h`;
@@ -102,7 +102,7 @@ export function rowProblem(snapshot: UsageSnapshot, row: UsageRow): string | und
   return undefined;
 }
 
-/** Plan and refresh age (`UsageReadout.TipText`); the chip's tooltip repeats them per row. */
+/** Plan and refresh age; the chip's tooltip repeats them per row. */
 export function statusLines(snapshot: UsageSnapshot, row: UsageRow, now: number): string[] {
   const lines: string[] = [];
   const problem = rowProblem(snapshot, row);

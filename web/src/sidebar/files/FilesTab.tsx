@@ -99,7 +99,7 @@ function FilesActions() {
   );
 }
 
-/** Loaded folders refresh this often while Files is open (`FilesStore.AutoRefreshSeconds`). */
+/** Loaded folders refresh this often while Files is open. */
 const POLL_MS = 2000;
 const INDENT = 11;
 
@@ -201,7 +201,7 @@ function StorageRoot(props: { scope: BrowseScope }) {
   );
 }
 
-/** Text files offer View and Edit, changed ones Diff; images offer View (`FilesBrowser.Acts`); SVG is both. */
+/** Text files offer View and Edit, changed ones Diff; images offer View; SVG is both. */
 function rowActs(app: ReturnType<typeof useApp>, target: FileTarget): RowAct[] {
   const name = baseName(target.path);
   if (isImage(name) && !isText(name)) return ["view"];
