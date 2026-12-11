@@ -256,7 +256,23 @@ async fn reading_on_reports_matches_polling_through_random_edits() {
             if kind == 9 {
                 drop(fs::remove_dir_all(root.join("moved")));
             }
-            let report = drain(&mut watches);
+            let mut report = drain(&mut watches);
+            // The kernel reports a removed folder once nothing holds it open, and dropping a
+            // listing closes it in the background.
+            for _ in 0..200 {
+                if watches
+                    .folders
+                    .keys()
+                    .all(|folder| Path::new(folder).is_dir())
+                {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                let late = drain(&mut watches);
+                report.armed.extend(late.armed);
+                report.changed.extend(late.changed);
+                report.lost.extend(late.lost);
+            }
             watched.extend(report.armed.iter().cloned());
             for path in &report.lost {
                 watched.remove(path);
