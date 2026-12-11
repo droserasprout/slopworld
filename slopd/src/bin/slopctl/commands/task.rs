@@ -37,7 +37,7 @@ pub(super) fn run_delegate(
     body: &str,
     card: Option<&str>,
 ) -> Result<(), String> {
-    let target = super::board::attachment_target(endpoint, session, card)?;
+    let target = super::board_resolve::attachment_target(endpoint, session, card)?;
     let v = request(
         endpoint,
         session,
@@ -47,7 +47,7 @@ pub(super) fn run_delegate(
     )?;
     emit(&v, json);
     print_wait_hint(&v, json);
-    super::board::attach_created(endpoint, session, target, &v)
+    super::board_resolve::attach_created(endpoint, session, target, &v)
 }
 
 pub(super) fn print_wait_hint(v: &Value, json: bool) {

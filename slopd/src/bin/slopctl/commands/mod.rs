@@ -3,6 +3,7 @@
 
 mod agent;
 mod board;
+mod board_resolve;
 mod board_text;
 pub(crate) use board::BoardArgs;
 mod common;

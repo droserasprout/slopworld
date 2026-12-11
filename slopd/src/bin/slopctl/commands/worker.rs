@@ -23,7 +23,7 @@ pub(crate) fn run_spawn(
     json: bool,
     args: &SpawnArgs,
 ) -> Result<(), String> {
-    let target = super::board::attachment_target(endpoint, session, args.card.as_deref())?;
+    let target = super::board_resolve::attachment_target(endpoint, session, args.card.as_deref())?;
     let v = request(
         endpoint,
         session,
@@ -40,5 +40,5 @@ pub(crate) fn run_spawn(
     )?;
     emit(&v, json);
     print_wait_hint(&v, json);
-    super::board::attach_created(endpoint, session, target, &v)
+    super::board_resolve::attach_created(endpoint, session, target, &v)
 }
