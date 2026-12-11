@@ -25,6 +25,8 @@ struct Preferences {
 pub(crate) struct Store {
     path: PathBuf,
     accepted: Mutex<Option<Preferences>>,
+    /// Held across a whole save, so `accepted` is never locked during the disk write.
+    saving: Mutex<()>,
     events: EventPublisher,
 }
 
@@ -40,6 +42,7 @@ impl Store {
         Self {
             path,
             accepted: Mutex::new(None),
+            saving: Mutex::new(()),
             events,
         }
     }
@@ -75,15 +78,19 @@ impl Store {
         self.with_accepted(|accepted| Ok(accepted.view(device)))
     }
 
-    fn commit(&self, accepted: &mut Preferences, next: Preferences) -> Result<(), SaveError> {
+    /// The caller holds `saving`.
+    fn commit(&self, next: Preferences) -> Result<(), SaveError> {
         let encoded =
             serde_json::to_string(&next).map_err(|error| SaveError::Storage(error.into()))?;
         crate::paths::write_atomic(&self.path, &encoded, Some(0o600))
             .map_err(SaveError::Storage)?;
-        *accepted = next;
-        self.events.emit(Event::ClientPreferencesChanged {
-            revision: accepted.revision,
-        });
+        let revision = next.revision;
+        self.with_accepted(|accepted| {
+            *accepted = next;
+            Ok(())
+        })?;
+        self.events
+            .emit(Event::ClientPreferencesChanged { revision });
         Ok(())
     }
 
@@ -95,35 +102,38 @@ impl Store {
         validate_device(device)?;
         let shared = parse_document(update.shared_json.as_deref())?;
         let overlay = parse_document(update.device_json.as_deref())?;
-        self.with_accepted(|accepted| {
-            if Some(accepted.revision) != update.expected_revision {
-                return Err(SaveError::Conflict);
-            }
+        let _saving = self.saving.lock().map_err(|_poisoned| {
+            SaveError::Storage(anyhow::anyhow!("client preferences lock poisoned"))
+        })?;
+        let accepted = self.with_accepted(|accepted| Ok(accepted.clone()))?;
+        if Some(accepted.revision) != update.expected_revision {
+            return Err(SaveError::Conflict);
+        }
 
-            let mut next = accepted.clone();
-            if let Some(shared) = shared {
-                next.shared = shared;
+        let mut next = accepted.clone();
+        if let Some(shared) = shared {
+            next.shared = shared;
+        }
+        let wrote_overlay = overlay.as_ref().is_some_and(|overlay| !overlay.is_empty());
+        if let Some(overlay) = overlay {
+            if overlay.is_empty() {
+                next.devices.remove(device);
+                next.device_written.remove(device);
+            } else {
+                next.devices.insert(device.to_owned(), overlay);
             }
-            let wrote_overlay = overlay.as_ref().is_some_and(|overlay| !overlay.is_empty());
-            if let Some(overlay) = overlay {
-                if overlay.is_empty() {
-                    next.devices.remove(device);
-                    next.device_written.remove(device);
-                } else {
-                    next.devices.insert(device.to_owned(), overlay);
-                }
-            }
-            if next.shared == accepted.shared && next.devices == accepted.devices {
-                return Ok(accepted.view(device));
-            }
-            next.revision = next_revision(accepted.revision)?;
-            if wrote_overlay {
-                next.device_written.insert(device.to_owned(), next.revision);
-            }
-            next.evict_stale_devices(device);
-            self.commit(accepted, next)?;
-            Ok(accepted.view(device))
-        })
+        }
+        if next.shared == accepted.shared && next.devices == accepted.devices {
+            return Ok(accepted.view(device));
+        }
+        next.revision = next_revision(accepted.revision)?;
+        if wrote_overlay {
+            next.device_written.insert(device.to_owned(), next.revision);
+        }
+        next.evict_stale_devices(device);
+        let view = next.view(device);
+        self.commit(next)?;
+        Ok(view)
     }
 }
 

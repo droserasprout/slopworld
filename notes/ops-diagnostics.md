@@ -23,9 +23,10 @@ The browser client keeps its own wall times beside these phases
 `localStorage["slopworld.requestTiming"] = "1"`. Read them with `slopRequests.summary()`. A
 large client-minus-server gap means network or browser connection queueing, not daemon work.
 
-Exclusive session holds of half a second or more log at info under `slopd::boundary`
-with their owner (call site, or the owned operation's type). Every scoped request waits
-behind them, so check these lines first when scoped reads stall but `app` time is small.
+Session holds of half a second or more log at info under `slopd::boundary`
+with `shared` and their owner (call site, or the owned operation's type). Every scoped
+request waits behind an exclusive hold, and behind a shared one once an exclusive caller
+queues, so check these lines first when scoped reads stall but `app` time is small.
 The unit gives `slopd` `CPUWeight=400` against the tmux service's default, which holds
 every agent. Weights only apply under CPU pressure (`/proc/pressure/cpu`).
 

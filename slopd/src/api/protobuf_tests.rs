@@ -120,9 +120,16 @@ async fn root_tool_routes_run_outside_the_exclusive_session_boundary() {
         ..Default::default()
     }
     .encode_to_vec();
+    let file = wire::FileReq {
+        path: repo.path().to_string_lossy().into_owned().into(),
+        name: Some("new.txt".into()),
+        kind: Some("file".into()),
+    }
+    .encode_to_vec();
     for (request, body) in [
         (Request::post("/api/git/patch"), patch),
         (Request::put("/api/client/preferences/laptop"), preferences),
+        (Request::post("/api/files"), file),
     ] {
         let request = request
             .header(header::CONTENT_TYPE, CONTENT_TYPE)

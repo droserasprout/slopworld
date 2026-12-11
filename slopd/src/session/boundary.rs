@@ -59,20 +59,22 @@ async fn lock_wait<F: Future>(acquire: F) -> F::Output {
     crate::request_timing::measure(crate::request_timing::Phase::Lock, acquire).await
 }
 
-/// Exclusive holds longer than this stall every scoped request; log them with their owner.
+/// Exclusive holds longer than this stall every scoped request, and shared ones do as soon
+/// as an exclusive caller queues; log both with their owner.
 const LONG_HOLD: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// Name the owner of a long exclusive hold. Nested callers that inherited the guard are not
 /// reported; the outermost acquisition covers them. A hold includes time the owner spent
 /// waiting on other locks or I/O, which is usually the reason it is long.
-fn report_long_hold(held: std::time::Instant, owner: impl std::fmt::Display) {
+fn report_long_hold(held: std::time::Instant, shared: bool, owner: impl std::fmt::Display) {
     let elapsed = held.elapsed();
     if elapsed >= LONG_HOLD {
         tracing::info!(
             target: "slopd::boundary",
             held_ms = crate::clock::duration_us(elapsed) / 1000,
             %owner,
-            "long exclusive session hold"
+            shared,
+            "long session hold"
         );
     }
 }
@@ -158,7 +160,10 @@ impl SessionRuntime {
             return operation.await;
         }
         let guard = Arc::new(lock_wait(self.session_boundary.clone().read_owned()).await);
-        READ_OWNER.scope((owner, guard), operation).await
+        let held = std::time::Instant::now();
+        let output = READ_OWNER.scope((owner, guard), operation).await;
+        report_long_hold(held, true, std::any::type_name::<F>());
+        output
     }
 
     /// Keep a shared operation and its resource guards alive across requester
@@ -184,9 +189,13 @@ impl SessionRuntime {
             Some(guard) => guard,
             None => Arc::new(lock_wait(self.session_boundary.clone().read_owned()).await),
         };
-        tokio::spawn(READ_OWNER.scope((owner, guard), carry_request_context(owner, operation)))
-            .await
-            .expect("owned shared operation panicked")
+        let held = std::time::Instant::now();
+        let output =
+            tokio::spawn(READ_OWNER.scope((owner, guard), carry_request_context(owner, operation)))
+                .await
+                .expect("owned shared operation panicked");
+        report_long_hold(held, true, std::any::type_name::<F>());
+        output
     }
 
     /// Transfer a prepared operation and its exclusive guard to an owned task.
@@ -223,7 +232,7 @@ impl SessionRuntime {
             tokio::spawn(OWNER.scope((owner, guard), carry_request_context(owner, operation)))
                 .await
                 .expect("owned session operation panicked");
-        report_long_hold(held, std::any::type_name::<F>());
+        report_long_hold(held, false, std::any::type_name::<F>());
         output
     }
 
@@ -277,7 +286,7 @@ impl SessionRuntime {
             let guard = Arc::new(lock_wait(self.session_boundary.clone().write_owned()).await);
             let held = std::time::Instant::now();
             let output = OWNER.scope((owner, guard), operation).await;
-            report_long_hold(held, caller);
+            report_long_hold(held, false, caller);
             output
         }
     }

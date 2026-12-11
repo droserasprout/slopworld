@@ -185,19 +185,13 @@ fn root_routes(m: App) -> Router<App> {
             routes::READ,
             get(read_file).layer(middleware::from_fn(gzip_remote)),
         )
-        .route(routes::SAVE_TEXT, axum::routing::put(save_text))
         .route(routes::FILE_STAT, get(file_stat))
         .route(routes::IMAGE, get(read_image))
-        .route(
-            routes::FILES,
-            post(create_file).put(rename_file).delete(remove_file),
-        )
         .route(routes::FIND_FILES, get(find_files))
         .route(
             routes::SEARCH,
             get(search).layer(middleware::from_fn(gzip_remote)),
         )
-        .route(routes::GIT, get(git_status).post(git_mutation))
         .route(
             routes::FONT_CATALOG,
             get(font_catalog).layer(Extension(fonts.clone())),
@@ -210,7 +204,7 @@ fn root_routes(m: App) -> Router<App> {
 }
 
 fn root_io_routes(m: App) -> Router<App> {
-    // Host-tool reads, host-tool mutations and state deletion never change session identity,
+    // File edits, Git, host tools and state deletion never change session identity,
     // so they skip the session boundary; state deletion takes it only to detach entries.
     // App profiles are files agents mount, not session identity. Client preferences have their
     // own lock and revision check.
@@ -218,6 +212,12 @@ fn root_io_routes(m: App) -> Router<App> {
     Router::new()
         .route(routes::STATE_TRASH, delete(empty_trash))
         .route(routes::STATE_ITEM, delete(delete_stored_state))
+        .route(routes::SAVE_TEXT, put(save_text))
+        .route(
+            routes::FILES,
+            post(create_file).put(rename_file).delete(remove_file),
+        )
+        .route(routes::GIT, get(git_status).post(git_mutation))
         .route(routes::FILE_ACTION, post(file_action))
         .route(
             routes::GIT_PATCH,

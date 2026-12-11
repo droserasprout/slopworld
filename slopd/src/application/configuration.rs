@@ -144,6 +144,11 @@ impl Configuration {
         if self.sessions.session_request_active() || self.sessions.session_read_operation_active() {
             return false;
         }
+        // Nothing to accept: do not queue an exclusive waiter, which the fair boundary
+        // puts ahead of every later read. Maintenance asks every two seconds.
+        if self.workspace.configuration.library_is_current() {
+            return false;
+        }
         let manager = self.clone();
         // A request waiting for this reload sees it as its `reload` phase.
         let reload = self.sessions.owned_session_operation(async move {
@@ -169,9 +174,7 @@ impl Configuration {
         crate::request_timing::measure(crate::request_timing::Phase::Reload, reload).await
     }
     pub(crate) async fn reload_if_stale(&self) {
-        if !self.workspace.configuration.library_is_current() {
-            self.reload_if_changed().await;
-        }
+        self.reload_if_changed().await;
     }
     /// Reconcile only after releasing the persistence gate, then publish accepted views.
     async fn finish_config_change(&self) {

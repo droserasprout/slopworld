@@ -16,6 +16,28 @@ async fn reload_inside_a_shared_socket_operation_defers_instead_of_panicking() {
 }
 
 #[tokio::test]
+async fn an_unneeded_reload_does_not_queue_behind_a_shared_operation() {
+    let manager = test_manager(Config::default());
+    // Accept the revision on disk first.
+    manager.configuration().reload_if_changed().await;
+    let (release, wait) = tokio::sync::oneshot::channel::<()>();
+    let read = manager.session_read_operation(async { wait.await.unwrap() });
+    tokio::pin!(read);
+    assert!(futures::poll!(read.as_mut()).is_pending());
+
+    // An exclusive waiter here would stall every read that arrives after it.
+    let reloaded = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        manager.configuration().reload_if_changed(),
+    )
+    .await
+    .expect("an unneeded reload waited for the exclusive boundary");
+    assert!(!reloaded);
+    release.send(()).unwrap();
+    read.await;
+}
+
+#[tokio::test]
 async fn settings_cannot_clear_root_authority_or_change_accepted_state_on_failure() {
     let manager = test_manager(Config::default());
     let before = std::fs::read_to_string(manager.cfg_path()).unwrap();
