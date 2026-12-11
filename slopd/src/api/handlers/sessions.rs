@@ -92,7 +92,7 @@ pub(crate) async fn create(
     Proto(value): Proto<wire::SessionConfig>,
 ) -> ApiResult<wire::Ack> {
     super::guard_create(&cap)?;
-    let s = crate::api::parse_session(domain(value)?)?;
+    let s = domain::<crate::config::SessionCfg>(value)?;
     super::ack_result(SessionEdits::new(&m).add(s).await)
 }
 
@@ -103,7 +103,7 @@ pub(crate) async fn update(
     Proto(value): Proto<wire::SessionConfig>,
 ) -> ApiResult<wire::Ack> {
     super::guard_root(&cap)?;
-    let s = crate::api::parse_session(domain(value)?)?;
+    let s = domain::<crate::config::SessionCfg>(value)?;
     super::ack_result(SessionEdits::new(&m).update(&name, s).await)
 }
 

@@ -94,7 +94,7 @@ pub(crate) async fn save_template(
     // session-capture form below remains intentionally small for the existing agent editor.
     let value: serde_json::Value = domain(value)?;
     if value.get("defaults").is_some() {
-        let template = crate::api::parse_template(domain(value)?)?;
+        let template = domain::<crate::agent_templates::AgentTemplate>(value)?;
         if template.version != 0 {
             return Err(err(
                 StatusCode::BAD_REQUEST,
@@ -133,7 +133,7 @@ pub(crate) async fn replace_template(
     Path(name): Path<String>,
     Proto(value): Proto<wire::AgentTemplate>,
 ) -> ApiResult<wire::TemplateResult> {
-    let template = crate::api::parse_template(domain(value)?)?;
+    let template = domain::<crate::agent_templates::AgentTemplate>(value)?;
     if template.version == 0 {
         return Err(err(
             StatusCode::BAD_REQUEST,
@@ -173,7 +173,10 @@ pub(crate) async fn create_from_template(
     Proto(req): Proto<wire::CreateAgentTemplateReq>,
 ) -> ApiResult<wire::SessionResult> {
     let req: CreateAgentTemplateReq = domain(req)?;
-    let overrides = req.overrides.map(crate::api::parse_session).transpose()?;
+    let overrides = req
+        .overrides
+        .map(domain::<crate::config::SessionCfg>)
+        .transpose()?;
     let session = crate::application::TemplateOperations::new(&m)
         .create_from_agent_template(&template, req.name, req.project, overrides, req.start)
         .await

@@ -32,17 +32,17 @@ pub(crate) async fn settings_preview(
     let requested_session = req
         .session
         .clone()
-        .map(crate::api::parse_session)
+        .map(domain::<crate::config::SessionCfg>)
         .transpose()?;
     let requested_project = req
         .project
         .clone()
-        .map(crate::api::parse_project)
+        .map(domain::<crate::config::ProjectCfg>)
         .transpose()?;
     let requested_template = req
         .template
         .clone()
-        .map(crate::api::parse_template)
+        .map(domain::<crate::agent_templates::AgentTemplate>)
         .transpose()?;
     let previous = if req.existing.is_empty() {
         None

@@ -39,7 +39,7 @@ pub(crate) async fn create_project(
     State(m): State<App>,
     Proto(value): Proto<wire::Project>,
 ) -> ApiResult<wire::Ack> {
-    let p = crate::api::parse_project(domain(value)?)?;
+    let p = domain::<crate::config::ProjectCfg>(value)?;
     super::ack_result(Projects::new(&m).add_project(p).await)
 }
 
@@ -59,7 +59,7 @@ pub(crate) async fn update_project(
     Path(name): Path<String>,
     Proto(value): Proto<wire::Project>,
 ) -> ApiResult<wire::Ack> {
-    let p = crate::api::parse_project(domain(value)?)?;
+    let p = domain::<crate::config::ProjectCfg>(value)?;
     super::ack_result(Projects::new(&m).update_project(&name, p).await)
 }
 

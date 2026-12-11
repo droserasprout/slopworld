@@ -169,20 +169,7 @@ pub(crate) async fn spawn_worker(
     headers: HeaderMap,
     Proto(value): Proto<wire::SpawnWorkerReq>,
 ) -> ApiResult<wire::WorkerResult> {
-    let q: SpawnWorkerReq = super::super::parse_owned(
-        domain(value)?,
-        &[
-            "name",
-            "project",
-            "template",
-            "body",
-            "durable",
-            "worktree",
-            "new_worktree",
-            "base",
-            "worktree_name",
-        ],
-    )?;
+    let q: SpawnWorkerReq = domain(value)?;
     let from = task_principal(&cap, &headers)?;
     let generation = generation.map(|g| g.0.0);
     let new_worktree = q.new_worktree;
