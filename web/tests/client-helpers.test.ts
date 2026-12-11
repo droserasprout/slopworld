@@ -87,18 +87,15 @@ describe("project filter menu", () => {
       ["All projects", true],
       ["alpha (unavailable)", true],
       ["zeta", true],
-      ["No project", true],
     ]);
     items()[0]!.run!();
-    expect(ticks().map(([, checked]) => checked)).toEqual([false, false, false, false]);
+    expect(ticks().map(([, checked]) => checked)).toEqual([false, false, false]);
     filter.set(["2"]);
-    expect(ticks().map(([, checked]) => checked)).toEqual([false, false, true, false]);
+    expect(ticks().map(([, checked]) => checked)).toEqual([false, false, true]);
     items()[0]!.run!();
     expect(filter.get()).toBeNull();
     items()[1]!.run!();
     expect(projects.toggleProject).toHaveBeenLastCalledWith("1");
-    items()[3]!.run!();
-    expect(projects.toggleProject).toHaveBeenLastCalledWith("");
   });
 });
 

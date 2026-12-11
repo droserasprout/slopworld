@@ -2,7 +2,7 @@ import { create, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { checkoutPath, FilesService } from "../src/app/services/files";
 import type { PreferenceLayer } from "../src/app/services/preferences";
-import { NO_PROJECT, ProjectsService } from "../src/app/services/projects";
+import { ProjectsService } from "../src/app/services/projects";
 import { SearchService } from "../src/app/services/search";
 import { Hub } from "../src/hub/hub";
 import { Value } from "../src/hub/value";
@@ -191,7 +191,7 @@ describe("shared checkout browsing", () => {
     expect(projects.selected.get()).toEqual([main, topic]);
 
     projects.setProjectFilter([]);
-    expect(projects.projectVisibility()("")).toBe(false);
+    expect(projects.projectVisibility()("")).toBe(true);
     files.reveal({ scope: topic!, path: "src/main.rs" });
     expect(projects.projectFilter.get()).toEqual(["project-id"]);
     expect(projects.selected.get()).toEqual([main, topic]);
@@ -218,10 +218,8 @@ describe("shared checkout browsing", () => {
 
     projects.toggleProject("project-id");
     expect(order()).toEqual(["loose", "temporary"]);
-    projects.toggleProject(NO_PROJECT);
-    expect(order()).toEqual([]);
     projects.toggleProject("project-id");
-    expect(order()).toEqual(["scoped"]);
+    expect(order()).toEqual(["loose", "temporary", "scoped"]);
   });
 
   it("requires a current catalog before expanding All into individual project IDs", async () => {
@@ -238,13 +236,13 @@ describe("shared checkout browsing", () => {
         await tick();
       }
       expect(projects.hasCurrentCatalog()).toBe(false);
-      projects.toggleProject(NO_PROJECT);
+      projects.toggleProject("project-id");
       expect(projects.projectFilter.get()).toBeNull();
       pending.resolve(reply);
       await tick();
       expect(projects.hasCurrentCatalog()).toBe(true);
-      projects.toggleProject(NO_PROJECT);
-      expect(projects.projectFilter.get()).toEqual(["project-id"]);
+      projects.toggleProject("project-id");
+      expect(projects.projectFilter.get()).toEqual([]);
       projects.setProjectFilter(null);
     }
   });

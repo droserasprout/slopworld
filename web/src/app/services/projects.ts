@@ -8,13 +8,14 @@ import type { RequestOf } from "../../protocol/rpc";
 import { describeError } from "../../protocol/wire";
 import type { PreferencesService } from "./preferences";
 
-// The empty project ID represents loose sessions. Null includes future projects;
-// an empty array deliberately hides every project and loose session.
-export const NO_PROJECT = "";
+// The filter lists project IDs. Null includes future projects; an empty array hides every
+// project. Loose sessions and temporary Library projects always show.
 const projectFilterKey = "sidebarProjects";
 
 function readProjectFilter(value: unknown): readonly string[] | null {
-  return Array.isArray(value) && value.every((id) => typeof id === "string") ? value : null;
+  if (!Array.isArray(value) || !value.every((id) => typeof id === "string")) return null;
+  // Filters saved before loose sessions were always shown carry "" for them.
+  return value.filter((id) => id);
 }
 
 export interface BrowseScope {
@@ -129,10 +130,8 @@ export class ProjectsService {
   toggleProject(id: string): void {
     if (!this.hasCurrentCatalog()) return;
     const visible = new Set(
-      this.projectFilter.get() ?? [
-        NO_PROJECT,
-        ...(this.catalog.value.get() ?? []).flatMap(({ project }) => (project.id ? [project.id] : [])),
-      ],
+      this.projectFilter.get() ??
+        (this.catalog.value.get() ?? []).flatMap(({ project }) => (project.id ? [project.id] : [])),
     );
     if (!visible.delete(id)) visible.add(id);
     this.setProjectFilter([...visible]);
@@ -145,14 +144,14 @@ export class ProjectsService {
     const ids = new Map(catalog?.map(({ project }) => [project.name, project.id]));
     const visible = new Set(filter);
     return (name, ephemeral = false) => {
-      if (!name) return visible.has(NO_PROJECT);
+      if (!name) return true;
       const id = ids.get(name);
       // Temporary Library projects have a display name but no configured project ID.
-      return id ? visible.has(id) : ephemeral && catalog !== null && visible.has(NO_PROJECT);
+      return id ? visible.has(id) : ephemeral && catalog !== null;
     };
   }
 
-  /** Whether a project passes the project filter (by ID; "" is loose sessions). */
+  /** Whether a project passes the project filter, by ID. */
   passes(projectId: string): boolean {
     const filter = this.projectFilter.get();
     return filter === null || filter.includes(projectId);
