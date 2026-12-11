@@ -37,6 +37,11 @@ generate-client-attributions:
 generate-check-protocol:
     uv run --locked python -m tools.protocol.api_contract --check
 
+# Check the generated API routes page without changing the checkout
+[group('generate')]
+generate-check-api-docs:
+    uv run --locked python -m tools.docs.api_docs --check
+
 # Generate Bash, Zsh and Fish completions from the CLI command trees
 [group('generate')]
 generate-completions: daemon-build

@@ -1,8 +1,11 @@
 """Keep route discovery failures visible when router structure changes."""
 
+from pathlib import Path
+
 import pytest
 
 from tools import ROOT
+from tools.docs import api_docs
 from tools.docs.api_docs import api_routes
 
 
@@ -32,3 +35,23 @@ def test_route_families_retain_explicit_access_labels(family: str, scope: str) -
     )
     assert len(routes) == 1
     assert routes[0].scope == scope
+
+
+def test_check_reports_a_stale_page_without_rewriting_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    page = tmp_path / 'api-routes.md'
+    monkeypatch.setattr(api_docs, 'ROOT', tmp_path)
+    monkeypatch.setattr(api_docs, 'OUTPUT', page)
+    monkeypatch.setattr(api_docs, 'render', lambda: 'current')
+    with pytest.raises(SystemExit, match='1'):
+        api_docs.main(['--check'])
+    assert not page.exists()
+    page.write_text('stale')
+    with pytest.raises(SystemExit, match='1'):
+        api_docs.main(['--check'])
+    assert page.read_text() == 'stale'
+    assert 'run just generate-api-docs' in capsys.readouterr().err
+    api_docs.main([])
+    assert page.read_text() == 'current'
+    api_docs.main(['--check'])

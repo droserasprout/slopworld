@@ -341,8 +341,10 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         ):
             with self.subTest(command=command):
                 result = self.run_recipe('--dry-run', *command)
+                # A generator's --check mode only compares.
+                commands = [line for line in result.stderr.splitlines() if not line.endswith(' --check')]
                 for generator in generators:
-                    self.assertNotIn(generator, result.stderr)
+                    self.assertNotIn(generator, '\n'.join(commands))
                 for line in result.stderr.splitlines():
                     if 'tools.protocol.api_contract' in line:
                         self.assertTrue(line.endswith('--check'), line)

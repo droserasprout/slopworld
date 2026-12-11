@@ -1,7 +1,8 @@
-"""Generate the public route index from the router and shared wire contract."""
+"""Generate or check the public route index from the router and shared wire contract."""
 
 from __future__ import annotations
 
+import argparse
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -223,9 +224,16 @@ def render() -> str:
     return '\n'.join(lines) + '\n'
 
 
-def main() -> None:
-    OUTPUT.write_text(render(), encoding='utf-8')
-    print(OUTPUT)
+def main(args: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check', action='store_true', help='compare the output without modifying the checkout')
+    options = parser.parse_args(args)
+    content = render()
+    if not options.check:
+        OUTPUT.write_text(content, encoding='utf-8')
+        print(OUTPUT)
+    elif not OUTPUT.is_file() or OUTPUT.read_text(encoding='utf-8') != content:
+        parser.exit(1, f'stale {OUTPUT.relative_to(ROOT)}; run just generate-api-docs\n')
 
 
 if __name__ == '__main__':
