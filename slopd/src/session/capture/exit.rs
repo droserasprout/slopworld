@@ -72,7 +72,7 @@ impl SessionRuntime {
             // Most disconnects leave the pane running. Inspection and reattachment
             // (up to the tmux attach timeout) must not stall every other request.
             let ended = self
-                .session_read_operation(self.inspect_reader_end(&name, &token))
+                .session_read_operation(Box::pin(self.inspect_reader_end(&name, &token)))
                 .await;
             if let ReaderEnd::Exited(reason) = ended {
                 self.session_operation(self.retire_exited_reader(&name, &token, reason))
