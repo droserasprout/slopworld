@@ -650,4 +650,45 @@ describe("Library", () => {
     release();
     hub.stop();
   });
+  it("rereads timers only while the page is shown", async () => {
+    vi.useFakeTimers();
+    try {
+      const page = new ManualVisibility(true);
+      let reads = 0;
+      const transport: Transport = {
+        kind: "browser",
+        async http(_method, url) {
+          if (url === "/api/health" || url === "/api/sessions") return new Uint8Array();
+          reads++;
+          return toBinary(
+            LibraryReplySchema,
+            create(LibraryReplySchema, { library: [{ name: "nightly", kind: "timer" }] }),
+          );
+        },
+        async connect(): Promise<DaemonSocket> {
+          return { send() {}, close() {} };
+        },
+      };
+      const hub = new Hub(transport, undefined, page);
+      hub.start();
+      await Promise.resolve();
+      const service = new LibraryService(hub);
+      const release = service.watch();
+      await vi.advanceTimersByTimeAsync(0);
+      const first = reads;
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(reads).toBe(first);
+      page.set(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads).toBe(first + 1);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(reads).toBe(first + 2);
+      release();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(reads).toBe(first + 2);
+      hub.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

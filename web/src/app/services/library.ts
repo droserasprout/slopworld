@@ -1,6 +1,7 @@
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
 import { Value } from "../../hub/value";
+import { documentVisibility, visiblePoll } from "../../platform/pageVisibility";
 import type { LibraryItem, LibraryReply } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { requireConnection } from "./connection";
@@ -10,7 +11,7 @@ export class LibraryService {
   readonly temporaryRoot: Resource<string>;
   readonly busy = new Value(false);
   #readers = 0;
-  #poll: ReturnType<typeof setInterval> | undefined;
+  #stopPoll: (() => void) | undefined;
 
   constructor(readonly hub: Hub) {
     // A push carries the same list as a read (`Services::library`), so it applies directly.
@@ -28,7 +29,8 @@ export class LibraryService {
   watch(): () => void {
     const release = this.items.retain();
     if (this.#readers++ === 0) {
-      this.#poll = setInterval(() => {
+      // Pushes carry timer changes; this only catches a missed one, so a hidden page skips it.
+      this.#stopPoll = visiblePoll(this.hub.page ?? documentVisibility, 5000, () => {
         if (
           !this.busy.get() &&
           !this.items.loading.get() &&
@@ -36,14 +38,14 @@ export class LibraryService {
         ) {
           void this.items.refresh();
         }
-      }, 5000);
+      });
     }
     let released = false;
     return () => {
       if (released) return;
       released = true;
       release();
-      if (--this.#readers === 0) clearInterval(this.#poll);
+      if (--this.#readers === 0) this.#stopPoll?.();
     };
   }
 
