@@ -321,7 +321,7 @@ export function projectSummary(project: Project): string {
   const primary = (mount: Mount) =>
     !!dir && normal(mount.from) === dir && (normal(mount.to) === dir || normal(mount.to) === "");
   const extras = project.mounts.filter((mount) => !primary(mount)).length;
-  return [project.temp ? "temporary" : "", extras === 0 ? "no extra mounts" : `${extras} shared mounts`]
+  return [project.temp ? "temporary" : "", extras === 0 ? "no extra mounts" : `${extras} shared mount${extras === 1 ? "" : "s"}`]
     .filter(Boolean)
     .join(", ");
 }

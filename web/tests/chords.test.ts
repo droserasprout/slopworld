@@ -48,6 +48,28 @@ describe("key chords", () => {
   });
 });
 
+describe("the plus key", () => {
+  it.each([
+    ["Ctrl++", "Ctrl++"],
+    ["shift+ctrl + +", "Ctrl+Shift++"],
+    ["+", "+"],
+  ])("%s is a chord of its own", (typed, chord) => {
+    expect(normalizeChord(typed)).toBe(chord);
+    expect(shortcutLabel(typed)).toBe(chord);
+  });
+
+  it("does not turn an unfinished chord into one", () => {
+    expect(normalizeChord("Ctrl+")).toBe("Ctrl");
+  });
+
+  it("runs a command bound to it on the keypad", () => {
+    const registry = new CommandRegistry();
+    registry.register({ id: "zoom", title: "Zoom", keys: ["Ctrl++"], run: () => {} });
+    const press = { key: "+", code: "NumpadAdd", ctrlKey: true } as KeyboardEvent;
+    expect(registry.resolve(chordOf(press)!)?.id).toBe("zoom");
+  });
+});
+
 describe("command registry", () => {
   const command = (id: string, extra: Partial<Command> = {}): Command => ({ id, title: id, run: vi.fn(), ...extra });
 

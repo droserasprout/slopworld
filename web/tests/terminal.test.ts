@@ -71,6 +71,10 @@ describe("selection and links", () => {
     const plain = frame(["(https://example.org/a)."], { cols: 30 });
     expect(linkAt(plain, { col: 12, row: 0 })).toMatchObject({ href: "https://example.org/a" });
     expect(linkAt(plain, { col: 22, row: 0 })).toBeUndefined();
+    const sentence = frame(["(see https://example.org/a.)."], { cols: 30 });
+    expect(linkAt(sentence, { col: 12, row: 0 })).toMatchObject({ href: "https://example.org/a" });
+    const balanced = frame(["https://example.org/a_(b)"], { cols: 30 });
+    expect(linkAt(balanced, { col: 12, row: 0 })).toMatchObject({ href: "https://example.org/a_(b)" });
     expect(linkAt(frame(["\x1b]8;;javascript:alert(1)\x07link"]), { col: 0, row: 0 })).toBeUndefined();
   });
 

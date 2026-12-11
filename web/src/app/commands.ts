@@ -240,8 +240,11 @@ export function workspaceCommands(app: AppContext): Command[] {
       title: "Next Working Session",
       category: "Navigation",
       run: () => {
-        const working = sessions().find((s) => visibleAgentState(s) === "working");
-        if (working) workspace.show("terminal", { session: working.name });
+        const working = sessions()
+          .filter((s) => visibleAgentState(s) === "working")
+          .map(({ name }) => name);
+        const next = working[(working.indexOf(currentSession() ?? "") + 1) % working.length];
+        if (next) workspace.show("terminal", { session: next });
       },
     },
   ];

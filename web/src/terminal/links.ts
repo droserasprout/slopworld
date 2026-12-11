@@ -38,6 +38,17 @@ function urlLink(href: string): string | undefined {
 }
 
 function trimUrl(text: string): string {
+  let result = text;
+  let before: string;
+  // A stripped bracket can uncover more punctuation: "(see https://a.example/b.)".
+  do {
+    before = result;
+    result = trimUrlEnd(result);
+  } while (result !== before);
+  return result;
+}
+
+function trimUrlEnd(text: string): string {
   let result = text.replace(/[.,;:!?]+$/u, "");
   for (const [open, close] of [
     ["(", ")"],

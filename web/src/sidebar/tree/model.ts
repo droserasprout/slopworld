@@ -9,7 +9,7 @@
 import type { Services } from "../../app/services";
 import { Value } from "../../hub/value";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
-import { findView } from "../../workspace/layout";
+import { findView, type PaneRef } from "../../workspace/layout";
 import type { Workspace } from "../../workspace/workspace";
 import { matchesStatus, parseAgentStatus } from "../agents/agentModel";
 import { foldedIds, setFolded } from "./folds";
@@ -26,6 +26,9 @@ function statusFilter(device: Readonly<Record<string, unknown>>): (session: Sess
   const mask = parseAgentStatus(device.sidebarAgentStatus);
   return (session) => matchesStatus(mask, session);
 }
+
+/** Pinning a pane does not change what it shows. */
+const visitKey = ({ id, view, props }: PaneRef) => JSON.stringify([id, view, { ...props, pinned: undefined }]);
 
 export class Navigation {
   #session: string | undefined;
@@ -63,6 +66,8 @@ export class SidebarModel {
   readonly agentTree: Value<readonly TreeNode[]>;
   #files: ReadonlySet<string>;
   #restoring = false;
+  /** The pane and contents last visited. */
+  #visited = "";
 
   constructor(
     private readonly services: Services,
@@ -81,6 +86,12 @@ export class SidebarModel {
     workspace.focused.subscribe(() => {
       this.#rememberFocus();
       this.#visitFocused();
+    });
+    // A view shown in the pane that already has focus.
+    workspace.focusRequest.subscribe(() => {
+      this.#rememberFocus();
+      const pane = workspace.focusedPane();
+      if (pane && visitKey(pane) !== this.#visited) this.#visitFocused();
     });
     workspace.layout.subscribe(() => this.#followOpenFiles());
     const visitTab = () => {
@@ -132,9 +143,9 @@ export class SidebarModel {
   }
 
   #visitFocused(): void {
-    if (this.#restoring) return;
     const pane = this.workspace.focusedPane();
-    if (!pane) return;
+    this.#visited = pane ? visitKey(pane) : "";
+    if (this.#restoring || !pane) return;
     const tab = this.tabOf(pane.view, pane.props);
     if (!tab) return;
     this.history.visit({ tab, view: pane.view, props: { ...pane.props } });

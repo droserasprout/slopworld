@@ -21,16 +21,23 @@ export interface FuzzyMatch {
   readonly hits: readonly number[];
 }
 
+/** Lower case, keeping every position: some characters ("İ") have a longer lower case. */
+function lowerUnits(text: string): string {
+  const lower = text.toLowerCase();
+  if (lower.length === text.length) return lower;
+  return Array.from(text, (ch) => (ch.toLowerCase().length === ch.length ? ch.toLowerCase() : ch)).join("");
+}
+
 /** Null when any query term is missing from `text`. */
 export function fuzzyMatch(text: string, query: string): FuzzyMatch | null {
   if (!text) return null;
   const terms = query.split(/[ \t]+/).filter(Boolean);
   if (!terms.length) return { score: 0, hits: [] };
-  const lower = text.toLowerCase();
+  const lower = lowerUnits(text);
   const hits: number[] = [];
   let score = 0;
   for (const term of terms) {
-    const termScore = matchTerm(text, lower, term.toLowerCase(), hits);
+    const termScore = matchTerm(text, lower, lowerUnits(term), hits);
     if (termScore === NONE) return null;
     score += termScore;
   }

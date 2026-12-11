@@ -36,6 +36,16 @@ describe("reader file refresh (watchReaderFiles)", () => {
     stop();
   });
 
+  it("reloads every reader of a changed file", async () => {
+    const { workspace, stat, stop } = await setup();
+    const panes = [open(workspace, "a.md"), open(workspace, "a.md")];
+    await sweep();
+    stat.mockResolvedValue({ isFile: true, stamp: "2" });
+    await sweep();
+    expect(panes.map((id) => readerRevisions.get().get(id))).toEqual([1, 1]);
+    stop();
+  });
+
   it("a stat that resolves after the pane changed identity is ignored", async () => {
     const { workspace, stat, stop } = await setup();
     const pane = open(workspace, "a.md");

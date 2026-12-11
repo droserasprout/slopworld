@@ -23,12 +23,13 @@ interface Watch {
 
 interface Probe {
   readonly paneId: string;
-  /** Pane identity at sampling; a later probe result for another identity is dropped. */
+  /** The pane and what it showed at sampling; a later probe result for another identity is dropped. */
   readonly identity: string;
   readonly target: FileTarget;
 }
 
-const identityOf = (pane: PaneRef) => JSON.stringify([pane.view, pane.props.scope, pane.props.path, pane.props.intent]);
+const identityOf = (pane: PaneRef) =>
+  JSON.stringify([pane.id, pane.view, pane.props.scope, pane.props.path, pane.props.intent]);
 
 function probes(app: AppContext): Probe[] {
   const layout = app.workspace.layout.get();

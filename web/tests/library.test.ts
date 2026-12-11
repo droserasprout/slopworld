@@ -152,7 +152,7 @@ describe("library details", () => {
     expect(runnable(item({ agentTemplate: "codex" }))).toBe(true);
     expect(runnable(item({}))).toBe(false);
     expect(runnable(item({ kind: "timer", host: true }))).toBe(false);
-    expect(projectSummary(inputs().projects[0]!.project)).toBe("1 shared mounts");
+    expect(projectSummary(inputs().projects[0]!.project)).toBe("1 shared mount");
     expect(projectSummary(create(ProjectSchema, { dir: "/x", temp: true }))).toBe("temporary, no extra mounts");
     expect(firstLine("a\r\nb")).toBe("a ...");
   });

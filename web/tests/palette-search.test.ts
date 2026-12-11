@@ -19,6 +19,12 @@ describe("fuzzy matching", () => {
     );
   });
 
+  it("keeps positions in text whose lower case is longer", () => {
+    expect(fuzzyMatch("İİ notes.txt", "txt")!.hits).toEqual([9, 10, 11]);
+    expect(fuzzyMatch("İstanbul.TXT", "txt")!.hits).toEqual([9, 10, 11]);
+    expect(fuzzyMatch("İstanbul", "İst")!.hits).toEqual([0, 1, 2]);
+  });
+
   it("marks the matched positions as runs", () => {
     const match = fuzzyMatch("Help: Keyboard Shortcuts", "key")!;
     expect(match.hits).toEqual([6, 7, 8]);

@@ -100,20 +100,25 @@ export function chordOf(e: KeyboardEvent): string | null {
  */
 export function shortcutLabel(chord: string): string {
   const short: Record<string, string> = { Escape: "Esc", PageUp: "PgUp", PageDown: "PgDn", Backquote: "`" };
-  const parts = normalizeChord(chord).split("+");
-  const key = parts.pop() ?? "";
-  return [...parts, short[key] ?? key].join("+");
+  const { modifiers, key } = chordParts(normalizeChord(chord));
+  return [...modifiers, short[key] ?? key].join("+");
 }
 
-/** Canonical modifier order and key case so user-typed chords compare equal. */
-export function normalizeChord(chord: string): string {
+/** A trailing plus is the key itself ("Ctrl++"), as on a numeric keypad. */
+function chordParts(chord: string): { modifiers: string[]; key: string } {
+  const plus = /^(?:.*\+)?\s*\+\s*$/.test(chord);
   const parts = chord
     .split("+")
     .map((p) => p.trim())
     .filter(Boolean);
-  const key = parts.pop() ?? "";
+  return { modifiers: plus ? parts : parts.slice(0, -1), key: plus ? "+" : (parts.at(-1) ?? "") };
+}
+
+/** Canonical modifier order and key case so user-typed chords compare equal. */
+export function normalizeChord(chord: string): string {
+  const { modifiers, key } = chordParts(chord);
   const mods = MODIFIERS.filter((m) =>
-    parts.some((p) => p.toLowerCase() === m.toLowerCase() || (m === "Ctrl" && p.toLowerCase() === "control")),
+    modifiers.some((p) => p.toLowerCase() === m.toLowerCase() || (m === "Ctrl" && p.toLowerCase() === "control")),
   );
   const normalKey = key.length === 1 ? key.toUpperCase() : key;
   return [...mods, normalKey].join("+");
