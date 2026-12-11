@@ -1,3 +1,4 @@
+use super::render::{activity_row_hash, hash_rows};
 use super::*;
 
 #[test]

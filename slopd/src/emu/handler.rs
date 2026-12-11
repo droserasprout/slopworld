@@ -1,6 +1,6 @@
 //! Preserve tmux erase and cluster semantics while bounding retained cell tails.
 
-use super::{RenderCache, SideSink};
+use super::{SideSink, render::RenderCache};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::Column;
 use alacritty_terminal::index::Line;
