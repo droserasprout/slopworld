@@ -95,6 +95,7 @@ function setup() {
         catalog: { value: new Value([{ project: { name: "p", dir: "/p" } }, { project: { name: "hidden" } }]) },
         projectVisibility: () => (name: string) => name !== "hidden",
         hasCurrentCatalog: () => true,
+        knownScopes: new Value([{ key: "k", label: "p / topic", root: "/p/.worktrees/topic" }]),
       },
       launchCatalog: { templates: { value: new Value([{ name: "Zed" }, { name: "alpha" }]) } },
       tasks: {
@@ -246,7 +247,7 @@ describe("session navigation", () => {
     const beside = command("terminal.open-beside");
     expect(beside.enabled!()).toBe(false);
     workspace.open("terminal", { session: "waiting" });
-    expect(beside.children!()[0]!.label).toBe("(no other sessions)");
+    expect(beside.children!()[0]!.label).toBe("(no other sessions or viewers)");
     rows.set(
       ["busy", "stopped", "waiting"].map((name) => ({
         node: { kind: "session", id: `s:${name}`, name, kids: [] },
@@ -258,6 +259,21 @@ describe("session navigation", () => {
     choices[0]!.run!();
     expect(shown(workspace)).toBe("busy");
     expect(workspace.layout.get()!.kind).toBe("split");
+  });
+
+  it("moves an open viewer beside the focused terminal", () => {
+    const { command, workspace } = setup();
+    const beside = command("terminal.open-beside");
+    const terminal = workspace.open("terminal", { session: "waiting" });
+    const reader = workspace.open("reader", { scope: "k", path: "src/notes.md" });
+    workspace.focus(terminal);
+    expect(workspace.layout.get()!.kind).toBe("group");
+    const choices = beside.children!();
+    expect(choices.map(({ label, detail }) => [label, detail])).toEqual([["notes.md", "p / topic"]]);
+    choices[0]!.run!();
+    const layout = workspace.layout.get()!;
+    expect(layout.kind).toBe("split");
+    expect(workspace.focused.get()).toBe(reader);
   });
 });
 

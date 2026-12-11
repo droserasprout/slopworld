@@ -7,10 +7,14 @@
 
 import type { AppContext } from "../../app/context";
 import { sessionOrder } from "../../sidebar/tree/nodes";
+import { openViewNodes } from "../../sidebar/tree/policy";
 import type { MenuItem } from "../../ui/kit/overlay";
 import { openLabelDialog } from "../agents/SessionDialogs";
 import { showActionError } from "../agents/sessionUi";
 import { editLibraryItem } from "../library/LibraryEditor";
+import { readerStatus } from "../readers/readerStatus";
+import { viewDefinition } from "../registry";
+import { findPane } from "../../workspace/layout";
 
 export interface TerminalMenuContext {
   readonly app: AppContext;
@@ -98,19 +102,42 @@ export function terminalMenuItems(context: TerminalMenuContext): MenuItem[] {
 
   items.push({
     label: "Open beside",
-    children: () =>
-      openBesideOrder(app)
+    children: () => {
+      const sessions: MenuItem[] = openBesideOrder(app)
         .filter((name) => name !== session)
         .map((name) => ({
           label: name,
           // A session already on screen is focused rather than opened twice.
           run: () => app.workspace.open("terminal", { session: name }, { reuseBy: ["session"], side: "right" }),
-        })),
+        }));
+      const views: MenuItem[] = openBesideViews(app, context.paneId);
+      return sessions.length && views.length ? [...sessions, { separator: true, label: "" }, ...views] : [...sessions, ...views];
+    },
   });
   items.push({ label: "Close pane", run: () => app.workspace.close(context.paneId) });
 
   if (context.scrolled) items.push({ label: "Back to the live view", run: current(context.backToLive) });
   return items;
+}
+
+/** The open viewers (the sidebar's Open section) that can move beside a terminal pane. */
+export function openBesideViews(
+  app: AppContext,
+  paneId: string,
+): { label: string; detail?: string; run: () => void }[] {
+  const layout = app.workspace.layout.get();
+  const group = layout && findPane(layout, paneId)?.group.id;
+  if (!group) return [];
+  const scopes = app.services.projects.knownScopes.get();
+  return openViewNodes(layout, false).map(({ paneId: view, view: kind, props }) => {
+    const scope = scopes.find(({ key }) => key === props.scope);
+    return {
+      label: readerStatus(kind, props, { scope })?.title ?? viewDefinition(kind)?.title(props) ?? kind,
+      detail: scope?.label,
+      // Moves the viewer into a split right of the terminal; a viewer has one pane.
+      run: () => app.workspace.move(view, group, "right"),
+    };
+  });
 }
 
 /** Running sessions in sidebar order. */

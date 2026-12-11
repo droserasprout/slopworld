@@ -9,7 +9,7 @@ import { openPaletteAt } from "../ui/CommandPalette";
 import { settingsPages } from "../views/settings/pages";
 import { openConfigWindow } from "../views/settings/pages/general";
 import { openSettings } from "../views/settings/SettingsView";
-import { openBesideOrder } from "../views/terminal/terminalMenu";
+import { openBesideOrder, openBesideViews } from "../views/terminal/terminalMenu";
 import type { Command, CommandChoice } from "../workspace/commands";
 import type { AppContext } from "./context";
 import { visibleAgentState } from "./services/sessions";
@@ -65,7 +65,7 @@ export function shellCommands(app: AppContext): Command[] {
   const besideChoices = (): CommandChoice[] => {
     const current = focusedTerminal();
     const sessions = app.hub.sessions.get();
-    const rows = openBesideOrder(app)
+    const rows: CommandChoice[] = openBesideOrder(app)
       .filter((name) => name !== current)
       .map((name) => {
         const session = sessions.find((item) => item.name === name);
@@ -75,7 +75,9 @@ export function shellCommands(app: AppContext): Command[] {
           run: () => workspace.open("terminal", { session: name }, { reuseBy: ["session"], side: "right" }),
         };
       });
-    return rows.length ? rows : [{ label: "(no other sessions)", enabled: () => false }];
+    const terminal = workspace.focused.get();
+    const choices = [...rows, ...(terminal ? openBesideViews(app, terminal) : [])];
+    return choices.length ? choices : [{ label: "(no other sessions or viewers)", enabled: () => false }];
   };
 
   const commands: Command[] = [
