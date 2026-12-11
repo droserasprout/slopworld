@@ -193,11 +193,11 @@ html:not(.js) #mdbook-search-toggle {
     display: none;
 }
 
-/* SlopWorld Warm: web/src/ui/themes/builtins.json owns the palette. */
+/* SlopWorld Walnut: web/src/ui/themes/builtins.json owns the palette. */
 .slopworld, html:not(.js) {
-    --bg: #221b11;
+    --bg: #2a1c0f;
     --fg: #d3cbb8;
-    --sidebar-bg: #2b2014;
+    --sidebar-bg: #332416;
     --sidebar-fg: #d3cbb8;
     --sidebar-non-existant: #a79c87;
     --sidebar-active: #e0b64a;
@@ -208,51 +208,51 @@ html:not(.js) #mdbook-search-toggle {
     --icons-hover: #efe7d4;
     --links: #86a9c4;
     --inline-code-color: #e0b64a;
-    --theme-popup-bg: #312722;
+    --theme-popup-bg: #3e2e1f;
     --theme-popup-border: #ba8f5be6;
     --theme-hover: #ffffff0f;
-    --quote-bg: #2b2014;
+    --quote-bg: #332416;
     --quote-border: #a97c39;
     --warning-border: #f8c65a;
     --table-border-color: #ffffff24;
-    --table-header-bg: #312722;
+    --table-header-bg: #3e2e1f;
     --table-alternate-bg: #ffffff08;
     --searchbar-border-color: #a97c39;
-    --searchbar-bg: #14120e;
+    --searchbar-bg: #211408;
     --searchbar-fg: #d3cbb8;
     --searchbar-shadow-color: #17120a;
     --searchresults-header-fg: #a79c87;
     --searchresults-border-color: #ffffff24;
-    --searchresults-li-bg: #2b2014;
-    --search-mark-bg: #3d4c64;
+    --searchresults-li-bg: #332416;
+    --search-mark-bg: #4b341e;
     --color-scheme: dark;
     --copy-button-filter: invert(70%);
     --copy-button-filter-hover: invert(100%);
-    --footnote-highlight: #3d4c64;
+    --footnote-highlight: #4b341e;
     --overlay-bg: #0000008c;
     --blockquote-note-color: #91bdd8;
     --blockquote-tip-color: #7bbd67;
     --blockquote-important-color: #dcb5cf;
     --blockquote-warning-color: #f8c65a;
-    --blockquote-caution-color: #ff7b63;
+    --blockquote-caution-color: #ea6f7f;
 }
 
 /* Custom themes use mdBook's light highlighter; override it within this theme. */
 .slopworld .hljs, html:not(.js) .hljs {
-    background: #14120e;
+    background: #211408;
     color: #d3cbb8;
 }
 .slopworld :is(.hljs-comment, .hljs-quote) { color: #a79c87; }
 .slopworld :is(.hljs-variable, .hljs-template-variable, .hljs-attribute,
     .hljs-attr, .hljs-tag, .hljs-name, .hljs-regexp, .hljs-link,
-    .hljs-selector-id, .hljs-selector-class) { color: #c86a50; }
+    .hljs-selector-id, .hljs-selector-class) { color: #dc6876; }
 .slopworld :is(.hljs-number, .hljs-meta, .hljs-built_in, .hljs-builtin-name,
     .hljs-literal, .hljs-type, .hljs-params) { color: #e0b64a; }
 .slopworld :is(.hljs-string, .hljs-symbol, .hljs-bullet) { color: #9bb066; }
 .slopworld :is(.hljs-title, .hljs-section) { color: #7b9ebd; }
 .slopworld :is(.hljs-keyword, .hljs-selector-tag) { color: #ae87b3; }
-.slopworld .hljs-addition { color: #9bb066; background: #2b2014; }
-.slopworld .hljs-deletion { color: #ff7b63; background: #6b1f1aeb; }
+.slopworld .hljs-addition { color: #9bb066; background: #332416; }
+.slopworld .hljs-deletion { color: #ea6f7f; background: #5c1a24eb; }
 
 .content {
     container-type: inline-size;

@@ -17,12 +17,12 @@ function hex(value: string): Rgb {
 
 export const defaultTheme: Theme = {
   fg: hex("#d3cbb8"),
-  bg: hex("#14120e"),
+  bg: hex("#211408"),
   cursor: hex("#e0b64a"),
-  cursorText: hex("#14120e"),
+  cursorText: hex("#211408"),
   ansi: [
-    "#1a1712",
-    "#b85b46",
+    "#271a0e",
+    "#c4525e",
     "#7b8f4e",
     "#c39440",
     "#6889a6",
@@ -30,7 +30,7 @@ export const defaultTheme: Theme = {
     "#6e9490",
     "#c2baa6",
     "#5b5549",
-    "#c86a50",
+    "#dc6876",
     "#9bb066",
     "#e0b64a",
     "#7b9ebd",
