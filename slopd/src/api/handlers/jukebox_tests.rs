@@ -412,3 +412,130 @@ fn assert_no_preset_event(events: &mut EventReceiver) {
         Err(tokio::sync::broadcast::error::TryRecvError::Empty)
     ));
 }
+
+async fn send(app: &Router, method: &str, path: &str, body: &impl Message) -> (StatusCode, String) {
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .header("content-type", crate::api::protobuf::CONTENT_TYPE)
+                .body(Body::from(body.encode_to_vec()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    let error = if status.is_success() {
+        String::new()
+    } else {
+        wire::Error::decode(bytes).unwrap().error
+    };
+    (status, error)
+}
+
+async fn likes(app: &Router) -> wire::JukeboxLikes {
+    let (status, bytes) = request(app, "GET", routes::JUKEBOX_LIKES, None).await;
+    assert_eq!(status, StatusCode::OK);
+    wire::JukeboxLikes::decode(bytes.as_slice()).unwrap()
+}
+
+fn like(title: &str) -> wire::JukeboxLike {
+    wire::JukeboxLike {
+        at: "2026-01-02T03:04:05Z".into(),
+        source: "Radio".into(),
+        artist: "Artist".into(),
+        title: title.into(),
+        original_artist: "Original artist".into(),
+        original_title: "Original title".into(),
+    }
+}
+
+#[tokio::test]
+async fn likes_routes_append_reject_stale_edits_and_report_storage_failures() {
+    let Some(root) = crate::test_support::isolated() else {
+        return;
+    };
+    let manager = crate::application::test_application_with_socket(
+        crate::config::Config::default(),
+        format!("jukebox-{}", uuid::Uuid::new_v4()),
+    );
+    let app = crate::api::router(manager).layer(Extension(Cap::Root));
+    let path = routes::JUKEBOX_LIKES;
+
+    let empty = likes(&app).await;
+    assert!(empty.likes.is_empty() && empty.text.is_empty());
+    let document = std::path::PathBuf::from(&empty.path);
+    assert!(document.starts_with(&root), "{}", empty.path);
+
+    let (status, error) = send(&app, "POST", path, &like(" \t")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    assert!(!document.exists(), "a refused like must write nothing");
+
+    for title in ["First", "Second \"quoted\""] {
+        assert_eq!(
+            send(&app, "POST", path, &like(title)).await.0,
+            StatusCode::OK
+        );
+    }
+    let opened = likes(&app).await;
+    assert_eq!(opened.likes, [like("Second \"quoted\""), like("First")]);
+
+    // A like added while the editor was open must survive saving the editor.
+    assert_eq!(
+        send(&app, "POST", path, &like("Third")).await.0,
+        StatusCode::OK
+    );
+    let mut edit = wire::JukeboxLikesEdit {
+        text: String::new(),
+        original: opened.text,
+    };
+    let (status, error) = send(&app, "PUT", path, &edit).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(error.contains("Reopen the editor"), "{error}");
+    let current = likes(&app).await;
+    assert_eq!(current.likes.len(), 3);
+
+    edit.original = current.text;
+    assert_eq!(send(&app, "PUT", path, &edit).await.0, StatusCode::OK);
+    assert!(likes(&app).await.likes.is_empty());
+
+    std::fs::remove_file(&document).unwrap();
+    std::fs::create_dir(&document).unwrap();
+    for (method, status) in [
+        (
+            "POST",
+            send(&app, "POST", path, &like("Unwritable")).await.0,
+        ),
+        ("PUT", send(&app, "PUT", path, &edit).await.0),
+        ("GET", request(&app, "GET", path, None).await.0),
+    ] {
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{method}");
+    }
+}
+
+#[tokio::test]
+async fn recognition_refuses_unknown_stations_and_streams_before_recording() {
+    let Some(_root) = crate::test_support::isolated() else {
+        return;
+    };
+    let manager = crate::application::test_application_with_socket(
+        crate::config::Config::default(),
+        format!("jukebox-{}", uuid::Uuid::new_v4()),
+    );
+    let app = crate::api::router(manager).layer(Extension(Cap::Root));
+    for (station, stream) in [
+        ("missing", "main"),
+        (crate::jukebox::OST_STATION, "missing"),
+    ] {
+        let body = wire::RecognizeReq {
+            station: station.into(),
+            stream: stream.into(),
+        };
+        let (status, error) = send(&app, "POST", routes::JUKEBOX_RECOGNIZE, &body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{station}/{stream}");
+        assert!(error.contains("no longer available"), "{error}");
+    }
+}
