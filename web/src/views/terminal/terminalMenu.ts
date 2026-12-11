@@ -9,12 +9,12 @@ import type { AppContext } from "../../app/context";
 import { sessionOrder } from "../../sidebar/tree/nodes";
 import { openViewNodes } from "../../sidebar/tree/policy";
 import type { MenuItem } from "../../ui/kit/overlay";
+import { findPane } from "../../workspace/layout";
 import { openLabelDialog } from "../agents/SessionDialogs";
 import { showActionError } from "../agents/sessionUi";
 import { editLibraryItem } from "../library/LibraryEditor";
 import { readerStatus } from "../readers/readerStatus";
 import { viewDefinition } from "../registry";
-import { findPane } from "../../workspace/layout";
 
 export interface TerminalMenuContext {
   readonly app: AppContext;
@@ -111,7 +111,9 @@ export function terminalMenuItems(context: TerminalMenuContext): MenuItem[] {
           run: () => app.workspace.open("terminal", { session: name }, { reuseBy: ["session"], side: "right" }),
         }));
       const views: MenuItem[] = openBesideViews(app, context.paneId);
-      return sessions.length && views.length ? [...sessions, { separator: true, label: "" }, ...views] : [...sessions, ...views];
+      return sessions.length && views.length
+        ? [...sessions, { separator: true, label: "" }, ...views]
+        : [...sessions, ...views];
     },
   });
   items.push({ label: "Close pane", run: () => app.workspace.close(context.paneId) });
