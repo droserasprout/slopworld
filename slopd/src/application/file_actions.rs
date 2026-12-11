@@ -112,7 +112,7 @@ pub(crate) async fn config_for_action_scope(
         if worktree != "main" {
             bail!("a project is required to select a worktree");
         }
-        return Ok(runtime.config().await);
+        return Ok(Config::clone(&*runtime.config().await));
     }
     if !path.trim().is_empty() {
         let inferred = worktree_for_path(runtime, project, path).await?;
@@ -125,7 +125,7 @@ pub(crate) async fn config_for_action_scope(
             bail!("File action path belongs to a different worktree");
         }
     }
-    let mut cfg = runtime.config().await;
+    let mut cfg = Config::clone(&*runtime.config().await);
     let p = cfg
         .projects
         .iter_mut()
@@ -171,7 +171,7 @@ pub(crate) async fn file_action_command(
 }
 
 impl super::worktrees::Catalog for FileActions {
-    async fn config(&self) -> Config {
+    async fn config(&self) -> std::sync::Arc<Config> {
         self.configuration.config().await
     }
     fn worktree_records(&self) -> crate::worktrees::Store {

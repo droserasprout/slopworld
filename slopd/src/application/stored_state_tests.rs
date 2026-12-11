@@ -89,7 +89,9 @@ async fn inventory_retains_expired_trash_for_both_size_modes() {
     std::fs::create_dir_all(&private).unwrap();
     std::fs::write(private.join("memory"), "current state").unwrap();
 
-    let quick = stored_states(cfg.clone(), false).await.unwrap();
+    let quick = stored_states(std::sync::Arc::new(cfg.clone()), false)
+        .await
+        .unwrap();
     assert_eq!(
         quick.iter().filter(|entry| entry.kind == "trash").count(),
         2
@@ -99,7 +101,9 @@ async fn inventory_retains_expired_trash_for_both_size_modes() {
 
     // Inventory remains read-only, including repeated measured scans.
     for _ in 0..2 {
-        let measured = stored_states(cfg.clone(), true).await.unwrap();
+        let measured = stored_states(std::sync::Arc::new(cfg.clone()), true)
+            .await
+            .unwrap();
         assert_eq!(
             measured
                 .iter()
@@ -240,7 +244,7 @@ async fn deletion_removes_detached_trees_without_holding_the_session_boundary() 
         );
         assert!(!archived.exists());
         assert!(
-            stored_states(cfg.clone(), false)
+            stored_states(std::sync::Arc::new(cfg.clone()), false)
                 .await
                 .unwrap()
                 .iter()
@@ -292,7 +296,9 @@ async fn inventory_during_trash_metadata_publication_preserves_old_state() {
             let archived = trash.join("pending-reset");
             std::fs::rename(&private, &archived).unwrap();
             for sizes in [false, true, true] {
-                stored_states(cfg.clone(), sizes).await.unwrap();
+                stored_states(std::sync::Arc::new(cfg.clone()), sizes)
+                    .await
+                    .unwrap();
                 assert_eq!(
                     std::fs::read_to_string(archived.join("memory")).unwrap(),
                     "recover me"

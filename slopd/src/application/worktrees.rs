@@ -41,7 +41,7 @@ struct PreparedWorktree {
 }
 
 pub(crate) trait Catalog: Sync {
-    fn config(&self) -> impl std::future::Future<Output = Config> + Send;
+    fn config(&self) -> impl std::future::Future<Output = std::sync::Arc<Config>> + Send;
     fn worktree_records(&self) -> Store;
 }
 
@@ -379,7 +379,7 @@ impl<'a> Coordinator<'a> {
             }
             changed = true;
             let complete = if w.phase == WorktreePhase::Allocating && Path::new(&w.path).is_dir() {
-                crate::worktrees::resolution::completed_allocation(&self.runtime.config().await, w)
+                crate::worktrees::resolution::completed_allocation(&*self.runtime.config().await, w)
                     .await
                     .unwrap_or(false)
             } else {
@@ -641,7 +641,7 @@ impl crate::worktrees::relocation::Persistence for Worktrees {
 }
 
 impl crate::application::worktrees::Catalog for Worktrees {
-    async fn config(&self) -> Config {
+    async fn config(&self) -> std::sync::Arc<Config> {
         self.configuration().config().await
     }
     fn worktree_records(&self) -> Store {

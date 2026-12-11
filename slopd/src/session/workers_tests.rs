@@ -1062,7 +1062,7 @@ async fn failed_git_inspection_releases_the_name_and_leaves_no_worktree() {
     assert!(format!("{error:#}").contains("already exists"), "{error:#}");
     assert!(manager.reserved_worker_names().is_empty());
     assert!(manager.worktree_records().worktrees.is_empty());
-    assert!(!new_checkout_path(&manager.config().await).exists());
+    assert!(!new_checkout_path(&*manager.config().await).exists());
     assert!(
         manager
             .task_store()
@@ -1087,7 +1087,7 @@ async fn cancelled_spawn_during_git_releases_the_name_and_removes_its_worktree()
     assert!(manager.reserved_worker_names().is_empty());
     // Allocation is owned and finishes; its unclaimed checkout is then removed.
     release.notify_one();
-    let checkout = new_checkout_path(&manager.config().await);
+    let checkout = new_checkout_path(&*manager.config().await);
     tokio::time::timeout(Duration::from_secs(10), async {
         while !manager.worktree_records().worktrees.is_empty() || checkout.exists() {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -1164,7 +1164,7 @@ async fn remove_and_rename_refuse_a_checkout_that_a_spawn_is_allocating() {
     let spawned = joined(operation).await.unwrap();
     let session = manager.session_cfg(&spawned.session).await.unwrap();
     assert_eq!(session.worktree, id);
-    assert!(new_checkout_path(&manager.config().await).is_dir());
+    assert!(new_checkout_path(&*manager.config().await).is_dir());
     manager.stop(&spawned.session).await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }

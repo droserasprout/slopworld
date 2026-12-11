@@ -160,7 +160,7 @@ async fn enabled_board_is_archived_and_recreated_project_starts_without_a_board(
     };
     projects.add_project(draft.clone()).await.unwrap();
     let old = projects.projects().await[0].config.id.clone();
-    let ids = crate::application::boards::identities(&app.sessions.config().await);
+    let ids = crate::application::boards::identities(&*app.sessions.config().await);
     app.services
         .boards
         .run(
@@ -179,7 +179,7 @@ async fn enabled_board_is_archived_and_recreated_project_starts_without_a_board(
         .unwrap();
     projects.remove_project("repo").await.unwrap();
     projects.add_project(draft).await.unwrap();
-    let ids = crate::application::boards::identities(&app.sessions.config().await);
+    let ids = crate::application::boards::identities(&*app.sessions.config().await);
     let catalog = app.services.boards.run(ids, None).await.unwrap();
     let archived = catalog.boards.iter().find(|b| b.id == old).unwrap();
     assert!(archived.archived);

@@ -27,8 +27,8 @@ struct TestRuntime {
 }
 
 impl Runtime for TestRuntime {
-    async fn snapshot(&self) -> Config {
-        self.accepted.read().await.clone()
+    async fn snapshot(&self) -> std::sync::Arc<Config> {
+        Arc::new(self.accepted.read().await.clone())
     }
     async fn validate(&self, _old: &Config, _new: &Config) -> Result<()> {
         anyhow::ensure!(
@@ -92,7 +92,7 @@ impl Fixture {
         }
     }
     pub(super) async fn config(&self) -> Config {
-        self.runtime.snapshot().await
+        Config::clone(&*self.runtime.snapshot().await)
     }
     pub(super) async fn update_cfg(
         &self,

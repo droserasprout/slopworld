@@ -59,7 +59,7 @@ async fn startup_preserves_surviving_workers_terminal_results_and_ordinary_tasks
         .await
         .sessions
         .push(survivor.clone());
-    runtime.upsert_sessions(&runtime.config().await).await;
+    runtime.upsert_sessions(&*runtime.config().await).await;
     runtime
         .tmux
         .spawn(
@@ -154,7 +154,7 @@ async fn startup_preserves_a_worker_renamed_since_task_creation() {
         .await
         .sessions
         .push(session.clone());
-    runtime.upsert_sessions(&runtime.config().await).await;
+    runtime.upsert_sessions(&*runtime.config().await).await;
     runtime
         .tmux
         .spawn(

@@ -137,7 +137,7 @@ fn manager_for_start_on(socket: String) -> Arc<SessionRuntime> {
 #[tokio::test]
 async fn target_resolution_reports_missing_sessions_and_projects() {
     let manager = manager_for_start();
-    let mut cfg = manager.config().await;
+    let mut cfg = crate::config::Config::clone(&*manager.config().await);
     assert!(
         manager
             .resolve_target(&cfg, "missing")
@@ -843,7 +843,9 @@ async fn failed_reader_attachment_releases_the_startup_input_hold() {
     };
     for fail_attach in [true, false] {
         let socket = crate::test_support::TmuxSocket::new();
-        let mut cfg = manager_for_start_on(socket.path.clone()).config().await;
+        let mut cfg = crate::config::Config::clone(
+            &*manager_for_start_on(socket.path.clone()).config().await,
+        );
         cfg.sessions[0].initial_prompt = "hello".into();
         let manager = crate::session::test_manager_with_socket(cfg.clone(), socket.path.clone());
         manager.upsert_sessions(&cfg).await;

@@ -127,7 +127,7 @@ async fn radio_relay_streams_independently_and_cancels_silent_station() {
             .unwrap();
         assert_eq!(title, serde_json::json!({"title": "Two"}));
         assert!(!closed_two.is_finished());
-        let mut config = manager.config().await;
+        let mut config = crate::config::Config::clone(&*manager.config().await);
         config.daemon.token = "new-token".into();
         manager
             .config_authority

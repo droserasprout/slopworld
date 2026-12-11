@@ -65,7 +65,9 @@ async fn usage_loop_runs_without_sessions_and_releases_settings_on_shutdown() {
         })
         .await;
     let mut events = services.subscribe();
-    let config = Arc::new(tokio::sync::RwLock::new(crate::config::Config::default()));
+    let config = Arc::new(tokio::sync::RwLock::new(Arc::new(
+        crate::config::Config::default(),
+    )));
     let weak = Arc::downgrade(&config);
     let _viewer = services.usage_viewer();
     let poll = services.spawn_usage_poll(DaemonSettings::new(config));
@@ -117,7 +119,9 @@ async fn usage_polls_only_while_a_root_client_is_connected() {
     let services = &fixture.services;
     services.set_usage(previous_readout()).await;
     let mut events = services.subscribe();
-    let config = Arc::new(tokio::sync::RwLock::new(crate::config::Config::default()));
+    let config = Arc::new(tokio::sync::RwLock::new(Arc::new(
+        crate::config::Config::default(),
+    )));
     let poll = services.spawn_usage_poll(DaemonSettings::new(config));
     assert_no_lap(&mut events).await;
 

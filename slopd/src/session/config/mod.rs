@@ -2,8 +2,8 @@
 use super::*;
 
 impl SessionRuntime {
-    pub async fn config(&self) -> Config {
-        self.config_authority.read_config().await.clone()
+    pub async fn config(&self) -> Arc<Config> {
+        self.config_authority.snapshot().await
     }
     pub(crate) async fn invalidate_replaced_sessions(&self, new: &Config) {
         let old = self.config().await;

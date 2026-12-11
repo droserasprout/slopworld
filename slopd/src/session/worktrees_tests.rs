@@ -364,13 +364,13 @@ async fn assert_cache_allocation_recovery(
     allocating.base = git(tree, &["rev-parse", "HEAD"]).await.unwrap();
     std::os::unix::fs::symlink(&cache, tree.join("cache-link")).unwrap();
     assert!(
-        crate::worktrees::resolution::completed_allocation(&manager.config().await, &allocating)
+        crate::worktrees::resolution::completed_allocation(&*manager.config().await, &allocating)
             .await
             .unwrap()
     );
     std::fs::write(tree.join("unrelated"), "preserve").unwrap();
     assert!(
-        !crate::worktrees::resolution::completed_allocation(&manager.config().await, &allocating)
+        !crate::worktrees::resolution::completed_allocation(&*manager.config().await, &allocating)
             .await
             .unwrap()
     );
@@ -378,7 +378,7 @@ async fn assert_cache_allocation_recovery(
     std::fs::remove_file(tree.join("cache-link")).unwrap();
     std::os::unix::fs::symlink(root, tree.join("cache-link")).unwrap();
     assert!(
-        !crate::worktrees::resolution::completed_allocation(&manager.config().await, &allocating)
+        !crate::worktrees::resolution::completed_allocation(&*manager.config().await, &allocating)
             .await
             .unwrap()
     );

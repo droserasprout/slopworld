@@ -1071,7 +1071,7 @@ async fn project_rename_and_removal_wait_for_unsaved_agents_and_temp_names_stay_
     manager.live.write().await.get_mut("w").unwrap().state = State::Down;
     assert!(
         manager
-            .unsaved_project_users(&manager.config().await, "foo")
+            .unsaved_project_users(&*manager.config().await, "foo")
             .await
             .is_empty()
     );

@@ -99,7 +99,7 @@ impl Services {
         self.reload_if_due(sessions, configuration).await;
         sessions.retick().await;
         match self.timers.tick(sessions, app).await {
-            Ok(true) => self.announce_library(configuration.config().await).await,
+            Ok(true) => self.announce_library(&*configuration.config().await).await,
             Ok(false) => {}
             Err(error) => tracing::warn!("timer maintenance failed: {error:#}"),
         }

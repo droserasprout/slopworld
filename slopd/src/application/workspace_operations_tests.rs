@@ -44,7 +44,7 @@ impl Fixture {
                     .success()
             );
         }
-        let mut cfg = manager.config().await;
+        let mut cfg = crate::config::Config::clone(&*manager.config().await);
         cfg.projects.push(ProjectCfg {
             id: "1111111111111111".into(),
             name: "repo".into(),
@@ -139,7 +139,7 @@ async fn register_external_checkout_uses_its_head_with_unborn_main() {
             .unwrap()
     );
     assert!(
-        crate::worktrees::resolution::completed_allocation(&f.manager.config().await, &worktree)
+        crate::worktrees::resolution::completed_allocation(&*f.manager.config().await, &worktree)
             .await
             .unwrap()
     );

@@ -897,7 +897,7 @@ async fn scheduled_prompt_submits_once_and_reserves_the_idle_turn() {
     assert!(
         manager
             .submit_scheduled_prompt(
-                &manager.config().await,
+                &*manager.config().await,
                 &manager.session_cfg("worker").await.unwrap(),
                 "Review"
             )

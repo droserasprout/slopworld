@@ -46,7 +46,7 @@ impl SessionRuntime {
     /// directories outlive projects and reserve their identities as well.
     pub(crate) async fn allocate_project_identity(&self) -> Result<String> {
         self.identities
-            .allocate_project_identity(&self.config().await, &self.worktree_records())
+            .allocate_project_identity(&*self.config().await, &self.worktree_records())
     }
 
     /// Worktree IDs remain reserved by configured/live references after a damaged
@@ -58,7 +58,13 @@ impl SessionRuntime {
             .into_iter()
             .map(|w| w.id)
             .collect();
-        occupied.extend(self.config().await.sessions.into_iter().map(|s| s.worktree));
+        occupied.extend(
+            self.config()
+                .await
+                .sessions
+                .iter()
+                .map(|s| s.worktree.clone()),
+        );
         occupied.extend(
             self.live
                 .read()

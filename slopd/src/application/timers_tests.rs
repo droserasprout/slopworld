@@ -455,7 +455,7 @@ async fn worker_and_shell_actions_launch_selected_library_content() {
         .worker_prompt
         .clear();
     let app = crate::application::Application::from_runtime(&runtime);
-    let mut cfg = Configuration::new(&app).config().await;
+    let mut cfg = crate::config::Config::clone(&*Configuration::new(&app).config().await);
     cfg.library = vec![
         crate::config::LibraryItemCfg {
             name: "Review".into(),

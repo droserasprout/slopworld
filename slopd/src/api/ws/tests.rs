@@ -1763,7 +1763,7 @@ async fn clipboard_events_only_reach_current_root_subscriptions_in_order() {
 }
 
 async fn rotate_root(manager: &App) {
-    let mut config = manager.config_authority.snapshot().await;
+    let mut config = crate::config::Config::clone(&*manager.config_authority.snapshot().await);
     config.daemon.token = uuid::Uuid::new_v4().to_string();
     manager
         .config_authority
@@ -1987,7 +1987,7 @@ async fn socket_writer_retains_the_epoch_from_authentication() {
     manager
         .config_authority
         .publish_config(crate::config::transactions::ConfigChange {
-            new: original,
+            new: crate::config::Config::clone(&original),
             root_token_changed: true,
         })
         .await;

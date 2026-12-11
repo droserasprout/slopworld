@@ -507,7 +507,7 @@ async fn timer_worker_task_renders_prompt_with_allocated_identity_before_startup
                     durable: false,
                     checkout: None,
                     context: WorkerCommitContext {
-                        config,
+                        config: std::sync::Arc::new(config),
                         prompt: Some("Review".into()),
                     },
                 })

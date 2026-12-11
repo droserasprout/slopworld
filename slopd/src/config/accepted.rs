@@ -4,10 +4,10 @@ use super::{Config, Daemon};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
-pub(crate) struct DaemonSettings(Arc<RwLock<Config>>);
+pub(crate) struct DaemonSettings(Arc<RwLock<Arc<Config>>>);
 
 impl DaemonSettings {
-    pub(crate) fn new(config: Arc<RwLock<Config>>) -> Self {
+    pub(crate) fn new(config: Arc<RwLock<Arc<Config>>>) -> Self {
         Self(config)
     }
 

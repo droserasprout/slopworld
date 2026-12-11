@@ -25,7 +25,7 @@ impl ConfigRuntime {
     }
 }
 impl crate::config::transactions::Runtime for ConfigRuntime {
-    async fn snapshot(&self) -> Config {
+    async fn snapshot(&self) -> std::sync::Arc<Config> {
         self.config_authority.snapshot().await
     }
     async fn validate(&self, old: &Config, new: &Config) -> Result<()> {

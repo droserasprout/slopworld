@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 /// Endpoint updates remain ordered with persisted commits. Each owner must always use
 /// the runtime associated with its accepted records.
 pub(crate) trait Runtime: Sync {
-    fn snapshot(&self) -> impl std::future::Future<Output = Config> + Send;
+    fn snapshot(&self) -> impl std::future::Future<Output = std::sync::Arc<Config>> + Send;
     fn validate(
         &self,
         old: &Config,
@@ -89,7 +89,7 @@ impl Transactions {
         let persist = self.persist.clone().lock_owned().await;
         self.records.recover(&persist).await?;
         let old = runtime.snapshot().await;
-        let mut candidate = old.clone();
+        let mut candidate = Config::clone(&old);
         let (result, changed) = update(&mut candidate)?;
         if !changed {
             return Ok((result, None));
@@ -258,7 +258,7 @@ impl Transactions {
         }
         let old = runtime.snapshot().await;
         let result = async {
-            let mut next = old.clone();
+            let mut next = Config::clone(&old);
             next.library = Config::load_library_for(&anchor).await?;
             prepare_candidate(&old, next)
         }

@@ -25,8 +25,8 @@ impl Configuration {
             self.app.config_authority.clone(),
         )
     }
-    pub(crate) async fn config(&self) -> Config {
-        self.app.config_authority.read_config().await.clone()
+    pub(crate) async fn config(&self) -> std::sync::Arc<Config> {
+        self.app.config_authority.snapshot().await
     }
     pub(crate) async fn update_cfg<T>(
         &self,
@@ -78,7 +78,7 @@ impl Configuration {
                     .app
                     .services
                     .timers
-                    .reconcile(&manager.config().await)
+                    .reconcile(&*manager.config().await)
                     .await;
                 Ok(())
             }))
@@ -155,12 +155,12 @@ impl Configuration {
                 .app
                 .services
                 .timers
-                .reconcile(&manager.config().await)
+                .reconcile(&*manager.config().await)
                 .await;
             manager
                 .app
                 .services
-                .announce_library(manager.config().await)
+                .announce_library(&*manager.config().await)
                 .await;
             true
         });
@@ -180,7 +180,7 @@ impl Configuration {
         super::projects::publish(&self.app.config_authority, &self.app.services).await;
         self.app
             .services
-            .announce_library(self.config().await)
+            .announce_library(&*self.config().await)
             .await;
     }
 }
@@ -189,7 +189,7 @@ impl LibraryRuntime for Configuration {
     async fn reload(&self) {
         self.reload_if_changed().await;
     }
-    async fn config(&self) -> Config {
+    async fn config(&self) -> std::sync::Arc<Config> {
         Configuration::config(self).await
     }
     async fn commit(&self, mutation: LibraryMutation) -> Result<()> {

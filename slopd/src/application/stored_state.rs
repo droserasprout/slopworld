@@ -7,7 +7,7 @@ use anyhow::{Result, anyhow};
 use futures::{StreamExt, TryStreamExt, stream};
 
 pub(crate) async fn stored_states(
-    cfg: Config,
+    cfg: std::sync::Arc<Config>,
     measure_sizes: bool,
 ) -> Result<Vec<crate::sandbox::StoredState>> {
     let entries = tokio::task::spawn_blocking(move || {
@@ -136,8 +136,8 @@ pub(crate) async fn delete_stored_state(
             configuration.reload_if_changed().await;
             // Snapshot ownership after acquiring the lifecycle boundary: a queued
             // deletion must observe any agent creation that preceded its admission.
-            let sessions = configuration.config().await.sessions;
-            cleanup(move || crate::sandbox::detach_stored_state(&kind, &key, &sessions)).await
+            let cfg = configuration.config().await;
+            cleanup(move || crate::sandbox::detach_stored_state(&kind, &key, &cfg.sessions)).await
         })
         .await?;
     remove_detached(detached).await

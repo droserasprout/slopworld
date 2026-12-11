@@ -103,7 +103,7 @@ async fn config_replacement_invalidates_grants_without_a_live_row() {
                 .resolve_cap(Some(&token))
                 .await
                 .unwrap();
-            let mut cfg = manager.config().await;
+            let mut cfg = crate::config::Config::clone(&*manager.config().await);
             cfg.sessions
                 .iter_mut()
                 .find(|s| s.name == name)

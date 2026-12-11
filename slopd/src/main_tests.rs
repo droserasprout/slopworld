@@ -203,7 +203,7 @@ where
 }
 
 async fn add_unrelated_sessions(manager: &Arc<SessionRuntime>) -> crate::config::Config {
-    let mut cfg = manager.config().await;
+    let mut cfg = crate::config::Config::clone(&*manager.config().await);
     cfg.sessions
         .extend(["other", "other-owner"].map(|name| SessionCfg {
             name: name.into(),
@@ -611,7 +611,7 @@ async fn disappearing_identities_close_sockets_and_do_not_follow_reused_names() 
                     let mut renamed = old.clone();
                     renamed.name = "renamed".into();
                     manager.edits().update(subject, renamed).await.unwrap();
-                    cfg = manager.config().await;
+                    cfg = crate::config::Config::clone(&*manager.config().await);
                 } else {
                     cfg.sessions.retain(|s| s.name != subject);
                     manager.replace_workspace_fixture(&cfg).await.unwrap();

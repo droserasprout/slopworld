@@ -17,7 +17,8 @@ pub(crate) enum AuthChange {
 }
 /// One accepted settings lock, persisted credentials, and credential invalidation epochs.
 pub(crate) struct ConfigAuthority {
-    config: Arc<RwLock<Config>>,
+    // Publication swaps the pointer, so a snapshot is a reference count, not a deep copy.
+    config: Arc<RwLock<Arc<Config>>>,
     // Writers hold this only to swap in an already persisted store.
     grants: Arc<RwLock<crate::credentials::CredentialStore>>,
     grants_persist: Arc<tokio::sync::Mutex<()>>,
@@ -28,6 +29,25 @@ pub(crate) struct ConfigAuthority {
     changes: broadcast::Sender<AuthChange>,
 }
 
+/// Test-only in-place edit of the accepted configuration; snapshots taken earlier keep theirs.
+#[cfg(test)]
+pub(crate) struct ConfigWrite<'a>(tokio::sync::RwLockWriteGuard<'a, Arc<Config>>);
+
+#[cfg(test)]
+impl std::ops::Deref for ConfigWrite<'_> {
+    type Target = Config;
+    fn deref(&self) -> &Config {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl std::ops::DerefMut for ConfigWrite<'_> {
+    fn deref_mut(&mut self) -> &mut Config {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
 #[cfg(test)]
 type GrantsPersistPause = (Arc<tokio::sync::Notify>, std::sync::mpsc::Receiver<()>);
 
@@ -35,7 +55,7 @@ impl ConfigAuthority {
     pub(crate) fn new(config: Config, grants: crate::credentials::CredentialStore) -> Self {
         let (changes, _) = broadcast::channel(16);
         Self {
-            config: Arc::new(RwLock::new(config)),
+            config: Arc::new(RwLock::new(Arc::new(config))),
             grants: Arc::new(RwLock::new(grants)),
             grants_persist: Default::default(),
             #[cfg(test)]
@@ -90,12 +110,13 @@ impl ConfigAuthority {
         (reached, release)
     }
 
-    /// Return an owned snapshot so callers cannot retain the config lock across I/O.
-    pub(crate) async fn snapshot(&self) -> Config {
+    /// Return a shared snapshot so callers cannot retain the config lock across I/O.
+    /// Published configurations are immutable; callers that edit one clone it first.
+    pub(crate) async fn snapshot(&self) -> Arc<Config> {
         self.read_config().await.clone()
     }
 
-    pub(crate) async fn read_config(&self) -> tokio::sync::RwLockReadGuard<'_, Config> {
+    pub(crate) async fn read_config(&self) -> tokio::sync::RwLockReadGuard<'_, Arc<Config>> {
         self.config.read().await
     }
 
@@ -110,7 +131,7 @@ impl ConfigAuthority {
     ) -> String {
         let token = change.new.daemon.token.clone();
         let mut config = self.config.write().await;
-        *config = change.new;
+        *config = Arc::new(change.new);
         if change.root_token_changed {
             self.invalidate_auth(AuthChange::RootTokenChanged);
         }
@@ -118,8 +139,8 @@ impl ConfigAuthority {
     }
 
     #[cfg(test)]
-    pub(crate) async fn write(&self) -> tokio::sync::RwLockWriteGuard<'_, Config> {
-        self.config.write().await
+    pub(crate) async fn write(&self) -> ConfigWrite<'_> {
+        ConfigWrite(self.config.write().await)
     }
 
     pub(crate) fn root_generation(&self) -> u64 {

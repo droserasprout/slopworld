@@ -30,7 +30,7 @@ impl Library {
                     .run_now(&app.sessions, &app, &name)
                     .await?;
                 app.services
-                    .announce_library(configuration.config().await)
+                    .announce_library(&*configuration.config().await)
                     .await;
                 Ok(())
             })
@@ -46,7 +46,7 @@ impl Library {
 
     pub(crate) async fn library(&self) -> Vec<LibraryItemCfg> {
         self.services
-            .library(self.configuration.config().await)
+            .library(&*self.configuration.config().await)
             .await
     }
 
@@ -141,7 +141,7 @@ fn rename_timer_references(cfg: &mut Config, kind: LibraryItemKind, from: &str, 
 }
 pub(crate) trait LibraryRuntime: Sync {
     fn reload(&self) -> impl std::future::Future<Output = ()> + Send;
-    fn config(&self) -> impl std::future::Future<Output = Config> + Send;
+    fn config(&self) -> impl std::future::Future<Output = std::sync::Arc<Config>> + Send;
     fn commit(
         &self,
         mutation: LibraryMutation,
@@ -149,12 +149,12 @@ pub(crate) trait LibraryRuntime: Sync {
     fn announce_projects(&self) -> impl std::future::Future<Output = ()> + Send;
 }
 impl Services {
-    pub(crate) async fn library(&self, cfg: Config) -> Vec<LibraryItemCfg> {
-        let mut items = cfg.library;
+    pub(crate) async fn library(&self, cfg: &Config) -> Vec<LibraryItemCfg> {
+        let mut items = cfg.library.clone();
         self.timers.decorate(&mut items).await;
         items
     }
-    pub(crate) async fn announce_library(&self, cfg: Config) {
+    pub(crate) async fn announce_library(&self, cfg: &Config) {
         self.emit(Event::Library {
             library: self.library(cfg).await,
         });
@@ -170,7 +170,7 @@ impl Services {
         if announce_projects {
             runtime.announce_projects().await;
         }
-        self.announce_library(runtime.config().await).await;
+        self.announce_library(&*runtime.config().await).await;
         Ok(())
     }
 }

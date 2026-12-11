@@ -44,7 +44,7 @@ impl SessionEdits {
         if let Some(p) = self.configuration.config().await.project(&s.project) {
             self.sessions.resolve_worktree(p, &s.worktree).await?;
         }
-        self.check_available_name(&self.configuration.config().await, &s.name)
+        self.check_available_name(&*self.configuration.config().await, &s.name)
             .await?;
         let state_id = self.sessions.allocate_agent_identity().await?;
         let (autostart, name) = self

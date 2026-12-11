@@ -9,7 +9,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 pub(crate) trait ProjectRuntime: crate::worktrees::relocation::Persistence + Sync {
-    fn config(&self) -> impl std::future::Future<Output = Config> + Send;
+    fn config(&self) -> impl std::future::Future<Output = std::sync::Arc<Config>> + Send;
     fn worktree_records(&self) -> Store;
     fn worktree_attachments(
         &self,
@@ -401,7 +401,7 @@ impl Projects {
                 manager
                     .app
                     .services
-                    .announce_library(manager.configuration().config().await)
+                    .announce_library(&*manager.configuration().config().await)
                     .await;
                 Ok(())
             }))
@@ -471,7 +471,7 @@ pub(crate) async fn publish(authority: &super::ConfigAuthority, services: &super
 mod tests;
 
 impl crate::application::projects::ProjectRuntime for Projects {
-    async fn config(&self) -> Config {
+    async fn config(&self) -> std::sync::Arc<Config> {
         self.configuration().config().await
     }
     fn worktree_records(&self) -> crate::worktrees::Store {

@@ -253,7 +253,7 @@ async fn creating_sessions_is_root_only_and_duplicate_failure_keeps_existing_con
             .0
             .ok
     );
-    let saved = manager.sessions.config().await.sessions;
+    let saved = manager.sessions.config().await.sessions.clone();
     assert_eq!(saved.len(), 1);
     assert!(crate::storage_id::valid(&saved[0].state_id));
     assert!(!saved[0].worker);
@@ -265,7 +265,7 @@ async fn creating_sessions_is_root_only_and_duplicate_failure_keeps_existing_con
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(error.error, "session created already exists");
     assert_eq!(
-        serde_json::to_value(manager.sessions.config().await.sessions).unwrap(),
+        serde_json::to_value(manager.sessions.config().await.sessions.clone()).unwrap(),
         serde_json::to_value(saved).unwrap()
     );
 }
@@ -436,7 +436,7 @@ async fn replacing_session_configuration_is_root_only_and_root_can_change_sandbo
             json!({ "error": "Only the root token can replace session configuration." })
         );
         assert_eq!(
-            serde_json::to_value(manager.sessions.config().await.sessions).unwrap(),
+            serde_json::to_value(manager.sessions.config().await.sessions.clone()).unwrap(),
             serde_json::to_value(&original.sessions).unwrap()
         );
     }

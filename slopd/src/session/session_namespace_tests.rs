@@ -95,7 +95,7 @@ impl CollisionFixture {
             live.role = role;
             manager.live.write().await.insert("reserved".into(), live);
         }
-        let accepted = toml::to_string(&manager.config().await).unwrap();
+        let accepted = toml::to_string(&*manager.config().await).unwrap();
         let on_disk = toml::to_string(&Config::load(manager.cfg_path()).await.unwrap()).unwrap();
         Self {
             _socket: socket,
@@ -123,7 +123,10 @@ impl CollisionFixture {
             on_disk,
             ..
         } = self;
-        assert_eq!(toml::to_string(&manager.config().await).unwrap(), *accepted);
+        assert_eq!(
+            toml::to_string(&*manager.config().await).unwrap(),
+            *accepted
+        );
         assert_eq!(
             toml::to_string(&Config::load(manager.cfg_path()).await.unwrap()).unwrap(),
             *on_disk

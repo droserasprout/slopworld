@@ -16,7 +16,7 @@ pub struct WorkerSpawn {
 }
 
 struct WorkerCommitContext {
-    config: Config,
+    config: std::sync::Arc<Config>,
     prompt: Option<String>,
 }
 
@@ -667,7 +667,7 @@ impl Workers {
 
     pub(crate) async fn worker_project(&self, caller: &str, requested: &str) -> Result<String> {
         project(
-            &self.configuration().config().await,
+            &*self.configuration().config().await,
             caller,
             &self.app.sessions.worker_caller(caller).await,
             requested,
