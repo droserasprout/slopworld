@@ -1,7 +1,8 @@
 //! Shared, authenticated board operations. The session read lease stabilizes the
 //! project catalog through commit even when the caller disconnects.
 use super::{ApiResult, App, Cap, Proto, err, wire};
-use crate::config::AgentPermissions;
+use crate::application::boards::Action;
+use crate::config::{AgentPermissions, BoardAccess};
 use axum::{
     Extension,
     extract::{Path, Query, State},
@@ -70,9 +71,9 @@ async fn access(app: App, cap: Cap, request: Request) -> ApiResult<wire::BoardCa
             .map_err(|e| err(StatusCode::CONFLICT, format!("{e:#}")))?;
             let level = scope
                 .as_ref()
-                .map_or(crate::config::BoardAccess::Admin, |(p, _)| p.board_access);
-            catalog.can_write = level >= crate::config::BoardAccess::Write;
-            catalog.can_admin = level == crate::config::BoardAccess::Admin;
+                .map_or(BoardAccess::Admin, |(p, _)| p.board_access);
+            catalog.can_write = level >= BoardAccess::Write;
+            catalog.can_admin = level == BoardAccess::Admin;
             if let Some((permissions, project)) = scope {
                 catalog.revision.clear();
                 catalog
@@ -100,7 +101,7 @@ async fn agent_scope(
         .find(|(_, name)| *name == agent.project)
         .map(|(id, _)| id.clone());
     let permissions = agent.permissions;
-    if edit.is_some_and(|e| matches!(e.action.as_str(), "enable-board" | "disable-board"))
+    if edit.is_some_and(|e| Action::parse(&e.action).is_ok_and(Action::host_only))
         || !cap.is_valid()
         || permissions.board_access < required_access(edit)
         || edit.is_some_and(|e| !permissions.sees_board(&e.board, project.as_deref()))
@@ -140,17 +141,11 @@ pub(crate) async fn get_attachment(
         .await
 }
 
-fn required_access(edit: Option<&wire::BoardEdit>) -> crate::config::BoardAccess {
-    use crate::config::BoardAccess;
-    match edit.map(|e| e.action.as_str()) {
+fn required_access(edit: Option<&wire::BoardEdit>) -> BoardAccess {
+    match edit {
         None => BoardAccess::Read,
-        Some(
-            "add-column" | "rename-column" | "move-column" | "add-card" | "move-card" | "title"
-            | "describe" | "assign" | "comment" | "link" | "unlink" | "priority" | "label"
-            | "unlabel" | "add-check" | "check" | "uncheck" | "edit-check" | "remove-check"
-            | "attach" | "detach" | "archive-card" | "restore-card" | "archive-column",
-        ) => BoardAccess::Write,
-        Some(_) => BoardAccess::Admin,
+        // The store refuses an unknown action; until then it needs the most access.
+        Some(edit) => Action::parse(&edit.action).map_or(BoardAccess::Admin, Action::access),
     }
 }
 

@@ -2,6 +2,7 @@
 //! leaves gaps at the source but preserves its order on retries and moves between columns.
 //! An archived card keeps its column and position but takes no edit until it is restored;
 //! only restoring and deleting it act on it.
+use super::action::Action;
 use crate::shared::wire::BoardEdit;
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Transaction, params};
@@ -12,6 +13,7 @@ fn required(value: &str, what: &str) -> Result<()> {
 }
 
 pub(super) fn apply(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
+    let action = Action::parse(&e.action)?;
     let archived: bool = tx
         .query_row(
             "SELECT archived FROM boards WHERE id=? AND archived!=2",
@@ -19,7 +21,7 @@ pub(super) fn apply(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result
             |r| r.get(0),
         )
         .context("board no longer exists")?;
-    if e.action == "delete-archive" {
+    if action == Action::DeleteArchive {
         ensure!(
             archived && e.confirm,
             "deleting an archived board requires explicit confirmation"
@@ -29,25 +31,16 @@ pub(super) fn apply(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result
     }
     ensure!(!archived, "board is archived");
     let mut resolved = e.clone();
-    if !matches!(
-        e.action.as_str(),
-        "add-column"
-            | "remove-column"
-            | "rename-column"
-            | "move-column"
-            | "add-card"
-            | "set-prefix"
-            | "archive-column"
-    ) {
+    if action.targets_card() {
         resolved.card = resolve_card(tx, &e.board, &e.card)?;
         let archived = card_archived(tx, &resolved.card)?;
-        match e.action.as_str() {
-            "restore-card" => ensure!(archived, "card is not archived"),
-            "remove-card" => {}
+        match action {
+            Action::RestoreCard => ensure!(archived, "card is not archived"),
+            Action::RemoveCard => {}
             _ => ensure!(!archived, "card is archived; restore it first"),
         }
     }
-    if matches!(e.action.as_str(), "move-card" | "add-card") && !e.before.is_empty() {
+    if matches!(action, Action::MoveCard | Action::AddCard) && !e.before.is_empty() {
         resolved.before = resolve_card(tx, &e.board, &e.before)?;
         ensure!(
             !card_archived(tx, &resolved.before)?,
@@ -55,8 +48,8 @@ pub(super) fn apply(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result
         );
     }
     let e = &resolved;
-    match e.action.as_str() {
-        "set-prefix" => {
+    match action {
+        Action::SetPrefix => {
             required(&e.text, "prefix")?;
             ensure!(
                 e.text
@@ -74,7 +67,7 @@ pub(super) fn apply(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result
                 params![e.text, e.board],
             )?;
         }
-        "add-column" => {
+        Action::AddColumn => {
             required(&e.text, "column name")?;
             let position = column_position(tx, e)?;
             tx.execute(
@@ -82,13 +75,18 @@ pub(super) fn apply(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result
                 params![uuid::Uuid::new_v4().to_string(), e.board, position, e.text],
             )?;
         }
-        "rename-column" | "move-column" | "remove-column" | "add-card" | "move-card"
-        | "archive-column" => {
-            edit_column(tx, e, author)?;
+        Action::RenameColumn
+        | Action::MoveColumn
+        | Action::RemoveColumn
+        | Action::ArchiveColumn
+        | Action::AddCard
+        | Action::MoveCard => edit_column(tx, action, e, author)?,
+        Action::ArchiveCard => archive(tx, "cards.id=?1", &e.card, author)?,
+        Action::RestoreCard => restore(tx, e, author)?,
+        Action::EnableBoard | Action::DisableBoard | Action::DeleteArchive => {
+            bail!("unknown board action")
         }
-        "archive-card" => archive(tx, "cards.id=?1", &e.card, author)?,
-        "restore-card" => restore(tx, e, author)?,
-        _ => edit_card(tx, e, author)?,
+        _ => edit_card(tx, action, e, author)?,
     }
     Ok(())
 }
@@ -154,22 +152,22 @@ fn restore(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
     column_activity(tx, &e.card, author, "Restored to", &column)
 }
 
-fn edit_column(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
+fn edit_column(tx: &Transaction<'_>, action: Action, e: &BoardEdit, author: &str) -> Result<()> {
     let exists: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM columns WHERE id=? AND board=?)",
         params![e.column, e.board],
         |r| r.get(0),
     )?;
     ensure!(exists, "destination column no longer belongs to this board");
-    match e.action.as_str() {
-        "rename-column" => {
+    match action {
+        Action::RenameColumn => {
             required(&e.text, "column name")?;
             tx.execute(
                 "UPDATE columns SET name=? WHERE id=?",
                 params![e.text, e.column],
             )?;
         }
-        "remove-column" => {
+        Action::RemoveColumn => {
             let live: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM cards WHERE col=? AND archived_ms=0)",
                 [&e.column],
@@ -197,8 +195,8 @@ fn edit_column(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> 
             }
             tx.execute("DELETE FROM columns WHERE id=?", [&e.column])?;
         }
-        "archive-column" => archive(tx, "col=?1", &e.column, author)?,
-        "move-column" => {
+        Action::ArchiveColumn => archive(tx, "col=?1", &e.column, author)?,
+        Action::MoveColumn => {
             if e.before != e.column {
                 let position = column_position(tx, e)?;
                 tx.execute(
@@ -207,7 +205,7 @@ fn edit_column(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> 
                 )?;
             }
         }
-        "add-card" => {
+        Action::AddCard => {
             required(&e.text, "card title")?;
             let position = card_position(tx, e)?;
             let id = uuid::Uuid::new_v4().to_string();
@@ -222,7 +220,7 @@ fn edit_column(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> 
             )?;
             column_activity(tx, &id, author, "Added to", &e.column)?;
         }
-        _ => {
+        Action::MoveCard => {
             let position = card_position(tx, e)?;
             // Capture both names before updating the card. A reorder or retried move
             // within the destination column has no status transition.
@@ -241,6 +239,7 @@ fn edit_column(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> 
                 "card no longer exists"
             );
         }
+        _ => bail!("unknown board action"),
     }
     Ok(())
 }
@@ -259,9 +258,9 @@ fn column_activity(
     Ok(())
 }
 
-fn edit_card(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
-    match e.action.as_str() {
-        "title" => {
+fn edit_card(tx: &Transaction<'_>, action: Action, e: &BoardEdit, author: &str) -> Result<()> {
+    match action {
+        Action::Title => {
             required(&e.text, "card title")?;
             // Unchanged saves (an editor blur) must not record activity.
             tx.execute(
@@ -269,19 +268,19 @@ fn edit_card(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
                 params![e.text, e.card],
             )?;
         }
-        "describe" => {
+        Action::Describe => {
             tx.execute(
                 "UPDATE cards SET description=?1 WHERE id=?2 AND description IS NOT ?1",
                 params![e.text, e.card],
             )?;
         }
-        "assign" => {
+        Action::Assign => {
             tx.execute(
                 "UPDATE cards SET assignee=?1 WHERE id=?2 AND assignee IS NOT ?1",
                 params![e.text.trim(), e.card],
             )?;
         }
-        "edit-comment" => {
+        Action::EditComment => {
             required(&e.text, "comment")?;
             ensure!(
                 tx.execute(
@@ -291,8 +290,8 @@ fn edit_card(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
                 "comment no longer exists"
             );
         }
-        "remove-comment" | "remove-activity" => {
-            let table = if e.action == "remove-comment" {
+        Action::RemoveComment | Action::RemoveActivity => {
+            let table = if action == Action::RemoveComment {
                 "comments"
             } else {
                 "card_activity"
@@ -305,14 +304,14 @@ fn edit_card(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
                 "entry no longer exists"
             );
         }
-        "comment" => {
+        Action::Comment => {
             required(&e.text, "comment")?;
             tx.execute(
                 "INSERT INTO comments(card,author,text,timestamp_ms) VALUES(?,?,?,CAST(unixepoch('subsec')*1000 AS INTEGER))",
                 params![e.card, author, e.text],
             )?;
         }
-        "link" => {
+        Action::Link => {
             required(&e.kind, "resource kind")?;
             required(&e.text, "resource target")?;
             tx.execute(
@@ -320,35 +319,29 @@ fn edit_card(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
                 params![e.card, e.kind, e.text],
             )?;
         }
-        "unlink" => {
+        Action::Unlink => {
             tx.execute(
                 "DELETE FROM links WHERE card=? AND kind=? AND target=?",
                 params![e.card, e.kind, e.text],
             )?;
         }
-        "remove-card" => {
+        Action::RemoveCard => {
             tx.execute("DELETE FROM cards WHERE id=?", [&e.card])?;
         }
-        "priority" | "label" | "unlabel" | "add-check" | "check" | "uncheck" | "edit-check"
-        | "remove-check" => edit_metadata(tx, e)?,
-        "attach" => attach(tx, e, author)?,
-        "detach" => detach(tx, e)?,
+        Action::Priority
+        | Action::Label
+        | Action::Unlabel
+        | Action::AddCheck
+        | Action::Check
+        | Action::Uncheck
+        | Action::EditCheck
+        | Action::RemoveCheck => edit_metadata(tx, action, e)?,
+        Action::Attach => attach(tx, e, author)?,
+        Action::Detach => detach(tx, e)?,
         _ => bail!("unknown board action"),
     }
-    let activity = match e.action.as_str() {
-        "title" => "Changed the title",
-        "describe" => "Edited the description",
-        "assign" => "Updated the assignment",
-        "link" => "Attached a link",
-        "unlink" => "Removed a link",
-        "priority" if e.text.trim().is_empty() => "Cleared the priority",
-        "priority" => "Changed the priority",
-        "label" => "Added a label",
-        "unlabel" => "Removed a label",
-        "check" => "Completed a checklist item",
-        "attach" => "Attached a picture",
-        "detach" => "Removed a picture",
-        _ => return Ok(()),
+    let Some(activity) = action.activity(&e.text) else {
+        return Ok(());
     };
     if tx.changes() > 0 {
         tx.execute(
@@ -360,9 +353,9 @@ fn edit_card(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
 }
 
 /// Priority, labels and checklist items: card metadata that `edit_card` records as activity.
-fn edit_metadata(tx: &Transaction<'_>, e: &BoardEdit) -> Result<()> {
-    match e.action.as_str() {
-        "priority" => {
+fn edit_metadata(tx: &Transaction<'_>, action: Action, e: &BoardEdit) -> Result<()> {
+    match action {
+        Action::Priority => {
             let priority = e.text.trim();
             ensure!(
                 PRIORITIES.contains(&priority),
@@ -373,34 +366,34 @@ fn edit_metadata(tx: &Transaction<'_>, e: &BoardEdit) -> Result<()> {
                 params![priority, e.card],
             )?;
         }
-        "label" => {
+        Action::Label => {
             tx.execute(
                 "INSERT OR IGNORE INTO card_labels(card,label) VALUES(?,?)",
                 params![e.card, label(&e.text)?],
             )?;
         }
-        "unlabel" => {
+        Action::Unlabel => {
             tx.execute(
                 "DELETE FROM card_labels WHERE card=? AND label=?",
                 params![e.card, e.text.trim()],
             )?;
         }
-        "add-check" => {
+        Action::AddCheck => {
             required(&e.text, "checklist item")?;
             tx.execute(
                 "INSERT INTO checklist_items(card,text) VALUES(?,?)",
                 params![e.card, e.text.trim()],
             )?;
         }
-        "check" | "uncheck" => {
-            let done = e.action == "check";
+        Action::Check | Action::Uncheck => {
+            let done = action == Action::Check;
             ensure!(check_item_exists(tx, e)?, "checklist item no longer exists");
             tx.execute(
                 "UPDATE checklist_items SET done=?1 WHERE card=?2 AND sequence=?3 AND done!=?1",
                 params![done, e.card, e.entry_id],
             )?;
         }
-        "edit-check" => {
+        Action::EditCheck => {
             required(&e.text, "checklist item")?;
             ensure!(
                 tx.execute(
@@ -410,7 +403,7 @@ fn edit_metadata(tx: &Transaction<'_>, e: &BoardEdit) -> Result<()> {
                 "checklist item no longer exists"
             );
         }
-        "remove-check" => {
+        Action::RemoveCheck => {
             ensure!(
                 tx.execute(
                     "DELETE FROM checklist_items WHERE card=? AND sequence=?",

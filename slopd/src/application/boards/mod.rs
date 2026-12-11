@@ -1,5 +1,7 @@
 //! SQLite owns board membership, ordering and card metadata. Accepted project IDs
 //! supply board liveness. No board operation controls a session or a worktree.
+mod action;
+pub(crate) use action::Action;
 mod edits;
 pub(crate) use edits::ATTACHMENT_LIMIT;
 mod snapshot;
@@ -290,9 +292,9 @@ fn apply_board_edit(
     author: &str,
     live_project: bool,
 ) -> Result<()> {
-    if matches!(edit.action.as_str(), "enable-board" | "disable-board") {
-        anyhow::ensure!(live_project, "project no longer exists");
-        if edit.action == "enable-board" {
+    match Action::parse(&edit.action)? {
+        Action::EnableBoard => {
+            anyhow::ensure!(live_project, "project no longer exists");
             anyhow::ensure!(!edit.text.trim().is_empty(), "board name is required");
             ensure_board(tx, &edit.board, edit.text.trim(), &edit.prefix)?;
             if !edit.prefix.is_empty() {
@@ -306,11 +308,12 @@ fn apply_board_edit(
                     author,
                 )?;
             }
-        } else {
+        }
+        Action::DisableBoard => {
+            anyhow::ensure!(live_project, "project no longer exists");
             tx.execute("UPDATE boards SET archived=2 WHERE id=?", [&edit.board])?;
         }
-    } else {
-        edits::apply(tx, &edit, author)?;
+        _ => edits::apply(tx, &edit, author)?,
     }
     Ok(())
 }
