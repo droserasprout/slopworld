@@ -168,8 +168,8 @@ async fn run() -> Result<()> {
         .recover(&application::MusicOperations::new(&m))
         .await;
 
-    // Warm Git caches before publishing the endpoint so initial status reads are incremental.
-    git::warm_projects(git_dirs).await;
+    // Warm Git caches beside startup: writing them can wait long for a busy disk.
+    tokio::spawn(git::warm_projects(git_dirs));
 
     let loops = spawn_loops(&services, &m);
 

@@ -114,6 +114,36 @@ async fn a_pure_rename_keeps_zero_line_counts() {
 }
 
 #[tokio::test]
+async fn reading_the_status_does_not_write_the_index() {
+    let dir = crate::test_support::fixture("git-index-untouched");
+    let git = |args: &[&str]| {
+        let status = crate::test_support::git()
+            .args(args)
+            .current_dir(&*dir)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{args:?}");
+    };
+    git(&["init", "-q"]);
+    std::fs::write(dir.join("a.txt"), "same\n").unwrap();
+    git(&["add", "a.txt"]);
+    // Same contents under a new timestamp: a status that may lock would refresh the index.
+    let file = std::fs::File::options()
+        .write(true)
+        .open(dir.join("a.txt"))
+        .unwrap();
+    file.set_modified(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1))
+        .unwrap();
+    let before = std::fs::read(dir.join(".git/index")).unwrap();
+    // Even another command's lock must not matter.
+    std::fs::write(dir.join(".git/index.lock"), "").unwrap();
+    assert_eq!(status(&dir).await.unwrap().unwrap().changed, 1);
+    std::fs::remove_file(dir.join(".git/index.lock")).unwrap();
+    status(&dir).await.unwrap();
+    assert!(std::fs::read(dir.join(".git/index")).unwrap() == before);
+}
+
+#[tokio::test]
 async fn a_directory_that_is_no_repository_is_not_an_error() {
     let dir = std::env::temp_dir().join(format!("slopd-git-none-{}", uuid::Uuid::new_v4()));
     tokio::fs::create_dir_all(&dir).await.unwrap();

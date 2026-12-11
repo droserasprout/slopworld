@@ -10,6 +10,10 @@ Unsupported UTF-8 paths fail explicitly rather than becoming replacement-charact
 paths on the wire. Status parsing owns the row cap; shared process helpers bound
 stderr, and both readers remain owned by the request until child cleanup.
 
+Status requests never take `index.lock` (`GIT_OPTIONAL_LOCKS=0`): creating it can wait for
+the disk for tens of seconds under load, and blocks Git commands in the checkout meanwhile.
+Only the startup warmup saves Git's untracked cache.
+
 Nested repositories remain boundary rows; parent status does not recurse into their
 contents. Capped status exposes a lower-bound changed-path total and omits line
 counts, with completeness false. Optional count failure leaves status available.
@@ -27,13 +31,10 @@ coordination. The Git UI (`web/src/sidebar/git/`, `web/src/views/git/`) owns pre
 
 `git/watch.rs` follows a checkout so the Git tab reads status only after a change. It
 watches every folder status would look into, asking `check-ignore` which to skip, plus
-`HEAD`, the index, refs and the shared folder of a linked worktree. Status may rewrite
-the index and so report one extra change; a second read finds nothing to rewrite.
+`HEAD`, the index, refs and the shared folder of a linked worktree.
 Anything that can change the set of folders (ignore rules, a nested `.git`, queue
 overflow) walks the checkout again. Constant writes ask
 `check-ignore` at most every two seconds; an index change asks again about the skipped
 folders, which may hold tracked files now. Unwatched checkouts stay polled: more than 10,000
 folders, or no watches left in the kernel. Its randomized test compares reading on
-reports with reading every time; `SLOPWORLD_WATCH_FUZZ=SEEDSxSTEPS` lengthens it. A
-polling read can rewrite the index and wake the watch, so a comparison must read for the
-reports first.
+reports with reading every time; `SLOPWORLD_WATCH_FUZZ=SEEDSxSTEPS` lengthens it.

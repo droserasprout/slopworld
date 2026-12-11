@@ -123,7 +123,7 @@ async fn warm(dir: &Path) -> std::io::Result<()> {
     let Some(root) = toplevel(dir).await? else {
         return Ok(());
     };
-    drop(status_rows(&root).await?);
+    drop(status_rows_command(&root, &[], "normal", IndexCache::Save).await?);
     Ok(())
 }
 
@@ -212,7 +212,7 @@ pub async fn status_with_counts(
 /// whether the next row crossed the cap.
 async fn status_rows(root: &Path) -> std::io::Result<(Vec<StatusRow>, bool)> {
     let _perf = crate::perf::timer("git-status");
-    let (mut rows, truncated) = status_rows_command(root, &[], "normal").await?;
+    let (mut rows, truncated) = status_rows_command(root, &[], "normal", IndexCache::Keep).await?;
     if truncated {
         return Ok((rows, true));
     }
@@ -228,7 +228,8 @@ async fn status_rows(root: &Path) -> std::io::Result<(Vec<StatusRow>, bool)> {
         .collect();
     if !directories.is_empty() {
         let paths: Vec<String> = directories.iter().cloned().collect();
-        let (expanded, expanded_truncated) = status_rows_command(root, &paths, "all").await?;
+        let (expanded, expanded_truncated) =
+            status_rows_command(root, &paths, "all", IndexCache::Keep).await?;
         rows.retain(|row| !(row.status == "??" && directories.contains(&row.path)));
         // The pathspec also matches tracked changes under these directories, which the summary
         // already listed. Take only untracked rows so no path appears twice.
@@ -244,12 +245,23 @@ async fn status_rows(root: &Path) -> std::io::Result<(Vec<StatusRow>, bool)> {
     Ok((rows, false))
 }
 
+/// Whether a status may write Git's caches into the index.
+#[derive(Clone, Copy)]
+enum IndexCache {
+    /// Takes `index.lock` even when there is nothing to write. On a busy disk the filesystem
+    /// can hold that up for tens of seconds, and Git commands in the checkout fail meanwhile.
+    Save,
+    /// For requests: reads whatever the index already caches.
+    Keep,
+}
+
 /// Read one bounded Git status stream. `paths` are repository-relative pathspecs used when the
 /// fast summary found ordinary untracked directories worth expanding.
 async fn status_rows_command(
     root: &Path,
     paths: &[String],
     untracked_files: &str,
+    cache: IndexCache,
 ) -> std::io::Result<(Vec<StatusRow>, bool)> {
     let mut command = inspection_command(root);
     command
@@ -265,10 +277,15 @@ async fn status_rows_command(
         command.args(paths);
     }
     let mut child = command
-        // Let Git persist its untracked-directory cache in the index. The first scan of a large
-        // worktree can still be cold, but without this cache every daemon restart pays that
-        // directory walk again. Later sidebar refreshes are then only metadata checks.
-        .env("GIT_OPTIONAL_LOCKS", "1")
+        // The startup warmup persists Git's untracked-directory cache, so that reads of a
+        // large worktree are only metadata checks.
+        .env(
+            "GIT_OPTIONAL_LOCKS",
+            match cache {
+                IndexCache::Save => "1",
+                IndexCache::Keep => "0",
+            },
+        )
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
