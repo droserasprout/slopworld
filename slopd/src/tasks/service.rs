@@ -195,18 +195,7 @@ impl Tasks {
     }
     #[cfg(test)]
     pub(crate) fn create(&mut self, from: String, to: String, body: String) -> Result<Task> {
-        self.create_owned(
-            Participant {
-                name: from.clone(),
-                identity: from,
-            },
-            Participant {
-                name: to.clone(),
-                identity: to,
-            },
-            body,
-            None,
-        )
+        self.create_owned(Participant::named(from), Participant::named(to), body, None)
     }
     #[cfg(test)]
     pub(crate) fn create_worker(
@@ -223,14 +212,8 @@ impl Tasks {
             durable,
         };
         self.create_owned(
-            Participant {
-                name: from.clone(),
-                identity: from,
-            },
-            Participant {
-                name: to.clone(),
-                identity: to,
-            },
+            Participant::named(from),
+            Participant::named(to),
             body,
             Some(worker),
         )

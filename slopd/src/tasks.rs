@@ -41,6 +41,17 @@ pub(crate) struct Participant {
     pub(crate) identity: String,
 }
 
+#[cfg(test)]
+impl Participant {
+    /// A participant whose identity is its name, as test mailboxes are.
+    pub(crate) fn named(name: String) -> Self {
+        Self {
+            identity: name.clone(),
+            name,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Task {
     pub id: String,
