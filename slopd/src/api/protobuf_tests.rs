@@ -108,25 +108,35 @@ async fn root_tool_routes_run_outside_the_exclusive_session_boundary() {
         .status()
         .unwrap();
     assert!(init.success());
-    let body = wire::GitPatchReq {
+    let patch = wire::GitPatchReq {
         root: repo.path().to_string_lossy().into_owned(),
         mode: "working".into(),
         ..Default::default()
     }
     .encode_to_vec();
-    let response = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
-        app.oneshot(
-            Request::post("/api/git/patch")
-                .header(header::CONTENT_TYPE, CONTENT_TYPE)
-                .body(Body::from(body))
-                .unwrap(),
-        ),
-    )
-    .await
-    .expect("root tool route waited for the session boundary")
-    .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
+    let preferences = wire::ClientPreferencesUpdate {
+        expected_revision: Some(0),
+        device_json: Some(r#"{"fold":true}"#.into()),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    for (request, body) in [
+        (Request::post("/api/git/patch"), patch),
+        (Request::put("/api/client/preferences/laptop"), preferences),
+    ] {
+        let request = request
+            .header(header::CONTENT_TYPE, CONTENT_TYPE)
+            .body(Body::from(body))
+            .unwrap();
+        let response = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            app.clone().oneshot(request),
+        )
+        .await
+        .expect("root tool route waited for the session boundary")
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
     release.send(()).unwrap();
     mutation.await;
 }

@@ -150,10 +150,6 @@ fn root_routes(m: App) -> Router<App> {
         .route(routes::CONFIG, get(get_config))
         .route(routes::CONFIG, put(put_config))
         .route(routes::CONFIG_PATCH, put(put_config_patch))
-        .route(
-            routes::CLIENT_PREFERENCES,
-            get(get_client_preferences).put(put_client_preferences),
-        )
         .route(routes::WEB_PAIR, post(mint_browser_pairing))
         .route(routes::WEB_SESSIONS, get(list_browser_sessions))
         .route(routes::WEB_SESSION, delete(revoke_browser_session))
@@ -216,7 +212,8 @@ fn root_routes(m: App) -> Router<App> {
 fn root_io_routes(m: App) -> Router<App> {
     // Host-tool reads, host-tool mutations and state deletion never change session identity,
     // so they skip the session boundary; state deletion takes it only to detach entries.
-    // App profiles are files agents mount, not session identity.
+    // App profiles are files agents mount, not session identity. Client preferences have their
+    // own lock and revision check.
     // A diff pane's patch must not wait behind a long session operation.
     Router::new()
         .route(routes::STATE_TRASH, delete(empty_trash))
@@ -227,6 +224,10 @@ fn root_io_routes(m: App) -> Router<App> {
             post(git_patch).layer(middleware::from_fn(gzip_remote)),
         )
         .route(routes::JUKEBOX_RECOGNIZE, post(recognize_song))
+        .route(
+            routes::CLIENT_PREFERENCES,
+            get(get_client_preferences).put(put_client_preferences),
+        )
         .route(routes::PROFILES, get(profiles).post(create_profile))
         .route(routes::PROFILE, delete(delete_profile))
         .route(routes::PROFILE_IMPORT, post(import_profile))

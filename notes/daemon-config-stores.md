@@ -42,7 +42,7 @@ retains the configuration scope that authorized it.
 `application/client_preferences.rs` owns the independent client preference
 document under the configuration root. Its shared layer and device overlays use
 one persisted revision, with atomic replacement before accepted state and the
-invalidation event publish. The client owns preference JSON and overlay rules.
+invalidation event publish. Saves skip the session boundary. The client owns preference JSON and overlay rules.
 
 Use production stores and transaction owners in fixtures. See [projects](daemon-projects.md),
 [worktrees](daemon-worktrees.md), [lifecycle](daemon-session-lifecycle.md), and

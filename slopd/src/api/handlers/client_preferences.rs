@@ -24,15 +24,10 @@ pub(crate) async fn put_client_preferences(
 ) -> ApiResult<wire::ClientPreferences> {
     // The blocking worker either publishes the accepted record or keeps the previous revision,
     // including when the requesting client disconnects during the disk write.
-    let services = app.services;
-    let result = app
-        .sessions
-        .owned_session_operation(async move {
-            tokio::task::spawn_blocking(move || services.client_preferences.save(&device, &update))
-                .await
-                .map_err(internal_error)
-        })
-        .await?;
+    let result =
+        tokio::task::spawn_blocking(move || app.services.client_preferences.save(&device, &update))
+            .await
+            .map_err(internal_error)?;
     result.map(Proto).map_err(map_error)
 }
 
