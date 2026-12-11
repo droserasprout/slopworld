@@ -356,6 +356,11 @@ function needsParentCounts(repo: GitRepo): boolean {
   return !!repo.parent?.section && !repo.parent.truncated;
 }
 
+/** The shown line counts are older than the status. */
+function countsDue(repo: GitRepo): boolean {
+  return repo.countedStamp !== repo.stamp && (needsWorkingCounts(repo) || needsParentCounts(repo));
+}
+
 const POLL_MS = 5000;
 
 export class GitService {
@@ -479,7 +484,7 @@ export class GitService {
     }
     if (result.unchanged) {
       const repo = this.#set(scope, { loading: false, nextRefresh: Date.now() + POLL_MS });
-      if (repo.countedStamp !== repo.stamp) this.#countIfNeeded(repo, generation, connection);
+      if (countsDue(repo)) this.#countIfNeeded(repo, generation, connection);
       return;
     }
     const previous = this.get(scope);
@@ -563,7 +568,9 @@ export class GitService {
       // A confirmed non-repository stays cached until an explicit refresh.
       if (repo.asked && !repo.isRepo && !repo.error) continue;
       const watched = this.#watches.has(scope.key) && this.watches.watched("checkout", scope.root);
-      const due = repo.nextRefresh + (watched ? WATCHED_POLL_MS - POLL_MS : 0);
+      // No report announces that a failed read or an unfinished count would now succeed.
+      const settled = !repo.error && !countsDue(repo);
+      const due = repo.nextRefresh + (watched && settled ? WATCHED_POLL_MS - POLL_MS : 0);
       if (!repo.loading && (this.#stale.has(scope.key) || now >= due)) void this.fetch(scope);
     }
   }

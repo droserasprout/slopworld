@@ -425,6 +425,46 @@ describe("following checkouts", () => {
     expect(release).toHaveBeenCalledTimes(1);
     hub.stop();
   });
+
+  it("reads a watched checkout every five seconds until its line counts arrive", async () => {
+    let countsComplete = false;
+    let polls = 0;
+    const hub = await connect((_method, url) => {
+      const query = new URLSearchParams(url.split("?")[1]);
+      const counts = query.get("counts") !== "false";
+      if (!counts) polls++;
+      if (query.get("stamp") === "a")
+        return toBinary(GitResultSchema, create(GitResultSchema, { repo: true, stamp: "a", unchanged: true }));
+      const result = { repo: true, root: "/demo", branch: "main", changed: 1n, stamp: "a" };
+      const files = [create(GitFileSchema, { path: "f.txt", status: " M" })];
+      return toBinary(
+        GitResultSchema,
+        create(GitResultSchema, { ...result, files, countsComplete: counts && countsComplete }),
+      );
+    });
+    const watches = { watched: () => true, watch: () => () => {} } as unknown as FileWatches;
+    const projects = {
+      current: (current: BrowseScope) => current,
+      scopes: new Value([scope]),
+      selected: new Value([scope]),
+    } as unknown as ProjectsService;
+    const service = new GitService(hub, projects, watches);
+    const pollsAfter = async (ms: number) => {
+      polls = 0;
+      vi.setSystemTime(Date.now() + ms);
+      service.follow([scope]);
+      await settle();
+      await settle();
+      return polls;
+    };
+    expect(await pollsAfter(0)).toBe(1);
+    expect(await pollsAfter(5_001)).toBe(1);
+    countsComplete = true;
+    expect(await pollsAfter(5_001)).toBe(1);
+    expect(service.get(scope).countsComplete).toBe(true);
+    expect(await pollsAfter(50_000)).toBe(0);
+    hub.stop();
+  });
 });
 
 describe("Boards", () => {
