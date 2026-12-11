@@ -85,7 +85,7 @@ pub(crate) async fn list_dir(
     Ok(out)
 }
 
-async fn read_batch(
+pub(super) async fn read_batch(
     rd: &mut tokio::fs::ReadDir,
     want_files: bool,
     hidden: bool,

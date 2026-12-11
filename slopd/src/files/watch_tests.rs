@@ -189,11 +189,20 @@ fn an_overflowed_queue_reports_every_watched_path() {
     assert_eq!(drain(&mut watches).changed, set(&[dir.path(), &file]));
 }
 
+/// What `list_dir` shows, minus its ignore classification, which starts Git for every listing.
+async fn list(path: &Path) -> std::io::Result<(Vec<String>, Vec<String>)> {
+    let mut entries = tokio::fs::read_dir(path).await?;
+    let mut listing = crate::files::browse::read_batch(&mut entries, true, true, 500, "").await?;
+    listing.dirs.sort();
+    listing.files.sort();
+    Ok((listing.dirs, listing.files))
+}
+
 /// What a client shows of a path: a folder's entries or a file's stamp.
 async fn read(path: &Path, folder: bool) -> String {
     if folder {
-        match crate::files::browse::list_dir(path, true, true, 500, "", false).await {
-            Ok(listing) => format!("{:?} {:?}", listing.dirs, listing.files),
+        match list(path).await {
+            Ok((dirs, files)) => format!("{dirs:?} {files:?}"),
             Err(error) => format!("{error}"),
         }
     } else {

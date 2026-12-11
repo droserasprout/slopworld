@@ -577,6 +577,11 @@ impl Tmux {
     }
 
     #[cfg(test)]
+    fn next_attach_stalls(&self) -> bool {
+        self.stalled_attach.lock().unwrap().is_some()
+    }
+
+    #[cfg(test)]
     pub(crate) fn fail_next_attach_for_test(&self) {
         self.fail_attach
             .store(true, std::sync::atomic::Ordering::SeqCst);

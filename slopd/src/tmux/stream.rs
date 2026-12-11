@@ -112,6 +112,15 @@ impl Tmux {
     /// Attach a control client at the given size, fence a capture against its output,
     /// and return both. Failure stops and reaps the client before returning.
     pub(crate) async fn subscribe(&self, name: &str, cols: u16, rows: u16) -> Result<Subscription> {
+        // A stalled test child always runs out the clock, so tests need not wait for all of it.
+        #[cfg(test)]
+        let limit = if self.next_attach_stalls() {
+            Duration::from_secs(1)
+        } else {
+            ATTACH_TIMEOUT
+        };
+        #[cfg(not(test))]
+        let limit = ATTACH_TIMEOUT;
         let (child, master) = self.control_attach(name, cols, rows)?;
         let mut client = Client { child };
         let writer = master.try_clone();
@@ -127,9 +136,9 @@ impl Tmux {
             .await??;
             fence_snapshot(&mut lines, pending).await
         };
-        let handshake = match tokio::time::timeout(ATTACH_TIMEOUT, handshake).await {
+        let handshake = match tokio::time::timeout(limit, handshake).await {
             Ok(result) => result,
-            Err(_) => Err(AttachTimeout(ATTACH_TIMEOUT).into()),
+            Err(_) => Err(AttachTimeout(limit).into()),
         };
         match handshake {
             Ok(FencedSnapshot { screen, pending }) => Ok(Subscription {
