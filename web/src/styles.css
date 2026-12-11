@@ -507,6 +507,7 @@ select {
   overflow-y: auto;
 }
 .palette-item {
+  position: relative;
   display: flex;
   gap: 10px;
   align-items: baseline;
@@ -551,6 +552,22 @@ select {
   color: var(--fg-faint);
   font-size: var(--text-xs);
   font-family: var(--font-mono);
+}
+/* Floats over the end of a hovered file row, so its text does not shift. */
+.palette-actions {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 8px;
+  display: none;
+  align-items: center;
+  background: var(--surface-3);
+  box-shadow: -8px 0 8px var(--surface-3);
+}
+.palette-item:hover .palette-actions {
+  display: flex;
+}
+.palette-actions .browse-action:hover {
+  background: var(--surface-1);
 }
 .palette-empty {
   padding: 8px;

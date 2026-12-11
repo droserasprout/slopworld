@@ -8,10 +8,11 @@
 import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 import { type AppContext, useApp } from "../app/context";
 import { FileFinder, MIN_FILE_QUERY, matchesFile } from "../app/services/fileFinder";
-import { baseName } from "../app/services/files";
+import { baseName, type FileTarget } from "../app/services/files";
 import { readLocal, writeLocal } from "../app/services/preferences";
 import { Value } from "../hub/value";
 import { openSession } from "../sidebar/agents/AgentsTree";
+import { FileRowActions } from "../sidebar/browse/FileRowActions";
 import { openFoundFile } from "../views/files/FileMenu";
 import { type Command, type CommandChoice, shortcutLabel } from "../workspace/commands";
 import { highlightRuns } from "../workspace/fuzzy";
@@ -142,6 +143,8 @@ interface Row {
   readonly checked?: boolean;
   readonly nested?: boolean;
   readonly choose: () => void;
+  /** A found file, with hover buttons; `leave` closes the palette ahead of one. */
+  readonly file?: { readonly target: FileTarget; readonly leave: () => void };
   /** Space on a checklist row: tick it and stay. */
   readonly toggle?: () => void;
 }
@@ -251,6 +254,11 @@ function PaletteBody() {
       if (!hits) continue;
       const name = baseName(target.path);
       const folder = target.path.slice(0, -name.length - 1);
+      const leave = () => {
+        const level = levels().at(-1);
+        close();
+        track(level?.command);
+      };
       list.push({
         key: `file:${target.scope.key}:${target.path}`,
         label: name,
@@ -259,11 +267,10 @@ function PaletteBody() {
         detail: folder ? `${target.scope.label} · ${folder}` : target.scope.label,
         tip: `${target.scope.label}\n${target.path}`,
         keys: "",
+        file: { target, leave },
         choose: () => {
-          const level = levels().at(-1);
-          close();
+          leave();
           openFoundFile(app, target);
-          track(level?.command);
         },
       });
     }
@@ -531,6 +538,20 @@ function PaletteBody() {
                   </span>
                   <span class="palette-detail">{row().detail}</span>
                   <span class="palette-keys">{row().nested ? <Icon slot="chevron_right" /> : row().keys}</span>
+                  <Show when={row().file}>
+                    {(file) => (
+                      // The row opens on mouse down, and the filter keeps the focus.
+                      <span
+                        class="palette-actions"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                      >
+                        <FileRowActions target={file().target} before={() => file().leave()} />
+                      </span>
+                    )}
+                  </Show>
                 </li>
               </>
             )}

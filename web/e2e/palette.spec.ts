@@ -55,3 +55,29 @@ test("Open File lists only files, without ignored ones", async ({ page }) => {
   await dialog.getByText("needleData.zip").click();
   await expect(page.getByRole("region", { name: "Files" }).getByText("needleData.zip")).toBeVisible();
 });
+
+test("a found file has the sidebar's hover buttons", async ({ page }) => {
+  const dialog = await openPalette(page);
+  await dialog.getByRole("textbox").fill("needle");
+  const row = dialog.locator(".palette-item").filter({ hasText: "needleFile.txt" });
+  const edit = row.getByRole("button", { name: "Open this file in an editor." });
+  await expect(edit).toBeHidden();
+  const before = await row.boundingBox();
+  await row.hover();
+  await expect(edit).toBeVisible();
+  await expect(row.getByRole("button", { name: "View this file." })).toBeVisible();
+  expect(await row.boundingBox()).toEqual(before);
+
+  // The button acts instead of the row, and the palette closes.
+  await edit.click();
+  await expect(dialog).toBeHidden();
+  const editor = page.locator(".pane-host:not(.hidden) .cm-content");
+  await expect(editor).toContainText("found by name");
+  await expect(editor).toHaveAttribute("contenteditable", "true");
+
+  // No reader takes an archive, so it has none.
+  const again = await openPalette(page);
+  await again.getByRole("textbox").fill("needleData");
+  await again.locator(".palette-item").filter({ hasText: "needleData.zip" }).hover();
+  await expect(again.locator(".palette-actions button")).toHaveCount(0);
+});

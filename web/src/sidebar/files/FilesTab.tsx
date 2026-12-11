@@ -9,12 +9,11 @@ import type { BrowseScope } from "../../app/services/projects";
 import { visiblePoll } from "../../platform/pageVisibility";
 import { openMenu, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
-import { editInEditor, fileMenu, openFile, viewFile } from "../../views/files/FileMenu";
-import { isImage, isText } from "../../views/files/fileTypes";
-import { openFileDiff } from "../../views/git/gitDiffs";
+import { fileMenu, openFile } from "../../views/files/FileMenu";
 import { CheckoutStatus } from "../../views/projects/CheckoutStatus";
-import { HeadingRow, NoteRow, type RowAct, RowActions, useEmptyReason } from "../browse/BrowseRows";
+import { HeadingRow, NoteRow, useEmptyReason } from "../browse/BrowseRows";
 import { checkoutHeadings } from "../browse/checkouts";
+import { FileRowActions } from "../browse/FileRowActions";
 import type { SidebarTab } from "../registry";
 import { FoldAction, TabAction } from "../TabAction";
 import { fileIcon } from "./icons";
@@ -201,14 +200,6 @@ function StorageRoot(props: { scope: BrowseScope }) {
   );
 }
 
-/** Text files offer View and Edit, changed ones Diff; images offer View; SVG is both. */
-function rowActs(app: ReturnType<typeof useApp>, target: FileTarget): RowAct[] {
-  const name = baseName(target.path);
-  if (isImage(name) && !isText(name)) return ["view"];
-  if (!isText(name)) return [];
-  return app.services.git.changedFile(target) ? ["view", "edit", "diff"] : ["view", "edit"];
-}
-
 function FileRow(props: {
   target: FileTarget;
   name: string;
@@ -227,11 +218,6 @@ function FileRow(props: {
   createEffect(focused, (on) => {
     if (on) row.scrollIntoView({ block: "nearest" });
   });
-  const act = (action: RowAct) => {
-    if (action === "view") viewFile(app, props.target);
-    else if (action === "edit") editInEditor(app, props.target);
-    else openFileDiff(app, props.target);
-  };
 
   return (
     <>
@@ -266,7 +252,7 @@ function FileRow(props: {
         <span class="browse-label">{props.name}</span>
         <Show when={!props.directory}>
           <span class="browse-hover">
-            <RowActions acts={rowActs(app, props.target)} run={act} />
+            <FileRowActions target={props.target} />
           </span>
         </Show>
       </div>
