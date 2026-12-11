@@ -1037,3 +1037,57 @@ async fn a_saved_shell_closed_by_the_user_is_forgotten_and_a_signalled_one_kept(
         );
     }
 }
+
+#[tokio::test]
+async fn reattaching_a_live_pane_shares_the_session_boundary() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
+    manager
+        .tmux
+        .spawn(
+            "target",
+            "/tmp",
+            80,
+            24,
+            &["sleep".into(), "60".into()],
+            true,
+        )
+        .await
+        .unwrap();
+    let token = Arc::new(());
+    let mut row = Live::new(SessionCfg {
+        name: "target".into(),
+        ..Default::default()
+    });
+    row.role = SessionRole::HostShell;
+    row.process_running = true;
+    row.set_state(State::Working);
+    row.capture.reader_token = Some(token.clone());
+    row.capture.emu = Some(Arc::new(Mutex::new(SessionEmu::new(80, 24))));
+    manager.live.write().await.insert("target".into(), row);
+
+    let started = manager.tmux.stall_next_attach_for_test();
+    let ended = {
+        let manager = manager.clone();
+        tokio::spawn(async move { manager.reader_ended("target".into(), token).await })
+    };
+    tokio::time::timeout(Duration::from_secs(5), started)
+        .await
+        .expect("reattachment never started")
+        .unwrap();
+    // Another request's shared admission is not held behind the stalled attach.
+    tokio::time::timeout(
+        Duration::from_secs(1),
+        manager.session_read_operation(async {}),
+    )
+    .await
+    .expect("reattachment held the session boundary exclusively");
+    assert!(!ended.is_finished());
+
+    tokio::time::timeout(Duration::from_secs(15), ended)
+        .await
+        .expect("stalled reattachment did not time out")
+        .unwrap();
+    let live = manager.live.read().await;
+    assert_ne!(live["target"].state, State::Down);
+}

@@ -216,9 +216,13 @@ impl SessionRuntime {
 
     pub(super) async fn persist_activity(&self, name: &str, record: ActivityRecord) {
         // Reader attachment renders inline during startup and rename. That caller
-        // already excludes lifecycle changes and can own this terminal's writer.
+        // already excludes lifecycle changes and can own this terminal's writer, as
+        // capture recovery does under a shared boundary.
         // Root input and redraw resize already hold the terminal read; a second deadlocks.
-        let _terminal = if self.session_write_operation_active() || self.terminal_read_held(name) {
+        let _terminal = if self.session_write_operation_active()
+            || self.terminal_write_held(name)
+            || self.terminal_read_held(name)
+        {
             None
         } else {
             Some(self.terminal_boundary(name).read_owned().await)

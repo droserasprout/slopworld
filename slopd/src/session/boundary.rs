@@ -12,6 +12,7 @@ tokio::task_local! {
     static READ_OWNER: (usize, Arc<tokio::sync::OwnedRwLockReadGuard<()>>);
     static REQUEST: usize;
     static TERMINAL_READER: (usize, String);
+    static TERMINAL_WRITER: (usize, String);
 }
 
 /// A held terminal read. Tokio's `RwLock` is fair, so a nested read would deadlock
@@ -110,6 +111,25 @@ impl SessionRuntime {
 
     pub(super) fn terminal_read_held(&self, name: &str) -> bool {
         TERMINAL_READER
+            .try_with(|(owner, held)| *owner == self as *const Self as usize && held == name)
+            .unwrap_or(false)
+    }
+
+    /// Run `operation` as the owner of this name's terminal writer, which the caller holds.
+    /// Nested work that would take the terminal read checks [`Self::terminal_write_held`].
+    pub(super) async fn with_terminal_writer<F: Future>(
+        &self,
+        name: &str,
+        _writer: &tokio::sync::OwnedRwLockWriteGuard<()>,
+        operation: F,
+    ) -> F::Output {
+        TERMINAL_WRITER
+            .scope((self as *const Self as usize, name.to_owned()), operation)
+            .await
+    }
+
+    pub(super) fn terminal_write_held(&self, name: &str) -> bool {
+        TERMINAL_WRITER
             .try_with(|(owner, held)| *owner == self as *const Self as usize && held == name)
             .unwrap_or(false)
     }

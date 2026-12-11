@@ -314,10 +314,18 @@ impl SessionRuntime {
         true
     }
 
+    /// Attachment shares the session boundary: lifecycle changes, which take it
+    /// exclusively, still cannot retire the run meanwhile. The terminal writer
+    /// serializes this name's resizes and input.
     pub(crate) async fn spawn_reader(self: &Arc<Self>, name: &str) -> Result<bool> {
-        self.session_operation(async {
+        self.session_read_operation(async {
             let terminal = self.terminal_boundary(name).write_owned().await;
-            self.spawn_reader_with_terminal(name, &terminal).await
+            self.with_terminal_writer(
+                name,
+                &terminal,
+                self.spawn_reader_with_terminal(name, &terminal),
+            )
+            .await
         })
         .await
     }

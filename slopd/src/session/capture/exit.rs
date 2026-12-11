@@ -9,6 +9,12 @@ use tokio::time::Instant;
 
 pub(super) const CAPTURE_RETRY_DELAY: Duration = Duration::from_secs(2);
 
+/// What the shared stage of reader-end handling left for the exclusive one.
+enum ReaderEnd {
+    Handled,
+    Exited(String),
+}
+
 fn retry_due(live: &Live, now: Instant) -> bool {
     live.capture.emu.is_none()
         && live.capture.reader_token.is_none()
@@ -16,8 +22,9 @@ fn retry_due(live: &Live, now: Instant) -> bool {
 }
 
 impl SessionRuntime {
-    /// Maintenance owns retry scheduling; inspection and attachment retain the
-    /// lifecycle boundary so stopped or replaced runs cannot be revived.
+    /// Maintenance owns retry scheduling. Claims and reattachment share the session
+    /// boundary, which still keeps stop, restart and forget from reviving a retired run;
+    /// only a confirmed exit takes it exclusively.
     pub(in crate::session) async fn retry_capture_if_due(self: &Arc<Self>) {
         if !self
             .live
@@ -29,24 +36,27 @@ impl SessionRuntime {
             return;
         }
         let manager = self.clone();
-        self.owned_session_operation(async move {
-            // Recheck after acquiring the boundary, then claim due retries under
-            // one live lock. Fresh tokens exclude old reader completions.
-            let retries = {
-                let mut live = manager.live.write().await;
-                let now = Instant::now();
-                live.iter_mut()
-                    .filter(|(_, current)| retry_due(current, now))
-                    .map(|(name, current)| {
-                        let token = Arc::new(());
-                        current.capture.reader_token = Some(token.clone());
-                        current.capture.retry_at = None;
-                        (name.clone(), token)
-                    })
-                    .collect::<Vec<_>>()
-            };
+        // Owned, so a claimed token is always handed to its reader-end handling.
+        self.owned_staged_operation(async move {
+            // Recheck under the boundary, then claim due retries under one live lock.
+            // Fresh tokens exclude old reader completions.
+            let retries = manager
+                .session_read_operation(async {
+                    let mut live = manager.live.write().await;
+                    let now = Instant::now();
+                    live.iter_mut()
+                        .filter(|(_, current)| retry_due(current, now))
+                        .map(|(name, current)| {
+                            let token = Arc::new(());
+                            current.capture.reader_token = Some(token.clone());
+                            current.capture.retry_at = None;
+                            (name.clone(), token)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
             for (name, token) in retries {
-                manager.reader_ended_inner(&name, &token).await;
+                manager.reader_ended(name, token).await;
             }
         })
         .await;
@@ -59,13 +69,50 @@ impl SessionRuntime {
         token: Arc<()>,
     ) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
         Box::pin(async move {
-            self.session_operation(self.reader_ended_inner(&name, &token))
+            // Most disconnects leave the pane running. Inspection and reattachment
+            // (up to the tmux attach timeout) must not stall every other request.
+            let ended = self
+                .session_read_operation(self.inspect_reader_end(&name, &token))
                 .await;
+            if let ReaderEnd::Exited(reason) = ended {
+                self.session_operation(self.retire_exited_reader(&name, &token, reason))
+                    .await;
+            }
         })
     }
 
-    /// The caller holds the session boundary through inspection and reader handoff.
-    async fn reader_ended_inner(self: &Arc<Self>, name: &str, token: &Arc<()>) {
+    /// The caller holds the session boundary, at least shared, through inspection and
+    /// reader handoff. A confirmed exit is left to the exclusive stage.
+    async fn inspect_reader_end(self: &Arc<Self>, name: &str, token: &Arc<()>) -> ReaderEnd {
+        if !self
+            .live
+            .read()
+            .await
+            .get(name)
+            .is_some_and(|l| reader_owned_by(l, token))
+        {
+            return ReaderEnd::Handled;
+        }
+        let outcome = match self.confirm_pane_exit(name).await {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                tracing::warn!(session = %name, "control reader disconnected; pane status unavailable, process retained: {error}");
+                self.release_completed_reader(name, token).await;
+                return ReaderEnd::Handled;
+            }
+        };
+        match outcome {
+            Some(reason) => ReaderEnd::Exited(reason),
+            None => {
+                self.recover_capture(name, token).await;
+                ReaderEnd::Handled
+            }
+        }
+    }
+
+    /// The caller holds the session boundary exclusively. A stop or restart that ran
+    /// between the stages retired this reader's token, and then nothing is left to do.
+    async fn retire_exited_reader(self: &Arc<Self>, name: &str, token: &Arc<()>, reason: String) {
         let (session, host, shell, durable) = {
             let live = self.live.read().await;
             let Some(current) = live.get(name).filter(|l| reader_owned_by(l, token)) else {
@@ -77,18 +124,6 @@ impl SessionRuntime {
                 current.role == SessionRole::HostShell,
                 current.role.is_durable_agent(),
             )
-        };
-        let outcome = match self.confirm_pane_exit(name).await {
-            Ok(outcome) => outcome,
-            Err(error) => {
-                tracing::warn!(session = %name, "control reader disconnected; pane status unavailable, process retained: {error}");
-                self.release_completed_reader(name, token).await;
-                return;
-            }
-        };
-        let Some(reason) = outcome else {
-            self.recover_capture(name, token).await;
-            return;
         };
         // A shell the user closed (`exit`, Ctrl-D) is not restored. One killed by a
         // signal, or whose pane vanished with the tmux server, comes back at start.
