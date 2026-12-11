@@ -20,9 +20,7 @@ But as of v0.0.2, I am dogfooding hard. Haven't opened VS Code or GNOME Terminal
 
 ### Is it stable?
 
-No.
-
-Not even `0.1.0`. Expect the unexpected.
+It is a beta: fit for daily use, still changing between releases. Back up what you mount.
 
 ### Can I use SlopWorld for oldskool coding without AI agents?
 
