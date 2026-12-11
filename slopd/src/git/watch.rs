@@ -30,6 +30,8 @@ const CHECK_IGNORE_TIMEOUT: Duration = Duration::from_secs(3);
 /// Past this many changed paths, one that matters is all but certain.
 const CHECKED_PATHS: usize = 1_000;
 
+/// Every event that can change what `git status` reports, in-place edits and mode changes
+/// included. Its own constant: the Files view's mask may change for listing reasons.
 const MASK: AddWatchFlags = AddWatchFlags::IN_CREATE
     .union(AddWatchFlags::IN_DELETE)
     .union(AddWatchFlags::IN_MOVED_FROM)
