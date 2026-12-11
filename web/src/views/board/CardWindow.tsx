@@ -17,6 +17,7 @@ import { useValue } from "../../ui/reactive";
 import { CardFeed } from "../tasks/CardFeed";
 import { relativeTime } from "../tasks/feed";
 import { openTask } from "../tasks/taskActions";
+import { BoardIconButton } from "./BoardIconButton";
 import {
   assigneeChoices,
   assigneeLabel,
@@ -204,15 +205,7 @@ export function CardWindow(props: {
       >
         <header class="card-window-head">
           <span class="card-window-key">{props.card.key}</span>
-          <button
-            type="button"
-            class="board-icon-button card-window-close"
-            aria-label="Close card"
-            title="Close (Esc)"
-            onClick={props.close}
-          >
-            <Icon slot="cross" />
-          </button>
+          <BoardIconButton label="Close card" title="Close (Esc)" class="card-window-close" onClick={props.close} />
           <Show when={archivedMs()}>
             <div class="card-archived" role="status">
               <Icon slot="archive" />
@@ -433,16 +426,12 @@ export function CardWindow(props: {
                           </a>
                         </Show>
                         <Show when={props.writable}>
-                          <button
-                            type="button"
-                            class="board-icon-button"
-                            aria-label={`Remove link ${link().target}`}
+                          <BoardIconButton
+                            label={`Remove link ${link().target}`}
                             title="Remove link"
                             disabled={!editable()}
                             onClick={() => quiet({ action: "unlink", kind: link().kind, text: link().target })}
-                          >
-                            <Icon slot="cross" />
-                          </button>
+                          />
                         </Show>
                       </li>
                     )}
@@ -626,18 +615,13 @@ function LinkEditor(props: {
         <button type="button" class="btn primary" disabled={!ready()} onClick={submit}>
           Add
         </button>
-        <button
-          type="button"
-          class="board-icon-button"
-          aria-label="Cancel"
-          title="Cancel"
+        <BoardIconButton
+          label="Cancel"
           onClick={() => {
             reset();
             setOpen(false);
           }}
-        >
-          <Icon slot="cross" />
-        </button>
+        />
       </div>
     </Show>
   );

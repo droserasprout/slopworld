@@ -17,6 +17,7 @@ import { useValue } from "../../ui/reactive";
 import { findView } from "../../workspace/layout";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { ArchiveList } from "./ArchiveList";
+import { BoardIconButton } from "./BoardIconButton";
 import { BoardLists, InlineEntry } from "./BoardLists";
 import { BoardDrag, type DragDrop } from "./boardDrag";
 import { openCardMenu } from "./boardMenus";
@@ -403,15 +404,7 @@ function BoardView(props: ViewProps) {
               {(message) => (
                 <div class="board-error" role="alert">
                   <span>{message()}</span>
-                  <button
-                    type="button"
-                    class="board-icon-button"
-                    aria-label="Dismiss"
-                    title="Dismiss"
-                    onClick={() => setError(null)}
-                  >
-                    <Icon slot="cross" />
-                  </button>
+                  <BoardIconButton label="Dismiss" onClick={() => setError(null)} />
                 </div>
               )}
             </Show>

@@ -16,6 +16,7 @@ import { HostFace } from "../../ui/faces/HostFace";
 import { Icon } from "../../ui/kit/Icon";
 import { confirmAction, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
+import { BoardIconButton } from "./BoardIconButton";
 import type { BoardDrag, DragState } from "./boardDrag";
 import { assigneeLabel, type ColumnView, checklistProgress, initials, labelHue, priorityLabel } from "./boardModel";
 import { quietly } from "./cardActions";
@@ -525,9 +526,7 @@ export function InlineEntry(props: {
           <button type="button" class="btn primary" disabled={busy() || !text().trim()} onClick={() => void commit()}>
             {props.submit}
           </button>
-          <button type="button" class="board-icon-button" aria-label="Cancel" title="Cancel" onClick={props.close}>
-            <Icon slot="cross" />
-          </button>
+          <BoardIconButton label="Cancel" onClick={props.close} />
         </div>
       </Show>
     </div>

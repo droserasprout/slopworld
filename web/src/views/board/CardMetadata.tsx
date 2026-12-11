@@ -7,6 +7,7 @@ import { useApp } from "../../app/context";
 import { type BoardChange, PICTURE_LIMIT, PICTURE_TYPES } from "../../app/services/boards";
 import type { BoardAttachment, BoardCard, BoardCheckItem, ProjectBoard } from "../../protocol/gen/slopworld_pb";
 import { Icon } from "../../ui/kit/Icon";
+import { BoardIconButton } from "./BoardIconButton";
 import { checklistProgress, labelHue, labelSuggestions } from "./boardModel";
 import { quietly } from "./cardActions";
 
@@ -129,9 +130,7 @@ export function CardLabels(props: {
                 </ul>
               </Show>
             </div>
-            <button type="button" class="board-icon-button" aria-label="Done" title="Done" onClick={close}>
-              <Icon slot="cross" />
-            </button>
+            <BoardIconButton label="Done" onClick={close} />
           </Show>
         </Show>
       </div>
@@ -223,9 +222,7 @@ export function CardChecklist(props: {
             <button type="button" class="btn primary" disabled={!props.editable || !text().trim()} onClick={add}>
               Add
             </button>
-            <button type="button" class="board-icon-button" aria-label="Cancel" title="Cancel" onClick={close}>
-              <Icon slot="cross" />
-            </button>
+            <BoardIconButton label="Cancel" onClick={close} />
           </div>
         </Show>
       </Show>
@@ -289,16 +286,13 @@ function CheckRow(props: {
         />
       </Show>
       <Show when={props.writable}>
-        <button
-          type="button"
-          class="board-icon-button card-check-remove"
-          aria-label={`Remove ${props.item.text}`}
+        <BoardIconButton
+          label={`Remove ${props.item.text}`}
           title="Remove item"
+          class="card-check-remove"
           disabled={!props.editable}
           onClick={() => quiet({ action: "remove-check" })}
-        >
-          <Icon slot="cross" />
-        </button>
+        />
       </Show>
     </li>
   );
@@ -368,16 +362,13 @@ export function CardPictures(props: {
                     open={(url) => setShown({ id: picture().id, url, name: picture().name })}
                   />
                   <Show when={props.writable}>
-                    <button
-                      type="button"
-                      class="board-icon-button card-picture-remove"
-                      aria-label={`Remove ${picture().name}`}
+                    <BoardIconButton
+                      label={`Remove ${picture().name}`}
                       title="Remove picture"
+                      class="card-picture-remove"
                       disabled={!props.editable}
                       onClick={() => quietly(props.save)({ action: "detach", text: picture().id })}
-                    >
-                      <Icon slot="cross" />
-                    </button>
+                    />
                   </Show>
                 </li>
               )}
