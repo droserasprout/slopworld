@@ -23,6 +23,8 @@ pub struct Capabilities {
     pub librespot: bool,
     /// Sockets pace live frames to the client's acknowledgements (`api/ws/flow.rs`).
     pub frame_acks: bool,
+    /// `GET /api/files/find` looks files up by name (`files/find.rs`).
+    pub find_files: bool,
     pub landlock_available: bool,
     pub desktop_open: bool,
     pub per_session_limits: bool,
@@ -59,6 +61,7 @@ pub fn capabilities(output_open: bool) -> Capabilities {
         songrec: !sidecar && find_executable("songrec").is_some(),
         librespot: !sidecar && cfg!(target_os = "linux") && find_executable("librespot").is_some(),
         frame_acks: true,
+        find_files: true,
         landlock_available: crate::worktrees::write_guard::available(),
         desktop_open: !sidecar,
         per_session_limits: !sidecar,

@@ -75,6 +75,7 @@ enum ResponseKind {
     ClientPreferences,
     ConfigResult,
     FileStatResult,
+    FindFilesResult,
     GitResult,
     Health,
     HostAvatar,
@@ -225,6 +226,7 @@ const ROUTES: &[Route] = &[
     ("POST /api/files", Req::FileReq, Resp::Ack),
     ("PUT /api/files", Req::FileReq, Resp::Ack),
     ("DELETE /api/files", Req::FileReq, Resp::Ack),
+    ("GET /api/files/find", Req::Empty, Resp::FindFilesResult),
     ("GET /api/search", Req::Empty, Resp::SearchResult),
     ("GET /api/git", Req::Empty, Resp::GitResult),
     ("POST /api/git", Req::GitMutationReq, Resp::Ack),
@@ -410,6 +412,9 @@ pub(crate) fn decode_response(method: &str, path: &str, value: &[u8]) -> anyhow:
         ResponseKind::FileStatResult => {
             Ok(serde_json::to_value(wire::FileStatResult::decode(value)?)?)
         }
+        ResponseKind::FindFilesResult => {
+            Ok(serde_json::to_value(wire::FindFilesResult::decode(value)?)?)
+        }
         ResponseKind::GitResult => Ok(serde_json::to_value(wire::GitResult::decode(value)?)?),
         ResponseKind::Health => Ok(serde_json::to_value(wire::Health::decode(value)?)?),
         ResponseKind::HostAvatar => Ok(serde_json::to_value(wire::HostAvatar::decode(value)?)?),
@@ -583,6 +588,7 @@ pub(crate) fn encode_response(method: &str, path: &str, value: Value) -> anyhow:
         ResponseKind::ClientPreferences => encode_wire::<wire::ClientPreferences>(value),
         ResponseKind::ConfigResult => encode_wire::<wire::ConfigResult>(value),
         ResponseKind::FileStatResult => encode_wire::<wire::FileStatResult>(value),
+        ResponseKind::FindFilesResult => encode_wire::<wire::FindFilesResult>(value),
         ResponseKind::GitResult => encode_wire::<wire::GitResult>(value),
         ResponseKind::Health => encode_wire::<wire::Health>(value),
         ResponseKind::HostAvatar => encode_wire::<wire::HostAvatar>(value),

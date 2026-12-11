@@ -256,6 +256,18 @@ pub(crate) struct FileReq {
 }
 
 #[derive(Deserialize)]
+pub(crate) struct FindFilesReq {
+    #[serde(default)]
+    pub(crate) path: String,
+    #[serde(default)]
+    pub(crate) q: String,
+    #[serde(default, deserialize_with = "flag")]
+    pub(crate) hidden: bool,
+    #[serde(default)]
+    pub(crate) limit: Option<usize>,
+}
+
+#[derive(Deserialize)]
 pub(crate) struct SearchReq {
     #[serde(default)]
     pub(crate) path: String,

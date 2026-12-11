@@ -26,6 +26,19 @@ Choose **Other** to select another application. See
 Rendered Markdown can display local resources within the project scope, but
 does not load remote images or images embedded as data URLs.
 
+## Open a file by name
+
+1. Open the command palette and type at least two letters of a file's name. Add a
+   folder's name after a space to narrow it down, as in `palette web`. Matching files
+   follow the commands.
+2. Select a file to open it as a click in **Files** does. A file that no reader can
+   show is selected in **Files** instead.
+
+Each row names the checkout, then the folder. Choose **Files: Open File…** first to
+list only files. The palette looks in the checkouts of the projects enabled in the
+**Project** filter and leaves out files ignored by Git. Hidden files appear when
+**Files** shows them.
+
 ## Open files
 
 Open files appear in the **Open** section of the Agents tree. Press **F9** to fold

@@ -56,6 +56,12 @@ export function openFile(app: AppContext, target: FileTarget, pinned = false): v
   if (canView(baseName(target.path))) viewFile(app, target, 0, "files", pinned);
 }
 
+/** A file found by name: as a row click, or shown in Files when no reader takes it. */
+export function openFoundFile(app: AppContext, target: FileTarget): void {
+  if (canView(baseName(target.path))) openFile(app, target);
+  else focusInFiles(app, target);
+}
+
 export function editInEditor(app: AppContext, target: FileTarget, line = 0): void {
   openCodeFile(app, target, "edit", line, "files", true);
 }

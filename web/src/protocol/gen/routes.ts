@@ -27,6 +27,7 @@ import {
   FileActionReqSchema,
   FileReqSchema,
   FileStatResultSchema,
+  FindFilesResultSchema,
   GitMutationReqSchema,
   GitPatchReqSchema,
   GitResultSchema,
@@ -493,6 +494,11 @@ export const routes = {
     POST: [FileReqSchema, AckSchema],
     PUT: [FileReqSchema, AckSchema],
     DELETE: [FileReqSchema, AckSchema],
+  },
+  findFiles: {
+    path: "/api/files/find",
+    scope: "root",
+    GET: [EmptySchema, FindFilesResultSchema],
   },
   search: {
     path: "/api/search",

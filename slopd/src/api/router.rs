@@ -196,6 +196,7 @@ fn root_routes(m: App) -> Router<App> {
             routes::FILES,
             post(create_file).put(rename_file).delete(remove_file),
         )
+        .route(routes::FIND_FILES, get(find_files))
         .route(
             routes::SEARCH,
             get(search).layer(middleware::from_fn(gzip_remote)),

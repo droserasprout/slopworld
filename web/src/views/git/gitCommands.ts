@@ -3,7 +3,7 @@
 
 import type { AppContext } from "../../app/context";
 import type { BrowseScope } from "../../app/services/projects";
-import { pickerCommand } from "../../ui/CommandPalette";
+import { openPaletteAt, pickerCommand } from "../../ui/CommandPalette";
 import { fail } from "../../ui/kit/failure";
 import type { Command } from "../../workspace/commands";
 import { commitStaged, stageAll, unstageAll } from "./gitActions";
@@ -27,6 +27,14 @@ export function browseCommands(app: AppContext): Command[] {
     });
   return [
     { id: "files.reload", title: "Reload", category: "Files", group: "Refresh", run: () => files.refresh() },
+    {
+      id: "files.open",
+      title: "Open File…",
+      category: "Files",
+      group: "View",
+      run: () =>
+        openPaletteAt(app, { title: "Files: Open File", command: "files.open", files: true, entries: () => [] }),
+    },
     {
       id: "search.open",
       title: "Find in Files",

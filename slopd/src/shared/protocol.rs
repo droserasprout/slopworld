@@ -81,6 +81,7 @@ pub(crate) mod routes {
     pub(crate) const GIT_PATCH: &str = "/api/git/patch";
     pub(crate) const IMAGE: &str = "/api/image";
     pub(crate) const FILES: &str = "/api/files";
+    pub(crate) const FIND_FILES: &str = "/api/files/find";
     pub(crate) const SEARCH: &str = "/api/search";
     pub(crate) const GIT: &str = "/api/git";
     pub(crate) const CLIENT_PREFERENCES: &str = "/api/client/preferences/:device";

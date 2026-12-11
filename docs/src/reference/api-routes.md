@@ -55,6 +55,7 @@ See [Authorization](api.md#authorization).
 | `DELETE` | `/api/files` | `root-only` | `FileReq` | `Ack` |
 | `POST` | `/api/files` | `root-only` | `FileReq` | `Ack` |
 | `PUT` | `/api/files` | `root-only` | `FileReq` | `Ack` |
+| `GET` | `/api/files/find` | `root-only` | `Empty` | `FindFilesResult` |
 | `GET` | `/api/files/stat` | `root-only` | `Empty` | `FileStatResult` |
 | `PUT` | `/api/files/text` | `root-only` | `SaveTextReq` | `Ack` |
 | `GET` | `/api/git` | `root-only` | `Empty` | `GitResult` |

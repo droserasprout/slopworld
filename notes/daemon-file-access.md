@@ -27,6 +27,11 @@ target appearing elsewhere is unseen, and so is a collapsed folder losing its la
 `git/watch.rs` follows [checkouts](daemon-git.md). The device preference `watchFiles`
 switches the client back to polling everything; `web/e2e/watching.spec.ts` compares both.
 
+`files/find.rs` looks files up by name for the palette: one ripgrep listing per checkout
+and query, ranked on a blocking thread, at most four at a time. The client
+(`web/src/app/services/fileFinder.ts`) asks only a daemon that reports `find_files`, and
+aborting its request kills the listing.
+
 `files/edit.rs` saves editor text only when the file still matches the pane's baseline.
 It writes a synced temporary file and renames it over the original, then syncs the
 directory. A file with more than one hard link is rewritten in place instead, so its

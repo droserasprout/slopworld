@@ -464,6 +464,8 @@ message Capabilities {
   bool librespot = 15;
   // Live frames are paced by the client's `AckReq`s.
   bool frame_acks = 16;
+  // `GET /api/files/find` looks files up by name.
+  bool find_files = 17;
 }
 
 message TerminalCapabilities {
@@ -975,6 +977,19 @@ message BrowseResult {
   repeated string files = 6;
   repeated string gitignored_files = 7;
   bool truncated = 8;
+}
+
+message FoundFile {
+  string path = 1;
+  // Comparable between checkouts for the same query; higher is better.
+  int32 score = 2;
+}
+
+message FindFilesResult {
+  string path = 1;
+  // Best first.
+  repeated FoundFile files = 2;
+  bool truncated = 3;
 }
 
 message SearchMatch {

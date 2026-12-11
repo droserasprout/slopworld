@@ -480,6 +480,12 @@ http:
       path: "/api/files"
       methods: [POST, PUT, DELETE]
       scope: root
+    find_files:
+      protobuf:
+        GET: [Empty, FindFilesResult]
+      path: "/api/files/find"
+      methods: [GET]
+      scope: root
     search:
       protobuf:
         GET: [Empty, SearchResult]

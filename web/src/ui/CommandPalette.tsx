@@ -2,12 +2,17 @@
 //! recent ones first, and nested, filterable levels for commands that pick a target.
 //! Each level keeps its filter and selection while a deeper one is open; Escape or
 //! Backspace on an empty filter goes back. Ranking lives in `workspace/paletteSearch`.
+//! Files found by name follow the commands, where late answers move nothing above them,
+//! and have a level of their own (Files: Open File…).
 
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 import { type AppContext, useApp } from "../app/context";
+import { FileFinder, MIN_FILE_QUERY, matchesFile } from "../app/services/fileFinder";
+import { baseName } from "../app/services/files";
 import { readLocal, writeLocal } from "../app/services/preferences";
 import { Value } from "../hub/value";
 import { openSession } from "../sidebar/agents/AgentsTree";
+import { openFoundFile } from "../views/files/FileMenu";
 import { type Command, type CommandChoice, shortcutLabel } from "../workspace/commands";
 import { highlightRuns } from "../workspace/fuzzy";
 import { loadHistory, type SearchEntry, searchCommands, searchOptions, trackHistory } from "../workspace/paletteSearch";
@@ -20,6 +25,8 @@ export interface PaletteLevel {
   readonly entries: () => CommandChoice[];
   /** The command this level belongs to, for recent-command history. */
   readonly command?: string;
+  /** Lists files by name in place of `entries`. */
+  readonly files?: boolean;
 }
 const paletteStart = new Value<PaletteLevel | null>(null);
 
@@ -70,6 +77,9 @@ export function pickerCommand<T>(
 const HISTORY_KEY = "slopworld.palette.history";
 /** Rows a PgUp / PgDn moves. */
 const PAGE = 10;
+/** Files listed below the commands, and in their own level. */
+const FILES_BELOW = 20;
+const FILES_LISTED = 100;
 
 /** Group headings follow the catalog order; other groups follow it. */
 const GROUP_ORDER = [
@@ -112,6 +122,7 @@ interface Place {
 interface Level {
   readonly prompt: string;
   readonly command?: string;
+  readonly files?: boolean;
   readonly source: () => CommandChoice[];
   /** The rows, read from `source` when the level opens and again after a checklist tick. */
   readonly entries: readonly CommandChoice[];
@@ -124,6 +135,7 @@ interface Row {
   readonly label: string;
   readonly hits: readonly number[];
   readonly detail: string;
+  readonly tip?: string;
   readonly keys: string;
   readonly heading?: string;
   readonly disabled?: boolean;
@@ -151,6 +163,11 @@ function PaletteBody() {
   const [index, setIndex] = createSignal(0);
   const [revision, setRevision] = createSignal(0);
   const [levels, setLevels] = createSignal<readonly Level[]>([]);
+  const { files, projects } = app.services;
+  const finder = new FileFinder(app.hub, projects, () => files.listingOptions.get().hidden);
+  const found = useValue(finder.found);
+  const findErrors = useValue(finder.errors);
+  const finding = useValue(finder.busy);
   let input!: HTMLInputElement;
   let list!: HTMLUListElement;
 
@@ -166,7 +183,7 @@ function PaletteBody() {
     setIndex(at);
   };
   /** Open a level over what is shown, or `direct`ly in place of every level. */
-  const enter = (level: Pick<Level, "prompt" | "command" | "source">, direct = false) => {
+  const enter = (level: Pick<Level, "prompt" | "command" | "files" | "source">, direct = false) => {
     const next: Level = {
       ...level,
       entries: level.source(),
@@ -183,7 +200,7 @@ function PaletteBody() {
     input.focus();
   };
   const startAt = (level: PaletteLevel) =>
-    enter({ prompt: level.title, command: level.command, source: level.entries }, true);
+    enter({ prompt: level.title, command: level.command, files: level.files, source: level.entries }, true);
 
   onSettled(() => {
     const start = paletteStart.get();
@@ -201,9 +218,21 @@ function PaletteBody() {
       paletteStart.set(null);
       startAt(level);
     });
+    // Late files keep the row the user moved to selected.
+    const release = finder.retain();
+    const placed = finder.found.subscribe(() => {
+      const key = untrack(() => (index() ? rows()[index()]?.key : undefined));
+      if (!key) return;
+      queueMicrotask(() => {
+        const at = rows().findIndex((row) => row.key === key);
+        setIndex((kept) => (at >= 0 ? at : Math.min(kept, Math.max(0, rows().length - 1))));
+      });
+    });
     return () => {
       commands();
       moved();
+      placed();
+      release();
     };
   });
 
@@ -212,7 +241,67 @@ function PaletteBody() {
     app.workspace.requestFocus();
   };
 
+  const fileRows = (limit: number): Row[] => {
+    const filter = query().trim();
+    if (filter.length < MIN_FILE_QUERY) return [];
+    const list: Row[] = [];
+    for (const target of found()) {
+      if (list.length >= limit) break;
+      const hits = matchesFile(target.path, filter);
+      if (!hits) continue;
+      const name = baseName(target.path);
+      const folder = target.path.slice(0, -name.length - 1);
+      list.push({
+        key: `file:${target.scope.key}:${target.path}`,
+        label: name,
+        hits,
+        // The checkout comes first: a long folder is cut off at its end.
+        detail: folder ? `${target.scope.label} · ${folder}` : target.scope.label,
+        tip: `${target.scope.label}\n${target.path}`,
+        keys: "",
+        choose: () => {
+          const level = levels().at(-1);
+          close();
+          openFoundFile(app, target);
+          track(level?.command);
+        },
+      });
+    }
+    return list;
+  };
+  const fileLevelRows = (): Row[] => [
+    ...fileRows(FILES_LISTED),
+    ...findErrors().map((error) => ({
+      key: `error:${error}`,
+      label: error,
+      hits: [],
+      detail: "",
+      keys: "",
+      disabled: true,
+      choose: () => {},
+    })),
+  ];
+  /** Why the list is empty. */
+  const emptyText = () => {
+    const level = levels().at(-1);
+    if (level && !level.files) return "No matches";
+    if (finding()) return "Searching files…";
+    if (!level) return "No matches";
+    if (!app.hub.connected) return "Waiting for the daemon connection.";
+    if (!finder.supported()) return "This daemon cannot find files by name. Update it first.";
+    if (!projects.selected.get().length) return projects.emptyReason();
+    return query().trim().length < MIN_FILE_QUERY ? "Type part of a file name." : "No matches";
+  };
+  createEffect(
+    () => {
+      const level = levels().at(-1);
+      return level && !level.files ? "" : query().trim();
+    },
+    (text) => finder.ask(text),
+  );
+
   const levelRows = (level: Level): Row[] => {
+    if (level.files) return fileLevelRows();
     const choices = level.entries.filter((entry) => !entry.separator);
     const entries: SearchEntry[] = choices.map((entry) => ({
       label: entry.label,
@@ -316,7 +405,7 @@ function PaletteBody() {
           ]
         : [];
     });
-    return [...rows, ...sessionRows];
+    return [...rows, ...sessionRows, ...fileRows(FILES_BELOW).map((row) => ({ ...row, heading: "Files" }))];
   };
 
   const rows = createMemo<Row[]>(() => {
@@ -397,7 +486,7 @@ function PaletteBody() {
             ref={input}
             class="palette-input"
             aria-label={prompt() ? `${prompt()} filter` : "Search commands"}
-            placeholder={prompt() ? "" : "Type a command or session…"}
+            placeholder={prompt() ? "" : "Type a command, session or file…"}
             spellcheck={false}
             onInput={(e) => {
               setQuery(e.currentTarget.value);
@@ -408,7 +497,7 @@ function PaletteBody() {
           />
         </div>
         <ul class="palette-list" ref={list}>
-          <For each={rows()} keyed={(row) => row.key} fallback={<li class="palette-empty">No matches</li>}>
+          <For each={rows()} keyed={(row) => row.key} fallback={<li class="palette-empty">{emptyText()}</li>}>
             {(row, i) => (
               <>
                 <Show when={row().heading && row().heading !== rows()[i() - 1]?.heading}>
@@ -419,6 +508,7 @@ function PaletteBody() {
                 <li
                   class={["palette-item", { selected: i() === index(), disabled: row().disabled }]}
                   aria-disabled={row().disabled ? "true" : undefined}
+                  title={row().tip}
                   onMouseEnter={() => setIndex(i())}
                   onMouseDown={(e) => {
                     e.preventDefault();
