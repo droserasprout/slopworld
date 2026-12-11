@@ -518,8 +518,8 @@ fn worker_identity_is_exported_to_the_sandbox() {
 
 /// tmux reports a pane's argv as `pane_start_command`, and `/proc/PID/cmdline` is
 /// world-readable: the agent token must reach bwrap through a descriptor instead.
-#[test]
-fn launch_argv_never_carries_the_agent_token() {
+#[tokio::test]
+async fn launch_argv_never_carries_the_agent_token() {
     let Some(_root) = crate::test_support::isolated() else {
         return;
     };
@@ -600,7 +600,7 @@ fn launch_argv_never_carries_the_agent_token() {
     assert_eq!(pairs.last(), Some(&("SLOPD_TOKEN", "agent-secret-token")));
 
     std::fs::create_dir_all(secrets.path.parent().unwrap()).unwrap();
-    secrets.write().unwrap();
+    secrets.write().await.unwrap();
     use std::os::unix::fs::PermissionsExt;
     let meta = std::fs::metadata(&secrets.path).unwrap();
     assert_eq!(meta.permissions().mode() & 0o777, 0o600);

@@ -23,7 +23,9 @@ Traps:
   therefore clears the bell of every session whose needs-input entry it removed, and of
   the named session; otherwise an open pane would notify once and never again.
 - The pending list and id counter persist in `notifications.json` in the data
-  directory, written under the state lock. An unreadable file starts empty.
+  directory. A writer thread saves the newest snapshot (`notifications/store.rs`), so
+  callers holding the session boundary never wait for the disk; shutdown waits for it
+  briefly. An unreadable file starts empty.
 - The focused session's failures still alert in the client: a dead pane does not say why.
 - Turn end follows activity decay, so it fires about ten seconds after the last output.
   Worked time is `last_change - state_since`, read before `set_state` replaces it.

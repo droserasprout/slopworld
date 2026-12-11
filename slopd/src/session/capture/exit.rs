@@ -208,13 +208,8 @@ impl SessionRuntime {
         });
         let result = async {
             let dir = crate::sandbox::state_dir(session)?;
-            tokio::fs::create_dir_all(&dir).await?;
-            crate::paths::write_atomic_async(
-                &dir.join("exit.json"),
-                &record.to_string(),
-                Some(0o600),
-            )
-            .await
+            // Diagnostic, and the caller holds the session boundary: do not wait for a sync.
+            crate::paths::write_unsynced(dir.join("exit.json"), record.to_string()).await
         }
         .await;
         match result {

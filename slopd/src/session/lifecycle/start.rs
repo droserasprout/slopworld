@@ -314,7 +314,7 @@ impl SessionRuntime {
     ) -> Result<()> {
         if let Some(launch) = &plan.launch {
             // Save before tmux receives the command so a rejected launch remains inspectable.
-            if let Err(error) = launch.save(&plan.session) {
+            if let Err(error) = launch.save(&plan.session).await {
                 self.cleanup_failed_start(name, plan.is_worker(), None)
                     .await;
                 return Err(error.context("saving sandbox launch plan"));
@@ -366,9 +366,13 @@ impl SessionRuntime {
             .launch
             .as_ref()
             .and_then(|launch| launch.secrets.as_ref());
-        let launched = match secrets.map(crate::sandbox::LaunchSecrets::write) {
-            Some(Err(error)) => Err(error),
-            _ => self.tmux.start_command(name, &plan.dir, &plan.argv).await,
+        let written = match secrets {
+            Some(secrets) => secrets.write().await,
+            None => Ok(()),
+        };
+        let launched = match written {
+            Err(error) => Err(error),
+            Ok(()) => self.tmux.start_command(name, &plan.dir, &plan.argv).await,
         };
         if let Err(error) = launched {
             if let Some(secrets) = secrets {

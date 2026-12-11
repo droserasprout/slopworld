@@ -94,7 +94,8 @@ impl LaunchSecrets {
     }
 
     /// Write the descriptor file just before tmux runs the launcher, which deletes it.
-    pub(crate) fn write(&self) -> Result<()> {
+    /// Not synced: the file is read once, at once.
+    pub(crate) async fn write(&self) -> Result<()> {
         anyhow::ensure!(
             self.args.iter().all(|arg| !arg.contains('\0')),
             "launch secret contains a NUL byte"
@@ -104,7 +105,8 @@ impl LaunchSecrets {
             text.push_str(arg);
             text.push('\0');
         }
-        crate::paths::write_atomic(&self.path, &text, Some(0o600))
+        crate::paths::write_unsynced(self.path.clone(), text)
+            .await
             .with_context(|| format!("writing {}", self.path.display()))
     }
 
@@ -212,15 +214,15 @@ impl LaunchPlan {
 
     /// Save the redacted view beside the session's private state.
     /// Configured private mounts do not expose this file to the guest.
-    pub(crate) fn save(&self, session: &SessionCfg) -> Result<()> {
+    pub(crate) async fn save(&self, session: &SessionCfg) -> Result<()> {
         let dir = super::state_dir(session)?;
-        std::fs::create_dir_all(&dir).with_context(|| format!("making {}", dir.display()))?;
-        self.save_at(&dir.join("launch-plan.json"))
+        self.save_at(&dir.join("launch-plan.json")).await
     }
 
-    fn save_at(&self, path: &Path) -> Result<()> {
+    /// Not synced: every launch writes it again.
+    async fn save_at(&self, path: &Path) -> Result<()> {
         let text = serde_json::to_string_pretty(&self.view())? + "\n";
-        crate::paths::write_atomic(path, &text, Some(0o600))
+        crate::paths::write_unsynced(path.to_owned(), text).await
     }
 }
 

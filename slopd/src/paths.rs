@@ -91,19 +91,34 @@ fn set_private_mode(_path: &Path, _mode: Option<u32>) -> Result<()> {
 /// The caller chooses whether the destination has a private mode.
 /// Ordinary catalogs pass `None` and retain their umask policy.
 pub fn write_atomic(path: &Path, text: &str, mode: Option<u32>) -> Result<()> {
-    publish_atomic(path, text.as_bytes(), mode, false)
+    publish_atomic(path, text.as_bytes(), mode, false, true)
 }
 
 /// [`write_atomic`] for binary contents.
 pub(crate) fn write_atomic_bytes(path: &Path, bytes: &[u8], mode: Option<u32>) -> Result<()> {
-    publish_atomic(path, bytes, mode, false)
+    publish_atomic(path, bytes, mode, false, true)
 }
 
 pub(crate) fn create_atomic(path: &Path, text: &str, mode: Option<u32>) -> Result<()> {
-    publish_atomic(path, text.as_bytes(), mode, true)
+    publish_atomic(path, text.as_bytes(), mode, true, true)
 }
 
-fn publish_atomic(path: &Path, bytes: &[u8], mode: Option<u32>, exclusive: bool) -> Result<()> {
+/// [`write_atomic_async`] without the disk sync, which can take seconds on a busy disk. Only
+/// for private files that nothing depends on after a power loss: that may leave one empty.
+pub(crate) async fn write_unsynced(path: PathBuf, text: String) -> Result<()> {
+    tokio::task::spawn_blocking(move || {
+        publish_atomic(&path, text.as_bytes(), Some(0o600), false, false)
+    })
+    .await?
+}
+
+fn publish_atomic(
+    path: &Path,
+    bytes: &[u8],
+    mode: Option<u32>,
+    exclusive: bool,
+    sync: bool,
+) -> Result<()> {
     use std::io::Write;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -127,8 +142,10 @@ fn publish_atomic(path: &Path, bytes: &[u8], mode: Option<u32>, exclusive: bool)
         file.write_all(bytes)
             .with_context(|| format!("writing {}", tmp.display()))?;
         // Sync before the rename publishes, or a crash can leave an empty or truncated file.
-        file.sync_data()
-            .with_context(|| format!("syncing {}", tmp.display()))?;
+        if sync {
+            file.sync_data()
+                .with_context(|| format!("syncing {}", tmp.display()))?;
+        }
         set_private_mode(&tmp, mode)?;
         drop(file);
         if exclusive {
@@ -294,7 +311,7 @@ pub(crate) fn check_write_fault(path: &Path) -> Result<()> {
 }
 
 // Tokio writes can finish in the background. Observe completion and errors before
-// publication; flushing here is not a power-loss durability barrier.
+// publication.
 async fn write_and_finish(file: &mut tokio::fs::File, bytes: &[u8]) -> Result<()> {
     use tokio::io::AsyncWriteExt;
     file.write_all(bytes).await?;

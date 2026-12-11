@@ -3,12 +3,15 @@
 //! Sessions and tasks report events here; the WebSocket layer projects the OS flag per
 //! connection and clients apply their own focus and permission rules.
 
+mod store;
+
 use super::{Event, EventPublisher};
 use crate::config::{NotificationSettings, NotifyChannels};
 use crate::session::ConnectionId;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use store::{Store, Stored};
 
 /// Most pending notifications kept; the oldest give way.
 const MAX_PENDING: usize = 64;
@@ -91,14 +94,7 @@ struct Inner {
     events: EventPublisher,
     state: Mutex<State>,
     /// Pending notifications survive daemon restarts here; None keeps them in memory.
-    store: Option<PathBuf>,
-}
-
-/// What `store` holds: the pending list and the id counter, so ids stay unique.
-#[derive(Default, Serialize, Deserialize)]
-struct Stored {
-    next_id: u64,
-    pending: Vec<NotificationView>,
+    store: Option<Store>,
 }
 
 impl Notifications {
@@ -108,14 +104,13 @@ impl Notifications {
         Self::build(events, None)
     }
 
-    /// Load the pending list kept at `path`, and keep it there after each change. An
-    /// unreadable file starts empty: notifications are not worth refusing to start over.
+    /// Load the pending list kept at `path`, and keep it there after each change.
     pub(crate) fn persisted(path: PathBuf, events: EventPublisher) -> Self {
         Self::build(events, Some(path))
     }
 
-    fn build(events: EventPublisher, store: Option<PathBuf>) -> Self {
-        let stored = store.as_deref().map(load).unwrap_or_default();
+    fn build(events: EventPublisher, path: Option<PathBuf>) -> Self {
+        let stored = path.as_deref().map(store::load).unwrap_or_default();
         let state = State {
             next_id: stored.next_id,
             pending: stored.pending,
@@ -124,7 +119,7 @@ impl Notifications {
         Self(Arc::new(Inner {
             events,
             state: Mutex::new(state),
-            store,
+            store: path.map(Store::new),
         }))
     }
 
@@ -205,12 +200,20 @@ impl Notifications {
     }
 
     fn publish_pending(&self, state: &State) {
-        if let Some(path) = &self.0.store {
-            save(path, state);
+        if let Some(store) = &self.0.store {
+            store.save(Stored {
+                next_id: state.next_id,
+                pending: state.pending.clone(),
+            });
         }
         self.0.events.emit(Event::Attention {
             pending: state.pending.clone(),
         });
+    }
+
+    /// Blocking: wait for the pending list to reach the disk, for at most `limit`.
+    pub(crate) fn flush(&self, limit: std::time::Duration) -> bool {
+        self.0.store.as_ref().is_none_or(|store| store.flush(limit))
     }
 
     pub(crate) fn pending(&self) -> Vec<NotificationView> {
@@ -236,35 +239,6 @@ impl Notifications {
         self.state()
             .os_owner
             .is_none_or(|owner| owner == connection)
-    }
-}
-
-fn load(path: &std::path::Path) -> Stored {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Stored::default(),
-        Err(error) => {
-            tracing::warn!("reading {}: {error}", path.display());
-            return Stored::default();
-        }
-    };
-    serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-        tracing::warn!("reading {}: {error}", path.display());
-        Stored::default()
-    })
-}
-
-/// Under the state lock, so writes land in commit order. Failure keeps the memory copy.
-fn save(path: &std::path::Path, state: &State) {
-    let stored = Stored {
-        next_id: state.next_id,
-        pending: state.pending.clone(),
-    };
-    let written = serde_json::to_string(&stored)
-        .map_err(anyhow::Error::from)
-        .and_then(|text| crate::paths::write_atomic(path, &text, Some(0o600)));
-    if let Err(error) = written {
-        tracing::warn!("saving {}: {error:#}", path.display());
     }
 }
 

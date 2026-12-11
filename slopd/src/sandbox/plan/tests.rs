@@ -140,8 +140,8 @@ fn shell_quote_keeps_argument_boundaries_for_special_values() {
 }
 
 #[cfg(unix)]
-#[test]
-fn saved_projection_is_private_and_replaces_atomically() {
+#[tokio::test]
+async fn saved_projection_is_private_and_replaces_atomically() {
     use std::os::unix::fs::PermissionsExt;
 
     let dir = std::env::temp_dir().join(format!(
@@ -167,7 +167,7 @@ fn saved_projection_is_private_and_replaces_atomically() {
         known_secrets: vec!["worker-secret".into()],
     };
 
-    plan.save_at(&path).unwrap();
+    plan.save_at(&path).await.unwrap();
     let first = std::fs::read_to_string(&path).unwrap();
     assert!(!first.contains("worker-secret"));
     assert_eq!(
@@ -178,7 +178,7 @@ fn saved_projection_is_private_and_replaces_atomically() {
 
     let mut replacement = plan;
     replacement.session = "replacement".into();
-    replacement.save_at(&path).unwrap();
+    replacement.save_at(&path).await.unwrap();
     assert_eq!(
         serde_json::from_str::<PlanView>(&std::fs::read_to_string(&path).unwrap())
             .unwrap()

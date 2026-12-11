@@ -11,8 +11,8 @@
 //! Git effects, then use separate finalization/rollback plans; an undo transaction
 //! must never span a checkout move and restore a stale ready record.
 //!
-//! Durability covers process interruption, not power loss: atomic replacement and
-//! flushed writes are used, without an fsync barrier. Journal removal is commit.
+//! Durability covers process interruption, not power loss: each file is synced before it
+//! replaces the old one, but directory changes are not. Journal removal is commit.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};

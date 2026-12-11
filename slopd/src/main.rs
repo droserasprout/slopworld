@@ -185,13 +185,18 @@ async fn run() -> Result<()> {
     tracing::info!("listening on http://{bind}");
     endpoint::write(&bind, &m.config_authority.snapshot().await.daemon.token).await?;
 
-    let served = serve(listener, app, services).await;
+    let served = serve(listener, app, services.clone()).await;
 
     // Withdraw even on failure: the descriptor holds the root token and advertises the daemon.
     endpoint::remove();
 
     for running in loops {
         running.abort();
+    }
+    let saved =
+        tokio::task::spawn_blocking(move || services.notifications.flush(RUNTIME_SHUTDOWN)).await;
+    if !saved.unwrap_or(false) {
+        tracing::warn!("exiting before the notifications were saved");
     }
     Ok(served?)
 }

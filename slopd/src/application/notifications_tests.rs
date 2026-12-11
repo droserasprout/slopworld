@@ -197,6 +197,7 @@ fn pending_notifications_survive_a_restart() {
     // Shown-only notifications are not kept.
     first.raise(&settings, draft(NotificationKind::TurnEnded, "c"));
     first.dismiss(&[input], None);
+    assert!(first.flush(std::time::Duration::from_secs(10)));
 
     let restarted = Notifications::persisted(path.clone(), EventPublisher::new(4));
     let pending = restarted.pending();
@@ -207,6 +208,8 @@ fn pending_notifications_survive_a_restart() {
         .raise(&settings, draft(NotificationKind::NeedsInput, "a"))
         .unwrap();
     assert!(next > pending[0].id);
+    // Settled first, so this save cannot replace the broken file below.
+    assert!(restarted.flush(std::time::Duration::from_secs(10)));
 
     std::fs::write(&path, "not json").unwrap();
     assert!(
