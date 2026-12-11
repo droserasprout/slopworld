@@ -5,7 +5,7 @@
 
 const STYLE = `
 .demo-spot, .demo-caption { position: fixed; z-index: 2147483000; pointer-events: none; visibility: hidden; }
-.demo-spot { border: 2px solid #b8bb5c; box-shadow: 0 0 0 100vmax rgb(10 8 5 / 0.38); }
+.demo-spot { border: 2px solid #e0b64a; box-shadow: 0 0 0 100vmax rgb(10 8 5 / 0.38); }
 .demo-caption { z-index: 2147483001; max-width: min(360px, calc(100vw - 16px)); padding: 6px 9px;
   border: 1px solid #000; background: #ffffe1; color: #000; font: 13px/1.4 Verdana, "DejaVu Sans", Tahoma, sans-serif;
   box-shadow: 3px 3px 0 rgb(0 0 0 / 0.55); }
