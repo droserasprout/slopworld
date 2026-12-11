@@ -164,6 +164,21 @@ export function boardColumns(
   }));
 }
 
+/** A drop back where the item started changes nothing; the daemon would still log it. */
+export function moveChangesNothing(columns: readonly ColumnView[], move: PendingMove): boolean {
+  if (move.kind === "column") {
+    const index = columns.findIndex((column) => column.id === move.column);
+    return (columns[index + 1]?.id ?? "") === move.before;
+  }
+  // A group already in place may still be scattered; only a lone card is checked.
+  if (move.cards.length !== 1) return false;
+  const [id] = move.cards;
+  const column = columns.find((each) => each.cards.some((card) => card.id === id));
+  if (!column || column.id !== move.column) return false;
+  const index = column.cards.findIndex((card) => card.id === id);
+  return (column.cards[index + 1]?.id ?? "") === move.before;
+}
+
 /** An archived card with the column it left. */
 export interface ArchivedCard {
   readonly column: string;

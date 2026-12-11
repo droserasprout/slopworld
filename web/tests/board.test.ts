@@ -27,6 +27,7 @@ import {
   linkLabel,
   linkReady,
   linkSuggestions,
+  moveChangesNothing,
   priorityLabel,
   resolveCard,
   shownBoard,
@@ -53,6 +54,25 @@ function board(
 }
 
 const ids = (cards: readonly BoardCard[]) => cards.map((each) => each.id);
+
+describe("no-op drops", () => {
+  const sample = board("b", { todo: [card("a"), card("b")], done: [card("c")] });
+  const shown = boardColumns(sample, "", null, null);
+
+  it("skips a card or column dropped back before its own neighbour", () => {
+    expect(moveChangesNothing(shown, { kind: "card", cards: ["a"], column: "todo", before: "b" })).toBe(true);
+    expect(moveChangesNothing(shown, { kind: "card", cards: ["b"], column: "todo", before: "" })).toBe(true);
+    expect(moveChangesNothing(shown, { kind: "column", column: "todo", before: "done" })).toBe(true);
+    expect(moveChangesNothing(shown, { kind: "column", column: "done", before: "" })).toBe(true);
+  });
+
+  it("saves a real move, and any group move", () => {
+    expect(moveChangesNothing(shown, { kind: "card", cards: ["a"], column: "todo", before: "" })).toBe(false);
+    expect(moveChangesNothing(shown, { kind: "card", cards: ["c"], column: "todo", before: "" })).toBe(false);
+    expect(moveChangesNothing(shown, { kind: "column", column: "done", before: "todo" })).toBe(false);
+    expect(moveChangesNothing(shown, { kind: "card", cards: ["a", "b"], column: "todo", before: "" })).toBe(false);
+  });
+});
 
 describe("board filters", () => {
   const sample = board("b", {

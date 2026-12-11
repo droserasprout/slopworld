@@ -8,10 +8,10 @@
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
 import { type AppContext, useApp } from "../../app/context";
 import { type BoardChange, carriesArchive } from "../../app/services/boards";
-import type { BoardCard, ProjectBoard } from "../../protocol/gen/slopworld_pb";
+import type { BoardCard } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { Icon } from "../../ui/kit/Icon";
-import { confirmAction, openMenu } from "../../ui/kit/overlay";
+import { confirmAction } from "../../ui/kit/overlay";
 import { Selector } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
 import { findView } from "../../workspace/layout";
@@ -19,6 +19,7 @@ import type { ViewDefinition, ViewProps } from "../registry";
 import { ArchiveList } from "./ArchiveList";
 import { BoardLists, InlineEntry } from "./BoardLists";
 import { BoardDrag, type DragDrop } from "./boardDrag";
+import { openCardMenu } from "./boardMenus";
 import {
   archivedCards,
   assigneeChoices,
@@ -27,12 +28,13 @@ import {
   boardLabel,
   findCard,
   inBoardOrder,
+  moveChangesNothing,
   type PendingMove,
   shownBoard,
 } from "./boardModel";
+import { useCardSelection } from "./boardSelection";
 import { CardWindow } from "./CardWindow";
-import { boardProject, type CardTarget, deleteCard, namedProjects, quietly, spawnCardWorker } from "./cardActions";
-import { cardMenuItems, selectionMenuItems } from "./cardMenu";
+import { quietly } from "./cardActions";
 import "./board.css";
 
 /** F10: close Board when focused, else open it or bring it forward. */
@@ -58,17 +60,6 @@ function BoardView(props: ViewProps) {
   const [prefixing, setPrefixing] = createSignal(false);
   /** The archived cards show in place of the lists. */
   const [archiveOpen, setArchiveOpen] = createSignal(false);
-  /** Cards picked with Ctrl-click, for the selection's right-click menu. */
-  const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set());
-  const toggleSelected = (id: string) =>
-    setSelected((current) => {
-      const next = new Set(current);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-  const clearSelection = () => {
-    if (selected().size) setSelected(new Set<string>());
-  };
   let lists: HTMLElement | undefined;
   let searchField: HTMLInputElement | undefined;
   let view!: HTMLElement;
@@ -97,6 +88,9 @@ function BoardView(props: ViewProps) {
   });
   const writable = () => !!catalog()?.canWrite && !board()?.archived;
   const admin = () => !!catalog()?.canAdmin;
+  /** Cards picked with Ctrl-click, for dragging and the selection's right-click menu. */
+  const selection = useCardSelection(board, writable);
+  const { selected, clear: clearSelection } = selection;
   const columns = createMemo(() => {
     const current = board();
     return current ? boardColumns(current, search(), assignee(), pending()) : [];
@@ -169,7 +163,7 @@ function BoardView(props: ViewProps) {
         ? { kind: "card", cards: move.group, column: move.column, before: move.before }
         : { kind: "column", column: move.id, before: move.before };
     // One move saves at a time: a concurrent drop would clobber the optimistic view.
-    if (unchanged(next) || service.busy.get()) return;
+    if (moveChangesNothing(columns(), next) || service.busy.get()) return;
     setPending(next);
     // Each card goes before the same neighbour, in board order, so the group keeps its order.
     const save =
@@ -182,28 +176,12 @@ function BoardView(props: ViewProps) {
           );
     void save.catch(() => {}).finally(() => setPending((shown) => (shown === next ? null : shown)));
   };
-  /** A drop back where the item started changes nothing; the daemon would still log it. */
-  const unchanged = (move: PendingMove): boolean => {
-    const shown = columns();
-    if (move.kind === "column") {
-      const index = shown.findIndex((column) => column.id === move.column);
-      return (shown[index + 1]?.id ?? "") === move.before;
-    }
-    // A group already in place may still be scattered; only a lone card is checked.
-    if (move.cards.length !== 1) return false;
-    const [id] = move.cards;
-    const column = shown.find((each) => each.cards.some((card) => card.id === id));
-    if (!column || column.id !== move.column) return false;
-    const index = column.cards.findIndex((card) => card.id === id);
-    return (column.cards[index + 1]?.id ?? "") === move.before;
-  };
-
   /** A click or Enter on a card opens it; with Ctrl it toggles the card in the selection. */
   const activate = (id: string, toggle: boolean) => {
     const current = board();
     if (!current) return;
     if (toggle && writable()) {
-      toggleSelected(id);
+      selection.toggle(id);
       return;
     }
     clearSelection();
@@ -239,18 +217,6 @@ function BoardView(props: ViewProps) {
       if (lost) setError("Move canceled. The card, column, or insertion point changed.");
     },
   );
-  // Selected cards that leave the board, or a board that turns read-only, leave the selection.
-  createEffect(
-    () => [board(), writable(), selected()] as const,
-    ([current, canWrite, shown]) => {
-      if (!shown.size) return;
-      const present = new Set(
-        canWrite && current ? current.columns.flatMap((column) => column.cards.map((card) => card.id)) : [],
-      );
-      const kept = [...shown].filter((id) => present.has(id));
-      if (kept.length !== shown.size) setSelected(new Set(kept));
-    },
-  );
   // A card that disappears closes its window; one on another board takes the board along.
   createEffect(
     () => [catalog(), props.pane.props.card ?? "", board()?.id, props.pane.id] as const,
@@ -282,78 +248,26 @@ function BoardView(props: ViewProps) {
     };
   });
 
-  /** A card's right-click menu: the card window's actions without opening it. */
+  /** A card's right-click menu, or the selection's when the card is one of several picked. */
   const cardMenu = (event: MouseEvent, card: BoardCard) => {
     const current = board();
     // A press that began a click or a drag (Ctrl-click on macOS) ends here.
     if (!current || drag.active) return;
     drag.cancel();
-    event.preventDefault();
-    const picked = selected();
-    if (picked.size > 1 && picked.has(card.id) && writable()) {
-      selectionMenu(event, current, picked);
-      return;
-    }
-    const save = (body: BoardChange) => edit({ board: current.id, card: card.id, ...body });
-    const target: CardTarget = { app, card, save, onError: setError };
-    const projects = app.services.projects.catalog.value.get();
-    openMenu(
-      event.clientX,
-      event.clientY,
-      cardMenuItems({
+    openCardMenu(
+      {
+        app,
         board: current,
-        card,
         writable: writable(),
         admin: admin(),
-        busy: service.busy.get(),
-        assignees: assigneeChoices(current, app.hub.sessions.get()),
-        project: boardProject(projects, current),
-        projects: namedProjects(projects),
-        open: () => showCard(current.id, card.id),
-        save: quietly(save),
-        spawn: (project) => spawnCardWorker(target, project),
-        archive: () => quietly(save)({ action: "archive-card" }),
-        remove: () => deleteCard(target),
-      }),
-    );
-  };
-
-  /** The menu on a card of the selection: each change saves card by card, in board order. */
-  const selectionMenu = (event: MouseEvent, current: ProjectBoard, picked: ReadonlySet<string>) => {
-    const cards = inBoardOrder(current, picked);
-    const saveAll = (body: BoardChange) =>
-      editEach(
-        cards,
-        (card) => ({ board: current.id, card, ...body }),
-        "Connection changed. Some selected cards were not changed.",
-      );
-    openMenu(
-      event.clientX,
-      event.clientY,
-      selectionMenuItems({
-        board: current,
-        cards,
-        admin: admin(),
-        busy: service.busy.get(),
-        assignees: assigneeChoices(current, app.hub.sessions.get()),
-        saveAll: quietly(saveAll),
-        archiveAll: () =>
-          void saveAll({ action: "archive-card" })
-            .then(clearSelection)
-            .catch(() => {}),
-        removeAll: () =>
-          confirmAction(
-            "Delete cards",
-            `Delete ${cards.length} cards with their comments and links?`,
-            "Delete cards",
-            () =>
-              void saveAll({ action: "remove-card" })
-                .then(clearSelection)
-                .catch(() => {}),
-            true,
-          ),
-        clear: clearSelection,
-      }),
+        selection,
+        edit,
+        editEach,
+        showCard,
+        onError: setError,
+      },
+      event,
+      card,
     );
   };
 
