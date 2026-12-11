@@ -447,3 +447,48 @@ async fn a_nested_repository_that_becomes_plain_folders_is_followed() {
     fs::write(deep.join("x"), "1").unwrap();
     assert!(!follower.settle().await.is_empty());
 }
+
+#[tokio::test]
+async fn a_file_tracked_inside_an_ignored_folder_is_followed() {
+    let (_dir, root) = repository();
+    fs::create_dir(root.join("build")).unwrap();
+    fs::write(root.join("build/x"), "1").unwrap();
+    let mut follower = Follower::armed(&root).await;
+    assert!(git(&root, &["add", "-f", "build/x"]));
+    status(&root).await;
+    follower.settle().await;
+    fs::write(root.join("build/x"), "2").unwrap();
+    assert!(!follower.settle().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_write_in_a_submodule_does_not_unhide_ignored_folders() {
+    let (_dir, root) = repository();
+    let sub = root.join("sub");
+    fs::create_dir(&sub).unwrap();
+    assert!(git(&sub, &["init", "-q"]));
+    assert!(git(&sub, &["commit", "-q", "--allow-empty", "-m", "x"]));
+    assert!(git(&root, &["add", "sub"]));
+    let mut follower = Follower::armed(&root).await;
+    status(&root).await;
+    follower.settle().await;
+    fs::write(sub.join("x"), "1").unwrap();
+    fs::write(root.join(":(odd)"), "1").unwrap();
+    fs::create_dir(root.join("build")).unwrap();
+    follower.settle().await;
+    fs::write(root.join("build/x"), "1").unwrap();
+    assert_eq!(follower.settle().await, []);
+}
+
+#[tokio::test]
+async fn constant_writes_are_checked_at_intervals() {
+    let (_dir, root) = repository();
+    let mut follower = Follower::armed(&root).await;
+    let end = Instant::now() + CHECK * 5;
+    while Instant::now() < end {
+        fs::write(root.join("f1"), format!("{:?}", Instant::now())).unwrap();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let reports = follower.settle().await.len();
+    assert!((1..=7).contains(&reports), "{reports} reports");
+}

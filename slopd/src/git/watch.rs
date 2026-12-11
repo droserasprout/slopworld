@@ -24,6 +24,8 @@ const LIMIT: usize = 10_000;
 const BATCH: Duration = Duration::from_millis(100);
 /// Walking the checkout again costs about a status read.
 const REARM: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 2000 });
+/// Asking Git what it ignores starts a process, which constant writes must not repeat.
+const CHECK: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 2000 });
 const CHECK_IGNORE_TIMEOUT: Duration = Duration::from_secs(3);
 /// Past this many changed paths, one that matters is all but certain.
 const CHECKED_PATHS: usize = 1_000;
@@ -80,6 +82,8 @@ pub(crate) async fn watch(root: PathBuf, retry: Arc<Notify>, report: impl Fn(Che
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Role {
     Tree,
+    /// A repository inside this one: status shows it as one row.
+    Nested,
     /// The repository's own folder, or the one its linked worktrees share.
     Metadata,
     Refs,
@@ -100,9 +104,11 @@ struct Watch {
     identity: (u64, u64),
     root: PathBuf,
     folders: HashMap<WatchDescriptor, (PathBuf, Role)>,
+    /// Ignored folders, left unwatched. Tracking a file in one ends that.
+    skipped: HashSet<PathBuf>,
 }
 
-/// What one batch of events amounts to.
+/// What events since the last check amount to.
 #[derive(Default)]
 struct Batch {
     /// Folders to walk.
@@ -110,15 +116,17 @@ struct Batch {
     /// Working-tree paths that count unless ignored; folders end in a slash.
     touched: HashSet<PathBuf>,
     metadata: bool,
+    /// Git may track files it did not before.
+    index: bool,
     /// The set of watched folders can no longer be trusted.
     restart: bool,
-    /// The kernel may hold more.
-    more: bool,
 }
 
 impl Watch {
     async fn arm(requested: &Path) -> Result<Self> {
-        let identity = identity(requested).context("the checkout is missing")?;
+        let identity = identity(requested)
+            .await
+            .context("the checkout is missing")?;
         let paths = run(
             requested,
             &[
@@ -131,7 +139,17 @@ impl Watch {
         )
         .await?;
         let paths: Vec<PathBuf> = paths.lines().map(PathBuf::from).collect();
-        let [root, git_dir, common] = paths.as_slice() else {
+        let requested = requested.to_owned();
+        let mut watch =
+            tokio::task::spawn_blocking(move || Self::start(requested, identity, &paths)).await??;
+        let root = watch.root.clone();
+        watch.grow(vec![root]).await?;
+        Ok(watch)
+    }
+
+    /// Watch the metadata. Blocks on the filesystem.
+    fn start(requested: PathBuf, identity: (u64, u64), paths: &[PathBuf]) -> Result<Self> {
+        let [root, git_dir, common] = paths else {
             bail!("unexpected repository paths");
         };
         for path in [root, git_dir, common] {
@@ -143,17 +161,17 @@ impl Watch {
         let inotify = Inotify::init(InitFlags::IN_NONBLOCK | InitFlags::IN_CLOEXEC)?;
         let mut watch = Self {
             inotify: Arc::new(inotify),
-            requested: requested.to_owned(),
+            requested,
             identity,
             root: root.clone(),
             folders: HashMap::new(),
+            skipped: HashSet::new(),
         };
         for folder in [git_dir, common, &common.join("info")] {
             watch.add(folder, Role::Metadata)?;
         }
         watch.grow_refs(&common.join("refs/heads"))?;
         watch.grow_refs(&common.join("reftable"))?;
-        watch.grow(vec![root.clone()]).await?;
         Ok(watch)
     }
 
@@ -167,62 +185,98 @@ impl Watch {
                 Interest::READABLE,
             )
         }?;
+        let mut batch = Batch::default();
+        let mut next_check = Instant::now();
         loop {
             tokio::select! {
                 () = retry.notified() => {
-                    if identity(&self.requested) != Some(self.identity) {
+                    if identity(&self.requested).await != Some(self.identity) {
                         return Ok(());
                     }
-                    continue;
                 }
-                // Cleared before the reads below, so a later event wakes this again.
-                ready = events.readable() => ready?.clear_ready(),
+                ready = events.readable() => {
+                    let mut ready = ready?;
+                    tokio::time::sleep(BATCH).await;
+                    // Cleared only once drained; an event since the wakeup keeps it ready.
+                    if self.read(&mut batch)? {
+                        ready.clear_ready();
+                    }
+                }
+                () = tokio::time::sleep_until(next_check), if self.needs_check(&batch) => {}
             }
-            loop {
-                tokio::time::sleep(BATCH).await;
-                let batch = self.read()?;
-                if batch.restart {
-                    return Ok(());
-                }
-                // Walk new folders before the report: their watches miss earlier contents.
-                let mut asked = batch.touched.clone();
-                if asked.len() > CHECKED_PATHS {
-                    // Only the folders to walk need an answer then.
-                    asked = batch.appeared.iter().map(|path| path.join("")).collect();
-                }
-                let ignored = self.ignored(&asked).await;
-                let appeared: Vec<PathBuf> = batch
-                    .appeared
-                    .into_iter()
-                    .filter(|path| !ignored.contains(&path.join("")))
-                    .collect();
-                self.grow(appeared).await?;
-                if batch.metadata || batch.touched.iter().any(|path| !ignored.contains(path)) {
-                    report(CheckoutChange::Changed);
-                }
-                if !batch.more {
-                    break;
-                }
+            if batch.restart {
+                return Ok(());
+            }
+            let mut changed = std::mem::take(&mut batch.metadata);
+            if self.needs_check(&batch) && Instant::now() >= next_check {
+                changed |= self.check(&mut batch).await?;
+                next_check = Instant::now() + CHECK;
+            }
+            if changed {
+                report(CheckoutChange::Changed);
             }
         }
     }
 
-    fn read(&mut self) -> Result<Batch> {
-        let mut batch = Batch::default();
+    fn needs_check(&self, batch: &Batch) -> bool {
+        !batch.touched.is_empty() || (batch.index && !self.skipped.is_empty())
+    }
+
+    /// Ask Git which of the batch's paths it ignores, watch the new folders among the rest,
+    /// and tell whether the status may differ.
+    async fn check(&mut self, batch: &mut Batch) -> Result<bool> {
+        let Batch {
+            appeared,
+            touched,
+            index,
+            ..
+        } = std::mem::take(batch);
+        let mut asked = if touched.len() > CHECKED_PATHS {
+            // Only the folders to walk need an answer then.
+            appeared.iter().map(|path| path.join("")).collect()
+        } else {
+            touched.clone()
+        };
+        if index {
+            asked.extend(self.skipped.iter().map(|path| path.join("")));
+        }
+        let answer = self.ignored(&asked).await;
+        let mut found = Vec::new();
+        // Without an answer, skipped folders stay skipped.
+        if let Some(ignored) = &answer
+            && index
+        {
+            self.skipped.retain(|path| {
+                let keep = ignored.contains(&path.join(""));
+                if !keep {
+                    found.push(path.clone());
+                }
+                keep
+            });
+        }
+        let ignored = answer.unwrap_or_default();
+        let changed = !found.is_empty() || touched.iter().any(|path| !ignored.contains(path));
+        found.extend(self.keep_visible(appeared, &ignored));
+        // Walk new folders before the report: their watches miss earlier contents.
+        self.grow(found).await?;
+        Ok(changed)
+    }
+
+    /// Add waiting events to the batch; true once none are left.
+    fn read(&mut self, batch: &mut Batch) -> Result<bool> {
         for _ in 0..256 {
             match self.inotify.read_events() {
                 Ok(events) => {
                     for event in &events {
-                        self.apply(event, &mut batch)?;
+                        self.apply(event, batch)?;
                     }
                 }
-                Err(Errno::EAGAIN) => return Ok(batch),
+                Err(Errno::EAGAIN) => return Ok(true),
                 Err(Errno::EINTR) => {}
                 Err(error) => return Err(error.into()),
             }
         }
-        batch.more = true;
-        Ok(batch)
+        Ok(false)
     }
 
     fn apply(&mut self, event: &InotifyEvent, batch: &mut Batch) -> Result<()> {
@@ -252,6 +306,7 @@ impl Watch {
         match role {
             Role::Metadata => {
                 batch.restart |= name == "exclude" && folder.ends_with("info");
+                batch.index |= name == "index";
                 batch.metadata |= ["HEAD", "index", "packed-refs"].iter().any(|n| name == *n);
             }
             Role::Refs => {
@@ -260,7 +315,9 @@ impl Watch {
                 }
                 batch.metadata |= path.extension() != Some(OsStr::new("lock"));
             }
-            Role::Tree => self.apply_tree(event.mask, path, is_folder, batch),
+            // Asking about a path inside a submodule fails the whole question.
+            Role::Nested if name != ".git" => batch.metadata = true,
+            Role::Tree | Role::Nested => self.apply_tree(event.mask, path, is_folder, batch),
         }
         Ok(())
     }
@@ -309,18 +366,15 @@ impl Watch {
             self.folders.extend(
                 watched
                     .into_iter()
-                    .map(|(wd, folder)| (wd, (folder, Role::Tree))),
+                    .map(|(wd, folder, role)| (wd, (folder, role))),
             );
             if self.folders.len() > LIMIT {
                 bail!("the checkout has more than {LIMIT} folders");
             }
             // With the slash, as for events.
             let candidates: HashSet<PathBuf> = below.iter().map(|path| path.join("")).collect();
-            let ignored = self.ignored(&candidates).await;
-            level = below
-                .into_iter()
-                .filter(|path| !ignored.contains(&path.join("")))
-                .collect();
+            let ignored = self.ignored(&candidates).await.unwrap_or_default();
+            level = self.keep_visible(below, &ignored);
         }
         Ok(())
     }
@@ -345,7 +399,17 @@ impl Watch {
         Ok(())
     }
 
+    /// Remember the ignored folders and return the others.
+    fn keep_visible(&mut self, folders: Vec<PathBuf>, ignored: &HashSet<PathBuf>) -> Vec<PathBuf> {
+        let (skipped, visible): (Vec<_>, Vec<_>) = folders
+            .into_iter()
+            .partition(|path| ignored.contains(&path.join("")));
+        self.skipped.extend(skipped);
+        visible
+    }
+
     fn prune(&mut self, folder: &Path) {
+        self.skipped.retain(|path| !path.starts_with(folder));
         let inotify = &self.inotify;
         self.folders.retain(|wd, (path, _)| {
             let below = path.starts_with(folder);
@@ -356,16 +420,17 @@ impl Watch {
         });
     }
 
-    /// The paths Git ignores, or none when it cannot tell. A folder with tracked files in it
+    /// The paths Git ignores, or `None` when it cannot tell. A folder with tracked files in it
     /// does not count.
-    async fn ignored(&self, paths: &HashSet<PathBuf>) -> HashSet<PathBuf> {
-        let none = HashSet::new();
+    async fn ignored(&self, paths: &HashSet<PathBuf>) -> Option<HashSet<PathBuf>> {
         if paths.is_empty() {
-            return none;
+            return Some(HashSet::new());
         }
         let mut input = Vec::new();
         for path in paths {
             if let Ok(relative) = path.strip_prefix(&self.root) {
+                // A leading colon would be pathspec magic.
+                input.extend_from_slice(b"./");
                 // `strip_prefix` drops the slash that marks a folder.
                 input.extend_from_slice(relative.as_os_str().as_bytes());
                 if path.as_os_str().as_bytes().ends_with(b"/") && !input.ends_with(b"/") {
@@ -389,18 +454,19 @@ impl Watch {
                 stderr: 16 * 1024,
             },
         )
-        .await;
+        .await
+        .ok()?;
         // Exit status 1 means that nothing matched.
-        let Ok(output) = output else { return none };
-        if !output.status.success() || output.stdout_truncated {
-            return none;
+        if !matches!(output.status.code(), Some(0 | 1)) || output.stdout_truncated {
+            return None;
         }
-        output
+        let ignored = output
             .stdout
             .split(|byte| *byte == 0)
             .filter(|path| !path.is_empty())
             .map(|path| self.root.join(OsStr::from_bytes(path)))
-            .collect()
+            .collect();
+        Some(ignored)
     }
 }
 
@@ -410,7 +476,7 @@ fn watch_level(
     inotify: &Inotify,
     root: &Path,
     level: Vec<PathBuf>,
-) -> Result<(Vec<(WatchDescriptor, PathBuf)>, Vec<PathBuf>)> {
+) -> Result<(Vec<(WatchDescriptor, PathBuf, Role)>, Vec<PathBuf>)> {
     let mut watched = Vec::new();
     let mut below = Vec::new();
     for folder in level {
@@ -429,7 +495,8 @@ fn watch_level(
                     .map(|entry| entry.path()),
             );
         }
-        watched.push((wd, folder));
+        let role = if nested { Role::Nested } else { Role::Tree };
+        watched.push((wd, folder, role));
     }
     Ok((watched, below))
 }
@@ -443,8 +510,9 @@ fn add_watch(inotify: &Inotify, folder: &Path) -> Result<Option<WatchDescriptor>
     }
 }
 
-fn identity(folder: &Path) -> Option<(u64, u64)> {
-    let metadata = std::fs::metadata(folder).ok()?;
+/// Off the runtime's own threads: a dead network mount never answers.
+async fn identity(folder: &Path) -> Option<(u64, u64)> {
+    let metadata = tokio::fs::metadata(folder).await.ok()?;
     Some((metadata.dev(), metadata.ino()))
 }
 

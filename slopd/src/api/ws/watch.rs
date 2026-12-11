@@ -20,8 +20,9 @@ const SETTLE: Duration = Duration::from_millis(250);
 /// Constant writes must not cost the client more reads than polling did.
 const INTERVAL: Duration = Duration::from_secs(2);
 
-/// Watched checkouts per client; the rest stay polled.
-const CHECKOUTS: usize = 64;
+/// Watched checkouts per client; the rest stay polled. Each takes an inotify instance, of
+/// which the kernel may allow a user only 128.
+const CHECKOUTS: usize = 16;
 
 pub(super) struct WatchRequest {
     pub(super) directories: Vec<String>,

@@ -30,7 +30,9 @@ watches every folder status would look into, asking `check-ignore` which to skip
 `HEAD`, the index, refs and the shared folder of a linked worktree. Status may rewrite
 the index and so report one extra change; a second read finds nothing to rewrite.
 Anything that can change the set of folders (ignore rules, a nested `.git`, queue
-overflow) walks the checkout again. Unwatched checkouts stay polled: more than 10,000
+overflow) walks the checkout again. Constant writes ask
+`check-ignore` at most every two seconds; an index change asks again about the skipped
+folders, which may hold tracked files now. Unwatched checkouts stay polled: more than 10,000
 folders, or no watches left in the kernel. Its randomized test compares reading on
 reports with reading every time; `SLOPWORLD_WATCH_FUZZ=SEEDSxSTEPS` lengthens it. A
 polling read can rewrite the index and wake the watch, so a comparison must read for the
