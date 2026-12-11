@@ -3,6 +3,7 @@
 import { vi } from "vitest";
 import type { Hub } from "../src/hub/hub";
 import { Value } from "../src/hub/value";
+import { ManualVisibility } from "../src/platform/pageVisibility";
 
 type Reply = (options: { params?: Record<string, string>; query?: object; body?: object }) => unknown;
 
@@ -14,7 +15,7 @@ export function fakeHub(replies: Record<string, Reply> = {}) {
     endpointIdentity: new Value(0),
     sessions: new Value<readonly unknown[]>([]),
     status: new Value({ kind: "connected" }),
-    page: new Value(true),
+    page: new ManualVisibility(),
     transport: { kind: "browser" },
     clock: { setTimeout: () => 0, clearTimeout() {} },
     on: () => () => {},
