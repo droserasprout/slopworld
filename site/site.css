@@ -4,28 +4,28 @@
    Nothing on the page animates or fades: every change is instant. */
 
 :root {
-  --bg: #14120e;
-  --surface-1: #221b11;
-  --surface-2: #2b2014;
-  --surface-3: #312722;
-  --line: #3b3022;
-  --fg: #d3cbb8;
-  --fg-bright: #efe7d4;
-  --fg-muted: #a79c87;
-  --fg-faint: #7a705e;
-  --accent: #e0b64a;
-  --accent-deep: #a97c39;
-  --accent-fg: #17120a;
-  --cool: #86a9c4;
-  --green: #9bb066;
+  --bg: #18140d;
+  --surface-1: #211c12;
+  --surface-2: #2a2418;
+  --surface-3: #352d1f;
+  --line: #3e3524;
+  --fg: #d6ceb2;
+  --fg-bright: #efe8d6;
+  --fg-muted: #aaa494;
+  --fg-faint: #888274;
+  --accent: #b8bb5c;
+  --accent-deep: #97993f;
+  --accent-fg: #14150a;
+  --cool: #85afc7;
+  --green: #a3bf70;
   /* A raised edge catches the light on its top and left, a sunken one on its bottom and right. */
-  --hi: #6e5935;
+  --hi: #615a3a;
   --lo: #050403;
-  --gold-hi: #f6dc93;
-  --gold-lo: #6e4f15;
+  --gold-hi: #e2e59e;
+  --gold-lo: #4f5114;
   --raised: var(--hi) var(--lo) var(--lo) var(--hi);
   --sunken: var(--lo) var(--hi) var(--hi) var(--lo);
-  --title: linear-gradient(90deg, #5c3f0d, #c99a2e);
+  --title: linear-gradient(90deg, #45470f, #a9ac45);
   --wrap: 1280px;
   /* One family for text and headings, one monospace for commands (fonts/options.css). The
      choice is being tried: site.js sets data-font from ?font=. */
@@ -67,18 +67,18 @@ code { font-family: var(--mono); font-size: 0.95em; color: var(--accent); }
 .btn {
   padding: 9px 20px;
   border-color: var(--gold-hi) var(--gold-lo) var(--gold-lo) var(--gold-hi);
-  background: linear-gradient(#f2d06f, #d9a93a);
+  background: linear-gradient(#d2d47a, #a3a646);
   color: var(--accent-fg);
 }
-.btn:hover { background: linear-gradient(#f8dc85, #e5b84a); color: var(--accent-fg); }
+.btn:hover { background: linear-gradient(#dde088, #b0b34f); color: var(--accent-fg); }
 .btn:active { border-color: var(--gold-lo) var(--gold-hi) var(--gold-hi) var(--gold-lo); }
 .btn.small { padding: 4px 12px; font-size: 13px; }
 .btn.ghost {
   border-color: var(--raised);
-  background: linear-gradient(#3d3020, #241c12);
+  background: linear-gradient(#3e3523, #251f14);
   color: var(--fg-bright);
 }
-.btn.ghost:hover { background: linear-gradient(#4a3b27, #2c2216); color: var(--fg-bright); }
+.btn.ghost:hover { background: linear-gradient(#4b402a, #2e2718); color: var(--fg-bright); }
 .btn.ghost:active { border-color: var(--sunken); }
 
 /* Nav */
@@ -141,13 +141,13 @@ h1 {
   padding: 4px 12px;
   border: 2px solid;
   border-color: var(--raised);
-  background: linear-gradient(#3d3020, #241c12);
+  background: linear-gradient(#3e3523, #251f14);
   color: var(--fg-bright);
   font: 700 12px/1.2 var(--ui);
   cursor: pointer;
 }
 .cmd button:active { border-color: var(--sunken); }
-.cmd.copied button { border-color: var(--gold-hi) var(--gold-lo) var(--gold-lo) var(--gold-hi); background: linear-gradient(#f2d06f, #d9a93a); color: var(--accent-fg); }
+.cmd.copied button { border-color: var(--gold-hi) var(--gold-lo) var(--gold-lo) var(--gold-hi); background: linear-gradient(#d2d47a, #a3a646); color: var(--accent-fg); }
 
 /* A frame holds the embedded client at a fixed logical size, scaled to the frame's content
    box (site.js). The content box keeps the client's aspect ratio; around it, as padding, is a
@@ -160,7 +160,7 @@ h1 {
   box-sizing: content-box;
   overflow: hidden;
   padding: var(--pad);
-  box-shadow: inset 2px 2px 0 var(--hi), inset -2px -2px 0 var(--lo), inset 0 0 0 var(--pad) #3d3020, 9px 9px 0 rgb(0 0 0 / 0.6);
+  box-shadow: inset 2px 2px 0 var(--hi), inset -2px -2px 0 var(--lo), inset 0 0 0 var(--pad) #3e3523, 9px 9px 0 rgb(0 0 0 / 0.6);
 }
 /* The gilded and taped rings are painted on a layer with the inside masked out. */
 :root[data-frame="gold"] .frame { --pad: 10px; }
@@ -178,10 +178,10 @@ h1 {
 }
 /* Old gold: dark and worn, with only a soft shine. */
 :root[data-frame="gold"] .frame::before {
-  background: linear-gradient(135deg, #3d2a09, #9c7a34 22%, #5a4012 45%, #8f6d2c 68%, #34240a);
-  box-shadow: inset 2px 2px 0 rgb(255 230 170 / 0.18), inset -2px -2px 0 rgb(0 0 0 / 0.5);
+  background: linear-gradient(135deg, #34360c, #8f9236 22%, #4d4f14 45%, #858832 68%, #2b2d08);
+  box-shadow: inset 2px 2px 0 rgb(235 240 170 / 0.18), inset -2px -2px 0 rgb(0 0 0 / 0.5);
 }
-:root[data-frame="tape"] .frame::before { background: repeating-linear-gradient(-45deg, #e0b64a 0 11px, #17120a 11px 22px); }
+:root[data-frame="tape"] .frame::before { background: repeating-linear-gradient(-45deg, #b8bb5c 0 11px, #14150a 11px 22px); }
 /* Where the frame meets the client, the edge is sunken. */
 .frame::after { content: ""; position: absolute; inset: calc(var(--pad) - 2px); z-index: 2; border: 2px solid; border-color: var(--sunken); pointer-events: none; }
 .frame iframe {
@@ -202,7 +202,7 @@ h1 {
   padding: 5px 10px;
   border: 2px solid;
   border-color: var(--raised);
-  background: linear-gradient(#3d3020, #241c12);
+  background: linear-gradient(#3e3523, #251f14);
   color: var(--fg-bright);
   font: 700 12px/1 var(--ui);
   text-decoration: none;
@@ -248,7 +248,7 @@ h1 {
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-.step.on .num { border-color: var(--gold-hi) var(--gold-lo) var(--gold-lo) var(--gold-hi); background: linear-gradient(#f2d06f, #d9a93a); color: var(--accent-fg); }
+.step.on .num { border-color: var(--gold-hi) var(--gold-lo) var(--gold-lo) var(--gold-hi); background: linear-gradient(#d2d47a, #a3a646); color: var(--accent-fg); }
 .step h2, .install h2 {
   margin: 0 0 14px;
   font-size: clamp(22px, 2vw, 27px);
