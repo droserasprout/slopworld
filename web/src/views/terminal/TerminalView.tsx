@@ -1,33 +1,23 @@
-//! Terminal pane lifetime, canvas geometry, painting and keyboard input. The font and
-//! colours live in `appearance.ts`, the text field in `textInput.ts`, pointer input in
-//! `pointer.ts` and what is drawn over the canvas in `TerminalOverlays.tsx`.
+//! Terminal pane lifetime, canvas geometry and painting. The font and colours live in
+//! `appearance.ts`, the text field in `textInput.ts`, keys and pastes in `keyboard.ts`,
+//! pointer input in `pointer.ts` and what is drawn over the canvas in `TerminalOverlays.tsx`.
 
 import { createEffect, createSignal, onSettled, Show, untrack } from "solid-js";
 import { useApp } from "../../app/context";
-import { keystrokeCount, type TerminalFeed } from "../../hub/terminal";
-import {
-  acceptsImagePaste,
-  type ClipboardSelection,
-  choosePasteImage,
-  PasteQueue,
-  PasteRefused,
-  readClipboard,
-  readClipboardImage,
-  writeClipboard,
-} from "../../platform/clipboard";
+import type { TerminalFeed } from "../../hub/terminal";
+import { type ClipboardSelection, writeClipboard } from "../../platform/clipboard";
 import { terminalFontPreference, terminalFontSpec } from "../../platform/fonts";
 import { terminalTitle } from "../../terminal/commands";
 import type { Frame } from "../../terminal/frames";
-import { mapKey } from "../../terminal/keys";
 import { terminalLatency } from "../../terminal/latency";
 import { type LinkSpan, openUrl } from "../../terminal/links";
 import { PendingScroll, TerminalWheel } from "../../terminal/mouse";
 import { TerminalRenderer } from "../../terminal/renderer";
 import { defaultTheme } from "../../terminal/theme";
 import { useValue } from "../../ui/reactive";
-import { runSessionKey } from "../agents/sessionActions";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { TerminalAppearance } from "./appearance";
+import { TerminalKeyboard } from "./keyboard";
 import { openPathMenu } from "./pathMenu";
 import { TerminalPointer, type TouchBubble } from "./pointer";
 import { CursorBlink, FrameTask } from "./scheduling";
@@ -43,8 +33,6 @@ export const terminalView: ViewDefinition = {
   component: (props) => <TerminalView {...props} />,
 };
 
-type Paste = string | Uint8Array;
-
 function TerminalView(props: ViewProps) {
   const app = useApp();
   const name = () => props.pane.props.session ?? "";
@@ -53,22 +41,19 @@ function TerminalView(props: ViewProps) {
   const preferences = app.services.preferences;
   const wheel = new TerminalWheel();
   const pendingScroll = new PendingScroll();
-  const pasteQueue = new PasteQueue();
   let host!: HTMLDivElement;
   let canvas!: HTMLCanvasElement;
   let input!: HTMLTextAreaElement;
   let renderer: TerminalRenderer | null = null;
   let feed: TerminalFeed | null = null;
   let showFeed: ((shown: boolean) => void) | null = null;
-  /** Bumped when the input loses focus or the pane hides; a paste read before that is dropped. */
-  let focusRevision = 0;
   const painter = new FrameTask(paint);
   const scroller = new FrameTask(applyScroll);
   const schedule = () => painter.request();
   const blink = new CursorBlink(schedule);
   const textInput = new TerminalTextInput(
     () => input,
-    (text) => sendKeys([text], true),
+    (text) => keyboard.sendKeys([text], true),
   );
   const look = new TerminalAppearance({
     hub: app.hub,
@@ -139,24 +124,6 @@ function TerminalView(props: ViewProps) {
     feed.resize(size);
   }
 
-  function sendKeys(keys: string[], literal = false) {
-    pointer.clear();
-    blink.restart();
-    const target = feed;
-    if (!target) return;
-    const generation = app.hub.generation;
-    const run = target.runId;
-    const drop = () => setDropped((count) => count + keystrokeCount(keys, literal));
-    pasteQueue.perform(
-      () => {
-        if (feed !== target || run !== target.runId) return;
-        if (generation !== app.hub.generation || !target.keys(keys, literal)) drop();
-      },
-      // Keys queued behind a discarded paste never reached the pane.
-      drop,
-    );
-  }
-
   /** Focus that follows the pane, not a tap on it: a quiet pick leaves the soft keyboard down. */
   function takeInput() {
     if (!app.workspace.quietFocus.get()) input.focus({ preventScroll: true });
@@ -169,49 +136,6 @@ function TerminalView(props: ViewProps) {
     }
   }
 
-  function acceptsImage(): boolean {
-    return acceptsImagePaste(session());
-  }
-
-  async function readSystemPaste(selection: ClipboardSelection): Promise<Paste> {
-    const allowImage = selection === "clipboard" && acceptsImage();
-    const text = await readClipboard(platform, selection);
-    if (text || !allowImage) return text;
-    return (await readClipboardImage(platform)) ?? "";
-  }
-
-  function deliverPaste(value: Promise<Paste>) {
-    textInput.settle();
-    const target = feed;
-    if (!target) return;
-    const generation = app.hub.generation;
-    const revision = target.reset.get();
-    const focus = focusRevision;
-    const run = target.runId;
-    const current = () =>
-      feed === target &&
-      target.reset.get() === revision &&
-      target.runId === run &&
-      generation === app.hub.generation &&
-      app.hub.connected &&
-      focus === focusRevision &&
-      app.workspace.focused.get() === props.pane.id;
-    pasteQueue.submit(
-      value,
-      current,
-      async (paste) => {
-        setFeedback("");
-        if (!paste.length) return;
-        pointer.clear();
-        blink.restart();
-        if (typeof paste === "string") target.paste(paste);
-        else target.pasteImage(paste);
-      },
-      (error) => setFeedback(error instanceof PasteRefused ? error.message : "Clipboard read failed"),
-    );
-  }
-
-  const pasteFrom = (selection: ClipboardSelection) => deliverPaste(readSystemPaste(selection));
   const openLink = (href: string) =>
     void openUrl(platform, href).catch(() => setFeedback("Could not open terminal link"));
   const copyText = (text: string, selection: ClipboardSelection = "clipboard") => {
@@ -238,7 +162,7 @@ function TerminalView(props: ViewProps) {
     swipe: (position, deltaY) => scrollAt(position, { deltaMode: 0, deltaX: 0, deltaY }),
     platform,
     sendText: () => textInput.settle(),
-    paste: pasteFrom,
+    paste: (selection) => keyboard.pasteFrom(selection),
     copy: copyText,
     openUrl: openLink,
     openPath: (request, x, y) => void openPathMenu(app, request, x, y),
@@ -255,9 +179,25 @@ function TerminalView(props: ViewProps) {
         scrolled: !!feed?.historyOff,
         openUrl: openLink,
         copyText,
-        paste: () => pasteFrom("clipboard"),
+        paste: () => keyboard.pasteFrom("clipboard"),
         backToLive,
       }),
+  });
+
+  const keyboard = new TerminalKeyboard({
+    app,
+    platform,
+    textInput,
+    paneId: () => props.pane.id,
+    feed: () => feed,
+    session,
+    stopped,
+    autoResumePending,
+    pointer: () => pointer,
+    restartBlink: () => blink.restart(),
+    stopScroll: () => pendingScroll.stop(),
+    feedback: setFeedback,
+    dropped: (count) => setDropped((dropped) => dropped + count),
   });
 
   /** Link spans in pane coordinates, drawn over the canvas. */
@@ -299,7 +239,7 @@ function TerminalView(props: ViewProps) {
       pendingScroll.add(action.lines);
       scroller.request();
     } else if (action.kind === "keys") {
-      sendKeys(Array<string>(action.count).fill(action.key));
+      keyboard.sendKeys(Array<string>(action.count).fill(action.key));
     } else {
       const cell = pointer.cellAt(position, frame);
       pointer.clear();
@@ -377,7 +317,7 @@ function TerminalView(props: ViewProps) {
       pendingScroll.stop();
       pointer.cancel(false);
       pointer.clear();
-      pasteQueue.reset();
+      keyboard.reset();
       textInput.reset();
       update();
     });
@@ -390,7 +330,7 @@ function TerminalView(props: ViewProps) {
     return () => {
       pointer.cancel();
       pointer.clear();
-      pasteQueue.reset();
+      keyboard.reset();
       offLive();
       offHistory();
       offLost();
@@ -416,7 +356,7 @@ function TerminalView(props: ViewProps) {
       showFeed?.(visible);
       if (!visible) {
         pointer.cancel();
-        focusRevision++;
+        keyboard.hidden();
         blink.stop();
         return;
       }
@@ -428,85 +368,6 @@ function TerminalView(props: ViewProps) {
       });
     },
   );
-
-  function onKeyDown(event: KeyboardEvent) {
-    const down = stopped();
-    if (down) {
-      if (!event.ctrlKey && !event.altKey && !event.metaKey && runSessionKey(app, down, event.key))
-        event.preventDefault();
-      return;
-    }
-    // Keep input out of the resume picker while the daemon resumes the agent.
-    // Workspace chords were already taken in the capture phase.
-    if (autoResumePending()) {
-      if (event.key !== "Shift" && event.key !== "Control" && event.key !== "Alt" && event.key !== "Meta")
-        event.preventDefault();
-      return;
-    }
-    if (!feed || textInput.ownsKey(event) || event.getModifierState("AltGraph")) return;
-    textInput.sendCommit();
-    const ctrl = event.ctrlKey && !event.altKey && !event.metaKey;
-    if (ctrl && event.code === "KeyC") {
-      if (pointer.copy() || event.shiftKey) {
-        event.preventDefault();
-        return;
-      }
-    }
-    if (ctrl && event.code === "KeyV") {
-      // Native browser paste events preserve user gesture permission and image data.
-      if (platform === "tauri" || event.repeat) {
-        event.preventDefault();
-        if (!event.repeat) pasteFrom("clipboard");
-      }
-      return;
-    }
-    const live = feed.live.get();
-    if (
-      !live?.altScreen &&
-      event.shiftKey &&
-      !event.ctrlKey &&
-      !event.altKey &&
-      !event.metaKey &&
-      (event.key === "PageUp" || event.key === "PageDown")
-    ) {
-      event.preventDefault();
-      pendingScroll.stop();
-      // A page jump is not a gesture: no easing.
-      feed.scrollTo(Math.round(feed.position) + Math.max(1, live?.rows ?? 1) * (event.key === "PageUp" ? 1 : -1));
-      return;
-    }
-    const key = mapKey(event, live?.altScreen ?? false);
-    if (key === null) return;
-    event.preventDefault();
-    sendKeys([key]);
-  }
-
-  function onInput(event: InputEvent) {
-    if (autoResumePending()) textInput.discard();
-    else textInput.input(event);
-  }
-
-  function onPaste(event: ClipboardEvent) {
-    event.preventDefault();
-    if (autoResumePending()) return;
-    const data = event.clipboardData;
-    const text = data?.getData("text/plain") ?? "";
-    if (text) {
-      deliverPaste(Promise.resolve(text));
-      return;
-    }
-    const image = choosePasteImage([...(data?.files ?? [])]);
-    if (!image) return;
-    if (!acceptsImage()) {
-      setFeedback("Images paste only into Claude Code or Codex");
-      return;
-    }
-    if (image instanceof PasteRefused) {
-      setFeedback(image.message);
-      return;
-    }
-    deliverPaste(image.arrayBuffer().then((bytes) => new Uint8Array(bytes)));
-  }
 
   return (
     <section class="terminal-view">
@@ -575,15 +436,14 @@ function TerminalView(props: ViewProps) {
           autocomplete="off"
           autocorrect="off"
           spellcheck={false}
-          onKeyDown={onKeyDown}
-          onInput={(event) => onInput(event as InputEvent)}
-          onPaste={onPaste}
+          onKeyDown={(event) => keyboard.keyDown(event)}
+          onInput={(event) => keyboard.input(event as InputEvent)}
+          onPaste={(event) => keyboard.paste(event)}
           onCompositionStart={() => textInput.compositionStart()}
           onCompositionEnd={(event) => textInput.compositionEnd(event.data)}
           onFocus={() => blink.restart()}
           onBlur={() => {
-            focusRevision++;
-            pasteQueue.reset();
+            keyboard.blur();
             textInput.blur();
             pointer.cancel();
             blink.restart();
