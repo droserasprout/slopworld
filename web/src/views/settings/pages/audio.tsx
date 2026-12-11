@@ -35,7 +35,7 @@ export function AudioSettings() {
   const output = useValue(jukebox.output);
   const localSelection = useValue(jukebox.selection);
   const openingSpotify = useValue(jukebox.openingSpotify);
-  const recognition = useValue(jukebox.recognition);
+  const recognition = useValue(jukebox.tracks.recognition);
   const recognizable = () => playback().phase === "playing" && !playback().spotify && !playback().playlist;
   const online = () => status().kind === "connected";
   const host = () => output() === "host";
@@ -181,12 +181,16 @@ export function AudioSettings() {
           <Button disabled={!canPlay()} onClick={() => jukebox.shuffle()}>
             Random
           </Button>
-          <Button disabled={playback().phase !== "playing"} onClick={() => void jukebox.like()}>
+          <Button disabled={playback().phase !== "playing"} onClick={() => void jukebox.tracks.like()}>
             Like current song
           </Button>
           <Button onClick={openJukeboxHistory}>History</Button>
           <Show when={capabilities()?.songrec && recognizable()}>
-            <Button onClick={() => (recognition().running ? jukebox.cancelRecognition() : void jukebox.recognize())}>
+            <Button
+              onClick={() =>
+                recognition().running ? jukebox.tracks.cancelRecognition() : void jukebox.tracks.recognize()
+              }
+            >
               {recognizeLabel(recognition())}
             </Button>
           </Show>

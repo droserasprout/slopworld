@@ -407,7 +407,7 @@ async function localFixture(catalogBytes: Uint8Array) {
 }
 
 it("plays the OST station locally by default, one playlist entry at a time", async () => {
-  const { hub, jukebox, daemon, made } = await localFixture(
+  const { hub, jukebox, daemon, made, preferences } = await localFixture(
     stations({ id: "ost", rates: [192], playlist: true }, { id: "radio", rates: [128] }),
   );
   jukebox.play();
@@ -417,11 +417,15 @@ it("plays the OST station locally by default, one playlist entry at a time", asy
   expect(Object.fromEntries(first.searchParams)).toMatchObject({ station: "ost", stream: "main", entry: "0" });
   expect(jukebox.playback.get()).toMatchObject({ phase: "playing", label: "OST", title: "terry fail - pace" });
   expect(daemon.sent).toEqual([]);
-  // The end of an entry starts the next one; the relay wraps past the last.
+  // The end of an entry starts the next one; the relay wraps past the last. Like any
+  // start, it unmutes: a mute flag restored from preferences must not outlive audible play.
+  preferences.set("device", "radioMute", true);
+  expect(jukebox.muted.get()).toBe(true);
   made[0]!.dispatchEvent(new Event("ended"));
   await settle();
   expect(made[0]!.released).toBe(true);
   expect(new URL(made[1]!.src, "http://client").searchParams.get("entry")).toBe("1");
+  expect([jukebox.muted.get(), preferences.layers.get().device.radioMute]).toEqual([false, false]);
   // Choosing the station again starts over at its first entry only after a switch.
   jukebox.playStation("radio", "128");
   jukebox.pickOst();
@@ -534,7 +538,7 @@ async function playingStation() {
 it("likes the formatted parts and keeps the station's own values as the original", async () => {
   const { daemon, jukebox } = await playingStation();
   expect(jukebox.playback.get().title).toBe("Raw Artist - Raw Song");
-  await jukebox.like();
+  await jukebox.tracks.like();
   const like = fromBinary(JukeboxLikeSchema, daemon.bodies.get("/api/jukebox/likes")!);
   expect(like).toMatchObject({
     source: "Station",
@@ -549,8 +553,8 @@ it("applies a recognition only while the same track plays, and likes the recogni
   const { daemon, jukebox, audio } = await playingStation();
   const reply = deferred<Uint8Array>();
   daemon.answers.set("/api/jukebox/recognize", reply.promise);
-  const running = jukebox.recognize();
-  expect(jukebox.recognition.get().running).toBe(true);
+  const running = jukebox.tracks.recognize();
+  expect(jukebox.tracks.recognition.get().running).toBe(true);
   expect(fromBinary(RecognizeReqSchema, daemon.bodies.get("/api/jukebox/recognize")!)).toMatchObject({
     station: "station",
     stream: "main",
@@ -558,7 +562,7 @@ it("applies a recognition only while the same track plays, and likes the recogni
   reply.resolve(toBinary(RecognizeResultSchema, create(RecognizeResultSchema, { artist: "Real", title: "Song" })));
   await running;
   expect(jukebox.playback.get()).toMatchObject({ title: "Real - Song", recognized: true });
-  await jukebox.like();
+  await jukebox.tracks.like();
   expect(fromBinary(JukeboxLikeSchema, daemon.bodies.get("/api/jukebox/likes")!)).toMatchObject({
     artist: "Real",
     title: "Song",
@@ -570,21 +574,24 @@ it("applies a recognition only while the same track plays, and likes the recogni
   expect(jukebox.playback.get()).toMatchObject({ title: "Next - Track", recognized: false });
   const late = deferred<Uint8Array>();
   daemon.answers.set("/api/jukebox/recognize", late.promise);
-  const stale = jukebox.recognize();
+  const stale = jukebox.tracks.recognize();
   audio("Third - Track");
   late.resolve(toBinary(RecognizeResultSchema, create(RecognizeResultSchema, { artist: "Old", title: "Result" })));
   await stale;
   expect(jukebox.playback.get()).toMatchObject({ title: "Third - Track", recognized: false });
-  expect(jukebox.recognition.get()).toEqual({ running: false, error: "track changed before recognition finished" });
+  expect(jukebox.tracks.recognition.get()).toEqual({
+    running: false,
+    error: "track changed before recognition finished",
+  });
 });
 
 it("cancels a recognition without applying its result", async () => {
   const { daemon, jukebox } = await playingStation();
   const reply = deferred<Uint8Array>();
   daemon.answers.set("/api/jukebox/recognize", reply.promise);
-  const running = jukebox.recognize();
-  jukebox.cancelRecognition();
-  expect(jukebox.recognition.get()).toEqual({ running: false, error: "" });
+  const running = jukebox.tracks.recognize();
+  jukebox.tracks.cancelRecognition();
+  expect(jukebox.tracks.recognition.get()).toEqual({ running: false, error: "" });
   reply.resolve(toBinary(RecognizeResultSchema, create(RecognizeResultSchema, { artist: "A", title: "B" })));
   await running;
   expect(jukebox.playback.get().recognized).toBe(false);

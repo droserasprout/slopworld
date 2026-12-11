@@ -89,7 +89,7 @@ function jukeboxMenu(app: AppContext): MenuItem[] {
   } else if (app.hub.capabilities.get()?.songrec) {
     items.push(recognizeRow(app));
   }
-  items.push({ label: "Like", disabled: playback.phase !== "playing", run: () => void jukebox.like() });
+  items.push({ label: "Like", disabled: playback.phase !== "playing", run: () => void jukebox.tracks.like() });
   items.push({ label: "History", run: openJukeboxHistory });
   items.push({ label: "Settings", run: () => openSettings(app, "audio") });
   return items;
@@ -113,13 +113,13 @@ export function recognizeLabel(recognition: Recognition): string {
 
 function recognizeRow(app: AppContext): MenuItem {
   const { jukebox } = app.services;
-  const recognition = jukebox.recognition.get();
+  const recognition = jukebox.tracks.recognition.get();
   const playback = jukebox.playback.get();
   return {
     label: recognizeLabel(recognition),
     disabled: !recognition.running && (playback.phase !== "playing" || playback.spotify || playback.playlist),
     tip: playback.playlist ? "The soundtrack names its own songs." : undefined,
-    run: () => (recognition.running ? jukebox.cancelRecognition() : void jukebox.recognize()),
+    run: () => (recognition.running ? jukebox.tracks.cancelRecognition() : void jukebox.tracks.recognize()),
   };
 }
 

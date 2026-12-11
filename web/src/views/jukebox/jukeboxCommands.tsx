@@ -30,7 +30,7 @@ export function jukeboxCommands(app: AppContext): Command[] {
     const playback = jukebox.playback.get();
     return (
       !!app.hub.capabilities.get()?.songrec &&
-      !jukebox.recognition.get().running &&
+      !jukebox.tracks.recognition.get().running &&
       playback.phase === "playing" &&
       !playback.spotify &&
       !playback.playlist
@@ -61,21 +61,21 @@ export function jukeboxCommands(app: AppContext): Command[] {
       children: tune,
       run: () => openPaletteAt(app, { title: "Jukebox: Tune", command: "jukebox.tune", entries: tune }),
     },
-    { id: "jukebox.like", title: "Like", category: "Jukebox", run: () => void jukebox.like() },
+    { id: "jukebox.like", title: "Like", category: "Jukebox", run: () => void jukebox.tracks.like() },
     { id: "jukebox.history", title: "History", category: "Jukebox", run: openJukeboxHistory },
     {
       id: "jukebox.recognize",
       title: "Recognize",
       category: "Jukebox",
       enabled: recognizable,
-      run: () => void jukebox.recognize(),
+      run: () => void jukebox.tracks.recognize(),
     },
     {
       id: "jukebox.cancel-recognition",
       title: "Cancel recognition",
       category: "Jukebox",
-      enabled: () => jukebox.recognition.get().running,
-      run: () => jukebox.cancelRecognition(),
+      enabled: () => jukebox.tracks.recognition.get().running,
+      run: () => jukebox.tracks.cancelRecognition(),
     },
     { id: "jukebox.edit-likes", title: "Edit Likes", category: "Jukebox", run: () => void openLikesEditor(app) },
   ];

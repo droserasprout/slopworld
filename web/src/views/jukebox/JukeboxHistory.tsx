@@ -48,16 +48,16 @@ export function historyStatus(total: number, shown: number, path: string): strin
 function JukeboxHistory() {
   const app = useApp();
   const { jukebox, preferences } = app.services;
-  const likes = useValue(jukebox.likes.value);
-  const loading = useValue(jukebox.likes.loading);
-  const error = useValue(jukebox.likes.error);
+  const likes = useValue(jukebox.tracks.likes.value);
+  const loading = useValue(jukebox.tracks.likes.loading);
+  const error = useValue(jukebox.tracks.likes.error);
   const layers = useValue(preferences.layers);
   const [query, setQuery] = createSignal("");
   const [selectedKey, select] = createSignal<string>();
   onSettled(() => {
-    const release = jukebox.likes.retain();
+    const release = jukebox.tracks.likes.retain();
     // The first retain reads already; an earlier holder's value may be old.
-    if (!jukebox.likes.loading.get()) void jukebox.likes.refresh();
+    if (!jukebox.tracks.likes.loading.get()) void jukebox.tracks.likes.refresh();
     return release;
   });
 
@@ -110,7 +110,7 @@ function JukeboxHistory() {
         <Button kind="plain" disabled={!likes()} onClick={() => editLikes(app, likes()?.text ?? "")}>
           Edit file
         </Button>
-        <Button kind="plain" disabled={loading()} onClick={() => void jukebox.likes.refresh()}>
+        <Button kind="plain" disabled={loading()} onClick={() => void jukebox.tracks.likes.refresh()}>
           Refresh
         </Button>
       </div>
@@ -189,7 +189,7 @@ function JukeboxHistory() {
 /** Read the likes document, then edit it. */
 export async function openLikesEditor(app: ReturnType<typeof useApp>): Promise<void> {
   try {
-    const { likes } = app.services.jukebox;
+    const { likes } = app.services.jukebox.tracks;
     // Offline, a refresh resolves without reading: the editor would open on nothing.
     const generation = requireConnection(app.hub);
     await likes.refresh();
@@ -214,7 +214,7 @@ function editLikes(app: ReturnType<typeof useApp>, original: string): void {
         setSaving(true);
         setError("");
         try {
-          await app.services.jukebox.saveLikes(text(), original);
+          await app.services.jukebox.tracks.saveLikes(text(), original);
           close();
         } catch (failure) {
           setError(`Could not save likes. ${describeError(failure)}`);
