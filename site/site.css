@@ -4,22 +4,22 @@
    Nothing on the page animates or fades: every change is instant. */
 
 :root {
-  --bg: #18140d;
-  --surface-1: #211c12;
-  --surface-2: #2a2418;
-  --surface-3: #352d1f;
-  --line: #3e3524;
+  --bg: #16170e;
+  --surface-1: #1e1f15;
+  --surface-2: #26281d;
+  --surface-3: #303226;
+  --line: #3a3c2c;
   --fg: #d6ceb2;
-  --fg-bright: #efe8d6;
-  --fg-muted: #aaa494;
-  --fg-faint: #888274;
+  --fg-bright: #f0e8c8;
+  --fg-muted: #a9a58c;
+  --fg-faint: #87846f;
   --accent: #b8bb5c;
   --accent-deep: #97993f;
   --accent-fg: #14150a;
   --cool: #85afc7;
   --green: #a3bf70;
   /* A raised edge catches the light on its top and left, a sunken one on its bottom and right. */
-  --hi: #615a3a;
+  --hi: #5a5c3a;
   --lo: #050403;
   --gold-hi: #e2e59e;
   --gold-lo: #4f5114;
@@ -75,10 +75,10 @@ code { font-family: var(--mono); font-size: 0.95em; color: var(--accent); }
 .btn.small { padding: 4px 12px; font-size: 13px; }
 .btn.ghost {
   border-color: var(--raised);
-  background: linear-gradient(#3e3523, #251f14);
+  background: linear-gradient(#3a3c2b, #222419);
   color: var(--fg-bright);
 }
-.btn.ghost:hover { background: linear-gradient(#4b402a, #2e2718); color: var(--fg-bright); }
+.btn.ghost:hover { background: linear-gradient(#46483a, #2a2c20); color: var(--fg-bright); }
 .btn.ghost:active { border-color: var(--sunken); }
 
 /* Nav */
@@ -130,7 +130,7 @@ h1 {
   padding: 4px 4px 4px 12px;
   border: 2px solid;
   border-color: var(--sunken);
-  background: #0c0a07;
+  background: #0b0c07;
   font: 13px var(--mono);
 }
 .cmd .prompt { color: var(--accent); }
@@ -141,7 +141,7 @@ h1 {
   padding: 4px 12px;
   border: 2px solid;
   border-color: var(--raised);
-  background: linear-gradient(#3e3523, #251f14);
+  background: linear-gradient(#3a3c2b, #222419);
   color: var(--fg-bright);
   font: 700 12px/1.2 var(--ui);
   cursor: pointer;
@@ -160,7 +160,7 @@ h1 {
   box-sizing: content-box;
   overflow: hidden;
   padding: var(--pad);
-  box-shadow: inset 2px 2px 0 var(--hi), inset -2px -2px 0 var(--lo), inset 0 0 0 var(--pad) #3e3523, 9px 9px 0 rgb(0 0 0 / 0.6);
+  box-shadow: inset 2px 2px 0 var(--hi), inset -2px -2px 0 var(--lo), inset 0 0 0 var(--pad) #3a3c2b, 9px 9px 0 rgb(0 0 0 / 0.6);
 }
 /* The gilded and taped rings are painted on a layer with the inside masked out. */
 :root[data-frame="gold"] .frame { --pad: 10px; }
@@ -202,7 +202,7 @@ h1 {
   padding: 5px 10px;
   border: 2px solid;
   border-color: var(--raised);
-  background: linear-gradient(#3e3523, #251f14);
+  background: linear-gradient(#3a3c2b, #222419);
   color: var(--fg-bright);
   font: 700 12px/1 var(--ui);
   text-decoration: none;
@@ -389,4 +389,4 @@ footer {
 /* While the typeface and frame are being tried: the menus site.js adds, bottom left. */
 .try { position: fixed; left: 10px; bottom: 10px; z-index: 10; display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 2px solid; border-color: var(--raised); background: var(--surface-2); font: 12px var(--ui); color: var(--fg-muted); }
 .try label { display: flex; align-items: center; gap: 5px; }
-.try select { font: inherit; color: var(--fg-bright); background: #0c0a07; border: 2px solid; border-color: var(--sunken); }
+.try select { font: inherit; color: var(--fg-bright); background: #0b0c07; border: 2px solid; border-color: var(--sunken); }
