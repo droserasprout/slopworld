@@ -49,9 +49,23 @@ fn prepare_makes_a_private_fifo_and_an_event_script_that_records_track_changes()
         0o700
     );
     assert!(!layout.signed_in());
+    assert_eq!(
+        std::fs::metadata(&layout.event)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o700
+    );
+    let script = std::fs::read_to_string(&layout.event).unwrap();
+    assert!(script.starts_with("#!/bin/sh\n"));
 
+    // Let `sh` read the script instead of executing it: a process another test forked
+    // while `prepare` was writing holds the write descriptor until its own exec, and
+    // executing the file before then fails with ETXTBSY. librespot runs it much later.
     let run = |event: &str| {
-        let status = std::process::Command::new(&layout.event)
+        let status = std::process::Command::new("sh")
+            .arg(&layout.event)
             .env("PLAYER_EVENT", event)
             .env("TRACK_ID", "spotify:track:1")
             .env("NAME", "Song 'quoted'")
