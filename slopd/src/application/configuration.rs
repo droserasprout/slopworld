@@ -1,53 +1,32 @@
 //! Configuration edits, catalog reload and publication coordination.
 //! Transactions own persistence; sessions retain live validation, invalidation and leases.
-use super::{Application, ConfigAuthority, LibraryMutation, LibraryRuntime, Services, Workspace};
+use super::{Application, LibraryMutation, LibraryRuntime};
 use crate::config::transactions::{ConfigMutation, PreparedConfigChange, SettingsEdit};
 use crate::config::{Config, patch::json_to_toml};
-use crate::session::SessionRuntime;
 use anyhow::Result;
 use serde_json::Value;
-use std::sync::Arc;
 
 #[derive(Clone)]
 pub(crate) struct Configuration {
-    sessions: Arc<SessionRuntime>,
-    workspace: Arc<Workspace>,
-    config_authority: Arc<ConfigAuthority>,
-    services: Arc<Services>,
+    app: Application,
 }
 impl Configuration {
     pub(crate) fn new(application: &Application) -> Self {
-        Self::from_parts(
-            application.sessions.clone(),
-            application.workspace.clone(),
-            application.config_authority.clone(),
-            application.services.clone(),
-        )
-    }
-    pub(crate) fn from_parts(
-        sessions: Arc<SessionRuntime>,
-        workspace: Arc<Workspace>,
-        config_authority: Arc<ConfigAuthority>,
-        services: Arc<Services>,
-    ) -> Self {
         Self {
-            sessions,
-            workspace,
-            config_authority,
-            services,
+            app: application.clone(),
         }
     }
 }
 impl Configuration {
     fn runtime(&self) -> super::config_runtime::ConfigRuntime {
         super::config_runtime::ConfigRuntime::new(
-            self.sessions.clone(),
-            self.workspace.clone(),
-            self.config_authority.clone(),
+            self.app.sessions.clone(),
+            self.app.workspace.clone(),
+            self.app.config_authority.clone(),
         )
     }
     pub(crate) async fn config(&self) -> Config {
-        self.config_authority.read_config().await.clone()
+        self.app.config_authority.read_config().await.clone()
     }
     pub(crate) async fn update_cfg<T>(
         &self,
@@ -62,7 +41,8 @@ impl Configuration {
         mutation: ConfigMutation,
         update: impl FnOnce(&mut Config) -> Result<(T, bool)>,
     ) -> Result<T> {
-        self.sessions
+        self.app
+            .sessions
             .session_operation(async {
                 let (result, prepared) = self.prepare_cfg_change(mutation, update).await?;
                 if let Some(prepared) = prepared {
@@ -77,21 +57,25 @@ impl Configuration {
         mutation: ConfigMutation,
         update: impl FnOnce(&mut Config) -> Result<(T, bool)>,
     ) -> Result<(T, Option<PreparedConfigChange>)> {
-        self.workspace
+        self.app
+            .workspace
             .configuration
             .prepare(&self.runtime(), mutation, update)
             .await
     }
     pub(crate) async fn commit_prepared_cfg(&self, prepared: PreparedConfigChange) -> Result<()> {
         let manager = self.clone();
-        self.sessions
+        self.app
+            .sessions
             .owned_session_operation(Box::pin(async move {
                 manager
+                    .app
                     .workspace
                     .configuration
                     .commit(&manager.runtime(), prepared)
                     .await?;
                 manager
+                    .app
                     .services
                     .timers
                     .reconcile(&manager.config().await)
@@ -107,9 +91,11 @@ impl Configuration {
     ) -> Result<()> {
         let manager = self.clone();
         let store = store.clone();
-        self.sessions
+        self.app
+            .sessions
             .owned_session_operation(Box::pin(async move {
                 manager
+                    .app
                     .workspace
                     .configuration
                     .commit_project_relocation(&manager.runtime(), prepared, &store)
@@ -127,9 +113,11 @@ impl Configuration {
     }
     async fn edit_record_settings(&self, edit: SettingsEdit) -> Result<()> {
         let manager = self.clone();
-        self.sessions
+        self.app
+            .sessions
             .owned_session_operation(async move {
                 manager
+                    .app
                     .workspace
                     .configuration
                     .edit_settings(&manager.runtime(), edit)
@@ -141,18 +129,21 @@ impl Configuration {
     }
     pub(crate) async fn reload_if_changed(&self) -> bool {
         // A shared WebSocket operation also blocks a reload; the next admission reloads.
-        if self.sessions.session_request_active() || self.sessions.session_read_operation_active() {
+        if self.app.sessions.session_request_active()
+            || self.app.sessions.session_read_operation_active()
+        {
             return false;
         }
         // Nothing to accept: do not queue an exclusive waiter, which the fair boundary
         // puts ahead of every later read. Maintenance asks every two seconds.
-        if self.workspace.configuration.library_is_current() {
+        if self.app.workspace.configuration.library_is_current() {
             return false;
         }
         let manager = self.clone();
         // A request waiting for this reload sees it as its `reload` phase.
-        let reload = self.sessions.owned_session_operation(async move {
+        let reload = self.app.sessions.owned_session_operation(async move {
             if !manager
+                .app
                 .workspace
                 .configuration
                 .reload(&manager.runtime())
@@ -161,11 +152,13 @@ impl Configuration {
                 return false;
             }
             manager
+                .app
                 .services
                 .timers
                 .reconcile(&manager.config().await)
                 .await;
             manager
+                .app
                 .services
                 .announce_library(manager.config().await)
                 .await;
@@ -178,13 +171,17 @@ impl Configuration {
     }
     /// Reconcile only after releasing the persistence gate, then publish accepted views.
     async fn finish_config_change(&self) {
-        self.services
+        self.app
+            .services
             .music
             .configure_output(self.config().await.daemon.audio_output.clone())
             .await;
-        self.sessions.sync_from_config().await;
-        super::projects::publish(&self.config_authority, &self.services).await;
-        self.services.announce_library(self.config().await).await;
+        self.app.sessions.sync_from_config().await;
+        super::projects::publish(&self.app.config_authority, &self.app.services).await;
+        self.app
+            .services
+            .announce_library(self.config().await)
+            .await;
     }
 }
 
@@ -200,17 +197,18 @@ impl LibraryRuntime for Configuration {
             .await
     }
     async fn announce_projects(&self) {
-        super::projects::publish(&self.config_authority, &self.services).await;
+        super::projects::publish(&self.app.config_authority, &self.app.services).await;
     }
 }
 
 impl Configuration {
     /// Reload under the exclusive identity guard before authorization.
     pub(crate) async fn session_request<F: std::future::Future>(&self, request: F) -> F::Output {
-        self.sessions
+        self.app
+            .sessions
             .session_operation(async {
                 self.reload_if_changed().await;
-                self.sessions.admitted_request(request).await
+                self.app.sessions.admitted_request(request).await
             })
             .await
     }
@@ -221,8 +219,9 @@ impl Configuration {
         request: F,
     ) -> F::Output {
         self.reload_if_stale().await;
-        self.sessions
-            .session_read_operation(self.sessions.admitted_request(request))
+        self.app
+            .sessions
+            .session_read_operation(self.app.sessions.admitted_request(request))
             .await
     }
 }

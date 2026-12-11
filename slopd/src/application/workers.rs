@@ -322,28 +322,17 @@ impl Drop for NewWorktree {
 /// Worker spawns take the runtime boundary per stage; owned commit outlives requester cancellation.
 #[derive(Clone)]
 pub(crate) struct Workers {
-    sessions: Arc<SessionRuntime>,
-    workspace: Arc<super::Workspace>,
-    config_authority: Arc<super::ConfigAuthority>,
-    services: Arc<super::Services>,
+    app: super::Application,
 }
 
 impl Workers {
     fn configuration(&self) -> super::Configuration {
-        super::Configuration::from_parts(
-            self.sessions.clone(),
-            self.workspace.clone(),
-            self.config_authority.clone(),
-            self.services.clone(),
-        )
+        super::Configuration::new(&self.app)
     }
 
     pub(crate) fn new(application: &super::Application) -> Self {
         Self {
-            sessions: application.sessions.clone(),
-            workspace: application.workspace.clone(),
-            config_authority: application.config_authority.clone(),
-            services: application.services.clone(),
+            app: application.clone(),
         }
     }
 
@@ -411,7 +400,8 @@ impl Workers {
                     return Err(error);
                 }
                 // Owned: a requester cancelled during commit must not remove a started worker's tree.
-                self.sessions
+                self.app
+                    .sessions
                     .owned_session_operation(Box::pin(async move {
                         let mut plan = plan;
                         let result = match manager.revalidate(&mut plan).await {
@@ -435,8 +425,8 @@ impl Workers {
     /// Validate the request, reserve the worker name and settle what the checkout needs.
     async fn plan(&self, request: WorkerRequest, prompt: Option<String>) -> Result<SpawnPlan> {
         let config = self.configuration().config().await;
-        let context = self.sessions.worker_caller(request.caller.trim()).await;
-        let templates = self.services.templates.list().await;
+        let context = self.app.sessions.worker_caller(request.caller.trim()).await;
+        let templates = self.app.services.templates.list().await;
         let PreparedWorker {
             name,
             mut session,
@@ -451,11 +441,11 @@ impl Workers {
         let checkout = match checkout {
             WorkerCheckout::Existing(selector) => {
                 let id = crate::worktrees::resolution::selected_id(
-                    &self.sessions.worktree_records(),
+                    &self.app.sessions.worktree_records(),
                     p,
                     &selector,
                 )?;
-                self.sessions.resolve_worktree(p, &id).await?;
+                self.app.sessions.resolve_worktree(p, &id).await?;
                 session.worktree = id;
                 None
             }
@@ -477,6 +467,7 @@ impl Workers {
             }
         };
         let name = self
+            .app
             .sessions
             .reserve_worker_name(&session.project, &caller, &name)
             .await?;
@@ -504,7 +495,7 @@ impl Workers {
         };
         request.base = crate::worktrees::inspection::resolve_commit(&checkout, &revision).await?;
         let (id, owned) =
-            NewWorktree::allocate(self.sessions.clone(), self.worktrees(), request).await?;
+            NewWorktree::allocate(self.app.sessions.clone(), self.worktrees(), request).await?;
         plan.session.worktree = id;
         Ok((plan, Some(owned)))
     }
@@ -512,8 +503,8 @@ impl Workers {
     /// The boundary was released: recheck policy, project and checkout against current state.
     async fn revalidate(&self, plan: &mut SpawnPlan) -> Result<()> {
         let config = self.configuration().config().await;
-        let context = self.sessions.worker_caller(&plan.caller).await;
-        let templates = self.services.templates.list().await;
+        let context = self.app.sessions.worker_caller(&plan.caller).await;
+        let templates = self.app.services.templates.list().await;
         let current = prepare(&config, &context, &templates, plan.request.clone())?;
         anyhow::ensure!(
             current.session.project == plan.session.project,
@@ -522,7 +513,8 @@ impl Workers {
         let project = config
             .project(&plan.session.project)
             .context("Worker project disappeared.")?;
-        self.sessions
+        self.app
+            .sessions
             .resolve_worktree(project, &plan.session.worktree)
             .await?;
         plan.context.config = config;
@@ -530,12 +522,7 @@ impl Workers {
     }
 
     fn worktrees(&self) -> Worktrees {
-        Worktrees::from_parts(
-            self.sessions.clone(),
-            self.workspace.clone(),
-            self.config_authority.clone(),
-            self.services.clone(),
-        )
+        Worktrees::new(&self.app)
     }
 
     /// Persist the task before registering and starting the session. Keep failed durable
@@ -551,7 +538,7 @@ impl Workers {
             checkout: _,
             context,
         } = plan;
-        let sessions = &self.sessions;
+        let sessions = &self.app.sessions;
         let _spawn = sessions.worker_registration_guard().await;
         sessions.claim_worker_identity(&mut session, &name).await?;
         let body = if let Some(prompt) = &context.prompt {
@@ -626,9 +613,11 @@ impl Workers {
         let owner = self.clone();
         let name = name.to_owned();
         let expected_task = expected_task.to_owned();
-        self.sessions
+        self.app
+            .sessions
             .owned_session_operation(async move {
                 let mut session = owner
+                    .app
                     .sessions
                     .session_cfg(&name)
                     .await
@@ -662,11 +651,15 @@ impl Workers {
                             Ok(())
                         })
                         .await?;
-                    owner.sessions.sync_from_config().await;
+                    owner.app.sessions.sync_from_config().await;
                 } else {
-                    owner.sessions.set_temporary_worker_access(&session).await?;
+                    owner
+                        .app
+                        .sessions
+                        .set_temporary_worker_access(&session)
+                        .await?;
                 }
-                owner.sessions.announce_sessions().await;
+                owner.app.sessions.announce_sessions().await;
                 Ok(())
             })
             .await
@@ -676,7 +669,7 @@ impl Workers {
         project(
             &self.configuration().config().await,
             caller,
-            &self.sessions.worker_caller(caller).await,
+            &self.app.sessions.worker_caller(caller).await,
             requested,
         )
     }
@@ -705,9 +698,9 @@ impl Workers {
                     Ok(())
                 })
                 .await?;
-            self.sessions.sync_from_config().await;
+            self.app.sessions.sync_from_config().await;
         } else {
-            self.sessions.register_temporary_worker(session).await;
+            self.app.sessions.register_temporary_worker(session).await;
         }
 
         Ok(())

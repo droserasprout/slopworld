@@ -2,6 +2,7 @@ use super::*;
 use crate::application::{AuthChange, Event};
 use crate::config::{LibraryItemCfg, SessionCfg};
 use crate::session::test_manager;
+use std::sync::Arc;
 
 #[tokio::test]
 async fn reload_inside_a_shared_socket_operation_defers_instead_of_panicking() {

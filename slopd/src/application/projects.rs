@@ -3,12 +3,10 @@
 //! adapters supply identity reservation, attachments and configuration transactions.
 use crate::config::transactions::{ConfigMutation, PreparedConfigChange};
 use crate::config::{Config, ProjectCfg, check_project, expand, validate_mount_paths};
-use crate::session::SessionRuntime;
 use crate::worktrees::{Store, Worktree, WorktreePhase, directories::CreatedDirectories};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 pub(crate) trait ProjectRuntime: crate::worktrees::relocation::Persistence + Sync {
     fn config(&self) -> impl std::future::Future<Output = Config> + Send;
@@ -334,66 +332,57 @@ impl From<crate::config::ProjectCfg> for ProjectView {
 
 #[derive(Clone)]
 pub(crate) struct Projects {
-    sessions: Arc<SessionRuntime>,
-    workspace: Arc<super::Workspace>,
-    config_authority: Arc<super::ConfigAuthority>,
-    services: Arc<super::Services>,
+    app: super::Application,
 }
 
 impl Projects {
     fn configuration(&self) -> super::Configuration {
-        super::Configuration::from_parts(
-            self.sessions.clone(),
-            self.workspace.clone(),
-            self.config_authority.clone(),
-            self.services.clone(),
-        )
+        super::Configuration::new(&self.app)
     }
 
     pub(crate) fn new(application: &super::Application) -> Self {
         Self {
-            sessions: application.sessions.clone(),
-            workspace: application.workspace.clone(),
-            config_authority: application.config_authority.clone(),
-            services: application.services.clone(),
+            app: application.clone(),
         }
     }
 
     pub(crate) async fn projects(&self) -> Vec<ProjectView> {
-        list(&*self.config_authority.read_config().await)
+        list(&*self.app.config_authority.read_config().await)
     }
 
     pub(crate) async fn add_project(&self, p: ProjectCfg) -> Result<()> {
         let manager = self.clone();
-        self.sessions
+        self.app
+            .sessions
             .owned_session_operation(async move { manager.add_project_inner(p).await })
             .await
     }
 
     async fn add_project_inner(&self, mut p: ProjectCfg) -> Result<()> {
-        let _worktrees = self.workspace.worktrees.mutation.lock().await;
+        let _worktrees = self.app.workspace.worktrees.mutation.lock().await;
         self.configuration().reload_if_changed().await;
         settle(&mut p);
         let config = self.configuration().config().await;
         let retained = self
+            .app
             .services
             .boards
             .sync_projects(super::boards::identities(&config))
             .await?;
         loop {
-            p.id = self.sessions.allocate_project_identity().await?;
+            p.id = self.app.sessions.allocate_project_identity().await?;
             if !retained.contains(&p.id) {
                 break;
             }
         }
         check_project(&p)?;
-        if self.sessions.temporary_project_exists(&p.name).await {
+        if self.app.sessions.temporary_project_exists(&p.name).await {
             bail!("project {} already exists", p.name);
         }
         self.configuration()
             .update_cfg(ConfigMutation::Projects, |cfg| add(cfg, p))
             .await?;
-        publish(&self.config_authority, &self.services).await;
+        publish(&self.app.config_authority, &self.app.services).await;
         Ok(())
     }
 
@@ -402,13 +391,15 @@ impl Projects {
         let manager = self.clone();
         let name = name.to_string();
         // The detached owner retains the boundary and rollback plan after caller cancellation.
-        self.sessions
+        self.app
+            .sessions
             .owned_session_operation(Box::pin(async move {
                 manager.configuration().reload_if_changed().await;
                 manager.update_project_inner(&name, p).await?;
-                publish(&manager.config_authority, &manager.services).await;
-                manager.sessions.announce_sessions().await;
+                publish(&manager.app.config_authority, &manager.app.services).await;
+                manager.app.sessions.announce_sessions().await;
                 manager
+                    .app
                     .services
                     .announce_library(manager.configuration().config().await)
                     .await;
@@ -418,39 +409,44 @@ impl Projects {
     }
 
     async fn update_project_inner(&self, name: &str, p: ProjectCfg) -> Result<()> {
-        let _lock = self.workspace.worktrees.mutation.lock().await;
+        let _lock = self.app.workspace.worktrees.mutation.lock().await;
         update(self, name, p).await
     }
 
     pub(crate) async fn remove_project(&self, name: &str) -> Result<()> {
         let manager = self.clone();
         let name = name.to_owned();
-        self.sessions
+        self.app
+            .sessions
             .owned_session_operation(async move { manager.remove_project_inner(&name).await })
             .await
     }
 
     async fn remove_project_inner(&self, name: &str) -> Result<()> {
-        let _worktrees = self.workspace.worktrees.mutation.lock().await;
+        let _worktrees = self.app.workspace.worktrees.mutation.lock().await;
         self.configuration().reload_if_changed().await;
         let cfg = self.configuration().config().await;
         check_removal(
             &cfg,
-            &self.workspace.configuration.records.worktrees(),
+            &self.app.workspace.configuration.records.worktrees(),
             name,
         )?;
         if cfg.project(name).is_some() {
-            check_unsaved_users(name, &self.sessions.unsaved_project_users(&cfg, name).await)?;
+            check_unsaved_users(
+                name,
+                &self.app.sessions.unsaved_project_users(&cfg, name).await,
+            )?;
         }
         // Read board identity reservations before the project identity disappears.
-        self.services
+        self.app
+            .services
             .boards
             .sync_projects(super::boards::identities(&cfg))
             .await?;
         self.configuration()
             .update_cfg(ConfigMutation::ProjectReferences, |cfg| remove(cfg, name))
             .await?;
-        publish(&self.config_authority, &self.services).await;
+        publish(&self.app.config_authority, &self.app.services).await;
         Ok(())
     }
 }
@@ -479,10 +475,10 @@ impl crate::application::projects::ProjectRuntime for Projects {
         self.configuration().config().await
     }
     fn worktree_records(&self) -> crate::worktrees::Store {
-        self.workspace.configuration.records.worktrees()
+        self.app.workspace.configuration.records.worktrees()
     }
     async fn worktree_attachments(&self, worktree: &crate::worktrees::Worktree) -> Vec<String> {
-        self.sessions.worktree_attachments(worktree).await
+        self.app.sessions.worktree_attachments(worktree).await
     }
     async fn prepare(
         &self,
@@ -510,15 +506,16 @@ impl crate::application::projects::ProjectRuntime for Projects {
         }
     }
     async fn unsaved_project_users(&self, cfg: &Config, project: &str) -> Vec<String> {
-        self.sessions.unsaved_project_users(cfg, project).await
+        self.app.sessions.unsaved_project_users(cfg, project).await
     }
     async fn temporary_project_exists(&self, name: &str) -> bool {
-        self.sessions.temporary_project_exists(name).await
+        self.app.sessions.temporary_project_exists(name).await
     }
     async fn after_relocations(&self) {
         #[cfg(test)]
         {
             let pause = self
+                .app
                 .workspace
                 .worktrees
                 .relocation_pause
@@ -534,6 +531,6 @@ impl crate::application::projects::ProjectRuntime for Projects {
 }
 impl crate::worktrees::relocation::Persistence for Projects {
     async fn save_worktree_records(&self, store: &crate::worktrees::Store) -> Result<()> {
-        self.workspace.configuration.save_worktrees(store).await
+        self.app.workspace.configuration.save_worktrees(store).await
     }
 }

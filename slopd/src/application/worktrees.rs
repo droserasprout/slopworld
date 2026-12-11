@@ -2,7 +2,6 @@
 //! Application operations retain runtime leases through cancellation; session adapters
 //! supply guards, configuration transactions and live attachment identity.
 use crate::config::{Config, ProjectCfg, expand};
-use crate::session::SessionRuntime;
 use crate::worktrees::checkout::{
     RemovalOptions, checked_worktree_destination, create_managed_worktree_path,
     remove_worktree_checkout, validate_external_worktree,
@@ -14,7 +13,6 @@ use anyhow::{Context, Result, anyhow, bail};
 use futures::StreamExt;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 #[derive(Clone, Default, Deserialize)]
 pub(crate) struct WorktreeRequest {
     pub project: String,
@@ -91,10 +89,11 @@ impl<'a> Coordinator<'a> {
         let mut result = Vec::new();
         for (w, branch, head) in inspected {
             let path = Path::new(&w.path);
-            let mut attachments = self.runtime.sessions.worktree_attachments(&w).await;
+            let mut attachments = self.runtime.app.sessions.worktree_attachments(&w).await;
             if w.id == "main" {
                 attachments = self
                     .runtime
+                    .app
                     .sessions
                     .views()
                     .await
@@ -140,7 +139,7 @@ impl<'a> Coordinator<'a> {
         if !old.managed || old.phase != WorktreePhase::Ready {
             bail!("only ready managed worktrees can be renamed");
         }
-        let users = self.runtime.sessions.worktree_attachments(&old).await;
+        let users = self.runtime.app.sessions.worktree_attachments(&old).await;
         if !users.is_empty() {
             bail!(
                 "Worktree remains attached to {}. Remove or move these sessions first.",
@@ -186,7 +185,12 @@ impl<'a> Coordinator<'a> {
             &["rev-parse", "--path-format=absolute", "--git-common-dir"],
         )
         .await?;
-        let id = self.runtime.sessions.allocate_worktree_identity().await?;
+        let id = self
+            .runtime
+            .app
+            .sessions
+            .allocate_worktree_identity()
+            .await?;
         let name = if q.name.is_empty() {
             id.get(..8).unwrap_or(&id).to_string()
         } else {
@@ -346,7 +350,12 @@ impl<'a> Coordinator<'a> {
                 worktree.error
             );
         }
-        let users = self.runtime.sessions.worktree_attachments(&worktree).await;
+        let users = self
+            .runtime
+            .app
+            .sessions
+            .worktree_attachments(&worktree)
+            .await;
         if !users.is_empty() {
             bail!(
                 "Worktree remains attached to {}. Remove or move these sessions first.",
@@ -441,47 +450,23 @@ impl WorktreeRemoval {
 
 #[derive(Clone)]
 pub(crate) struct Worktrees {
-    sessions: Arc<SessionRuntime>,
-    workspace: Arc<super::Workspace>,
-    config_authority: Arc<super::ConfigAuthority>,
-    services: Arc<super::Services>,
+    app: super::Application,
 }
 
 impl Worktrees {
-    pub(crate) fn from_parts(
-        sessions: Arc<SessionRuntime>,
-        workspace: Arc<super::Workspace>,
-        config_authority: Arc<super::ConfigAuthority>,
-        services: Arc<super::Services>,
-    ) -> Self {
-        Self {
-            sessions,
-            workspace,
-            config_authority,
-            services,
-        }
-    }
     fn configuration(&self) -> super::Configuration {
-        super::Configuration::from_parts(
-            self.sessions.clone(),
-            self.workspace.clone(),
-            self.config_authority.clone(),
-            self.services.clone(),
-        )
+        super::Configuration::new(&self.app)
     }
 
     pub(crate) fn new(application: &super::Application) -> Self {
         Self {
-            sessions: application.sessions.clone(),
-            workspace: application.workspace.clone(),
-            config_authority: application.config_authority.clone(),
-            services: application.services.clone(),
+            app: application.clone(),
         }
     }
 
     /// Clients re-read checkouts on a `projects` push.
     async fn publish_projects(&self) {
-        crate::application::projects::publish(&self.config_authority, &self.services).await;
+        crate::application::projects::publish(&self.app.config_authority, &self.app.services).await;
     }
 
     pub(crate) async fn rename_worktree(
@@ -492,9 +477,10 @@ impl Worktrees {
     ) -> Result<Worktree> {
         crate::config::project_name_component(&name).context("invalid worktree name")?;
         let manager = self.clone();
-        self.sessions
+        self.app
+            .sessions
             .owned_session_operation(Box::pin(async move {
-                let _lock = manager.workspace.worktrees.mutation.lock().await;
+                let _lock = manager.app.workspace.worktrees.mutation.lock().await;
                 Coordinator::new(&manager).rename(&project, &id, name).await
             }))
             .await
@@ -523,11 +509,15 @@ impl Worktrees {
             .project(project)
             .ok_or_else(|| anyhow!("unknown project"))?;
         let selected = if revision.is_empty() && caller != crate::tasks::HOST {
-            self.sessions.caller_worktree(caller).await
+            self.app.sessions.caller_worktree(caller).await
         } else {
             String::new()
         };
-        let project = self.sessions.resolve_worktree(project, &selected).await?;
+        let project = self
+            .app
+            .sessions
+            .resolve_worktree(project, &selected)
+            .await?;
         Ok(PathBuf::from(expand(&project.dir)))
     }
 
@@ -556,21 +546,22 @@ impl Worktrees {
     {
         self.configuration().reload_if_changed().await;
         let manager = self.clone();
-        Box::pin(self.sessions.owned_staged_operation(async move {
+        Box::pin(self.app.sessions.owned_staged_operation(async move {
             let coordinator = Coordinator::new(&manager);
             #[cfg(test)]
-            test_pause(&manager.sessions.worktree_inspection_pause).await;
+            test_pause(&manager.app.sessions.worktree_inspection_pause).await;
             let mut prepared = coordinator.inspect_worktree(&q).await?;
             manager
+                .app
                 .sessions
                 .session_read_operation(async {
                     admit().await?;
-                    let _lock = manager.workspace.worktrees.mutation.lock().await;
+                    let _lock = manager.app.workspace.worktrees.mutation.lock().await;
                     coordinator.record_allocation(&mut prepared).await
                 })
                 .await?;
             #[cfg(test)]
-            test_pause(&manager.sessions.worktree_allocation_pause).await;
+            test_pause(&manager.app.sessions.worktree_allocation_pause).await;
             let PreparedWorktree {
                 root,
                 project,
@@ -586,9 +577,10 @@ impl Worktrees {
             }
             .and_then(|()| crate::sandbox::cache::reconcile(&project, path));
             manager
+                .app
                 .sessions
                 .session_read_operation(async {
-                    let _lock = manager.workspace.worktrees.mutation.lock().await;
+                    let _lock = manager.app.workspace.worktrees.mutation.lock().await;
                     coordinator.publish_allocation(worktree, result).await
                 })
                 .await
@@ -610,7 +602,8 @@ impl Worktrees {
         options: RemovalOptions,
     ) -> Result<()> {
         let manager = self.clone();
-        self.sessions
+        self.app
+            .sessions
             .owned_session_operation(Box::pin(async move {
                 manager
                     .remove_worktree_inner(&project, &selector, options)
@@ -625,14 +618,14 @@ impl Worktrees {
         selector: &str,
         options: RemovalOptions,
     ) -> Result<()> {
-        let _mutation = self.workspace.worktrees.mutation.lock().await;
+        let _mutation = self.app.workspace.worktrees.mutation.lock().await;
         Coordinator::new(self)
             .remove(project, selector, options)
             .await
     }
 
     pub(crate) async fn recover_worktrees(&self) -> Result<()> {
-        let _mutation = self.workspace.worktrees.mutation.lock().await;
+        let _mutation = self.app.workspace.worktrees.mutation.lock().await;
         Coordinator::new(self).recover_worktrees().await
     }
 }
@@ -643,7 +636,7 @@ mod tests;
 
 impl crate::worktrees::relocation::Persistence for Worktrees {
     async fn save_worktree_records(&self, store: &Store) -> Result<()> {
-        self.workspace.configuration.save_worktrees(store).await
+        self.app.workspace.configuration.save_worktrees(store).await
     }
 }
 
@@ -652,13 +645,18 @@ impl crate::application::worktrees::Catalog for Worktrees {
         self.configuration().config().await
     }
     fn worktree_records(&self) -> Store {
-        self.workspace.configuration.records.worktrees()
+        self.app.workspace.configuration.records.worktrees()
     }
 }
 
 #[cfg(test)]
 async fn test_pause(
-    slot: &std::sync::Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    slot: &std::sync::Mutex<
+        Option<(
+            std::sync::Arc<tokio::sync::Notify>,
+            std::sync::Arc<tokio::sync::Notify>,
+        )>,
+    >,
 ) {
     let pause = slot.lock().unwrap().take();
     if let Some((reached, release)) = pause {

@@ -6,12 +6,7 @@ use std::sync::Arc;
 
 impl SessionRuntime {
     pub(crate) fn configuration(self: &Arc<Self>) -> crate::application::Configuration {
-        crate::application::Configuration::from_parts(
-            self.clone(),
-            self.workspace.clone(),
-            self.config_authority.clone(),
-            self.application.clone(),
-        )
+        crate::application::Configuration::new(&crate::application::Application::from_runtime(self))
     }
 }
 
