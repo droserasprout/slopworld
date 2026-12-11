@@ -60,6 +60,27 @@ async fn the_main_worktree_has_no_parent() {
 }
 
 #[tokio::test]
+async fn a_checkout_with_a_separate_git_directory_has_no_parent() {
+    let base = std::env::temp_dir().join(format!("slopd-git-separate-{}", uuid::Uuid::new_v4()));
+    let checkout = base.join("checkout");
+    std::fs::create_dir_all(&checkout).unwrap();
+    let directory = base.join("git");
+    git(
+        &checkout,
+        &[
+            "init",
+            "-q",
+            "--separate-git-dir",
+            directory.to_str().unwrap(),
+        ],
+    );
+    commit(&checkout, "file.txt", "one\n", "initial");
+    let found = parent(&checkout.canonicalize().unwrap(), true).await;
+    std::fs::remove_dir_all(&base).unwrap();
+    assert!(found.is_none());
+}
+
+#[tokio::test]
 async fn a_linked_worktree_lists_its_commits_from_the_merge_base() {
     let (main, linked) = fixture("linked");
     commit(&linked, "shared.txt", "one\ntwo\n", "edit");

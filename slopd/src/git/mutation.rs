@@ -30,8 +30,7 @@ async fn selected(
         };
         if relevant {
             matched = true;
-            if sources
-                .is_some_and(|side| row.status.as_bytes().get(side as usize) == Some(&b'R'))
+            if sources.is_some_and(|side| row.status.as_bytes().get(side as usize) == Some(&b'R'))
                 && let Some(source) = row.source
             {
                 paths.push(source);

@@ -53,6 +53,8 @@ pub(crate) fn parse(base: &str, text: &str) -> Result<Vec<RemoteEntry>> {
     let base = url::Url::parse(base).with_context(|| format!("invalid playlist URL {base}"))?;
     let mut entries = Vec::new();
     let mut title = None;
+    // `.m3u8` files often start with a byte order mark, which would make the header an entry.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     for line in text.lines().map(str::trim) {
         if let Some(info) = line.strip_prefix("#EXTINF:") {
             // `#EXTINF:<seconds>,<title>`: the title is everything after the first comma.

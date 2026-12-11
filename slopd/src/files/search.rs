@@ -246,6 +246,8 @@ enum RgEvent {
     Match {
         data: RgMatch,
     },
+    /// Closes every scan that ran to its end.
+    Summary {},
     #[serde(other)]
     Other,
 }
@@ -293,21 +295,29 @@ impl RgMatch {
     }
 }
 
+#[derive(Debug)]
+enum Decoded {
+    Match(SearchMatch),
+    Summary,
+    Other,
+}
+
 /// Decode events strictly: malformed matches must not become empty actionable paths.
 fn decode_event(
     record: &[u8],
     include: Option<&globset::GlobSet>,
     included_file: &mut bool,
-) -> anyhow::Result<Option<SearchMatch>> {
-    match serde_json::from_slice::<RgEvent>(record)? {
+) -> anyhow::Result<Decoded> {
+    Ok(match serde_json::from_slice::<RgEvent>(record)? {
         RgEvent::Begin { data } => {
             let path = data.path.path()?;
             *included_file = include.is_none_or(|filter| filter.is_match(path));
-            Ok(None)
+            Decoded::Other
         }
-        RgEvent::Match { data } if *included_file => data.into_match().map(Some),
-        _ => Ok(None),
-    }
+        RgEvent::Match { data } if *included_file => Decoded::Match(data.into_match()?),
+        RgEvent::Summary {} => Decoded::Summary,
+        _ => Decoded::Other,
+    })
 }
 
 /// Search one project without sending patterns or paths through a shell.
@@ -339,6 +349,7 @@ async fn collect_search_output(
 ) -> anyhow::Result<SearchResult> {
     use tokio::io::BufReader;
 
+    let mut complete = false;
     let result: anyhow::Result<SearchResult> = async {
         let stdout = child.stdout.take().ok_or(MissingOutput)?;
         let mut reader = BufReader::new(stdout);
@@ -359,8 +370,13 @@ async fn collect_search_output(
                     break;
                 }
             };
-            let Some(matched) = decode_event(&record, include, &mut included_file)? else {
-                continue;
+            let matched = match decode_event(&record, include, &mut included_file)? {
+                Decoded::Match(matched) => matched,
+                Decoded::Summary => {
+                    complete = true;
+                    continue;
+                }
+                Decoded::Other => continue,
             };
             // One extra matching row proves truncation; exactly limit rows may be complete.
             if matches.len() >= limit {
@@ -377,8 +393,9 @@ async fn collect_search_output(
         stop_search_child(child).await;
     } else {
         let status = child.wait().await?;
-        // ripgrep uses 1 for a clean search with no matches.
-        if !status.success() && status.code() != Some(1) {
+        // 1 means no matches. 2 also covers a complete scan past an unreadable folder or file;
+        // one that could not start, as for an invalid pattern, prints no summary.
+        if !(matches!(status.code(), Some(0 | 1)) || status.code() == Some(2) && complete) {
             bail!("Ripgrep exited with status {status}.");
         }
     }

@@ -41,6 +41,9 @@ pub(super) async fn parent(root: &Path, include_counts: bool) -> Option<Parent> 
 }
 
 async fn read(root: &Path, include_counts: bool) -> Option<Parent> {
+    if !is_linked(root).await? {
+        return None;
+    }
     let listing = run(root, &["worktree", "list", "--porcelain", "-z"])
         .await
         .ok()?;
@@ -128,6 +131,24 @@ async fn read(root: &Path, include_counts: bool) -> Option<Parent> {
         result.counts_complete = true;
     }
     Some(result)
+}
+
+/// Whether this is a linked worktree. The main worktree's path in a listing is a guess that is
+/// wrong for a submodule and for a separate Git directory, so it alone cannot tell.
+async fn is_linked(root: &Path) -> Option<bool> {
+    let directories = run(
+        root,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-dir",
+            "--git-common-dir",
+        ],
+    )
+    .await
+    .ok()?;
+    let (own, common) = directories.trim_end().split_once('\n')?;
+    Some(own != common)
 }
 
 /// The first `worktree list` record is the main worktree. A bare repository has no

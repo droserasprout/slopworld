@@ -961,8 +961,8 @@ fn since_ms(text: &str) -> Result<i64, String> {
     };
     let span = |unit: char, days: i64| {
         text.strip_suffix(unit)
-            .and_then(|count| count.parse::<i64>().ok())
-            .map(|count| count * days * 86_400_000)
+            .and_then(|count| count.parse::<u32>().ok())
+            .map(|count| i64::from(count) * days * 86_400_000)
     };
     if let Some(back) = span('d', 1).or_else(|| span('w', 7)) {
         return Ok(jiff::Timestamp::now().as_millisecond() - back);

@@ -109,6 +109,34 @@ async fn fully_drained_scan_checks_exit_status_without_false_truncation() {
 }
 
 #[tokio::test]
+async fn an_unreadable_folder_does_not_discard_other_matches() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = crate::test_support::fixture("search-unreadable");
+    std::fs::write(fixture.join("keep.txt"), "needle\n").unwrap();
+    let locked = fixture.join("locked");
+    std::fs::create_dir(&locked).unwrap();
+    let permit = |mode| {
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    permit(0o000);
+    let query = |q: &str| SearchOptions {
+        q: q.into(),
+        regex: true,
+        ..Default::default()
+    };
+    let found = search(&fixture, &query("needle")).await;
+    let none = search(&fixture, &query("absent")).await;
+    let invalid = search(&fixture, &query("(")).await;
+    permit(0o755);
+
+    let found = found.unwrap();
+    assert_eq!(found.matches.len(), 1);
+    assert!(!found.truncated);
+    assert!(none.unwrap().matches.is_empty());
+    invalid.unwrap_err();
+}
+
+#[tokio::test]
 async fn daemon_ripgrep_config_cannot_hide_requested_matches() {
     let fixture = crate::test_support::fixture("search-rg-config");
     std::fs::write(fixture.join("keep.txt"), "needle\n").unwrap();
@@ -131,7 +159,12 @@ async fn daemon_ripgrep_config_cannot_hide_requested_matches() {
         .stdout
         .split(|byte| *byte == b'\n')
         .filter(|line| !line.is_empty())
-        .filter_map(|line| decode_event(line, None, &mut included).unwrap())
+        .filter_map(
+            |line| match decode_event(line, None, &mut included).unwrap() {
+                Decoded::Match(matched) => Some(matched),
+                _ => None,
+            },
+        )
         .collect();
     assert_eq!(matches.len(), 1);
     assert_eq!(matches[0].path, "keep.txt");
@@ -174,15 +207,11 @@ fn malformed_search_events_fail_instead_of_fabricating_matches() {
     ] {
         decode_event(&serde_json::to_vec(&record).unwrap(), None, &mut included).unwrap_err();
     }
-    assert!(
-        decode_event(
-            br#"{"type":"end","data":{"path":{"text":"./ok.txt"}}}"#,
-            None,
-            &mut included
-        )
-        .unwrap()
-        .is_none()
-    );
+    let end = br#"{"type":"end","data":{"path":{"text":"./ok.txt"}}}"#;
+    assert!(matches!(
+        decode_event(end, None, &mut included).unwrap(),
+        Decoded::Other
+    ));
 }
 
 #[test]

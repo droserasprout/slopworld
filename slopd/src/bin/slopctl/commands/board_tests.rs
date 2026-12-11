@@ -321,7 +321,14 @@ fn since_takes_a_date_or_a_span() {
     let day = since_ms("2026-11-30").unwrap();
     // Local midnight is within a day of UTC midnight.
     assert!((day - 1_795_996_800_000).abs() <= 86_400_000);
-    for wrong in ["yesterday", "7", "d", "2026-13-01"] {
+    for wrong in [
+        "yesterday",
+        "7",
+        "d",
+        "-7d",
+        "99999999999999d",
+        "2026-13-01",
+    ] {
         since_ms(wrong).unwrap_err();
     }
 }

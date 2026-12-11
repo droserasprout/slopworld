@@ -39,6 +39,13 @@ fn remote_playlists_never_name_local_files() {
 }
 
 #[test]
+fn a_byte_order_mark_is_not_an_entry() {
+    let entries = parse(BASE, "\u{feff}#EXTM3U\none.mp3\n").unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].title, "one");
+}
+
+#[test]
 fn empty_playlists_are_refused() {
     parse(BASE, "#EXTM3U\n# nothing\n").unwrap_err();
 }
