@@ -35,10 +35,10 @@ Display preferences apply live.
 ## Appearance
 
 **Appearance > Interface** has a **Dark theme** and a **Light theme**. **Color mode**
-picks which one is used; **System** follows the device's light or dark preference.
-The defaults are SlopWorld Calm and Adwaita Light. An imported UI theme fills the
-slot in use. The terminal matches the UI theme unless **Appearance > Terminal** names
-its own.
+picks which one is used; **System**, the default, follows the device's light or dark
+preference. The default themes are SlopWorld Basalt and Adwaita Light. An imported UI
+theme fills the slot in use. The terminal matches the UI theme unless **Appearance >
+Terminal** names its own.
 
 **Appearance > Code** shows or hides line numbers in code panes. Files, diffs and
 search results are highlighted in the client; the daemon host needs no pager,

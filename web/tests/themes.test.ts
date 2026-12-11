@@ -104,7 +104,8 @@ describe("theme choice", () => {
   });
 
   it("follows the OS only in system mode", () => {
-    expect(activeSlot({}, true)).toBe("dark");
+    expect(activeSlot({}, true)).toBe("light");
+    expect(activeSlot({}, false)).toBe("dark");
     expect(activeSlot({ colorMode: "light" }, false)).toBe("light");
     expect(activeSlot({ colorMode: "system" }, true)).toBe("light");
     expect(activeSlot({ colorMode: "system" }, false)).toBe("dark");

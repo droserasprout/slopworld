@@ -3,7 +3,7 @@
 import { useApp } from "../../../app/context";
 import { Button, Status } from "../../../ui/kit/Fields";
 import { useValue } from "../../../ui/reactive";
-import { DEFAULT_THEMES, palettes, slotKey } from "../../../ui/themes/themes";
+import { DEFAULT_COLOR_MODE, DEFAULT_THEMES, palettes, slotKey } from "../../../ui/themes/themes";
 import { FontPicker, Preview, ThemeImport } from "../AppearanceControls";
 import { controls, Group, options } from "../controls";
 
@@ -18,7 +18,7 @@ export function Appearance() {
           "colorMode",
           "Color mode",
           options(["dark", "Dark"], ["light", "Light"], ["system", "System"]),
-          "dark",
+          DEFAULT_COLOR_MODE,
           () => "Uses the dark or the light theme below. System follows the device.",
         )}
         {(["dark", "light"] as const).map((slot) =>

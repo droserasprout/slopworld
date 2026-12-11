@@ -131,7 +131,7 @@ export function palettes(shared: PreferenceLayer, kind: "ui" | "terminal"): Pale
 }
 
 /** Each slot's theme until someone picks one. */
-export const DEFAULT_THEMES = { dark: "slopworld-calm", light: "adwaita-light" } as const;
+export const DEFAULT_THEMES = { dark: "slopworld-basalt", light: "adwaita-light" } as const;
 export type Appearance = keyof typeof DEFAULT_THEMES;
 /** The terminal follows the UI theme of the active slot unless it names its own. */
 export const MATCH_UI = "match-ui";
@@ -182,9 +182,13 @@ function systemPrefersLight(): Value<boolean> {
   return systemScheme;
 }
 
+/** The color mode until someone picks one: follow the OS. */
+export const DEFAULT_COLOR_MODE = "system";
+
 /** The slot the color mode selects: always dark or light, or the OS preference for "system". */
 export function activeSlot(shared: PreferenceLayer, systemLight: boolean): Appearance {
-  return shared.colorMode === "light" || (shared.colorMode === "system" && systemLight) ? "light" : "dark";
+  const mode = shared.colorMode ?? DEFAULT_COLOR_MODE;
+  return mode === "light" || (mode === "system" && systemLight) ? "light" : "dark";
 }
 
 /** The active slot, for views that draw outside CSS (terminal canvas, CodeMirror). */
