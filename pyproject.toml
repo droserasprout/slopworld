@@ -19,6 +19,7 @@ assets = [
 dev = [
     "ruff",
     "pytest",
+    "pytest-xdist",
     "pytest-cov",
     "mypy",
     "types-PyYAML",

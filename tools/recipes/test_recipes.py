@@ -108,7 +108,9 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
         args = [call['args'] for call in self.calls('uv')]
         self.assertTrue(any('tools.protocol.api_contract' in call for call in args))
         self.assertEqual(self.calls('cargo'), [])
-        self.assertIn(['run', '--locked', 'python', '-m', 'pytest', '--quiet'], args)
+        self.assertIn(
+            ['run', '--locked', 'python', '-m', 'pytest', '--quiet', '--numprocesses=auto', '--maxprocesses=6'], args
+        )
 
     def test_pytest_selection_preserves_spaces_in_arguments(self) -> None:
         self.run_recipe('tools-test', 'tools/recipes', '-k', 'release or failure')

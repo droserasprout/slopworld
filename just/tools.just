@@ -25,13 +25,13 @@ tools-lint:
 [positional-arguments]
 [group('tools')]
 tools-test *args:
-    uv run --locked python -m pytest --quiet "$@"
+    uv run --locked python -m pytest --quiet --numprocesses=auto --maxprocesses=6 "$@"
 
 # Collect Python branch coverage
 [group('tools')]
 tools-coverage:
     mkdir -p "$COVERAGE_DIR"
-    uv run --locked python -m pytest --quiet --cov=tools --cov=docker --cov=bench --cov-report=term-missing --cov-report=xml:"$COVERAGE_DIR/python.cobertura.xml"
+    uv run --locked python -m pytest --quiet --numprocesses=auto --maxprocesses=6 --cov=tools --cov=docker --cov=bench --cov-report=term-missing --cov-report=xml:"$COVERAGE_DIR/python.cobertura.xml"
 
 # Print required and optional host tools
 [group('tools')]
