@@ -104,21 +104,22 @@ pub(super) async fn radio(
     }
     let mime =
         HeaderValue::from_str(&content_type).map_err(|_invalid_header| StatusCode::BAD_GATEWAY)?;
-    Ok((
-        [
-            (header::CONTENT_TYPE, mime),
-            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
-            // A live relay always starts at the current station position. Encoded
-            // bytes have no stable offsets after ICY metadata is removed.
-            (header::ACCEPT_RANGES, HeaderValue::from_static("none")),
-            (
-                header::X_CONTENT_TYPE_OPTIONS,
-                HeaderValue::from_static("nosniff"),
-            ),
-        ],
-        Body::from_stream(chunks),
-    )
-        .into_response())
+    Ok((stream_headers(mime), Body::from_stream(chunks)).into_response())
+}
+
+/// Headers of a live audio stream: never cached, sniffed or ranged.
+fn stream_headers(content_type: HeaderValue) -> [(header::HeaderName, HeaderValue); 4] {
+    [
+        (header::CONTENT_TYPE, content_type),
+        (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+        // A live stream always starts at the current position. Encoded bytes have no
+        // stable offsets after ICY metadata is removed.
+        (header::ACCEPT_RANGES, HeaderValue::from_static("none")),
+        (
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ),
+    ]
 }
 
 #[derive(Deserialize)]
@@ -154,15 +155,7 @@ pub(super) async fn spotify(
     };
     let pages = futures::StreamExt::take_until(pages, Box::pin(revoked(&app, epoch, cap)));
     Ok((
-        [
-            (header::CONTENT_TYPE, HeaderValue::from_static("audio/ogg")),
-            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
-            (header::ACCEPT_RANGES, HeaderValue::from_static("none")),
-            (
-                header::X_CONTENT_TYPE_OPTIONS,
-                HeaderValue::from_static("nosniff"),
-            ),
-        ],
+        stream_headers(HeaderValue::from_static("audio/ogg")),
         Body::from_stream(pages),
     )
         .into_response())
