@@ -326,12 +326,12 @@ it("color mode picks the dark or the light theme, each with its own default", ()
   expect(activeSlot({ colorMode: "system" }, true)).toBe("light");
   expect(activeSlot({ colorMode: "system" }, false)).toBe("dark");
   expect(uiPalette({}, "dark")?.id).toBe("slopworld-calm");
-  expect(uiPalette({}, "light")?.id).toBe("solarized-light");
+  expect(uiPalette({}, "light")?.id).toBe("adwaita-light");
   const chosen = { uiThemeDark: "nord", uiThemeLight: "tango-light" };
   expect(uiPalette(chosen, "dark")?.id).toBe("nord");
   expect(uiPalette(chosen, "light")?.id).toBe("tango-light");
   // A theme that no longer exists falls back to the slot's default, never to no theme.
-  expect(uiPalette({ uiThemeLight: "gone" }, "light")?.id).toBe("solarized-light");
+  expect(uiPalette({ uiThemeLight: "gone" }, "light")?.id).toBe("adwaita-light");
 });
 
 it("the terminal matches the active UI theme unless it names its own", () => {

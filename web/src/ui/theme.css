@@ -54,26 +54,26 @@
   color-scheme: dark;
 }
 
-/* Light fallbacks: Solarized Light, the default light theme. */
+/* Light fallbacks: Adwaita Light, the default light theme. */
 :root[data-theme="light"] {
-  --bg: #fdf6e3;
-  --surface-1: #fdf6e3;
-  --surface-2: #fdf6e3f5;
-  --surface-3: #eee8d5;
-  --line: #83949640;
-  --fg: #586e75;
-  --fg-muted: #657b83;
-  --fg-faint: #657b83b0;
-  --accent: #268bd2;
-  --accent-fg: #000000;
-  --accent-2: #6c71c4;
-  --focus-ring: #268bd2e6;
-  --selection: #83949630;
-  --working: #2aa198;
-  --idle: #657b83;
-  --down: #dc322f;
-  --danger: #dc322f;
-  --warning: #b58900;
+  --bg: #ffffff;
+  --surface-1: #ebebed;
+  --surface-2: #ebebedf5;
+  --surface-3: #ffffff;
+  --line: #0000061f;
+  --fg: #333338;
+  --fg-muted: #00000670;
+  --fg-faint: #00000666;
+  --accent: #3584e4;
+  --accent-fg: #ffffff;
+  --accent-2: #9141ac;
+  --focus-ring: #3584e480;
+  --selection: #00000614;
+  --working: #0461be;
+  --idle: #77767b;
+  --down: #c01c28;
+  --danger: #c30000;
+  --warning: #905400;
   --host-control: #a8372c;
   --shadow: 0 8px 28px rgba(40, 20, 60, 0.18);
   --face-fill: 0.72 0.13;

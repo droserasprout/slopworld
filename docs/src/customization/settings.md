@@ -36,7 +36,7 @@ Display preferences apply live.
 
 **Appearance > Interface** has a **Dark theme** and a **Light theme**. **Color mode**
 picks which one is used; **System** follows the device's light or dark preference.
-The defaults are SlopWorld Calm and Solarized Light. An imported UI theme fills the
+The defaults are SlopWorld Calm and Adwaita Light. An imported UI theme fills the
 slot in use. The terminal matches the UI theme unless **Appearance > Terminal** names
 its own.
 

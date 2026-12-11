@@ -131,7 +131,7 @@ export function palettes(shared: PreferenceLayer, kind: "ui" | "terminal"): Pale
 }
 
 /** Each slot's theme until someone picks one. */
-export const DEFAULT_THEMES = { dark: "slopworld-calm", light: "solarized-light" } as const;
+export const DEFAULT_THEMES = { dark: "slopworld-calm", light: "adwaita-light" } as const;
 export type Appearance = keyof typeof DEFAULT_THEMES;
 /** The terminal follows the UI theme of the active slot unless it names its own. */
 export const MATCH_UI = "match-ui";
