@@ -1,11 +1,10 @@
 //! Capture portable templates and register instantiated sessions.
 //! The catalog owns persistence; SessionEdits coordinates guarded registration.
 use super::{Application, Configuration, Services};
-use crate::{agent_templates::AgentTemplate, config::SessionCfg, session::SessionRuntime};
+use crate::{agent_templates::AgentTemplate, config::SessionCfg};
 use anyhow::{Result, bail};
 use std::sync::Arc;
 pub(crate) struct TemplateOperations {
-    sessions: Arc<SessionRuntime>,
     edits: super::SessionEdits,
     configuration: Configuration,
     services: Arc<Services>,
@@ -13,7 +12,6 @@ pub(crate) struct TemplateOperations {
 impl TemplateOperations {
     pub(crate) fn new(application: &Application) -> Self {
         Self {
-            sessions: application.sessions.clone(),
             edits: super::SessionEdits::new(application),
             configuration: Configuration::new(application),
             services: application.services.clone(),
@@ -21,6 +19,8 @@ impl TemplateOperations {
     }
 }
 impl TemplateOperations {
+    /// The source is copied from one config snapshot, and the catalog serializes its own
+    /// writes: no session lock is held across the template's synced disk writes.
     pub(crate) async fn capture_agent_template(
         &self,
         source_name: &str,
@@ -28,21 +28,6 @@ impl TemplateOperations {
         description: String,
     ) -> Result<AgentTemplate> {
         self.configuration.reload_if_changed().await;
-        self.sessions
-            .session_operation(self.save_agent_template_inner(
-                source_name,
-                template_name,
-                description,
-            ))
-            .await
-    }
-
-    async fn save_agent_template_inner(
-        &self,
-        source_name: &str,
-        template_name: String,
-        description: String,
-    ) -> Result<AgentTemplate> {
         let cfg = self.configuration.config().await;
         let source = cfg
             .session(source_name)

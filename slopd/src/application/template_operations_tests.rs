@@ -181,3 +181,53 @@ async fn rejected_template_capture_leaves_catalog_unchanged() {
     assert!(!AgentTemplateStore::path_for(app.workspace.settings_path()).exists());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn saving_a_template_does_not_wait_for_the_session_lock() {
+    let root = std::env::temp_dir().join(format!("slopd-template-lock-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let manager = crate::session::test_manager(Config {
+        projects: vec![ProjectCfg {
+            name: "repo".into(),
+            dir: root.to_string_lossy().into_owned(),
+            ..Default::default()
+        }],
+        sessions: vec![SessionCfg {
+            name: "agent".into(),
+            project: "repo".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    // A lifecycle change holds the exclusive boundary for the whole capture.
+    let (held_tx, held_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
+    let holder = {
+        let manager = manager.clone();
+        tokio::spawn(async move {
+            manager
+                .session_operation(async {
+                    held_tx.send(()).unwrap();
+                    drop(release_rx.await);
+                })
+                .await;
+        })
+    };
+    held_rx.await.unwrap();
+
+    let saved = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        crate::application::TemplateOperations::new(
+            &crate::application::Application::from_runtime(&manager),
+        )
+        .capture_agent_template("agent", "reviewer".into(), String::new()),
+    )
+    .await
+    .expect("template capture waited for the session lock")
+    .unwrap();
+    assert_eq!(saved.name, "reviewer");
+
+    release_tx.send(()).unwrap();
+    holder.await.unwrap();
+    drop(std::fs::remove_dir_all(root));
+}
