@@ -151,35 +151,15 @@ pub(crate) struct FrameViewArgs<'a> {
 impl ScreenView {
     /// Attach viewport metadata; the capture path adds input timings separately.
     pub(crate) fn from_frame(args: FrameViewArgs<'_>, frame: Frame) -> Self {
-        let FrameViewArgs {
-            name,
-            seq,
-            cols,
-            rows,
-            off,
-            history,
-            scrolled,
-            request_id,
-        } = args;
         Self {
-            input_timings: Vec::new(),
-            name: name.to_string(),
-            seq,
-            cols,
-            rows,
             cx: frame.cx,
             cy: frame.cy,
-            off,
-            history,
-            scrolled,
-            request_id,
             cursor_shape: frame.cursor_shape,
             cursor_blink: frame.cursor_blink,
             app_mouse: frame.app_mouse,
             app_drag: frame.app_drag,
             alt_screen: frame.alt_screen,
-            title: frame.title,
-            lines: frame.lines.into(),
+            ..Self::from_history(args, frame.title, frame.lines)
         }
     }
 
