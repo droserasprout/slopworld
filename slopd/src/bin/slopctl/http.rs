@@ -148,17 +148,7 @@ pub(crate) fn send(
             } else {
                 ureq::delete(&url)
             };
-            request
-                .config()
-                // The custom bearer header must never follow a redirect.
-                .max_redirects(0)
-                .http_status_as_error(false)
-                .timeout_connect(Some(timeouts.connect))
-                .timeout_global(Some(global))
-                .build()
-                .header(TOKEN_HEADER, &endpoint.token)
-                .header(SESSION_HEADER, session)
-                .call()
+            daemon_request(request, endpoint, session, timeouts.connect, global).call()
         }
         ("POST" | "PUT", Some(value)) => {
             let request = if method == "POST" {
@@ -166,16 +156,7 @@ pub(crate) fn send(
             } else {
                 ureq::put(&url)
             };
-            request
-                .config()
-                // The custom bearer header must never follow a redirect.
-                .max_redirects(0)
-                .http_status_as_error(false)
-                .timeout_connect(Some(timeouts.connect))
-                .timeout_global(Some(global))
-                .build()
-                .header(TOKEN_HEADER, &endpoint.token)
-                .header(SESSION_HEADER, session)
+            daemon_request(request, endpoint, session, timeouts.connect, global)
                 .header("content-type", http_wire::CONTENT_TYPE)
                 .send(
                     http_wire::encode_request(method, path, value)
@@ -237,6 +218,27 @@ pub(crate) fn send(
     }
     http_wire::decode_response(method, path, &bytes)
         .map_err(|e| RequestError::answered(Invalid, format!("response {status}: {e}")))
+}
+
+/// Credentials and limits every daemon request carries. Error statuses come back as
+/// responses, so `send` can read the daemon's reason from the body.
+fn daemon_request<B>(
+    request: ureq::RequestBuilder<B>,
+    endpoint: &Endpoint,
+    session: &str,
+    connect: Duration,
+    global: Duration,
+) -> ureq::RequestBuilder<B> {
+    request
+        .config()
+        // The custom bearer header must never follow a redirect.
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .timeout_connect(Some(connect))
+        .timeout_global(Some(global))
+        .build()
+        .header(TOKEN_HEADER, &endpoint.token)
+        .header(SESSION_HEADER, session)
 }
 
 fn transport_kind(error: &ureq::Error) -> FailureKind {
