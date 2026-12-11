@@ -288,8 +288,8 @@ async fn clear_activity_attempts_both_removals_and_reports_failure() {
     );
     assert!(Tmux::new("test").clear_activity("name").await.is_err());
     let commands = std::fs::read_to_string(root.join("commands")).unwrap();
-    assert!(commands.contains(ACTIVITY_STATE));
-    assert!(commands.contains(ACTIVITY_SINCE));
+    assert!(commands.contains("@slopworld_state"));
+    assert!(commands.contains("@slopworld_state_since"));
 }
 
 #[tokio::test]

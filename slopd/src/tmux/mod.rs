@@ -1,12 +1,15 @@
-//! tmux session transport and recovery metadata. `server` owns startup and readiness.
+//! tmux session transport. `metadata` owns per-session recovery options; `server` owns
+//! startup and readiness.
 
 mod commands;
 mod control;
+mod metadata;
 mod music;
 mod server;
 mod stream;
 mod titles;
 
+pub use metadata::WorkerMetadata;
 pub(crate) use stream::{AttachTimeout, Client, PaneEvent, PaneOutput, Subscription};
 
 use std::collections::HashMap;
@@ -17,8 +20,6 @@ use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context, Result, bail};
 use tokio::process::{Child, Command};
-
-use crate::session::State;
 
 /// History retained by tmux and requested when attaching a terminal reader.
 pub const SCROLLBACK_LINES: u32 = 10_000;
@@ -35,19 +36,6 @@ pub fn tmux_socket() -> &'static str {
             .unwrap_or_else(|| "slopworld".to_string())
     })
 }
-
-const ACTIVITY_STATE: &str = "@slopworld_state";
-const ACTIVITY_SINCE: &str = "@slopworld_state_since";
-const HOST_PROJECT: &str = "@slopworld_host_project";
-const HOST_PATH: &str = "@slopworld_host_path";
-const WORKER: &str = "@slopworld_worker";
-const WORKER_PARENT: &str = "@slopworld_worker_parent";
-const WORKER_TASK: &str = "@slopworld_worker_task";
-const WORKER_DURABLE: &str = "@slopworld_worker_durable";
-const WORKER_STATE: &str = "@slopworld_worker_state";
-const TEMPORARY_AGENT_CONFIG: &str = "@slopworld_temporary_agent_config";
-const AGENT_STATE: &str = "@slopworld_state_id";
-const IMAGE_MOUNT_STATE: &str = "@slopworld-image-state-v1";
 
 /// Larger pastes load through the process path's stdin instead of one control line.
 const CONTROL_PASTE_LIMIT: usize = 4096;
@@ -92,17 +80,6 @@ pub struct Tmux {
     fail_attach: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(test)]
     fail_option_query: Arc<Mutex<Option<String>>>,
-}
-
-#[derive(Debug, Clone)]
-pub struct WorkerMetadata {
-    pub session: Option<Box<crate::config::SessionCfg>>,
-    pub project: Option<String>,
-    pub worktree: Option<String>,
-    pub parent: String,
-    pub task_id: String,
-    pub durable: bool,
-    pub state_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -420,7 +397,7 @@ impl Tmux {
                 "set-option",
                 "-t",
                 created,
-                "@slopworld_host",
+                metadata::HOST,
                 if host { "1" } else { "0" },
             ])
             .await
@@ -515,193 +492,6 @@ impl Tmux {
             .is_some_and(|(status, signal)| !status.is_empty() && signal.is_empty())
     }
 
-    /// The tmux server can continue after slopd stops.
-    /// Keep the host flag in a private session option to distinguish host shells from agents during adoption.
-    pub async fn is_host(&self, name: &str) -> bool {
-        self.run(&[
-            "show-options",
-            "-qv",
-            "-t",
-            &window_target(name),
-            "@slopworld_host",
-        ])
-        .await
-        .is_ok_and(|value| value.trim() == "1")
-    }
-
-    /// Store each host tab's project and last known directory on the tmux server.
-    /// The configuration copy supports recovery after a machine restart.
-    /// These tmux options take precedence while the server continues across daemon deployment.
-    /// Adoption uses them to restore shell directory changes.
-    pub async fn set_host_metadata(&self, name: &str, project: &str, path: &str) -> Result<()> {
-        self.run(&[
-            "set-option",
-            "-t",
-            &window_target(name),
-            HOST_PROJECT,
-            project,
-        ])
-        .await?;
-        self.run(&["set-option", "-t", &window_target(name), HOST_PATH, path])
-            .await?;
-        Ok(())
-    }
-
-    pub async fn host_metadata(&self, name: &str) -> Option<(String, String)> {
-        let project = self.option(name, HOST_PROJECT).await?;
-        let path = self.option(name, HOST_PATH).await?;
-        Some((project, path))
-    }
-
-    /// Task-owned worker identity survives a daemon redeploy with the tmux session.
-    pub async fn set_worker_metadata(
-        &self,
-        name: &str,
-        parent: &str,
-        task_id: &str,
-        durable: bool,
-        state_id: &str,
-    ) -> Result<()> {
-        self.run(&["set-option", "-t", &window_target(name), WORKER, "1"])
-            .await?;
-        self.run(&[
-            "set-option",
-            "-t",
-            &window_target(name),
-            WORKER_PARENT,
-            parent,
-        ])
-        .await?;
-        self.run(&[
-            "set-option",
-            "-t",
-            &window_target(name),
-            WORKER_TASK,
-            task_id,
-        ])
-        .await?;
-        self.run(&[
-            "set-option",
-            "-t",
-            &window_target(name),
-            WORKER_DURABLE,
-            if durable { "1" } else { "0" },
-        ])
-        .await?;
-        self.run(&[
-            "set-option",
-            "-t",
-            &window_target(name),
-            WORKER_STATE,
-            state_id,
-        ])
-        .await?;
-        Ok(())
-    }
-
-    pub async fn set_worker_worktree(
-        &self,
-        name: &str,
-        project: &str,
-        worktree: &str,
-    ) -> Result<()> {
-        self.run(&[
-            "set-option",
-            "-t",
-            &window_target(name),
-            "@slopworld-worker-project",
-            project,
-        ])
-        .await?;
-        self.run(&[
-            "set-option",
-            "-t",
-            &window_target(name),
-            "@slopworld-worker-worktree",
-            worktree,
-        ])
-        .await?;
-        Ok(())
-    }
-
-    pub async fn set_worker_config(
-        &self,
-        name: &str,
-        session: &crate::config::SessionCfg,
-    ) -> Result<()> {
-        // SessionCfg serialization excludes per-run worker credentials.
-        let value = serde_json::to_string(session)?;
-        self.run(&[
-            "set-option",
-            "-t",
-            &window_target(name),
-            "@slopworld-worker-config",
-            &value,
-        ])
-        .await?;
-        Ok(())
-    }
-
-    /// Missing worker markers permit other recovery roles. Query failures must
-    /// propagate: they cannot authorize fallback to a host or partial identity.
-    pub async fn worker_metadata(&self, name: &str) -> Result<Option<WorkerMetadata>> {
-        if self.query_option(name, WORKER).await?.as_deref() != Some("1") {
-            return Ok(None);
-        }
-        Ok(Some(WorkerMetadata {
-            session: self
-                .query_option(name, "@slopworld-worker-config")
-                .await?
-                .and_then(|value| serde_json::from_str(&value).ok()),
-            project: self.query_option(name, "@slopworld-worker-project").await?,
-            worktree: self
-                .query_option(name, "@slopworld-worker-worktree")
-                .await?,
-            parent: self
-                .query_option(name, WORKER_PARENT)
-                .await?
-                .unwrap_or_default(),
-            task_id: self
-                .query_option(name, WORKER_TASK)
-                .await?
-                .unwrap_or_default(),
-            durable: self.query_option(name, WORKER_DURABLE).await?.as_deref() == Some("1"),
-            state_id: self.query_option(name, WORKER_STATE).await?,
-        }))
-    }
-
-    /// The durable agent identity a pane was launched for; adoption checks it.
-    pub(crate) async fn set_agent_state_id(&self, name: &str, state_id: &str) -> Result<()> {
-        self.set_option(name, AGENT_STATE, state_id).await
-    }
-
-    pub(crate) async fn agent_state_id(&self, name: &str) -> Result<Option<String>> {
-        self.query_option(name, AGENT_STATE).await
-    }
-
-    pub(crate) async fn set_temporary_agent_config(
-        &self,
-        name: &str,
-        session: &crate::config::SessionCfg,
-    ) -> Result<()> {
-        let value = serde_json::to_string(session)?;
-        self.set_option(name, TEMPORARY_AGENT_CONFIG, &value).await
-    }
-
-    pub(crate) async fn temporary_agent_config(
-        &self,
-        name: &str,
-    ) -> Result<Option<crate::config::SessionCfg>> {
-        // Missing metadata permits resolution through worker, host, reader, or saved
-        // session state. A failed query cannot authorize any adoption decision.
-        self.query_option(name, TEMPORARY_AGENT_CONFIG)
-            .await?
-            .map(|value| serde_json::from_str(&value).map_err(Into::into))
-            .transpose()
-    }
-
-    /// The process tmux created for pane zero. A missing pane is a live-state observation, not a
-    /// successful launch, so callers keep the saved plan and report the observation as unknown.
     /// Follow-up input must never be consumed by a shell after an agent exits.
     pub(crate) async fn require_agent_input(&self, name: &str) -> Result<()> {
         let target = pane_target(name);
@@ -721,6 +511,8 @@ impl Tmux {
         Ok(())
     }
 
+    /// The process tmux created for pane zero. A missing pane is a live-state observation, not a
+    /// successful launch, so callers keep the saved plan and report the observation as unknown.
     pub async fn pane_pid(&self, name: &str) -> Option<u32> {
         self.run(&[
             "display-message",
@@ -769,135 +561,6 @@ impl Tmux {
             }
         }
         None
-    }
-
-    /// Record the sandbox state whose image mount this session's process was launched with.
-    pub(crate) async fn set_image_mount_state(&self, name: &str, state_id: &str) -> Result<()> {
-        self.set_option(name, IMAGE_MOUNT_STATE, state_id).await
-    }
-
-    pub(crate) async fn image_mount_state(&self, name: &str) -> Option<String> {
-        self.option(name, IMAGE_MOUNT_STATE).await
-    }
-
-    /// Store a raw option, so tests can plant values the typed setters never write.
-    #[cfg(test)]
-    pub(crate) async fn set_option_for_test(
-        &self,
-        name: &str,
-        option: &str,
-        value: &str,
-    ) -> Result<()> {
-        self.set_option(name, option, value).await
-    }
-
-    async fn set_option(&self, name: &str, option: &str, value: &str) -> Result<()> {
-        self.run(&["set-option", "-t", &window_target(name), option, value])
-            .await?;
-        Ok(())
-    }
-
-    async fn query_option(&self, name: &str, option: &str) -> Result<Option<String>> {
-        let value = self
-            .run(&["show-options", "-qv", "-t", &window_target(name), option])
-            .await?;
-        let value = value.trim();
-        Ok((!value.is_empty()).then(|| value.to_owned()))
-    }
-
-    async fn option(&self, name: &str, option: &str) -> Option<String> {
-        self.query_option(name, option).await.ok().flatten()
-    }
-
-    /// State ages live on the tmux server as well as in slopd's fallback file cache. The
-    /// server is the durable owner for a pane that survives a daemon redeploy, just like the
-    /// host marker and the pane title.
-    pub async fn activity(&self, name: &str) -> Option<(State, u64)> {
-        let state = self
-            .run(&[
-                "show-options",
-                "-qv",
-                "-t",
-                &window_target(name),
-                ACTIVITY_STATE,
-            ])
-            .await
-            .ok()?
-            .trim()
-            .to_string();
-        let state = match state.as_str() {
-            "working" => State::Working,
-            "idle" => State::Idle,
-            _ => return None,
-        };
-        let since = self
-            .run(&[
-                "show-options",
-                "-qv",
-                "-t",
-                &window_target(name),
-                ACTIVITY_SINCE,
-            ])
-            .await
-            .ok()?
-            .trim()
-            .parse()
-            .ok()?;
-        Some((state, since))
-    }
-
-    pub async fn set_activity(&self, name: &str, state: State, since: u64) -> Result<()> {
-        let state = match state {
-            State::Working => "working",
-            State::Idle => "idle",
-            State::Down => return self.clear_activity(name).await,
-        };
-        let since = since.to_string();
-        self.run(&[
-            "set-option",
-            "-t",
-            &window_target(name),
-            ACTIVITY_STATE,
-            state,
-        ])
-        .await?;
-        self.run(&[
-            "set-option",
-            "-t",
-            &window_target(name),
-            ACTIVITY_SINCE,
-            &since,
-        ])
-        .await?;
-        Ok(())
-    }
-
-    pub async fn clear_activity(&self, name: &str) -> Result<()> {
-        let state = self
-            .run(&[
-                "set-option",
-                "-uq",
-                "-t",
-                &window_target(name),
-                ACTIVITY_STATE,
-            ])
-            .await;
-        let since = self
-            .run(&[
-                "set-option",
-                "-uq",
-                "-t",
-                &window_target(name),
-                ACTIVITY_SINCE,
-            ])
-            .await;
-        match (state, since) {
-            (Ok(_), Ok(_)) => Ok(()),
-            (Err(error), Ok(_)) | (Ok(_), Err(error)) => Err(error),
-            (Err(error), Err(second)) => {
-                Err(error.context(format!("both activity removals failed: {second:#}")))
-            }
-        }
     }
 
     #[cfg(test)]

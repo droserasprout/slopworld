@@ -348,7 +348,7 @@ async fn surviving_host_cannot_be_adopted_as_a_configured_agent_at_startup() {
         .await
         .unwrap();
     assert!(manager.live.read().await.is_empty());
-    assert!(manager.tmux.is_host("reused").await);
+    assert!(manager.tmux.is_host("reused").await.unwrap());
     manager.sync_from_config().await;
     assert!(!manager.tmux.exists("reused").await);
     let live = manager.live.read().await;

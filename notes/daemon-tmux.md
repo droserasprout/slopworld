@@ -1,7 +1,8 @@
 # Tmux boundary
 
 `tmux/server.rs` owns server startup/readiness; `tmux/mod.rs` owns pane/session
-transport and target construction. `tmux/titles.rs` owns application title hooks
+transport and target construction; `tmux/metadata.rs` owns the per-session options.
+`tmux/titles.rs` owns application title hooks
 and their recovery format. [Daemon replacement](daemon-redeploy.md)
 keeps server lifetime separate from the daemon.
 

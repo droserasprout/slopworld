@@ -145,7 +145,7 @@ impl SessionRuntime {
         };
         let host = worker.is_none()
             && temporary_session.is_none()
-            && (self.tmux.is_host(&name).await || saved_host.is_some());
+            && (saved_host.is_some() || self.tmux.is_host(&name).await?);
         let agent_state = if worker.is_none() && temporary_session.is_none() && !host {
             self.tmux.agent_state_id(&name).await?
         } else {
