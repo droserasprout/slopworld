@@ -52,3 +52,28 @@ async fn maintenance_reloads_library_and_accepts_shutdown() {
     poller.abort();
     assert!(poller.await.unwrap_err().is_cancelled());
 }
+
+#[tokio::test]
+async fn an_unchanged_library_is_checked_without_the_exclusive_boundary() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    let app = crate::application::test_application(Default::default());
+    let configuration = Configuration::new(&app);
+    configuration.reload_if_changed().await;
+    app.sessions
+        .session_read_operation(async {
+            // Maintenance runs in its own task, so it cannot borrow this shared boundary.
+            let (app, configuration) = (app.clone(), configuration.clone());
+            let check = tokio::spawn(async move {
+                app.services
+                    .reload_if_due(&app.sessions, &configuration)
+                    .await;
+            });
+            tokio::time::timeout(Duration::from_secs(2), check)
+                .await
+                .expect("the check waited behind a reader")
+                .unwrap();
+        })
+        .await;
+}

@@ -31,7 +31,9 @@ impl Services {
     async fn reload_if_due(&self, sessions: &Arc<SessionRuntime>, configuration: &Configuration) {
         let now = unix_ms();
         if self.catalogs.claim(Catalog::Config, now) {
-            configuration.reload_if_changed().await;
+            // An unconditional reload would queue for the exclusive boundary, and the fair
+            // lock would hold every later reader behind whichever one is slow.
+            configuration.reload_if_stale().await;
         }
         if self.catalogs.claim(Catalog::Presets, now) {
             self.reload_presets_if_changed(sessions).await;
