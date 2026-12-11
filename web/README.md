@@ -107,7 +107,8 @@ Run `just client-e2e` with the daemon build dependencies and tmux installed.
 The suite builds slopd incrementally and serves Vite on loopback for the whole run.
 Each spec file runs in its own Playwright project and worker, with its own daemon,
 data root, private tmux server, fixture checkout and two shells; the run's Vite proxy
-is routed to that daemon, so results never depend on file order. Set
+reaches that daemon by the port the page was opened on, so results never depend on file
+order and four files run at once (`--workers` overrides). Set
 `SLOPWORLD_E2E_SLOPD` to the absolute path of an existing, compatible daemon
 binary to skip the build.
 

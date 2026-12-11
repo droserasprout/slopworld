@@ -1,5 +1,5 @@
 // Owns the run-wide Vite server and the router between its daemon proxy and the
-// daemon of the spec file that runs now (daemon.ts starts one per file).
+// daemons of the spec files that run now (daemon.ts starts one per file).
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -15,40 +15,49 @@ const clientDir = resolve(import.meta.dirname, "..");
 const repoDir = resolve(clientDir, "..");
 
 /**
- * Vite proxies to one fixed address; this forwards it to the routed daemon port.
- * Rerouting drops every open connection, so nothing reaches the previous daemon.
+ * Vite proxies every spec file to this one address. The proxy keeps the browser's Host
+ * header, whose port names the front (daemon.ts) the page came through, and so its daemon.
  */
 async function startRouter(socketPath: string) {
-  let target = 0;
+  const daemons = new Map<string, number>();
   const open = new Set<Socket>();
+  const track = (socket: Socket) => {
+    open.add(socket);
+    socket.on("error", () => undefined);
+    socket.on("close", () => open.delete(socket));
+  };
   const forwarder = createTcpServer((client) => {
-    if (!target) {
-      client.destroy();
-      return;
-    }
-    const upstream = connect(target, loopback);
-    for (const socket of [client, upstream]) {
-      open.add(socket);
-      socket.on("error", () => undefined);
-      socket.on("close", () => {
-        open.delete(socket);
+    track(client);
+    let head = Buffer.alloc(0);
+    const sniff = (chunk: Buffer) => {
+      head = Buffer.concat([head, chunk]);
+      if (!head.includes("\r\n\r\n")) return;
+      client.off("data", sniff).pause();
+      const front = /\r\nhost:[^\r]*:(\d+)\r\n/i.exec(head.toString("latin1"))?.[1];
+      const port = daemons.get(front ?? "");
+      if (port === undefined) {
         client.destroy();
-        upstream.destroy();
-      });
-    }
-    client.pipe(upstream).pipe(client);
+        return;
+      }
+      const upstream = connect(port, loopback);
+      track(upstream);
+      client.on("close", () => upstream.destroy());
+      upstream.on("close", () => client.destroy());
+      upstream.write(head);
+      client.pipe(upstream).pipe(client);
+    };
+    client.on("data", sniff);
   });
   await once(forwarder.listen(0, loopback), "listening");
   const address = forwarder.address();
   if (!address || typeof address === "string") throw new Error("Expected a TCP port");
   const control = createHttpServer((request, response) => {
-    const port = /^\/route\/(\d+)$/.exec(request.url ?? "")?.[1];
-    if (request.method !== "POST" || port === undefined) {
+    const [, front, port] = /^\/route\/(\d+)\/(\d+)$/.exec(request.url ?? "") ?? [];
+    if (request.method !== "POST" || front === undefined) {
       response.writeHead(404).end();
       return;
     }
-    target = Number(port);
-    for (const socket of open) socket.destroy();
+    daemons.set(front, Number(port));
     response.writeHead(204).end();
   });
   await once(control.listen(socketPath), "listening");
@@ -73,7 +82,7 @@ export default async function setup() {
   }
 
   const root = await mkdtemp("/tmp/slopweb-e2e-run-");
-  // Every spec daemon accepts this token, so the proxy's header stays valid across reroutes.
+  // Every spec daemon accepts this token, so the proxy's one header fits them all.
   const token = randomBytes(32).toString("hex");
   let router: Awaited<ReturnType<typeof startRouter>> | undefined;
   let vite: Service | undefined;
@@ -123,7 +132,7 @@ export default async function setup() {
       clientDir,
     );
     await ready(vite, url);
-    process.env.SLOPWORLD_E2E_URL = url;
+    process.env.SLOPWORLD_E2E_VITE_PORT = String(vitePort);
     process.env.SLOPWORLD_E2E_SLOPD_BINARY = binary;
     process.env.SLOPWORLD_E2E_TOKEN = token;
     process.env.SLOPWORLD_E2E_ROUTER = routerSocket;

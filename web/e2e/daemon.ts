@@ -1,11 +1,12 @@
 // Owns one spec file's daemon: its data root, private tmux server, fixture checkout and shells.
-// global-setup.ts owns the run-wide Vite server and routes its daemon proxy to the live daemon.
+// global-setup.ts owns the run-wide Vite server and routes its daemon proxy by the port of
+// the front a page came through; each spec file has its own front.
 
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer, request } from "node:http";
-import { createServer as createTcpServer } from "node:net";
+import { connect, createServer as createTcpServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -73,6 +74,34 @@ export async function ready(service: Service, url: string, headers?: HeadersInit
     await delay(50);
   } while (Date.now() < deadline);
   throw new Error(`Service never became ready at ${url}\n${service.log()}`);
+}
+
+/** A port of this spec file's own in front of the run's Vite server. */
+async function startFront(vitePort: number) {
+  const open = new Set<Socket>();
+  const server = createTcpServer((client) => {
+    const upstream = connect(vitePort, loopback);
+    for (const socket of [client, upstream]) {
+      open.add(socket);
+      socket.on("error", () => undefined);
+      socket.on("close", () => {
+        open.delete(socket);
+        client.destroy();
+        upstream.destroy();
+      });
+    }
+    client.pipe(upstream).pipe(client);
+  });
+  await once(server.listen(0, loopback), "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Expected a TCP port");
+  return {
+    port: address.port,
+    close: async () => {
+      for (const socket of open) socket.destroy();
+      await promisify(server.close.bind(server))();
+    },
+  };
 }
 
 /** POST to a fixture control socket; any reply but 204 is an error. */
@@ -175,8 +204,8 @@ async function protobufPost(url: string, token: string, body: Uint8Array): Promi
 }
 
 /**
- * Start a daemon for one spec file, route the run's Vite proxy to it and publish its
- * fixture names in process.env. The returned function undoes all of it.
+ * Start a daemon for one spec file and a front that reaches it through the run's Vite
+ * server, and publish its fixture names in process.env. The returned function undoes all of it.
  */
 export async function startSpecDaemon(): Promise<() => Promise<void>> {
   const binary = process.env.SLOPWORLD_E2E_SLOPD_BINARY!;
@@ -204,7 +233,7 @@ export async function startSpecDaemon(): Promise<() => Promise<void>> {
   const tmux = (...args: string[]) => run("tmux", ["-L", "e2e", ...args], { env, timeout: 5_000 });
   const socket = join(root, "control.sock");
   let daemon: Service | undefined;
-  let routed = false;
+  let front: Awaited<ReturnType<typeof startFront>> | undefined;
   let daemonUrl = "";
 
   async function startDaemon() {
@@ -237,7 +266,7 @@ export async function startSpecDaemon(): Promise<() => Promise<void>> {
 
   async function cleanup() {
     try {
-      if (routed) await post(router, "/route/0");
+      await front?.close();
       if (control.listening) await promisify(control.close.bind(control))();
       await stop(daemon);
       await tmux("kill-server").catch(() => undefined);
@@ -289,8 +318,9 @@ export async function startSpecDaemon(): Promise<() => Promise<void>> {
       sessionNames.push(reply.session);
     }
     await once(control.listen(socket), "listening");
-    await post(router, `/route/${port}`);
-    routed = true;
+    front = await startFront(Number(process.env.SLOPWORLD_E2E_VITE_PORT));
+    await post(router, `/route/${front.port}/${port}`);
+    process.env.SLOPWORLD_E2E_URL = `http://${loopback}:${front.port}`;
     process.env.SLOPWORLD_E2E_CONTROL = socket;
     process.env.SLOPWORLD_E2E_SESSION = sessionNames[0];
     process.env.SLOPWORLD_E2E_OTHER_SESSION = sessionNames[1];

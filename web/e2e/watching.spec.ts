@@ -96,8 +96,14 @@ test("a watching browser and a polling one show the same files", async ({ page, 
           expect(watched, step).toEqual(polled);
           if (expected) expect(watched.join("\n"), step).toMatch(expected);
         }).toPass({ timeout, intervals: [250] });
-      await agree(15_000);
-      await page.waitForTimeout(name === "Git" ? 7_000 : 3_000);
+      // Git has one read per poll, so one begun from here on shows the change.
+      const polled =
+        name === "Git" &&
+        polling
+          .waitForRequest((request) => new URL(request.url()).pathname === "/api/git")
+          .then((request) => request.response());
+      await Promise.all([agree(15_000), polled]);
+      await page.waitForTimeout(name === "Git" ? 500 : 3_000);
       await agree(3_000);
     }
 
