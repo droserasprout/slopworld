@@ -2,6 +2,10 @@
 members = ["slopd"]
 resolver = "3"
 
+# Backtraces keep file and line; full debug info nearly doubled test rebuilds.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 lto = "thin"
 strip = true
