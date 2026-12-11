@@ -726,3 +726,31 @@ async fn conditional_reads_skip_unchanged_boards_across_restarts() {
     assert!(!fresh.unchanged);
     assert_ne!(fresh.revision, archived.revision);
 }
+
+#[tokio::test]
+async fn saves_use_a_write_ahead_log_that_survives_reopening() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("boards.sqlite3");
+    let projects = vec![("root".into(), "Root".into())];
+    // A database from before the write-ahead log.
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch(include_str!("schema.sql")).unwrap();
+    drop(old);
+    let store = Store::new(path.clone());
+    enable_project_boards(&store, &projects).await;
+    {
+        let slot = store.db.lock().unwrap();
+        let pragma = |name: &str| {
+            slot.as_ref()
+                .unwrap()
+                .pragma_query_value(None, name, |r| r.get::<_, rusqlite::types::Value>(0))
+                .unwrap()
+        };
+        assert_eq!(pragma("journal_mode"), "wal".to_owned().into());
+        // FULL: a reported save is on disk.
+        assert_eq!(pragma("synchronous"), 2.into());
+    }
+    // Reopened while the first connection still holds its log, as after a crash.
+    let reopened = Store::new(path).run(projects, None).await.unwrap();
+    assert_eq!(reopened.boards.len(), 1);
+}

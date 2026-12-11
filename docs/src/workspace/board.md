@@ -57,4 +57,4 @@ The open board refreshes automatically. Read the comment and drag the card into 
 Move cards between columns on the same board. Each card retains its public key and internal ID. Removing a project archives its board for browsing. **Delete archive…** asks for separate confirmation and permanently deletes the archived board and any cards it still holds.
 
 The daemon stores active and archived boards in one SQLite database at
-`<DATA>/boards.sqlite3`. For a consistent online backup, use the SQLite backup API.
+`<DATA>/boards.sqlite3`. Recent changes may be in `boards.sqlite3-wal` beside it. For a consistent online backup, use the SQLite backup API.

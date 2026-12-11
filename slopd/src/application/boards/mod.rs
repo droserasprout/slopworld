@@ -204,6 +204,13 @@ fn open(path: &Path) -> Result<Connection> {
     let mut db = Connection::open(path).context("opening board database")?;
     db.busy_timeout(Duration::from_secs(5))?;
     db.pragma_update(None, "foreign_keys", true)?;
+    // One sync per commit instead of a rollback journal's several. Saves still survive power
+    // loss: `synchronous` stays FULL. Some filesystems cannot hold a write-ahead log.
+    match db.pragma_update_and_check(None, "journal_mode", "wal", |r| r.get::<_, String>(0)) {
+        Ok(mode) if mode == "wal" => {}
+        Ok(mode) => tracing::warn!("board database journal stays in {mode} mode"),
+        Err(error) => tracing::warn!("board database journal mode: {error}"),
+    }
     prepare_schema(&mut db)?;
     Ok(db)
 }
