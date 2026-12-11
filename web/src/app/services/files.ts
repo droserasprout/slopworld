@@ -32,7 +32,7 @@ function quote(value: string): string {
 interface TreeListing {
   resource: Resource<BrowseResult>;
   users: number;
-  /** The host folder of the last read, and when that was. */
+  /** The host folder of the last read, and when that was; 0 once a read failed. */
   path?: string;
   readAt: number;
   /** Held while shown, by `${kind} ${path}`. */
@@ -131,9 +131,15 @@ export class FilesService {
             created.path = path;
             created.readAt = Date.now();
             const { hidden, ignored } = this.listingOptions.get();
-            const result = await hub.call("browse", "GET", {
-              query: { path, files: true, hidden, gitignore: !ignored },
-            });
+            const result = await hub
+              .call("browse", "GET", {
+                query: { path, files: true, hidden, gitignore: !ignored },
+              })
+              .catch((error: unknown) => {
+                // No report announces that another read would succeed.
+                created.readAt = 0;
+                throw error;
+              });
             if (result.path !== path) throw new Error("The daemon resolved this directory to a different path.");
             this.#path(target);
             if (created.users) this.#watchListing(created, result);

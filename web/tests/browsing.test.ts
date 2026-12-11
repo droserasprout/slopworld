@@ -63,6 +63,7 @@ class BrowseTransport implements Transport {
   phase = "ready";
   failMutation = false;
   failWorktreeList = false;
+  failBrowse = false;
   emptyDirs: string[] = [];
   #handlers: SocketHandlers | undefined;
   readonly #sent: ClientMessage["payload"][] = [];
@@ -103,6 +104,7 @@ class BrowseTransport implements Transport {
       case "/api/browse": {
         const path = url.searchParams.get("path")!;
         this.directories.push(path);
+        if (this.failBrowse) throw new Error("too slow");
         return toBinary(
           BrowseResultSchema,
           create(BrowseResultSchema, { path, files: ["main.rs"], emptyDirs: this.emptyDirs }),
@@ -383,6 +385,25 @@ describe("shared checkout browsing", () => {
     release();
     await tick();
     expect(transport.watching()).toEqual({ directories: [], files: [] });
+  });
+
+  it("polls a watched folder after a failed read", async () => {
+    const { transport, projects, files } = await setup();
+    const release = files.listing({ scope: projects.selected.get()[0]!, path: "" }).retain();
+    await tick();
+    transport.filesChanged({ armed: ["/repo"] });
+    await tick();
+    transport.failBrowse = true;
+    transport.filesChanged({ changed: ["/repo"] });
+    await tick();
+    transport.failBrowse = false;
+    const reads = transport.directories.length;
+    files.poll();
+    await tick();
+    files.poll();
+    await tick();
+    expect(transport.directories).toHaveLength(reads + 1);
+    release();
   });
 
   it("refreshes a shown listing after reconnect only once the catalog is current", async () => {
