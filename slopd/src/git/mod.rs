@@ -617,7 +617,8 @@ fn parse_porcelain_record(record: &str) -> Option<((String, String), bool)> {
         return None;
     }
     let (status, path) = record.split_at(2);
-    let renamed = status.starts_with('R') || status.starts_with('C');
+    // The worktree letter too: `git add -N` lets Git pair an unstaged rename.
+    let renamed = status.contains(['R', 'C']);
     // The first space is porcelain's separator. Do not trim the rest: a perfectly legitimate
     // filename may itself begin with a space.
     let path = path.strip_prefix(' ').unwrap_or(path);

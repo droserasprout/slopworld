@@ -3,10 +3,17 @@ use crate::shared::wire::{GitSelection, git_mutation_req::Operation};
 use anyhow::{Context, Result, ensure};
 use std::{path::Path, time::Duration};
 
+/// Which renames also act on their old path. Values index the porcelain status pair.
+#[derive(Clone, Copy, PartialEq)]
+enum RenameSources {
+    Staged = 0,
+    Worktree = 1,
+}
+
 async fn selected(
     root: &Path,
     selection: &GitSelection,
-    rename_sources: bool,
+    sources: Option<RenameSources>,
 ) -> Result<Vec<String>> {
     let path = &selection.path;
     ensure!(
@@ -23,8 +30,8 @@ async fn selected(
         };
         if relevant {
             matched = true;
-            if rename_sources
-                && row.status.starts_with('R')
+            if sources
+                .is_some_and(|side| row.status.as_bytes().get(side as usize) == Some(&b'R'))
                 && let Some(source) = row.source
             {
                 paths.push(source);
@@ -33,7 +40,7 @@ async fn selected(
     }
     ensure!(matched, "Git status changed. Review the selection again.");
     ensure!(
-        !(rename_sources && truncated && selection.status.is_none()),
+        !(sources == Some(RenameSources::Staged) && truncated && selection.status.is_none()),
         "Select individual files to unstage in a truncated tree."
     );
     Ok(paths)
@@ -57,11 +64,11 @@ pub(crate) async fn execute(dir: &Path, expected: &str, operation: Operation) ->
         }
         Operation::Stage(row) => {
             cmd.args(["add", "--"])
-                .args(selected(&root, &row, false).await?);
+                .args(selected(&root, &row, Some(RenameSources::Worktree)).await?);
         }
         Operation::Unstage(_) | Operation::UnstageAll(_) => {
             let paths = if let Operation::Unstage(row) = operation {
-                selected(&root, &row, true).await?
+                selected(&root, &row, Some(RenameSources::Staged)).await?
             } else {
                 vec![".".into()]
             };
@@ -89,7 +96,7 @@ pub(crate) async fn execute(dir: &Path, expected: &str, operation: Operation) ->
                     ) && !matches!(status, "DD"),
                 "cannot discard this status"
             );
-            let paths = selected(&root, &row, false).await?;
+            let paths = selected(&root, &row, None).await?;
             ensure!(
                 !root
                     .join(&row.path)

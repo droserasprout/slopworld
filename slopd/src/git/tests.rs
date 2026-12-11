@@ -32,6 +32,18 @@ fn a_rename_is_one_row_and_the_old_name_is_dropped() {
 }
 
 #[test]
+fn an_unstaged_rename_consumes_its_old_name() {
+    let rows = parse_porcelain(" R new.rs\0old.rs\0 M after.rs\0");
+    assert_eq!(
+        rows,
+        vec![
+            ("new.rs".to_string(), " R".to_string()),
+            ("after.rs".to_string(), " M".to_string()),
+        ]
+    );
+}
+
+#[test]
 fn numstat_counts_and_a_binary_file_counts_nothing() {
     let map = parse_numstat("3\t1\tsrc/api.rs\0-\t-\tlogo.png\0");
     assert_eq!(map["src/api.rs"], (Some(3), Some(1)));
