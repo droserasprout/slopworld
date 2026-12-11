@@ -14,16 +14,19 @@ import type { Command, CommandChoice } from "../workspace/commands";
 import type { AppContext } from "./context";
 import { visibleAgentState } from "./services/sessions";
 
-/** UI zoom steps: snap to the coarse grid, within the web's range. */
-const COARSE = 0.25;
-const SCALE_MIN = 0.75;
-const SCALE_MAX = 1.75;
+/** UI zoom in percent: steps snap to the 5% grid, within the Settings page's range. */
+const ZOOM_STEP = 5;
+const ZOOM_MIN = 75;
+const ZOOM_MAX = 175;
 
 export function zoomStep(scale: number, direction: 1 | -1): number {
-  const grid = Math.round(scale / COARSE) * COARSE;
+  // Whole percents, because adding 0.05 repeatedly drifts off the grid.
+  const percent = Math.round(scale * 100);
   const next =
-    direction > 0 ? (grid > scale + 0.001 ? grid : grid + COARSE) : grid < scale - 0.001 ? grid : grid - COARSE;
-  return Math.min(SCALE_MAX, Math.max(SCALE_MIN, Math.round(next * 100) / 100));
+    direction > 0
+      ? (Math.floor(percent / ZOOM_STEP) + 1) * ZOOM_STEP
+      : (Math.ceil(percent / ZOOM_STEP) - 1) * ZOOM_STEP;
+  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next)) / 100;
 }
 
 export function shellCommands(app: AppContext): Command[] {
