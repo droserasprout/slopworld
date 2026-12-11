@@ -9,7 +9,7 @@ fn verbatim_paste_flag_follows_the_server_command_contract() {
         ("paste-buffer (pasteb) [-dprS] [-s separator]", true),
         ("send-keys [-S]\npaste-buffer (pasteb) [-dpr]", false),
     ] {
-        assert_eq!(super::paste_supports_verbatim(commands), expected);
+        assert_eq!(super::input::paste_supports_verbatim(commands), expected);
     }
 }
 
@@ -749,14 +749,14 @@ async fn wait_for_input_file(path: &std::path::Path) {
 #[test]
 fn shift_enter_preserves_legacy_agents_and_negotiated_shells() {
     for shell in ["zsh", "-zsh", "/bin/bash", "fish"] {
-        assert_eq!(super::shift_enter_key("VT10x", shell), "Enter");
+        assert_eq!(super::input::shift_enter_key("VT10x", shell), "Enter");
         for mode in ["Ext 1", "Ext 2"] {
-            assert_eq!(super::shift_enter_key(mode, shell), "S-Enter");
+            assert_eq!(super::input::shift_enter_key(mode, shell), "S-Enter");
         }
     }
     for agent in ["codex", "claude", "pi", "python3"] {
-        assert_eq!(super::shift_enter_key("VT10x", agent), "\x1b[13;2u");
-        assert_eq!(super::shift_enter_key("Ext 2", agent), "S-Enter");
+        assert_eq!(super::input::shift_enter_key("VT10x", agent), "\x1b[13;2u");
+        assert_eq!(super::input::shift_enter_key("Ext 2", agent), "S-Enter");
     }
 }
 
@@ -901,10 +901,10 @@ fn followup_foreground_rejects_shells_dead_panes_and_missing_metadata() {
         "0|",
         "missing|codex",
     ] {
-        assert!(!super::agent_input_active(value), "{value}");
+        assert!(!super::pane::agent_input_active(value), "{value}");
     }
     for value in ["0|codex\n", "0|claude", "0|node"] {
-        assert!(super::agent_input_active(value), "{value}");
+        assert!(super::pane::agent_input_active(value), "{value}");
     }
 }
 

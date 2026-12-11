@@ -3,8 +3,12 @@
 
 mod commands;
 mod control;
+#[cfg(test)]
+mod faults;
+mod input;
 mod metadata;
 mod music;
+mod pane;
 mod server;
 mod stream;
 mod titles;
@@ -14,8 +18,6 @@ pub(crate) use stream::{AttachTimeout, Client, PaneEvent, PaneOutput, Subscripti
 
 use std::collections::HashMap;
 use std::process::Stdio;
-#[cfg(test)]
-use std::sync::Mutex;
 use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context, Result, bail};
@@ -37,20 +39,10 @@ pub fn tmux_socket() -> &'static str {
     })
 }
 
-/// Larger pastes load through the process path's stdin instead of one control line.
-const CONTROL_PASTE_LIMIT: usize = 4096;
 // tmux otherwise counts newer emoji modifiers as separate wide characters (for example
 // 🤝🏻 occupies four cells and 🫱🏻‍🫲🏼 six). Its emoji grapheme handling collapses the
 // complete sequence to two cells when modifiers have zero width.
 const EMOJI_MODIFIER_WIDTHS: &str = "U+1F3FB-U+1F3FF=0";
-
-#[cfg(test)]
-#[derive(Default)]
-struct RenameTestControls {
-    calls: usize,
-    fail_call: usize,
-    pause: Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>,
-}
 
 /// The colors terminals draw unstyled cells with, as RGB.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,19 +59,7 @@ pub struct Tmux {
     commands: Arc<commands::CommandClient>,
     terminal_colors: Arc<tokio::sync::Mutex<Option<TerminalColors>>>,
     #[cfg(test)]
-    rename_test: Arc<Mutex<RenameTestControls>>,
-    #[cfg(test)]
-    fail_start_command: Arc<std::sync::atomic::AtomicBool>,
-    #[cfg(test)]
-    fail_kill: Arc<std::sync::atomic::AtomicBool>,
-    #[cfg(test)]
-    fail_list: Arc<std::sync::atomic::AtomicBool>,
-    #[cfg(test)]
-    stalled_attach: Arc<Mutex<Option<tokio::sync::oneshot::Sender<u32>>>>,
-    #[cfg(test)]
-    fail_attach: Arc<std::sync::atomic::AtomicBool>,
-    #[cfg(test)]
-    fail_option_query: Arc<Mutex<Option<String>>>,
+    faults: Arc<faults::TestFaults>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,19 +133,7 @@ impl Tmux {
             commands: Arc::default(),
             terminal_colors: Arc::default(),
             #[cfg(test)]
-            rename_test: Arc::default(),
-            #[cfg(test)]
-            fail_start_command: Arc::default(),
-            #[cfg(test)]
-            fail_kill: Arc::default(),
-            #[cfg(test)]
-            fail_list: Arc::default(),
-            #[cfg(test)]
-            stalled_attach: Arc::default(),
-            #[cfg(test)]
-            fail_attach: Arc::default(),
-            #[cfg(test)]
-            fail_option_query: Arc::default(),
+            faults: Arc::default(),
         }
     }
 
@@ -181,31 +149,9 @@ impl Tmux {
         ["-u", "-L", &self.socket]
     }
 
-    /// Make the next session listing fail as if tmux could not be run.
-    #[cfg(test)]
-    pub(crate) fn fail_next_list_for_test(&self) {
-        self.fail_list
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn fail_next_option_query_for_test(&self, option: &str) {
-        *self.fail_option_query.lock().unwrap() = Some(option.to_owned());
-    }
-
     async fn run(&self, args: &[&str]) -> Result<String> {
         #[cfg(test)]
-        {
-            let mut failure = self.fail_option_query.lock().unwrap();
-            if args.first() == Some(&"show-options")
-                && failure
-                    .as_deref()
-                    .is_some_and(|option| args.last() == Some(&option))
-            {
-                failure.take();
-                bail!("injected metadata query failure");
-            }
-        }
+        self.faults.take_option_query(args)?;
         let out = Command::new("tmux")
             .args(self.socket_args())
             .args(args)
@@ -218,31 +164,6 @@ impl Tmux {
             );
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-    }
-
-    /// Input runs on the persistent control client; a request it never started runs as
-    /// its own tmux process instead.
-    async fn run_input(&self, session: &str, args: &[&str]) -> Result<String> {
-        let command: Vec<&[u8]> = args.iter().map(|arg| arg.as_bytes()).collect();
-        match self
-            .commands
-            .run(&self.socket_args(), session, &[&command])
-            .await
-        {
-            commands::Delivery::Replied(result) => result,
-            commands::Delivery::NotSent => {
-                self.note_input_fallback();
-                self.run(args).await
-            }
-        }
-    }
-
-    fn note_input_fallback(&self) {
-        #[cfg(test)]
-        self.commands
-            .test
-            .fallbacks
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// tmux exits non-zero when the server isn't running yet, which is not an error.
@@ -259,12 +180,7 @@ impl Tmux {
     /// must not be used as evidence of exit.
     async fn list_sessions(&self, format: &str) -> Result<Vec<String>> {
         #[cfg(test)]
-        if self
-            .fail_list
-            .swap(false, std::sync::atomic::Ordering::SeqCst)
-        {
-            bail!("injected tmux listing failure");
-        }
+        self.faults.take_list()?;
         let output = Command::new("tmux")
             .args(self.socket_args())
             .args(["list-sessions", "-F", format])
@@ -325,192 +241,6 @@ impl Tmux {
         self.kill_target(id).await
     }
 
-    /// Create a detached session and return its tmux identity (`$N`), which names this
-    /// session even after another one reuses its name. A failure leaves nothing behind.
-    pub async fn spawn(
-        &self,
-        name: &str,
-        dir: &str,
-        cols: u16,
-        rows: u16,
-        argv: &[String],
-        host: bool,
-    ) -> Result<String> {
-        // Never let `new-session` be the command that forks the server: it would land in
-        // slopd's own cgroup.
-        self.ensure_server().await?;
-
-        // Again here rather than only in ensure_server, which is a no-op against a server
-        // someone else already started.
-        let limit = crate::tmux::SCROLLBACK_LINES.to_string();
-        drop(
-            self.run(&["set-option", "-g", "history-limit", &limit])
-                .await,
-        );
-
-        let cols = cols.to_string();
-        let rows = rows.to_string();
-        let mut args: Vec<&str> = vec![
-            "new-session",
-            "-P",
-            "-F",
-            "#{session_id}",
-            "-d",
-            "-s",
-            name,
-            "-x",
-            &cols,
-            "-y",
-            &rows,
-            "-c",
-            dir,
-        ];
-        args.push("--");
-        args.extend(argv.iter().map(String::as_str));
-        let created = self.run(&args).await?;
-        let created = created.trim();
-        if !created
-            .strip_prefix('$')
-            .is_some_and(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
-        {
-            // The caller reserved the name under its session boundary, so it is ours.
-            let error = anyhow::anyhow!("tmux did not return the created session identity");
-            if let Err(cleanup) = self.kill(name).await {
-                return Err(error.context(format!("rollback failed: {cleanup:#}")));
-            }
-            return Err(error);
-        }
-
-        // Without this a detached pane clamps to the size of any later client. `window-size`
-        // is a window option, so it wants a window target and the colon - see `resize`.
-        let target = format!("{created}:");
-        drop(
-            self.run(&["set-option", "-w", "-t", &target, "window-size", "manual"])
-                .await,
-        );
-        drop(
-            self.run(&["set-option", "-t", created, "status", "off"])
-                .await,
-        );
-        if let Err(error) = self
-            .run(&[
-                "set-option",
-                "-t",
-                created,
-                metadata::HOST,
-                if host { "1" } else { "0" },
-            ])
-            .await
-        {
-            // Session IDs cannot follow a name reused while this command was in flight.
-            if let Err(cleanup) = self.kill_target(created).await {
-                return Err(error.context(format!(
-                    "created tmux session {created}; rollback failed: {cleanup:#}"
-                )));
-            }
-            return Err(error);
-        }
-        Ok(created.to_owned())
-    }
-
-    /// Replace the silent startup process only after the control reader is ready. The pane
-    /// identity and negotiated size survive, so its first output reaches the same reader.
-    pub async fn start_command(&self, name: &str, dir: &str, argv: &[String]) -> Result<()> {
-        #[cfg(test)]
-        if self
-            .fail_start_command
-            .swap(false, std::sync::atomic::Ordering::Relaxed)
-        {
-            bail!("injected command launch failure: secret-worker-token");
-        }
-        let target = pane_target(name);
-        let mut args = vec!["respawn-pane", "-k", "-t", &target, "-c", dir, "--"];
-        args.extend(argv.iter().map(String::as_str));
-        self.run(&args).await?;
-        Ok(())
-    }
-
-    #[cfg(test)]
-    pub(crate) fn fail_next_start_command_for_test(&self) {
-        self.fail_start_command
-            .store(true, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    /// Keep process status and terminal output until the reader records the exit.
-    /// Detaching readers on pane death wakes their control streams without a timer.
-    pub(crate) async fn retain_exit(&self, name: &str) -> Result<()> {
-        let target = pane_target(name);
-        self.run(&["set-option", "-p", "-t", &target, "remain-on-exit", "on"])
-            .await?;
-        // Session IDs survive rename; a saved name would leave the renamed
-        // pane's readers attached after process exit.
-        let id = self
-            .run(&["display-message", "-p", "-t", &target, "#{session_id}"])
-            .await?;
-        let hook = format!("detach-client -s {}", id.trim());
-        self.run(&["set-hook", "-t", &window_target(name), "pane-died", &hook])
-            .await?;
-        Ok(())
-    }
-
-    /// A live pane is distinct from a disconnected capture client.
-    pub(crate) async fn pane_exit(&self, name: &str) -> Result<Option<String>> {
-        let target = pane_target(name);
-        let value = self
-            .run(&[
-                "display-message",
-                "-p",
-                "-t",
-                &target,
-                "#{pane_dead}|#{pane_dead_status}|#{pane_dead_signal}",
-            ])
-            .await?;
-        let mut fields = value.trim().split('|');
-        match fields.next() {
-            Some("0") => return Ok(None),
-            Some("1") => {}
-            // display-message can succeed with empty fields for a missing target.
-            // Exit handling confirms absence with a checked session listing.
-            _ => bail!("tmux returned no pane status for {name}"),
-        }
-        let status = fields.next().unwrap_or("");
-        let signal = fields.next().unwrap_or("");
-        Ok(Some(format!("exit status {status}, signal {signal}")))
-    }
-
-    /// Whether a `pane_exit` reason is the program ending by itself: an exit status and
-    /// no signal. A hangup at logout or shutdown arrives as a signal.
-    /// The process exited with status 0 and no signal, as an agent the user quit does.
-    pub(crate) fn exited_cleanly(reason: &str) -> bool {
-        reason == "exit status 0, signal "
-    }
-
-    pub(crate) fn exited_by_itself(reason: &str) -> bool {
-        reason
-            .strip_prefix("exit status ")
-            .and_then(|rest| rest.split_once(", signal "))
-            .is_some_and(|(status, signal)| !status.is_empty() && signal.is_empty())
-    }
-
-    /// Follow-up input must never be consumed by a shell after an agent exits.
-    pub(crate) async fn require_agent_input(&self, name: &str) -> Result<()> {
-        let target = pane_target(name);
-        let value = self
-            .run(&[
-                "display-message",
-                "-p",
-                "-t",
-                &target,
-                "#{pane_dead}|#{pane_current_command}",
-            ])
-            .await?;
-        anyhow::ensure!(
-            agent_input_active(&value),
-            "Worker is not running an interactive agent; follow-up withheld"
-        );
-        Ok(())
-    }
-
     /// The process tmux created for pane zero. A missing pane is a live-state observation, not a
     /// successful launch, so callers keep the saved plan and report the observation as unknown.
     pub async fn pane_pid(&self, name: &str) -> Option<u32> {
@@ -563,38 +293,9 @@ impl Tmux {
         None
     }
 
-    #[cfg(test)]
-    pub(crate) fn fail_next_kill_for_test(&self) {
-        self.fail_kill
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn stall_next_attach_for_test(&self) -> tokio::sync::oneshot::Receiver<u32> {
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        *self.stalled_attach.lock().unwrap() = Some(tx);
-        rx
-    }
-
-    #[cfg(test)]
-    fn next_attach_stalls(&self) -> bool {
-        self.stalled_attach.lock().unwrap().is_some()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn fail_next_attach_for_test(&self) {
-        self.fail_attach
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-
     pub async fn kill(&self, name: &str) -> Result<()> {
         #[cfg(test)]
-        anyhow::ensure!(
-            !self
-                .fail_kill
-                .swap(false, std::sync::atomic::Ordering::SeqCst),
-            "injected tmux kill failure"
-        );
+        self.faults.take_kill()?;
         self.kill_target(&session_target(name)).await
     }
 
@@ -605,40 +306,12 @@ impl Tmux {
 
     pub async fn rename(&self, old: &str, new: &str) -> Result<()> {
         #[cfg(test)]
-        {
-            let mut controls = self.rename_test.lock().unwrap();
-            controls.calls += 1;
-            let call = controls.calls;
-            if controls.fail_call == call {
-                bail!("injected tmux rename failure on call {call}");
-            }
-        }
+        self.faults.before_rename()?;
         self.run(&["rename-session", "-t", &session_target(old), new])
             .await?;
         #[cfg(test)]
-        {
-            let pause = self.rename_test.lock().unwrap().pause.take();
-            if let Some((started, release)) = pause {
-                started.notify_one();
-                release.notified().await;
-            }
-        }
+        self.faults.after_rename().await;
         Ok(())
-    }
-
-    #[cfg(test)]
-    pub(crate) fn fail_rename_call_for_test(&self, call: usize) {
-        self.rename_test.lock().unwrap().fail_call = call;
-    }
-
-    #[cfg(test)]
-    pub(crate) fn pause_after_rename_for_test(
-        &self,
-    ) -> (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>) {
-        let started = Arc::new(tokio::sync::Notify::new());
-        let release = Arc::new(tokio::sync::Notify::new());
-        self.rename_test.lock().unwrap().pause = Some((started.clone(), release.clone()));
-        (started, release)
     }
 
     /// `-e` preserves SGR escape sequences.
@@ -692,12 +365,7 @@ impl Tmux {
     /// Return the child to keep the connection active. `kill_on_drop` terminates it with the reader task.
     fn control_attach(&self, name: &str, cols: u16, rows: u16) -> Result<(Child, std::fs::File)> {
         #[cfg(test)]
-        anyhow::ensure!(
-            !self
-                .fail_attach
-                .swap(false, std::sync::atomic::Ordering::SeqCst),
-            "injected control attach failure with secret arguments"
-        );
+        self.faults.take_attach()?;
         use nix::pty::{Winsize, openpty};
 
         let ws = Winsize {
@@ -714,11 +382,7 @@ impl Tmux {
             .args(["-C", "attach", "-t", &session_target(name)]);
         // A real child retaining the PTY exercises timeout cleanup and reaping.
         #[cfg(test)]
-        let stalled = self
-            .stalled_attach
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .take();
+        let stalled = self.faults.take_stalled_attach();
         #[cfg(test)]
         if stalled.is_some() {
             command = Command::new("sleep");
@@ -781,166 +445,6 @@ impl Tmux {
             .ok()?;
         Some(out.trim() == "1")
     }
-
-    /// `keys` are tmux key names (Enter, C-c, Up) or literal text when `literal`.
-    pub async fn send_keys(&self, name: &str, keys: &[String], literal: bool) -> Result<()> {
-        if literal {
-            // Keep text out of tmux's argv parser: even after `--`, a trailing
-            // semicolon can start another command. Do not add paste-mode markers
-            // to ordinary key input, even when the application enables them.
-            let text = keys.concat();
-            if text.is_empty() {
-                return Ok(());
-            }
-            return self.paste_buffer(name, text.as_bytes(), false).await;
-        }
-        // Validate the whole batch before sending anything. tmux recognizes
-        // trailing semicolons (including `;` and `;;`) before parsing key names.
-        if keys.iter().any(|key| key.ends_with(';')) {
-            bail!("tmux key names must not end with a semicolon");
-        }
-        let target = pane_target(name);
-        let shift_enter = if keys.iter().any(|key| key == "S-Enter") {
-            // Non-UTF-8 tmux clients sanitize embedded newlines to underscores.
-            // Use a printable separator; the key mode cannot contain a colon.
-            let mode = self
-                .run_input(
-                    name,
-                    &[
-                        "display-message",
-                        "-p",
-                        "-t",
-                        &target,
-                        "#{pane_key_mode}:#{pane_current_command}",
-                    ],
-                )
-                .await?;
-            let (mode, command) = mode
-                .trim_end_matches('\n')
-                .split_once(':')
-                .context("tmux Shift+Enter foreground metadata")?;
-            shift_enter_key(mode, command)
-        } else {
-            "S-Enter"
-        };
-        let mut args: Vec<&str> = vec!["send-keys", "-t", &target, "--"];
-        args.extend(keys.iter().map(|key| {
-            if key == "S-Enter" {
-                shift_enter
-            } else {
-                key.as_str()
-            }
-        }));
-        self.run_input(name, &args).await?;
-        Ok(())
-    }
-
-    /// `send-keys -H` is hex, so mouse reports and escape sequences reach the app
-    /// verbatim.
-    pub async fn send_bytes(&self, name: &str, bytes: &[u8]) -> Result<()> {
-        let target = pane_target(name);
-        let hexes: Vec<String> = bytes.iter().map(|b| format!("{b:02x}")).collect();
-        let mut args: Vec<&str> = vec!["send-keys", "-t", &target, "-H"];
-        args.extend(hexes.iter().map(String::as_str));
-        self.run_input(name, &args).await?;
-        Ok(())
-    }
-
-    /// Use a separate tmux buffer for each session's large payloads.
-    /// Measured with a raw-mode reader on tmux 3.7c: `send-keys -t probe:.0 -H`
-    /// delivered 996 bytes; 997 delivered none and failed with "command too long".
-    /// Load from stdin and paste in one ordered tmux command list. Paste with `-r`
-    /// to preserve newlines. Delete the buffer after use.
-    ///
-    /// Bracketed paste mode groups a large paste into one terminal event.
-    /// This prevents Codex from splitting the paste when PTY reads pause.
-    pub async fn paste_bytes(&self, name: &str, bytes: &[u8]) -> Result<()> {
-        let _perf = crate::perf::timer("input-paste-tmux");
-        self.paste_buffer(name, bytes, true).await
-    }
-
-    async fn paste_buffer(&self, name: &str, bytes: &[u8], bracketed: bool) -> Result<()> {
-        use tokio::io::AsyncWriteExt;
-
-        // tmux 3.8 escapes control bytes by default; older servers paste them raw.
-        // Query the connected server's command contract rather than the client version.
-        let verbatim = self
-            .verbatim_paste
-            .get_or_try_init(|| async {
-                let commands = self.run(&["list-commands"]).await?;
-                Ok::<bool, anyhow::Error>(paste_supports_verbatim(&commands))
-            })
-            .await?;
-        let buf = format!("slopworld-{name}");
-        let target = pane_target(name);
-        let flags: &[&str] = match (*verbatim, bracketed) {
-            (true, true) => &["-S", "-p"],
-            (true, false) => &["-S"],
-            (false, true) => &["-p"],
-            (false, false) => &[],
-        };
-        let mut paste = vec!["paste-buffer", "-d", "-r", "-b", &buf, "-t", &target];
-        paste.extend(flags);
-        // Typed text is small; larger pastes stream through stdin below.
-        if !bytes.is_empty() && bytes.len() <= CONTROL_PASTE_LIMIT {
-            let set: &[&[u8]] = &[b"set-buffer", b"-b", buf.as_bytes(), b"--", bytes];
-            let paste: Vec<&[u8]> = paste.iter().map(|arg| arg.as_bytes()).collect();
-            match self
-                .commands
-                .run(&self.socket_args(), name, &[set, &paste])
-                .await
-            {
-                commands::Delivery::Replied(result) => return result.map(drop),
-                commands::Delivery::NotSent => self.note_input_fallback(),
-            }
-        }
-        let mut child = Command::new("tmux")
-            .args(self.socket_args())
-            .args(["load-buffer", "-b", buf.as_str(), "-"])
-            .arg(";")
-            .args(&paste)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()?;
-
-        // Close stdin before waiting. tmux waits for EOF, so an open stream would block completion.
-        {
-            let mut stdin = child.stdin.take().context("load-buffer stdin")?;
-            stdin.write_all(bytes).await?;
-            stdin.shutdown().await?;
-        }
-        let out = child.wait_with_output().await?;
-        if !out.status.success() {
-            bail!(
-                "tmux paste failed: {}",
-                crate::sandbox::sanitize_diagnostic(&String::from_utf8_lossy(&out.stderr))
-            );
-        }
-        Ok(())
-    }
-}
-
-fn shift_enter_key(mode: &str, command: &str) -> &'static str {
-    match mode {
-        // Honor the format requested by an application, including an enhanced shell.
-        "Ext 1" | "Ext 2" => "S-Enter",
-        "VT10x" if crate::sandbox::is_shell_command(command) => "Enter",
-        // Legacy agents accept CSI-u without negotiating it. In particular, sandboxed
-        // agents cannot probe the host tmux socket. Keep their multiline input working.
-        // This constant is safe in tmux argv: it cannot end a command with a semicolon.
-        _ => "\x1b[13;2u",
-    }
-}
-
-fn paste_supports_verbatim(commands: &str) -> bool {
-    commands
-        .lines()
-        .find(|line| line.starts_with("paste-buffer "))
-        .is_some_and(|line| {
-            line.split_whitespace()
-                .any(|word| word.starts_with("[-") && word.contains('S'))
-        })
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -1035,9 +539,3 @@ fn parse_length_framed_field(input: &str) -> Option<(Option<String>, &str)> {
 
 #[cfg(test)]
 mod tests;
-
-fn agent_input_active(value: &str) -> bool {
-    value.trim().split_once('|').is_some_and(|(dead, command)| {
-        dead == "0" && !command.is_empty() && !crate::sandbox::is_shell_command(command)
-    })
-}

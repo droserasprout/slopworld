@@ -114,7 +114,7 @@ impl Tmux {
     pub(crate) async fn subscribe(&self, name: &str, cols: u16, rows: u16) -> Result<Subscription> {
         // A stalled test child always runs out the clock, so tests need not wait for all of it.
         #[cfg(test)]
-        let limit = if self.next_attach_stalls() {
+        let limit = if self.faults.next_attach_stalls() {
             Duration::from_secs(1)
         } else {
             ATTACH_TIMEOUT
