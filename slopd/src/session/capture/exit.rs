@@ -128,13 +128,15 @@ impl SessionRuntime {
         // A shell the user closed (`exit`, Ctrl-D) is not restored. One killed by a
         // signal, or whose pane vanished with the tmux server, comes back at start.
         let closed = shell && crate::tmux::Tmux::exited_by_itself(&reason);
+        let screen = self.exit_screen(name).await;
         // Host terminals have no private storage owner. Keep their exit reason in
         // the journal instead of creating an orphaned sandbox directory.
         let saved = if host {
             tracing::info!(session = %name, %reason, "host pane exited");
             true
         } else {
-            self.save_pane_exit(name, &session, &reason).await
+            self.save_pane_exit(name, &session, &reason, screen.as_deref())
+                .await
         };
         // Register detailed task evidence before retiring the reader or temporary
         // state. Failed task writes stay owned by runtime maintenance after cleanup.
@@ -156,7 +158,7 @@ impl SessionRuntime {
         // Errands and one-shot workers end by design; their task reports the outcome.
         // An agent the user quit (Ctrl+D, Ctrl+C) exits with status 0: not worth a notice.
         if durable && !crate::tmux::Tmux::exited_cleanly(&reason) {
-            self.notify_session_died(name, session.label.as_deref(), &reason)
+            self.notify_session_died(name, session.label.as_deref(), &reason, screen.as_deref())
                 .await;
         }
         if closed {
@@ -213,25 +215,25 @@ impl SessionRuntime {
         }
     }
 
-    async fn save_pane_exit(&self, name: &str, session: &SessionCfg, reason: &str) -> bool {
-        let captured = self
-            .tmux
-            .capture(name, 200)
-            .await
-            .ok()
-            .map(|screen| screen.lines);
-        let (run_id, screen) = {
-            let live = self.live.read().await;
-            let current = live.get(name);
-            let fallback = current.and_then(|live| live.screen.as_ref()).map(|screen| {
-                screen
-                    .lines
-                    .iter()
-                    .map(|line| line.to_string())
-                    .collect::<Vec<_>>()
-            });
-            (current.map(|live| live.run_id), captured.or(fallback))
-        };
+    /// The dead pane's last 200 lines, else the last screen the reader mirrored.
+    async fn exit_screen(&self, name: &str) -> Option<Vec<String>> {
+        if let Ok(screen) = self.tmux.capture(name, 200).await {
+            return Some(screen.lines);
+        }
+        let live = self.live.read().await;
+        live.get(name)
+            .and_then(|live| live.screen.as_ref())
+            .map(|screen| screen.lines.iter().map(|line| line.to_string()).collect())
+    }
+
+    async fn save_pane_exit(
+        &self,
+        name: &str,
+        session: &SessionCfg,
+        reason: &str,
+        screen: Option<&[String]>,
+    ) -> bool {
+        let run_id = self.live.read().await.get(name).map(|live| live.run_id);
         let record = serde_json::json!({
             "session": name,
             "task_id": session.task_id,

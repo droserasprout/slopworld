@@ -72,6 +72,53 @@ fn duration(ms: u64) -> String {
     }
 }
 
+/// Lines of the dead pane's output a notice quotes, and their total length: the body fits
+/// the client's 160-character notice.
+const DIED_TAIL_LINES: usize = 3;
+const DIED_TAIL_CHARS: usize = 120;
+
+/// `Exit status 1 · <last output lines>`. The client shows notice bodies on one line.
+fn died_body(reason: &str, screen: Option<&[String]>) -> String {
+    let reason = match reason
+        .strip_prefix("exit status ")
+        .and_then(|rest| rest.split_once(", signal "))
+    {
+        Some((_, signal)) if !signal.is_empty() => format!("Killed by signal {signal}"),
+        Some((status, _)) => format!("Exit status {status}"),
+        None => reason.to_owned(),
+    };
+    let lines: Vec<String> = screen
+        .unwrap_or_default()
+        .iter()
+        .map(|line| {
+            anstream::adapter::strip_str(line)
+                .to_string()
+                .trim()
+                .to_owned()
+        })
+        // tmux writes its own exit line into a pane that remains on exit.
+        .filter(|line| !line.is_empty() && !line.starts_with("Pane is dead ("))
+        .collect();
+    let tail = lines
+        .iter()
+        .skip(lines.len().saturating_sub(DIED_TAIL_LINES))
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(" · ");
+    if tail.is_empty() {
+        return reason;
+    }
+    let tail = match tail.char_indices().nth(DIED_TAIL_CHARS) {
+        // Keep the end: the last line is the likeliest to say what went wrong.
+        Some(_) => {
+            let skip = tail.chars().count() - (DIED_TAIL_CHARS - 1);
+            format!("…{}", tail.chars().skip(skip).collect::<String>())
+        }
+        None => tail,
+    };
+    format!("{reason} · {tail}")
+}
+
 impl SessionRuntime {
     pub(super) async fn raise_session_notice(&self, notice: SessionNotice) {
         let draft = match notice {
@@ -113,8 +160,15 @@ impl SessionRuntime {
         self.notify(draft).await;
     }
 
-    /// An agent's process ended without a stop request.
-    pub(super) async fn notify_session_died(&self, name: &str, label: Option<&str>, reason: &str) {
+    /// An agent's process ended without a stop request. `screen` is the dead pane's last
+    /// capture: its final lines usually say why.
+    pub(super) async fn notify_session_died(
+        &self,
+        name: &str,
+        label: Option<&str>,
+        reason: &str,
+        screen: Option<&[String]>,
+    ) {
         let label = label
             .map(str::trim)
             .filter(|label| !label.is_empty())
@@ -123,7 +177,7 @@ impl SessionRuntime {
             kind: NotificationKind::SessionDied,
             session: name.to_owned(),
             title: format!("{label} exited"),
-            body: reason.to_owned(),
+            body: died_body(reason, screen),
             task_id: String::new(),
         })
         .await;

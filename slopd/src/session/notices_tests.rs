@@ -56,3 +56,42 @@ fn durations_read_at_a_glance() {
     assert_eq!(duration(130_000), "2m 10s");
     assert_eq!(duration(3_900_000), "1h 5m");
 }
+
+#[test]
+fn a_died_notice_quotes_the_last_output_lines_without_styles_or_the_tmux_dead_line() {
+    let screen: Vec<String> = [
+        "\u{1b}[1mStarting\u{1b}[0m",
+        "",
+        "first",
+        "\u{1b}[31mError: API key expired\u{1b}[0m",
+        "  see https://example.invalid/help  ",
+        "",
+        "Pane is dead (status 1, Fri Dec 11 19:00:28 2026)",
+    ]
+    .map(String::from)
+    .into();
+    assert_eq!(
+        died_body("exit status 1, signal ", Some(&screen)),
+        "Exit status 1 · first · Error: API key expired · see https://example.invalid/help"
+    );
+    assert_eq!(
+        died_body("exit status , signal 9", None),
+        "Killed by signal 9"
+    );
+    assert_eq!(
+        died_body("pane disappeared; exit status unknown", Some(&[])),
+        "pane disappeared; exit status unknown"
+    );
+}
+
+#[test]
+fn a_died_notice_keeps_the_end_of_long_output() {
+    let screen = vec!["x".repeat(500), "the reason".into()];
+    let body = died_body("exit status 2, signal ", Some(&screen));
+    assert!(body.starts_with("Exit status 2 · …x"));
+    assert!(body.ends_with("x · the reason"));
+    assert_eq!(
+        body.chars().count(),
+        "Exit status 2 · ".chars().count() + DIED_TAIL_CHARS
+    );
+}
