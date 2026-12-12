@@ -269,8 +269,7 @@ fn records_without_explicit_authority_are_rejected() {
 
 #[test]
 fn identity_namespace_retains_task_participants_after_terminal_transition() {
-    let path = std::env::temp_dir().join(format!("slopd-task-identities-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&path).unwrap();
+    let path = crate::test_support::fixture("task-identities");
     let mut tasks = Tasks::load(&path.join("config.toml")).unwrap();
     let task = tasks
         .create_owned(
@@ -298,5 +297,4 @@ fn identity_namespace_retains_task_participants_after_terminal_transition() {
     let ids = tasks.participant_identities();
     assert!(ids.contains("1111111111111111"));
     assert!(ids.contains("2222222222222222"));
-    std::fs::remove_dir_all(&path).unwrap();
 }

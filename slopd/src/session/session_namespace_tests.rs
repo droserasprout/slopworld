@@ -33,11 +33,7 @@ impl CollisionFixture {
         );
         let manager = crate::session::test_manager_with_socket(
             Config {
-                projects: vec![ProjectCfg {
-                    name: "repo".into(),
-                    dir: "/tmp".into(),
-                    ..Default::default()
-                }],
+                projects: vec![ProjectCfg::at("repo", "/tmp")],
                 host_terminals: if saved_host {
                     vec![HostTerminalCfg {
                         name: "reserved".into(),

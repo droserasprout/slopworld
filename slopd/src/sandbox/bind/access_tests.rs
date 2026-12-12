@@ -137,21 +137,9 @@ fn missing_paths_are_dropped() {
 fn other_projects_are_hidden_but_not_the_agents_own_directory() {
     let t = tree();
     let own = t.0.join("project");
-    let main = ProjectCfg {
-        name: "main".into(),
-        dir: t.0.to_string_lossy().into_owned(),
-        ..Default::default()
-    };
-    let other = ProjectCfg {
-        name: "other".into(),
-        dir: t.0.join("home").to_string_lossy().into_owned(),
-        ..Default::default()
-    };
-    let inside = ProjectCfg {
-        name: "inside".into(),
-        dir: own.join("nested").to_string_lossy().into_owned(),
-        ..Default::default()
-    };
+    let main = ProjectCfg::at("main", t.0.to_string_lossy().into_owned());
+    let other = ProjectCfg::at("other", t.0.join("home").to_string_lossy().into_owned());
+    let inside = ProjectCfg::at("inside", own.join("nested").to_string_lossy().into_owned());
     let cfg = Config {
         projects: vec![main, other, inside],
         ..Default::default()

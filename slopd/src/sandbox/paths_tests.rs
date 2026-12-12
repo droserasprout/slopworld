@@ -222,7 +222,6 @@ fn preset_validation_covers_private_seed_skip_and_shared_paths() {
     p.skip = vec![root.join("outside").to_string_lossy().into_owned()];
     let error = validate_preset(&p, &table).unwrap_err().to_string();
     assert!(error.contains("skip path"), "{error}");
-
     drop(std::fs::remove_dir_all(&root));
 }
 
@@ -369,8 +368,7 @@ fn shipped_presets_pass_the_central_validator() {
 #[test]
 fn unresolved_symlinks_and_lookup_errors_fail_closed() {
     use std::os::unix::fs::symlink;
-    let root = std::env::temp_dir().join(format!("slopd-safety-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::fixture("safety");
     let looped = root.join("loop");
     symlink(&looped, &looped).unwrap();
     let dangling = root.join("dangling");
@@ -380,17 +378,14 @@ fn unresolved_symlinks_and_lookup_errors_fail_closed() {
         assert!(refused(&path.to_string_lossy()).is_some());
         assert!(overlaps(&path.to_string_lossy(), "/usr"));
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[cfg(unix)]
 #[test]
 fn missing_suffix_parent_traversal_rechecks_existing_aliases() {
-    let root = std::env::temp_dir().join(format!("slopd-safety-parent-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::fixture("safety-parent");
     std::os::unix::fs::symlink(dirs::home_dir().unwrap(), root.join("home")).unwrap();
     assert!(refused(&root.join("missing/../home").to_string_lossy()).is_some());
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

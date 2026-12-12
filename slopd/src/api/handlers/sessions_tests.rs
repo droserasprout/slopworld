@@ -215,11 +215,10 @@ async fn label_updates_require_write_access_and_preserve_state_on_invalid_input(
 async fn creating_sessions_is_root_only_and_duplicate_failure_keeps_existing_configuration() {
     let directory = super::super::tests::fixture("session-create");
     let manager = crate::application::test_application(Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: directory.to_string_lossy().into_owned(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at(
+            "repo",
+            directory.to_string_lossy().into_owned(),
+        )],
         ..Default::default()
     });
     let request = || {
@@ -357,10 +356,7 @@ async fn lifecycle_permission_covers_starting_an_own_worker_like_resume() {
 #[tokio::test]
 async fn configured_session_stop_obeys_read_and_write_grants() {
     let manager = crate::application::test_application(Config {
-        sessions: vec![crate::config::SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        }],
+        sessions: vec![crate::config::SessionCfg::named("agent")],
         ..Default::default()
     });
     for level in [Level::Ro, Level::Rw] {
@@ -386,22 +382,10 @@ async fn replacing_session_configuration_is_root_only_and_root_can_change_sandbo
     std::fs::create_dir_all(&directory).unwrap();
     let manager = crate::application::test_application(Config {
         projects: vec![
-            ProjectCfg {
-                name: "repo".into(),
-                dir: directory.to_string_lossy().into_owned(),
-                ..Default::default()
-            },
-            ProjectCfg {
-                name: "other".into(),
-                dir: directory.to_string_lossy().into_owned(),
-                ..Default::default()
-            },
+            ProjectCfg::at("repo", directory.to_string_lossy().into_owned()),
+            ProjectCfg::at("other", directory.to_string_lossy().into_owned()),
         ],
-        sessions: vec![crate::config::SessionCfg {
-            name: "agent".into(),
-            project: "repo".into(),
-            ..Default::default()
-        }],
+        sessions: vec![crate::config::SessionCfg::named("agent").in_project("repo")],
         ..Default::default()
     });
     let replacement = crate::config::SessionCfg {

@@ -173,10 +173,7 @@ fn free_name_counts_up_past_config_live_and_host_tables() {
 
     assert_eq!(free_name(&live, &cfg, &[], "review-diff"), "review-diff");
 
-    cfg.sessions.push(SessionCfg {
-        name: "review-diff".into(),
-        ..Default::default()
-    });
+    cfg.sessions.push(SessionCfg::named("review-diff"));
     assert_eq!(free_name(&live, &cfg, &[], "review-diff"), "review-diff-2");
 
     live.insert("review-diff-2".into(), placeholder());
@@ -201,10 +198,7 @@ fn temp_project_names_dodge_both_tables() {
 
     assert_eq!(free_project_name(&cfg, &temp, "review-diff"), "review-diff");
 
-    cfg.projects.push(ProjectCfg {
-        name: "review-diff".into(),
-        ..Default::default()
-    });
+    cfg.projects.push(ProjectCfg::named("review-diff"));
     assert_eq!(
         free_project_name(&cfg, &temp, "review-diff"),
         "review-diff-2"
@@ -298,11 +292,7 @@ fn input_tracing_preserves_merging_and_each_request_identity() {
 
 #[test]
 fn new_live_starts_as_a_boot_placeholder() {
-    let cfg = SessionCfg {
-        name: "agent".into(),
-        project: "project".into(),
-        ..Default::default()
-    };
+    let cfg = SessionCfg::named("agent").in_project("project");
     let live = Live::new(cfg.clone());
 
     assert_eq!(live.cfg.name, cfg.name);

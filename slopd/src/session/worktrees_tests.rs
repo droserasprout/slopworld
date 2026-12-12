@@ -9,12 +9,7 @@ const PROJECT: &str = "2222222222222222";
 async fn indexed_config_validation_keeps_worktree_ownership_and_running_move_checks() {
     let socket = crate::test_support::TmuxSocket::new();
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
-    let project = ProjectCfg {
-        name: "repo".into(),
-        id: crate::storage_id::draft_identity(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("repo", "/tmp").with_id(crate::storage_id::draft_identity());
     let old = Config {
         projects: vec![project.clone()],
         sessions: vec![SessionCfg {
@@ -41,18 +36,7 @@ async fn indexed_config_validation_keeps_worktree_ownership_and_running_move_che
     new.sessions[0].worktree = TREE.into();
     manager.validate_worktree_config(&old, &new).await.unwrap();
 
-    manager
-        .tmux
-        .spawn(
-            "worker",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "60".into()],
-            false,
-        )
-        .await
-        .unwrap();
+    manager.tmux.spawn_sleeping("worker", "60").await.unwrap();
     let error = manager
         .validate_worktree_config(&old, &new)
         .await
@@ -117,8 +101,7 @@ async fn view_index_ignores_external_record_edits() {
 #[tokio::test]
 async fn explicit_action_scope_checks_registration_readiness_and_checkout_path() {
     use crate::config::ProjectCfg;
-    let root = std::env::temp_dir().join(format!("slopd-action-scope-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::fixture("action-scope");
     let main = root.join("main");
     std::fs::create_dir(&main).unwrap();
     assert!(
@@ -133,17 +116,7 @@ async fn explicit_action_scope_checks_registration_readiness_and_checkout_path()
         crate::test_support::git()
             .arg("-C")
             .arg(&main)
-            .args([
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.invalid",
-                "commit",
-                "-q",
-                "--allow-empty",
-                "-m",
-                "initial"
-            ])
+            .args(["commit", "-q", "--allow-empty", "-m", "initial"])
             .status()
             .unwrap()
             .success()
@@ -162,12 +135,7 @@ async fn explicit_action_scope_checks_registration_readiness_and_checkout_path()
             .success()
     );
     let manager = crate::session::test_manager(Config {
-        projects: vec![ProjectCfg {
-            id: PROJECT.into(),
-            name: "p".into(),
-            dir: main.to_string_lossy().into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("p", main.to_string_lossy()).with_id(PROJECT)],
         ..Default::default()
     });
     let store = Store {
@@ -184,7 +152,6 @@ async fn explicit_action_scope_checks_registration_readiness_and_checkout_path()
     manager.save_worktrees(&store).await.unwrap();
     let file = tree.join("file").to_string_lossy().into_owned();
     assert_action_scope_rules(&manager, &root, &main, &tree, &file, store).await;
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 async fn assert_action_scope_rules(
@@ -290,12 +257,7 @@ async fn assert_action_scope_rules(
 
 #[tokio::test]
 async fn failed_removal_intent_preserves_external_checkout_and_catalog() {
-    let project = ProjectCfg {
-        name: "repo".into(),
-        id: crate::storage_id::draft_identity(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("repo", "/tmp").with_id(crate::storage_id::draft_identity());
     let manager = crate::session::test_manager(Config {
         projects: vec![project.clone()],
         ..Default::default()

@@ -5,10 +5,7 @@ use crate::session::test_manager;
 async fn config_sync_upserts_agents_and_only_valid_host_terminals() {
     let manager = test_manager(Config::default());
     let cfg = Config {
-        sessions: vec![SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        }],
+        sessions: vec![SessionCfg::named("agent")],
         host_terminals: vec![
             HostTerminalCfg {
                 name: "bad name".into(),

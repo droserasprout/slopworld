@@ -57,8 +57,7 @@ fn template_store_rejects_duplicate_names() {
 
 #[tokio::test]
 async fn template_store_round_trips_preset_names() {
-    let root = std::env::temp_dir().join(format!("slopd-template-store-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::fixture("template-store");
     let path = root.join("agent_templates");
     let mut saved = template();
     saved.defaults.sandbox = vec!["claude".into()];
@@ -71,16 +70,11 @@ async fn template_store_round_trips_preset_names() {
     assert!(loaded.version > 0);
     assert_eq!(loaded.defaults.sandbox, ["claude"]);
     assert_eq!(loaded.defaults.command.as_deref(), Some("bash"));
-    drop(std::fs::remove_dir_all(root));
 }
 
 #[tokio::test]
 async fn version_cursor_survives_reload_and_delete_recreate() {
-    let root = std::env::temp_dir().join(format!(
-        "slopd-template-version-store-{}",
-        uuid::Uuid::new_v4()
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::fixture("template-version-store");
     let path = root.join("agent_templates");
     let mut store = AgentTemplateStore::default();
     let first = store.create(template()).unwrap();
@@ -93,7 +87,6 @@ async fn version_cursor_survives_reload_and_delete_recreate() {
     let mut recreated_store = AgentTemplateStore::load(&path).await.unwrap();
     let recreated = recreated_store.create(template()).unwrap();
     assert!(recreated.version > first.version);
-    drop(std::fs::remove_dir_all(root));
 }
 
 #[test]
@@ -112,8 +105,7 @@ fn version_tokens_stay_exact_in_json_clients() {
 
 #[tokio::test]
 async fn edits_survive_restart_and_rejected_renames_preserve_both_definitions() {
-    let root = std::env::temp_dir().join(format!("slopd-template-edit-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::fixture("template-edit");
     let path = root.join("agent_templates");
     let mut store = AgentTemplateStore::default();
     let original = store.create(template()).unwrap();
@@ -150,7 +142,6 @@ async fn edits_survive_restart_and_rejected_renames_preserve_both_definitions() 
     store.save(&path).await.unwrap();
     let store = AgentTemplateStore::load(&path).await.unwrap();
     assert_eq!(store.get("renamed").unwrap().version, renamed.version);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -225,11 +216,7 @@ async fn generation_index_rejects_retired_uuid_identity() {
 
 #[tokio::test]
 async fn uncommitted_catalog_files_are_not_loaded() {
-    let root = std::env::temp_dir().join(format!(
-        "slopd-template-uncommitted-{}",
-        uuid::Uuid::new_v4()
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::fixture("template-uncommitted");
     let definition = template();
     std::fs::write(
         root.join(format!("{}.toml", definition.name)),
@@ -245,7 +232,6 @@ async fn uncommitted_catalog_files_are_not_loaded() {
     );
     std::fs::write(root.join(".index.toml"), "next_version=1\n").unwrap();
     AgentTemplateStore::load(&root).await.unwrap_err();
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

@@ -72,44 +72,10 @@ async fn a_pure_rename_keeps_zero_line_counts() {
         .await
         .unwrap();
 
-    let init = crate::test_support::async_git()
-        .args(["init", "-q"])
-        .current_dir(&dir)
-        .status()
-        .await
-        .unwrap();
-    assert!(init.success());
-    let add = crate::test_support::async_git()
-        .args(["add", "old.txt"])
-        .current_dir(&dir)
-        .status()
-        .await
-        .unwrap();
-    assert!(add.success());
-    let commit = crate::test_support::async_git()
-        .args([
-            "-c",
-            "user.name=slopd-test",
-            "-c",
-            "user.email=slopd-test@example.invalid",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-qm",
-            "initial",
-        ])
-        .current_dir(&dir)
-        .status()
-        .await
-        .unwrap();
-    assert!(commit.success());
-    let rename = crate::test_support::async_git()
-        .args(["mv", "old.txt", "new.txt"])
-        .current_dir(&dir)
-        .status()
-        .await
-        .unwrap();
-    assert!(rename.success());
+    crate::test_support::run_git(&dir, &["init", "-q"]);
+    crate::test_support::run_git(&dir, &["add", "old.txt"]);
+    crate::test_support::run_git(&dir, &["commit", "-qm", "initial"]);
+    crate::test_support::run_git(&dir, &["mv", "old.txt", "new.txt"]);
 
     let answer = status(&dir).await.unwrap().unwrap();
     assert_eq!(answer.added, 0);
@@ -121,7 +87,6 @@ async fn a_pure_rename_keeps_zero_line_counts() {
     assert_eq!(change.status, "R ");
     assert_eq!(change.added, Some(0));
     assert_eq!(change.deleted, Some(0));
-
     tokio::fs::remove_dir_all(&dir).await.unwrap();
 }
 
@@ -157,8 +122,7 @@ async fn reading_the_status_does_not_write_the_index() {
 
 #[tokio::test]
 async fn a_directory_that_is_no_repository_is_not_an_error() {
-    let dir = std::env::temp_dir().join(format!("slopd-git-none-{}", uuid::Uuid::new_v4()));
-    tokio::fs::create_dir_all(&dir).await.unwrap();
+    let dir = crate::test_support::fixture("git-none");
     let probe = crate::test_support::async_git()
         .args(["rev-parse", "--show-toplevel"])
         .current_dir(&dir)
@@ -167,39 +131,29 @@ async fn a_directory_that_is_no_repository_is_not_an_error() {
         .unwrap();
     assert!(!probe.status.success(), "fixture is inside a repository");
     assert!(status(&dir).await.unwrap().is_none());
-    tokio::fs::remove_dir_all(&dir).await.unwrap();
 }
 
 #[tokio::test]
 async fn repository_root_keeps_trailing_spaces() {
     let dir = std::env::temp_dir().join(format!("slopd-git-root-{}  ", uuid::Uuid::new_v4()));
     tokio::fs::create_dir_all(&dir).await.unwrap();
-    let init = crate::test_support::async_git()
-        .args(["init", "-q"])
-        .current_dir(&dir)
-        .status()
-        .await
-        .unwrap();
-    assert!(init.success());
+    crate::test_support::run_git(&dir, &["init", "-q"]);
     assert_eq!(toplevel(&dir).await.unwrap(), Some(dir.clone()));
     tokio::fs::remove_dir_all(&dir).await.unwrap();
 }
 
 #[tokio::test]
 async fn broken_repository_root_is_an_error() {
-    let dir = std::env::temp_dir().join(format!("slopd-git-broken-{}", uuid::Uuid::new_v4()));
-    tokio::fs::create_dir_all(&dir).await.unwrap();
+    let dir = crate::test_support::fixture("git-broken");
     tokio::fs::write(dir.join(".git"), "gitdir: missing-directory\n")
         .await
         .unwrap();
     toplevel(&dir).await.unwrap_err();
-    tokio::fs::remove_dir_all(&dir).await.unwrap();
 }
 
 #[tokio::test]
 async fn failed_file_count_marks_numstat_incomplete() {
-    let dir = std::env::temp_dir().join(format!("slopd-git-count-{}", uuid::Uuid::new_v4()));
-    tokio::fs::create_dir_all(&dir).await.unwrap();
+    let dir = crate::test_support::fixture("git-count");
     let counts = numstat(
         &dir,
         &[StatusRow {
@@ -211,7 +165,6 @@ async fn failed_file_count_marks_numstat_incomplete() {
     .await;
     assert!(!counts.complete);
     assert!(counts.by_path.is_empty());
-    tokio::fs::remove_dir_all(&dir).await.unwrap();
 }
 
 #[tokio::test]
@@ -232,22 +185,9 @@ async fn an_untracked_directory_reports_its_files() {
         .await
         .unwrap();
 
-    let init = crate::test_support::async_git()
-        .arg("init")
-        .arg("-q")
-        .current_dir(&dir)
-        .status()
-        .await
-        .unwrap();
-    assert!(init.success());
+    crate::test_support::run_git(&dir, &["init", "-q"]);
 
-    let add = crate::test_support::async_git()
-        .args(["add", "staged.txt"])
-        .current_dir(&dir)
-        .status()
-        .await
-        .unwrap();
-    assert!(add.success());
+    crate::test_support::run_git(&dir, &["add", "staged.txt"]);
     tokio::fs::write(dir.join("staged.txt"), "before\nafter\n")
         .await
         .unwrap();
@@ -297,7 +237,6 @@ async fn an_untracked_directory_reports_its_files() {
     assert_eq!(staged.deleted, Some(0));
     assert_eq!(answer.added, 5);
     assert_eq!(answer.deleted, 0);
-
     tokio::fs::remove_dir_all(&dir).await.unwrap();
 }
 
@@ -309,49 +248,14 @@ async fn a_nested_repository_does_not_add_its_worktree_to_the_parent() {
     tokio::fs::create_dir_all(&nested).await.unwrap();
 
     for path in [&dir, &nested] {
-        let init = crate::test_support::async_git()
-            .args(["init", "-q"])
-            .current_dir(path)
-            .status()
-            .await
-            .unwrap();
-        assert!(init.success());
+        crate::test_support::run_git(path, &["init", "-q"]);
     }
 
     tokio::fs::write(nested.join("tracked.txt"), "before\n")
         .await
         .unwrap();
-    let commit = crate::test_support::async_git()
-        .args([
-            "-c",
-            "user.name=slopd-test",
-            "-c",
-            "user.email=slopd-test@example.invalid",
-            "add",
-            "tracked.txt",
-        ])
-        .current_dir(&nested)
-        .status()
-        .await
-        .unwrap();
-    assert!(commit.success());
-    let commit = crate::test_support::async_git()
-        .args([
-            "-c",
-            "user.name=slopd-test",
-            "-c",
-            "user.email=slopd-test@example.invalid",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-qm",
-            "initial",
-        ])
-        .current_dir(&nested)
-        .status()
-        .await
-        .unwrap();
-    assert!(commit.success());
+    crate::test_support::run_git(&nested, &["add", "tracked.txt"]);
+    crate::test_support::run_git(&nested, &["commit", "-qm", "initial"]);
     tokio::fs::write(nested.join("tracked.txt"), "before\nafter\n")
         .await
         .unwrap();
@@ -369,7 +273,6 @@ async fn a_nested_repository_does_not_add_its_worktree_to_the_parent() {
     assert_eq!(answer.changes.len(), 1);
     assert_eq!(answer.changes[0].path, "nested");
     assert_eq!(answer.changes[0].status, "A ");
-
     tokio::fs::remove_dir_all(&dir).await.unwrap();
 }
 
@@ -382,13 +285,7 @@ async fn an_untracked_nested_repository_stays_a_boundary_row() {
     tokio::fs::create_dir_all(&nested).await.unwrap();
 
     for path in [&dir, &nested] {
-        let init = crate::test_support::async_git()
-            .args(["init", "-q"])
-            .current_dir(path)
-            .status()
-            .await
-            .unwrap();
-        assert!(init.success());
+        crate::test_support::run_git(path, &["init", "-q"]);
     }
     tokio::fs::write(nested.join("inside.txt"), "nested\n")
         .await
@@ -407,7 +304,6 @@ async fn an_untracked_nested_repository_stays_a_boundary_row() {
             .iter()
             .any(|change| change.path == "outer/nested/inside.txt")
     );
-
     tokio::fs::remove_dir_all(&dir).await.unwrap();
 }
 
@@ -431,24 +327,12 @@ async fn repository_helpers_cannot_execute_git_config_during_status_or_counts() 
 
 async fn seed_repository_with_git_helpers(dir: &Path, marker: &Path) {
     tokio::fs::create_dir_all(dir).await.unwrap();
-    let init = crate::test_support::async_git()
-        .args(["init", "-q"])
-        .current_dir(dir)
-        .status()
-        .await
-        .unwrap();
-    assert!(init.success());
+    crate::test_support::run_git(dir, &["init", "-q"]);
     for (key, value) in [
         ("user.name", "slopd-test"),
         ("user.email", "slopd-test@example.invalid"),
     ] {
-        let configured = crate::test_support::async_git()
-            .args(["config", key, value])
-            .current_dir(dir)
-            .status()
-            .await
-            .unwrap();
-        assert!(configured.success());
+        crate::test_support::run_git(dir, &["config", key, value]);
     }
     tokio::fs::write(dir.join("tracked.txt"), "before\n")
         .await
@@ -456,20 +340,11 @@ async fn seed_repository_with_git_helpers(dir: &Path, marker: &Path) {
     tokio::fs::write(dir.join(".gitattributes"), "* diff=marker\n")
         .await
         .unwrap();
-    let add = crate::test_support::async_git()
-        .args(["add", "."])
-        .current_dir(dir)
-        .status()
-        .await
-        .unwrap();
-    assert!(add.success());
-    let commit = crate::test_support::async_git()
-        .args(["-c", "commit.gpgsign=false", "commit", "-qm", "initial"])
-        .current_dir(dir)
-        .status()
-        .await
-        .unwrap();
-    assert!(commit.success());
+    crate::test_support::run_git(dir, &["add", "."]);
+    crate::test_support::run_git(
+        dir,
+        &["-c", "commit.gpgsign=false", "commit", "-qm", "initial"],
+    );
 
     for (key, value) in [
         ("core.fsmonitor", format!("touch {}", marker.display())),
@@ -479,13 +354,7 @@ async fn seed_repository_with_git_helpers(dir: &Path, marker: &Path) {
             format!("touch {}", marker.display()),
         ),
     ] {
-        let configured = crate::test_support::async_git()
-            .args(["config", key, &value])
-            .current_dir(dir)
-            .status()
-            .await
-            .unwrap();
-        assert!(configured.success());
+        crate::test_support::run_git(dir, &["config", key, &value]);
     }
     tokio::fs::write(dir.join("tracked.txt"), "before\nafter\n")
         .await
@@ -493,13 +362,7 @@ async fn seed_repository_with_git_helpers(dir: &Path, marker: &Path) {
     tokio::fs::write(dir.join("staged.txt"), "staged\n")
         .await
         .unwrap();
-    let add = crate::test_support::async_git()
-        .args(["-c", "core.fsmonitor=false", "add", "staged.txt"])
-        .current_dir(dir)
-        .status()
-        .await
-        .unwrap();
-    assert!(add.success());
+    crate::test_support::run_git(dir, &["-c", "core.fsmonitor=false", "add", "staged.txt"]);
     drop(tokio::fs::remove_file(marker).await);
 }
 
@@ -527,37 +390,22 @@ async fn assert_configured_repository_status(dir: &Path, marker: &Path) {
 
 async fn seed_unborn_repository_with_git_helper(dir: &Path, marker: &Path) {
     tokio::fs::create_dir_all(dir).await.unwrap();
-    let init = crate::test_support::async_git()
-        .args(["init", "-q"])
-        .current_dir(dir)
-        .status()
-        .await
-        .unwrap();
-    assert!(init.success());
-    let configured = crate::test_support::async_git()
-        .args([
+    crate::test_support::run_git(dir, &["init", "-q"]);
+    crate::test_support::run_git(
+        dir,
+        &[
             "config",
             "core.fsmonitor",
             &format!("touch {}", marker.display()),
-        ])
-        .current_dir(dir)
-        .status()
-        .await
-        .unwrap();
-    assert!(configured.success());
+        ],
+    );
     tokio::fs::write(dir.join("staged.txt"), "staged\n")
         .await
         .unwrap();
     tokio::fs::write(dir.join("untracked.txt"), "untracked\n")
         .await
         .unwrap();
-    let add = crate::test_support::async_git()
-        .args(["-c", "core.fsmonitor=false", "add", "staged.txt"])
-        .current_dir(dir)
-        .status()
-        .await
-        .unwrap();
-    assert!(add.success());
+    crate::test_support::run_git(dir, &["-c", "core.fsmonitor=false", "add", "staged.txt"]);
     drop(tokio::fs::remove_file(marker).await);
 }
 
@@ -595,17 +443,7 @@ async fn clean_and_process_filters_cannot_spawn_during_inspection() {
             std::fs::write(dir.join("tracked"), "before\n").unwrap();
             git(&["add", "tracked"]);
             if !unborn {
-                git(&[
-                    "-c",
-                    "user.name=test",
-                    "-c",
-                    "user.email=test@example.invalid",
-                    "-c",
-                    "commit.gpgsign=false",
-                    "commit",
-                    "-qm",
-                    "initial",
-                ]);
+                git(&["commit", "-qm", "initial"]);
                 std::fs::write(dir.join("staged"), "staged\n").unwrap();
                 git(&["add", "staged"]);
                 std::fs::write(dir.join("tracked"), "before\nafter\n").unwrap();
@@ -636,13 +474,7 @@ async fn a_large_status_reports_capped_rows_without_counts() {
     drop(tokio::fs::remove_dir_all(&dir).await);
     tokio::fs::create_dir_all(&dir).await.unwrap();
 
-    let init = crate::test_support::async_git()
-        .args(["init", "-q"])
-        .current_dir(&dir)
-        .status()
-        .await
-        .unwrap();
-    assert!(init.success());
+    crate::test_support::run_git(&dir, &["init", "-q"]);
 
     for n in 0..=LIMIT {
         tokio::fs::write(dir.join(format!("file-{n:04}.txt")), "one\n")
@@ -657,7 +489,6 @@ async fn a_large_status_reports_capped_rows_without_counts() {
     assert_eq!(answer.added, 0);
     assert_eq!(answer.deleted, 0);
     assert!(!answer.counts_complete);
-
     tokio::fs::remove_dir_all(&dir).await.unwrap();
 }
 
@@ -705,18 +536,7 @@ async fn expanding_an_untracked_directory_does_not_repeat_tracked_rows() {
     };
     git(&["init", "-q"]).await;
     git(&["add", "views/old.txt"]).await;
-    git(&[
-        "-c",
-        "user.name=slopd-test",
-        "-c",
-        "user.email=slopd-test@example.invalid",
-        "-c",
-        "commit.gpgsign=false",
-        "commit",
-        "-qm",
-        "initial",
-    ])
-    .await;
+    git(&["commit", "-qm", "initial"]).await;
     // A staged deletion beside untracked files: the summary reports `?? views/`.
     git(&["rm", "-q", "views/old.txt"]).await;
 
@@ -729,6 +549,5 @@ async fn expanding_an_untracked_directory_does_not_repeat_tracked_rows() {
     assert_eq!(paths, [("??", "views/kept.txt"), ("D ", "views/old.txt")]);
     assert_eq!(answer.changed, 2);
     assert!(answer.counts_complete);
-
     tokio::fs::remove_dir_all(&dir).await.unwrap();
 }

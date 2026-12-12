@@ -4,16 +4,8 @@ use crate::config::{Config, ProjectCfg, SessionCfg};
 
 fn fixture() -> (Arc<SessionRuntime>, HostRecords) {
     let manager = crate::session::test_manager(Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
-        sessions: vec![SessionCfg {
-            name: "agent".into(),
-            project: "repo".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
+        sessions: vec![SessionCfg::named("agent").in_project("repo")],
         ..Default::default()
     });
     let records = HostRecords::new(manager.workspace.clone(), manager.config_authority.clone());

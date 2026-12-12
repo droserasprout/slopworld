@@ -5,16 +5,7 @@ async fn worker_metadata_distinguishes_an_absent_marker_from_a_failed_query() {
     let socket = crate::test_support::TmuxSocket::new();
     let tmux = Tmux::new(&socket.path);
     tmux.worker_metadata("missing").await.unwrap_err();
-    tmux.spawn(
-        "plain",
-        "/tmp",
-        80,
-        24,
-        &["sleep".into(), "60".into()],
-        false,
-    )
-    .await
-    .unwrap();
+    tmux.spawn_sleeping("plain", "60").await.unwrap();
     for _ in 0..2 {
         assert!(tmux.worker_metadata("plain").await.unwrap().is_none());
     }
@@ -24,16 +15,7 @@ async fn worker_metadata_distinguishes_an_absent_marker_from_a_failed_query() {
 async fn worker_metadata_keeps_missing_optional_fields_absent_and_normalizes_values() {
     let socket = crate::test_support::TmuxSocket::new();
     let tmux = Tmux::new(&socket.path);
-    tmux.spawn(
-        "worker",
-        "/tmp",
-        80,
-        24,
-        &["sleep".into(), "60".into()],
-        false,
-    )
-    .await
-    .unwrap();
+    tmux.spawn_sleeping("worker", "60").await.unwrap();
     tmux.set_worker_metadata("worker", " parent ", " task ", true, " 1111111111114111 ")
         .await
         .unwrap();
@@ -59,16 +41,7 @@ async fn worker_metadata_keeps_missing_optional_fields_absent_and_normalizes_val
 async fn identified_worker_with_missing_relationship_cannot_fall_back_to_another_role() {
     let socket = crate::test_support::TmuxSocket::new();
     let tmux = Tmux::new(&socket.path);
-    tmux.spawn(
-        "worker",
-        "/tmp",
-        80,
-        24,
-        &["sleep".into(), "60".into()],
-        false,
-    )
-    .await
-    .unwrap();
+    tmux.spawn_sleeping("worker", "60").await.unwrap();
     for option in [WORKER_PARENT, WORKER_TASK] {
         tmux.set_worker_metadata("worker", "parent", "task", true, "1111111111114111")
             .await
@@ -90,16 +63,7 @@ async fn identified_worker_with_missing_relationship_cannot_fall_back_to_another
 async fn worker_configuration_metadata_round_trips_without_credentials() {
     let socket = crate::test_support::TmuxSocket::new();
     let tmux = Tmux::new(&socket.path);
-    tmux.spawn(
-        "worker",
-        "/tmp",
-        80,
-        24,
-        &["sleep".into(), "60".into()],
-        false,
-    )
-    .await
-    .unwrap();
+    tmux.spawn_sleeping("worker", "60").await.unwrap();
     let session = crate::config::SessionCfg {
         name: "worker".into(),
         command: "own-command".into(),

@@ -12,18 +12,7 @@ pub(super) fn repo() -> PathBuf {
         .unwrap();
     assert!(status.success());
     std::fs::write(path.join("file"), "base\n").unwrap();
-    for args in [
-        vec!["add", "."],
-        vec![
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.invalid",
-            "commit",
-            "-qm",
-            "initial",
-        ],
-    ] {
+    for args in [vec!["add", "."], vec!["commit", "-qm", "initial"]] {
         assert!(
             crate::test_support::git()
                 .arg("-C")
@@ -178,15 +167,7 @@ fn commit_large_index(root: &Path) {
         crate::test_support::git()
             .arg("-C")
             .arg(root)
-            .args([
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.invalid",
-                "commit",
-                "-qm",
-                "large index"
-            ])
+            .args(["commit", "-qm", "large index"])
             .status()
             .unwrap()
             .success()
@@ -299,11 +280,7 @@ async fn primary_git_metadata_rejects_gitfiles_including_replaced_normal_checkou
     allocate(&foreign, &victim, "victim", "HEAD").await.unwrap();
     let cfg = Config::default();
     let session = metadata_test_session();
-    let primary = ProjectCfg {
-        name: "repo".into(),
-        dir: root.to_string_lossy().into_owned(),
-        ..Default::default()
-    };
+    let primary = ProjectCfg::at("repo", root.to_string_lossy().into_owned());
     // A normal primary still builds a launch, before its writable .git is replaced.
     let resolved = resolution::resolve(&Store::default(), &primary, "main")
         .await
@@ -351,12 +328,7 @@ async fn registered_git_metadata_revalidates_gitdir_and_common_at_mount_construc
     let repository = root.join(".git").canonicalize().unwrap();
     let gitdir = metadata_paths(&linked).unwrap().remove(0);
     let foreign_gitdir = metadata_paths(&victim).unwrap().remove(0);
-    let primary = ProjectCfg {
-        id: "project".into(),
-        name: "repo".into(),
-        dir: root.to_string_lossy().into_owned(),
-        ..Default::default()
-    };
+    let primary = ProjectCfg::at("repo", root.to_string_lossy().into_owned()).with_id("project");
     let store = Store {
         worktrees: vec![Worktree {
             id: "linked".into(),
@@ -769,15 +741,7 @@ async fn ignored_data_detached_head_and_crash_records_are_preserved() {
         crate::test_support::git()
             .arg("-C")
             .arg(path)
-            .args([
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.invalid",
-                "commit",
-                "-qam",
-                "detached work"
-            ])
+            .args(["commit", "-qam", "detached work"])
             .status()
             .unwrap()
             .success()
@@ -822,11 +786,7 @@ async fn managed_worktree_branches_match_names_and_validate_before_allocation() 
     use crate::session::test_manager;
     let root = repo();
     let manager = test_manager(Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: root.to_string_lossy().into_owned(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", root.to_string_lossy().into_owned())],
         ..Default::default()
     });
     Box::pin(assert_rejected_managed_worktree_names(&manager, &root)).await;
@@ -1288,11 +1248,7 @@ async fn relocation_rollback_restores_checkout_registration_and_catalog() {
 
 #[test]
 fn selected_id_prefers_ids_then_a_unique_name_in_the_project() {
-    let project = crate::config::ProjectCfg {
-        id: "project".into(),
-        name: "repo".into(),
-        ..Default::default()
-    };
+    let project = crate::config::ProjectCfg::named("repo").with_id("project");
     let row = |id: &str, project_id: &str, name: &str| Worktree {
         id: id.into(),
         project_id: project_id.into(),

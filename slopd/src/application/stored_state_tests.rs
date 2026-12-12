@@ -60,11 +60,7 @@ async fn inventory_retains_expired_trash_for_both_size_modes() {
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let session = crate::config::SessionCfg {
-        name: "agent".into(),
-        state_id: "0123456789abcdef".into(),
-        ..Default::default()
-    };
+    let session = crate::config::SessionCfg::named("agent").with_state_id("0123456789abcdef");
     let cfg = Config {
         sessions: vec![session.clone()],
         ..Default::default()
@@ -126,11 +122,7 @@ async fn administration_protects_configured_state_and_repeated_cleanup_preserves
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let session = crate::config::SessionCfg {
-        name: "agent".into(),
-        state_id: "0123456789abcdef".into(),
-        ..Default::default()
-    };
+    let session = crate::config::SessionCfg::named("agent").with_state_id("0123456789abcdef");
     let cfg = Config {
         sessions: vec![session.clone()],
         ..Default::default()
@@ -208,11 +200,7 @@ async fn deletion_removes_detached_trees_without_holding_the_session_boundary() 
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let session = crate::config::SessionCfg {
-        name: "agent".into(),
-        state_id: "0123456789abcdef".into(),
-        ..Default::default()
-    };
+    let session = crate::config::SessionCfg::named("agent").with_state_id("0123456789abcdef");
     let cfg = Config {
         sessions: vec![session.clone()],
         ..Default::default()
@@ -266,11 +254,7 @@ async fn inventory_during_trash_metadata_publication_preserves_old_state() {
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let session = crate::config::SessionCfg {
-        name: "agent".into(),
-        state_id: "0123456789abcdef".into(),
-        ..Default::default()
-    };
+    let session = crate::config::SessionCfg::named("agent").with_state_id("0123456789abcdef");
     let cfg = Config {
         sessions: vec![session.clone()],
         ..Default::default()
@@ -339,11 +323,7 @@ async fn deletion_queued_behind_the_boundary_refuses_a_credential_revoked_meanwh
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let session = crate::config::SessionCfg {
-        name: "agent".into(),
-        state_id: "0123456789abcdef".into(),
-        ..Default::default()
-    };
+    let session = crate::config::SessionCfg::named("agent").with_state_id("0123456789abcdef");
     let application = crate::application::test_application(Config {
         sessions: vec![session.clone()],
         ..Default::default()
@@ -417,11 +397,7 @@ async fn canceled_blocking_cleanup_excludes_restore_until_deletion_finishes() {
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let session = crate::config::SessionCfg {
-        name: "agent".into(),
-        state_id: "0123456789abcdef".into(),
-        ..Default::default()
-    };
+    let session = crate::config::SessionCfg::named("agent").with_state_id("0123456789abcdef");
     let application = crate::application::test_application(Config {
         sessions: vec![session.clone()],
         ..Default::default()
@@ -500,11 +476,7 @@ async fn cleanup_waits_for_restore_and_preserves_restored_contents() {
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let session = crate::config::SessionCfg {
-        name: "agent".into(),
-        state_id: "0123456789abcdef".into(),
-        ..Default::default()
-    };
+    let session = crate::config::SessionCfg::named("agent").with_state_id("0123456789abcdef");
     let cfg = Config {
         sessions: vec![session.clone()],
         ..Default::default()

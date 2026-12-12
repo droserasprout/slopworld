@@ -121,10 +121,7 @@ impl SessionRuntime {
         run_id: u64,
     ) -> mpsc::UnboundedReceiver<QueuedInput> {
         let (tx, rx) = mpsc::unbounded_channel();
-        let mut live = Live::new(SessionCfg {
-            name: name.into(),
-            ..Default::default()
-        });
+        let mut live = Live::new(SessionCfg::named(name));
         live.run_id = run_id;
         live.state = State::Working;
         live.input.sender = Some(tx);

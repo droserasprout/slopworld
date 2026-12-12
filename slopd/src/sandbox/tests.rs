@@ -19,10 +19,7 @@ fn invalid_preset_message_retains_the_path_failure() {
         ..Default::default()
     };
     let table = crate::test_support::table_with([preset]);
-    let project = ProjectCfg {
-        name: "project".into(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::named("project");
     let error = presets_for(&Config::default(), &session, &project, &table)
         .unwrap_err()
         .to_string();
@@ -51,11 +48,7 @@ fn a_host_errand_is_not_sandboxed() {
         sandbox: vec!["x11".into()],
         ..Default::default()
     };
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let p = ProjectCfg::at("p", "/tmp");
     let a = host_argv(&cfg, &s, &p).unwrap();
 
     assert_eq!(a[0], "env");
@@ -158,11 +151,7 @@ fn a_private_path_is_per_session_and_keeps_its_shape() {
 #[test]
 fn private_state_paths_reject_traversal_and_absolute_identities() {
     for state_id in ["../escape", "one/two", "/tmp/escape", ".", ".trash"] {
-        let s = SessionCfg {
-            name: "bad-state".into(),
-            state_id: state_id.into(),
-            ..Default::default()
-        };
+        let s = SessionCfg::named("bad-state").with_state_id(state_id);
         assert!(state_dir(&s).is_err(), "accepted state id {state_id:?}");
         assert!(
             private_path(state_id, "/etc/tool").is_err(),
@@ -173,11 +162,7 @@ fn private_state_paths_reject_traversal_and_absolute_identities() {
 
 #[test]
 fn state_directory_follows_the_identity_not_the_agent_name() {
-    let before = SessionCfg {
-        name: "before".into(),
-        state_id: "stable-agent-state".into(),
-        ..Default::default()
-    };
+    let before = SessionCfg::named("before").with_state_id("stable-agent-state");
     let after = SessionCfg {
         name: "after".into(),
         ..before.clone()
@@ -202,11 +187,7 @@ fn persistent_tmp_is_created_under_the_agent_state() {
         persistent_tmp: true,
         ..Default::default()
     };
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let p = ProjectCfg::at("p", "/tmp");
 
     crate::test_support::default_profiles(&crate::presets::table());
     crate::sandbox::network::prepare(
@@ -245,11 +226,7 @@ fn a_missing_private_source_still_gets_its_own_copy_on_first_launch() {
         private: vec![host.to_string_lossy().into_owned()],
         ..Default::default()
     }]);
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let p = ProjectCfg::at("p", "/tmp");
     let cfg = Config::default();
     crate::test_support::default_profiles(&table);
     let presets = crate::sandbox::presets_for(&cfg, &s, &p, &table).unwrap();
@@ -330,11 +307,7 @@ fn nested_private_roots_fail_before_preparation_in_either_order() {
     let host = root.join("host");
     std::fs::create_dir_all(host.join("child")).unwrap();
     std::fs::write(host.join("auth"), "credential").unwrap();
-    let project = ProjectCfg {
-        name: "p".into(),
-        dir: root.to_string_lossy().into_owned(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("p", root.to_string_lossy().into_owned());
     for reverse in [false, true] {
         for separate_presets in [false, true] {
             let mut roots = vec![

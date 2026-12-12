@@ -263,11 +263,7 @@ async fn spawnable_catalog_filters_policy_and_enforces_agent_project() {
     let mut cfg = Config {
         projects: ["own", "other"]
             .into_iter()
-            .map(|name| ProjectCfg {
-                name: name.into(),
-                dir: std::env::temp_dir().to_string_lossy().into_owned(),
-                ..Default::default()
-            })
+            .map(|name| ProjectCfg::at(name, std::env::temp_dir().to_string_lossy().into_owned()))
             .collect(),
         ..Default::default()
     };

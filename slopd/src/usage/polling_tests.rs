@@ -238,8 +238,7 @@ async fn polling_laps_preserve_failure_deadlines_and_publish_placeholder_toggles
 
 #[test]
 fn credential_renewal_shortens_only_an_established_failure_delay() {
-    let fixture = std::env::temp_dir().join(format!("credential-stamp-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir(&fixture).unwrap();
+    let fixture = crate::test_support::fixture("credential-stamp");
     let path = fixture.join("credentials");
     std::fs::write(&path, "credentials").unwrap();
     let file = std::fs::File::options().write(true).open(&path).unwrap();
@@ -291,7 +290,6 @@ fn credential_renewal_shortens_only_an_established_failure_delay() {
         poller.due, deadline,
         "successful polling keeps its cadence after renewal"
     );
-    std::fs::remove_dir_all(fixture).unwrap();
 }
 
 #[test]

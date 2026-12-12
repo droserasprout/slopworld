@@ -3,11 +3,7 @@ use crate::config::{Config, ProjectCfg};
 
 fn fixture() -> Application {
     super::super::test_application(Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
         ..Default::default()
     })
 }

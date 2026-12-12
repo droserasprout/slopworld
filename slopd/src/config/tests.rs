@@ -16,11 +16,7 @@ fn project_index_preserves_first_match_and_missing_names() {
             ("", "unnamed"),
         ]
         .into_iter()
-        .map(|(name, id)| ProjectCfg {
-            name: name.into(),
-            id: id.into(),
-            ..Default::default()
-        })
+        .map(|(name, id)| ProjectCfg::named(name).with_id(id))
         .collect(),
         ..Default::default()
     };
@@ -41,10 +37,9 @@ fn project_lookup_matches_linear_resolution_for_small_and_indexed_snapshots() {
     for count in [0, 1, 8, 16, 17, 64] {
         let config = Config {
             projects: (0..count)
-                .map(|index| ProjectCfg {
-                    name: format!("project-{}", index / 2),
-                    id: format!("id-{index}"),
-                    ..Default::default()
+                .map(|index| {
+                    ProjectCfg::named(format!("project-{}", index / 2))
+                        .with_id(format!("id-{index}"))
                 })
                 .collect(),
             ..Default::default()
@@ -490,11 +485,7 @@ fn persistent_tmp_is_an_opt_in_session_setting() {
 #[test]
 fn assembled_config_view_round_trips_through_toml() {
     let mut cfg = Config::default();
-    cfg.projects.push(ProjectCfg {
-        name: "repo".into(),
-        dir: "/home/you/repo".into(),
-        ..Default::default()
-    });
+    cfg.projects.push(ProjectCfg::at("repo", "/home/you/repo"));
     cfg.sessions.push(SessionCfg {
         name: "quiet".into(),
         project: "repo".into(),
@@ -563,11 +554,7 @@ fn config_rejects_sessions_without_a_valid_state_identity() {
 #[test]
 fn records_reject_state_id_path_traversal_absolute_paths_and_invalid_ids() {
     for state_id in ["../escape", "one/two", "/tmp/escape", ".", "safe-state"] {
-        let session = SessionCfg {
-            name: "agent".into(),
-            state_id: state_id.into(),
-            ..Default::default()
-        };
+        let session = SessionCfg::named("agent").with_state_id(state_id);
         assert!(
             Store::<SessionCfg>::empty().prepare(&[session]).is_err(),
             "{state_id}"
@@ -577,12 +564,7 @@ fn records_reject_state_id_path_traversal_absolute_paths_and_invalid_ids() {
 
 #[test]
 fn config_rejects_unsafe_or_duplicate_project_names() {
-    let project = ProjectCfg {
-        id: crate::storage_id::draft_identity(),
-        name: "repo.v2".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("repo.v2", "/tmp").with_id(crate::storage_id::draft_identity());
     let store = Store::<ProjectCfg>::empty();
     for name in ["../escape", "one/two", "/tmp/escape", ".", "..", r"one\two"] {
         assert!(
@@ -611,10 +593,7 @@ fn config_rejects_unsafe_or_duplicate_project_names() {
 
 #[test]
 fn config_rejects_duplicate_state_ids() {
-    let first = SessionCfg {
-        name: "one".into(),
-        ..Default::default()
-    };
+    let first = SessionCfg::named("one");
     let second = SessionCfg {
         name: "two".into(),
         ..first.clone()

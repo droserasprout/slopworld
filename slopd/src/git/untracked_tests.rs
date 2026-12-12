@@ -6,13 +6,7 @@ async fn repository() -> std::path::PathBuf {
         uuid::Uuid::new_v4()
     ));
     tokio::fs::create_dir_all(&dir).await.unwrap();
-    let init = crate::test_support::async_git()
-        .args(["init", "-q"])
-        .current_dir(&dir)
-        .status()
-        .await
-        .unwrap();
-    assert!(init.success());
+    crate::test_support::run_git(&dir, &["init", "-q"]);
     dir
 }
 

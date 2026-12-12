@@ -229,18 +229,7 @@ async fn surviving_worker_cannot_replace_a_different_saved_identity() {
     };
     cfg.settings.daemon.token = "root".into();
     let manager = crate::session::test_manager_with_socket(cfg.clone(), socket.path.clone());
-    manager
-        .tmux
-        .spawn(
-            "worker",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "60".into()],
-            false,
-        )
-        .await
-        .unwrap();
+    manager.tmux.spawn_sleeping("worker", "60").await.unwrap();
     manager
         .tmux
         .set_worker_metadata("worker", "parent", "task", true, "1111111111111111")
@@ -301,11 +290,7 @@ async fn surviving_agent_pane_cannot_be_adopted_by_a_different_durable_identity(
     };
     let manager = crate::session::test_manager_with_socket(cfg.clone(), socket.path.clone());
     for (launched, adopted) in [(Some("1111111111111111"), false), (None, true)] {
-        manager
-            .tmux
-            .spawn("foo", "/tmp", 80, 24, &["sleep".into(), "60".into()], false)
-            .await
-            .unwrap();
+        manager.tmux.spawn_sleeping("foo", "60").await.unwrap();
         if let Some(state_id) = launched {
             manager
                 .tmux
@@ -361,11 +346,7 @@ async fn adopted_host_views_only_group_under_configured_projects() {
     use super::*;
     let socket = crate::test_support::TmuxSocket::new();
     let cfg = Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
         ..Default::default()
     };
     let manager = crate::session::test_manager_with_socket(cfg, socket.path.clone());
@@ -485,22 +466,11 @@ async fn malformed_temporary_identity_is_not_adopted_or_deleted() {
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
     manager
         .tmux
-        .spawn(
-            "temporary",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "60".into()],
-            false,
-        )
+        .spawn_sleeping("temporary", "60")
         .await
         .unwrap();
-    let invalid = serde_json::to_string(&SessionCfg {
-        name: "temporary".into(),
-        state_id: "../escape".into(),
-        ..Default::default()
-    })
-    .unwrap();
+    let invalid =
+        serde_json::to_string(&SessionCfg::named("temporary").with_state_id("../escape")).unwrap();
     for value in ["{", invalid.as_str()] {
         manager
             .tmux
@@ -614,11 +584,7 @@ async fn failed_conflicting_pane_retirement_preserves_identity_and_revokes_grant
                 .tmux
                 .set_temporary_agent_config(
                     "reused",
-                    &SessionCfg {
-                        name: "reused".into(),
-                        state_id: "2222222222222222".into(),
-                        ..Default::default()
-                    },
+                    &SessionCfg::named("reused").with_state_id("2222222222222222"),
                 )
                 .await
                 .unwrap();
@@ -755,11 +721,7 @@ async fn failed_worker_metadata_query_cannot_resolve_as_host_or_partial_worker()
         )
         .await
         .unwrap();
-    let session = SessionCfg {
-        name: "worker".into(),
-        project: "captured-project".into(),
-        ..Default::default()
-    };
+    let session = SessionCfg::named("worker").in_project("captured-project");
     manager
         .tmux
         .set_worker_metadata("worker", "parent", "task", false, &session.state_id)
@@ -817,22 +779,8 @@ async fn successfully_read_worker_metadata_with_missing_relationship_retires_the
         let socket = crate::test_support::TmuxSocket::new();
         let manager =
             crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
-        manager
-            .tmux
-            .spawn(
-                "worker",
-                "/tmp",
-                80,
-                24,
-                &["sleep".into(), "60".into()],
-                false,
-            )
-            .await
-            .unwrap();
-        let session = SessionCfg {
-            name: "worker".into(),
-            ..Default::default()
-        };
+        manager.tmux.spawn_sleeping("worker", "60").await.unwrap();
+        let session = SessionCfg::named("worker");
         manager
             .tmux
             .set_worker_config("worker", &session)

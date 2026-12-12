@@ -56,11 +56,7 @@ const FIRST: &str = "ffffffffffffffff";
 
 const SECOND: &str = "0000000000000000";
 fn agent(id: &str, name: &str) -> SessionCfg {
-    SessionCfg {
-        state_id: id.into(),
-        name: name.into(),
-        ..Default::default()
-    }
+    SessionCfg::named(name).with_state_id(id)
 }
 fn shell(id: &str, name: &str) -> HostTerminalCfg {
     HostTerminalCfg {

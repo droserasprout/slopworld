@@ -6,11 +6,7 @@ use crate::session::test_manager;
 #[tokio::test]
 async fn current_policy_selects_direct_workers_or_project_agents_and_denies_hosts() {
     let mut cfg = Config::default();
-    let parent = SessionCfg {
-        name: "parent".into(),
-        project: "repo".into(),
-        ..Default::default()
-    };
+    let parent = SessionCfg::named("parent").in_project("repo");
     let child = SessionCfg {
         name: "child".into(),
         project: "repo".into(),
@@ -29,16 +25,8 @@ async fn current_policy_selects_direct_workers_or_project_agents_and_denies_host
         parent,
         child,
         grandchild,
-        SessionCfg {
-            name: "peer".into(),
-            project: "repo".into(),
-            ..Default::default()
-        },
-        SessionCfg {
-            name: "outside".into(),
-            project: "elsewhere".into(),
-            ..Default::default()
-        },
+        SessionCfg::named("peer").in_project("repo"),
+        SessionCfg::named("outside").in_project("elsewhere"),
     ];
     let manager = test_manager(cfg);
     let cap = Cap::Scoped(AgentCredential {
@@ -87,10 +75,7 @@ async fn current_policy_selects_direct_workers_or_project_agents_and_denies_host
 
 #[tokio::test]
 async fn replacement_parent_identity_does_not_inherit_own_worker_permissions() {
-    let parent = SessionCfg {
-        name: "parent".into(),
-        ..Default::default()
-    };
+    let parent = SessionCfg::named("parent");
     let child = SessionCfg {
         name: "child".into(),
         worker: true,

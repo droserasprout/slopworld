@@ -5,22 +5,13 @@ use crate::config::{
 
 fn workspace() -> Config {
     let mut cfg = Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            ..Default::default()
-        }],
-        sessions: vec![SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::named("repo")],
+        sessions: vec![SessionCfg::named("agent")],
         host_terminals: vec![HostTerminalCfg {
             name: "shell".into(),
             ..Default::default()
         }],
-        library: vec![LibraryItemCfg {
-            name: "prompt".into(),
-            ..Default::default()
-        }],
+        library: vec![LibraryItemCfg::named("prompt")],
         ..Default::default()
     };
     cfg.daemon.token = "secret".into();

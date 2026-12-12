@@ -487,19 +487,9 @@ async fn renamed_pane_death_detaches_capture_but_retains_status_and_final_output
 
 async fn assert_pane_death_detaches_capture(rename: bool) {
     use crate::tmux::Tmux;
-    let root = std::env::temp_dir().join(format!("slopd-exit-capture-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::fixture("exit-capture");
     let tmux = Tmux::new(root.join("socket").to_string_lossy().into_owned());
-    tmux.spawn(
-        "worker",
-        "/tmp",
-        80,
-        24,
-        &["sleep".into(), "2147483647".into()],
-        false,
-    )
-    .await
-    .unwrap();
+    tmux.spawn_sleeping("worker", "2147483647").await.unwrap();
     tmux.retain_exit("worker").await.unwrap();
     let name = if rename {
         tmux.rename("worker", "renamed").await.unwrap();
@@ -561,7 +551,6 @@ async fn assert_pane_death_detaches_capture(rename: bool) {
     );
     tmux.kill(name).await.unwrap();
     drop(tmux.run(&["kill-server"]).await);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -927,16 +916,7 @@ async fn checked_existence_answers_only_from_a_running_server() {
 }
 
 async fn spawn_sleeper(tmux: &super::Tmux, name: &str) {
-    tmux.spawn(
-        name,
-        "/tmp",
-        80,
-        24,
-        &["sleep".into(), "2147483647".into()],
-        false,
-    )
-    .await
-    .unwrap();
+    tmux.spawn_sleeping(name, "2147483647").await.unwrap();
 }
 
 #[tokio::test]

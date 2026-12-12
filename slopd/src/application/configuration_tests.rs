@@ -94,10 +94,7 @@ async fn removing_and_replacing_sessions_revokes_only_changed_identities() {
     let manager = test_manager(Config {
         sessions: ["kept", "removed", "replaced"]
             .into_iter()
-            .map(|name| SessionCfg {
-                name: name.into(),
-                ..Default::default()
-            })
+            .map(SessionCfg::named)
             .collect(),
         ..Default::default()
     });
@@ -340,10 +337,7 @@ async fn document_save_does_not_acknowledge_an_external_library_revision() {
 #[tokio::test]
 async fn agent_edit_does_not_read_or_retire_unselected_library_files() {
     let manager = test_manager(Config {
-        sessions: vec![SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        }],
+        sessions: vec![SessionCfg::named("agent")],
         ..Default::default()
     });
     let dir = manager.cfg_path().parent().unwrap().join("prompts");
@@ -391,10 +385,7 @@ async fn library_edit_does_not_write_or_accept_an_external_root_revision() {
         .configuration()
         .update_cfg(ConfigMutation::Library, |cfg| {
             for name in ["new-prompt", "another-prompt"] {
-                cfg.library.push(LibraryItemCfg {
-                    name: name.into(),
-                    ..Default::default()
-                });
+                cfg.library.push(LibraryItemCfg::named(name));
             }
             Ok(())
         })
@@ -438,10 +429,7 @@ async fn mutation_cannot_change_an_unowned_store_or_publish_its_candidate() {
     let error = manager
         .configuration()
         .update_cfg(ConfigMutation::HostShells, |cfg| {
-            cfg.library.push(LibraryItemCfg {
-                name: "wrong-store".into(),
-                ..Default::default()
-            });
+            cfg.library.push(LibraryItemCfg::named("wrong-store"));
             Ok(())
         })
         .await
@@ -453,10 +441,7 @@ async fn mutation_cannot_change_an_unowned_store_or_publish_its_candidate() {
 #[tokio::test]
 async fn failed_prepared_commit_keeps_accepted_snapshot_and_allows_retry() {
     let manager = test_manager(Config {
-        sessions: vec![SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        }],
+        sessions: vec![SessionCfg::named("agent")],
         ..Default::default()
     });
     let ((), prepared) = manager

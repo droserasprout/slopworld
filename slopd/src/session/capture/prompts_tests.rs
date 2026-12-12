@@ -8,18 +8,13 @@ async fn fixture() -> (Arc<SessionRuntime>, mpsc::UnboundedReceiver<QueuedInput>
         ..Default::default()
     };
     let manager = crate::session::test_manager(Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp/project".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp/project")],
         sessions: vec![session.clone()],
-        library: vec![LibraryItemCfg {
-            name: "context".into(),
-            kind: LibraryItemKind::Prompt,
-            text: "{{ agent }} in {{ project }} at {{ directory }} using {{ command }}".into(),
-            ..Default::default()
-        }],
+        library: vec![
+            LibraryItemCfg::named("context")
+                .with_kind(LibraryItemKind::Prompt)
+                .with_text("{{ agent }} in {{ project }} at {{ directory }} using {{ command }}"),
+        ],
         ..Default::default()
     });
     let (tx, rx) = mpsc::unbounded_channel();

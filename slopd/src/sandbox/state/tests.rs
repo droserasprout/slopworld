@@ -12,11 +12,7 @@ fn empty_trash() -> Result<usize> {
 }
 
 fn session(name: &str) -> SessionCfg {
-    SessionCfg {
-        name: name.into(),
-        state_id: crate::storage_id::draft_identity(),
-        ..Default::default()
-    }
+    SessionCfg::named(name).with_state_id(crate::storage_id::draft_identity())
 }
 
 fn seed(s: &SessionCfg) -> PathBuf {

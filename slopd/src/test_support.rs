@@ -115,6 +115,18 @@ impl std::ops::Deref for Fixture {
     }
 }
 
+impl AsRef<std::path::Path> for Fixture {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl AsRef<std::ffi::OsStr> for Fixture {
+    fn as_ref(&self) -> &std::ffi::OsStr {
+        self.0.as_os_str()
+    }
+}
+
 impl Drop for Fixture {
     fn drop(&mut self) {
         match std::fs::remove_dir_all(&self.0) {
@@ -122,12 +134,12 @@ impl Drop for Fixture {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) if std::thread::panicking() => {
                 eprintln!(
-                    "could not remove browse fixture {}: {error}",
+                    "could not remove test fixture {}: {error}",
                     self.0.display()
                 );
             }
             Err(error) => panic!(
-                "could not remove browse fixture {}: {error}",
+                "could not remove test fixture {}: {error}",
                 self.0.display()
             ),
         }
@@ -135,7 +147,7 @@ impl Drop for Fixture {
 }
 
 pub(crate) fn fixture(tag: &str) -> Fixture {
-    let dir = std::env::temp_dir().join(format!("slopd-browse-{tag}-{}", uuid::Uuid::new_v4()));
+    let dir = std::env::temp_dir().join(format!("slopd-{tag}-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&dir).unwrap();
     Fixture(dir)
 }
@@ -192,6 +204,17 @@ pub(crate) fn git() -> std::process::Command {
     command
 }
 
+/// Run Git in `dir` for a fixture step that must succeed; returns its standard output.
+pub(crate) fn run_git(dir: &std::path::Path, args: &[&str]) -> String {
+    let output = git().arg("-C").arg(dir).args(args).output().unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
 /// The Tokio form of [`git`].
 pub(crate) fn async_git() -> tokio::process::Command {
     tokio::process::Command::from(git())
@@ -225,5 +248,85 @@ pub(crate) fn default_profiles(table: &crate::presets::Table) {
         if crate::profiles::dir(app.name, crate::profiles::DEFAULT).is_ok_and(|dir| !dir.exists()) {
             crate::profiles::create(table, app.name, crate::profiles::DEFAULT, false).unwrap();
         }
+    }
+}
+
+// Configuration records with only the fields a test is about; the rest keep their defaults.
+impl crate::config::SessionCfg {
+    pub(crate) fn named(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn in_project(mut self, project: impl Into<String>) -> Self {
+        self.project = project.into();
+        self
+    }
+
+    pub(crate) fn with_state_id(mut self, state_id: impl Into<String>) -> Self {
+        self.state_id = state_id.into();
+        self
+    }
+}
+
+impl crate::config::ProjectCfg {
+    pub(crate) fn named(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn at(name: impl Into<String>, dir: impl Into<String>) -> Self {
+        Self {
+            dir: dir.into(),
+            ..Self::named(name)
+        }
+    }
+
+    pub(crate) fn with_id(mut self, id: impl Into<String>) -> Self {
+        self.id = id.into();
+        self
+    }
+}
+
+impl crate::config::LibraryItemCfg {
+    pub(crate) fn named(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn with_text(mut self, text: impl Into<String>) -> Self {
+        self.text = text.into();
+        self
+    }
+
+    pub(crate) fn with_kind(mut self, kind: crate::config::LibraryItemKind) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    pub(crate) fn in_project(mut self, project: impl Into<String>) -> Self {
+        self.project = project.into();
+        self
+    }
+}
+
+impl crate::tmux::Tmux {
+    /// An 80x24 sandboxed pane in `/tmp` that only sleeps, for tests that need a live pane.
+    pub(crate) async fn spawn_sleeping(&self, name: &str, seconds: &str) -> anyhow::Result<String> {
+        self.spawn(
+            name,
+            "/tmp",
+            80,
+            24,
+            &["sleep".into(), seconds.into()],
+            false,
+        )
+        .await
     }
 }

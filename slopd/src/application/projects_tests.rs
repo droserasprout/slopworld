@@ -2,11 +2,7 @@ use super::*;
 
 #[test]
 fn project_paths_keep_config_and_daemon_expansion_separate() {
-    let config = crate::config::ProjectCfg {
-        name: "repo".into(),
-        dir: "~/repo".into(),
-        ..Default::default()
-    };
+    let config = crate::config::ProjectCfg::at("repo", "~/repo");
     let expected = dirs::home_dir().unwrap().join("repo");
     let view = ProjectView::from(config.clone());
     let wire = serde_json::to_value(&view).unwrap();
@@ -51,11 +47,7 @@ fn temp_projects_settle_on_a_path_under_the_root() {
     settle(&mut p);
     assert_eq!(p.dir, "/tmp/slopworld/scratch-pad");
 
-    let mut plain = ProjectCfg {
-        name: "repo".into(),
-        dir: "/home/you/git/repo".into(),
-        ..Default::default()
-    };
+    let mut plain = ProjectCfg::at("repo", "/home/you/git/repo");
     settle(&mut plain);
     assert_eq!(plain.dir, "/home/you/git/repo");
 }
@@ -64,15 +56,8 @@ fn temp_projects_settle_on_a_path_under_the_root() {
 fn project_removal_requires_explicit_checkout_removal_and_preserves_other_projects() {
     let mut cfg = Config {
         projects: vec![
-            ProjectCfg {
-                name: "repo".into(),
-                id: "stable".into(),
-                ..Default::default()
-            },
-            ProjectCfg {
-                name: "legacy".into(),
-                ..Default::default()
-            },
+            ProjectCfg::named("repo").with_id("stable"),
+            ProjectCfg::named("legacy"),
         ],
         ..Default::default()
     };
@@ -100,17 +85,8 @@ fn project_removal_requires_explicit_checkout_removal_and_preserves_other_projec
 #[test]
 fn replacement_preserves_identity_and_updates_agent_and_shell_references() {
     let mut cfg = Config {
-        projects: vec![ProjectCfg {
-            name: "old".into(),
-            id: "identity".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
-        sessions: vec![crate::config::SessionCfg {
-            name: "agent".into(),
-            project: "old".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("old", "/tmp").with_id("identity")],
+        sessions: vec![crate::config::SessionCfg::named("agent").in_project("old")],
         host_terminals: vec![crate::config::HostTerminalCfg {
             name: "shell".into(),
             project: "old".into(),
@@ -121,12 +97,7 @@ fn replacement_preserves_identity_and_updates_agent_and_shell_references() {
     let replacement = ProjectReplacement::prepare(
         &cfg,
         "old",
-        ProjectCfg {
-            name: "new".into(),
-            id: "untrusted".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        },
+        ProjectCfg::at("new", "/tmp").with_id("untrusted"),
     )
     .unwrap();
     replacement.apply(&mut cfg).unwrap();
@@ -141,20 +112,11 @@ fn replacement_rejects_collisions_and_replaced_source_identity() {
     let mut cfg = Config {
         projects: ["old", "occupied"]
             .into_iter()
-            .map(|name| ProjectCfg {
-                name: name.into(),
-                id: name.into(),
-                dir: "/tmp".into(),
-                ..Default::default()
-            })
+            .map(|name| ProjectCfg::at(name, "/tmp").with_id(name))
             .collect(),
         ..Default::default()
     };
-    let candidate = |name: &str| ProjectCfg {
-        name: name.into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let candidate = |name: &str| ProjectCfg::at(name, "/tmp");
     assert!(ProjectReplacement::prepare(&cfg, "old", candidate("occupied")).is_err());
     let replacement = ProjectReplacement::prepare(&cfg, "old", candidate("new")).unwrap();
     cfg.projects[0].id = "replacement".into();
@@ -165,11 +127,7 @@ fn replacement_rejects_collisions_and_replaced_source_identity() {
 
 #[test]
 fn worker_timer_project_references_follow_renames_and_block_removal() {
-    let project = ProjectCfg {
-        name: "repo".into(),
-        dir: "/repo".into(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("repo", "/repo");
     let mut cfg = Config {
         projects: vec![project.clone()],
         library: vec![crate::config::LibraryItemCfg {

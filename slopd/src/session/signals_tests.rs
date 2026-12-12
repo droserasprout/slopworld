@@ -11,13 +11,11 @@ async fn deleted_sessions_release_subscription_bookkeeping() {
     let mut subscriptions = std::collections::HashMap::new();
     for index in 0..64 {
         let name = format!("memory-repro-{index}");
-        manager.live.write().await.insert(
-            name.clone(),
-            Live::new(SessionCfg {
-                name: name.clone(),
-                ..Default::default()
-            }),
-        );
+        manager
+            .live
+            .write()
+            .await
+            .insert(name.clone(), Live::new(SessionCfg::named(name.clone())));
         subscriptions.insert(name.clone(), manager.watching(&name));
         manager.forget(&name).await;
     }
@@ -83,13 +81,11 @@ async fn rename_retires_old_name_subscription() {
     use crate::session::Live;
 
     let manager = test_manager(Config::default());
-    manager.live.write().await.insert(
-        "old".into(),
-        Live::new(SessionCfg {
-            name: "old".into(),
-            ..Default::default()
-        }),
-    );
+    manager
+        .live
+        .write()
+        .await
+        .insert("old".into(), Live::new(SessionCfg::named("old")));
     let watch = manager.watching("old");
     manager.readopt("old", "new").await;
     assert!(!watch.is_current());

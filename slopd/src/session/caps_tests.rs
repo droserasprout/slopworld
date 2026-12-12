@@ -12,16 +12,7 @@ fn config() -> Config {
             },
             ..Default::default()
         },
-        sessions: vec![
-            SessionCfg {
-                name: "grantor".into(),
-                ..Default::default()
-            },
-            SessionCfg {
-                name: "target".into(),
-                ..Default::default()
-            },
-        ],
+        sessions: vec![SessionCfg::named("grantor"), SessionCfg::named("target")],
         ..Default::default()
     }
 }

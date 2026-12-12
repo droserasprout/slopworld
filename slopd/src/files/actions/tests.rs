@@ -2,11 +2,7 @@ use super::*;
 
 #[test]
 fn file_action_paths_are_normalized_before_checking_project_containment() {
-    let project = ProjectCfg {
-        name: "repo".into(),
-        dir: "/tmp/work/../repo".into(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("repo", "/tmp/work/../repo");
     assert_eq!(
         project_action_path(&project, "/tmp/repo/src/../file.rs").unwrap(),
         PathBuf::from("/tmp/repo/file.rs")
@@ -41,11 +37,7 @@ fn holding_file_actions_preserves_the_prepared_command() {
 
 #[test]
 fn file_actions_stay_inside_the_project_root() {
-    let project = ProjectCfg {
-        name: "repo".into(),
-        dir: "/tmp/slopworld-project".into(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("repo", "/tmp/slopworld-project");
     assert_eq!(
         project_action_path(&project, "/tmp/slopworld-project/src/main.rs").unwrap(),
         PathBuf::from("/tmp/slopworld-project/src/main.rs")
@@ -59,11 +51,7 @@ fn file_actions_stay_inside_the_project_root() {
 #[test]
 fn file_action_paths_keep_dollar_and_tilde_filenames_literal() {
     let fixture = crate::test_support::fixture("action-literal");
-    let project = ProjectCfg {
-        name: "repo".into(),
-        dir: fixture.to_string_lossy().into_owned(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("repo", fixture.to_string_lossy().into_owned());
     for name in [
         "price$1.txt",
         "a$SLOPD_UNSET_FILE_ACTION_VAR",
@@ -87,11 +75,7 @@ fn file_action_paths_expand_a_leading_tilde_like_other_root_file_routes() {
         absolute_path("~/src/main.rs").unwrap(),
         normalize_path(&home.join("src/main.rs"))
     );
-    let project = ProjectCfg {
-        name: "home".into(),
-        dir: "~".into(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("home", "~");
     let inside = project_action_path(&project, "~/slopd-action-tilde-missing").unwrap();
     assert!(inside.ends_with("slopd-action-tilde-missing"));
 }

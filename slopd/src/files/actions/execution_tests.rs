@@ -76,11 +76,7 @@ fn host_file_actions_do_not_need_a_project() {
 #[tokio::test]
 async fn project_file_actions_run_on_host_without_private_state() {
     let cfg = Config::default();
-    let project = ProjectCfg {
-        name: "repo".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("repo", "/tmp");
     let session = SessionCfg {
         cmd: Some("pwd".into()),
         sandbox: vec!["missing-preset-must-not-be-loaded".into()],
@@ -100,11 +96,7 @@ async fn project_file_actions_run_on_host_without_private_state() {
 #[test]
 fn project_file_actions_validate_paths_and_preserve_prepared_commands() {
     let cfg = Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp/slopworld-project".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp/slopworld-project")],
         ..Default::default()
     };
     let (_, session) = resolve_file_action(
@@ -142,11 +134,7 @@ fn project_file_actions_validate_paths_and_preserve_prepared_commands() {
 #[tokio::test]
 async fn captured_file_actions_preserve_literal_template_text_and_argument_boundaries() {
     let cfg = Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
         ..Default::default()
     };
     // Prepared client command from an action with both path placeholders. It

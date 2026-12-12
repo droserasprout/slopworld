@@ -5,11 +5,7 @@ use std::time::Duration;
 #[tokio::test]
 async fn project_removal_rejects_library_references_until_removed() {
     let manager = crate::session::test_manager(Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
         library: vec![crate::config::LibraryItemCfg {
             name: "review".into(),
             project: "repo".into(),
@@ -67,11 +63,7 @@ async fn project_temporary_mode_is_immutable_after_creation() {
 
 #[tokio::test]
 async fn canceled_project_update_retains_boundary_until_commit() {
-    let project = ProjectCfg {
-        name: "original".into(),
-        dir: "/tmp/slopworld-project-cancellation".into(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("original", "/tmp/slopworld-project-cancellation");
     let manager = crate::session::test_manager(Config {
         projects: vec![project.clone()],
         ..Default::default()
@@ -111,11 +103,7 @@ async fn canceled_project_update_retains_boundary_until_commit() {
 
 #[tokio::test]
 async fn project_rename_persists_library_references_and_keeps_items_runnable() {
-    let project = ProjectCfg {
-        name: "old".into(),
-        dir: "/tmp/slopworld-library-rename".into(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("old", "/tmp/slopworld-library-rename");
     let manager = crate::session::test_manager(Config {
         projects: vec![project.clone()],
         library: vec![crate::config::LibraryItemCfg {
@@ -153,11 +141,7 @@ async fn project_rename_persists_library_references_and_keeps_items_runnable() {
 async fn enabled_board_is_archived_and_recreated_project_starts_without_a_board() {
     let app = crate::application::test_application(Config::default());
     let projects = Projects::new(&app);
-    let draft = ProjectCfg {
-        name: "repo".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let draft = ProjectCfg::at("repo", "/tmp");
     projects.add_project(draft.clone()).await.unwrap();
     let old = projects.projects().await[0].config.id.clone();
     let ids = crate::application::boards::identities(&*app.sessions.config().await);

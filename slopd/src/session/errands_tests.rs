@@ -5,19 +5,11 @@ use crate::session::SessionRole;
 #[tokio::test]
 async fn errands_require_host_or_settings_before_allocating_and_copy_template_once() {
     let cfg = Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
         ..Default::default()
     };
     let manager = crate::session::test_manager(cfg.clone());
-    let mut item = LibraryItemCfg {
-        name: "review".into(),
-        project: "repo".into(),
-        ..Default::default()
-    };
+    let mut item = LibraryItemCfg::named("review").in_project("repo");
     let want = RunWhere::default();
     let error = manager
         .create_test_errand_session(&cfg, &item, &want, false, false, "")
@@ -106,19 +98,11 @@ async fn missing_clone_source_does_not_reserve_a_temporary_errand() {
 #[tokio::test]
 async fn host_with_clone_source_fails_before_persistence_or_allocation() {
     let cfg = Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
         ..Default::default()
     };
     let manager = crate::session::test_manager(cfg.clone());
-    let item = LibraryItemCfg {
-        name: "review".into(),
-        project: "repo".into(),
-        ..Default::default()
-    };
+    let item = LibraryItemCfg::named("review").in_project("repo");
 
     let error = manager
         .create_test_errand_session(&cfg, &item, &RunWhere::default(), true, true, "source")
@@ -144,19 +128,11 @@ async fn host_with_clone_source_fails_before_persistence_or_allocation() {
 #[tokio::test]
 async fn host_persistence_failure_leaves_no_live_or_temporary_state() {
     let cfg = Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
         ..Default::default()
     };
     let manager = crate::session::test_manager(cfg.clone());
-    let item = LibraryItemCfg {
-        name: "review".into(),
-        project: "repo".into(),
-        ..Default::default()
-    };
+    let item = LibraryItemCfg::named("review").in_project("repo");
     let parent = manager.cfg_path().parent().unwrap();
     std::fs::remove_dir_all(parent).unwrap();
     std::fs::write(parent, "blocks config directory").unwrap();
@@ -175,11 +151,7 @@ async fn host_persistence_failure_leaves_no_live_or_temporary_state() {
 #[tokio::test]
 async fn temporary_clone_copies_agent_limits_within_session_boundary() {
     let cfg = Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
         sessions: vec![SessionCfg {
             name: "source".into(),
             project: "repo".into(),
@@ -226,11 +198,7 @@ async fn temporary_clone_copies_agent_limits_within_session_boundary() {
 #[tokio::test]
 async fn invalid_temporary_clone_settings_do_not_allocate_a_project() {
     let cfg = Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
         sessions: vec![SessionCfg {
             name: "source".into(),
             project: "repo".into(),
@@ -258,19 +226,11 @@ async fn invalid_temporary_clone_settings_do_not_allocate_a_project() {
 #[tokio::test]
 async fn persistent_host_errand_saves_tab_and_live_metadata() {
     let cfg = Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
         ..Default::default()
     };
     let manager = crate::session::test_manager(cfg.clone());
-    let item = LibraryItemCfg {
-        name: "shell".into(),
-        project: "repo".into(),
-        ..Default::default()
-    };
+    let item = LibraryItemCfg::named("shell").in_project("repo");
 
     let name = manager
         .create_test_errand_session(&cfg, &item, &RunWhere::default(), true, true, "")
@@ -290,11 +250,7 @@ async fn persistent_host_errand_saves_tab_and_live_metadata() {
 #[tokio::test]
 async fn fresh_errands_do_not_inherit_the_source_worktree() {
     let cfg = Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
         sessions: vec![SessionCfg {
             name: "source".into(),
             project: "repo".into(),
@@ -347,7 +303,7 @@ async fn cancelled_live_publication_leaves_no_temporary_project_and_can_retry() 
         assert!(manager.live.read().await.is_empty());
         let temp = manager.temp.write().await;
         let mut publish = Box::pin(manager.publish_errand(PreparedErrand {
-            session: SessionCfg { name: name.clone(), project: project.clone(), ..Default::default() },
+            session: SessionCfg::named(name.clone()).in_project(project.clone()),
             slot,
             host_path: String::new(),
         }));
@@ -364,7 +320,7 @@ async fn cancelled_live_publication_leaves_no_temporary_project_and_can_retry() 
         assert_eq!(slot.name, name);
         assert_eq!(slot.project, project);
         manager.publish_errand(PreparedErrand {
-            session: SessionCfg { name: name.clone(), project: project.clone(), ..Default::default() },
+            session: SessionCfg::named(name.clone()).in_project(project.clone()),
             slot,
             host_path: String::new(),
         }).await.unwrap();

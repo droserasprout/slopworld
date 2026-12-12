@@ -6,12 +6,7 @@ const SIBLING: &str = "3333333333333333";
 #[tokio::test]
 async fn allocation_record_failure_removes_only_newly_created_directories() {
     let manager = crate::session::test_manager(Config {
-        projects: vec![ProjectCfg {
-            id: PROJECT.into(),
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp").with_id(PROJECT)],
         ..Default::default()
     });
     let parent = manager.cfg_path().parent().unwrap().join("checkouts");
@@ -147,12 +142,7 @@ async fn failed_removal_commit_retains_intent_for_recovery_and_retry() {
 
 #[tokio::test]
 async fn removing_a_worktree_publishes_the_projects_catalog() {
-    let project = ProjectCfg {
-        name: "repo".into(),
-        id: PROJECT.into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("repo", "/tmp").with_id(PROJECT);
     let manager = crate::session::test_manager(Config {
         projects: vec![project.clone()],
         ..Default::default()

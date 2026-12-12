@@ -20,16 +20,7 @@ fn manager() -> Arc<SessionRuntime> {
             },
             ..Default::default()
         },
-        sessions: vec![
-            SessionCfg {
-                name: "grantor".into(),
-                ..Default::default()
-            },
-            SessionCfg {
-                name: "target".into(),
-                ..Default::default()
-            },
-        ],
+        sessions: vec![SessionCfg::named("grantor"), SessionCfg::named("target")],
         ..Default::default()
     })
 }
@@ -205,16 +196,10 @@ where
 async fn add_unrelated_sessions(manager: &Arc<SessionRuntime>) -> crate::config::Config {
     let mut cfg = crate::config::Config::clone(&*manager.config().await);
     cfg.sessions
-        .extend(["other", "other-owner"].map(|name| SessionCfg {
-            name: name.into(),
-            ..Default::default()
-        }));
-    cfg.projects.push(crate::config::ProjectCfg {
-        id: crate::storage_id::draft_identity(),
-        name: "repo".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    });
+        .extend(["other", "other-owner"].map(SessionCfg::named));
+    cfg.projects.push(
+        crate::config::ProjectCfg::at("repo", "/tmp").with_id(crate::storage_id::draft_identity()),
+    );
     for session in &mut cfg.sessions {
         session.project = "repo".into();
     }
@@ -385,12 +370,7 @@ async fn scoped_worker_catalog_is_allowlisted_and_project_scoped() {
             },
             ..Default::default()
         },
-        projects: vec![ProjectCfg {
-            id: crate::storage_id::draft_identity(),
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp").with_id(crate::storage_id::draft_identity())],
         sessions: vec![SessionCfg {
             name: "caller".into(),
             project: "repo".into(),
@@ -616,10 +596,7 @@ async fn disappearing_identities_close_sockets_and_do_not_follow_reused_names() 
                     cfg.sessions.retain(|s| s.name != subject);
                     manager.replace_workspace_fixture(&cfg).await.unwrap();
                 }
-                cfg.sessions.push(SessionCfg {
-                    name: subject.into(),
-                    ..Default::default()
-                });
+                cfg.sessions.push(SessionCfg::named(subject));
                 manager.replace_workspace_fixture(&cfg).await.unwrap();
                 tokio::time::timeout(
                     std::time::Duration::from_secs(2),

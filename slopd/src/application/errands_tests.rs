@@ -74,10 +74,7 @@ fn cloned_settings_are_owned_and_require_a_resolvable_source_project() {
             .is_none()
     );
     let cfg = Config {
-        projects: vec![ProjectCfg {
-            name: "source".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::named("source")],
         ..Default::default()
     };
     let settings = capture_source_settings(&cfg, Some(&source)).unwrap();

@@ -102,10 +102,7 @@ fn worker_inherits_extra_arguments_from_selected_template() {
 #[test]
 fn project_policy_rejects_missing_host_and_unscoped_callers() {
     let cfg = Config {
-        projects: vec![crate::config::ProjectCfg {
-            name: "repo".into(),
-            ..Default::default()
-        }],
+        projects: vec![crate::config::ProjectCfg::named("repo")],
         ..Default::default()
     };
     for (context, requested, expected) in [
@@ -222,12 +219,13 @@ async fn allocation_failure_returns_inside_the_worker_request_boundary() {
 async fn cancelled_worker_request_cleans_up_its_unattached_new_worktree() {
     let project_id = crate::storage_id::draft_identity();
     let manager = crate::session::test_manager(crate::config::Config {
-        projects: vec![crate::config::ProjectCfg {
-            id: project_id.clone(),
-            name: "repo".into(),
-            dir: std::env::temp_dir().to_string_lossy().into_owned(),
-            ..Default::default()
-        }],
+        projects: vec![
+            crate::config::ProjectCfg::at(
+                "repo",
+                std::env::temp_dir().to_string_lossy().into_owned(),
+            )
+            .with_id(project_id.clone()),
+        ],
         ..Default::default()
     });
     manager
@@ -268,17 +266,7 @@ pub(crate) fn allocation_fixture() -> (Arc<SessionRuntime>, std::path::PathBuf, 
     std::fs::create_dir(&main).unwrap();
     for args in [
         vec!["init", "-q"],
-        vec![
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.invalid",
-            "commit",
-            "-q",
-            "--allow-empty",
-            "-m",
-            "initial",
-        ],
+        vec!["commit", "-q", "--allow-empty", "-m", "initial"],
     ] {
         assert!(
             crate::test_support::git()
@@ -290,12 +278,8 @@ pub(crate) fn allocation_fixture() -> (Arc<SessionRuntime>, std::path::PathBuf, 
                 .success()
         );
     }
-    let project = crate::config::ProjectCfg {
-        id: crate::storage_id::draft_identity(),
-        name: "repo".into(),
-        dir: main.to_string_lossy().into(),
-        ..Default::default()
-    };
+    let project = crate::config::ProjectCfg::at("repo", main.to_string_lossy())
+        .with_id(crate::storage_id::draft_identity());
     let manager = crate::session::test_manager(crate::config::Config {
         projects: vec![project],
         ..Default::default()
@@ -388,11 +372,7 @@ async fn cancellation_during_allocation_rolls_back_checkout_and_registration() {
 fn spawn_captures_policy_intersection_and_blocks_recursive_delegation_by_default() {
     use crate::config::{ProjectCfg, WorkerPolicy};
     let cfg = Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
         ..Default::default()
     };
     let mut worker_template = template("review");
@@ -467,16 +447,11 @@ async fn timer_worker_task_renders_prompt_with_allocated_identity_before_startup
     let app = crate::application::test_application(Config::default());
     let workers = Workers::new(&app);
     let config = Config {
-        projects: vec![crate::config::ProjectCfg {
-            name: "repo".into(),
-            dir: "/repo".into(),
-            ..Default::default()
-        }],
-        library: vec![crate::config::LibraryItemCfg {
-            name: "Review".into(),
-            text: "Review {{ project }} in {{ directory }} as {{ agent }}".into(),
-            ..Default::default()
-        }],
+        projects: vec![crate::config::ProjectCfg::at("repo", "/repo")],
+        library: vec![
+            crate::config::LibraryItemCfg::named("Review")
+                .with_text("Review {{ project }} in {{ directory }} as {{ agent }}"),
+        ],
         ..Default::default()
     };
     let session =

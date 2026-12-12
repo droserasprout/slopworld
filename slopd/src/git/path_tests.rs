@@ -29,17 +29,7 @@ impl Repository {
 
     fn commit(&self) {
         self.git(&["add", "."]);
-        self.git(&[
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.invalid",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-qm",
-            "initial",
-        ]);
+        self.git(&["commit", "-qm", "initial"]);
     }
 }
 

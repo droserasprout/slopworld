@@ -297,11 +297,7 @@ async fn saved_plan_remains_visible_after_the_pane_exits() {
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let session = SessionCfg {
-        name: "gone".into(),
-        state_id: uuid::Uuid::new_v4().to_string(),
-        ..Default::default()
-    };
+    let session = SessionCfg::named("gone").with_state_id(uuid::Uuid::new_v4().to_string());
     let saved = plan(vec![]);
     let dir = super::super::state_dir(&session).unwrap();
     std::fs::create_dir_all(&dir).unwrap();
@@ -325,11 +321,7 @@ fn saved_executable_compares_after_reload_without_exposing_it() {
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let session = SessionCfg {
-        name: "inspect".into(),
-        state_id: uuid::Uuid::new_v4().to_string(),
-        ..Default::default()
-    };
+    let session = SessionCfg::named("inspect").with_state_id(uuid::Uuid::new_v4().to_string());
     let directory = super::super::state_dir(&session).unwrap();
     std::fs::create_dir_all(&directory).unwrap();
     for (command, expected) in [
@@ -371,11 +363,7 @@ async fn live_inspection_redacts_arguments_and_becomes_unavailable_after_exit() 
     };
     let socket = crate::test_support::TmuxSocket::new();
     let tmux = Tmux::new(&socket.path);
-    let session = SessionCfg {
-        name: "inspect-live".into(),
-        state_id: uuid::Uuid::new_v4().to_string(),
-        ..Default::default()
-    };
+    let session = SessionCfg::named("inspect-live").with_state_id(uuid::Uuid::new_v4().to_string());
     let directory = super::super::state_dir(&session).unwrap();
     std::fs::create_dir_all(&directory).unwrap();
     let mut saved = plan(vec![]);

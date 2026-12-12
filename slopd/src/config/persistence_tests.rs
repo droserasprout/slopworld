@@ -134,15 +134,9 @@ async fn invalid_library_saves_leave_existing_catalog_files_untouched() {
     let fixture = LibraryFixture::new();
     let original = "name = 'keep'\nlink = 'project'\ntext = 'original'";
     fixture.write("prompts/keep.toml", original).await;
-    let item = LibraryItemCfg {
-        name: "duplicate".into(),
-        ..Default::default()
-    };
+    let item = LibraryItemCfg::named("duplicate");
     for items in [
-        vec![LibraryItemCfg {
-            name: "../escape".into(),
-            ..Default::default()
-        }],
+        vec![LibraryItemCfg::named("../escape")],
         vec![
             item.clone(),
             LibraryItemCfg {
@@ -206,12 +200,9 @@ async fn library_save_moves_kinds_and_removes_stale_toml_only() {
         .write("prompts/deleted.toml", "name = 'deleted'\nlink = 'project'")
         .await;
     fixture.write("prompts/notes.txt", "keep me").await;
-    let item = LibraryItemCfg {
-        name: "moved".into(),
-        kind: LibraryItemKind::Shell,
-        text: "updated".into(),
-        ..Default::default()
-    };
+    let item = LibraryItemCfg::named("moved")
+        .with_kind(LibraryItemKind::Shell)
+        .with_text("updated");
     save_library(&fixture.dirs(), &[item]).await.unwrap();
     assert!(!fixture.0.join("prompts/moved.toml").exists());
     assert!(!fixture.0.join("prompts/deleted.toml").exists());
@@ -236,15 +227,10 @@ async fn library_save_moves_kinds_and_removes_stale_toml_only() {
 
 #[tokio::test]
 async fn clearing_modeled_settings_preserves_only_unknown_fields() {
-    let root = std::env::temp_dir().join(format!("slopd-clear-settings-{}", uuid::Uuid::new_v4()));
-    tokio::fs::create_dir_all(&root).await.unwrap();
+    let root = crate::test_support::fixture("clear-settings");
     let path = root.join("config.toml");
     let mut cfg = Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
         sessions: vec![
             toml::from_str(&format!(
                 r#"
@@ -312,7 +298,6 @@ async fn clearing_modeled_settings_preserves_only_unknown_fields() {
             .contains("future_agent")
     );
     assert_eq!(reloaded.daemon.token, "secret");
-    tokio::fs::remove_dir_all(root).await.unwrap();
 }
 
 #[tokio::test]
@@ -325,23 +310,18 @@ async fn library_items_round_trip_as_one_file_each() {
     let path = root.join("config.toml");
     let mut cfg = Config::default();
     cfg.daemon.token = "test-root-token".into();
-    cfg.library.push(LibraryItemCfg {
-        name: "review diff".into(),
-        text: "review it".into(),
-        ..Default::default()
-    });
-    cfg.library.push(LibraryItemCfg {
-        name: "run tests".into(),
-        kind: LibraryItemKind::Shell,
-        text: "make test".into(),
-        ..Default::default()
-    });
-    cfg.library.push(LibraryItemCfg {
-        name: "tips".into(),
-        kind: LibraryItemKind::Prompt,
-        text: "remember the tests".into(),
-        ..Default::default()
-    });
+    cfg.library
+        .push(LibraryItemCfg::named("review diff").with_text("review it"));
+    cfg.library.push(
+        LibraryItemCfg::named("run tests")
+            .with_kind(LibraryItemKind::Shell)
+            .with_text("make test"),
+    );
+    cfg.library.push(
+        LibraryItemCfg::named("tips")
+            .with_kind(LibraryItemKind::Prompt)
+            .with_text("remember the tests"),
+    );
     cfg.library.push(LibraryItemCfg {
         name: "show size".into(),
         kind: LibraryItemKind::FileAction,

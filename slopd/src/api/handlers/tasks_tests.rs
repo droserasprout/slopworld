@@ -337,19 +337,19 @@ async fn complete_list_answers_unchanged_for_its_current_revision_only() {
 #[tokio::test]
 async fn renamed_recipient_updates_use_current_label_without_changing_authority() {
     let m = crate::application::test_application(crate::config::Config {
-        projects: vec![crate::config::ProjectCfg {
-            id: crate::storage_id::draft_identity(),
-            name: "repo".into(),
-            dir: std::env::temp_dir().to_string_lossy().into_owned(),
-            ..Default::default()
-        }],
+        projects: vec![
+            crate::config::ProjectCfg::at(
+                "repo",
+                std::env::temp_dir().to_string_lossy().into_owned(),
+            )
+            .with_id(crate::storage_id::draft_identity()),
+        ],
         sessions: ["alice", "bob", "carol"]
             .into_iter()
-            .map(|name| crate::config::SessionCfg {
-                name: name.into(),
-                state_id: mailbox_identity(name),
-                project: "repo".into(),
-                ..Default::default()
+            .map(|name| {
+                crate::config::SessionCfg::named(name)
+                    .in_project("repo")
+                    .with_state_id(mailbox_identity(name))
             })
             .collect(),
         ..Default::default()
@@ -650,10 +650,8 @@ fn mailbox_manager() -> App {
         }],
         sessions: ["alice", "bob", "carol", "dave"]
             .into_iter()
-            .map(|name| crate::config::SessionCfg {
-                name: name.into(),
-                state_id: mailbox_identity(name),
-                ..Default::default()
+            .map(|name| {
+                crate::config::SessionCfg::named(name).with_state_id(mailbox_identity(name))
             })
             .collect(),
         ..Default::default()
@@ -990,11 +988,7 @@ async fn relationship_edits_persist_without_changing_parent_policy_and_reject_le
     use crate::config::{AgentPermissions, Config, SessionCfg};
     let manager = crate::application::test_application(Config {
         sessions: vec![
-            SessionCfg {
-                name: "parent".into(),
-                state_id: "1111111111111111".into(),
-                ..Default::default()
-            },
+            SessionCfg::named("parent").with_state_id("1111111111111111"),
             SessionCfg {
                 name: "child".into(),
                 task_id: "child-task".into(),
@@ -1089,10 +1083,7 @@ async fn followup_destination_preserves_identity_and_missing_worker_errors() {
     use crate::tasks::WorkerTask;
     let manager = crate::application::test_application(Config {
         sessions: vec![
-            SessionCfg {
-                name: "parent".into(),
-                ..Default::default()
-            },
+            SessionCfg::named("parent"),
             SessionCfg {
                 name: "worker".into(),
                 worker: true,
@@ -1163,10 +1154,8 @@ async fn generic_task_updates_obey_cancellation_policy() {
     let m = crate::application::test_application(crate::config::Config {
         sessions: ["alice", "bob"]
             .into_iter()
-            .map(|name| crate::config::SessionCfg {
-                name: name.into(),
-                state_id: mailbox_identity(name),
-                ..Default::default()
+            .map(|name| {
+                crate::config::SessionCfg::named(name).with_state_id(mailbox_identity(name))
             })
             .collect(),
         ..Default::default()

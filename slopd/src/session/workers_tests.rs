@@ -28,11 +28,7 @@ fn template(name: &str) -> AgentTemplate {
 #[tokio::test]
 async fn worker_policy_keeps_template_names_distinct() {
     let manager = crate::session::test_manager(Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
         sessions: vec![SessionCfg {
             name: "caller".into(),
             project: "repo".into(),
@@ -112,22 +108,10 @@ async fn worker_policy_keeps_template_names_distinct() {
 async fn scoped_worker_callers_cannot_cross_project_contexts() {
     let manager = crate::session::test_manager(Config {
         projects: vec![
-            ProjectCfg {
-                name: "repo".into(),
-                dir: "/tmp".into(),
-                ..Default::default()
-            },
-            ProjectCfg {
-                name: "other".into(),
-                dir: "/tmp".into(),
-                ..Default::default()
-            },
+            ProjectCfg::at("repo", "/tmp"),
+            ProjectCfg::at("other", "/tmp"),
         ],
-        sessions: vec![SessionCfg {
-            name: "caller".into(),
-            project: "repo".into(),
-            ..Default::default()
-        }],
+        sessions: vec![SessionCfg::named("caller").in_project("repo")],
         ..Default::default()
     });
     assert_eq!(
@@ -152,16 +136,8 @@ async fn worker_names_are_explicitly_coined_without_name_inference() {
             daemon: Daemon::default(),
             ..Default::default()
         },
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
-        sessions: vec![SessionCfg {
-            name: "caller".into(),
-            project: "repo".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
+        sessions: vec![SessionCfg::named("caller").in_project("repo")],
         ..Default::default()
     });
     let fresh = |caller: &'static str| {
@@ -195,11 +171,7 @@ async fn worker_names_are_explicitly_coined_without_name_inference() {
 #[tokio::test]
 async fn invalid_worker_template_is_rejected_before_task_creation() {
     let manager = crate::session::test_manager(Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
         ..Default::default()
     });
 
@@ -237,18 +209,14 @@ async fn durable_worker_parent_survives_a_daemon_restart() {
     std::fs::create_dir_all(&project_dir).unwrap();
 
     let mut config = Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: project_dir.to_string_lossy().into_owned(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at(
+            "repo",
+            project_dir.to_string_lossy().into_owned(),
+        )],
         sessions: vec![
-            SessionCfg {
-                name: "caller".into(),
-                state_id: "1111111111111111".into(),
-                project: "repo".into(),
-                ..Default::default()
-            },
+            SessionCfg::named("caller")
+                .in_project("repo")
+                .with_state_id("1111111111111111"),
             SessionCfg {
                 name: "caller-worker".into(),
                 project: "repo".into(),
@@ -288,15 +256,8 @@ async fn durable_worker_parent_survives_a_daemon_restart() {
 #[tokio::test]
 async fn invalid_worker_callers_and_projects_leave_no_tasks_or_sessions() {
     let manager = crate::session::test_manager(Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
-        sessions: vec![SessionCfg {
-            name: "orphan".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
+        sessions: vec![SessionCfg::named("orphan")],
         ..Default::default()
     });
     for (caller, project, message) in [
@@ -333,10 +294,7 @@ async fn invalid_worker_callers_and_projects_leave_no_tasks_or_sessions() {
 #[tokio::test]
 async fn worker_name_allocation_skips_saved_agents_and_host_tabs() {
     let manager = crate::session::test_manager(Config {
-        sessions: vec![SessionCfg {
-            name: "caller-worker".into(),
-            ..Default::default()
-        }],
+        sessions: vec![SessionCfg::named("caller-worker")],
         host_terminals: vec![crate::config::HostTerminalCfg {
             name: "caller-worker-2".into(),
             ..Default::default()
@@ -383,11 +341,7 @@ async fn unusable_worker_templates_fail_before_creating_mailbox_records() {
         (NetworkMode::Private, " ", "executable command"),
     ] {
         let manager = crate::session::test_manager(Config {
-            projects: vec![ProjectCfg {
-                name: "repo".into(),
-                dir: "/tmp".into(),
-                ..Default::default()
-            }],
+            projects: vec![ProjectCfg::at("repo", "/tmp")],
             ..Default::default()
         });
         let mut selected = template("review");
@@ -834,10 +788,7 @@ async fn custom_worker_names_are_exact_and_reject_every_occupied_namespace() {
     let socket = crate::test_support::TmuxSocket::new();
     let manager = crate::session::test_manager_with_socket(
         Config {
-            sessions: vec![SessionCfg {
-                name: "saved".into(),
-                ..Default::default()
-            }],
+            sessions: vec![SessionCfg::named("saved")],
             host_terminals: vec![crate::config::HostTerminalCfg {
                 name: "shell".into(),
                 ..Default::default()

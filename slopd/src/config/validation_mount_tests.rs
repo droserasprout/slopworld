@@ -3,11 +3,7 @@ use crate::config::{Mount, MountMode};
 
 #[test]
 fn path_mounts_reject_empty_relative_protected_and_duplicate_targets() {
-    let mut p = ProjectCfg {
-        name: "repo".into(),
-        dir: "/work/repo".into(),
-        ..Default::default()
-    };
+    let mut p = ProjectCfg::at("repo", "/work/repo");
     for (from, to) in [
         ("", "/mnt/extra"),
         ("relative", "/mnt/extra"),
@@ -86,11 +82,7 @@ fn relative_cache_links_cannot_nest_mount_destinations() {
 
 #[test]
 fn hidden_paths_take_no_source_and_never_cover_the_project() {
-    let mut p = ProjectCfg {
-        name: "repo".into(),
-        dir: "/work/repo".into(),
-        ..Default::default()
-    };
+    let mut p = ProjectCfg::at("repo", "/work/repo");
     let home = dirs::home_dir().unwrap().to_string_lossy().into_owned();
     for (from, to) in [
         ("/work/x", "/work/secret"),

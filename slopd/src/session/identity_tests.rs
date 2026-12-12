@@ -27,11 +27,7 @@ async fn configured_creation_ignores_client_identity_and_preserves_id_on_label_e
         return;
     };
     let manager = crate::session::test_manager(Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
         ..Default::default()
     });
     let supplied = crate::storage_id::draft_identity();

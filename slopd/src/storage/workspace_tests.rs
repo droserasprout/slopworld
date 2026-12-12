@@ -148,18 +148,8 @@ async fn discovery_preserves_array_order_and_rejects_bad_identity_order_and_alia
     )
     .unwrap();
     let mut values = vec![
-        ProjectCfg {
-            id: "ffffffffffffffff".into(),
-            name: "first".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        },
-        ProjectCfg {
-            id: "1111111111111111".into(),
-            name: "second".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        },
+        ProjectCfg::at("first", "/tmp").with_id("ffffffffffffffff"),
+        ProjectCfg::at("second", "/tmp").with_id("1111111111111111"),
     ];
     let plan = Store::<ProjectCfg>::empty().prepare(&values).unwrap();
     let gate = std::sync::Arc::new(tokio::sync::Mutex::new(()))

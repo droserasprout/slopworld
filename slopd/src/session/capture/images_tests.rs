@@ -20,14 +20,7 @@ impl Fixture {
             crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
         manager
             .tmux
-            .spawn(
-                "image-target",
-                "/tmp",
-                80,
-                24,
-                &["sleep".into(), "60".into()],
-                false,
-            )
+            .spawn_sleeping("image-target", "60")
             .await
             .unwrap();
         let session = SessionCfg {

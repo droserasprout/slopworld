@@ -345,23 +345,20 @@ async fn failed_worker_and_shell_actions_consume_one_shot_and_allow_later_timers
 #[tokio::test]
 async fn prompt_actions_resolve_stable_identity_and_target_each_agent_once() {
     let app = crate::application::test_application(crate::config::Config {
-        projects: vec![crate::config::ProjectCfg {
-            name: "repo".into(),
-            dir: std::env::temp_dir().to_string_lossy().into(),
-            ..Default::default()
-        }],
-        library: vec![crate::config::LibraryItemCfg {
-            name: "Review".into(),
-            kind: LibraryItemKind::Prompt,
-            text: "Review the project".into(),
-            ..Default::default()
-        }],
-        sessions: vec![crate::config::SessionCfg {
-            name: "renamed".into(),
-            project: "repo".into(),
-            state_id: "0123456789abcdef".into(),
-            ..Default::default()
-        }],
+        projects: vec![crate::config::ProjectCfg::at(
+            "repo",
+            std::env::temp_dir().to_string_lossy(),
+        )],
+        library: vec![
+            crate::config::LibraryItemCfg::named("Review")
+                .with_kind(LibraryItemKind::Prompt)
+                .with_text("Review the project"),
+        ],
+        sessions: vec![
+            crate::config::SessionCfg::named("renamed")
+                .in_project("repo")
+                .with_state_id("0123456789abcdef"),
+        ],
         ..Default::default()
     });
     let cfg = Configuration::new(&app).config().await;
@@ -457,12 +454,9 @@ async fn worker_and_shell_actions_launch_selected_library_content() {
     let app = crate::application::Application::from_runtime(&runtime);
     let mut cfg = crate::config::Config::clone(&*Configuration::new(&app).config().await);
     cfg.library = vec![
-        crate::config::LibraryItemCfg {
-            name: "Review".into(),
-            kind: LibraryItemKind::Prompt,
-            text: "Inspect the project".into(),
-            ..Default::default()
-        },
+        crate::config::LibraryItemCfg::named("Review")
+            .with_kind(LibraryItemKind::Prompt)
+            .with_text("Inspect the project"),
         crate::config::LibraryItemCfg {
             name: "Wait".into(),
             kind: LibraryItemKind::Shell,

@@ -38,10 +38,7 @@ async fn shared_request_keeps_scoped_capability_valid_until_it_finishes() {
             },
             ..Default::default()
         },
-        sessions: vec![SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        }],
+        sessions: vec![SessionCfg::named("agent")],
         ..Default::default()
     });
     let token = manager
@@ -91,10 +88,7 @@ async fn replacement_waits_for_authorized_use_and_then_rejects_the_old_capabilit
             },
             sessions: ["grantor", "target"]
                 .into_iter()
-                .map(|name| SessionCfg {
-                    name: name.into(),
-                    ..Default::default()
-                })
+                .map(SessionCfg::named)
                 .collect(),
             ..Default::default()
         });

@@ -5,11 +5,7 @@ fn launch_trust_is_scoped_to_workers() {
     use crate::config::{Config, ProjectCfg, SessionCfg};
 
     let cfg = Config::default();
-    let project = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("p", "/tmp");
     for worker in [false, true] {
         let session = SessionCfg {
             name: "codex-trust-test".into(),

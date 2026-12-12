@@ -16,12 +16,9 @@ async fn partial_batch_and_reverse_failure_preserve_checkouts_until_repeated_rec
 async fn partial_batch_failure(block_reverse: bool) {
     let root = super::super::tests::repo();
     let manager = crate::session::test_manager(Config {
-        projects: vec![ProjectCfg {
-            id: "1111111111111111".into(),
-            name: "repo".into(),
-            dir: root.to_string_lossy().into_owned(),
-            ..Default::default()
-        }],
+        projects: vec![
+            ProjectCfg::at("repo", root.to_string_lossy().into_owned()).with_id("1111111111111111"),
+        ],
         ..Default::default()
     });
     let app = Application::from_runtime(&manager);

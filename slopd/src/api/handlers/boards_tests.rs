@@ -60,11 +60,7 @@ async fn board_app() -> App {
             },
         ],
         sessions: vec![
-            crate::config::SessionCfg {
-                name: "reviewer".into(),
-                project: "Another".into(),
-                ..Default::default()
-            },
+            crate::config::SessionCfg::named("reviewer").in_project("Another"),
             crate::config::SessionCfg {
                 name: "moderator".into(),
                 project: "Another".into(),

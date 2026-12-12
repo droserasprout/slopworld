@@ -24,22 +24,13 @@ async fn socket_prompts_require_target_write_access_and_global_commands_require_
         (Cap::Root, true, true),
     ] {
         let manager = crate::application::test_application(Config {
-            projects: vec![ProjectCfg {
-                name: "repo".into(),
-                dir: "/tmp".into(),
-                ..Default::default()
-            }],
-            sessions: vec![SessionCfg {
-                name: "target".into(),
-                project: "repo".into(),
-                ..Default::default()
-            }],
-            library: vec![LibraryItemCfg {
-                name: "context".into(),
-                kind: LibraryItemKind::Prompt,
-                text: "context for {{ agent }}".into(),
-                ..Default::default()
-            }],
+            projects: vec![ProjectCfg::at("repo", "/tmp")],
+            sessions: vec![SessionCfg::named("target").in_project("repo")],
+            library: vec![
+                LibraryItemCfg::named("context")
+                    .with_kind(LibraryItemKind::Prompt)
+                    .with_text("context for {{ agent }}"),
+            ],
             ..Default::default()
         });
         let mut input = manager.sessions.terminal_input_fixture("target", 7).await;
@@ -676,14 +667,8 @@ async fn initial_snapshots_send_binary_host_state_only_to_root() {
     use crate::shared::wire::event::Payload as P;
     let manager = crate::application::test_application(crate::config::Config {
         sessions: vec![
-            crate::config::SessionCfg {
-                name: "a".into(),
-                ..Default::default()
-            },
-            crate::config::SessionCfg {
-                name: "b".into(),
-                ..Default::default()
-            },
+            crate::config::SessionCfg::named("a"),
+            crate::config::SessionCfg::named("b"),
         ],
         ..Default::default()
     });
@@ -1779,22 +1764,13 @@ async fn root_commands_queued_behind_rotation_have_no_effect() {
     use crate::api::types::PastePromptReq;
     use crate::config::{Config, LibraryItemCfg, LibraryItemKind, ProjectCfg};
     let manager = crate::application::test_application(Config {
-        sessions: vec![crate::config::SessionCfg {
-            name: "target".into(),
-            project: "repo".into(),
-            ..Default::default()
-        }],
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp/project".into(),
-            ..Default::default()
-        }],
-        library: vec![LibraryItemCfg {
-            name: "context".into(),
-            kind: LibraryItemKind::Prompt,
-            text: "context".into(),
-            ..Default::default()
-        }],
+        sessions: vec![crate::config::SessionCfg::named("target").in_project("repo")],
+        projects: vec![ProjectCfg::at("repo", "/tmp/project")],
+        library: vec![
+            LibraryItemCfg::named("context")
+                .with_kind(LibraryItemKind::Prompt)
+                .with_text("context"),
+        ],
         ..Default::default()
     });
     let mut input = manager.sessions.terminal_input_fixture("target", 7).await;
@@ -2472,10 +2448,7 @@ async fn connection_shutdown_cancels_commands_still_waiting_for_admission() {
 #[tokio::test]
 async fn measure_screen_send_allocations() {
     let manager = crate::application::test_application(crate::config::Config {
-        sessions: vec![crate::config::SessionCfg {
-            name: "worker".into(),
-            ..Default::default()
-        }],
+        sessions: vec![crate::config::SessionCfg::named("worker")],
         ..Default::default()
     });
     for (label, cap, timed) in [
@@ -2755,10 +2728,7 @@ async fn only_the_focused_root_connection_raises_system_notifications() {
 async fn dismissing_clears_pending_notifications() {
     use crate::application::notifications::{NotificationDraft, NotificationKind};
     let manager = crate::application::test_application(crate::config::Config {
-        sessions: vec![crate::config::SessionCfg {
-            name: "a".into(),
-            ..Default::default()
-        }],
+        sessions: vec![crate::config::SessionCfg::named("a")],
         ..Default::default()
     });
     manager.sessions.sync_from_config().await;
@@ -2848,10 +2818,7 @@ async fn dismissing_clears_pending_notifications() {
 async fn dismissing_needs_input_clears_the_bell() {
     use crate::application::notifications::{NotificationDraft, NotificationKind};
     let manager = crate::application::test_application(crate::config::Config {
-        sessions: vec![crate::config::SessionCfg {
-            name: "a".into(),
-            ..Default::default()
-        }],
+        sessions: vec![crate::config::SessionCfg::named("a")],
         ..Default::default()
     });
     manager.sessions.sync_from_config().await;

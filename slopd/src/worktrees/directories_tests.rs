@@ -2,8 +2,7 @@ use super::*;
 
 #[test]
 fn rollback_removes_only_empty_directories_created_by_this_attempt() {
-    let root = std::env::temp_dir().join(format!("slop-directories-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::test_support::fixture("directories");
     {
         let mut directories = CreatedDirectories::default();
         directories.create_all(&root.join("empty/nested")).unwrap();
@@ -13,7 +12,6 @@ fn rollback_removes_only_empty_directories_created_by_this_attempt() {
     assert!(!root.join("empty").exists());
     assert!(root.join("occupied/file").is_file());
     assert!(root.exists());
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

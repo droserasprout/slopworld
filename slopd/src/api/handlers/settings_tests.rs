@@ -12,10 +12,7 @@ async fn preview_uses_unsaved_overrides_without_persisting() {
     };
     let cfg = crate::config::Config {
         sessions: vec![original.clone()],
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::named("repo")],
         ..Default::default()
     };
     let manager = crate::application::test_application(cfg);

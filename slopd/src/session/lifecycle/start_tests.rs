@@ -120,11 +120,10 @@ fn manager_for_start() -> Arc<SessionRuntime> {
 fn manager_for_start_on(socket: String) -> Arc<SessionRuntime> {
     let mut cfg = Config::default();
     cfg.daemon.token = "test-root-token".into();
-    cfg.projects.push(ProjectCfg {
-        name: "project".into(),
-        dir: std::env::temp_dir().to_string_lossy().into_owned(),
-        ..Default::default()
-    });
+    cfg.projects.push(ProjectCfg::at(
+        "project",
+        std::env::temp_dir().to_string_lossy().into_owned(),
+    ));
     cfg.sessions.push(SessionCfg {
         name: "agent".into(),
         project: "project".into(),
@@ -164,11 +163,7 @@ async fn target_resolution_reports_missing_sessions_and_projects() {
             .to_string()
             .contains("project deleted, which does not exist")
     );
-    let session = SessionCfg {
-        name: "ephemeral".into(),
-        project: "project".into(),
-        ..Default::default()
-    };
+    let session = SessionCfg::named("ephemeral").in_project("project");
     manager
         .live
         .write()
@@ -182,11 +177,10 @@ async fn target_resolution_reports_missing_sessions_and_projects() {
 #[test]
 fn directory_preparation_creates_only_temporary_projects_and_rejects_files() {
     let root = std::env::temp_dir().join(format!("slopd-start-dir-{}", uuid::Uuid::new_v4()));
-    let mut project = ProjectCfg {
-        name: "project".into(),
-        dir: root.join("nested").to_string_lossy().into_owned(),
-        ..Default::default()
-    };
+    let mut project = ProjectCfg::at(
+        "project",
+        root.join("nested").to_string_lossy().into_owned(),
+    );
     assert!(
         prepare_project_dir(&project)
             .unwrap_err()
@@ -304,10 +298,7 @@ async fn command_waits_for_reader_and_first_screen_is_complete() {
     std::fs::create_dir_all(&root).unwrap();
     let socket = root.join("tmux").to_str().unwrap().to_owned();
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.clone());
-    let session = SessionCfg {
-        name: "preview".into(),
-        ..Default::default()
-    };
+    let session = SessionCfg::named("preview");
     let plan = StartPlan {
         session: session.clone(),
         cols: 80,
@@ -678,10 +669,7 @@ async fn ordinary_preparation_injects_self_credentials_and_redacts_diagnostics()
 async fn ordinary_command_failure_redacts_errors_and_stop_revokes_only_launch_grants() {
     let socket = crate::test_support::TmuxSocket::new();
     let mut cfg = Config::default();
-    let session = SessionCfg {
-        name: "agent".into(),
-        ..Default::default()
-    };
+    let session = SessionCfg::named("agent");
     cfg.sessions.push(session.clone());
     let manager = crate::session::test_manager_with_socket(cfg, socket.path.clone());
     let manual = manager

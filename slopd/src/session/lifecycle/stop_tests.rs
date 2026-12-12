@@ -66,10 +66,7 @@ async fn stale_reader_exit_cannot_detach_a_replacement_and_current_exit_does_not
     let token = Arc::new(());
     let (release, wait) = tokio::sync::oneshot::channel();
     let (completed, completion) = tokio::sync::oneshot::channel();
-    let mut row = Live::new(SessionCfg {
-        name: "agent".into(),
-        ..Default::default()
-    });
+    let mut row = Live::new(SessionCfg::named("agent"));
     row.run_id = 42;
     row.set_state(State::Working);
     row.process_running = true;
@@ -286,10 +283,7 @@ async fn stop_refuses_when_tmux_cannot_list_sessions_and_keeps_the_live_credenti
         .spawn("agent", "/tmp", 80, 24, &["cat".into()], false)
         .await
         .unwrap();
-    let mut row = Live::new(SessionCfg {
-        name: "agent".into(),
-        ..Default::default()
-    });
+    let mut row = Live::new(SessionCfg::named("agent"));
     row.set_state(State::Working);
     manager.live.write().await.insert("agent".into(), row);
     let token = manager
@@ -326,11 +320,7 @@ async fn stop_refuses_when_tmux_cannot_list_sessions_and_keeps_the_live_credenti
 async fn cancelled_stop_keeps_cleanup_and_identity_boundary_until_completion() {
     let socket = crate::test_support::TmuxSocket::new();
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
-    let mut row = Live::new(SessionCfg {
-        name: "temporary".into(),
-        project: "temporary-project".into(),
-        ..Default::default()
-    });
+    let mut row = Live::new(SessionCfg::named("temporary").in_project("temporary-project"));
     row.role = SessionRole::Agent(AgentLifetime::Temporary);
     manager.live.write().await.insert("temporary".into(), row);
     manager
@@ -372,10 +362,7 @@ async fn restart_rejects_runtime_only_viewers_and_workers_without_stopping_them(
         let session = if worker {
             temporary_worker_task_session(&manager).await
         } else {
-            SessionCfg {
-                name: "viewer".into(),
-                ..Default::default()
-            }
+            SessionCfg::named("viewer")
         };
         let name = session.name.clone();
         let task = session.task_id.clone();

@@ -135,8 +135,7 @@ fn atomic_replacement_cleans_a_temporary_file_when_install_fails() {
 
 #[test]
 fn atomic_replacement_preserves_a_preexisting_temporary_file() {
-    let root = std::env::temp_dir().join(format!("slopworld-temp-owner-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::fixture("temp-owner");
     let target = root.join("target.toml");
     let temp = target.with_extension("toml.tmp");
     std::fs::write(&temp, "someone else's data").unwrap();
@@ -146,7 +145,6 @@ fn atomic_replacement_preserves_a_preexisting_temporary_file() {
         "someone else's data"
     );
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "secret");
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -191,8 +189,7 @@ async fn asynchronous_write_reports_background_write_failure() {
 
 #[tokio::test]
 async fn async_replacement_ignores_leftovers_and_publishes_complete_contents() {
-    let root = std::env::temp_dir().join(format!("slopworld-leftovers-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::fixture("leftovers");
     let target = root.join("config.toml");
     let leftover = temp_path(&target);
     std::fs::write(&leftover, "interrupted save").unwrap();
@@ -203,5 +200,4 @@ async fn async_replacement_ignores_leftovers_and_publishes_complete_contents() {
         std::fs::read_to_string(&leftover).unwrap(),
         "interrupted save"
     );
-    std::fs::remove_dir_all(root).unwrap();
 }

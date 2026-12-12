@@ -4,8 +4,7 @@ use crate::desktop::Environment;
 
 #[tokio::test]
 async fn template_creation_uses_destination_project_mounts() {
-    let root = std::env::temp_dir().join(format!("slopd-template-mounts-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::fixture("template-mounts");
     let source_mount = root.join("source-mount");
     let destination_mount = root.join("destination-mount");
     std::fs::create_dir_all(&source_mount).unwrap();
@@ -30,11 +29,7 @@ async fn template_creation_uses_destination_project_mounts() {
                 ..Default::default()
             })
             .collect(),
-        sessions: vec![SessionCfg {
-            name: "source".into(),
-            project: "repo".into(),
-            ..Default::default()
-        }],
+        sessions: vec![SessionCfg::named("source").in_project("repo")],
         ..Default::default()
     });
     crate::application::TemplateOperations::new(&crate::application::Application::from_runtime(
@@ -94,24 +89,14 @@ async fn template_creation_uses_destination_project_mounts() {
             .unwrap()
             .autostart
     );
-    drop(std::fs::remove_dir_all(root));
 }
 
 #[tokio::test]
 async fn saving_a_template_persists_it_separately_from_config() {
-    let root = std::env::temp_dir().join(format!("slopd-template-test-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::fixture("template-test");
     let manager = crate::session::test_manager(Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: root.to_string_lossy().into_owned(),
-            ..Default::default()
-        }],
-        sessions: vec![SessionCfg {
-            name: "agent".into(),
-            project: "repo".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", root.to_string_lossy().into_owned())],
+        sessions: vec![SessionCfg::named("agent").in_project("repo")],
         ..Default::default()
     });
 
@@ -135,7 +120,6 @@ async fn saving_a_template_persists_it_separately_from_config() {
         std::fs::read_to_string(manager.cfg_path()).unwrap(),
         toml::to_string_pretty(&manager.config().await.settings).unwrap()
     );
-    drop(std::fs::remove_dir_all(root));
 }
 
 #[tokio::test]
@@ -144,11 +128,7 @@ async fn rejected_template_capture_leaves_catalog_unchanged() {
         std::env::temp_dir().join(format!("slopd-template-rejected-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&root).unwrap();
     let app = crate::application::test_application(Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: root.to_string_lossy().into_owned(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", root.to_string_lossy().into_owned())],
         sessions: vec![
             SessionCfg {
                 name: "worker".into(),
@@ -184,19 +164,10 @@ async fn rejected_template_capture_leaves_catalog_unchanged() {
 
 #[tokio::test]
 async fn saving_a_template_does_not_wait_for_the_session_lock() {
-    let root = std::env::temp_dir().join(format!("slopd-template-lock-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::fixture("template-lock");
     let manager = crate::session::test_manager(Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: root.to_string_lossy().into_owned(),
-            ..Default::default()
-        }],
-        sessions: vec![SessionCfg {
-            name: "agent".into(),
-            project: "repo".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", root.to_string_lossy().into_owned())],
+        sessions: vec![SessionCfg::named("agent").in_project("repo")],
         ..Default::default()
     });
     // A lifecycle change holds the exclusive boundary for the whole capture.
@@ -229,5 +200,4 @@ async fn saving_a_template_does_not_wait_for_the_session_lock() {
 
     release_tx.send(()).unwrap();
     holder.await.unwrap();
-    drop(std::fs::remove_dir_all(root));
 }

@@ -1,26 +1,6 @@
 use crate::git::status_with_counts;
+use crate::test_support::run_git;
 use std::path::Path;
-
-fn git(dir: &Path, args: &[&str]) {
-    let output = crate::test_support::git()
-        .arg("-C")
-        .arg(dir)
-        .args([
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.invalid",
-        ])
-        .args(["-c", "commit.gpgsign=false"])
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
 
 async fn stamp(dir: &Path) -> String {
     let status = status_with_counts(dir, false).await.unwrap().unwrap();
@@ -30,12 +10,12 @@ async fn stamp(dir: &Path) -> String {
 #[tokio::test]
 async fn the_stamp_moves_with_anything_the_reply_or_its_counts_show() {
     let dir = crate::test_support::fixture("git-stamp");
-    git(&dir, &["init", "-q", "--initial-branch=main"]);
+    run_git(&dir, &["init", "-q", "--initial-branch=main"]);
     for name in ["tracked", "staged"] {
         std::fs::write(dir.join(name), "one\n").unwrap();
     }
-    git(&dir, &["add", "."]);
-    git(&dir, &["commit", "-qm", "initial"]);
+    run_git(&dir, &["add", "."]);
+    run_git(&dir, &["commit", "-qm", "initial"]);
     std::fs::write(dir.join("tracked"), "two\n").unwrap();
     std::fs::write(dir.join("untracked"), "one\n").unwrap();
 
@@ -60,14 +40,14 @@ async fn the_stamp_moves_with_anything_the_reply_or_its_counts_show() {
     moved("edit to an untracked file").await;
     std::fs::write(dir.join("staged"), "two\n").unwrap();
     moved("new change").await;
-    git(&dir, &["add", "staged"]);
+    run_git(&dir, &["add", "staged"]);
     moved("staged").await;
-    git(&dir, &["commit", "-qm", "staged"]);
+    run_git(&dir, &["commit", "-qm", "staged"]);
     moved("commit").await;
     // The rows stay; only what they are compared with moves.
-    git(&dir, &["commit", "-q", "--allow-empty", "-m", "empty"]);
+    run_git(&dir, &["commit", "-q", "--allow-empty", "-m", "empty"]);
     moved("HEAD").await;
-    git(&dir, &["checkout", "-qb", "other"]);
+    run_git(&dir, &["checkout", "-qb", "other"]);
     moved("branch").await;
     std::fs::remove_file(dir.join("untracked")).unwrap();
     moved("removed file").await;
@@ -78,10 +58,10 @@ async fn a_linked_worktree_follows_its_parent_branch() {
     let dir = crate::test_support::fixture("git-stamp-parent");
     let main = dir.join("main");
     std::fs::create_dir(&main).unwrap();
-    git(&main, &["init", "-q", "--initial-branch=main"]);
-    git(&main, &["commit", "-q", "--allow-empty", "-m", "initial"]);
+    run_git(&main, &["init", "-q", "--initial-branch=main"]);
+    run_git(&main, &["commit", "-q", "--allow-empty", "-m", "initial"]);
     let linked = dir.join("linked");
-    git(
+    run_git(
         &main,
         &[
             "worktree",
@@ -93,6 +73,6 @@ async fn a_linked_worktree_follows_its_parent_branch() {
         ],
     );
     let before = stamp(&linked).await;
-    git(&main, &["commit", "-q", "--allow-empty", "-m", "ahead"]);
+    run_git(&main, &["commit", "-q", "--allow-empty", "-m", "ahead"]);
     assert_ne!(stamp(&linked).await, before);
 }

@@ -37,11 +37,7 @@ async fn request(app: &Router, method: &str, path: &str, value: Value) -> (Statu
 }
 
 fn project(path: &std::path::Path) -> ProjectCfg {
-    ProjectCfg {
-        name: "repo".into(),
-        dir: path.to_string_lossy().into(),
-        ..Default::default()
-    }
+    ProjectCfg::at("repo", path.to_string_lossy())
 }
 
 #[tokio::test]
@@ -49,17 +45,7 @@ async fn worktree_http_round_trip_preserves_identity_and_removes_records() {
     let root = crate::test_support::fixture("worktree-http");
     for args in [
         vec!["init", "-q"],
-        vec![
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.invalid",
-            "commit",
-            "-q",
-            "--allow-empty",
-            "-m",
-            "initial",
-        ],
+        vec!["commit", "-q", "--allow-empty", "-m", "initial"],
     ] {
         assert!(
             crate::test_support::git()

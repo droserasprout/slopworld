@@ -28,8 +28,7 @@ fn relative_commands_reach_volume_endpoints_from_any_start() {
 
 #[tokio::test]
 async fn ipc_reads_initial_status_and_sets_absolute_volume() {
-    let dir = std::env::temp_dir().join(format!("ncspot-test-{}", uuid::Uuid::new_v4()));
-    tokio::fs::create_dir(&dir).await.unwrap();
+    let dir = crate::test_support::fixture("ncspot-test");
     let path = dir.join("ipc.sock");
     let listener = tokio::net::UnixListener::bind(&path).unwrap();
     let server = tokio::spawn(async move {
@@ -47,13 +46,11 @@ async fn ipc_reads_initial_status_and_sets_absolute_volume() {
         (true, Some("A, B - Song".into()))
     );
     server.await.unwrap();
-    tokio::fs::remove_dir_all(dir).await.unwrap();
 }
 #[tokio::test]
 async fn ipc_rejects_oversized_and_silent_responses() {
     for silent in [false, true] {
-        let dir = std::env::temp_dir().join(format!("ncspot-test-{}", uuid::Uuid::new_v4()));
-        tokio::fs::create_dir(&dir).await.unwrap();
+        let dir = crate::test_support::fixture("ncspot-test");
         let path = dir.join("ipc.sock");
         let listener = tokio::net::UnixListener::bind(&path).unwrap();
         let server = tokio::spawn(async move {

@@ -17,11 +17,7 @@ struct Fixture {
 impl Fixture {
     async fn new() -> Self {
         let manager = crate::session::test_manager(Config {
-            projects: vec![ProjectCfg {
-                name: "repo".into(),
-                dir: "/tmp".into(),
-                ..Default::default()
-            }],
+            projects: vec![ProjectCfg::at("repo", "/tmp")],
             sessions: ["agent", "sibling"]
                 .into_iter()
                 .map(|name| SessionCfg {
@@ -346,11 +342,7 @@ async fn independent_library_reload_preserves_workspace_and_rejects_invalid_revi
     let directory = f.binding.config.join("prompts");
     tokio::fs::create_dir_all(&directory).await.unwrap();
     let path = directory.join("external.toml");
-    let item = LibraryItemCfg {
-        name: "external".into(),
-        text: "prompt".into(),
-        ..Default::default()
-    };
+    let item = LibraryItemCfg::named("external").with_text("prompt");
     tokio::fs::write(&path, toml::to_string(&item).unwrap())
         .await
         .unwrap();
@@ -438,11 +430,7 @@ async fn library_deletion_is_not_hidden_by_a_newer_sibling_timestamp() {
     let directory = f.binding.config.join("prompts");
     tokio::fs::create_dir_all(&directory).await.unwrap();
     for name in ["older", "newer"] {
-        let item = LibraryItemCfg {
-            name: name.into(),
-            text: name.into(),
-            ..Default::default()
-        };
+        let item = LibraryItemCfg::named(name).with_text(name);
         tokio::fs::write(
             directory.join(format!("{name}.toml")),
             toml::to_string(&item).unwrap(),
@@ -478,11 +466,8 @@ async fn delayed_library_commit_rejects_external_changes_without_overwriting_the
     f.manager
         .configuration()
         .update_cfg(ConfigMutation::Library, |cfg| {
-            cfg.library.push(LibraryItemCfg {
-                name: "prompt".into(),
-                text: "accepted".into(),
-                ..Default::default()
-            });
+            cfg.library
+                .push(LibraryItemCfg::named("prompt").with_text("accepted"));
             Ok(())
         })
         .await
@@ -497,11 +482,9 @@ async fn delayed_library_commit_rejects_external_changes_without_overwriting_the
         .await
         .unwrap();
     let path = f.binding.config.join("prompts/prompt.toml");
-    let external = toml::to_string(&LibraryItemCfg {
-        name: "prompt".into(),
-        text: "external edit with distinct length".into(),
-        ..Default::default()
-    })
+    let external = toml::to_string(
+        &LibraryItemCfg::named("prompt").with_text("external edit with distinct length"),
+    )
     .unwrap();
     tokio::fs::write(&path, &external).await.unwrap();
     f.manager
@@ -522,12 +505,9 @@ async fn delayed_library_commit_rejects_external_changes_without_overwriting_the
 async fn library_reload_retries_recovery_without_accepting_pending_files() {
     let f = Fixture::new().await;
     let path = f.binding.config.join("prompts/prompt.toml");
-    let mut item = LibraryItemCfg {
-        name: "prompt".into(),
-        text: "accepted".into(),
-        project: "repo".into(),
-        ..Default::default()
-    };
+    let mut item = LibraryItemCfg::named("prompt")
+        .in_project("repo")
+        .with_text("accepted");
     Library::new(&crate::application::Application::from_runtime(&f.manager))
         .add_library_item(item.clone())
         .await

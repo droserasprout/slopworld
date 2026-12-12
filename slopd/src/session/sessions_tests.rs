@@ -93,16 +93,8 @@ async fn rename_fixture(running: bool) -> (Arc<SessionRuntime>, std::path::PathB
     let socket = root.join("tmux").to_str().unwrap().to_owned();
     let manager = crate::session::test_manager_with_socket(
         Config {
-            projects: vec![ProjectCfg {
-                name: "repo".into(),
-                dir: root.to_string_lossy().into_owned(),
-                ..Default::default()
-            }],
-            sessions: vec![SessionCfg {
-                name: "old".into(),
-                project: "repo".into(),
-                ..Default::default()
-            }],
+            projects: vec![ProjectCfg::at("repo", root.to_string_lossy().into_owned())],
+            sessions: vec![SessionCfg::named("old").in_project("repo")],
             ..Default::default()
         },
         socket.clone(),
@@ -177,11 +169,7 @@ async fn cleanup_rename_fixture(
 }
 
 fn replacement(name: &str) -> SessionCfg {
-    SessionCfg {
-        name: name.into(),
-        project: "repo".into(),
-        ..Default::default()
-    }
+    SessionCfg::named(name).in_project("repo")
 }
 
 fn project(name: &str, dir: &std::path::Path, temp: bool) -> ProjectCfg {
@@ -238,11 +226,7 @@ async fn invalid_or_conflicting_renames_do_not_touch_tmux_or_config() {
     let persisted = std::fs::read(manager.cfg_path()).unwrap();
     for invalid in [
         replacement("occupied"),
-        SessionCfg {
-            name: "renamed".into(),
-            project: "missing".into(),
-            ..Default::default()
-        },
+        SessionCfg::named("renamed").in_project("missing"),
         SessionCfg {
             name: "renamed".into(),
             project: "repo".into(),
@@ -394,16 +378,8 @@ async fn abandoning_update_cannot_skip_commit_or_rollback() {
 #[tokio::test]
 async fn session_and_project_targets_resolve_from_config_temp_and_host_state() {
     let manager = crate::session::test_manager(Config::default());
-    let configured_project = ProjectCfg {
-        name: "repo".into(),
-        dir: "/tmp/repo".into(),
-        ..Default::default()
-    };
-    let configured = SessionCfg {
-        name: "agent".into(),
-        project: "repo".into(),
-        ..Default::default()
-    };
+    let configured_project = ProjectCfg::at("repo", "/tmp/repo");
+    let configured = SessionCfg::named("agent").in_project("repo");
     let cfg = Config {
         projects: vec![configured_project.clone()],
         sessions: vec![configured.clone()],
@@ -427,28 +403,16 @@ async fn session_and_project_targets_resolve_from_config_temp_and_host_state() {
         .write()
         .await
         .insert("scratch".into(), temporary.clone());
-    let scratch = SessionCfg {
-        name: "scratch-agent".into(),
-        project: "scratch".into(),
-        ..Default::default()
-    };
+    let scratch = SessionCfg::named("scratch-agent").in_project("scratch");
     let resolved = manager.project_for(&cfg, &scratch).await.unwrap();
     assert_eq!(resolved.name, temporary.name);
     assert_eq!(resolved.dir, temporary.dir);
 
-    let mut host = Live::new(SessionCfg {
-        name: "host-shell".into(),
-        project: "gone".into(),
-        ..Default::default()
-    });
+    let mut host = Live::new(SessionCfg::named("host-shell").in_project("gone"));
     host.role = SessionRole::HostAction;
     host.host_path = "/tmp/remembered".into();
     manager.live.write().await.insert("host-shell".into(), host);
-    let orphan_host = SessionCfg {
-        name: "host-shell".into(),
-        project: "gone".into(),
-        ..Default::default()
-    };
+    let orphan_host = SessionCfg::named("host-shell").in_project("gone");
     assert_eq!(
         manager.project_for(&cfg, &orphan_host).await.unwrap().dir,
         "/tmp/remembered"
@@ -458,10 +422,7 @@ async fn session_and_project_targets_resolve_from_config_temp_and_host_state() {
 #[tokio::test]
 async fn retick_moves_a_quiet_working_session_to_idle() {
     let manager = crate::session::test_manager(Config::default());
-    let mut live = Live::new(SessionCfg {
-        name: "agent".into(),
-        ..Default::default()
-    });
+    let mut live = Live::new(SessionCfg::named("agent"));
     live.state = State::Working;
     live.state_since = 0;
     live.last_change = 0;
@@ -496,27 +457,16 @@ async fn retick_moves_a_quiet_working_session_to_idle() {
 #[tokio::test]
 async fn views_resolve_current_projects_before_temporary_fallbacks() {
     let manager = crate::session::test_manager(Config::default());
-    manager.config_authority.write().await.projects = vec![ProjectCfg {
-        name: "repo".into(),
-        dir: "/configured".into(),
-        ..Default::default()
-    }];
+    manager.config_authority.write().await.projects = vec![ProjectCfg::at("repo", "/configured")];
     for (name, dir) in [("repo", "/shadowed"), ("scratch", "/temporary")] {
-        manager.temp.write().await.insert(
-            name.into(),
-            ProjectCfg {
-                name: name.into(),
-                dir: dir.into(),
-                ..Default::default()
-            },
-        );
+        manager
+            .temp
+            .write()
+            .await
+            .insert(name.into(), ProjectCfg::at(name, dir));
     }
     for name in ["repo", "scratch", "missing"] {
-        let mut row = Live::new(SessionCfg {
-            name: name.into(),
-            project: name.into(),
-            ..Default::default()
-        });
+        let mut row = Live::new(SessionCfg::named(name).in_project(name));
         if name == "scratch" {
             row.role = SessionRole::HostAction;
         }
@@ -546,10 +496,7 @@ async fn views_resolve_current_projects_before_temporary_fallbacks() {
         .write()
         .await
         .projects
-        .extend((0..16).map(|index| ProjectCfg {
-            name: format!("other-{index}"),
-            ..Default::default()
-        }));
+        .extend((0..16).map(|index| ProjectCfg::named(format!("other-{index}"))));
     let views = manager.views().await;
     assert_eq!(views[0].dir, "");
     assert_eq!(views[1].dir, "/updated");
@@ -575,10 +522,7 @@ async fn views_keep_host_paths_and_sort_by_session_name() {
     });
     agent.state = State::Working;
     agent.seq = 4;
-    let mut host = Live::new(SessionCfg {
-        name: "z-shell".into(),
-        ..Default::default()
-    });
+    let mut host = Live::new(SessionCfg::named("z-shell"));
     host.role = SessionRole::HostAction;
     host.process_running = true;
     host.host_path = "/tmp/host-cwd".into();
@@ -644,11 +588,7 @@ async fn manual_labels_count_unicode_characters_and_clear() {
 async fn ephemeral_labels_stay_runtime_only() {
     let manager = metadata_fixture().await;
     let before = std::fs::read(manager.cfg_path()).unwrap();
-    let mut live = Live::new(SessionCfg {
-        name: "worker".into(),
-        project: "repo".into(),
-        ..Default::default()
-    });
+    let mut live = Live::new(SessionCfg::named("worker").in_project("repo"));
     live.role = SessionRole::Agent(AgentLifetime::Temporary);
     manager.live.write().await.insert("worker".into(), live);
     manager
@@ -967,11 +907,7 @@ async fn host_removal_retires_saved_tabs_and_runtime_actions_without_touching_ag
     };
     let manager = metadata_fixture().await;
     manager.live.write().await.get_mut("shell").unwrap().role = SessionRole::HostShell;
-    let mut action = Live::new(SessionCfg {
-        name: "action".into(),
-        project: "repo".into(),
-        ..Default::default()
-    });
+    let mut action = Live::new(SessionCfg::named("action").in_project("repo"));
     action.role = SessionRole::HostAction;
     manager.live.write().await.insert("action".into(), action);
     let before = manager.config().await.sessions[0].clone();
@@ -1002,10 +938,7 @@ async fn reset_rejects_runtime_only_roles_before_stopping_or_mutating_them() {
         SessionRole::HostAction,
         SessionRole::Agent(AgentLifetime::Temporary),
     ] {
-        let mut row = Live::new(SessionCfg {
-            name: "runtime".into(),
-            ..Default::default()
-        });
+        let mut row = Live::new(SessionCfg::named("runtime"));
         row.role = role;
         row.state = State::Working;
         row.run_id = 42;
@@ -1031,29 +964,17 @@ mod namespace_tests;
 #[tokio::test]
 async fn project_rename_and_removal_wait_for_unsaved_agents_and_temp_names_stay_reserved() {
     let manager = crate::session::test_manager(Config {
-        projects: vec![ProjectCfg {
-            name: "foo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("foo", "/tmp")],
         ..Default::default()
     });
-    let mut live = Live::new(SessionCfg {
-        name: "w".into(),
-        project: "foo".into(),
-        ..Default::default()
-    });
+    let mut live = Live::new(SessionCfg::named("w").in_project("foo"));
     live.role = SessionRole::Agent(AgentLifetime::Temporary);
     live.state = State::Working;
     manager.live.write().await.insert("w".into(), live);
     let projects = crate::application::projects::Projects::new(
         &crate::application::Application::from_runtime(&manager),
     );
-    let renamed = ProjectCfg {
-        name: "bar".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let renamed = ProjectCfg::at("bar", "/tmp");
     let error = projects
         .update_project("foo", renamed.clone())
         .await
@@ -1085,11 +1006,7 @@ async fn project_rename_and_removal_wait_for_unsaved_agents_and_temp_names_stay_
             ..Default::default()
         },
     );
-    let taken = ProjectCfg {
-        name: "run-2".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let taken = ProjectCfg::at("run-2", "/tmp");
     assert!(projects.add_project(taken.clone()).await.is_err());
     assert!(projects.update_project("foo", taken).await.is_err());
     projects.update_project("foo", renamed).await.unwrap();

@@ -174,11 +174,8 @@ pub(in crate::session) async fn metadata_fixture() -> Arc<SessionRuntime> {
                 dir,
                 ..Default::default()
             });
-            cfg.sessions.push(SessionCfg {
-                name: "agent".into(),
-                project: "repo".into(),
-                ..Default::default()
-            });
+            cfg.sessions
+                .push(SessionCfg::named("agent").in_project("repo"));
             Ok(())
         })
         .await
@@ -189,11 +186,7 @@ pub(in crate::session) async fn metadata_fixture() -> Arc<SessionRuntime> {
         .await
         .unwrap();
     for (name, host) in [("shell", true), ("agent", false)] {
-        let mut live = Live::new(SessionCfg {
-            name: name.into(),
-            project: "repo".into(),
-            ..Default::default()
-        });
+        let mut live = Live::new(SessionCfg::named(name).in_project("repo"));
         live.role = if host {
             SessionRole::HostAction
         } else {

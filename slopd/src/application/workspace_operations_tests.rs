@@ -23,16 +23,7 @@ impl Fixture {
         std::fs::create_dir(&repo).unwrap();
         for args in [
             vec!["init", "-q"],
-            vec![
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.invalid",
-                "commit",
-                "--allow-empty",
-                "-qm",
-                "initial",
-            ],
+            vec!["commit", "--allow-empty", "-qm", "initial"],
         ] {
             assert!(
                 crate::test_support::git()
@@ -152,12 +143,11 @@ async fn existing_agent_switches_worktrees_inside_session_request() {
     f.manager
         .configuration()
         .update_cfg(ConfigMutation::Agents, |cfg| {
-            cfg.sessions.push(SessionCfg {
-                name: "agent".into(),
-                project: "repo".into(),
-                state_id: "2222222222222222".into(),
-                ..Default::default()
-            });
+            cfg.sessions.push(
+                SessionCfg::named("agent")
+                    .in_project("repo")
+                    .with_state_id("2222222222222222"),
+            );
             Ok(())
         })
         .await
@@ -512,11 +502,10 @@ async fn project_creation_uses_short_ids_and_preserves_siblings_through_retireme
     let f = Fixture::new().await;
     let before = std::fs::read(f.project_path()).unwrap();
     Projects::new(&crate::application::Application::from_runtime(&f.manager))
-        .add_project(ProjectCfg {
-            name: "extra".into(),
-            dir: f.root.join("repo").to_string_lossy().into_owned(),
-            ..Default::default()
-        })
+        .add_project(ProjectCfg::at(
+            "extra",
+            f.root.join("repo").to_string_lossy().into_owned(),
+        ))
         .await
         .unwrap();
     let cfg = f.manager.config().await;

@@ -60,18 +60,7 @@ async fn startup_preserves_surviving_workers_terminal_results_and_ordinary_tasks
         .sessions
         .push(survivor.clone());
     runtime.upsert_sessions(&*runtime.config().await).await;
-    runtime
-        .tmux
-        .spawn(
-            "child",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "60".into()],
-            false,
-        )
-        .await
-        .unwrap();
+    runtime.tmux.spawn_sleeping("child", "60").await.unwrap();
     publish_worker_metadata(&runtime, &survivor, true).await;
     runtime.sync_from_config_checked().await.unwrap();
     let ordinary = runtime
@@ -155,36 +144,14 @@ async fn startup_preserves_a_worker_renamed_since_task_creation() {
         .sessions
         .push(session.clone());
     runtime.upsert_sessions(&*runtime.config().await).await;
-    runtime
-        .tmux
-        .spawn(
-            "renamed",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "60".into()],
-            false,
-        )
-        .await
-        .unwrap();
+    runtime.tmux.spawn_sleeping("renamed", "60").await.unwrap();
     publish_worker_metadata(&runtime, &session, true).await;
     runtime.sync_from_config_checked().await.unwrap();
     runtime.recover_missing_worker_tasks().await.unwrap();
     assert_task(&runtime, &session.task_id, Status::Queued, None).await;
     // Reuse the original task label for an unrelated pane, then lose the
     // actual worker offline. The old label confers no task ownership.
-    runtime
-        .tmux
-        .spawn(
-            "child",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "60".into()],
-            false,
-        )
-        .await
-        .unwrap();
+    runtime.tmux.spawn_sleeping("child", "60").await.unwrap();
     // Simulate offline loss: retire the capture task before removing the pane.
     let reader = {
         let mut live = runtime.live.write().await;
@@ -607,18 +574,7 @@ async fn startup_rejects_a_saved_worker_name_without_worker_metadata() {
         .await
         .sessions
         .push(session.clone());
-    runtime
-        .tmux
-        .spawn(
-            "child",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "60".into()],
-            false,
-        )
-        .await
-        .unwrap();
+    runtime.tmux.spawn_sleeping("child", "60").await.unwrap();
     runtime.tmux.fail_next_kill_for_test();
     runtime.sync_from_config_checked().await.unwrap_err();
     assert_task(&runtime, &session.task_id, Status::Queued, None).await;
@@ -648,18 +604,7 @@ async fn startup_aborts_failed_discovery_and_recovers_one_shot_on_retry() {
     let socket = crate::test_support::TmuxSocket::new();
     let runtime = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
     let session = worker_with_durability(&runtime, false).await;
-    runtime
-        .tmux
-        .spawn(
-            "child",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "60".into()],
-            false,
-        )
-        .await
-        .unwrap();
+    runtime.tmux.spawn_sleeping("child", "60").await.unwrap();
     publish_worker_metadata(&runtime, &session, false).await;
     // Hide only this fixture's socket: the worker process survives the failed discovery.
     let hidden = format!("{}.hidden", socket.path);

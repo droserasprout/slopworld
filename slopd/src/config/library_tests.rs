@@ -22,12 +22,9 @@ fn every_library_kind_requires_a_nonblank_name() {
 
 #[test]
 fn prompts_require_text_but_no_execution_context() {
-    let mut item = LibraryItemCfg {
-        name: "guidance".into(),
-        kind: LibraryItemKind::Prompt,
-        text: "Read the project instructions".into(),
-        ..Default::default()
-    };
+    let mut item = LibraryItemCfg::named("guidance")
+        .with_kind(LibraryItemKind::Prompt)
+        .with_text("Read the project instructions");
     let cfg = Config::default();
     check_library_item(&cfg, &item).unwrap();
     item.host = true;
@@ -116,11 +113,8 @@ fn deferred_library_destinations_allow_no_project_but_reject_unknown_projects() 
 #[test]
 fn an_entry_must_have_something_to_send() {
     let mut cfg = Config::default();
-    cfg.projects.push(ProjectCfg {
-        name: "repo".into(),
-        dir: "/home/you/git/repo".into(),
-        ..Default::default()
-    });
+    cfg.projects
+        .push(ProjectCfg::at("repo", "/home/you/git/repo"));
 
     let errand = LibraryItemCfg {
         name: "view-main-rs".into(),
@@ -156,11 +150,7 @@ fn an_entry_must_have_something_to_send() {
 #[test]
 fn timers_require_an_explicit_agent_identity() {
     let cfg = Config {
-        library: vec![LibraryItemCfg {
-            name: "Review".into(),
-            text: "Review progress".into(),
-            ..Default::default()
-        }],
+        library: vec![LibraryItemCfg::named("Review").with_text("Review progress")],
         ..Default::default()
     };
     let mut item = LibraryItemCfg {
@@ -188,17 +178,9 @@ fn timers_require_an_explicit_agent_identity() {
 #[test]
 fn timer_actions_require_their_own_inputs_and_unattended_shell_location() {
     let mut cfg = Config {
-        projects: vec![super::super::ProjectCfg {
-            name: "repo".into(),
-            dir: "/repo".into(),
-            ..Default::default()
-        }],
+        projects: vec![super::super::ProjectCfg::at("repo", "/repo")],
         library: vec![
-            LibraryItemCfg {
-                name: "Review".into(),
-                text: "Review changes".into(),
-                ..Default::default()
-            },
+            LibraryItemCfg::named("Review").with_text("Review changes"),
             LibraryItemCfg {
                 name: "Cleanup".into(),
                 kind: LibraryItemKind::Shell,

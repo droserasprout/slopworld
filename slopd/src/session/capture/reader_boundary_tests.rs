@@ -69,10 +69,7 @@ async fn assert_title_after_repeated_attachment(socket: &str, name: &str, expect
             crate::session::test_manager_with_socket(Config::default(), socket.to_owned());
         // Startup must preserve title order.
         recovered.tmux.ensure_server().await.unwrap();
-        let mut row = Live::new(SessionCfg {
-            name: name.to_owned(),
-            ..Default::default()
-        });
+        let mut row = Live::new(SessionCfg::named(name.to_owned()));
         row.role = SessionRole::HostAction;
         row.set_state(State::Working);
         recovered
@@ -103,10 +100,7 @@ async fn assert_title_after_repeated_attachment(socket: &str, name: &str, expect
 async fn failed_startup_attachment_cleans_up_under_the_existing_terminal_writer() {
     let socket = crate::test_support::TmuxSocket::new();
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
-    let mut row = Live::new(SessionCfg {
-        name: "target".into(),
-        ..Default::default()
-    });
+    let mut row = Live::new(SessionCfg::named("target"));
     row.process_running = true;
     row.set_state(State::Working);
     manager.live.write().await.insert("target".into(), row);
@@ -167,11 +161,7 @@ async fn resize_waits_for_adoption_disconnect_and_rename_attachment() {
         } else {
             "target"
         };
-        manager
-            .tmux
-            .spawn(name, "/tmp", 80, 24, &["sleep".into(), "60".into()], false)
-            .await
-            .unwrap();
+        manager.tmux.spawn_sleeping(name, "60").await.unwrap();
         let token = Arc::new(());
         let mut row = Live::new(session);
         row.cfg.name = name.into();
@@ -271,10 +261,7 @@ async fn stalled_control_handshake_reaps_child_and_releases_attachment_ownership
             )
             .await
             .unwrap();
-        let mut row = Live::new(SessionCfg {
-            name: "target".into(),
-            ..Default::default()
-        });
+        let mut row = Live::new(SessionCfg::named("target"));
         row.role = SessionRole::HostShell;
         row.process_running = true;
         row.set_state(State::Working);
@@ -356,10 +343,7 @@ async fn early_control_failure_and_aborted_reader_release_ownership_for_retry() 
             )
             .await
             .unwrap();
-        let mut row = Live::new(SessionCfg {
-            name: "target".into(),
-            ..Default::default()
-        });
+        let mut row = Live::new(SessionCfg::named("target"));
         row.role = SessionRole::HostShell;
         row.process_running = true;
         row.set_state(State::Working);
@@ -432,10 +416,7 @@ async fn repeated_failed_attachment_cleanup_cannot_retire_a_replacement_reader()
         let stale = Arc::new(());
         let replacement = Arc::new(());
         let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
-        let mut row = Live::new(SessionCfg {
-            name: "target".into(),
-            ..Default::default()
-        });
+        let mut row = Live::new(SessionCfg::named("target"));
         row.process_running = true;
         row.set_state(State::Working);
         row.capture.reader_token = Some(replacement.clone());
@@ -481,10 +462,7 @@ async fn cancelled_attachment_caller_hands_failed_handshake_cleanup_to_runtime()
             )
             .await
             .unwrap();
-        let mut row = Live::new(SessionCfg {
-            name: "target".into(),
-            ..Default::default()
-        });
+        let mut row = Live::new(SessionCfg::named("target"));
         row.role = SessionRole::HostShell;
         row.process_running = true;
         row.set_state(State::Working);

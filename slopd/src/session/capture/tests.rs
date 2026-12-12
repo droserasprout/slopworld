@@ -26,10 +26,7 @@ async fn stale_reader_cannot_mark_a_replacement_down() {
     let manager = crate::session::test_manager(Config::default());
     let current = Arc::new(());
     let stale = Arc::new(());
-    let mut live = Live::new(SessionCfg {
-        name: "agent".into(),
-        ..Default::default()
-    });
+    let mut live = Live::new(SessionCfg::named("agent"));
     live.state = State::Working;
     live.capture.reader_token = Some(current.clone());
     live.capture.emu = Some(Arc::new(Mutex::new(SessionEmu::new(80, 24))));
@@ -53,10 +50,7 @@ async fn stale_reader_cannot_mark_a_replacement_down() {
 async fn current_reader_exit_resets_durable_process_state_once() {
     let manager = crate::session::test_manager(Config::default());
     let reader_token = Arc::new(());
-    let mut live = Live::new(SessionCfg {
-        name: "agent".into(),
-        ..Default::default()
-    });
+    let mut live = Live::new(SessionCfg::named("agent"));
     live.state = State::Working;
     live.bell = true;
     live.input.auto_resume_pending = true;
@@ -97,13 +91,11 @@ async fn current_reader_exit_resets_durable_process_state_once() {
 #[tokio::test]
 async fn applying_a_frame_updates_state_screen_and_bell_events() {
     let manager = crate::session::test_manager(Config::default());
-    manager.live.write().await.insert(
-        "agent".into(),
-        Live::new(SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        }),
-    );
+    manager
+        .live
+        .write()
+        .await
+        .insert("agent".into(), Live::new(SessionCfg::named("agent")));
     let mut events = manager.application.subscribe();
     let frame = Frame {
         lines: vec!["hello".into()],
@@ -182,13 +174,11 @@ async fn applying_a_frame_updates_state_screen_and_bell_events() {
 #[tokio::test]
 async fn metadata_only_frame_updates_the_screen_and_emits_no_content_change() {
     let manager = crate::session::test_manager(Config::default());
-    manager.live.write().await.insert(
-        "agent".into(),
-        Live::new(SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        }),
-    );
+    manager
+        .live
+        .write()
+        .await
+        .insert("agent".into(), Live::new(SessionCfg::named("agent")));
     let mut events = manager.application.subscribe();
     let frame = |cx: u16, title: &str, app_mouse: bool| Frame {
         lines: vec!["same".into()],
@@ -290,13 +280,11 @@ async fn title_animation_announces_sessions_only_when_the_listed_title_changes()
 #[tokio::test]
 async fn cursor_only_frame_does_not_keep_a_quiet_session_working() {
     let manager = crate::session::test_manager(Config::default());
-    manager.live.write().await.insert(
-        "agent".into(),
-        Live::new(SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        }),
-    );
+    manager
+        .live
+        .write()
+        .await
+        .insert("agent".into(), Live::new(SessionCfg::named("agent")));
 
     let mut emu = SessionEmu::new(80, 24);
     emu.feed(b"same\x1b[3 q");
@@ -329,10 +317,7 @@ async fn cursor_only_frame_does_not_keep_a_quiet_session_working() {
 #[tokio::test]
 async fn faint_prompt_particles_do_not_keep_a_quiet_session_working() {
     let manager = crate::session::test_manager(Config::default());
-    let mut live = Live::new(SessionCfg {
-        name: "agent".into(),
-        ..Default::default()
-    });
+    let mut live = Live::new(SessionCfg::named("agent"));
     live.role = SessionRole::Agent(AgentLifetime::Temporary);
     manager.live.write().await.insert("agent".into(), live);
     let mut emu = SessionEmu::new(80, 24);
@@ -380,13 +365,11 @@ async fn faint_prompt_particles_do_not_keep_a_quiet_session_working() {
 #[tokio::test]
 async fn applying_a_frame_uses_the_emulator_content_hash() {
     let manager = crate::session::test_manager(Config::default());
-    manager.live.write().await.insert(
-        "agent".into(),
-        Live::new(SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        }),
-    );
+    manager
+        .live
+        .write()
+        .await
+        .insert("agent".into(), Live::new(SessionCfg::named("agent")));
     let mut events = manager.application.subscribe();
     let frame = |content_hash| Frame {
         lines: vec!["same".into()],
@@ -418,10 +401,7 @@ async fn applying_a_frame_uses_the_emulator_content_hash() {
 #[tokio::test]
 async fn clearing_a_bell_is_idempotent_and_announces_the_change() {
     let manager = crate::session::test_manager(Config::default());
-    let mut live = Live::new(SessionCfg {
-        name: "agent".into(),
-        ..Default::default()
-    });
+    let mut live = Live::new(SessionCfg::named("agent"));
     live.bell = true;
     manager.live.write().await.insert("agent".into(), live);
     let mut events = manager.application.subscribe();
@@ -438,13 +418,11 @@ async fn clearing_a_bell_is_idempotent_and_announces_the_change() {
 #[tokio::test]
 async fn capture_does_not_commit_after_run_replacement() {
     let manager = crate::session::test_manager(Config::default());
-    manager.live.write().await.insert(
-        "agent".into(),
-        Live::new(SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        }),
-    );
+    manager
+        .live
+        .write()
+        .await
+        .insert("agent".into(), Live::new(SessionCfg::named("agent")));
     let frame = test_frame("old", 1);
     let previous = manager.frame_snapshot("agent").await.unwrap();
     let delta = manager.frame_delta(&previous, &frame);
@@ -464,10 +442,7 @@ async fn capture_does_not_commit_after_run_replacement() {
 #[tokio::test]
 async fn an_input_trace_rides_only_the_published_frame_not_the_retained_screen() {
     let manager = crate::session::test_manager(Config::default());
-    let mut live = Live::new(SessionCfg {
-        name: "agent".into(),
-        ..Default::default()
-    });
+    let mut live = Live::new(SessionCfg::named("agent"));
     let trace = Arc::new(crate::latency::InputTrace::new(
         "0123456789abcdef0123456789abcdef",
         crate::latency::now(),
@@ -499,13 +474,11 @@ async fn an_input_trace_rides_only_the_published_frame_not_the_retained_screen()
 #[tokio::test]
 async fn capture_does_not_revive_a_stopped_session() {
     let manager = crate::session::test_manager(Config::default());
-    manager.live.write().await.insert(
-        "agent".into(),
-        Live::new(SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        }),
-    );
+    manager
+        .live
+        .write()
+        .await
+        .insert("agent".into(), Live::new(SessionCfg::named("agent")));
     manager.apply_frame("agent", test_frame("old", 1)).await;
 
     let frame = test_frame("stale", 2);
@@ -528,10 +501,7 @@ async fn capture_does_not_revive_a_stopped_session() {
 #[tokio::test]
 async fn capture_retries_after_competing_idle_decay() {
     let manager = crate::session::test_manager(Config::default());
-    let mut live = Live::new(SessionCfg {
-        name: "agent".into(),
-        ..Default::default()
-    });
+    let mut live = Live::new(SessionCfg::named("agent"));
     live.role = SessionRole::Agent(AgentLifetime::Temporary);
     manager.live.write().await.insert("agent".into(), live);
     manager.apply_frame("agent", test_frame("old", 1)).await;
@@ -568,10 +538,7 @@ async fn capture_retries_after_competing_idle_decay() {
 #[tokio::test]
 async fn prompt_wording_does_not_override_activity() {
     let manager = crate::session::test_manager(Config::default());
-    let mut live = Live::new(SessionCfg {
-        name: "agent".into(),
-        ..Default::default()
-    });
+    let mut live = Live::new(SessionCfg::named("agent"));
     live.role = SessionRole::Agent(AgentLifetime::Temporary);
     manager.live.write().await.insert("agent".into(), live);
     let frame = test_frame("Do you want to continue? ❯ 1. Yes (esc to interrupt)", 1);
@@ -591,10 +558,7 @@ async fn prompt_wording_does_not_override_activity() {
 async fn resize_during_a_render_keeps_frame_rows_and_the_bell() {
     let manager = crate::session::test_manager(Config::default());
     let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
-    let mut row = Live::new(SessionCfg {
-        name: "agent".into(),
-        ..Default::default()
-    });
+    let mut row = Live::new(SessionCfg::named("agent"));
     row.role = SessionRole::Agent(AgentLifetime::Temporary);
     row.set_state(State::Working);
     row.capture.emu = Some(emu.clone());
@@ -632,10 +596,7 @@ async fn resize_during_a_render_keeps_frame_rows_and_the_bell() {
 async fn resize_publishes_dimensions_without_holding_the_live_lock_on_a_busy_emulator() {
     let manager = crate::session::test_manager(Config::default());
     let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
-    let mut row = Live::new(SessionCfg {
-        name: "agent".into(),
-        ..Default::default()
-    });
+    let mut row = Live::new(SessionCfg::named("agent"));
     row.set_state(State::Working);
     row.capture.emu = Some(emu.clone());
     manager.live.write().await.insert("agent".into(), row);
@@ -686,10 +647,7 @@ async fn resize_publishes_dimensions_without_holding_the_live_lock_on_a_busy_emu
 async fn a_render_while_the_mirror_is_being_sized_waits_and_keeps_the_bell() {
     let manager = crate::session::test_manager(Config::default());
     let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
-    let mut row = Live::new(SessionCfg {
-        name: "agent".into(),
-        ..Default::default()
-    });
+    let mut row = Live::new(SessionCfg::named("agent"));
     row.role = SessionRole::Agent(AgentLifetime::Temporary);
     row.set_state(State::Working);
     row.capture.emu = Some(emu.clone());
@@ -729,10 +687,7 @@ async fn capture_cannot_commit_to_a_replacement_with_matching_counters() {
     for replaced_emulator in [false, true] {
         let manager = crate::session::test_manager(Config::default());
         let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
-        let mut row = Live::new(SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        });
+        let mut row = Live::new(SessionCfg::named("agent"));
         row.role = SessionRole::Agent(AgentLifetime::Temporary);
         row.capture.emu = Some(emu.clone());
         manager.live.write().await.insert("agent".into(), row);
@@ -748,10 +703,7 @@ async fn capture_cannot_commit_to_a_replacement_with_matching_counters() {
             let cfg = if replaced_emulator {
                 live["agent"].cfg.clone()
             } else {
-                SessionCfg {
-                    name: "agent".into(),
-                    ..Default::default()
-                }
+                SessionCfg::named("agent")
             };
             let mut replacement = Live::new(cfg);
             replacement.capture.emu = Some(Arc::new(Mutex::new(SessionEmu::new(80, 24))));
@@ -775,10 +727,7 @@ async fn mirror_titles_tmux_cannot_hold_survive_into_the_recovery_capture() {
         .await
         .unwrap();
     let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
-    let mut row = Live::new(SessionCfg {
-        name: "agent".into(),
-        ..Default::default()
-    });
+    let mut row = Live::new(SessionCfg::named("agent"));
     row.role = SessionRole::Agent(AgentLifetime::Temporary);
     row.capture.emu = Some(emu.clone());
     manager.live.write().await.insert("agent".into(), row);

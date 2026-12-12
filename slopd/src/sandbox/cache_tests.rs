@@ -176,12 +176,8 @@ fn cache_paths_reject_checkout_sources_traversal_and_metadata_destinations() {
     let Some(temp) = crate::test_support::isolated() else {
         return;
     };
-    let mut p = ProjectCfg {
-        id: crate::storage_id::draft_identity(),
-        name: "p".into(),
-        dir: temp.join("repo").to_string_lossy().into_owned(),
-        ..Default::default()
-    };
+    let mut p = ProjectCfg::at("p", temp.join("repo").to_string_lossy().into_owned())
+        .with_id(crate::storage_id::draft_identity());
     for (from, to) in [
         ("".into(), "."),
         ("".into(), "../outside"),
@@ -392,8 +388,7 @@ fn nested_managed_cache_destinations_are_refused_before_any_link_can_redirect_th
 
 #[test]
 fn restoration_reports_conflicting_files_and_links() {
-    let root = std::env::temp_dir().join(format!("slopd-cache-restore-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::fixture("cache-restore");
     let target = root.join("target");
     let source = root.join("source");
     let links = [(target.clone(), source)];
@@ -406,5 +401,4 @@ fn restoration_reports_conflicting_files_and_links() {
     std::fs::remove_file(&target).unwrap();
     std::os::unix::fs::symlink(root.join("other"), &target).unwrap();
     assert!(restore_links(&links).is_err());
-    std::fs::remove_dir_all(root).unwrap();
 }

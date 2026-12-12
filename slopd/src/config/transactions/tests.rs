@@ -116,10 +116,7 @@ impl Drop for Fixture {
 
 fn agent_config() -> Config {
     Config {
-        sessions: vec![SessionCfg {
-            name: "agent".into(),
-            ..Default::default()
-        }],
+        sessions: vec![SessionCfg::named("agent")],
         ..Default::default()
     }
 }
@@ -314,11 +311,7 @@ async fn settings_keep_gate_through_endpoint_update_and_preserve_workspace() {
 async fn project_reference_commit_rejects_library_edits_without_writing_records() {
     for edit_after_prepare in [false, true] {
         let f = Fixture::new(Config {
-            projects: vec![crate::config::ProjectCfg {
-                name: "old".into(),
-                dir: "/tmp/rename-project".into(),
-                ..Default::default()
-            }],
+            projects: vec![crate::config::ProjectCfg::at("old", "/tmp/rename-project")],
             library: vec![crate::config::LibraryItemCfg {
                 name: "review".into(),
                 project: "old".into(),
@@ -499,11 +492,7 @@ async fn timer_catalog_create_edit_prompt_mutation_and_delete_persist() {
     use crate::application::library::LibraryMutation;
     use crate::config::{LibraryItemCfg, LibraryItemKind, TimerCfg};
     let f = Fixture::new(Config::default());
-    let prompt = LibraryItemCfg {
-        name: "Review".into(),
-        text: "Review the project".into(),
-        ..Default::default()
-    };
+    let prompt = LibraryItemCfg::named("Review").with_text("Review the project");
     let mut timer = LibraryItemCfg {
         name: "Daily review".into(),
         kind: LibraryItemKind::Timer,

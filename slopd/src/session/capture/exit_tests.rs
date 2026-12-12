@@ -16,14 +16,7 @@ async fn maintenance_recovers_reader_after_unavailable_status_without_config_cha
     manager.reader_ended("worker".into(), token).await;
     manager
         .tmux
-        .spawn(
-            "worker",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "2147483647".into()],
-            false,
-        )
+        .spawn_sleeping("worker", "2147483647")
         .await
         .unwrap();
 
@@ -141,20 +134,14 @@ async fn repeated_unavailable_status_schedules_a_bounded_retry_and_stop_cancels_
 async fn retry_waiting_for_lifecycle_cannot_attach_to_a_replacement() {
     let socket = crate::test_support::TmuxSocket::new();
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
-    let mut live = Live::new(SessionCfg {
-        name: "agent".into(),
-        ..Default::default()
-    });
+    let mut live = Live::new(SessionCfg::named("agent"));
     live.capture.retry_at = Some(Instant::now());
     manager.live.write().await.insert("agent".into(), live);
     let boundary = manager.session_boundary.write().await;
     let retry = manager.retry_capture_if_due();
     tokio::pin!(retry);
     assert!(futures::poll!(retry.as_mut()).is_pending());
-    let replacement = Live::new(SessionCfg {
-        name: "agent".into(),
-        ..Default::default()
-    });
+    let replacement = Live::new(SessionCfg::named("agent"));
     let identity = replacement.cfg.state_id.clone();
     manager
         .live
@@ -200,14 +187,7 @@ async fn failed_existing_attachment_releases_capture_and_allows_retry() {
     }
     manager
         .tmux
-        .spawn(
-            "worker",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "2147483647".into()],
-            false,
-        )
+        .spawn_sleeping("worker", "2147483647")
         .await
         .unwrap();
     manager
@@ -268,14 +248,7 @@ async fn unavailable_pane_status_releases_reader_without_failing_task_or_replace
     }
     manager
         .tmux
-        .spawn(
-            "worker",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "2147483647".into()],
-            false,
-        )
+        .spawn_sleeping("worker", "2147483647")
         .await
         .unwrap();
     assert!(manager.spawn_reader("worker").await.unwrap());
@@ -308,8 +281,7 @@ async fn unavailable_pane_status_releases_reader_without_failing_task_or_replace
 
 #[tokio::test]
 async fn disconnected_reader_reattaches_without_failing_live_worker_task() {
-    let root = std::env::temp_dir().join(format!("slopd-reader-recovery-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::fixture("reader-recovery");
     let manager = crate::session::test_manager_with_socket(
         Config::default(),
         root.join("socket").to_string_lossy().into_owned(),
@@ -364,7 +336,6 @@ async fn disconnected_reader_reattaches_without_failing_live_worker_task() {
             .status()
             .await,
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -380,14 +351,7 @@ async fn confirmed_worker_exit_preserves_private_evidence_and_task_exit_status()
     );
     manager
         .tmux
-        .spawn(
-            "worker",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "2147483647".into()],
-            false,
-        )
+        .spawn_sleeping("worker", "2147483647")
         .await
         .unwrap();
     manager.tmux.retain_exit("worker").await.unwrap();
@@ -473,22 +437,11 @@ async fn an_exited_agent_drops_unread_launch_secrets() {
     );
     manager
         .tmux
-        .spawn(
-            "agent",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "2147483647".into()],
-            false,
-        )
+        .spawn_sleeping("agent", "2147483647")
         .await
         .unwrap();
     manager.tmux.retain_exit("agent").await.unwrap();
-    let session = SessionCfg {
-        name: "agent".into(),
-        state_id: "exit-view".into(),
-        ..Default::default()
-    };
+    let session = SessionCfg::named("agent").with_state_id("exit-view");
     let token = Arc::new(());
     let mut live = Live::new(session);
     live.set_state(State::Working);
@@ -552,14 +505,7 @@ async fn assert_adoption_finalizes_exited_pane(fail_attach: bool) {
         .join("exit.json");
     manager
         .tmux
-        .spawn(
-            "worker",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "2147483647".into()],
-            false,
-        )
+        .spawn_sleeping("worker", "2147483647")
         .await
         .unwrap();
     manager
@@ -658,11 +604,10 @@ async fn host_reader_exit_removes_tab_without_explicit_stop() {
     std::fs::create_dir_all(&project_dir).unwrap();
     let socket = crate::test_support::TmuxSocket::new();
     let cfg = Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: project_dir.to_string_lossy().into_owned(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at(
+            "repo",
+            project_dir.to_string_lossy().into_owned(),
+        )],
         ..Default::default()
     };
     let manager = crate::session::test_manager_with_socket(cfg, socket.path.clone());
@@ -721,21 +666,11 @@ async fn disappeared_host_panes_do_not_allocate_private_storage() {
     // Keep the server alive so a checked listing proves the host pane is absent.
     manager
         .tmux
-        .spawn(
-            "keeper",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "2147483647".into()],
-            false,
-        )
+        .spawn_sleeping("keeper", "2147483647")
         .await
         .unwrap();
     for persistent in [false, true] {
-        let session = SessionCfg {
-            name: "host-tab".into(),
-            ..Default::default()
-        };
+        let session = SessionCfg::named("host-tab");
         let state_dir = crate::sandbox::state_dir(&session).unwrap();
         let token = Arc::new(());
         let mut live = Live::new(session);
@@ -770,22 +705,12 @@ async fn a_vanished_pane_never_recovers_into_a_prefix_sibling() {
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
     manager
         .tmux
-        .spawn(
-            "host-tab-2",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "2147483647".into()],
-            false,
-        )
+        .spawn_sleeping("host-tab-2", "2147483647")
         .await
         .unwrap();
     let sibling = manager.tmux.pane_pid("host-tab-2").await.unwrap();
     let token = Arc::new(());
-    let mut live = Live::new(SessionCfg {
-        name: "host-tab".into(),
-        ..Default::default()
-    });
+    let mut live = Live::new(SessionCfg::named("host-tab"));
     live.role = SessionRole::HostShell;
     live.process_running = true;
     live.set_state(State::Working);
@@ -815,14 +740,7 @@ async fn failed_exit_evidence_write_retains_pane_and_still_fails_task() {
     );
     manager
         .tmux
-        .spawn(
-            "worker",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "2147483647".into()],
-            false,
-        )
+        .spawn_sleeping("worker", "2147483647")
         .await
         .unwrap();
     manager.tmux.retain_exit("worker").await.unwrap();
@@ -968,14 +886,7 @@ async fn a_saved_shell_closed_by_the_user_is_forgotten_and_a_signalled_one_kept(
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
     manager
         .tmux
-        .spawn(
-            "keeper",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "2147483647".into()],
-            false,
-        )
+        .spawn_sleeping("keeper", "2147483647")
         .await
         .unwrap();
     for (name, script, kept) in [
@@ -989,22 +900,12 @@ async fn a_saved_shell_closed_by_the_user_is_forgotten_and_a_signalled_one_kept(
             .unwrap();
         manager
             .tmux
-            .spawn(
-                name,
-                "/tmp",
-                80,
-                24,
-                &["sleep".into(), "2147483647".into()],
-                false,
-            )
+            .spawn_sleeping(name, "2147483647")
             .await
             .unwrap();
         manager.tmux.retain_exit(name).await.unwrap();
         let token = Arc::new(());
-        let mut live = Live::new(SessionCfg {
-            name: name.into(),
-            ..Default::default()
-        });
+        let mut live = Live::new(SessionCfg::named(name));
         live.role = SessionRole::HostShell;
         live.process_running = true;
         live.set_state(State::Working);
@@ -1055,10 +956,7 @@ async fn reattaching_a_live_pane_shares_the_session_boundary() {
         .await
         .unwrap();
     let token = Arc::new(());
-    let mut row = Live::new(SessionCfg {
-        name: "target".into(),
-        ..Default::default()
-    });
+    let mut row = Live::new(SessionCfg::named("target"));
     row.role = SessionRole::HostShell;
     row.process_running = true;
     row.set_state(State::Working);

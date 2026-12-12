@@ -76,7 +76,6 @@ fn desktop_ids_resolve_to_launchable_files() {
         "nested-editor.desktop"
     );
     assert!(desktop_file_path_in("../editor.desktop", std::slice::from_ref(&root)).is_none());
-
     drop(std::fs::remove_dir_all(root));
 }
 
@@ -103,7 +102,6 @@ fn desktop_scan_does_not_follow_directory_symlinks() {
     let mut files = Vec::new();
     collect_desktop_files(&applications, &mut files);
     assert_eq!(files, vec![desktop]);
-
     drop(std::fs::remove_dir_all(root));
 }
 

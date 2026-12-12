@@ -53,11 +53,7 @@ fn inputs() -> (Config, SessionCfg, ProjectCfg, SandboxPreset) {
         sandbox: vec![preset.name.clone()],
         ..Default::default()
     };
-    let project = ProjectCfg {
-        name: "project".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("project", "/tmp");
     (Config::default(), session, project, preset)
 }
 

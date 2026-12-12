@@ -1,27 +1,13 @@
 use super::*;
+use crate::test_support::run_git;
 use prost::Message;
-use std::path::Path;
-
-fn git(path: &Path, args: &[&str]) {
-    let output = crate::test_support::git()
-        .arg("-C")
-        .arg(path)
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
 
 #[tokio::test]
 async fn unsupported_git_filename_returns_bad_request() {
     use std::os::unix::ffi::OsStringExt;
 
     let fixture = crate::api::handlers::tests::fixture("git-wire-invalid-path");
-    git(&fixture, &["init", "-q"]);
+    run_git(&fixture, &["init", "-q"]);
     let name = std::ffi::OsString::from_vec(b"file-\xff.txt".to_vec());
     std::fs::write(fixture.join(name), "content\n").unwrap();
     let manager = crate::application::test_application(crate::config::Config::default());
@@ -65,13 +51,13 @@ async fn non_repository_reply_keeps_requested_path() {
 #[tokio::test]
 async fn status_wire_distinguishes_uncounted_binary_and_zero_line_counts() {
     let fixture = crate::api::handlers::tests::fixture("git-wire-counts");
-    git(&fixture, &["init", "--initial-branch=main"]);
-    git(&fixture, &["config", "user.name", "Test"]);
-    git(&fixture, &["config", "user.email", "test@example.invalid"]);
+    run_git(&fixture, &["init", "--initial-branch=main"]);
+    run_git(&fixture, &["config", "user.name", "Test"]);
+    run_git(&fixture, &["config", "user.email", "test@example.invalid"]);
     std::fs::write(fixture.join("text"), "original\n").unwrap();
     std::fs::write(fixture.join("binary"), b"old\0data").unwrap();
-    git(&fixture, &["add", "."]);
-    git(
+    run_git(&fixture, &["add", "."]);
+    run_git(
         &fixture,
         &["-c", "commit.gpgsign=false", "commit", "-m", "initial"],
     );
@@ -115,24 +101,11 @@ async fn status_wire_distinguishes_uncounted_binary_and_zero_line_counts() {
 #[tokio::test]
 async fn rename_source_survives_status_wire_with_and_without_counts() {
     let fixture = crate::api::handlers::tests::fixture("git-wire-rename");
-    git(&fixture, &["init", "--initial-branch=main"]);
+    run_git(&fixture, &["init", "--initial-branch=main"]);
     std::fs::write(fixture.join("old.txt"), "original\n").unwrap();
-    git(&fixture, &["add", "."]);
-    git(
-        &fixture,
-        &[
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.invalid",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-m",
-            "initial",
-        ],
-    );
-    git(&fixture, &["mv", "old.txt", "new.txt"]);
+    run_git(&fixture, &["add", "."]);
+    run_git(&fixture, &["commit", "-m", "initial"]);
+    run_git(&fixture, &["mv", "old.txt", "new.txt"]);
     let manager = crate::application::test_application(crate::config::Config::default());
     for counts in [false, true] {
         let Proto(reply) = git_status(
@@ -155,16 +128,15 @@ async fn rename_source_survives_status_wire_with_and_without_counts() {
 #[tokio::test]
 async fn mutation_resolves_nested_project_and_rejects_stale_root() {
     let repo = crate::test_support::fixture("mutation-api");
-    git(&repo, &["init", "-q"]);
+    run_git(&repo, &["init", "-q"]);
     let sub = repo.join("project");
     std::fs::create_dir(&sub).unwrap();
     std::fs::write(repo.join("change"), "data").unwrap();
     let app = crate::application::test_application(crate::config::Config {
-        projects: vec![crate::config::ProjectCfg {
-            name: "nested".into(),
-            dir: sub.display().to_string(),
-            ..Default::default()
-        }],
+        projects: vec![crate::config::ProjectCfg::at(
+            "nested",
+            sub.display().to_string(),
+        )],
         ..Default::default()
     });
     let mut req = wire::GitMutationReq {
@@ -179,13 +151,13 @@ async fn mutation_resolves_nested_project_and_rejects_stale_root() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     req.expected_root = repo.display().to_string();
     assert!(git_mutation(State(app), Proto(req)).await.unwrap().0.ok);
-    git(&repo, &["ls-files", "--error-unmatch", "change"]);
+    run_git(&repo, &["ls-files", "--error-unmatch", "change"]);
 }
 
 #[tokio::test]
 async fn a_matching_stamp_answers_unchanged_until_the_checkout_moves() {
     let fixture = crate::api::handlers::tests::fixture("git-wire-stamp");
-    git(&fixture, &["init", "-q"]);
+    run_git(&fixture, &["init", "-q"]);
     std::fs::write(fixture.join("file"), "one\n").unwrap();
     let manager = crate::application::test_application(crate::config::Config::default());
     let read = async |counts, stamp: Option<&str>| {

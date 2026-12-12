@@ -233,11 +233,7 @@ fn modified_saved_plan_cannot_reintroduce_unknown_credentials() {
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let session = SessionCfg {
-        name: "configured".into(),
-        state_id: uuid::Uuid::new_v4().to_string(),
-        ..Default::default()
-    };
+    let session = SessionCfg::named("configured").with_state_id(uuid::Uuid::new_v4().to_string());
     let dir = super::super::state_dir(&session).unwrap();
     std::fs::create_dir_all(&dir).unwrap();
     let scope = format!("--unit=slopworld-{}.scope", uuid::Uuid::new_v4());

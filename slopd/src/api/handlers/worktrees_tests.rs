@@ -21,17 +21,7 @@ async fn worker_base_preview_uses_selected_callers_distinct_worktree_head() {
         crate::test_support::git()
             .arg("-C")
             .arg(caller_path)
-            .args([
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.com",
-                "commit",
-                "--quiet",
-                "--allow-empty",
-                "-m",
-                "caller commit",
-            ])
+            .args(["commit", "--quiet", "--allow-empty", "-m", "caller commit",])
             .status()
             .unwrap()
             .success()
@@ -84,11 +74,7 @@ async fn worker_base_preview_uses_selected_callers_distinct_worktree_head() {
 async fn root_worktree_listing_does_not_require_an_agent_caller() {
     use crate::config::{Config, HostTerminalCfg, ProjectCfg};
     let manager = crate::application::test_application(Config {
-        projects: vec![ProjectCfg {
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
         host_terminals: vec![HostTerminalCfg {
             name: "shell".into(),
             autostart: false,
@@ -134,12 +120,7 @@ async fn pending_relocation_remains_listable_with_storage_only_recovery_evidence
     use crate::config::{Config, ProjectCfg};
     use crate::worktrees::{RelocationIntent, Store, Worktree, WorktreePhase};
     let manager = crate::application::test_application(Config {
-        projects: vec![ProjectCfg {
-            id: "1111111111111111".into(),
-            name: "repo".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("repo", "/tmp").with_id("1111111111111111")],
         ..Default::default()
     });
     let source = manager
@@ -210,22 +191,10 @@ async fn scoped_worktree_requests_cannot_cross_projects_or_register_host_paths()
     use crate::config::{Config, ProjectCfg, SessionCfg};
     let manager = crate::application::test_application(Config {
         projects: vec![
-            ProjectCfg {
-                name: "own".into(),
-                dir: "/tmp".into(),
-                ..Default::default()
-            },
-            ProjectCfg {
-                name: "other".into(),
-                dir: "/tmp".into(),
-                ..Default::default()
-            },
+            ProjectCfg::at("own", "/tmp"),
+            ProjectCfg::at("other", "/tmp"),
         ],
-        sessions: vec![SessionCfg {
-            name: "caller".into(),
-            project: "own".into(),
-            ..Default::default()
-        }],
+        sessions: vec![SessionCfg::named("caller").in_project("own")],
         ..Default::default()
     });
     let cap = || {
@@ -273,11 +242,7 @@ async fn scoped_worktree_requests_cannot_cross_projects_or_register_host_paths()
 async fn only_root_may_delete_external_files_or_force_a_removal() {
     use crate::config::{AgentPermissions, Config, ProjectCfg, SessionCfg};
     let manager = crate::application::test_application(Config {
-        projects: vec![ProjectCfg {
-            name: "own".into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        }],
+        projects: vec![ProjectCfg::at("own", "/tmp")],
         sessions: vec![SessionCfg {
             name: "caller".into(),
             project: "own".into(),

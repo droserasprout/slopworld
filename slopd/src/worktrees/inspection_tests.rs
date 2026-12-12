@@ -58,8 +58,7 @@ async fn removal_cleanliness_preserves_changes_and_large_ignored_inventories() {
 
 #[tokio::test]
 async fn removal_cleanliness_rejects_failed_git_inspection() {
-    let root = std::env::temp_dir().join(format!("slop-missing-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::test_support::fixture("missing");
     assert!(
         has_local_files(&root)
             .await
@@ -67,5 +66,4 @@ async fn removal_cleanliness_rejects_failed_git_inspection() {
             .to_string()
             .contains("Git status:")
     );
-    std::fs::remove_dir(root).unwrap();
 }

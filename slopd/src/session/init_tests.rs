@@ -20,10 +20,7 @@ async fn initialization_retains_loaded_records_and_prunes_credentials_after_reco
     let mut cfg = Config::default();
     cfg.daemon.token = "test-root-token".into();
     for name in ["kept", "replaced"] {
-        cfg.sessions.push(SessionCfg {
-            name: name.into(),
-            ..Default::default()
-        });
+        cfg.sessions.push(SessionCfg::named(name));
     }
     let seed = crate::session::test_manager_with_socket(cfg.clone(), socket.clone());
     *seed.config_authority.grants_for_test().write().await =

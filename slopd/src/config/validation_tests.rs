@@ -3,13 +3,9 @@ use super::*;
 #[test]
 fn check_project_rejects_unsafe_names() {
     for name in ["../escape", "one/two", "/tmp/escape", ".", "..", r"one\two"] {
-        let error = check_project(&ProjectCfg {
-            name: name.into(),
-            dir: "/tmp".into(),
-            ..Default::default()
-        })
-        .unwrap_err()
-        .to_string();
+        let error = check_project(&ProjectCfg::at(name, "/tmp"))
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("path component"), "{name:?}: {error}");
     }
 }
@@ -18,11 +14,9 @@ fn check_project_rejects_unsafe_names() {
 fn startup_and_candidate_validation_share_the_agent_host_namespace() {
     let mut cfg = Config::default();
     cfg.daemon.token = "test-token".into();
-    cfg.sessions.push(super::super::SessionCfg {
-        name: "same".into(),
-        state_id: crate::storage_id::draft_identity(),
-        ..Default::default()
-    });
+    cfg.sessions.push(
+        super::super::SessionCfg::named("same").with_state_id(crate::storage_id::draft_identity()),
+    );
     cfg.host_terminals.push(super::super::HostTerminalCfg {
         name: "same".into(),
         id: crate::storage_id::draft_identity(),

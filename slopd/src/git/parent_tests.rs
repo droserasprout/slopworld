@@ -1,32 +1,11 @@
 use super::*;
+use crate::test_support::run_git;
 use std::path::PathBuf;
-
-fn git(dir: &Path, args: &[&str]) {
-    let out = crate::test_support::git()
-        .args([
-            "-c",
-            "user.name=slopd-test",
-            "-c",
-            "user.email=slopd-test@example.invalid",
-            "-c",
-            "commit.gpgsign=false",
-            "-C",
-        ])
-        .arg(dir)
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
 
 fn commit(dir: &Path, file: &str, text: &str, message: &str) {
     std::fs::write(dir.join(file), text).unwrap();
-    git(dir, &["add", file]);
-    git(dir, &["commit", "-qm", message]);
+    run_git(dir, &["add", file]);
+    run_git(dir, &["commit", "-qm", message]);
 }
 
 /// A main worktree on `main` and a linked worktree on `feature`.
@@ -35,10 +14,10 @@ fn fixture(name: &str) -> (PathBuf, PathBuf) {
     drop(std::fs::remove_dir_all(&base));
     let main = base.join("main");
     std::fs::create_dir_all(&main).unwrap();
-    git(&main, &["init", "-q", "--initial-branch=main"]);
+    run_git(&main, &["init", "-q", "--initial-branch=main"]);
     commit(&main, "shared.txt", "one\n", "initial");
     let linked = base.join("linked");
-    git(
+    run_git(
         &main,
         &[
             "worktree",
@@ -65,7 +44,7 @@ async fn a_checkout_with_a_separate_git_directory_has_no_parent() {
     let checkout = base.join("checkout");
     std::fs::create_dir_all(&checkout).unwrap();
     let directory = base.join("git");
-    git(
+    run_git(
         &checkout,
         &[
             "init",
@@ -85,8 +64,8 @@ async fn a_linked_worktree_lists_its_commits_from_the_merge_base() {
     let (main, linked) = fixture("linked");
     commit(&linked, "shared.txt", "one\ntwo\n", "edit");
     commit(&linked, "added.txt", "new\n", "add");
-    git(&linked, &["mv", "added.txt", "moved.txt"]);
-    git(&linked, &["commit", "-qm", "move"]);
+    run_git(&linked, &["mv", "added.txt", "moved.txt"]);
+    run_git(&linked, &["commit", "-qm", "move"]);
     // A commit on the parent after the fork is behind, not a reverse change.
     commit(&main, "later.txt", "later\n", "later");
 

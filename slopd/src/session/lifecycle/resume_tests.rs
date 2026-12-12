@@ -74,10 +74,7 @@ fn history_follows_private_identity_across_renames_and_rejects_invalid_identity(
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let mut session = SessionCfg {
-        name: "original".into(),
-        ..Default::default()
-    };
+    let mut session = SessionCfg::named("original");
     let directory = crate::sandbox::state_dir(&session)
         .unwrap()
         .join("home/.codex/sessions");
@@ -85,10 +82,7 @@ fn history_follows_private_identity_across_renames_and_rejects_invalid_identity(
     std::fs::write(directory.join("conversation.jsonl"), "{}\n").unwrap();
     session.name = "renamed".into();
     assert!(has_history("codex", &session));
-    let replacement = SessionCfg {
-        name: session.name.clone(),
-        ..Default::default()
-    };
+    let replacement = SessionCfg::named(session.name.clone());
     assert!(!has_history("codex", &replacement));
     for state_id in ["", "../escape", "/absolute", "invalid"] {
         session.state_id = state_id.into();

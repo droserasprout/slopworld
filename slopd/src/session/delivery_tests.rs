@@ -854,16 +854,14 @@ async fn scheduled_prompt_submits_once_and_reserves_the_idle_turn() {
             cmd: Some("test-agent".into()),
             ..Default::default()
         }],
-        projects: vec![crate::config::ProjectCfg {
-            name: "repo".into(),
-            dir: "/resolved/{{ agent }}".into(),
-            ..Default::default()
-        }],
-        library: vec![crate::config::LibraryItemCfg {
-            name: "Review".into(),
-            text: "{{ agent }}|{{ project }}|{{ directory }}|{{ command }}".into(),
-            ..Default::default()
-        }],
+        projects: vec![crate::config::ProjectCfg::at(
+            "repo",
+            "/resolved/{{ agent }}",
+        )],
+        library: vec![
+            crate::config::LibraryItemCfg::named("Review")
+                .with_text("{{ agent }}|{{ project }}|{{ directory }}|{{ command }}"),
+        ],
         ..Default::default()
     })
     .await;
@@ -933,16 +931,14 @@ async fn initial_library_prompt_waits_until_prior_queue_input_is_consumed() {
             initial_prompt: "Startup instructions".into(),
             ..Default::default()
         }],
-        projects: vec![crate::config::ProjectCfg {
-            name: "repo".into(),
-            dir: "/resolved/{{ agent }}".into(),
-            ..Default::default()
-        }],
-        library: vec![crate::config::LibraryItemCfg {
-            name: "Startup instructions".into(),
-            text: "{{ agent }}|{{ project }}|{{ directory }}|{{ command }}".into(),
-            ..Default::default()
-        }],
+        projects: vec![crate::config::ProjectCfg::at(
+            "repo",
+            "/resolved/{{ agent }}",
+        )],
+        library: vec![
+            crate::config::LibraryItemCfg::named("Startup instructions")
+                .with_text("{{ agent }}|{{ project }}|{{ directory }}|{{ command }}"),
+        ],
         ..Default::default()
     })
     .await;
@@ -974,16 +970,8 @@ async fn initial_library_prompt_gets_a_floor_after_resume_spends_the_startup_dea
             initial_prompt: "Startup".into(),
             ..Default::default()
         }],
-        projects: vec![crate::config::ProjectCfg {
-            name: "repo".into(),
-            dir: "/repo".into(),
-            ..Default::default()
-        }],
-        library: vec![crate::config::LibraryItemCfg {
-            name: "Startup".into(),
-            text: "Read the task".into(),
-            ..Default::default()
-        }],
+        projects: vec![crate::config::ProjectCfg::at("repo", "/repo")],
+        library: vec![crate::config::LibraryItemCfg::named("Startup").with_text("Read the task")],
         ..Default::default()
     })
     .await;
@@ -1232,16 +1220,8 @@ async fn startup_hold_ends_at_the_resume_deadline_when_the_initial_prompt_never_
             project: "repo".into(),
             ..Default::default()
         }],
-        projects: vec![crate::config::ProjectCfg {
-            name: "repo".into(),
-            dir: "/repo".into(),
-            ..Default::default()
-        }],
-        library: vec![crate::config::LibraryItemCfg {
-            name: "Startup".into(),
-            text: "Read the task".into(),
-            ..Default::default()
-        }],
+        projects: vec![crate::config::ProjectCfg::at("repo", "/repo")],
+        library: vec![crate::config::LibraryItemCfg::named("Startup").with_text("Read the task")],
         ..Default::default()
     })
     .await;

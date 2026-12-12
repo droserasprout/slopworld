@@ -15,11 +15,7 @@ fn launch_plan_fixture() -> LaunchPlan {
         sandbox: vec!["x11".into()],
         ..Default::default()
     };
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let p = ProjectCfg::at("p", "/tmp");
     crate::sandbox::build_plan(
         &cfg,
         &s,
@@ -43,8 +39,7 @@ fn at(a: &[String], needle: &str) -> usize {
 #[test]
 fn arbitrary_mounts_keep_paths_modes_and_missing_sources_fail_launch() {
     use crate::config::{Mount, MountMode};
-    let root = std::env::temp_dir().join(format!("slopd-path-mount-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::fixture("path-mount");
     let file = root.join("input.txt");
     std::fs::write(&file, "input").unwrap();
     let mut project = ProjectCfg {
@@ -57,11 +52,7 @@ fn arbitrary_mounts_keep_paths_modes_and_missing_sources_fail_launch() {
         }],
         ..Default::default()
     };
-    let session = SessionCfg {
-        name: "agent".into(),
-        project: "repo".into(),
-        ..Default::default()
-    };
+    let session = SessionCfg::named("agent").in_project("repo");
     let argv = build_argv(&Config::default(), &session, &project).unwrap();
     assert!(argv.windows(3).any(|w| w[0] == "--ro-bind"
         && w[1] == file.to_string_lossy()
@@ -73,7 +64,6 @@ fn arbitrary_mounts_keep_paths_modes_and_missing_sources_fail_launch() {
             .to_string()
             .contains("does not exist")
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -147,10 +137,7 @@ fn primary_aliases_cannot_expose_private_originals() {
         private: vec![private.to_string_lossy().into()],
         ..Default::default()
     }]);
-    let mut project = ProjectCfg {
-        name: "repo".into(),
-        ..Default::default()
-    };
+    let mut project = ProjectCfg::named("repo");
     for source in [&alias, &alias.join("child"), &private.join("child")] {
         project.dir = source.to_string_lossy().into();
         let error = build_argv_in(&Config::default(), &session, &project, &table).unwrap_err();
@@ -171,17 +158,9 @@ fn primary_aliases_cannot_expose_private_originals() {
 #[test]
 fn network_mode_selects_the_expected_namespace() {
     let cfg = Config::default();
-    let mut s = SessionCfg {
-        name: "a".into(),
-        project: "p".into(),
-        ..Default::default()
-    };
+    let mut s = SessionCfg::named("a").in_project("p");
 
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let p = ProjectCfg::at("p", "/tmp");
     s.network = NetworkMode::None;
     let none = build_argv(&cfg, &s, &p).expect("no-network argv");
     assert_eq!((none[0].as_str(), none[5].as_str()), ("/bin/sh", "bwrap"));
@@ -233,11 +212,7 @@ fn network_mode_selects_the_expected_namespace() {
 #[test]
 fn sandbox_preserves_daemon_identity_for_account_home_lookup() {
     let cfg = Config::default();
-    let project = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("p", "/tmp");
     let uid = nix::unistd::getuid().as_raw().to_string();
     let gid = nix::unistd::getgid().as_raw().to_string();
     for network in [NetworkMode::None, NetworkMode::Private, NetworkMode::Host] {
@@ -278,11 +253,7 @@ fn private_network_forwards_only_a_local_daemon_port() {
         network: NetworkMode::Private,
         ..Default::default()
     };
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let p = ProjectCfg::at("p", "/tmp");
     cfg.daemon.bind = "127.0.0.1:8899".into();
     let local = build_argv(&cfg, &s, &p).unwrap();
     assert!(
@@ -317,11 +288,7 @@ fn an_agent_can_widen_the_project_network_default() {
         network: NetworkMode::Host,
         ..Default::default()
     };
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let p = ProjectCfg::at("p", "/tmp");
 
     let argv = build_argv(&cfg, &s, &p).expect("widened host-network argv");
     assert_eq!((argv[0].as_str(), argv[5].as_str()), ("/bin/sh", "bwrap"));
@@ -343,11 +310,7 @@ fn resource_limits_wrap_the_agent_in_a_systemd_scope() {
         },
         ..Default::default()
     };
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let p = ProjectCfg::at("p", "/tmp");
     let a = build_argv(&cfg, &s, &p).expect("scoped argv");
 
     // Outermost: the scope is the very first thing, ahead of bwrap.
@@ -378,16 +341,8 @@ fn resource_limits_wrap_the_agent_in_a_systemd_scope() {
 #[test]
 fn no_limits_leaves_the_argv_unwrapped() {
     let cfg = Config::default();
-    let s = SessionCfg {
-        name: "a".into(),
-        project: "p".into(),
-        ..Default::default()
-    };
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let s = SessionCfg::named("a").in_project("p");
+    let p = ProjectCfg::at("p", "/tmp");
     let a = build_argv(&cfg, &s, &p).expect("argv");
     assert!(!a.contains(&"systemd-run".into()));
 }
@@ -398,16 +353,8 @@ fn private_resolver_binds_to_the_canonical_target() {
         return;
     };
     let cfg = Config::default();
-    let s = SessionCfg {
-        name: "resolver-test".into(),
-        project: "p".into(),
-        ..Default::default()
-    };
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let s = SessionCfg::named("resolver-test").in_project("p");
+    let p = ProjectCfg::at("p", "/tmp");
     let a = build_argv(&cfg, &s, &p).expect("private sandbox argv");
     let source = private_resolver_path(&s.state_id)
         .unwrap()
@@ -464,11 +411,7 @@ fn a_command_brings_its_own_presets() {
         sandbox: vec!["codex".into()],
         ..Default::default()
     };
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let p = ProjectCfg::at("p", "/tmp");
     let t = crate::presets::table();
     let names: Vec<&str> = presets_for(&cfg, &s, &p, &t)
         .unwrap()
@@ -492,11 +435,7 @@ fn worker_identity_is_exported_to_the_sandbox() {
         daemon_token: Some("worker-secret".into()),
         ..Default::default()
     };
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let p = ProjectCfg::at("p", "/tmp");
     let a = build_argv(&cfg, &s, &p).expect("worker sandbox argv");
     assert!(
         a.windows(3)
@@ -533,11 +472,7 @@ async fn launch_argv_never_carries_the_agent_token() {
         daemon_token: Some("agent-secret-token".into()),
         ..Default::default()
     };
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let p = ProjectCfg::at("p", "/tmp");
     let host = Environment::inherited_with(&[
         ("GH_TOKEN", "ghp_host_secret"),
         ("PGPASSWORD", "pg-host-secret"),
@@ -668,11 +603,7 @@ fn relative_preset_sources_cannot_change_meaning_in_the_project_directory() {
         ..Default::default()
     };
     let table = crate::test_support::table_with([preset]);
-    let project = ProjectCfg {
-        name: "repo".into(),
-        dir: project.to_string_lossy().into_owned(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("repo", project.to_string_lossy().into_owned());
     let error = build_argv_in(&Config::default(), &session, &project, &table).unwrap_err();
     assert!(format!("{error:#}").contains("must be absolute after expansion"));
 }
@@ -697,11 +628,7 @@ fn layered_fixture(name: &str) -> (std::path::PathBuf, String, String, Vec<Strin
         ..Default::default()
     };
     let table = crate::test_support::table_with([preset]);
-    let project = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("p", "/tmp");
     let argv = build_argv_in(&Config::default(), &session, &project, &table).expect("sandbox argv");
     (root, config_path, private, argv)
 }
@@ -754,11 +681,7 @@ fn a_shared_file_lands_on_top_of_the_private_copy_it_sits_in() {
         ..Default::default()
     };
     let table = crate::test_support::table_with([preset]);
-    let project = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("p", "/tmp");
     let a = build_argv_in(&Config::default(), &session, &project, &table).expect("sandbox argv");
     let copy = private_path("a", &private)
         .unwrap()
@@ -792,11 +715,7 @@ fn only_a_file_is_ever_shared() {
         ..Default::default()
     });
 
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let p = ProjectCfg::at("p", "/tmp");
     let s = SessionCfg {
         name: "a".into(),
         project: "p".into(),
@@ -824,7 +743,6 @@ fn only_a_file_is_ever_shared() {
         .unwrap_err()
         .to_string();
     assert!(error.contains("not a regular file"), "{error}");
-
     drop(std::fs::remove_dir_all(&root));
 }
 #[test]
@@ -892,16 +810,8 @@ fn slopd_service_and_credential_variables_are_never_inherited() {
 #[test]
 fn the_host_environment_is_inherited_without_hidden_variables() {
     let cfg = Config::default();
-    let s = SessionCfg {
-        name: "a".into(),
-        project: "p".into(),
-        ..Default::default()
-    };
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let s = SessionCfg::named("a").in_project("p");
+    let p = ProjectCfg::at("p", "/tmp");
     let host = Environment::inherited_with(&[
         ("SW_TEST_EDITOR", "vi"),
         ("SW_TEST_TOKEN", "secret"),
@@ -940,16 +850,8 @@ fn the_environment_is_declared() {
 #[test]
 fn agent_shell_overrides_the_host_shell() {
     let mut cfg = Config::default();
-    let s = SessionCfg {
-        name: "a".into(),
-        project: "p".into(),
-        ..Default::default()
-    };
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let s = SessionCfg::named("a").in_project("p");
+    let p = ProjectCfg::at("p", "/tmp");
 
     for name in ["bash", "sh"] {
         cfg.defaults.agent_shell = name.into();
@@ -987,21 +889,9 @@ fn an_extra_mount_appears_in_the_argv() {
     use crate::config::{Mount, MountMode};
 
     let mut cfg = Config::default();
-    cfg.projects.push(ProjectCfg {
-        name: "main".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    });
-    cfg.projects.push(ProjectCfg {
-        name: "lib".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    });
-    let s = SessionCfg {
-        name: "a".into(),
-        project: "main".into(),
-        ..Default::default()
-    };
+    cfg.projects.push(ProjectCfg::at("main", "/tmp"));
+    cfg.projects.push(ProjectCfg::at("lib", "/tmp"));
+    let s = SessionCfg::named("a").in_project("main");
     let p = ProjectCfg {
         name: "main".into(),
         dir: "/tmp".into(),
@@ -1035,11 +925,7 @@ fn a_relative_mount_destination_is_under_the_project_directory() {
     use crate::config::{Mount, MountMode};
 
     let cfg = Config::default();
-    let s = SessionCfg {
-        name: "a".into(),
-        project: "main".into(),
-        ..Default::default()
-    };
+    let s = SessionCfg::named("a").in_project("main");
     let p = ProjectCfg {
         name: "main".into(),
         dir: "/tmp".into(),
@@ -1062,16 +948,8 @@ fn a_relative_mount_destination_is_under_the_project_directory() {
 #[test]
 fn sandbox_rejects_unsafe_project_names() {
     let cfg = Config::default();
-    let s = SessionCfg {
-        name: "a".into(),
-        project: "../escape".into(),
-        ..Default::default()
-    };
-    let p = ProjectCfg {
-        name: "../escape".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let s = SessionCfg::named("a").in_project("../escape");
+    let p = ProjectCfg::at("../escape", "/tmp");
 
     let error = build_argv(&cfg, &s, &p).unwrap_err().to_string();
     assert!(error.contains("path component"), "{error}");
@@ -1082,11 +960,7 @@ fn mounting_the_primary_project_ro_overrides_its_mode() {
     use crate::config::{Mount, MountMode};
 
     let cfg = Config::default();
-    let s = SessionCfg {
-        name: "a".into(),
-        project: "p".into(),
-        ..Default::default()
-    };
+    let s = SessionCfg::named("a").in_project("p");
     let p = ProjectCfg {
         name: "p".into(),
         dir: "/tmp".into(),
@@ -1115,11 +989,7 @@ fn persistent_tmp_is_bound_from_the_agent_state_tree() {
         persistent_tmp: true,
         ..Default::default()
     };
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let p = ProjectCfg::at("p", "/tmp");
     let a = build_argv(&cfg, &s, &p).expect("persistent tmp sandbox argv");
     let source = persistent_tmp_path(&s)
         .unwrap()
@@ -1142,11 +1012,7 @@ fn persistent_tmp_keeps_a_project_under_tmp_mounted() {
         persistent_tmp: true,
         ..Default::default()
     };
-    let p = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp/scratch-project".into(),
-        ..Default::default()
-    };
+    let p = ProjectCfg::at("p", "/tmp/scratch-project");
     let a = build_argv(&cfg, &s, &p).expect("persistent tmp sandbox argv");
     assert_eq!(
         effective_mount(&a, "/tmp/scratch-project/src"),
@@ -1190,11 +1056,7 @@ fn persistent_tmp_preserves_preset_sockets_and_private_overlays() {
         private: vec![private.to_str().unwrap().into()],
         ..Default::default()
     }]);
-    let project = ProjectCfg {
-        name: "repo".into(),
-        dir: root.to_str().unwrap().into(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("repo", root.to_str().unwrap());
     let cfg = Config::default();
     let presets = presets_for(&cfg, &session, &project, &table).unwrap();
     crate::sandbox::network::prepare(
@@ -1284,11 +1146,7 @@ fn workspace_and_persistent_tmp_do_not_hide_debug_sockets() {
         tmux: true,
         ..Default::default()
     }]);
-    let project = ProjectCfg {
-        name: "p".into(),
-        dir: "/tmp".into(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at("p", "/tmp");
     let plan = crate::sandbox::build_plan(
         &cfg,
         &session,
@@ -1360,13 +1218,8 @@ fn stale_template_proc_overlay_cannot_replace_the_pid_namespace_proc() {
         ro: vec!["/proc".into()],
         ..Default::default()
     }]);
-    let root = std::env::temp_dir().join(format!("slopd-proc-overlay-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
-    let project = ProjectCfg {
-        name: "repo".into(),
-        dir: root.to_string_lossy().into(),
-        ..Default::default()
-    };
+    let root = crate::test_support::fixture("proc-overlay");
+    let project = ProjectCfg::at("repo", root.to_string_lossy());
     let argv = build_argv_in(&Config::default(), &session, &project, &table).unwrap();
     let overlay = argv
         .windows(3)
@@ -1377,18 +1230,12 @@ fn stale_template_proc_overlay_cannot_replace_the_pid_namespace_proc() {
         .rposition(|w| w == ["--proc", "/proc"])
         .unwrap();
     assert!(restored > overlay);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn image_import_mount_is_private_read_only_and_wins_over_project_overlays() {
-    let root = std::env::temp_dir().join(format!("slopd-image-mount-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir(&root).unwrap();
-    let session = SessionCfg {
-        name: "image-agent".into(),
-        project: "p".into(),
-        ..Default::default()
-    };
+    let root = crate::test_support::fixture("image-mount");
+    let session = SessionCfg::named("image-agent").in_project("p");
     let project = ProjectCfg {
         name: "p".into(),
         dir: root.to_string_lossy().into_owned(),
@@ -1422,16 +1269,12 @@ fn image_import_mount_is_private_read_only_and_wins_over_project_overlays() {
             crate::sandbox::images::GUEST
         ))
     );
-    let other = SessionCfg {
-        name: session.name,
-        ..Default::default()
-    };
+    let other = SessionCfg::named(session.name);
     assert_ne!(
         source,
         crate::sandbox::images::directory(&other).unwrap(),
         "reused names cannot inherit imports"
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -1468,8 +1311,7 @@ fn diagnostic_config_binds_include_sidecar_files_without_exposing_catalogs() {
 
 #[test]
 fn preset_aliases_cannot_expose_private_originals() {
-    let root = std::env::temp_dir().join(format!("slopd-regression-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::fixture("regression");
     let private = root.join("private");
     let alias = root.join("alias");
     let project = root.join("project");
@@ -1497,18 +1339,13 @@ fn preset_aliases_cannot_expose_private_originals() {
             ..Default::default()
         };
         let table = crate::test_support::table_with([preset]);
-        let project = ProjectCfg {
-            name: "repo".into(),
-            dir: project.to_string_lossy().into(),
-            ..Default::default()
-        };
+        let project = ProjectCfg::at("repo", project.to_string_lossy());
         let error = build_argv_in(&Config::default(), &session, &project, &table).unwrap_err();
         assert!(
             error.to_string().contains("private preset state"),
             "{kind}: {error}"
         );
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -1573,11 +1410,10 @@ fn read_only_preset_paths_win_over_broader_writable_presets() {
             ..Default::default()
         },
     ]);
-    let project = ProjectCfg {
-        name: "repo".into(),
-        dir: fixture.join("project").to_string_lossy().into_owned(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at(
+        "repo",
+        fixture.join("project").to_string_lossy().into_owned(),
+    );
     let argv = build_argv_in(&Config::default(), &session, &project, &table).unwrap();
     assert_eq!(
         effective_mount(&argv, &plugins),
@@ -1627,11 +1463,10 @@ fn reapplied_read_only_paths_never_follow_links_planted_in_the_writable_parent()
             ..Default::default()
         },
     ]);
-    let project = ProjectCfg {
-        name: "repo".into(),
-        dir: fixture.join("project").to_string_lossy().into_owned(),
-        ..Default::default()
-    };
+    let project = ProjectCfg::at(
+        "repo",
+        fixture.join("project").to_string_lossy().into_owned(),
+    );
     let argv = build_argv_in(&Config::default(), &session, &project, &table).unwrap();
     for linked in [&plugins, &through] {
         assert_eq!(

@@ -2,12 +2,9 @@ use super::*;
 use crate::config::LibraryItemKind;
 
 fn item(name: &str) -> LibraryItemCfg {
-    LibraryItemCfg {
-        name: name.into(),
-        kind: LibraryItemKind::Prompt,
-        text: "Review the change".into(),
-        ..Default::default()
-    }
+    LibraryItemCfg::named(name)
+        .with_kind(LibraryItemKind::Prompt)
+        .with_text("Review the change")
 }
 
 #[test]
@@ -98,12 +95,11 @@ fn duplicate_and_conflicting_renames_leave_catalog_unchanged() {
 #[test]
 fn prompt_preparation_uses_resolved_context_and_preserves_literal_replacements() {
     let cfg = Config {
-        library: vec![LibraryItemCfg {
-            name: "context".into(),
-            kind: LibraryItemKind::Prompt,
-            text: "{{ agent }}|{{ project }}|{{ directory }}|{{ command }}".into(),
-            ..Default::default()
-        }],
+        library: vec![
+            LibraryItemCfg::named("context")
+                .with_kind(LibraryItemKind::Prompt)
+                .with_text("{{ agent }}|{{ project }}|{{ directory }}|{{ command }}"),
+        ],
         ..Default::default()
     };
     let session = crate::config::SessionCfg {
@@ -111,11 +107,7 @@ fn prompt_preparation_uses_resolved_context_and_preserves_literal_replacements()
         cmd: Some("codex --yolo".into()),
         ..Default::default()
     };
-    let project = crate::config::ProjectCfg {
-        name: "{{ agent }}".into(),
-        dir: "/resolved/worktree".into(),
-        ..Default::default()
-    };
+    let project = crate::config::ProjectCfg::at("{{ agent }}", "/resolved/worktree");
     assert_eq!(
         prepare_prompt(&cfg, &session, &project, "context").unwrap(),
         "agent|{{ agent }}|/resolved/worktree|codex --yolo"
