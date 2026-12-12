@@ -400,3 +400,58 @@
   width: 36px;
   height: 36px;
 }
+.settings-search {
+  width: 100%;
+  margin-bottom: var(--space-3);
+}
+.settings-search-results {
+  display: grid;
+  gap: 2px;
+}
+.settings-nav .settings-search-results button {
+  display: grid;
+  gap: 2px;
+  padding-block: var(--space-2);
+  line-height: 1.25;
+}
+.settings-nav .settings-search-results button[aria-selected="true"] {
+  background: var(--surface-3);
+  color: var(--fg);
+}
+.settings-result-path {
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+}
+.settings-no-results {
+  margin: var(--space-3) var(--space-4);
+  color: var(--fg-muted);
+}
+@container (max-width: 620px) {
+  .settings-search {
+    flex: none;
+    width: 12rem;
+    margin: 0;
+  }
+  .settings-nav.searching .settings-search {
+    width: 100%;
+  }
+  .settings-nav.searching {
+    flex-direction: column;
+  }
+  .settings-nav.searching .settings-search-results button {
+    width: 100%;
+    white-space: normal;
+  }
+}
+@keyframes settings-flash {
+  from {
+    background: color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+}
+.settings-flash {
+  border-radius: var(--radius-sm);
+  animation: settings-flash 1.6s ease-out;
+}
+.settings-search-skip {
+  display: contents;
+}

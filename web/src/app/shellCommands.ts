@@ -8,7 +8,8 @@ import { foldedIds, setFolded } from "../sidebar/tree/folds";
 import { openPaletteAt } from "../ui/CommandPalette";
 import { settingsPages } from "../views/settings/pages";
 import { openConfigWindow } from "../views/settings/pages/general";
-import { openSettings } from "../views/settings/SettingsView";
+import { focusSettingsSearch, openSettings, settingsFocused } from "../views/settings/SettingsView";
+import { searchIndex } from "../views/settings/search";
 import { openBesideOrder, openBesideViews } from "../views/terminal/terminalMenu";
 import type { Command, CommandChoice } from "../workspace/commands";
 import type { AppContext } from "./context";
@@ -184,6 +185,35 @@ export function shellCommands(app: AppContext): Command[] {
       run: () => openSettings(app, page.id),
     });
   }
+  // A palette level of every searchable setting; choosing one lands on its row.
+  const settingChoices = () =>
+    searchIndex(settingsPages).flatMap((result) =>
+      result.target
+        ? [
+            {
+              label: result.label,
+              detail: result.path,
+              run: () => openSettings(app, result.page, false, result.target),
+            },
+          ]
+        : [],
+    );
+  commands.push({
+    id: "settings.search",
+    title: "Search",
+    category: "Settings",
+    keys: ["Alt+F"],
+    hidden: true,
+    enabled: () => settingsFocused(app),
+    run: focusSettingsSearch,
+  });
+  commands.push({
+    id: "settings.find",
+    title: "Find Setting…",
+    category: "Settings",
+    children: settingChoices,
+    run: () => openPaletteAt(app, { title: "Find Setting", command: "settings.find", entries: settingChoices }),
+  });
   return commands;
 }
 
