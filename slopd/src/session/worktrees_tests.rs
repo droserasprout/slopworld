@@ -172,23 +172,23 @@ async fn assert_action_scope_rules(
     .unwrap();
     assert_eq!(Path::new(&cfg.projects[0].dir), tree);
     FileActions::new(&crate::application::Application::from_runtime(manager))
-        .file_action_command("p", TREE, file, "cat {{ absolute_path }}", true)
+        .check_file_action_scope("p", TREE, file, true)
         .await
         .unwrap();
     FileActions::new(&crate::application::Application::from_runtime(manager))
-        .file_action_command("p", "main", file, "pwd", true)
+        .check_file_action_scope("p", "main", file, true)
         .await
         .unwrap_err();
     FileActions::new(&crate::application::Application::from_runtime(manager))
-        .file_action_command("p", TREE, &main.join("file").to_string_lossy(), "pwd", true)
+        .check_file_action_scope("p", TREE, &main.join("file").to_string_lossy(), true)
         .await
         .unwrap_err();
     FileActions::new(&crate::application::Application::from_runtime(manager))
-        .file_action_command("p", "unregistered", file, "pwd", true)
+        .check_file_action_scope("p", "unregistered", file, true)
         .await
         .unwrap_err();
     FileActions::new(&crate::application::Application::from_runtime(manager))
-        .file_action_command("wrong-project", TREE, file, "pwd", true)
+        .check_file_action_scope("wrong-project", TREE, file, true)
         .await
         .unwrap_err();
     let output = FileActions::new(&crate::application::Application::from_runtime(manager))
@@ -203,30 +203,21 @@ async fn assert_action_scope_rules(
     std::fs::create_dir(&outside).unwrap();
     std::os::unix::fs::symlink(&outside, tree.join("escape")).unwrap();
     FileActions::new(&crate::application::Application::from_runtime(manager))
-        .file_action_command(
-            "p",
-            TREE,
-            &tree.join("escape/new").to_string_lossy(),
-            "pwd",
-            true,
-        )
+        .check_file_action_scope("p", TREE, &tree.join("escape/new").to_string_lossy(), true)
         .await
         .unwrap_err();
     store.worktrees[0].phase = crate::worktrees::WorktreePhase::Removing;
     manager.save_worktrees(&store).await.unwrap();
     FileActions::new(&crate::application::Application::from_runtime(manager))
-        .file_action_command("p", TREE, file, "pwd", true)
+        .check_file_action_scope("p", TREE, file, true)
         .await
         .unwrap_err();
     store.worktrees[0].phase = crate::worktrees::WorktreePhase::Ready;
     manager.save_worktrees(&store).await.unwrap();
-    assert_eq!(
-        FileActions::new(&crate::application::Application::from_runtime(manager))
-            .file_action_command("p", TREE, file, "pwd", true)
-            .await
-            .unwrap(),
-        "pwd"
-    );
+    FileActions::new(&crate::application::Application::from_runtime(manager))
+        .check_file_action_scope("p", TREE, file, true)
+        .await
+        .unwrap();
     // Missing metadata must not fall back to the parent repository.
     let dotgit = std::fs::read(tree.join(".git")).unwrap();
     std::fs::remove_file(tree.join(".git")).unwrap();
@@ -250,7 +241,7 @@ async fn assert_action_scope_rules(
     std::fs::write(tree.join(".git"), dotgit).unwrap();
     std::fs::remove_dir_all(tree).unwrap();
     FileActions::new(&crate::application::Application::from_runtime(manager))
-        .file_action_command("p", TREE, file, "pwd", true)
+        .check_file_action_scope("p", TREE, file, true)
         .await
         .unwrap_err();
 }

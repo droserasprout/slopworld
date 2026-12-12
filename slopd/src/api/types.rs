@@ -125,8 +125,8 @@ pub(crate) struct RunReq {
     /// A preset name or command line, interpreted as in a library entry.
     #[serde(default)]
     pub(crate) command: String,
-    /// Raw selected Files-sidebar path. When present, the daemon expands it and replaces the
-    /// quoted raw path in `command`, so interactive and captured file actions agree.
+    /// Selected Files-sidebar path, checked against the project and worktree scope. The client
+    /// has already prepared and quoted `command`; the daemon does not substitute paths into it.
     #[serde(default)]
     pub(crate) path: String,
     /// Keep a file-action terminal open after its command exits so short output remains visible.

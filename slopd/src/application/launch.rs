@@ -77,14 +77,13 @@ impl Launches {
 
 /// File-scope preparation refreshes accepted configuration through application file actions.
 pub(crate) trait Runtime: Sync {
-    fn file_action_command(
+    fn check_file_action_scope(
         &self,
         project: &str,
         worktree: &str,
         path: &str,
-        command: &str,
         host: bool,
-    ) -> impl std::future::Future<Output = Result<String>> + Send;
+    ) -> impl std::future::Future<Output = Result<()>> + Send;
 }
 
 /// Explicit launch choices after transport decoding, before policy resolution.
@@ -194,17 +193,16 @@ pub(crate) async fn plan_explicit_launch(
     q: ExplicitLaunch,
 ) -> Result<LaunchRequest> {
     let project = q.project.trim();
-    let command = if q.path.trim().is_empty() {
-        q.command.trim().to_owned()
-    } else {
+    let file_action = !q.path.trim().is_empty();
+    if file_action {
         runtime
-            .file_action_command(project, &q.worktree, &q.path, q.command.trim(), q.host)
-            .await?
-    };
-    let command = if q.hold && !q.path.trim().is_empty() {
-        crate::files::actions::hold_action_command(command.trim())
+            .check_file_action_scope(project, &q.worktree, &q.path, q.host)
+            .await?;
+    }
+    let command = if q.hold && file_action {
+        crate::files::actions::hold_action_command(q.command.trim())
     } else {
-        command.trim().to_owned()
+        q.command.trim().to_owned()
     };
     if command.is_empty() && q.kind != LibraryItemKind::Shell {
         bail!("Provide a command for this action.");

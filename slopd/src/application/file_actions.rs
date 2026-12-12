@@ -52,29 +52,27 @@ impl FileActions {
         file_action(self, project, worktree, raw_path, command, host).await
     }
 
-    pub(crate) async fn file_action_command(
+    pub(crate) async fn check_file_action_scope(
         &self,
         project: &str,
         worktree: &str,
         raw_path: &str,
-        command: &str,
         host: bool,
-    ) -> Result<String> {
+    ) -> Result<()> {
         self.configuration.reload_if_changed().await;
-        file_action_command(self, project, worktree, raw_path, command, host).await
+        check_file_action_scope(self, project, worktree, raw_path, host).await
     }
 }
 
 impl super::launch::Runtime for FileActions {
-    async fn file_action_command(
+    async fn check_file_action_scope(
         &self,
         project: &str,
         worktree: &str,
         path: &str,
-        command: &str,
         host: bool,
-    ) -> Result<String> {
-        FileActions::file_action_command(self, project, worktree, path, command, host).await
+    ) -> Result<()> {
+        FileActions::check_file_action_scope(self, project, worktree, path, host).await
     }
 }
 pub(crate) async fn worktree_for_path(
@@ -148,14 +146,15 @@ pub(crate) async fn file_action(
     )?;
     crate::files::actions::execution::execute_file_action(&cfg, &s, &p).await
 }
-pub(crate) async fn file_action_command(
+/// Check that a selected path lies in the chosen checkout of the project, or is absolute for a
+/// host action without one. The client prepares and quotes the command; it is never rewritten.
+pub(crate) async fn check_file_action_scope(
     runtime: &impl super::worktrees::Catalog,
     project: &str,
     worktree: &str,
     raw_path: &str,
-    command: &str,
     host: bool,
-) -> Result<String> {
+) -> Result<()> {
     let cfg = config_for_action_scope(runtime, project, worktree, raw_path).await?;
     if host && project.trim().is_empty() {
         absolute_path(raw_path)?;
@@ -165,9 +164,7 @@ pub(crate) async fn file_action_command(
             .ok_or_else(|| anyhow!("Project {project:?} does not exist."))?;
         project_action_path(p, raw_path)?;
     }
-    // This is prepared client command text, including quoted literal filenames.
-    // Scope validation must not substitute placeholder-looking filename contents.
-    Ok(command.to_owned())
+    Ok(())
 }
 
 impl super::worktrees::Catalog for FileActions {

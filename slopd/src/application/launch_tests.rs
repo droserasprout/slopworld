@@ -59,24 +59,23 @@ struct FilePreparation {
     fail: bool,
 }
 impl Runtime for FilePreparation {
-    async fn file_action_command(
+    async fn check_file_action_scope(
         &self,
         project: &str,
         worktree: &str,
         path: &str,
-        command: &str,
         host: bool,
-    ) -> Result<String> {
+    ) -> Result<()> {
         self.calls
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         assert_eq!(
-            (project, worktree, path, command, host),
-            ("repo", "checkout", "file", "cat {{ absolute_path }}", false)
+            (project, worktree, path, host),
+            ("repo", "checkout", "file", false)
         );
         if self.fail {
             bail!("file scope unavailable");
         }
-        Ok("cat /resolved/file".into())
+        Ok(())
     }
 }
 
@@ -109,7 +108,10 @@ async fn explicit_planning_preserves_file_scope_and_propagates_preparation_failu
                 ExecutionSource::Host(HostLifetime::Disposable)
             );
             assert_eq!(plan.destination, LaunchDestination::Project("repo".into()));
-            assert_eq!(plan.content.command.as_deref(), Some("cat /resolved/file"));
+            assert_eq!(
+                plan.content.command.as_deref(),
+                Some("cat {{ absolute_path }}")
+            );
         }
     }
 }
