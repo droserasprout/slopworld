@@ -1,4 +1,4 @@
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { fromBinary } from "@bufbuild/protobuf";
 import {
   CreateTaskReqSchema,
   SessionConfigSchema,
@@ -6,18 +6,17 @@ import {
   TaskResultSchema,
   UpdateTaskReqSchema,
 } from "../src/protocol/gen/slopworld_pb";
-import { cleaned, expect, type Page, test } from "./fixtures";
+import { cleaned, expect, type Page, protobuf, test } from "./fixtures";
 
 // The Tasks tab, its filters, the task reader and batch actions.
 
 const url = () => process.env.SLOPWORLD_E2E_URL!;
-const protobuf = { "content-type": "application/x-protobuf" };
 
 async function delegate(page: Page, to: string, body: string): Promise<string> {
-  const response = await page.request.post(`${url()}/api/tasks`, {
-    headers: { ...protobuf, "x-slop-session": "host" },
-    data: Buffer.from(toBinary(CreateTaskReqSchema, create(CreateTaskReqSchema, { to, body }))),
-  });
+  const response = await page.request.post(
+    `${url()}/api/tasks`,
+    protobuf(CreateTaskReqSchema, { to, body }, { "x-slop-session": "host" }),
+  );
   expect(response.ok(), await response.text()).toBe(true);
   return fromBinary(TaskResultSchema, await response.body()).task!.id;
 }
@@ -79,21 +78,16 @@ test("the Tasks tab lists, filters, opens, cancels and removes delegated tasks",
 
 test("the task reader shows the agent's progress", async ({ page }) => {
   const agent = "delegate-target";
-  const created = await page.request.post(`${url()}/api/sessions`, {
-    headers: protobuf,
-    data: Buffer.from(
-      toBinary(
-        SessionConfigSchema,
-        create(SessionConfigSchema, {
-          name: agent,
-          project: "E2E-Checkout",
-          cmd: "/bin/sleep 600",
-          network: "host",
-          autostart: false,
-        }),
-      ),
-    ),
-  });
+  const created = await page.request.post(
+    `${url()}/api/sessions`,
+    protobuf(SessionConfigSchema, {
+      name: agent,
+      project: "E2E-Checkout",
+      cmd: "/bin/sleep 600",
+      network: "host",
+      autostart: false,
+    }),
+  );
   expect(created.ok(), await created.text()).toBe(true);
   try {
     await page.goto(url());
@@ -111,10 +105,10 @@ test("the task reader shows the agent's progress", async ({ page }) => {
       ["accepted", undefined],
       ["working", "E2E working on it"],
     ] as const) {
-      const update = await page.request.post(`${url()}/api/tasks/${id}`, {
-        headers: { ...protobuf, "x-slop-session": agent },
-        data: Buffer.from(toBinary(UpdateTaskReqSchema, create(UpdateTaskReqSchema, { status, note }))),
-      });
+      const update = await page.request.post(
+        `${url()}/api/tasks/${id}`,
+        protobuf(UpdateTaskReqSchema, { status, note }, { "x-slop-session": agent }),
+      );
       expect(update.ok(), await update.text()).toBe(true);
     }
     // Task records have no push event; the client polls every 10 s, Refresh reads them now.

@@ -1,6 +1,5 @@
-import { create, toBinary } from "@bufbuild/protobuf";
 import { LibraryItemSchema } from "../src/protocol/gen/slopworld_pb";
-import { expect, test } from "./fixtures";
+import { expect, protobuf, test } from "./fixtures";
 
 // The Library tab: sections, search, type and project filters,
 // the details pane and the row menu.
@@ -10,23 +9,18 @@ const url = () => process.env.SLOPWORLD_E2E_URL!;
 test("the Library tab groups, searches, filters, details and deletes entries", async ({ page }) => {
   await page.goto(url());
   await expect(page.locator(".status")).toHaveText("connected");
-  const created = await page.request.post(`${url()}/api/library`, {
-    headers: { "content-type": "application/x-protobuf" },
-    data: Buffer.from(
-      toBinary(
-        LibraryItemSchema,
-        create(LibraryItemSchema, {
-          name: "e2e-note",
-          kind: "prompt",
-          link: "project",
-          project: "",
-          host: false,
-          agentTemplate: "",
-          text: "E2E reusable text\nsecond line",
-        }),
-      ),
-    ),
-  });
+  const created = await page.request.post(
+    `${url()}/api/library`,
+    protobuf(LibraryItemSchema, {
+      name: "e2e-note",
+      kind: "prompt",
+      link: "project",
+      project: "",
+      host: false,
+      agentTemplate: "",
+      text: "E2E reusable text\nsecond line",
+    }),
+  );
   expect(created.ok(), await created.text()).toBe(true);
 
   await page.locator(".sidebar-tabs").getByRole("button", { name: "Library" }).click();

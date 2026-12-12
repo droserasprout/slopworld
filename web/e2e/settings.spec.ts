@@ -1,6 +1,6 @@
 import { fromBinary } from "@bufbuild/protobuf";
 import { PresetsReplySchema } from "../src/protocol/gen/slopworld_pb";
-import { cleaned, expect, keepSharedPreferences, test } from "./fixtures";
+import { cleaned, expect, keepSharedPreferences, PROTOBUF, test } from "./fixtures";
 
 test("Settings changes reach a second device while the layout and sidebar stay local", async ({ browser, page }) => {
   const url = process.env.SLOPWORLD_E2E_URL!;
@@ -91,7 +91,7 @@ test("a second press on the top bar's Jukebox or Settings button closes what the
 test("disabling an app feature removes its tuning from the launch command line", async ({ page, request }) => {
   const url = process.env.SLOPWORLD_E2E_URL!;
   const preset = `${url}/api/presets/app_presets/codex`;
-  const headers = { "content-type": "application/x-protobuf" };
+  const headers = PROTOBUF;
   const launch = async () => {
     const reply = await request.get(`${url}/api/presets`);
     return fromBinary(PresetsReplySchema, await reply.body()).commands.find(({ name }) => name === "codex")?.launchCmd;

@@ -9,7 +9,7 @@ import {
   SpawnWorkerReqSchema,
   StoredStatesSchema,
 } from "../src/protocol/gen/slopworld_pb";
-import { cleaned, expect, type Page, removeSession, removeTemplate, test } from "./fixtures";
+import { cleaned, expect, type Page, PROTOBUF, protobuf, removeSession, removeTemplate, test } from "./fixtures";
 
 const base = () => process.env.SLOPWORLD_E2E_URL!;
 const project = "E2E-Checkout";
@@ -20,7 +20,7 @@ const row = (page: Page, session: string) => page.locator(`.node-tree [data-sess
 
 async function post(page: Page, path: string, bytes: Uint8Array, caller?: string) {
   const response = await page.request.post(base() + "/api/" + path, {
-    headers: { "content-type": "application/x-protobuf", ...(caller ? { "x-slop-session": caller } : {}) },
+    headers: { ...PROTOBUF, ...(caller ? { "x-slop-session": caller } : {}) },
     data: Buffer.from(bytes),
   });
   if (!response.ok())
@@ -200,18 +200,13 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
         .poll(async () => {
           const previous = fromBinary(ClientPreferencesSchema, await (await request.get(path)).body());
           return (
-            await request.put(path, {
-              headers: { "content-type": "application/x-protobuf" },
-              data: Buffer.from(
-                toBinary(
-                  ClientPreferencesUpdateSchema,
-                  create(ClientPreferencesUpdateSchema, {
-                    expectedRevision: previous.revision,
-                    deviceJson: "{}",
-                  }),
-                ),
-              ),
-            })
+            await request.put(
+              path,
+              protobuf(ClientPreferencesUpdateSchema, {
+                expectedRevision: previous.revision,
+                deviceJson: "{}",
+              }),
+            )
           ).status();
         })
         .toBe(200);
@@ -298,7 +293,7 @@ test("an agent that stops under its open terminal shows Agent is stopped with it
   } finally {
     await cleaned(
       await page.request.post(`${base()}/api/sessions/${agent}/stop`, {
-        headers: { "content-type": "application/x-protobuf" },
+        headers: PROTOBUF,
       }),
       409,
     );

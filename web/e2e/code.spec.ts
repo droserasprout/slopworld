@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ErrorSchema, SessionConfigSchema, StoredStatesSchema } from "../src/protocol/gen/slopworld_pb";
-import { cleaned, expect, type Page, test } from "./fixtures";
+import { cleaned, expect, type Page, PROTOBUF, test } from "./fixtures";
 
 // Code panes with the shared code appearance and a storage folder rooted in Files.
 
@@ -109,7 +109,7 @@ test("Storage Explore roots Files at the folder until Show projects", async ({ p
   const name = "storage-probe";
   const post = async (path: string, data?: Uint8Array) => {
     const response = await page.request.post(`${base()}/api/${path}`, {
-      headers: { "content-type": "application/x-protobuf" },
+      headers: PROTOBUF,
       data: data ? Buffer.from(data) : undefined,
     });
     if (!response.ok())

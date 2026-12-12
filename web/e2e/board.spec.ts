@@ -1,6 +1,6 @@
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { fromBinary } from "@bufbuild/protobuf";
 import { BoardEditSchema, ProjectsReplySchema } from "../src/protocol/gen/slopworld_pb";
-import { type APIRequestContext, expect, type Locator, type Page, test } from "./fixtures";
+import { type APIRequestContext, expect, type Locator, type Page, protobuf, test } from "./fixtures";
 
 // The Board view: lists and cards, inline adds, drag to move cards
 // and lists, search, and the card window with its title, description, links and feed.
@@ -14,19 +14,14 @@ async function setBoard(request: APIRequestContext, action: "enable-board" | "di
     (each) => each.name === "E2E-Checkout",
   );
   expect(project?.id).toBeTruthy();
-  const edited = await request.post(`${url()}/api/boards`, {
-    headers: { "content-type": "application/x-protobuf" },
-    data: Buffer.from(
-      toBinary(
-        BoardEditSchema,
-        create(BoardEditSchema, {
-          action,
-          board: project!.id!,
-          ...(action === "enable-board" ? { text: "E2E Board", prefix: "E2E" } : {}),
-        }),
-      ),
-    ),
-  });
+  const edited = await request.post(
+    `${url()}/api/boards`,
+    protobuf(BoardEditSchema, {
+      action,
+      board: project!.id!,
+      ...(action === "enable-board" ? { text: "E2E Board", prefix: "E2E" } : {}),
+    }),
+  );
   expect(edited.ok(), await edited.text()).toBe(true);
 }
 

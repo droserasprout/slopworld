@@ -1,8 +1,8 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { fromBinary } from "@bufbuild/protobuf";
 import { LibraryItemSchema, SessionsReplySchema } from "../src/protocol/gen/slopworld_pb";
-import { cleaned, expect, type Page, test } from "./fixtures";
+import { cleaned, expect, type Page, PROTOBUF, protobuf, test } from "./fixtures";
 
 // File and Git operations run against the daemon, through their menus and notices.
 
@@ -160,23 +160,18 @@ test("the ~ host shell is temporary: stopping it removes its row", async ({ page
 });
 
 test("Library Run starts a host session shown as a compact row under its project", async ({ page }) => {
-  const created = await page.request.post(`${process.env.SLOPWORLD_E2E_URL!}/api/library`, {
-    headers: { "content-type": "application/x-protobuf" },
-    data: Buffer.from(
-      toBinary(
-        LibraryItemSchema,
-        create(LibraryItemSchema, {
-          name: "e2e-errand",
-          kind: "shell",
-          link: "project",
-          project: "E2E-Checkout",
-          host: true,
-          agentTemplate: "",
-          text: "echo errand-$((40 + 2)); sleep 60",
-        }),
-      ),
-    ),
-  });
+  const created = await page.request.post(
+    `${process.env.SLOPWORLD_E2E_URL!}/api/library`,
+    protobuf(LibraryItemSchema, {
+      name: "e2e-errand",
+      kind: "shell",
+      link: "project",
+      project: "E2E-Checkout",
+      host: true,
+      agentTemplate: "",
+      text: "echo errand-$((40 + 2)); sleep 60",
+    }),
+  );
   expect(created.ok(), await created.text()).toBe(true);
   try {
     await page.locator(".sidebar-tabs").getByRole("button", { name: "Library" }).click();
@@ -193,22 +188,17 @@ test("Library Run starts a host session shown as a compact row under its project
 });
 
 test("Library Run of an Ask item can start the errand in a temporary project", async ({ page }) => {
-  const created = await page.request.post(`${process.env.SLOPWORLD_E2E_URL!}/api/library`, {
-    headers: { "content-type": "application/x-protobuf" },
-    data: Buffer.from(
-      toBinary(
-        LibraryItemSchema,
-        create(LibraryItemSchema, {
-          name: "e2e-scratch",
-          kind: "shell",
-          link: "ask",
-          host: true,
-          agentTemplate: "",
-          text: "echo scratch-$((40 + 2)); pwd; sleep 60",
-        }),
-      ),
-    ),
-  });
+  const created = await page.request.post(
+    `${process.env.SLOPWORLD_E2E_URL!}/api/library`,
+    protobuf(LibraryItemSchema, {
+      name: "e2e-scratch",
+      kind: "shell",
+      link: "ask",
+      host: true,
+      agentTemplate: "",
+      text: "echo scratch-$((40 + 2)); pwd; sleep 60",
+    }),
+  );
   expect(created.ok(), await created.text()).toBe(true);
   try {
     await page.locator(".sidebar-tabs").getByRole("button", { name: "Library" }).click();
@@ -247,7 +237,7 @@ async function removeLibraryRun(page: Page, item: string) {
   );
   for (const { name } of runs) {
     // A temporary run is gone once stopped (404); a run that already exited answers 409.
-    const headers = { "content-type": "application/x-protobuf" };
+    const headers = PROTOBUF;
     await cleaned(await page.request.post(`${base}/api/sessions/${name}/stop`, { headers }), 409);
     await cleaned(await page.request.delete(`${base}/api/sessions/${name}`));
   }

@@ -1,7 +1,7 @@
 // The Playwright `test` every spec imports: page errors, console errors and
 // STRICT_READ_UNTRACKED warnings fail the test (`strictReads: "report"` to annotate).
 
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { create, type DescMessage, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import {
   type APIRequestContext,
   type APIResponse,
@@ -20,6 +20,14 @@ import { startSpecDaemon } from "./daemon";
 export type { APIRequestContext, Locator, Page } from "@playwright/test";
 export { expect };
 
+/** The daemon requires this content type on every API call, with or without a body. */
+export const PROTOBUF = { "content-type": "application/x-protobuf" };
+
+/** Request options that carry one protobuf message, plus any extra headers. */
+export function protobuf<S extends DescMessage>(schema: S, value: MessageInitShape<S>, headers = {}) {
+  return { headers: { ...PROTOBUF, ...headers }, data: Buffer.from(toBinary(schema, create(schema, value))) };
+}
+
 /** A cleanup must succeed or find the thing already gone; a silent failure hides a broken delete. */
 export async function cleaned(response: APIResponse, ...tolerated: number[]): Promise<void> {
   const status = response.status();
@@ -37,14 +45,13 @@ export async function removeTemplate(request: APIRequestContext, name: string): 
   const template = fromBinary(TemplatesReplySchema, await listed.body()).templates.find((each) => each.name === name);
   if (!template) return;
   const path = `${base}/api/templates/${encodeURIComponent(name)}?version=${template.version}`;
-  await cleaned(await request.delete(path, { headers: { "content-type": "application/x-protobuf" } }));
+  await cleaned(await request.delete(path, { headers: PROTOBUF }));
 }
 
 export async function removeSession(request: APIRequestContext, name: string): Promise<void> {
   const base = process.env.SLOPWORLD_E2E_URL!;
-  const headers = { "content-type": "application/x-protobuf" };
-  await cleaned(await request.post(`${base}/api/sessions/${name}/stop`, { headers }), 409);
-  await cleaned(await request.delete(`${base}/api/sessions/${name}`, { headers }));
+  await cleaned(await request.post(`${base}/api/sessions/${name}/stop`, { headers: PROTOBUF }), 409);
+  await cleaned(await request.delete(`${base}/api/sessions/${name}`, { headers: PROTOBUF }));
 }
 
 /** Run a command by its palette label, such as "Pane: Close pane". */
@@ -74,10 +81,7 @@ export async function keepSharedPreferences(page: Page): Promise<() => Promise<v
       .poll(async () => {
         const current = await read();
         const update = create(ClientPreferencesUpdateSchema, { expectedRevision: current.revision, sharedJson });
-        const response = await page.request.put(path, {
-          headers: { "content-type": "application/x-protobuf" },
-          data: Buffer.from(toBinary(ClientPreferencesUpdateSchema, update)),
-        });
+        const response = await page.request.put(path, protobuf(ClientPreferencesUpdateSchema, update));
         return response.status();
       })
       .toBe(200);

@@ -11,7 +11,7 @@ import {
   ErrorSchema,
   LibraryReplySchema,
 } from "../src/protocol/gen/slopworld_pb";
-import { cleaned, expect, type Locator, type Page, removeTemplate, test } from "./fixtures";
+import { cleaned, expect, type Locator, type Page, PROTOBUF, removeTemplate, test } from "./fixtures";
 
 const run = promisify(execFile);
 const base = () => process.env.SLOPWORLD_E2E_URL!;
@@ -27,7 +27,7 @@ test.beforeEach(async ({ page }) => {
 test.afterAll(async ({ request }) => {
   const failures: string[] = [];
   const call = async (method: "post" | "delete", path: string, ...tolerated: number[]) => {
-    const response = await request[method](base() + path, { headers: { "content-type": "application/x-protobuf" } });
+    const response = await request[method](base() + path, { headers: PROTOBUF });
     await cleaned(response, ...tolerated).catch((error: Error) => failures.push(error.message.split("\n")[0]!));
   };
   for (const name of [
