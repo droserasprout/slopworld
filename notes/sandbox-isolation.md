@@ -36,7 +36,11 @@ Launch binds `/` writable, then a fresh `/proc`, `/dev` and `/tmp`. Preset `hide
 `ro`, `rw` and `dev` paths become rules resolved to real paths (a rule on a
 symlink applies to its target), and other projects' checkouts and worktree roots
 become hides, together with other projects' registered worktree checkouts and Git
-directories from the worktree store (an added existing checkout lives anywhere). Missing paths are dropped. Rules
+directories from the worktree store (an added existing checkout lives anywhere).
+The agent's own Git directory (its worktree's repository, or the nearest real
+`.git` directory above a primary checkout) is never hidden: projects can share one
+repository, and a primary checkout has no metadata mount to restore it. Missing
+paths are dropped. Rules
 sort by depth so the narrowest lands last; for one path the later preset wins
 (global and its `hide-*` lists, then the app's, then the session's). A hidden
 directory gets a 0700 tmpfs, a hidden file the session's `empty` file: `/dev/null`

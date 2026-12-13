@@ -106,13 +106,22 @@ fn resolve(ordered: Vec<(PathBuf, Access)>) -> Vec<Rule> {
 /// checkout" keeps its own path outside the project's managed worktree root, and its Git
 /// directory may lie outside the project directory too. Only other projects' worktrees
 /// are hidden this way; the agent's own project keeps its checkouts visible.
+///
+/// Projects can share one repository (sibling directories of a monorepo, or a project
+/// inside a larger checkout), so another project's record may name the agent's own Git
+/// directory. That directory is never hidden: a primary checkout gets no metadata mount
+/// that would bring it back.
 pub(super) fn other_projects(
     cfg: &Config,
     worktrees: &crate::worktrees::Store,
     own_project: &str,
+    own_repository: Option<&Path>,
     mounts: &[ResolvedMount],
 ) -> Vec<PathBuf> {
     let own = Path::new(mounts.first().map_or("/", |m| m.host_dir.as_str()));
+    let own_git = own_repository
+        .map(Path::to_path_buf)
+        .or_else(|| enclosing_git_dir(own));
     let mut out = Vec::new();
     let mut hide = |path: PathBuf| {
         if path.is_absolute() && !path.starts_with(own) && !out.contains(&path) {
@@ -144,19 +153,34 @@ pub(super) fn other_projects(
             continue;
         }
         let relocated = worktree.relocation.as_ref().map(|r| r.destination.as_str());
-        for path in [
-            Some(worktree.path.as_str()),
-            Some(worktree.repository.as_str()),
-            relocated,
-        ]
-        .into_iter()
-        .flatten()
-        .filter(|path| !path.is_empty())
+        let repository = Some(worktree.repository.as_str())
+            .filter(|repository| own_git.as_deref() != Some(Path::new(repository)));
+        for path in [Some(worktree.path.as_str()), repository, relocated]
+            .into_iter()
+            .flatten()
+            .filter(|path| !path.is_empty())
         {
             hide(PathBuf::from(path));
         }
     }
     out
+}
+
+/// The Git directory of the primary checkout that contains `own`: the nearest `.git` at
+/// or above it, canonical like the worktree store's records. Only a real directory
+/// counts; a `.git` file or link ends the search, so a planted link cannot name another
+/// project's repository.
+fn enclosing_git_dir(own: &Path) -> Option<PathBuf> {
+    let own = std::fs::canonicalize(own).unwrap_or_else(|_| own.to_path_buf());
+    for dir in own.ancestors() {
+        let dot = dir.join(".git");
+        match std::fs::symlink_metadata(&dot) {
+            Ok(metadata) if metadata.is_dir() => return Some(dot),
+            Ok(_) => return None,
+            Err(_) => {}
+        }
+    }
+    None
 }
 
 /// The daemon's own state, hidden after every other host bind so nothing re-exposes it.

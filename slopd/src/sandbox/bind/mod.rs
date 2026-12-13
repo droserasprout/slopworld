@@ -256,7 +256,13 @@ fn access_rules(
     let dev = policy::paths(presets, |pr| &pr.dev, environment);
     policy::validate_private_sources(presets, ro.iter().chain(&rw).chain(&dev), environment)?;
     Ok(access::rules(&access::Requested {
-        other_projects: &access::other_projects(cfg, worktrees, &p.id, mounts),
+        other_projects: &access::other_projects(
+            cfg,
+            worktrees,
+            &p.id,
+            p.worktree_repository.as_deref(),
+            mounts,
+        ),
         presets,
         ro: &ro,
         rw: &rw,
