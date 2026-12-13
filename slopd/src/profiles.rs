@@ -544,8 +544,9 @@ pub(crate) fn apps_of(
 ) -> Vec<&'static str> {
     // App presets are never switch-owned, so the app and agent lists and what they require
     // are enough; the full resolution would log ignored presets on every session view.
+    // Flattening features never changes the sandbox list, so the stored app is enough.
     let mut pending: Vec<String> = table
-        .command(&cfg.command_name(s))
+        .app(&cfg.command_name(s))
         .map(|command| command.sandbox.clone())
         .unwrap_or_default();
     pending.extend(s.sandbox.iter().cloned());

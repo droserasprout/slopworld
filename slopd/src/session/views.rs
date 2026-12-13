@@ -11,9 +11,19 @@ impl SessionRuntime {
         let table = crate::presets::table();
         let live = self.live.read().await;
         let temp = self.temp.read().await;
+        let parents = parent_index(&live);
+        // An app with features flattens its whole preset to give its command line:
+        // once per app for this list, not per row.
+        let mut launch_cmds: HashMap<String, Option<String>> = HashMap::new();
         let mut out: Vec<SessionView> = live
             .values()
             .map(|l| {
+                let agent = cfg.command_with(&l.cfg, |name| {
+                    launch_cmds
+                        .entry(name.to_owned())
+                        .or_insert_with(|| table.command(name).map(|preset| preset.cmd.clone()))
+                        .clone()
+                });
                 let configured = projects.get(l.cfg.project.as_str());
                 let p = configured.or_else(|| temp.get(&l.cfg.project));
                 // Only configured projects group host shells. A surviving tmux pane
@@ -51,7 +61,7 @@ impl SessionRuntime {
                         args: l.cfg.args.clone(),
                         sandbox: l.cfg.sandbox.clone(),
                         persistent_tmp: l.cfg.persistent_tmp,
-                        agent: cfg.command_of(&l.cfg),
+                        agent: agent.clone(),
                         network: p.map(|p| cfg.network_of(&l.cfg, p)).unwrap_or_default(),
                         dns: p.map(|p| cfg.dns_of(&l.cfg, p)).unwrap_or_default(),
                         limits: p.map(|p| cfg.limits_of(&l.cfg, p)).unwrap_or(l.cfg.limits),
@@ -59,7 +69,7 @@ impl SessionRuntime {
                         // Tasks own worker lifetimes independently of launch flags.
                         autostart: l.cfg.autostart && !l.cfg.worker,
                         auto_resume: l.cfg.auto_resume && !l.cfg.worker,
-                        resume_supported: resume_supported(l, &cfg),
+                        resume_supported: resume_supported(l, &agent),
                         initial_prompt: l.cfg.initial_prompt.clone(),
                         state_id: l.cfg.state_id.clone(),
                         profile: (!l.role.is_host())
@@ -69,7 +79,7 @@ impl SessionRuntime {
                     worker: SessionWorkerView {
                         parent_bound: !l.cfg.parent_id.is_empty(),
                         enabled: l.cfg.worker,
-                        parent: parent_name(&l.cfg, &live),
+                        parent: parent_name(&l.cfg, &parents),
                         task_id: l.cfg.task_id.clone(),
                         durable: l.cfg.worker && l.role.is_durable_agent(),
                     },
@@ -117,14 +127,22 @@ pub(super) fn shown_title(l: &Live) -> &str {
         .unwrap_or_default()
 }
 
+/// Agent names by stable identity, built once per list so each row's parent is a lookup.
+fn parent_index(live: &HashMap<String, Live>) -> HashMap<&str, &str> {
+    live.values()
+        .filter(|parent| !parent.role.is_host())
+        .map(|parent| (parent.cfg.state_id.as_str(), parent.cfg.name.as_str()))
+        .collect()
+}
+
 /// Presentation follows stable identity too, so a reused name cannot acquire a sidebar child.
-fn parent_name(session: &SessionCfg, live: &HashMap<String, Live>) -> String {
+fn parent_name(session: &SessionCfg, parents: &HashMap<&str, &str>) -> String {
     if session.parent_id == crate::tasks::HOST {
         crate::tasks::HOST.into()
     } else if !session.parent_id.is_empty() {
-        live.values()
-            .find(|parent| !parent.role.is_host() && parent.cfg.state_id == session.parent_id)
-            .map(|parent| parent.cfg.name.clone())
+        parents
+            .get(session.parent_id.as_str())
+            .map(|&parent| parent.to_owned())
             .unwrap_or_else(|| format!("{} (unavailable)", session.parent))
     } else {
         String::new()
@@ -133,8 +151,8 @@ fn parent_name(session: &SessionCfg, live: &HashMap<String, Live>) -> String {
 
 // Advertise command support without scanning private transcripts on every publication.
 // The startup owner checks that history still exists when Resume is requested.
-fn resume_supported(live: &Live, cfg: &Config) -> bool {
+fn resume_supported(live: &Live, agent: &str) -> bool {
     live.role.is_durable_agent()
         && !live.cfg.worker
-        && super::lifecycle::resume::supports_resume(&cfg.command_of(&live.cfg))
+        && super::lifecycle::resume::supports_resume(agent)
 }

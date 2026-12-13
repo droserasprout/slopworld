@@ -74,12 +74,26 @@ impl Config {
     /// A shell's name (`bash`) runs that shell. A missing preset gives an empty command,
     /// which `start` rejects.
     pub fn command_of(&self, s: &SessionCfg) -> String {
+        self.command_with(s, |name| {
+            crate::presets::table()
+                .command(name)
+                .map(|preset| preset.cmd.clone())
+        })
+    }
+
+    /// [`Self::command_of`] with the caller resolving an app preset's name to its
+    /// launch command line, so a list of sessions can flatten each app once.
+    pub(crate) fn command_with(
+        &self,
+        s: &SessionCfg,
+        preset_cmd: impl FnOnce(&str) -> Option<String>,
+    ) -> String {
         let command = match s.command_selection() {
             CommandSelection::Explicit(command) => command.to_string(),
             CommandSelection::Selected | CommandSelection::Default => {
                 let name = self.command_name(s);
-                match crate::presets::table().command(&name) {
-                    Some(preset) => preset.cmd.clone(),
+                match preset_cmd(&name) {
+                    Some(cmd) => cmd,
                     None if crate::shells::runs(&name) => name,
                     None => String::new(),
                 }

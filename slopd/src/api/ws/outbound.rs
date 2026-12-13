@@ -1,5 +1,5 @@
-//! Capability-filtered snapshots, the per-socket outbox (frame coalescing, control
-//! order), and serialized socket writes.
+//! Capability-filtered snapshots, the per-socket outbox (frame and session-list
+//! coalescing, control order), and serialized socket writes.
 //! EventMessage owns shared encoding; per-send latency stamps stay local to this socket.
 
 use crate::application::library::Library;
@@ -131,7 +131,8 @@ const FRAME_COALESCE: Duration = Duration::from_millis(8);
 pub(super) const QUEUED_CONTROL_EVENTS: usize = 256;
 
 /// Drained from the broadcast without waiting on writes, so a slow peer cannot lag the ring.
-/// Keeps the latest frame per watched pane between control events, which keep their order.
+/// Keeps the latest frame per watched pane between control events, which keep their order,
+/// and one session list: a newer list takes the waiting one's place.
 #[derive(Default)]
 struct Outbox {
     queue: std::sync::Mutex<OutboxQueue>,
@@ -183,8 +184,22 @@ impl Outbox {
     }
 
     /// Queue a control event; false once the writer is too far behind.
+    /// A session list replaces one still waiting, in its earlier place: each list is
+    /// whole, and events queued after the older one (a Notification naming a new
+    /// session) must still follow a list that holds it.
     fn control(&self, event: Arc<EventMessage>) -> bool {
         let mut queue = self.queue();
+        if matches!(event.event(), Event::Sessions { .. })
+            && let Some(waiting) = queue.items.iter_mut().find_map(|item| match item {
+                Outgoing::Control(waiting) if matches!(waiting.event(), Event::Sessions { .. }) => {
+                    Some(waiting)
+                }
+                _ => None,
+            })
+        {
+            *waiting = event;
+            return true;
+        }
         if queue.controls >= QUEUED_CONTROL_EVENTS {
             return false;
         }
@@ -438,3 +453,7 @@ pub(super) async fn send_authorized(
         tx.sessions.session_read_operation(operation).await
     }
 }
+
+#[cfg(test)]
+#[path = "outbound_tests.rs"]
+mod tests;
