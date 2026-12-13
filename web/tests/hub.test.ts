@@ -347,7 +347,7 @@ describe("Hub", () => {
     const transport = new FakeTransport();
     const hub = new Hub(transport, new FakeClock());
     // WebKit refuses a write that no user gesture is handling, such as one from a socket message.
-    const writeText = vi.fn(async (_text: string) => {
+    const writeText = vi.fn<Clipboard["writeText"]>(async () => {
       throw new DOMException("not allowed", "NotAllowedError");
     });
     vi.stubGlobal("navigator", { clipboard: { writeText } });
