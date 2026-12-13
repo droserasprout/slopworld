@@ -1,14 +1,14 @@
 //! The tour's pointer: a ring over one part of the client with the rest dimmed, and a
-//! caption beside it, styled as the landing page is (early-2000s web): a square ring and a
-//! tooltip-yellow caption, so it reads as the page talking about the client. It never takes
+//! caption beside it, styled as the landing page is: a rounded gold ring and a dark caption
+//! in the page's colours, so it reads as the page talking about the client. It never takes
 //! input. Like the page, it keeps still: it jumps from part to part and shows and hides at once.
 
 const STYLE = `
 .demo-spot, .demo-caption { position: fixed; z-index: 2147483000; pointer-events: none; visibility: hidden; }
-.demo-spot { border: 2px solid #e0b64a; box-shadow: 0 0 0 100vmax rgb(10 8 5 / 0.38); }
-.demo-caption { z-index: 2147483001; max-width: min(360px, calc(100vw - 16px)); padding: 6px 9px;
-  border: 1px solid #000; background: #ffffe1; color: #000; font: 13px/1.4 Verdana, "DejaVu Sans", Tahoma, sans-serif;
-  box-shadow: 3px 3px 0 rgb(0 0 0 / 0.55); }
+.demo-spot { border: 2px solid #e0b64a; border-radius: 6px; box-shadow: 0 0 0 100vmax rgb(10 8 5 / 0.38); }
+.demo-caption { z-index: 2147483001; max-width: min(360px, calc(100vw - 16px)); padding: 8px 11px;
+  border: 1px solid #5a4630; border-radius: 6px; background: #211408; color: #efe7d4;
+  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; box-shadow: 0 8px 24px rgb(0 0 0 / 0.45); }
 .demo-spot.on, .demo-caption.on { visibility: visible; }`;
 
 /** Where the ring goes: looked up again every FOLLOW_MS, as panes open, move and close. */

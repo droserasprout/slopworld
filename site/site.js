@@ -217,16 +217,16 @@ for (const box of document.querySelectorAll("[data-copy]")) {
   const trials = {
     font: {
       label: "Typeface",
-      fallback: "exo",
+      fallback: "space",
       options: {
+        space: "Space Grotesk + Space Mono",
         exo: "Exo 2 + Share Tech Mono",
         chakra: "Chakra Petch + Share Tech Mono",
         oxanium: "Oxanium + Share Tech Mono",
-        space: "Space Grotesk + Space Mono",
         verdana: "Verdana (system fonts)",
       },
     },
-    frame: { label: "Frame", fallback: "bevel", options: { bevel: "Bevel", gold: "Old gold", tape: "Caution tape" } },
+    frame: { label: "Frame", fallback: "plain", options: { plain: "Plain", bevel: "Bevel", gold: "Old gold", tape: "Caution tape" } },
   };
   const params = new URLSearchParams(location.search);
   const box = document.createElement("div");
