@@ -380,9 +380,20 @@ fn private_resolver_binds_to_the_canonical_target() {
 fn binds_come_after_the_skeleton() {
     let plan = launch_plan_fixture();
     assert_eq!(
-        &plan.bwrap[plan.bwrap.len() - 9..],
+        &plan.bwrap[plan.bwrap.len() - 12..],
         [
-            "--bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"
+            "--bind",
+            "/",
+            "/",
+            "--ro-bind-try",
+            "/sys/fs/cgroup",
+            "/sys/fs/cgroup",
+            "--proc",
+            "/proc",
+            "--dev",
+            "/dev",
+            "--tmpfs",
+            "/tmp"
         ]
     );
     let args = plan.lower();
@@ -453,6 +464,66 @@ fn worker_identity_is_exported_to_the_sandbox() {
     assert!(a.windows(2).any(|w| w[0] == "--tcp-ns" && w[1] == "7717"));
     assert!(!a.contains(&"--map-host-loopback".into()));
     assert!(a.contains(&"--share-net".into()));
+}
+
+/// SW-292: slopd's tmux server and the root config are host control. A worker never
+/// gets them, whether the SlopWorld control switch reaches it from the global defaults
+/// or a template preset asks for them directly; a non-worker with the switch still does.
+#[test]
+fn workers_never_get_host_control_binds() {
+    let Some(root) = crate::test_support::isolated_with_env(|command, root| {
+        command
+            .env("TMUX_TMPDIR", root)
+            .env("SLOPD_CONFIG_ROOT", root.join("config"))
+            .env_remove("SLOPD_ENDPOINT");
+    }) else {
+        return;
+    };
+    let socket_dir = root.join(format!("tmux-{}", nix::unistd::getuid().as_raw()));
+    std::fs::create_dir_all(&socket_dir).unwrap();
+    let host_socket = socket_dir.join(crate::tmux::tmux_socket());
+    std::fs::write(&host_socket, "socket fixture").unwrap();
+    for path in [Config::path_in_use(), crate::endpoint::path()] {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "fixture").unwrap();
+    }
+    let config_file = Config::path_in_use().to_string_lossy().into_owned();
+    let host_socket = host_socket.to_string_lossy().into_owned();
+    let table = crate::test_support::table_with([SandboxPreset {
+        name: "template-control".into(),
+        tmux: true,
+        daemon_config: true,
+        ..Default::default()
+    }]);
+    let project = ProjectCfg::at("p", "/tmp");
+    let mut cfg = Config::default();
+    cfg.defaults.allow.insert("slopworld".into(), true);
+    let plan = |worker: bool, sandbox: &[&str]| {
+        let session = SessionCfg {
+            name: "a".into(),
+            project: "p".into(),
+            cmd: Some("true".into()),
+            worker,
+            sandbox: sandbox.iter().map(|name| (*name).to_string()).collect(),
+            ..Default::default()
+        };
+        crate::sandbox::build_plan(
+            &cfg,
+            &session,
+            &project,
+            &crate::sandbox::presets_for(&cfg, &session, &project, &table).unwrap(),
+            &Environment::inherited(),
+        )
+        .unwrap()
+        .mounts
+    };
+    let control = plan(false, &[]);
+    assert!(control.contains(&host_socket), "{control:?}");
+    assert!(control.contains(&config_file), "{control:?}");
+    for mounts in [plan(true, &[]), plan(true, &["template-control"])] {
+        assert!(!mounts.contains(&host_socket), "{mounts:?}");
+        assert!(!mounts.contains(&config_file), "{mounts:?}");
+    }
 }
 
 /// tmux reports a pane's argv as `pane_start_command`, and `/proc/PID/cmdline` is
@@ -976,6 +1047,60 @@ fn mounting_the_primary_project_ro_overrides_its_mode() {
     assert_eq!(
         effective_mount(&a, "/tmp"),
         Some(("--ro-bind", "/tmp", "/tmp"))
+    );
+}
+
+/// SW-529: the user's Git runs hooks and config from the checkout's `.git` on the host.
+/// They are read-only in the sandbox, on top of every project mount, while the rest of
+/// `.git` stays writable; a read-only primary does not get a writable `.git` back.
+#[test]
+fn git_hooks_and_config_are_read_only_over_a_writable_checkout() {
+    use crate::config::{Mount, MountMode};
+
+    let root = crate::test_support::fixture("git-guard");
+    let repo = root.join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    crate::test_support::run_git(&repo, &["init", "-q"]);
+    let dir = repo.to_string_lossy().into_owned();
+    let git = format!("{dir}/.git");
+    let hooks = format!("{git}/hooks");
+    let config = format!("{git}/config");
+    let mut p = ProjectCfg {
+        name: "p".into(),
+        dir: dir.clone(),
+        // A project mount over hooks does not restore write access to them.
+        mounts: vec![Mount {
+            from: root.to_string_lossy().into_owned(),
+            to: hooks.clone(),
+            mode: MountMode::Rw,
+        }],
+        ..Default::default()
+    };
+    let s = SessionCfg::named("a").in_project("p");
+    let a = build_argv(&Config::default(), &s, &p).unwrap();
+    assert_eq!(
+        effective_mount(&a, &format!("{git}/HEAD")),
+        Some(("--bind", git.as_str(), git.as_str()))
+    );
+    assert_eq!(
+        effective_mount(&a, &format!("{hooks}/pre-commit")),
+        Some(("--ro-bind", hooks.as_str(), hooks.as_str()))
+    );
+    assert_eq!(
+        effective_mount(&a, &config),
+        Some(("--ro-bind", config.as_str(), config.as_str()))
+    );
+    assert!(at(&a, &dir) < at(&a, &hooks));
+
+    p.mounts = vec![Mount {
+        from: dir.clone(),
+        to: dir.clone(),
+        mode: MountMode::Ro,
+    }];
+    let a = build_argv(&Config::default(), &s, &p).unwrap();
+    assert_eq!(
+        effective_mount(&a, &format!("{git}/HEAD")),
+        Some(("--ro-bind", dir.as_str(), dir.as_str()))
     );
 }
 

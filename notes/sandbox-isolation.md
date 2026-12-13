@@ -93,9 +93,21 @@ port for an IPv4 loopback/unspecified listener, not arbitrary host loopback serv
 
 The debug preset deliberately exposes host control. Read-only credentials still grant
 full credential authority. Its opt-in `daemon_config` mounts existing config/endpoint
-files, never parent catalogs, and is withheld from workers. Its `tmux` capability binds
-only slopd's socket file into a fresh 0700 `/tmp/tmux-<uid>`; the user's other tmux
-servers in that host directory stay hidden.
+files, never parent catalogs. Its `tmux` capability binds only slopd's socket file into
+a fresh 0700 `/tmp/tmux-<uid>`; the user's other tmux servers in that host directory
+stay hidden. Both are host control: `assemble_plan` withholds them from workers in one
+gate, whatever preset (switch, inheritance, template) asks.
+
+`--bind / /` brings the host's cgroup2 mount, whose delegated user tree is owned by
+the agent's UID; the cgroup namespace does not stop writes to other cgroups' control
+files (`cgroup.kill`). The skeleton re-binds `/sys/fs/cgroup` read-only right after it.
+
+`sandbox/repo_guard.rs` makes the paths that let the user's Git run code (hooks,
+`config`, `config.worktree`, a linked checkout's `.git` file and every
+`worktrees/*/commondir`) read-only, after all project mounts, and pins a primary
+`.git` as a mount point so it cannot be renamed and replaced. Missing hooks and
+`config.worktree` are created empty first; links refuse the launch. `config` is a
+file bind on a host dentry: a host-side Git rewrite detaches it until restart.
 
 Secrets never enter launch argv: tmux shows it as `pane_start_command` and
 `/proc/PID/cmdline` is world-readable. Argv sets only fixed variables (HOME, the

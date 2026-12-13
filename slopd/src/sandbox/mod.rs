@@ -10,6 +10,7 @@ mod network;
 mod observe;
 mod paths;
 mod plan;
+mod repo_guard;
 mod seed;
 pub(crate) use seed::copy_tree;
 mod state;
@@ -183,10 +184,11 @@ fn resolve_mounts(
         guest_dir: dir.to_owned(),
         mode: MountMode::Rw,
     }];
-    for metadata in crate::worktrees::validated_metadata_paths(
+    let git_metadata = crate::worktrees::validated_metadata_paths(
         Path::new(&dir),
         p.worktree_repository.as_deref(),
-    )? {
+    )?;
+    for metadata in &git_metadata {
         let metadata = metadata.to_string_lossy().into_owned();
         for private in presets.iter().flat_map(|preset| &preset.private) {
             let private = environment.expand(private);
@@ -267,7 +269,32 @@ fn resolve_mounts(
         }
     }
 
+    // Last, so no project mount can restore write access to them.
+    push_repo_guard(&mut mounts, dir, &git_metadata)?;
     Ok(mounts)
+}
+
+/// Write-protect the paths that make the user's own Git run code (`repo_guard`).
+/// A read-only or hidden primary checkout already covers a primary `.git`; linked
+/// metadata is always writable, so a linked checkout is always guarded.
+fn push_repo_guard(
+    mounts: &mut Vec<ResolvedMount>,
+    dir: &str,
+    git_metadata: &[std::path::PathBuf],
+) -> Result<()> {
+    let primary_writable = mounts.first().is_some_and(|m| m.mode == MountMode::Rw);
+    if !primary_writable && git_metadata.is_empty() {
+        return Ok(());
+    }
+    let guard = repo_guard::mounts(dir, git_metadata)
+        .context("write-protect the repository's Git hooks and config")?;
+    // Never widen a read-only primary: its `.git` pin is the only writable guard mount.
+    mounts.extend(
+        guard
+            .into_iter()
+            .filter(|m| primary_writable || m.mode == MountMode::Ro),
+    );
+    Ok(())
 }
 
 /// Nothing to hide yet: a path created later stays visible until the agent restarts.

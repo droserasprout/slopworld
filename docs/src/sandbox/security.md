@@ -36,8 +36,20 @@ or the host network. Only private mode uses `pasta`. See
 ## What can reach host data
 
 Your home directory and project directories, including `.git`, are writable.
-Agents can change Git configuration and install hooks, or delete files by mistake.
+Agents can commit, branch and rewrite history, or delete files by mistake.
 Protect paths with read-only rows where appropriate, and keep backups.
+
+The files that make your own Git run code are read-only in every sandbox: the
+repository's `hooks/` directory, its `config` and `config.worktree`, and for linked
+worktrees the `.git` pointer file and each worktree's `commondir`. Otherwise a hook or
+config entry an agent wrote would run outside the sandbox the next time you use Git in
+that checkout. Agents therefore cannot install hooks (`pre-commit install`) or run
+`git config --local`, `git remote add` or `git push -u`; do those from a host shell.
+SlopWorld creates an empty `hooks/` directory when a repository has none, and refuses
+to launch when one of these paths is a symbolic link. When Git on the host rewrites
+`config`, the running agent can write it again until it restarts. Hooks configured
+with `core.hooksPath` to a directory inside the checkout stay writable, as do nested
+repositories and submodules.
 
 Shared credentials are writable host files when the selected preset includes the
 mount and the source exists. Refreshes and in-place writes reach other sandboxes
@@ -50,9 +62,16 @@ files before failing at a mountpoint. Restart does not reseed an existing privat
 copy. Repair the missing files or [reset the agent's private state](../agents/configuring-agents.md#private-state).
 
 Presets and switches can expose host capabilities. The SlopWorld control switch
-exposes the root token in non-worker sessions through a read-only endpoint bind;
-read-only access does not restrict credential use. Workers instead receive scoped
-credentials. Escape warnings do not enumerate every secret exposure.
+exposes the root token in non-worker sessions through a read-only endpoint bind, and
+slopd's tmux server, which can run commands on the host and type into every pane;
+read-only access does not restrict credential use. Workers never get either, whether
+the switch reaches them through defaults or a template preset asks for them; they
+receive scoped credentials instead. Escape warnings do not enumerate every secret
+exposure.
+
+The cgroup tree under `/sys/fs/cgroup` is read-only in every sandbox, so an agent can
+read its resource usage but cannot kill, freeze or re-limit slopd, the tmux server or
+other agents through cgroup control files.
 
 ## Daemon API authority
 

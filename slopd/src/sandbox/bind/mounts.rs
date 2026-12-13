@@ -38,6 +38,11 @@ pub(super) fn push_skeleton(a: &mut Vec<String>, network: NetworkMode) {
     // The whole host, writable as far as the user's own permissions allow. Access rules
     // then hide, protect or re-expose paths on top of it.
     push_args(a, &["--bind", "/", "/"]);
+    // cgroup control files of the user's delegated tree (slopd, tmux, other agents' scopes)
+    // are owned by this UID, and the cgroup namespace does not stop writes to them: one
+    // `cgroup.kill` would take the daemon down. Agents read stats; limits are applied
+    // from outside by the systemd scope. `-try`: a host without cgroupfs has none to protect.
+    push_args(a, &["--ro-bind-try", "/sys/fs/cgroup", "/sys/fs/cgroup"]);
 
     // Bubblewrap applies mounts in argument order. Create these mounts before user binds.
     // A later /tmp mount could hide /tmp/.X11-unix and block X11 access.

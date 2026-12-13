@@ -150,11 +150,13 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
     rw.extend(policy::paths(presets, |pr| &pr.cache, host_environment));
     let dev = policy::paths(presets, |pr| &pr.dev, host_environment);
     policy::validate_private_sources(presets, ro.iter().chain(&rw).chain(&dev), host_environment)?;
-    let tmux = presets.iter().any(|pr| pr.tmux);
-    // A worker can be given broad host access, such as the SlopWorld control switch.
-    // Its task credential must remain its only daemon access.
-    // Do not permit workers to mount root configuration or endpoint files through any preset.
-    let daemon_config = !s.worker && presets.iter().any(|pr| pr.daemon_config);
+    // Host control: slopd's tmux server runs host commands and types into every pane, and
+    // the config and endpoint files carry the root token. A worker can still be given
+    // presets that ask for them (the SlopWorld control switch, inherited or global, or a
+    // template preset); its task credential must remain its only daemon access.
+    let host_control = !s.worker;
+    let tmux = host_control && presets.iter().any(|pr| pr.tmux);
+    let daemon_config = host_control && presets.iter().any(|pr| pr.daemon_config);
 
     let rules = access::rules(&access::Requested {
         other_projects: &access::other_projects(cfg, mounts),
