@@ -175,6 +175,8 @@ fn committed_ring_and_feeder_retire_only_with_their_own_player() {
     assert_eq!(output.0.lock().unwrap().as_mut().unwrap().next(), None);
     // Release the accepted feeder after retirement; it must finish without decoding.
     feeder.unwrap()();
+    // Retirement is not exhaustion: the worker must not publish an error for a stopped run.
+    assert!(!committed.unwrap().end.drained());
 }
 
 fn samples(data: Vec<f32>, rate: u32) -> Box<dyn Source + Send> {
@@ -217,7 +219,7 @@ fn feeder_preserves_short_tails_across_reopen_errors_and_format_changes() {
         TitleSink::pending(None, 0),
     );
     let mut attempts = 0;
-    feed_with_reopen(args, |_, _| {
+    let ended = feed_with_reopen(args, |_, _| {
         attempts += 1;
         match attempts {
             1 => Some(Err(anyhow!("temporarily unavailable"))),
@@ -227,6 +229,7 @@ fn feeder_preserves_short_tails_across_reopen_errors_and_format_changes() {
             _ => panic!("retry loop did not terminate"),
         }
     });
+    assert_eq!(ended, FeedEnd::Retired);
     assert_eq!(attempts, 4);
     let chunks = rx.drain_chunks();
     assert_eq!(
@@ -244,7 +247,7 @@ fn cancellation_or_replacement_during_reopen_prevents_new_samples() {
         let title = TitleSink::pending(None, 0);
         let (args, mut rx) = feed_fixture(samples(vec![0.25; 3], 8000), title);
         let mut attempts = 0;
-        feed_with_reopen(args, |_, title| {
+        let ended = feed_with_reopen(args, |_, title| {
             attempts += 1;
             if replace {
                 title.current_generation.fetch_add(1, Ordering::SeqCst);
@@ -253,6 +256,7 @@ fn cancellation_or_replacement_during_reopen_prevents_new_samples() {
             }
             Some(Ok(samples(vec![0.9; 7], 8000)))
         });
+        assert_eq!(ended, FeedEnd::Retired);
         assert_eq!(attempts, 1);
         assert_eq!(rx.drain_chunks(), vec![vec![0.25; 3]]);
     }
@@ -281,9 +285,11 @@ fn feeder_advances_playlist_then_finishes_when_no_playable_tracks_remain() {
         path,
     ]));
     args.format.rate = rodio::SampleRate::new(format.rate.get() + 1).unwrap();
-    feed_with_reopen(args, |_, _| {
+    let ended = feed_with_reopen(args, |_, _| {
         panic!("playlist must not use station recovery")
     });
+    // The worker turns this into a failed request once the ring drains (SW-234).
+    assert_eq!(ended, FeedEnd::Exhausted);
     assert_eq!(rx.drain_chunks(), vec![vec![0.25; 3]]);
 }
 

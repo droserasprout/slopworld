@@ -434,15 +434,70 @@ it("plays the OST station locally by default, one playlist entry at a time", asy
   hub.stop();
 });
 
-it("ends a live station on its stream end instead of advancing", async () => {
+it("reconnects a live station that ends or drops, with backoff, instead of advancing", async () => {
   const { hub, jukebox, made } = await localFixture(stations({ id: "radio", rates: [128] }));
-  jukebox.playStation("radio", "128");
-  await settle();
-  expect(new URL(made[0]!.src, "http://client").searchParams.has("entry")).toBe(false);
-  made[0]!.dispatchEvent(new Event("ended"));
-  expect(made).toHaveLength(1);
-  expect(jukebox.playback.get().phase).toBe("error");
-  hub.stop();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    jukebox.playStation("radio", "128");
+    await vi.advanceTimersByTimeAsync(0);
+    const src = (decoder: Decoder) => new URL(decoder.src, "http://client").searchParams;
+    expect(src(made[0]!).has("entry")).toBe(false);
+    made[0]!.dispatchEvent(new Event("ended"));
+    expect(made[0]!.released).toBe(true);
+    expect(jukebox.playback.get().phase).toBe("starting");
+    await vi.advanceTimersByTimeAsync(999);
+    expect(made).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    // The same stream again, under a fresh listener identity.
+    expect(made).toHaveLength(2);
+    expect(src(made[1]!).get("stream")).toBe("128");
+    expect(src(made[1]!).get("listener")).not.toBe(src(made[0]!).get("listener"));
+    expect(jukebox.playback.get().phase).toBe("playing");
+    // A network error reconnects too; the budget runs out on a stream that keeps dropping.
+    for (const [index, delay] of [2000, 5000, 5000, 5000].entries()) {
+      made[index + 1]!.error = { code: 2 };
+      made[index + 1]!.dispatchEvent(new Event("error"));
+      expect(jukebox.playback.get().phase).toBe("starting");
+      await vi.advanceTimersByTimeAsync(delay);
+      expect(made).toHaveLength(index + 3);
+    }
+    made[5]!.dispatchEvent(new Event("ended"));
+    expect(jukebox.playback.get().phase).toBe("error");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(made).toHaveLength(6);
+    // A stable stretch of playback restores the budget.
+    jukebox.play();
+    await vi.advanceTimersByTimeAsync(30_000);
+    made[6]!.dispatchEvent(new Event("ended"));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(made).toHaveLength(8);
+    // Pause cancels a pending reconnect.
+    made[7]!.error = { code: 2 };
+    made[7]!.dispatchEvent(new Event("error"));
+    jukebox.pause();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(made).toHaveLength(8);
+    hub.stop();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("retries a playlist entry that drops instead of skipping or stopping", async () => {
+  const { hub, jukebox, made } = await localFixture(stations({ id: "ost", rates: [192], playlist: true }));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    jukebox.play();
+    await vi.advanceTimersByTimeAsync(0);
+    made[0]!.error = { code: 2 };
+    made[0]!.dispatchEvent(new Event("error"));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(new URL(made[1]!.src, "http://client").searchParams.get("entry")).toBe("0");
+    expect(jukebox.playback.get().phase).toBe("playing");
+    hub.stop();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("steps through visible stations locally at the closest rate, lower on a tie", async () => {

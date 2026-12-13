@@ -21,6 +21,10 @@ export interface LocalMedia {
 export const SPOTIFY_STATION = "spotify";
 /** How long to wait before asking again while no Spotify track plays. */
 const SPOTIFY_RETRY_MS = 1000;
+/** Pauses before reconnecting a radio stream that dropped; one entry per attempt. */
+const RECONNECT_MS = [1000, 2000, 5000, 5000, 5000] as const;
+/** Playing this long proves the connection again and restores the reconnect budget. */
+const STABLE_MS = 30_000;
 
 export type PlaybackState =
   | { phase: "idle" | "starting" | "gesture" }
@@ -32,13 +36,16 @@ interface Attempt {
   readonly cancel: AbortController;
   readonly listener: string;
   timer?: ReturnType<typeof setTimeout>;
+  stable?: ReturnType<typeof setTimeout>;
 }
 
 export class LocalPlayback {
   readonly state = new Value<PlaybackState>({ phase: "idle" });
   #attempt: Attempt | undefined;
-  /** A pending Spotify retry; any new play or stop supersedes it. */
+  /** A pending Spotify retry or radio reconnect; any new play or stop supersedes it. */
   #retry: ReturnType<typeof setTimeout> | undefined;
+  /** Reconnects spent since the user's play or the last stable stretch of playback. */
+  #reconnects = 0;
   #volume = 0.5;
 
   constructor(
@@ -56,6 +63,7 @@ export class LocalPlayback {
   /** Start `source`, retiring any earlier attempt. `ended` runs when a playlist entry finishes. */
   play(source: LocalMedia, ended?: () => void): void {
     this.#release();
+    this.#reconnects = 0;
     this.#start(source, source.streams, ended);
   }
 
@@ -84,6 +92,23 @@ export class LocalPlayback {
       if (unsupported && fallbacks.length) this.#start(source, fallbacks, ended);
       else this.state.set({ phase: "error", message });
     };
+    // A network drop, a relay or upstream close, or a stalled stream ends the response; the
+    // relay keeps no session, so reopen the same media (a playlist's same entry) after a pause.
+    const reconnect = (message: string) => {
+      if (this.#attempt !== run) return;
+      const delay = RECONNECT_MS[this.#reconnects];
+      if (spotify || delay === undefined) {
+        fail(message);
+        return;
+      }
+      this.#release();
+      this.#reconnects++;
+      this.state.set({ phase: "starting" });
+      this.#retry = setTimeout(() => {
+        this.#retry = undefined;
+        this.#start(source, [stream, ...fallbacks], ended);
+      }, delay);
+    };
     const unsupported = "This browser could not decode the selected station.";
     const options = { signal: run.cancel.signal };
     audio.addEventListener(
@@ -101,7 +126,9 @@ export class LocalPlayback {
           return;
         }
         const format = audio.error?.code === 3 || audio.error?.code === 4;
-        fail(format ? unsupported : "Radio stream unavailable. Press Play to retry.", format);
+        if (format) fail(unsupported, true);
+        else if (audio.error?.code === 2) reconnect("Radio stream unavailable. Press Play to retry.");
+        else fail("Radio stream unavailable. Press Play to retry.");
       },
       options,
     );
@@ -110,7 +137,7 @@ export class LocalPlayback {
       () => {
         if (this.#attempt !== run) return;
         if (!playlist || !ended) {
-          fail("The live stream ended. Press Play to reconnect.");
+          reconnect("The live stream ended. Press Play to reconnect.");
           return;
         }
         this.#release();
@@ -140,6 +167,9 @@ export class LocalPlayback {
       () => {
         if (this.#attempt !== run) return;
         this.state.set({ phase: "playing", title: "" });
+        run.stable = setTimeout(() => {
+          if (this.#attempt === run) this.#reconnects = 0;
+        }, STABLE_MS);
         void this.#pollTitle(run, daemonPath(spotify ? media.spotifyRelayTitle : media.radioRelayTitle));
       },
       (error: unknown) => {
@@ -187,6 +217,7 @@ export class LocalPlayback {
     this.#attempt = undefined;
     run.cancel.abort();
     clearTimeout(run.timer);
+    clearTimeout(run.stable);
     run.audio.pause();
     run.audio.removeAttribute("src");
     run.audio.load(); // Abort the media request and release the browser's encoded buffers.

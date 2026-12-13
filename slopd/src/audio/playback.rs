@@ -305,6 +305,48 @@ pub(crate) struct OpenedSource {
 
 pub(crate) struct CommittedSource {
     pub(crate) title: TitleSink,
+    pub(crate) end: RunEnd,
+}
+
+/// How a feeder stopped. Retirement (cancel, replacement, closed ring) is owned by whoever
+/// retired the run; exhaustion means the source itself has nothing left to play.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum FeedEnd {
+    Retired,
+    Exhausted,
+}
+
+/// The worker's view of a committed run's terminal exhaustion. The feeder latches it when the
+/// source has nothing left (or the feeder unwinds); the run is over once the ring has drained.
+#[derive(Clone)]
+pub(crate) struct RunEnd {
+    exhausted: Arc<AtomicBool>,
+    queued: Arc<AtomicUsize>,
+}
+
+impl RunEnd {
+    #[cfg(test)]
+    pub(crate) fn new(exhausted: Arc<AtomicBool>, queued: Arc<AtomicUsize>) -> Self {
+        Self { exhausted, queued }
+    }
+
+    pub(crate) fn drained(&self) -> bool {
+        self.exhausted.load(Ordering::Acquire) && self.queued.load(Ordering::Acquire) == 0
+    }
+}
+
+/// Latches exhaustion unless the feeder reports retirement, so a panic also ends the run.
+struct ExhaustedUnlessRetired {
+    exhausted: Arc<AtomicBool>,
+    retired: bool,
+}
+
+impl Drop for ExhaustedUnlessRetired {
+    fn drop(&mut self) {
+        if !self.retired {
+            self.exhausted.store(true, Ordering::Release);
+        }
+    }
 }
 
 /// Opens the source and probes its decoder away from the command worker. The title sink remains
@@ -402,11 +444,20 @@ fn commit_with_spawn(
         prefill_samples,
     };
     let feed_title = title.clone();
+    let exhausted = Arc::new(AtomicBool::new(false));
+    let end = RunEnd {
+        exhausted: exhausted.clone(),
+        queued: queued.clone(),
+    };
     let (start_tx, start_rx) = sync_channel(1);
     spawn(Box::new(move || {
         let _finished_on_exit = FinishedOnDrop(finished);
         if start_rx.recv().is_ok() {
-            feed(FeedArgs {
+            let mut exhausted = ExhaustedUnlessRetired {
+                exhausted,
+                retired: false,
+            };
+            let ended = feed(FeedArgs {
                 first,
                 source,
                 playlist,
@@ -417,6 +468,7 @@ fn commit_with_spawn(
                 ready,
                 queued,
             });
+            exhausted.retired = ended == FeedEnd::Retired;
         }
     }))
     .context("starting the feeder")?;
@@ -440,7 +492,7 @@ fn commit_with_spawn(
     start_tx
         .send(())
         .context("feeder exited before output commit")?;
-    Ok(Some(CommittedSource { title }))
+    Ok(Some(CommittedSource { title, end }))
 }
 
 // The feeder owns its inputs so the audio thread can run independently of the caller.
@@ -458,8 +510,9 @@ struct FeedArgs {
 
 /// Decode audio into the ring buffer until the source ends.
 /// Repeat files, advance through randomized directory playlists, and reconnect interrupted stations.
-/// Retry until a new run replaces this run or the ring consumer closes.
-fn feed(args: FeedArgs) {
+/// Retry until a new run replaces this run or the ring consumer closes; only a playlist with no
+/// playable entry left is exhausted.
+fn feed(args: FeedArgs) -> FeedEnd {
     feed_with_reopen(args, |source, title| {
         super::wait_for_retry(
             REOPEN_PAUSE,
@@ -468,7 +521,7 @@ fn feed(args: FeedArgs) {
             Some(&title.cancelled),
         )
         .then(|| open_source(source, title))
-    });
+    })
 }
 
 // Keep retry timing and source opening injectable while testing the real feeder loop.
@@ -483,7 +536,7 @@ fn feed(args: FeedArgs) {
 fn feed_with_reopen(
     args: FeedArgs,
     mut reopen: impl FnMut(&str, &TitleSink) -> Option<Result<Box<dyn Source + Send>>>,
-) {
+) -> FeedEnd {
     let FeedArgs {
         first,
         source,
@@ -503,7 +556,7 @@ fn feed_with_reopen(
         if title.cancelled.load(Ordering::Acquire)
             || generation != title.current_generation.load(Ordering::SeqCst)
         {
-            return;
+            return FeedEnd::Retired;
         }
         let decoded = match current.take() {
             Some(d) => d,
@@ -516,7 +569,7 @@ fn feed_with_reopen(
                     Some(decoded) => decoded,
                     None => {
                         tracing::warn!("audio: no playable files remain in {source}");
-                        return;
+                        return FeedEnd::Exhausted;
                     }
                 }
             }
@@ -526,7 +579,7 @@ fn feed_with_reopen(
                 // tight loop and repeatedly play a relay's connection-opening buffer.
                 tracing::warn!("Audio decoder for {source} ended. Rebuilding after a pause.");
                 let Some(reopened) = reopen(&source, &title) else {
-                    return;
+                    return FeedEnd::Retired;
                 };
                 match reopened {
                     Ok(d) if d.channels() == format.channels && d.sample_rate() == format.rate => d,
@@ -553,7 +606,7 @@ fn feed_with_reopen(
             if title.cancelled.load(Ordering::Acquire)
                 || generation != title.current_generation.load(Ordering::SeqCst)
             {
-                return;
+                return FeedEnd::Retired;
             }
             chunk[len] = sample;
             len += 1;
@@ -562,7 +615,7 @@ fn feed_with_reopen(
             }
             // Wait when the ring buffer is full to limit downloads to the playback rate.
             if !enqueue_chunk(&mut tx, &chunk, &ready, &queued, prefill_samples, &title) {
-                return;
+                return FeedEnd::Retired;
             }
             len = 0;
         }
@@ -579,7 +632,7 @@ fn feed_with_reopen(
                 &title,
             )
         {
-            return;
+            return FeedEnd::Retired;
         }
     }
 }

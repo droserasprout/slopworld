@@ -12,7 +12,8 @@ Playback location** offers the same choice as **This browser** and **Daemon host
 - **This device** (default) plays the OST or a radio station in your browser.
   Each listener can choose a different source and volume. If the browser asks for
   interaction before playing, click or press a key. Pausing radio disconnects the
-  stream. Playing again joins the live broadcast.
+  stream. Playing again joins the live broadcast. If the stream drops, the browser
+  reconnects to it a few times before showing an error.
 - **Server (shared)** plays through the named daemon host. Everyone controlling that server
   sees the same selection and volume. Pause keeps the selection so any client can
   resume it. The latest command controls playback. If shared controls ask for a
@@ -110,3 +111,8 @@ server) or the system default. Direct PipeWire output is not offered. If a selec
 cannot open, the daemon falls back automatically. **Save** persists the choice on
 the daemon host and reconnects any playing radio stream; **Discard** restores the
 saved settings. These choices do not route Spotify.
+
+About 15 seconds after the server player stops, the daemon closes its output so the
+sound server can suspend it and other applications can use an exclusive device. If an
+OST playlist runs out of playable tracks, the server player stops with an error; press
+Play to try again.

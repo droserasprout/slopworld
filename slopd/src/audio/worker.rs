@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::control::{Control, PlayDisposition};
-use super::playback::{self, AudioOutput, OutputFactory};
+use super::playback::{self, AudioOutput, OutputFactory, RunEnd};
 use super::{AudioState, station};
 use crate::config::AudioOutputSettings;
 
@@ -42,13 +42,14 @@ enum SourcePhase {
     #[default]
     Idle,
     Opening(SourceRun),
-    Playing(SourceRun),
+    /// The committed run and the feeder's exhaustion latch, checked by the health poll.
+    Playing(SourceRun, RunEnd),
     Backoff(OutputRetry),
 }
 
 impl SourcePhase {
     fn retire(&mut self) {
-        if let Self::Opening(run) | Self::Playing(run) = std::mem::take(self) {
+        if let Self::Opening(run) | Self::Playing(run, _) = std::mem::take(self) {
             run.cancel.store(true, Ordering::Release);
         }
     }
@@ -81,7 +82,7 @@ impl SourcePhase {
             Self::Opening(run) if run.source == source && run.generation == generation => {
                 PlayDisposition::AlreadyPending
             }
-            Self::Playing(run) if run.source == source && run.generation == generation => {
+            Self::Playing(run, _) if run.source == source && run.generation == generation => {
                 PlayDisposition::AlreadyPlaying
             }
             _ => PlayDisposition::Open,
@@ -92,6 +93,9 @@ impl SourcePhase {
 const HEALTH_POLL: Duration = Duration::from_millis(100);
 const STABLE_OUTPUT: Duration = Duration::from_secs(30);
 const MAX_RECOVERIES: usize = 3;
+/// Keep a stopped output warm for quick Pause/Play and station hops, then release the device so
+/// the sound server can suspend the sink and an exclusive hw PCM becomes free for other apps.
+const IDLE_OUTPUT: Duration = Duration::from_secs(15);
 
 struct OutputRetry {
     source: String,
@@ -114,6 +118,8 @@ struct AudioWorker {
     factory: Arc<dyn OutputFactory>,
     output: Option<Box<dyn AudioOutput>>,
     output_format: Option<station::AudioFormat>,
+    /// When the held output was first seen with no source using it.
+    idle_since: Option<Instant>,
     source: SourcePhase,
     recovery: OutputRecovery,
     settings: AudioOutputSettings,
@@ -137,6 +143,7 @@ pub(super) fn run(
         factory,
         output: None,
         output_format: None,
+        idle_since: None,
         source: SourcePhase::Idle,
         recovery: OutputRecovery::default(),
         settings: AudioOutputSettings::default(),
@@ -172,12 +179,7 @@ impl AudioWorker {
             {
                 self.recovery.failed_devices.push(id);
             }
-            drop(self.output.take());
-            self.output_format = None;
-            self.state
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .output_device = None;
+            self.release_output();
             let (source, generation) = self.control.snapshot();
             if let Some(source) = source {
                 self.schedule_recovery(source, generation, now, "audio output failed");
@@ -195,6 +197,52 @@ impl AudioWorker {
         {
             self.play(retry.source, retry.generation);
         }
+        self.end_exhausted_source();
+        self.release_idle_output(now);
+    }
+
+    /// A feeder that gave up (every playlist entry failed, files vanished, a panic) leaves the
+    /// published state playing. Fail the request once its ring has drained, so clients see an
+    /// error and the next Play opens a fresh generation instead of confirming a dead run.
+    fn end_exhausted_source(&mut self) {
+        let SourcePhase::Playing(run, end) = &self.source else {
+            return;
+        };
+        if !end.drained() || run.cancel.load(Ordering::Acquire) {
+            return;
+        }
+        let (source, generation) = (run.source.clone(), run.generation);
+        self.source.retire();
+        self.control.fail_current(
+            &self.state,
+            &source,
+            generation,
+            format!("{source}: playback ended; no playable entries remain"),
+        );
+    }
+
+    /// Only an output held while no source runs is idle: an opener owns the output while it
+    /// works, and Playing/Backoff own their own lifetimes.
+    fn release_idle_output(&mut self, now: Instant) {
+        if self.output.is_none() || !matches!(self.source, SourcePhase::Idle) {
+            self.idle_since = None;
+            return;
+        }
+        let since = *self.idle_since.get_or_insert(now);
+        if now.duration_since(since) >= IDLE_OUTPUT {
+            tracing::debug!("audio: releasing idle output");
+            self.release_output();
+        }
+    }
+
+    fn release_output(&mut self) {
+        drop(self.output.take());
+        self.output_format = None;
+        self.idle_since = None;
+        self.state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .output_device = None;
     }
 
     fn schedule_recovery(&mut self, source: String, generation: u64, now: Instant, why: &str) {
@@ -357,12 +405,7 @@ impl AudioWorker {
         // Retiring the opening run also invalidates its cancellation identity. Its delayed
         // completion cannot restore the old device, even when source generation is unchanged.
         self.source.retire();
-        drop(self.output.take());
-        self.output_format = None;
-        self.state
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .output_device = None;
+        self.release_output();
         self.recovery = OutputRecovery::default();
         let (source, generation) = self.control.snapshot();
         if let Some(source) = source {
@@ -463,6 +506,7 @@ impl AudioWorker {
         match playback::commit(opened, output.as_ref(), self.control.volume()) {
             Ok(Some(committed)) => {
                 let cancel = committed.title.cancelled.clone();
+                let end = committed.end.clone();
                 let published =
                     self.control
                         .publish_playing(&self.state, source, generation, cancel.clone());
@@ -471,11 +515,14 @@ impl AudioWorker {
                     return;
                 }
                 committed.title.commit();
-                self.source = SourcePhase::Playing(SourceRun {
-                    source: source.to_owned(),
-                    generation,
-                    cancel,
-                });
+                self.source = SourcePhase::Playing(
+                    SourceRun {
+                        source: source.to_owned(),
+                        generation,
+                        cancel,
+                    },
+                    end,
+                );
                 tracing::info!("audio: playing {}", source);
             }
             Ok(None) => {}

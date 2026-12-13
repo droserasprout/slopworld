@@ -38,6 +38,7 @@ fn failed_opener_start_clears_the_pending_identity_and_allows_retry() {
         factory: factory.clone(),
         output: None,
         output_format: None,
+        idle_since: None,
         source: SourcePhase::Opening(SourceRun {
             source: "fixture".into(),
             generation,
@@ -130,11 +131,18 @@ fn recovering_worker() -> (AudioWorker, Receiver<WorkerMsg>, Arc<AtomicUsize>) {
         }))),
         output: Some(Box::new(BrokenOutput(dropped.clone()))),
         output_format: None,
-        source: SourcePhase::Playing(SourceRun {
-            source: control.snapshot().0.unwrap(),
-            generation,
-            cancel: Arc::new(AtomicBool::new(false)),
-        }),
+        idle_since: None,
+        source: SourcePhase::Playing(
+            SourceRun {
+                source: control.snapshot().0.unwrap(),
+                generation,
+                cancel: Arc::new(AtomicBool::new(false)),
+            },
+            RunEnd::new(
+                Arc::new(AtomicBool::new(false)),
+                Arc::new(AtomicUsize::new(0)),
+            ),
+        ),
         recovery: OutputRecovery::default(),
         settings: AudioOutputSettings::default(),
     };
@@ -144,7 +152,7 @@ fn recovering_worker() -> (AudioWorker, Receiver<WorkerMsg>, Arc<AtomicUsize>) {
 #[test]
 fn backend_failure_retires_output_then_reopens_current_source_and_volume() {
     let (mut worker, rx, dropped) = recovering_worker();
-    let SourcePhase::Playing(run) = &worker.source else {
+    let SourcePhase::Playing(run, _) = &worker.source else {
         panic!("fixture must be playing")
     };
     let cancel = run.cancel.clone();
@@ -664,4 +672,147 @@ fn opener_passes_decoded_format_to_factory_and_discards_stale_replacement() {
     assert_eq!(dropped.load(Ordering::Acquire), 1);
     assert!(worker.output.is_none());
     assert!(!worker.state.lock().unwrap().playing);
+}
+
+fn healthy_output(worker: &mut AudioWorker) -> Arc<AtomicUsize> {
+    let dropped = Arc::new(AtomicUsize::new(0));
+    worker.output = Some(Box::new(TrackedOutput(dropped.clone())));
+    worker.output_format = Some(station::AudioFormat {
+        channels: rodio::ChannelCount::new(2).unwrap(),
+        rate: rodio::SampleRate::new(44100).unwrap(),
+    });
+    worker.state.lock().unwrap().output_device = Some("pulse".into());
+    dropped
+}
+
+#[test]
+fn stopped_output_stays_warm_briefly_then_releases_the_device() {
+    let (mut worker, _rx, _) = recovering_worker();
+    let dropped = healthy_output(&mut worker);
+    let generation = worker.control.stop();
+    worker.stop(generation);
+    let now = Instant::now();
+    worker.check_output(now);
+    worker.check_output(now + IDLE_OUTPUT.saturating_sub(Duration::from_millis(1)));
+    assert_eq!(
+        dropped.load(Ordering::Acquire),
+        0,
+        "Pause then Play reuses the warm output"
+    );
+    worker.check_output(now + IDLE_OUTPUT);
+    assert_eq!(dropped.load(Ordering::Acquire), 1);
+    assert!(worker.output.is_none());
+    assert!(worker.output_format.is_none());
+    assert!(worker.state.lock().unwrap().output_device.is_none());
+    worker.check_output(now + IDLE_OUTPUT * 2);
+    assert_eq!(dropped.load(Ordering::Acquire), 1);
+}
+
+#[test]
+fn playing_output_is_never_released_as_idle() {
+    let (mut worker, _rx, _) = recovering_worker();
+    let dropped = healthy_output(&mut worker);
+    let now = Instant::now();
+    worker.check_output(now);
+    worker.check_output(now + IDLE_OUTPUT * 4);
+    assert_eq!(dropped.load(Ordering::Acquire), 0);
+    assert!(worker.output.is_some());
+}
+
+#[test]
+fn replay_within_the_grace_period_restarts_the_idle_clock() {
+    let (mut worker, rx, _) = recovering_worker();
+    let dropped = healthy_output(&mut worker);
+    let source = worker.control.snapshot().0.unwrap();
+    let stopped = worker.control.stop();
+    worker.stop(stopped);
+    let now = Instant::now();
+    worker.check_output(now);
+    let generation = worker.control.play(&source);
+    worker.play(source, generation);
+    worker.check_output(now + IDLE_OUTPUT);
+    worker.handle(rx.recv_timeout(Duration::from_secs(2)).unwrap());
+    assert!(worker.output.is_some());
+    // The fake ring is dropped at once; only the stop below makes this output idle again.
+    let stopped = worker.control.stop();
+    worker.stop(stopped);
+    worker.check_output(now + IDLE_OUTPUT * 2);
+    assert!(worker.output.is_some());
+    worker.check_output(now + IDLE_OUTPUT * 3);
+    assert!(worker.output.is_none());
+    // The silent.ogg run reused the warm output (same format) or replaced it; either way the
+    // original device was released exactly once.
+    assert_eq!(dropped.load(Ordering::Acquire), 1);
+}
+
+fn exhausted_worker(queued: usize) -> (AudioWorker, Receiver<WorkerMsg>, Arc<AtomicUsize>) {
+    let (mut worker, rx, _) = recovering_worker();
+    let dropped = healthy_output(&mut worker);
+    let SourcePhase::Playing(run, _) = std::mem::take(&mut worker.source) else {
+        panic!("fixture must be playing")
+    };
+    worker.source = SourcePhase::Playing(
+        run,
+        RunEnd::new(
+            Arc::new(AtomicBool::new(true)),
+            Arc::new(AtomicUsize::new(queued)),
+        ),
+    );
+    (worker, rx, dropped)
+}
+
+#[test]
+fn exhausted_feeder_fails_the_request_so_play_opens_again() {
+    let (mut worker, rx, _) = exhausted_worker(0);
+    let source = worker.control.snapshot().0.unwrap();
+    let SourcePhase::Playing(run, _) = &worker.source else {
+        panic!("fixture must be playing")
+    };
+    let cancel = run.cancel.clone();
+    worker.check_output(Instant::now());
+    assert!(cancel.load(Ordering::Acquire));
+    assert!(matches!(worker.source, SourcePhase::Idle));
+    assert!(worker.control.snapshot().0.is_none());
+    {
+        let state = worker.state.lock().unwrap();
+        assert!(!state.playing);
+        assert!(state.source.is_none());
+        assert!(state.title.is_none());
+        assert!(
+            state
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("no playable entries remain")
+        );
+    }
+    // The same selection gets a new generation and a real reopen, not AlreadyPlaying.
+    let generation = worker.control.play(&source);
+    worker.play(source, generation);
+    assert!(worker.source.opening().is_some());
+    worker.handle(rx.recv_timeout(Duration::from_secs(2)).unwrap());
+    let state = worker.state.lock().unwrap();
+    assert!(state.playing);
+    assert!(state.error.is_none());
+}
+
+#[test]
+fn exhausted_feeder_waits_for_the_ring_to_drain() {
+    let (mut worker, _rx, _) = exhausted_worker(1024);
+    worker.check_output(Instant::now());
+    assert!(matches!(worker.source, SourcePhase::Playing(..)));
+    assert!(worker.state.lock().unwrap().playing);
+    assert!(worker.state.lock().unwrap().error.is_none());
+}
+
+#[test]
+fn retired_run_is_not_reported_as_exhausted() {
+    let (mut worker, _rx, _) = exhausted_worker(0);
+    let SourcePhase::Playing(run, _) = &worker.source else {
+        panic!("fixture must be playing")
+    };
+    run.cancel.store(true, Ordering::Release);
+    worker.check_output(Instant::now());
+    assert!(matches!(worker.source, SourcePhase::Playing(..)));
+    assert!(worker.state.lock().unwrap().error.is_none());
 }
