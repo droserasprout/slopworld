@@ -134,3 +134,5 @@ Prompt and shell script edits affect the next occurrence without restarting the 
 Timers reference live Library items. Missing prompts, templates, scripts, projects, or
 targets withhold the action. Renaming an agent preserves its Timers; deleting and recreating it with the same name does not. Submission means
 the input was queued, not accepted by the agent. Uncertain actions are not retried.
+A prompt Timer skips its occurrence while the target agent shows a permission, question,
+or trust dialog, so its Enter never answers that dialog; the Timer history names it.

@@ -70,7 +70,9 @@ pub(crate) fn print_task(t: &Value) {
         outln!("  waiting for a worker slot ({ahead} ahead)");
     }
     if let Some(held) = t["recipient_held"].as_str() {
-        outln!("  held: {held}; follow-ups wait until someone answers it in that terminal");
+        outln!(
+            "  held: {held}; follow-ups fail and timer prompts are skipped until someone answers it in that terminal"
+        );
     }
     if let Some(worker) = t.get("worker") {
         outln!(

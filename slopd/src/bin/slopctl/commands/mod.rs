@@ -27,7 +27,7 @@ pub(crate) use project::ProjectArgs;
 pub(crate) use task::task_id_from_env;
 pub(crate) use task::{InboxFilter, TaskDirection, TaskRef, UpdateAction, task_list_path};
 #[cfg(test)]
-pub(crate) use task::{task_is_terminal, wait_for_task};
+pub(crate) use task::{task_is_terminal, wait_for_task, wait_state};
 pub(crate) use web::WebCommand;
 pub(crate) use worker::SpawnArgs;
 #[cfg(test)]

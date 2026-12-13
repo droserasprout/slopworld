@@ -93,6 +93,9 @@ it, and `task wait ID` waits for the new result. If delivery fails, or the worke
 before taking up the reopened task, the earlier result stays. Any other follow-up,
 including every follow-up to an unfinished task, leaves status and history unchanged.
 Delivery requires a running agent.
+While the worker shows a permission, question, or trust dialog, a follow-up fails and
+names it; `task show` and `task wait` report the hold until someone answers it in the
+worker's terminal.
 Use `slopctl task cancel ID` to cancel a task. Parents with task cancellation permission can cancel their unfinished
 worker tasks, including working tasks; root can cancel any unfinished task; ordinary
 recipients can cancel queued or accepted tasks. Cancellation does not stop the worker process.

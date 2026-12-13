@@ -231,7 +231,7 @@ pub(crate) fn wait_for_task(
 
 /// A recipient held by a dialog is reported at once and with each heartbeat: the task
 /// cannot move until a person answers it, so the waiting parent should tell the user.
-fn wait_state(v: &Value, status: &str) -> String {
+pub(crate) fn wait_state(v: &Value, status: &str) -> String {
     match v
         .get("task")
         .and_then(|task| task.get("recipient_held"))

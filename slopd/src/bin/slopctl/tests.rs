@@ -1,7 +1,7 @@
 use crate::cli::{Command, parse_command, parse_command_with_task_id};
 use crate::commands::{
     InboxFilter, RemoteCommand, SpawnArgs, TaskRef, UpdateAction, run_agent_create, run_spawn,
-    task_is_terminal, wait_for_task,
+    task_is_terminal, wait_for_task, wait_state,
 };
 use crate::http::{Endpoint, request};
 use crate::logs::{
@@ -642,6 +642,21 @@ fn task_completion_treats_only_known_terminal_states_as_final() {
     assert_eq!(
         task_is_terminal(&json!({})).unwrap_err(),
         "response is missing task"
+    );
+}
+
+#[test]
+fn wait_state_names_the_dialog_holding_the_recipient() {
+    assert_eq!(
+        wait_state(
+            &json!({ "task": { "status": "working", "recipient_held": "a permission prompt" } }),
+            "working"
+        ),
+        "working, held: a permission prompt; ask the user to answer it in that terminal"
+    );
+    assert_eq!(
+        wait_state(&json!({ "task": { "status": "working" } }), "working"),
+        "working"
     );
 }
 

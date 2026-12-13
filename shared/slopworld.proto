@@ -504,7 +504,7 @@ message Task {
   // Present while a spawned worker waits for a worker slot: queued spawns that start first.
   optional uint32 worker_slot_ahead = 12;
   // Present while the task is open and its recipient agent shows a dialog (permission,
-  // question, trust) that holds follow-ups and timer prompts until someone answers it.
+  // question, trust). Until someone answers it, follow-ups fail and timer prompts are skipped.
   optional string recipient_held = 13;
   reserved 7;
   reserved "summary";
