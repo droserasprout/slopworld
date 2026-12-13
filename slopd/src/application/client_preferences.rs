@@ -61,9 +61,7 @@ impl Store {
         &self,
         operation: impl FnOnce(&mut Preferences) -> Result<T, SaveError>,
     ) -> Result<T, SaveError> {
-        let mut accepted = self.accepted.lock().map_err(|_poisoned| {
-            SaveError::Storage(anyhow::anyhow!("client preferences lock poisoned"))
-        })?;
+        let mut accepted = self.accepted.lock().map_err(|_poisoned| poisoned())?;
         if accepted.is_none() {
             *accepted = Some(self.load().map_err(SaveError::Storage)?);
         }
@@ -102,9 +100,7 @@ impl Store {
         validate_device(device)?;
         let shared = parse_document(update.shared_json.as_deref())?;
         let overlay = parse_document(update.device_json.as_deref())?;
-        let _saving = self.saving.lock().map_err(|_poisoned| {
-            SaveError::Storage(anyhow::anyhow!("client preferences lock poisoned"))
-        })?;
+        let _saving = self.saving.lock().map_err(|_poisoned| poisoned())?;
         let accepted = self.with_accepted(|accepted| Ok(accepted.clone()))?;
         if Some(accepted.revision) != update.expected_revision {
             return Err(SaveError::Conflict);
@@ -135,6 +131,13 @@ impl Store {
         self.commit(next)?;
         Ok(view)
     }
+}
+
+/// The accepted preferences may be half-updated after a panic under either lock, and the
+/// lock stays poisoned: restart, so startup reads them from disk again.
+fn poisoned() -> SaveError {
+    crate::fatal::stop("the client preferences lock is poisoned");
+    SaveError::Storage(anyhow::anyhow!("client preferences lock poisoned"))
 }
 
 fn next_revision(revision: u64) -> Result<u64, SaveError> {

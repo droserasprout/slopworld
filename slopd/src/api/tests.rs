@@ -23,3 +23,16 @@ fn presented_token_accepts_only_a_valid_header_value() {
     );
     assert_eq!(presented_token(&headers), None);
 }
+
+#[test]
+fn errors_render_an_anyhow_chain_and_leave_plain_messages_alone() {
+    let chained = anyhow::anyhow!("must be one path component").context("invalid worktree name");
+    let (_, Proto(body)) = err(StatusCode::BAD_REQUEST, chained);
+    assert_eq!(
+        body.error,
+        "invalid worktree name: must be one path component"
+    );
+    let io = std::io::Error::other("disk full");
+    let (_, Proto(body)) = err(StatusCode::INTERNAL_SERVER_ERROR, io);
+    assert_eq!(body.error, "disk full");
+}

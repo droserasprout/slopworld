@@ -177,3 +177,25 @@ async fn wait_open_returns_once_a_track_starts_and_gives_up_after_its_limit() {
     }
     assert!(waiting.await.unwrap());
 }
+
+#[test]
+fn a_reader_that_unwinds_releases_its_fifo_but_not_a_newer_one() {
+    let feed = Arc::new(SpotifyFeed::default());
+    let fifo = PathBuf::from("/run/spotify/a");
+    *feed.reading.lock().unwrap() = Some(fifo.clone());
+    let claim = ReadingClaim {
+        feed: feed.clone(),
+        fifo: fifo.clone(),
+    };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let _claim = claim;
+        std::panic::resume_unwind(Box::new("relay fault"));
+    }))
+    .unwrap_err();
+    assert_eq!(*feed.reading.lock().unwrap(), None);
+
+    let newer = PathBuf::from("/run/spotify/b");
+    *feed.reading.lock().unwrap() = Some(newer.clone());
+    feed.release(&fifo);
+    assert_eq!(*feed.reading.lock().unwrap(), Some(newer));
+}

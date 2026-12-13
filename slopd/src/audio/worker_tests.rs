@@ -816,3 +816,47 @@ fn retired_run_is_not_reported_as_exhausted() {
     assert!(matches!(worker.source, SourcePhase::Playing(..)));
     assert!(worker.state.lock().unwrap().error.is_none());
 }
+
+#[test]
+fn a_panicking_opener_still_reports_opened_so_the_source_leaves_opening() {
+    struct PanickingFactory;
+    impl OutputFactory for PanickingFactory {
+        fn open(
+            &self,
+            _settings: &AudioOutputSettings,
+            _excluded: &[String],
+            _format: station::AudioFormat,
+        ) -> anyhow::Result<Box<dyn AudioOutput>> {
+            std::panic::resume_unwind(Box::new("output backend fault"))
+        }
+    }
+    let (worker, rx, _) = recovering_worker();
+    let (source, generation) = worker.control.snapshot();
+    let title = station::TitleSink::pending_for(
+        Some(worker.state.clone()),
+        generation,
+        worker.control.clone(),
+    );
+    spawn_open_with(
+        OpenRequest {
+            source: source.unwrap(),
+            generation,
+            title,
+            output: None,
+            output_format: None,
+            settings: AudioOutputSettings::default(),
+            excluded: Vec::new(),
+        },
+        Arc::new(PanickingFactory),
+        &worker.tx,
+        |open| std::thread::Builder::new().spawn(open).map(|_| ()),
+    );
+    let Ok(WorkerMsg::Opened { result, output, .. }) =
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+    else {
+        panic!("the opener sent no Opened message");
+    };
+    assert!(output.is_none());
+    let error = result.err().expect("the panic is reported as a failure");
+    assert!(error.to_string().contains("failed unexpectedly"), "{error}");
+}

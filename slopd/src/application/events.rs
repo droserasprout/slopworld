@@ -72,6 +72,13 @@ pub enum Event {
     },
     /// Sent on one socket after it carried nothing else for a while, never broadcast.
     Heartbeat,
+    /// A paste or prompt insert that failed; sent only on the socket that sent it, which has no
+    /// other way to learn the reason.
+    CommandFailed {
+        session: String,
+        action: &'static str,
+        message: String,
+    },
 }
 
 /// Shared event with lazy wire encoding. Keep the payload available for per-client filtering.

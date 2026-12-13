@@ -39,7 +39,10 @@ after other overlays. A successful launch records the mounted state identity in 
 private tmux option, which survives adoption and gates imports. Existing runs need
 a restart to gain the mount; redacted diagnostic plans are not capability evidence.
 Uncommitted imports are removed on failure or cancellation. Accepted images follow
-private-state reset, trash, restore, and temporary-session cleanup.
+private-state reset, trash, restore, and temporary-session cleanup. Staging evicts the
+oldest imports to stay within 128 files and 256 MiB, so a long-lived agent keeps taking
+images; an agent that rereads a long-evicted path finds it gone. Refusals reach the pane
+through `command_failed` ([wire](protocol-wire.md)).
 
 Codex attaches a readable image path pasted into its editable composer. Keep tmux's
 application-negotiated bracketed paste behavior. The checked contract is in Codex

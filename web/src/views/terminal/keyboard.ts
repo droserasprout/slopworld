@@ -14,7 +14,7 @@ import {
   readClipboard,
   readClipboardImage,
 } from "../../platform/clipboard";
-import type { SessionView } from "../../protocol/gen/slopworld_pb";
+import type { CommandFailed, SessionView } from "../../protocol/gen/slopworld_pb";
 import { mapKey } from "../../terminal/keys";
 import { runSessionKey } from "../agents/sessionActions";
 import type { TerminalPointer } from "./pointer";
@@ -38,6 +38,17 @@ interface Pane {
   feedback(message: string): void;
   /** Keystrokes that never reached the pane. */
   dropped(count: number): void;
+}
+
+const FAILED_COMMANDS: Partial<Record<string, string>> = {
+  image: "Image paste failed",
+  paste: "Paste failed",
+  prompt: "Prompt insert failed",
+};
+
+/** The pane's notice for a paste or prompt insert the daemon refused. */
+export function commandFailure({ action, message }: Pick<CommandFailed, "action" | "message">): string {
+  return `${FAILED_COMMANDS[action] ?? "Command failed"}: ${message}`;
 }
 
 export class TerminalKeyboard {

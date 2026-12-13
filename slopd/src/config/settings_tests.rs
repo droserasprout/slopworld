@@ -165,3 +165,21 @@ fn settings_from_before_code_panes_still_load() {
             .unwrap();
     assert_eq!(settings.daemon.token, Settings::default().daemon.token);
 }
+
+#[test]
+fn a_settings_parse_error_names_the_position_but_never_quotes_the_line() {
+    let old = workspace();
+    let text = "[daemon]\ntoken = \"SECRETSECRET\nbind = \"x\"\n";
+    let replaced = document::replace(&old, text)
+        .err()
+        .expect("unterminated string");
+    let patched = document::patch(&old, text, toml::from_str("").unwrap())
+        .err()
+        .expect("unterminated string");
+    for error in [replaced, patched] {
+        let message = format!("{error:#}");
+        assert!(message.starts_with("parsing root settings: "), "{message}");
+        assert!(message.contains("at line 2, column"), "{message}");
+        assert!(!message.contains("SECRET"), "{message}");
+    }
+}

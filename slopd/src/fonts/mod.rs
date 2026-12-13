@@ -61,10 +61,14 @@ impl Store {
         &self,
         use_catalog: impl FnOnce(&mut Catalog, &Path) -> Result<T>,
     ) -> Result<T> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_poisoned| anyhow::anyhow!("font catalog lock poisoned"))?;
+        // The catalog is a cache of the disk: after a panic mid-update, reload it from disk
+        // instead of refusing every font request until restart.
+        let mut state = self.state.lock().unwrap_or_else(|poisoned| {
+            self.state.clear_poison();
+            let mut state = poisoned.into_inner();
+            *state = State::default();
+            state
+        });
         let _disk = self.lock_cache()?;
         if state
             .checked

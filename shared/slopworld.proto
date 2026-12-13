@@ -1315,6 +1315,7 @@ message Event {
     Attention attention = 12;
     FilesChanged files_changed = 13;
     Heartbeat heartbeat = 14;
+    CommandFailed command_failed = 15;
   }
 }
 
@@ -1534,3 +1535,12 @@ message BoardEdit {
 // Sent when the socket has carried nothing else for a while. Its acknowledgement shows the
 // daemon that the client is still there, and both keep idle proxies from cutting the socket.
 message Heartbeat {}
+
+// A terminal command the daemon refused or could not deliver (paste, image paste,
+// prompt insert). Sent only on the socket that sent the command.
+message CommandFailed {
+  string session = 1;
+  // `paste`, `image` or `prompt`.
+  string action = 2;
+  string message = 3;
+}

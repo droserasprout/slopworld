@@ -68,7 +68,7 @@ async fn access(app: App, cap: Cap, request: Request) -> ApiResult<wire::BoardCa
                     boards.run(projects, Some((*edit, author))).await
                 }
             }
-            .map_err(|e| err(StatusCode::CONFLICT, format!("{e:#}")))?;
+            .map_err(|e| err(StatusCode::CONFLICT, e))?;
             let level = scope
                 .as_ref()
                 .map_or(BoardAccess::Admin, |(p, _)| p.board_access);
@@ -129,7 +129,7 @@ pub(crate) async fn get_attachment(
                 .boards
                 .attachment(projects, id)
                 .await
-                .map_err(|e| err(StatusCode::CONFLICT, format!("{e:#}")))?
+                .map_err(|e| err(StatusCode::CONFLICT, e))?
                 .ok_or_else(missing)?;
             if scope.is_some_and(|(permissions, project)| {
                 !permissions.sees_board(&board, project.as_deref())

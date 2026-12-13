@@ -67,7 +67,8 @@ impl Event {
             | Self::Notification { .. }
             | Self::Attention { .. }
             | Self::FilesChanged { .. }
-            | Self::Heartbeat => "websocket-event-bytes-other",
+            | Self::Heartbeat
+            | Self::CommandFailed { .. } => "websocket-event-bytes-other",
         }
     }
 
@@ -120,6 +121,15 @@ impl Event {
                     })
                 }
                 Self::Heartbeat => Payload::Heartbeat(wire::Heartbeat {}),
+                Self::CommandFailed {
+                    session,
+                    action,
+                    message,
+                } => Payload::CommandFailed(wire::CommandFailed {
+                    session: session.clone(),
+                    action: (*action).to_string(),
+                    message: message.clone(),
+                }),
             }),
         })
     }

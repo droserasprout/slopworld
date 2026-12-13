@@ -50,14 +50,22 @@ impl TaskIo {
     ) -> Result<T> {
         let store = self.store;
         let guards = self.lease;
+        // A panic inside `operation` may leave the store half-mutated, and its lock stays
+        // poisoned: every task call would fail until restart. Restart now; startup reloads it.
         tokio::task::spawn_blocking(move || {
             let _guards = guards;
-            let mut store = store
-                .lock()
-                .map_err(|error| anyhow!("task store lock poisoned: {error}"))?;
+            let Ok(mut store) = store.lock() else {
+                crate::fatal::stop("the task store lock is poisoned");
+                return Err(anyhow!("task store lock poisoned"));
+            };
             operation(&mut store)
         })
         .await
+        .inspect_err(|error| {
+            if error.is_panic() {
+                crate::fatal::stop("a task store operation panicked");
+            }
+        })
         .context("task I/O owner panicked")?
     }
     pub(crate) async fn create_owned_async(

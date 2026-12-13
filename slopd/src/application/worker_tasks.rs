@@ -18,10 +18,12 @@ pub(crate) struct OperationError {
     pub(crate) failure: Failure,
     pub(crate) message: String,
 }
+/// The alternate form keeps an `anyhow::Error`'s whole context chain in the reply; other
+/// `Display` types ignore the flag.
 fn err(failure: Failure, error: impl std::fmt::Display) -> OperationError {
     OperationError {
         failure,
-        message: error.to_string(),
+        message: format!("{error:#}"),
     }
 }
 
@@ -323,3 +325,7 @@ pub(crate) async fn update(
     m.sessions.notify_task(&task).await;
     Ok(task)
 }
+
+#[cfg(test)]
+#[path = "worker_tasks_tests.rs"]
+mod tests;

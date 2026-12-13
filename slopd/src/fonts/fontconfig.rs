@@ -108,9 +108,10 @@ fn initialize() -> Result<()> {
 }
 
 pub(super) fn inventory() -> Result<(Vec<PathBuf>, Vec<PathBuf>)> {
+    // The gate only serializes Fontconfig calls; it guards no state a panic could break.
     let _guard = GATE
         .lock()
-        .map_err(|e| anyhow::anyhow!("Fontconfig lock poisoned: {e}"))?;
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     // Reinitialization observes changes immediately, independent of Fontconfig's
     // rescan interval. Called only after our persisted metadata invalidates.
     ensure!(
@@ -175,9 +176,10 @@ pub(super) fn inventory() -> Result<(Vec<PathBuf>, Vec<PathBuf>)> {
     Ok((files, watches))
 }
 pub(super) fn order(family: &str) -> Result<Vec<String>> {
+    // The gate only serializes Fontconfig calls; it guards no state a panic could break.
     let _guard = GATE
         .lock()
-        .map_err(|e| anyhow::anyhow!("Fontconfig lock poisoned: {e}"))?;
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     initialize()?;
     let family = CString::new(family).context("Invalid family")?;
     let p = Pattern(call!("FcPatternCreate", unsafe extern "C" fn() -> Ptr));

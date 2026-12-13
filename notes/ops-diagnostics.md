@@ -30,6 +30,14 @@ queues, so check these lines first when scoped reads stall but `app` time is sma
 The unit gives `slopd` `CPUWeight=400` against the tmux service's default, which holds
 every agent. Weights only apply under CPU pressure (`/proc/pressure/cpu`).
 
+A panic hook logs every panic through tracing with its thread name. Supervision is per
+class (`fatal.rs`): a daemon-wide loop that ends, or a store lock poisoned mid-update (tasks,
+client preferences), stops serving gracefully and exits non-zero, so the service manager
+restarts the daemon and startup adopts the sessions. A panicking control reader drops its
+mirror and reattaches after the capture retry delay. Latches cleared only at a task's normal
+end (redraw queue, audio opener, Spotify feed) are cleared on unwind too. API failures carry
+the whole `anyhow` chain to the client; 5xx replies and `ack_result` failures are logged.
+
 Trace timers measure elapsed time, not thread CPU; counters measure work. Use CPU
 samples and stacks for attribution. [Redeploy](daemon-redeploy.md) owns service
 lifetimes; [sandbox](sandbox-isolation.md) owns resource limits.

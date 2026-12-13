@@ -40,7 +40,7 @@ fn map_error(error: SaveError) -> ApiError {
 }
 
 fn internal_error(error: impl std::fmt::Display) -> ApiError {
-    tracing::error!("client preferences: {error}");
+    tracing::error!("client preferences: {error:#}");
     err(
         StatusCode::INTERNAL_SERVER_ERROR,
         "client preferences unavailable",

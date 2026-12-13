@@ -1095,3 +1095,32 @@ async fn the_drain_deadline_waits_for_shutdown_to_begin() {
         .await
         .expect_err("ended without shutdown");
 }
+
+#[tokio::test]
+async fn a_panicked_or_finished_loop_stops_the_daemon_and_an_aborted_one_does_not() {
+    let (ended, mut ended_loops) = tokio::sync::mpsc::unbounded_channel();
+    let report = move |name| ended.send(name).unwrap();
+    watch_loop(
+        "panicking",
+        tokio::spawn(async { panic!("loop fault") }),
+        report.clone(),
+    );
+    assert_eq!(ended_loops.recv().await, Some("panicking"));
+    watch_loop("returning", tokio::spawn(async {}), report.clone());
+    assert_eq!(ended_loops.recv().await, Some("returning"));
+
+    let aborted = watch_loop("aborted", tokio::spawn(std::future::pending()), report);
+    aborted.abort();
+    // The watcher holds the last sender; it ends without reporting the cancelled loop.
+    assert_eq!(ended_loops.recv().await, None);
+
+    let (fault, faults) = tokio::sync::mpsc::unbounded_channel();
+    let stop = Stop::new(faults);
+    fault.send("the maintenance loop stopped").unwrap();
+    stop.requested().await;
+    let outcome = stop.outcome().unwrap_err().to_string();
+    assert!(
+        outcome.starts_with("the maintenance loop stopped"),
+        "{outcome}"
+    );
+}

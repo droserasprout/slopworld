@@ -308,14 +308,12 @@ fn push_screen_modes(seed: &mut String, cap: &crate::tmux::Screen, rows: u16) {
 fn feed_event(emu: &Mutex<SessionEmu>, event: &PaneEvent) -> Fed {
     match event {
         PaneEvent::Output(bytes) => {
-            if let Ok(mut e) = emu.lock() {
-                e.feed(bytes);
-                return Fed::Output {
-                    redraw_clear: e.take_redraw_clear(),
-                };
-            }
+            let Ok(mut e) = emu.lock() else {
+                return Fed::Poisoned;
+            };
+            e.feed(bytes);
             Fed::Output {
-                redraw_clear: false,
+                redraw_clear: e.take_redraw_clear(),
             }
         }
         PaneEvent::Exit => Fed::Exit,
@@ -334,6 +332,12 @@ fn process_event(
             schedule.output(Instant::now(), watched, redraw_clear);
         }
         Fed::Exit => return false,
+        // Ending the reader is what replaces the mirror: its end handling finds the pane
+        // alive and reattaches with a fresh emulator seeded from tmux.
+        Fed::Poisoned => {
+            tracing::warn!("terminal mirror poisoned by a panic elsewhere; rebuilding it");
+            return false;
+        }
     }
     true
 }
@@ -533,7 +537,7 @@ impl SessionRuntime {
                 }
                 format!(
                     "control attach {name}: {}",
-                    crate::sandbox::sanitize_diagnostic(&error.to_string())
+                    crate::sandbox::sanitize_diagnostic(&format!("{error:#}"))
                 )
             })
     }
@@ -584,11 +588,21 @@ impl SessionRuntime {
         }
         // Drain queued output and perform the ordinary frame/clipboard handoff
         // even when attachment discovers an exit instead of receiving its hook.
-        self.run_control_loop(&name, emu, output, replay).await;
+        let ran = std::panic::AssertUnwindSafe(self.run_control_loop(&name, emu, output, replay))
+            .catch_unwind()
+            .await;
 
         // Reap before recovery so the client releases the PTY slave.
         // kill_on_drop does not wait; cleanup can race and stall Ctrl+D exit.
         reap_control_child(&mut client, &name).await;
+        if ran.is_err() {
+            // The panic hook logged the fault. Drop the mirror it may have left half-updated;
+            // maintenance reattaches after the retry delay, so a fault that repeats on the
+            // fresh mirror cannot spin, and a pane that exited meanwhile is found then.
+            tracing::error!(session = %name, "control reader panicked; rebuilding the terminal mirror");
+            self.release_completed_reader(&name, &reader_token).await;
+            return;
+        }
         self.reader_ended(name, reader_token).await;
     }
 

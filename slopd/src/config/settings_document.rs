@@ -3,7 +3,7 @@
 
 use super::Settings;
 use crate::config::{Config, TOKEN_REDACTED};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 
 pub(crate) struct PreparedSettings {
     pub(crate) candidate: Config,
@@ -13,7 +13,7 @@ pub(crate) struct PreparedSettings {
 /// Replacement owns settings and extensions, never workspace membership. The
 /// caller holds the persistence gate and supplies its accepted workspace view.
 pub(crate) fn replace(old: &Config, text: &str) -> Result<PreparedSettings> {
-    let document = toml::from_str(text).context("parsing root settings")?;
+    let document = parse(text)?;
     prepare(old, document)
 }
 
@@ -21,7 +21,7 @@ pub(crate) fn replace(old: &Config, text: &str) -> Result<PreparedSettings> {
 /// empty strings and arrays are values; only absent keys mean unchanged.
 pub(crate) fn patch(old: &Config, text: &str, patch: toml::Value) -> Result<PreparedSettings> {
     reject_workspace(&patch)?;
-    let previous = toml::from_str(text).context("parsing root settings")?;
+    let previous = parse(text)?;
     reject_workspace(&previous)?;
     // A valid sparse root can omit entire defaulted sections. Materialize the
     // accepted defaults before adding a leaf to such a section.
@@ -32,6 +32,24 @@ pub(crate) fn patch(old: &Config, text: &str, patch: toml::Value) -> Result<Prep
     clamp_stored_usage_intervals(&mut document);
     merge(&mut document, patch);
     prepare(old, document)
+}
+
+/// API replies and logs carry the full error chain, and a TOML error's Display quotes the
+/// offending source line, which may be the token line. Keep the reason and position only.
+fn parse(text: &str) -> Result<toml::Value> {
+    toml::from_str(text).map_err(|error| {
+        let position = error.span().map(|span| {
+            let before = text.get(..span.start).unwrap_or(text);
+            let line = before.matches('\n').count() + 1;
+            let column = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
+            format!(" at line {line}, column {column}")
+        });
+        anyhow!(
+            "parsing root settings: {}{}",
+            error.message(),
+            position.unwrap_or_default()
+        )
+    })
 }
 
 fn prepare(old: &Config, mut document: toml::Value) -> Result<PreparedSettings> {

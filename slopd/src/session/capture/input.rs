@@ -359,7 +359,16 @@ impl SessionRuntime {
                 .unwrap_or_else(|e| e.into_inner())
                 .next();
             let Some(shape) = pending else { return };
-            self.redraw_panes(shape).await;
+            // Only `next` clears the queue's running latch, so a panicking pass must not end
+            // the drain: later requests would never spawn another. The panic hook logged it.
+            if futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(
+                self.redraw_panes(shape),
+            ))
+            .await
+            .is_err()
+            {
+                tracing::error!("redraw pass panicked; continuing with the next request");
+            }
         }
     }
 

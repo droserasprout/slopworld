@@ -171,6 +171,18 @@ fn join_index(track: &Track) -> usize {
         .unwrap_or(track.headers)
 }
 
+/// Held by the reader thread; releases its FIFO when the thread ends, by unwinding too.
+struct ReadingClaim {
+    feed: Arc<SpotifyFeed>,
+    fifo: PathBuf,
+}
+
+impl Drop for ReadingClaim {
+    fn drop(&mut self) {
+        self.feed.release(&self.fifo);
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct SpotifyFeed {
     state: Mutex<State>,
@@ -197,12 +209,25 @@ impl SpotifyFeed {
             }
             *reading = Some(fifo.clone());
         }
-        let feed = self.clone();
+        // The thread owns the claim. A relay panic, or a spawn failure that drops the
+        // closure unrun, releases the path; otherwise `start` would refuse it for good.
+        let claim = ReadingClaim {
+            feed: self.clone(),
+            fifo,
+        };
         let spawned = std::thread::Builder::new()
             .name("spotify-feed".into())
-            .spawn(move || feed.read_loop(&fifo, &events));
+            .spawn(move || claim.feed.read_loop(&claim.fifo, &events));
         if let Err(error) = spawned {
             tracing::warn!("spotify: could not start the passthrough reader: {error}");
+        }
+    }
+
+    /// Withdraw `fifo`'s claim unless a later `start` already replaced it.
+    fn release(&self, fifo: &Path) {
+        let mut reading = self.reading.lock().unwrap_or_else(|p| p.into_inner());
+        if reading.as_deref() == Some(fifo) {
+            *reading = None;
         }
     }
 

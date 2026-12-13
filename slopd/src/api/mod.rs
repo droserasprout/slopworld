@@ -26,13 +26,16 @@ pub(crate) struct RootGeneration(pub(crate) u64);
 pub(super) use crate::application::Application as App;
 pub(super) type ApiResult<T = wire::Ack> = Result<Proto<T>, ApiError>;
 
+/// Build the wire error envelope. The alternate form renders an `anyhow::Error` with its whole
+/// context chain (`label: cause: root cause`), so the reply names the reason and not only the
+/// step that failed; other `Display` types ignore the flag. Server errors are logged here because
+/// no other layer logs API failures.
 pub(super) fn err(code: StatusCode, e: impl std::fmt::Display) -> ApiError {
-    (
-        code,
-        Proto(wire::Error {
-            error: e.to_string(),
-        }),
-    )
+    let error = format!("{e:#}");
+    if code.is_server_error() {
+        tracing::warn!("API reply {code}: {error}");
+    }
+    (code, Proto(wire::Error { error }))
 }
 
 /// Read the request token, if present. `SessionRuntime::resolve_cap` checks it against root credentials and live grants.

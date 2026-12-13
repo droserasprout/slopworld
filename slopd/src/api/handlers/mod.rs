@@ -42,8 +42,14 @@ pub(crate) use system::*;
 pub(crate) use tasks::*;
 pub(crate) use templates::*;
 pub(crate) use web_sessions::*;
+/// Lifecycle and edit failures reply 400 even when the cause is internal (io, tmux, git), so the
+/// full chain is also logged: an operation the user started over the API must leave its reason
+/// in the journal.
 fn ack_result(r: anyhow::Result<()>) -> ApiResult {
-    r.map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    r.map_err(|e| {
+        tracing::info!("API request failed: {e:#}");
+        err(StatusCode::BAD_REQUEST, e)
+    })?;
     Ok(Proto(wire::Ack { ok: true }))
 }
 

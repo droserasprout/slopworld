@@ -45,3 +45,15 @@ fn search_filters_gitignored_files_by_default() {
     .unwrap();
     assert!(!include.gitignore);
 }
+
+#[test]
+fn ack_result_replies_with_the_whole_error_chain() {
+    let failure = Err(anyhow::anyhow!("Permission denied (os error 13)")
+        .context("removing selected worktree files"));
+    let (status, crate::api::protobuf::Proto(body)) = super::ack_result(failure).unwrap_err();
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        body.error,
+        "removing selected worktree files: Permission denied (os error 13)"
+    );
+}

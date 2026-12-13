@@ -593,18 +593,27 @@ fn spawn_open_with(
     let failure_cancel = cancel.clone();
     let completion_tx = tx.clone();
     let spawned = spawn(Box::new(move || {
-        let (result, output) = match playback::open(&thread_source, title) {
-            Ok(opened) => {
-                let output = reuse_or_open_output(output, output_format, opened.format, || {
-                    factory.open(&settings, &excluded, opened.format)
-                });
-                match output {
-                    Ok(output) => (Ok(opened), Some(output)),
-                    Err(error) => (Err(error), None),
+        // The worker leaves `Opening` only on `Opened`, so a panic in probing an untrusted
+        // stream or in the output backend must still send one. The panic hook logged it.
+        let opening =
+            std::panic::AssertUnwindSafe(|| match playback::open(&thread_source, title) {
+                Ok(opened) => {
+                    let output = reuse_or_open_output(output, output_format, opened.format, || {
+                        factory.open(&settings, &excluded, opened.format)
+                    });
+                    match output {
+                        Ok(output) => (Ok(opened), Some(output)),
+                        Err(error) => (Err(error), None),
+                    }
                 }
-            }
-            Err(error) => (Err(error), None),
-        };
+                Err(error) => (Err(error), None),
+            });
+        let (result, output) = std::panic::catch_unwind(opening).unwrap_or_else(|_| {
+            (
+                Err(anyhow::anyhow!("opening the source failed unexpectedly")),
+                None,
+            )
+        });
         drop(completion_tx.send(WorkerMsg::Opened {
             cancel,
             source,

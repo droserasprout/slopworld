@@ -771,3 +771,20 @@ async fn reattached_mirror_neither_loses_nor_repeats_output_around_its_snapshot(
         assert_eq!(pair[1], pair[0] + 1, "{numbers:?}");
     }
 }
+
+#[test]
+fn a_mirror_poisoned_elsewhere_stops_the_reader_so_end_handling_replaces_it() {
+    let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
+    let holder = emu.clone();
+    std::thread::spawn(move || {
+        let _held = holder.lock().unwrap();
+        std::panic::resume_unwind(Box::new("fault while holding the mirror"));
+    })
+    .join()
+    .unwrap_err();
+    assert!(emu.is_poisoned());
+    let event = record(b"%output %1 hello");
+    assert!(matches!(feed_event(&emu, &event), Fed::Poisoned));
+    let mut schedule = DrawSchedule::default();
+    assert!(!process_event(&emu, &event, &mut schedule, true));
+}

@@ -122,6 +122,14 @@ fn every_event_encodes_its_protobuf_payload() {
             "files_changed",
         ),
         (Event::Heartbeat, "heartbeat"),
+        (
+            Event::CommandFailed {
+                session: "agent".into(),
+                action: "image",
+                message: "image import storage is full".into(),
+            },
+            "command_failed",
+        ),
     ];
 
     for (event, expected) in events {
@@ -167,6 +175,14 @@ fn every_event_encodes_its_protobuf_payload() {
                 "files_changed"
             }
             Payload::Heartbeat(_) => "heartbeat",
+            Payload::CommandFailed(failed) => {
+                assert_eq!(
+                    (failed.session.as_str(), failed.action.as_str()),
+                    ("agent", "image")
+                );
+                assert_eq!(failed.message, "image import storage is full");
+                "command_failed"
+            }
         };
         assert_eq!(actual, expected);
     }

@@ -15,8 +15,12 @@ enum TitleMark {
 
 /// How the mirror took one pane event.
 enum Fed {
-    Output { redraw_clear: bool },
+    Output {
+        redraw_clear: bool,
+    },
     Exit,
+    /// A panic while another task held the lock left the mirror unusable.
+    Poisoned,
 }
 
 #[derive(Default, PartialEq, Eq)]

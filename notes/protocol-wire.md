@@ -91,6 +91,11 @@ root authority and a current run ID, and takes precedence over text. Text paste 
 imports daemon-host files. [Clipboard](daemon-clipboard.md) owns import policy;
 [grants](agent-grants.md) owns access.
 
+`paste` and `paste_prompt` have no reply. When the daemon refuses or cannot deliver one (no
+image mount, stopped session, unknown prompt), it sends `command_failed` on that socket only,
+after the terminal guard is released; the terminal pane shows it as feedback. A paste for a
+stale run ID is dropped silently, since its screen is gone.
+
 Jukebox stop requests may carry a unique `stop_token`. The daemon echoes it as
 `stop_ack` only after both audio and ncspot have stopped under the transition guard.
 A client requires its current token before starting local OST playback. Broadcast

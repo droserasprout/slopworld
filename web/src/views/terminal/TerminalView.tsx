@@ -17,7 +17,7 @@ import { defaultTheme } from "../../terminal/theme";
 import { useValue } from "../../ui/reactive";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { TerminalAppearance } from "./appearance";
-import { TerminalKeyboard } from "./keyboard";
+import { commandFailure, TerminalKeyboard } from "./keyboard";
 import { openPathMenu } from "./pathMenu";
 import { TerminalPointer, type TouchBubble } from "./pointer";
 import { CursorBlink, FrameTask } from "./scheduling";
@@ -313,6 +313,10 @@ function TerminalView(props: ViewProps) {
       setDropped((dropped) => dropped + count - lost);
       lost = count;
     });
+    // Pastes and prompt inserts have no reply; the daemon reports a failure on this socket only.
+    const offFailed = app.hub.on("commandFailed", (failed) => {
+      if (failed.session === name) setFeedback(commandFailure(failed));
+    });
     const offReset = target.reset.subscribe(() => {
       pendingScroll.stop();
       pointer.cancel(false);
@@ -334,6 +338,7 @@ function TerminalView(props: ViewProps) {
       offLive();
       offHistory();
       offLost();
+      offFailed();
       offReset();
       pendingScroll.stop();
       setHoverLink(null);

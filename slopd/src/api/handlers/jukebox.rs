@@ -132,7 +132,7 @@ pub(crate) async fn jukebox_likes() -> ApiResult<wire::JukeboxLikes> {
     let text = tokio::task::spawn_blocking(crate::jukebox_likes::read)
         .await
         .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, error))?
-        .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, format!("{error:#}")))?;
+        .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, error))?;
     let likes = crate::jukebox_likes::parse(&text)
         .into_iter()
         .map(|like| wire::JukeboxLike {
@@ -168,7 +168,7 @@ pub(crate) async fn add_jukebox_like(
     tokio::task::spawn_blocking(move || crate::jukebox_likes::append(&like))
         .await
         .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, error))?
-        .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, format!("{error:#}")))?;
+        .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, error))?;
     Ok(Proto(wire::Ack { ok: true }))
 }
 

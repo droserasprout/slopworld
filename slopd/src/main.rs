@@ -15,6 +15,7 @@ mod credentials;
 mod desktop;
 mod emu;
 mod endpoint;
+mod fatal;
 mod files;
 mod fonts;
 mod git;
@@ -95,6 +96,7 @@ async fn run() -> Result<()> {
                 .unwrap_or_else(|_| "slopd=info".into()),
         )
         .init();
+    let faults = fatal::install();
 
     // Reject a misconfigured environment before journal recovery can write to stores.
     runtime::validate_runtime_name()?;
@@ -185,7 +187,8 @@ async fn run() -> Result<()> {
     tracing::info!("listening on http://{bind}");
     endpoint::write(&bind, &m.config_authority.snapshot().await.daemon.token).await?;
 
-    let served = serve(listener, app, services.clone()).await;
+    let stop = Arc::new(Stop::new(faults));
+    let served = serve(listener, app, services.clone(), stop.clone()).await;
 
     // Withdraw even on failure: the descriptor holds the root token and advertises the daemon.
     endpoint::remove();
@@ -198,7 +201,41 @@ async fn run() -> Result<()> {
     if !saved.unwrap_or(false) {
         tracing::warn!("exiting before the notifications were saved");
     }
-    Ok(served?)
+    served?;
+    stop.outcome()
+}
+
+/// What ends serving: a signal, or a fault reported through [`fatal::stop`].
+struct Stop {
+    faults: tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<&'static str>>,
+    fault: std::sync::OnceLock<&'static str>,
+}
+
+impl Stop {
+    fn new(faults: tokio::sync::mpsc::UnboundedReceiver<&'static str>) -> Self {
+        Self {
+            faults: tokio::sync::Mutex::new(faults),
+            fault: std::sync::OnceLock::new(),
+        }
+    }
+
+    async fn requested(&self) {
+        let mut faults = self.faults.lock().await;
+        tokio::select! {
+            () = shutdown() => {}
+            Some(reason) = faults.recv() => {
+                self.fault.get_or_init(|| reason);
+            }
+        }
+    }
+
+    /// See `fatal`: a non-zero exit lets the service manager restart the daemon.
+    fn outcome(&self) -> Result<()> {
+        match self.fault.get() {
+            Some(reason) => anyhow::bail!("{reason}; exiting so the daemon restarts"),
+            None => Ok(()),
+        }
+    }
 }
 
 /// Serve until SIGTERM or Ctrl+C, then let open requests finish for at most [`DRAIN`].
@@ -206,6 +243,7 @@ async fn serve(
     listener: tokio::net::TcpListener,
     app: axum::Router,
     services: Arc<application::Services>,
+    stop: Arc<Stop>,
 ) -> std::io::Result<()> {
     // Peer addresses let remote-only work (reply compression) skip loopback clients.
     let (stopping, stopped) = tokio::sync::oneshot::channel();
@@ -214,7 +252,7 @@ async fn serve(
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
     .with_graceful_shutdown(async move {
-        shutdown().await;
+        stop.requested().await;
         services.radio_listeners.shutdown();
         tracing::info!("shutting down (tmux sessions keep running)");
         if stopping.send(()).is_err() {
@@ -245,18 +283,24 @@ fn spawn_loops(
         ),
         ("music polling", services.spawn_music_poll()),
     ]
-    .map(|(name, handle)| watch_loop(name, handle))
+    .map(|(name, handle)| watch_loop(name, handle, fatal::stop))
 }
 
-/// Report a background loop that ends early: these never return, so that is a silent panic.
-fn watch_loop(name: &'static str, handle: tokio::task::JoinHandle<()>) -> tokio::task::AbortHandle {
+/// Report a background loop that ends early: these never return, so that is a panic. Nothing
+/// restarts a loop in place, so its end is fatal (see [`fatal`]).
+fn watch_loop(
+    name: &'static str,
+    handle: tokio::task::JoinHandle<()>,
+    stop: impl FnOnce(&'static str) + Send + 'static,
+) -> tokio::task::AbortHandle {
     let abort = handle.abort_handle();
     tokio::spawn(async move {
         match handle.await {
-            Err(error) if error.is_cancelled() => {}
+            Err(error) if error.is_cancelled() => return,
             Err(error) => tracing::error!("{name} loop panicked and stopped: {error}"),
             Ok(()) => tracing::error!("{name} loop stopped"),
         }
+        stop(name);
     });
     abort
 }

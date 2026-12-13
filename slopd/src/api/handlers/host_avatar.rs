@@ -33,7 +33,7 @@ pub(crate) async fn put_host_avatar(
     blocking(move |avatar| {
         avatar
             .save(&upload.data)
-            .map_err(|error| err(StatusCode::BAD_REQUEST, format!("{error:#}")))?;
+            .map_err(|error| err(StatusCode::BAD_REQUEST, error))?;
         Ok(Proto(reply(avatar.read())))
     })
     .await
@@ -43,7 +43,7 @@ pub(crate) async fn delete_host_avatar() -> ApiResult<wire::HostAvatar> {
     blocking(|avatar| {
         avatar
             .remove()
-            .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, format!("{error:#}")))?;
+            .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, error))?;
         Ok(Proto(reply(avatar.read())))
     })
     .await

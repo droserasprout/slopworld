@@ -50,12 +50,7 @@ pub(crate) async fn librespot(
     let opened = crate::application::MusicOperations::new(&m)
         .open_librespot(size(q.cols), size(q.rows))
         .await
-        .map_err(|e| {
-            super::super::err(
-                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                format!("{e:#}"),
-            )
-        })?;
+        .map_err(|e| super::super::err(axum::http::StatusCode::INTERNAL_SERVER_ERROR, e))?;
     reply(json!({"ok": true, "session": opened.session, "sign_in": opened.sign_in}))
 }
 

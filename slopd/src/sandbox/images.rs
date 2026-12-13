@@ -1,5 +1,6 @@
 //! Uploaded image validation and private storage. Capture owns admission and ordered delivery;
-//! state owns retention, reset, trash, and ephemeral-session cleanup.
+//! state owns reset, trash, and ephemeral-session cleanup. Staging owns retention: it evicts the
+//! oldest imports to stay within the caps, because the agent reads an image soon after the paste.
 
 use std::fs::{self, OpenOptions};
 use std::io::{Cursor, Write};
@@ -102,25 +103,7 @@ pub(crate) fn import_uploaded(session: &SessionCfg, bytes: &[u8]) -> Result<Impo
 
 fn stage(root: &Path, bytes: &[u8], extension: &str) -> Result<ImportedImage> {
     private_directory(root)?;
-    let mut size = 0u64;
-    let mut count = 0usize;
-    for entry in fs::read_dir(root)? {
-        count += 1;
-        ensure!(
-            count < MAX_FILES,
-            "image import storage is full; reset private state to clear it"
-        );
-        let metadata = fs::symlink_metadata(entry?.path())?;
-        ensure!(
-            metadata.is_file(),
-            "image storage contains a symlink or non-file"
-        );
-        size = size.saturating_add(metadata.len());
-    }
-    ensure!(
-        size.saturating_add(bytes.len() as u64) <= MAX_STORED,
-        "image import storage exceeds 256 MiB; reset private state to clear it"
-    );
+    evict_for(root, bytes.len() as u64)?;
     let name = format!("{}.{}", uuid::Uuid::new_v4(), extension);
     let host = root.join(&name);
     let mut file = OpenOptions::new()
@@ -135,6 +118,44 @@ fn stage(root: &Path, bytes: &[u8], extension: &str) -> Result<ImportedImage> {
     };
     file.write_all(bytes)?;
     Ok(image)
+}
+
+/// Remove the oldest imports until one more file of `incoming` bytes fits both caps. An import
+/// still being written is the newest file, so it is the last candidate.
+fn evict_for(root: &Path, incoming: u64) -> Result<()> {
+    let mut stored = Vec::new();
+    for entry in fs::read_dir(root)? {
+        let path = entry?.path();
+        let metadata = fs::symlink_metadata(&path)?;
+        ensure!(
+            metadata.is_file(),
+            "image storage contains a symlink or non-file"
+        );
+        let modified = metadata
+            .modified()
+            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        stored.push((modified, path, metadata.len()));
+    }
+    stored.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    let mut size = stored
+        .iter()
+        .fold(0u64, |sum, (_, _, len)| sum.saturating_add(*len));
+    let mut count = stored.len();
+    for (_, path, len) in stored {
+        if count < MAX_FILES && size.saturating_add(incoming) <= MAX_STORED {
+            break;
+        }
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(error).with_context(|| format!("evicting {}", path.display()));
+            }
+        }
+        count -= 1;
+        size = size.saturating_sub(len);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

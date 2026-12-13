@@ -106,6 +106,7 @@ pub(super) async fn dispatch_client_msg(
             | ClientMsg::PastePrompt(_)
     );
     let mut audio_reply = None;
+    let mut failure = None;
     let operation = async {
         // Terminal and shared commands start only after their guard is held; Audio needs none.
         if !tx.is_valid(cap) {
@@ -127,8 +128,8 @@ pub(super) async fn dispatch_client_msg(
             | ClientMsg::TerminalColors(_)
             | ClientMsg::Watch { .. } => {}
             ClientMsg::Mouse(req) => handle_mouse(req, m, cap).await,
-            ClientMsg::Paste(req) => handle_paste(req, m, cap, tx).await,
-            ClientMsg::PastePrompt(req) => handle_prompt(req, m, cap, tx).await,
+            ClientMsg::Paste(req) => failure = handle_paste(req, m, cap, tx).await,
+            ClientMsg::PastePrompt(req) => failure = handle_prompt(req, m, cap, tx).await,
             ClientMsg::Audio(req) => {
                 audio_reply = handle_audio(req, m, cap).await;
             }
@@ -152,6 +153,10 @@ pub(super) async fn dispatch_client_msg(
         return send(tx, cap, &EventMessage::new(Event::Audio { audio }))
             .await
             .is_ok();
+    }
+    if let Some(failure) = failure {
+        // Sent after the guard is released, like the audio reply: a slow socket must not hold it.
+        return handled && send(tx, cap, &EventMessage::new(failure)).await.is_ok();
     }
     handled
 }
@@ -316,40 +321,56 @@ async fn handle_mouse(req: MouseReq, m: &App, cap: &Cap) {
     m.sessions.send_mouse(&req.name, ev, req.count).await;
 }
 
-async fn handle_paste(req: PasteReq, m: &App, cap: &Cap, tx: &WsTx) {
+/// A paste or prompt insert has no reply of its own, so a failure is returned as the event the
+/// requesting socket receives; the pane shows its message.
+async fn handle_paste(req: PasteReq, m: &App, cap: &Cap, tx: &WsTx) -> Option<Event> {
     if !m.sessions.terminal_cap_ok(cap, &req.name, Level::Rw).await {
-        return;
+        return None;
     }
+    // A paste from a previous run belongs to a screen the user no longer sees.
     if let Some(run_id) = req.run_id
         && !m.sessions.input_run_current(&req.name, run_id).await
     {
-        return;
+        return None;
     }
     m.sessions.claim_terminal_size(&req.name, tx.connection);
-    // Authorization is already complete. Report delivery errors so failed pastes are visible in the log.
-    let result = if let Some(bytes) = req.image_data {
-        if !cap.may_create() {
-            return;
-        }
-        m.sessions
-            .paste_uploaded_image(&req.name, bytes, req.run_id)
-            .await
+    let (action, result) = if let Some(bytes) = req.image_data {
+        let result = if cap.may_create() {
+            m.sessions
+                .paste_uploaded_image(&req.name, bytes, req.run_id)
+                .await
+        } else {
+            Err(anyhow::anyhow!("only the root token can paste images"))
+        };
+        ("image", result)
     } else {
-        m.sessions.paste(&req.name, &req.text).await
+        ("paste", m.sessions.paste(&req.name, &req.text).await)
     };
-    if let Err(e) = result {
-        tracing::warn!("paste to {}: {e:#}", req.name);
-    }
+    command_failed(req.name, action, result)
 }
 
-async fn handle_prompt(req: PastePromptReq, m: &App, cap: &Cap, tx: &WsTx) {
+async fn handle_prompt(req: PastePromptReq, m: &App, cap: &Cap, tx: &WsTx) -> Option<Event> {
     if !m.sessions.terminal_cap_ok(cap, &req.name, Level::Rw).await {
-        return;
+        return None;
     }
     m.sessions.claim_terminal_size(&req.name, tx.connection);
-    if let Err(e) = m.sessions.paste_prompt(&req.name, &req.prompt).await {
-        tracing::warn!("prompt to {}: {e:#}", req.name);
-    }
+    let result = m.sessions.paste_prompt(&req.name, &req.prompt).await;
+    command_failed(req.name, "prompt", result)
+}
+
+fn command_failed(
+    session: String,
+    action: &'static str,
+    result: anyhow::Result<()>,
+) -> Option<Event> {
+    let error = result.err()?;
+    let message = format!("{error:#}");
+    tracing::warn!("{action} to {session}: {message}");
+    Some(Event::CommandFailed {
+        session,
+        action,
+        message,
+    })
 }
 
 pub(super) async fn handle_audio(

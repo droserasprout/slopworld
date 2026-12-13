@@ -44,8 +44,14 @@ impl FileWatcher {
             let (requests, receiver) = mpsc::unbounded_channel();
             let (cap, tx) = (cap.clone(), tx.clone());
             let task = tokio::spawn(async move {
-                if let Err(error) = report_changes(receiver, &cap, &tx).await {
+                let mut armed = Armed::default();
+                if let Err(error) = report_changes(receiver, &cap, &tx, &mut armed).await {
                     tracing::debug!("file watching ended: {error}");
+                    // The client trusts armed paths and polls them only slowly; hand them
+                    // back so it polls at its normal rate again.
+                    if let Some(event) = armed.withdraw() {
+                        drop(send(&tx, &cap, &EventMessage::new(event)).await);
+                    }
                 }
             });
             (requests, task)
@@ -60,6 +66,39 @@ impl Drop for FileWatcher {
         if let Some((_requests, task)) = &self.0 {
             task.abort();
         }
+    }
+}
+
+/// What the client was last told is watched.
+#[derive(Default)]
+struct Armed {
+    files: std::collections::BTreeSet<String>,
+    checkouts: std::collections::BTreeSet<String>,
+}
+
+impl Armed {
+    fn record(&mut self, files: &Report, checkouts: &Report) {
+        for (armed, report) in [(&mut self.files, files), (&mut self.checkouts, checkouts)] {
+            armed.extend(report.armed.iter().cloned());
+            armed.retain(|path| !report.lost.contains(path));
+        }
+    }
+
+    /// Report every armed path as lost, once.
+    fn withdraw(&mut self) -> Option<Event> {
+        if self.files.is_empty() && self.checkouts.is_empty() {
+            return None;
+        }
+        Some(Event::FilesChanged {
+            files: Report {
+                lost: std::mem::take(&mut self.files),
+                ..Report::default()
+            },
+            checkouts: Report {
+                lost: std::mem::take(&mut self.checkouts),
+                ..Report::default()
+            },
+        })
     }
 }
 
@@ -119,7 +158,16 @@ impl Checkouts {
             let retry = Arc::new(Notify::new());
             let (changes, key) = (self.changes.clone(), path.clone());
             let report = move |change| drop(changes.send((key.clone(), id, change)));
-            let task = tokio::spawn(watch(PathBuf::from(&path), Arc::clone(&retry), report));
+            let watching = watch(PathBuf::from(&path), Arc::clone(&retry), report.clone());
+            let task = tokio::spawn(async move {
+                // A panicking watch stops reporting; say so, or the client trusts it forever.
+                if futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(watching))
+                    .await
+                    .is_err()
+                {
+                    report(CheckoutChange::Lost);
+                }
+            });
             self.live.insert(path, Checkout { id, retry, task });
         }
     }
@@ -148,6 +196,7 @@ async fn report_changes(
     mut requests: mpsc::UnboundedReceiver<WatchRequest>,
     cap: &Cap,
     tx: &WsTx,
+    armed: &mut Armed,
 ) -> anyhow::Result<()> {
     let mut watches = FileWatches::new()?;
     // SAFETY: the handle shares ownership of the inotify descriptor, so it stays open and
@@ -192,9 +241,14 @@ async fn report_changes(
                 quiet_until = Instant::now() + INTERVAL;
                 let files = watches.take_report();
                 let checkouts = std::mem::take(&mut checkouts.report);
+                armed.record(&files, &checkouts);
                 let event = Event::FilesChanged { files, checkouts };
                 send(tx, cap, &EventMessage::new(event)).await?;
             }
         }
     }
 }
+
+#[cfg(test)]
+#[path = "watch_tests.rs"]
+mod tests;
