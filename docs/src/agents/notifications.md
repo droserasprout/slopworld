@@ -17,7 +17,9 @@ Tasks that agents send to each other do not notify you. Host terminals do not no
 
 An event that stays until seen keeps a mark on the session's row in the sidebar,
 also across daemon restarts. Focusing the session's pane while the window is in the
-foreground clears it; a pane that is only visible does not. Stopping an agent clears
+foreground and you are using it clears it; a pane that is only visible does not. After a
+minute without keyboard, mouse or touch input the window counts as unattended, and the
+mark stays until you use it again. Stopping an agent clears
 its input request, and starting it again clears its exit notice.
 
 ## Where notifications appear
@@ -25,13 +27,16 @@ its input request, and starting it again clears its exit notice.
 Workspace notices appear in the top-right corner. Select **Open** to go to the
 session.
 
-System notifications come from one client: the one you focused most recently. With
-several windows or devices open, only that one shows them. It shows them only while
-its window is in the background, unless workspace notices are off for that event or
+System notifications come from one client: the one you focused most recently among
+those that can show them. A browser that has not been allowed to, or a phone browser
+that has no system notifications, never takes them from one that can. With several
+windows or devices open, only that one shows them. It shows them only while its window
+is in the background or unattended, unless workspace notices are off for that event or
 device. SlopWorld keeps one system notification per session; a newer one replaces it.
 
 Progress on the session you are looking at does not alert; a crash or failed task still does,
-but it is not left pending.
+but it is not left pending. If you have not used the window for a minute, progress on
+that session alerts like any other.
 
 ## Settings
 
@@ -42,5 +47,5 @@ off, and set the minimum turn length. Turn both off to silence an event.
 Under **This device**:
 
 - **Show alerts inside the workspace** turns off workspace notices on this device.
-- **System notifications** asks this browser or the desktop app for permission. A
-  browser that blocked notifications must be changed in its site settings.
+- **System notifications** asks this browser for permission. A browser that blocked
+  notifications must be changed in its site settings. The desktop app is always allowed.

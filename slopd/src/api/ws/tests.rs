@@ -2678,7 +2678,10 @@ async fn only_the_focused_root_connection_raises_system_notifications() {
 
     assert!(
         handle_client_msg(
-            ClientMsg::Focus { focused: true },
+            ClientMsg::Focus {
+                focused: true,
+                can_notify: true,
+            },
             &manager,
             &Cap::Root,
             &focused.tx,
@@ -2706,7 +2709,10 @@ async fn only_the_focused_root_connection_raises_system_notifications() {
     );
     assert!(
         handle_client_msg(
-            ClientMsg::Focus { focused: true },
+            ClientMsg::Focus {
+                focused: true,
+                can_notify: true,
+            },
             &manager,
             &agent,
             &other.tx,

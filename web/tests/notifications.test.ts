@@ -63,18 +63,34 @@ const delivery = (fields: MessageInitShape<typeof NotificationSchema>): Notifica
 
 function fakeHost() {
   let focused = true;
+  let present = true;
+  let canNotify = true;
   const watchers: (() => void)[] = [];
   const shown: { title: string; body: string; tag: string; clicked: () => void }[] = [];
   const host: NotificationHost = {
     focused: () => focused,
-    watchFocus: (changed) => watchers.push(changed),
+    present: () => present,
+    canNotify: () => canNotify,
+    watch: (changed) => watchers.push(changed),
     show: (title, body, tag, clicked) => shown.push({ title, body, tag, clicked }),
+  };
+  const notify = () => {
+    for (const watcher of watchers) watcher();
   };
   const setFocused = (value: boolean) => {
     focused = value;
-    for (const watcher of watchers) watcher();
+    notify();
   };
-  return { host, shown, setFocused };
+  // Going idle is silent; only the first input after it reports.
+  const setPresent = (value: boolean) => {
+    present = value;
+    if (value) notify();
+  };
+  const setCanNotify = (value: boolean) => {
+    canNotify = value;
+    notify();
+  };
+  return { host, shown, setFocused, setPresent, setCanNotify };
 }
 
 function setup(showAlerts?: boolean) {
@@ -84,14 +100,19 @@ function setup(showAlerts?: boolean) {
   const workspace = new Workspace(() => true);
   const preferences = { layers: new Value({ device: { showAlerts } }) };
   const app = { hub, workspace, services: { notifications, preferences } } as unknown as AppContext;
-  const { host, shown, setFocused } = fakeHost();
+  const { host, shown, setFocused, setPresent, setCanNotify } = fakeHost();
   bindNotifications(app, host);
-  return { emit, connect, sent, notifications, workspace, shown, setFocused, sessions };
+  return { emit, connect, sent, notifications, workspace, shown, setFocused, setPresent, setCanNotify, sessions };
 }
 
 const dismissals = (sent: ClientPayload[]) => sent.filter((payload) => payload?.case === "dismiss").map((p) => p.value);
 const focusReports = (sent: ClientPayload[]) =>
-  sent.filter((payload) => payload?.case === "focus").map((p) => (p.value as { focused: boolean }).focused);
+  sent
+    .filter((payload) => payload?.case === "focus")
+    .map((p) => {
+      const { focused, canNotify } = p.value as { focused: boolean; canNotify: boolean };
+      return [focused, canNotify];
+    });
 
 beforeEach(() => {
   notices.length = 0;
@@ -114,16 +135,22 @@ describe("notifications service", () => {
     expect(seen).toEqual([9n]);
   });
 
-  it("reports focus changes once and repeats the last state to each new connection", () => {
+  it("reports focus and capability changes once and repeats the last state to each new connection", () => {
     const { hub, connect, sent } = fakeHub();
     const service = new NotificationsService(hub);
     connect();
     expect(focusReports(sent)).toEqual([]);
-    service.focus(true);
-    service.focus(true);
-    service.focus(false);
+    service.focus(true, false);
+    service.focus(true, false);
+    service.focus(true, true);
+    service.focus(false, true);
     connect();
-    expect(focusReports(sent)).toEqual([true, false, false]);
+    expect(focusReports(sent)).toEqual([
+      [true, false],
+      [true, true],
+      [false, true],
+      [false, true],
+    ]);
   });
 
   it("sends no empty dismissal", () => {
@@ -206,5 +233,39 @@ describe("notification presentation", () => {
     emit("notification", delivery({ session: "gone", kind: "task_failed", title: "x failed a task" }));
     emit("notification", delivery({ session: "b" }));
     expect(notices.map((n) => n.action?.label)).toEqual([undefined, "Open"]);
+  });
+
+  it("tells the daemon whether this client can show system notifications, as that changes", () => {
+    const { sent, setFocused, setCanNotify } = setup();
+    setCanNotify(false);
+    setFocused(false);
+    setCanNotify(true);
+    expect(focusReports(sent)).toEqual([
+      [true, true],
+      [true, false],
+      [false, false],
+      [false, true],
+    ]);
+  });
+
+  it("notifies about the focused session when nobody has touched the window for a while", () => {
+    const { emit, sent, workspace, shown, setPresent } = setup();
+    workspace.open("terminal", { session: "a" });
+    setPresent(false);
+    emit("notification", delivery({ id: 5n, kind: "needs_input", persistent: true }));
+    expect(notices.map((n) => n.tone)).toEqual(["info"]);
+    // Nobody is watching the focused window, so the system channel carries it as well.
+    expect(shown).toHaveLength(1);
+    expect(dismissals(sent)).toEqual([]);
+  });
+
+  it("keeps an idle window's pending marks until the user comes back", () => {
+    const { emit, sent, workspace, setPresent } = setup();
+    workspace.open("terminal", { session: "a" });
+    setPresent(false);
+    emit("attention", create(AttentionSchema, { pending: [delivery({ id: 7n, session: "a", persistent: true })] }));
+    expect(dismissals(sent)).toEqual([]);
+    setPresent(true);
+    expect(dismissals(sent)).toEqual([{ ids: [], session: "a" }]);
   });
 });

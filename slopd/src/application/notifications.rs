@@ -81,8 +81,44 @@ pub(crate) struct NotificationView {
 struct State {
     next_id: u64,
     pending: Vec<NotificationView>,
-    /// The connection that reported focus most recently. None lets every client notify.
-    os_owner: Option<ConnectionId>,
+    os_owner: OsOwner,
+}
+
+/// The connections able to raise system notifications, most recently focused last; the
+/// last one owns the OS channel. A client that cannot show them (no permission, a phone
+/// browser) never takes ownership, so it cannot swallow them for a capable one. With no
+/// capable connection every client may try.
+#[derive(Default)]
+struct OsOwner {
+    capable: Vec<ConnectionId>,
+}
+
+impl OsOwner {
+    fn report(&mut self, connection: ConnectionId, focused: bool, can_notify: bool) {
+        let known = self.capable.iter().position(|&id| id == connection);
+        match (can_notify, focused, known) {
+            (false, _, Some(index)) => {
+                self.capable.remove(index);
+            }
+            (true, true, known) => {
+                if let Some(index) = known {
+                    self.capable.remove(index);
+                }
+                self.capable.push(connection);
+            }
+            // Capable but never focused here: the fallback after every focused one leaves.
+            (true, false, None) => self.capable.insert(0, connection),
+            (false, _, None) | (true, false, Some(_)) => {}
+        }
+    }
+
+    fn remove(&mut self, connection: ConnectionId) {
+        self.capable.retain(|&id| id != connection);
+    }
+
+    fn delivers(&self, connection: ConnectionId) -> bool {
+        self.capable.last().is_none_or(|&owner| owner == connection)
+    }
 }
 
 /// Cloned handles share one state. Publication happens under the state lock, so
@@ -114,7 +150,7 @@ impl Notifications {
         let state = State {
             next_id: stored.next_id,
             pending: stored.pending,
-            os_owner: None,
+            os_owner: OsOwner::default(),
         };
         Self(Arc::new(Inner {
             events,
@@ -220,25 +256,21 @@ impl Notifications {
         self.state().pending.clone()
     }
 
-    /// The most recently focused connection raises system notifications. Losing focus
-    /// keeps it the owner: an unfocused window is when they matter most.
-    pub(crate) fn focus(&self, connection: ConnectionId, focused: bool) {
-        if focused {
-            self.state().os_owner = Some(connection);
-        }
+    /// The most recently focused connection that can show system notifications raises
+    /// them. Losing focus keeps it the owner: an unfocused window is when they matter
+    /// most. Reporting that it can no longer show them hands ownership back.
+    pub(crate) fn focus(&self, connection: ConnectionId, focused: bool, can_notify: bool) {
+        self.state()
+            .os_owner
+            .report(connection, focused, can_notify);
     }
 
     pub(crate) fn disconnected(&self, connection: ConnectionId) {
-        let mut state = self.state();
-        if state.os_owner == Some(connection) {
-            state.os_owner = None;
-        }
+        self.state().os_owner.remove(connection);
     }
 
     pub(crate) fn delivers_os(&self, connection: ConnectionId) -> bool {
-        self.state()
-            .os_owner
-            .is_none_or(|owner| owner == connection)
+        self.state().os_owner.delivers(connection)
     }
 }
 

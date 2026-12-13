@@ -11,13 +11,17 @@ one lock, so attention snapshots arrive in commit order. Sources report through
 under the live lock and raised after it is released.
 
 The OS channel is projected per socket in `api/ws/outbound.rs`: only the connection
-that most recently reported focus keeps `os`. Losing focus keeps ownership, since an
-unfocused window is when system notifications matter; disconnecting releases it.
+that most recently reported focus with `can_notify` keeps `os`. A client without the
+ability (no permission, a phone browser) never takes ownership; reporting the loss
+hands it to the previous capable one. Losing focus keeps ownership, since an unfocused
+window is when system notifications matter; disconnecting releases it.
 
 Traps:
 
-- Seen means the focused pane of a focused window, decided by the client, which sends
-  `dismiss`. A root `sub` clears only the bell latch, not pending entries: visible
+- Seen means the focused pane of a focused window with user input in the last minute,
+  decided by the client, which sends `dismiss`. The desktop app runs fullscreen with the
+  screensaver inhibited, so focus alone says nothing about presence; the first input
+  after idle re-runs the check. A root `sub` clears only the bell latch, not pending entries: visible
   panes resubscribe on reconnect and tab re-show without the user looking at them.
 - The bell latch gates needs-input: only a newly latched bell raises one. `dismiss`
   therefore clears the bell of every session whose needs-input entry it removed, and of
@@ -29,6 +33,9 @@ Traps:
 - The focused session's failures still alert in the client: a dead pane does not say why.
 - Turn end follows activity decay, so it fires about ten seconds after the last output.
   Worked time is `last_change - state_since`, read before `set_state` replaces it.
+- WebKitGTK keeps a notification permission only for its web process's life. The
+  desktop shell initializes its own origin as allowed at startup (`window.rs`), or the
+  page would read `"default"` after every restart.
 - Notifications are root-only. Scoped sockets drop the events in `scope_live_event` and
   their `focus` and `dismiss` are ignored.
 - `fail_worker_async` returns the task only for the call that failed it, so repeated

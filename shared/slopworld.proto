@@ -1221,9 +1221,11 @@ message TerminalColorsReq {
   uint32 background = 2;
 }
 
-// The client window gained or lost focus.
+// The client window gained or lost focus, or its ability to show system notifications
+// changed. Only a client that can show them takes the system notification channel.
 message FocusReq {
   bool focused = 1;
+  bool can_notify = 2;
 }
 
 // Clear pending notifications by id, and every one of `session` when it is given.

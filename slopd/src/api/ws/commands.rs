@@ -172,9 +172,14 @@ async fn handle_connection_msg(
         }
         ClientMsg::Redraw { cols, rows } => handle_redraw(m, cap, cols.zip(rows)),
         // Notifications are root-only, like the events that carry them.
-        ClientMsg::Focus { focused } => {
+        ClientMsg::Focus {
+            focused,
+            can_notify,
+        } => {
             if cap.may_create() {
-                m.sessions.notifications().focus(tx.connection, focused);
+                m.sessions
+                    .notifications()
+                    .focus(tx.connection, focused, can_notify);
             }
         }
         ClientMsg::Dismiss { ids, session } => {

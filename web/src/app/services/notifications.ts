@@ -18,7 +18,7 @@ export class NotificationsService {
   /** Pending notifications, oldest first. Every connection's first messages carry them. */
   readonly pending = new Value<readonly Notification[]>([]);
   readonly #listeners = new Set<(notification: Notification) => void>();
-  #focused: boolean | null = null;
+  #focus: { focused: boolean; canNotify: boolean } | null = null;
 
   constructor(private readonly hub: Hub) {
     hub.on("attention", (attention) => this.pending.set(attention.pending));
@@ -27,7 +27,7 @@ export class NotificationsService {
     });
     // Focus belongs to the connection; a new one starts unknown to the daemon.
     hub.onConnected(() => {
-      if (this.#focused !== null) this.#sendFocus(this.#focused);
+      if (this.#focus !== null) this.#sendFocus(this.#focus);
     });
   }
 
@@ -46,14 +46,17 @@ export class NotificationsService {
     this.hub.send({ case: "dismiss", value: { ids: [...ids], session } });
   }
 
-  /** The window gained or lost focus; the daemon gives system notifications to the last focused client. */
-  focus(focused: boolean): void {
-    if (this.#focused === focused) return;
-    this.#focused = focused;
-    this.#sendFocus(focused);
+  /**
+   * The window gained or lost focus, or its ability to show system notifications changed.
+   * The daemon gives system notifications to the last focused client that can show them.
+   */
+  focus(focused: boolean, canNotify: boolean): void {
+    if (this.#focus?.focused === focused && this.#focus.canNotify === canNotify) return;
+    this.#focus = { focused, canNotify };
+    this.#sendFocus(this.#focus);
   }
 
-  #sendFocus(focused: boolean): void {
-    this.hub.send({ case: "focus", value: { focused } });
+  #sendFocus(focus: { focused: boolean; canNotify: boolean }): void {
+    this.hub.send({ case: "focus", value: focus });
   }
 }

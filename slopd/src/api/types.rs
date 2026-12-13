@@ -323,9 +323,11 @@ pub(crate) enum ClientMsg {
     Paste(PasteReq),
     PastePrompt(PastePromptReq),
     Audio(AudioReq),
-    /// The client window gained or lost focus; picks the system notification owner.
+    /// The client window gained or lost focus, or its ability to show system
+    /// notifications changed; picks the system notification owner.
     Focus {
         focused: bool,
+        can_notify: bool,
     },
     /// Clear pending notifications by id, and all of one session when named.
     Dismiss {

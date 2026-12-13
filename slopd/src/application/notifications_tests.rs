@@ -168,19 +168,66 @@ fn the_last_focused_connection_owns_system_notifications_until_it_leaves() {
     let (a, b) = (ConnectionId::next(), ConnectionId::next());
     assert!(notifications.delivers_os(a) && notifications.delivers_os(b));
 
-    notifications.focus(a, true);
+    notifications.focus(a, true, true);
     assert!(notifications.delivers_os(a) && !notifications.delivers_os(b));
 
     // Blurring keeps ownership: the user left the window, which is when alerts matter.
-    notifications.focus(a, false);
+    notifications.focus(a, false, true);
     assert!(notifications.delivers_os(a));
 
-    notifications.focus(b, true);
+    notifications.focus(b, true, true);
     notifications.disconnected(a);
     assert!(!notifications.delivers_os(a) && notifications.delivers_os(b));
 
     notifications.disconnected(b);
     assert!(notifications.delivers_os(a) && notifications.delivers_os(b));
+}
+
+#[test]
+fn a_client_that_cannot_show_system_notifications_never_takes_them_from_one_that_can() {
+    let notifications = Notifications::new(EventPublisher::new(4));
+    let (desktop, phone) = (ConnectionId::next(), ConnectionId::next());
+    notifications.focus(desktop, true, true);
+    notifications.focus(desktop, false, true);
+
+    // The phone is focused later, but it would drop every system notification.
+    notifications.focus(phone, true, false);
+    assert!(notifications.delivers_os(desktop) && !notifications.delivers_os(phone));
+
+    // Repeated reports and the owner's own blur change nothing.
+    notifications.focus(phone, true, false);
+    notifications.focus(desktop, false, true);
+    assert!(notifications.delivers_os(desktop) && !notifications.delivers_os(phone));
+}
+
+#[test]
+fn an_owner_that_loses_permission_hands_ownership_back() {
+    let notifications = Notifications::new(EventPublisher::new(4));
+    let (a, b, c) = (
+        ConnectionId::next(),
+        ConnectionId::next(),
+        ConnectionId::next(),
+    );
+    // b can notify but was never focused; it is kept as the last resort.
+    notifications.focus(b, false, true);
+    notifications.focus(a, true, true);
+    notifications.focus(c, true, true);
+    assert!(notifications.delivers_os(c) && !notifications.delivers_os(a));
+
+    notifications.focus(c, true, false);
+    assert!(notifications.delivers_os(a) && !notifications.delivers_os(c));
+
+    notifications.disconnected(a);
+    assert!(notifications.delivers_os(b) && !notifications.delivers_os(c));
+
+    // Disconnecting twice, or a connection never seen, changes nothing.
+    notifications.disconnected(a);
+    notifications.disconnected(ConnectionId::next());
+    assert!(notifications.delivers_os(b));
+
+    // With nobody able to notify, every client may try.
+    notifications.focus(b, false, false);
+    assert!(notifications.delivers_os(a) && notifications.delivers_os(c));
 }
 
 #[test]

@@ -46,13 +46,28 @@ fn set_idle_inhibit(window: &tauri::WebviewWindow, enabled: bool) -> Result<(), 
     Ok(())
 }
 
-/// WebKitGTK denies web notifications unless the embedder grants the permission request.
-/// The page asks only from a click in Settings; WebKit then shows them through the
-/// desktop's notification service. Other permission requests keep WebKit's default.
+/// WebKitGTK denies web notifications unless the embedder grants them. Answering a live
+/// permission request is not enough: WebKit keeps that answer only for the life of its
+/// web process, so after a restart the page would read `"default"` and drop every
+/// notification. The shell grants them to its own page unconditionally, so it hands the
+/// app's origin to WebKit as allowed now and whenever a new web process starts, and the
+/// page sees `"granted"` from its first load. Other permission requests keep WebKit's
+/// default.
 pub fn allow_notifications(window: &tauri::WebviewWindow) {
-    let granted = window.with_webview(|webview| {
-        use webkit2gtk::{NotificationPermissionRequest, PermissionRequestExt, WebViewExt};
-        webview.inner().connect_permission_request(|_, request| {
+    let origin = match window.url() {
+        Ok(url) => url,
+        Err(error) => {
+            eprintln!("slopworld: system notifications unavailable: {error}");
+            return;
+        }
+    };
+    let granted = window.with_webview(move |webview| {
+        use webkit2gtk::{
+            NotificationPermissionRequest, PermissionRequestExt, SecurityOrigin, WebContextExt,
+            WebViewExt,
+        };
+        let view = webview.inner();
+        view.connect_permission_request(|_, request| {
             if request.is::<NotificationPermissionRequest>() {
                 request.allow();
                 true
@@ -60,6 +75,17 @@ pub fn allow_notifications(window: &tauri::WebviewWindow) {
                 false
             }
         });
+        let Some(context) = view.context() else {
+            eprintln!("slopworld: system notifications unavailable: no web context");
+            return;
+        };
+        let origin = origin.as_str().to_owned();
+        let initialize = move |context: &webkit2gtk::WebContext| {
+            let allowed = SecurityOrigin::for_uri(&origin);
+            context.initialize_notification_permissions(&[&allowed], &[]);
+        };
+        initialize(&context);
+        context.connect_initialize_notification_permissions(initialize);
     });
     if let Err(error) = granted {
         eprintln!("slopworld: system notifications unavailable: {error}");
