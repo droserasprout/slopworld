@@ -34,12 +34,14 @@ pub use state::StoredState;
 #[cfg(test)]
 use state::direct_child;
 pub(crate) use state::{
-    Detached, detach_stored_state, detach_trash, empty_file_path, finish_restored_state,
-    leftover_detachments, measure_stored_entry, persistent_tmp_path, prepare_empty_file,
-    private_path, purge_trash, remove_ephemeral_state, remove_in_background, restore_stored_state,
-    restore_trashed_state, retained_state_identities, rollback_restored_state, state_dir,
-    state_root, stored_states, trash_state, trashed_session,
+    Detached, detach_expired_trash, detach_stored_state, detach_trash, empty_file_path,
+    finish_restored_state, leftover_detachments, measure_stored_entry, persistent_tmp_path,
+    prepare_empty_file, private_path, remove_ephemeral_state, remove_in_background,
+    restore_stored_state, restore_trashed_state, retained_state_identities,
+    rollback_restored_state, state_dir, state_root, stored_states, trash_state, trashed_session,
 };
+#[cfg(test)]
+pub(crate) use state::{detached_entry_count, hold_background_removals};
 
 const PANE_TERM: &str = "tmux-256color";
 // less deletes emoji components by default. Keep them in pane output so the

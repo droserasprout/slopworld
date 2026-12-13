@@ -42,6 +42,48 @@ async fn removal_rejects_running_agent_and_succeeds_after_stop() {
     cleanup_rename_fixture(&manager, root, &socket, &["old"]).await;
 }
 
+#[expect(
+    clippy::await_holding_lock,
+    reason = "the removal gate stands in for a huge expired tree; the request must not wait on it"
+)]
+#[tokio::test]
+async fn removal_detaches_expired_trash_and_deletes_it_after_the_request() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    let (manager, root, socket) = rename_fixture(false).await;
+    let gone =
+        crate::config::SessionCfg::named("gone").with_state_id(crate::storage_id::draft_identity());
+    let gone_state = crate::sandbox::state_dir(&gone).unwrap();
+    std::fs::create_dir_all(&gone_state).unwrap();
+    std::fs::write(gone_state.join("cache"), "large tree").unwrap();
+    let expired = crate::sandbox::trash_state(&gone, "delete")
+        .unwrap()
+        .unwrap();
+    std::fs::File::open(&expired)
+        .unwrap()
+        .set_modified(
+            std::time::SystemTime::now() - std::time::Duration::from_secs(15 * 24 * 60 * 60),
+        )
+        .unwrap();
+
+    let gate = crate::sandbox::hold_background_removals();
+    manager.edits().remove("old").await.unwrap();
+    assert!(manager.config().await.session("old").is_none());
+    assert!(!expired.exists());
+    assert_eq!(crate::sandbox::detached_entry_count(), 1);
+    drop(gate);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while crate::sandbox::detached_entry_count() > 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "removal never finished"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    cleanup_rename_fixture(&manager, root, &socket, &["old"]).await;
+}
+
 #[tokio::test]
 async fn removal_save_failure_restores_private_state_before_retry() {
     let Some(_) = crate::test_support::isolated() else {

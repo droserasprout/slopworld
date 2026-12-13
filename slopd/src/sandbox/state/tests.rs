@@ -11,6 +11,10 @@ fn empty_trash() -> Result<usize> {
     detach_trash()?.remove()
 }
 
+fn purge_trash() -> Result<usize> {
+    detach_expired_trash()?.remove()
+}
+
 fn session(name: &str) -> SessionCfg {
     SessionCfg::named(name).with_state_id(crate::storage_id::draft_identity())
 }
@@ -278,8 +282,16 @@ fn purge_removes_only_old_trash_and_empty_trash_preserves_its_root() {
         .unwrap()
         .set_modified(SystemTime::now() + Duration::from_secs(3600))
         .unwrap();
-    assert_eq!(purge_trash().unwrap(), 2);
+    let expired = detach_expired_trash().unwrap();
+    assert_eq!(expired.entries(), 2);
+    // Detached at once; the trees wait for removal outside the session boundary.
     assert!(!old_trash.exists() && !old_file.exists());
+    assert_eq!(detached_entry_count(), 2);
+    assert_eq!(expired.remove().unwrap(), 2);
+    assert_eq!(detached_entry_count(), 0);
+    // Nothing expired: no detachment directory is made.
+    assert_eq!(detach_expired_trash().unwrap().entries(), 0);
+    assert!(fs::read_dir(detached_root()).unwrap().next().is_none());
     assert!(recent_trash.exists() && future.exists() && live.exists());
     assert_eq!(empty_trash().unwrap(), 2);
     assert!(trash_root().is_dir() && live.is_dir());

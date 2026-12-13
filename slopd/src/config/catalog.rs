@@ -113,17 +113,25 @@ pub(crate) fn prepare_library(
 }
 
 /// A deliberate whole-catalog replacement selects retirement here, not in the
-/// transaction owner. Incremental callers can prepare their own targeted changes.
+/// transaction owner. Only the difference from disk becomes a change: an item
+/// whose file already holds it is left alone (no rewrite, no sync, mtime kept),
+/// so a one-item edit is one change and skips the recovery journal. Every other
+/// `.toml` file in a library directory is retired; callers check the catalog
+/// revision first, so those are exactly the items the edit removed.
 pub(crate) async fn replacement_changes(
     binding: &StorageBinding,
     library: &[LibraryItemCfg],
 ) -> Result<Vec<Change>> {
     let dirs = super::Config::library_dirs_for(&binding.config.join("config.toml"));
-    let prepared = prepare_library(&dirs, library)?;
-    let mut changes: std::collections::BTreeMap<_, _> = prepared
-        .into_iter()
-        .map(|(path, text)| (path, Some(text)))
-        .collect();
+    let mut changes = std::collections::BTreeMap::new();
+    for ((path, text), item) in prepare_library(&dirs, library)?.into_iter().zip(library) {
+        let plan = if stored_matches(&path, &text, item).await? {
+            FilePlan::Keep
+        } else {
+            FilePlan::Write(text)
+        };
+        changes.insert(path, plan);
+    }
     for (_, dir) in dirs {
         let mut entries = match tokio::fs::read_dir(dir).await {
             Ok(entries) => entries,
@@ -133,19 +141,51 @@ pub(crate) async fn replacement_changes(
         while let Some(entry) = entries.next_entry().await? {
             let target = entry.path();
             if target.extension().is_some_and(|ext| ext == "toml") {
-                changes.entry(target).or_insert(None);
+                changes.entry(target).or_insert(FilePlan::Retire);
             }
         }
     }
     changes
         .into_iter()
-        .map(|(path, text)| {
-            Ok(Change {
-                target: Target::Config(path.strip_prefix(&binding.config)?.to_owned()),
-                mutation: text.map_or(Mutation::Retire, Mutation::Replace),
-            })
+        .filter_map(|(path, plan)| {
+            let mutation = match plan {
+                FilePlan::Keep => return None,
+                FilePlan::Write(text) => Mutation::Replace(text),
+                FilePlan::Retire => Mutation::Retire,
+            };
+            Some(path.strip_prefix(&binding.config).map(|relative| Change {
+                target: Target::Config(relative.to_owned()),
+                mutation,
+            }))
         })
-        .collect()
+        .collect::<Result<_, _>>()
+        .map_err(Into::into)
+}
+
+/// What one library file needs for the next catalog.
+enum FilePlan {
+    Keep,
+    Write(String),
+    Retire,
+}
+
+/// True when the file already holds `item`: byte-identical text, or a hand
+/// formatted file that parses to the same item. A missing file does not match.
+async fn stored_matches(path: &Path, text: &str, item: &LibraryItemCfg) -> Result<bool> {
+    let stored = match tokio::fs::read_to_string(path).await {
+        Ok(stored) => stored,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => {
+            return Err(error).with_context(|| format!("reading library item {}", path.display()));
+        }
+    };
+    if stored == text {
+        return Ok(true);
+    }
+    let Ok(parsed) = toml::from_str::<LibraryItemCfg>(&stored) else {
+        return Ok(false);
+    };
+    Ok(serde_json::to_value(&parsed)? == serde_json::to_value(item)?)
 }
 
 /// Membership and every file revision participate; a newer sibling cannot mask

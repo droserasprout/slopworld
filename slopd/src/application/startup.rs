@@ -37,10 +37,18 @@ pub(crate) async fn start_sessions(
         Ok(leftovers) => crate::sandbox::remove_in_background(leftovers),
         Err(error) => tracing::warn!("could not list detached private state: {error:#}"),
     }
-    // The rest of filesystem recovery finishes before configured sessions are reconciled.
-    match crate::sandbox::purge_trash() {
-        Ok(n) if n > 0 => tracing::info!("purged {n} expired private-state trash entries"),
-        Ok(_) => {}
+    // Expired trash leaves `.trash` before configured sessions are reconciled; the
+    // trees themselves are deleted in the background like the leftovers above.
+    match crate::sandbox::detach_expired_trash() {
+        Ok(expired) => {
+            if expired.entries() > 0 {
+                tracing::info!(
+                    "purging {} expired private-state trash entries",
+                    expired.entries()
+                );
+            }
+            crate::sandbox::remove_in_background(vec![expired]);
+        }
         Err(error) => tracing::warn!("could not purge private-state trash: {error:#}"),
     }
     if let Err(error) = Worktrees::new(&application).recover_worktrees().await {

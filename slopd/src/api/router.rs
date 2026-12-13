@@ -151,9 +151,6 @@ fn root_routes(m: App) -> Router<App> {
         .route(routes::CONFIG, get(get_config))
         .route(routes::CONFIG, put(put_config))
         .route(routes::CONFIG_PATCH, put(put_config_patch))
-        .route(routes::WEB_PAIR, post(mint_browser_pairing))
-        .route(routes::WEB_SESSIONS, get(list_browser_sessions))
-        .route(routes::WEB_SESSION, delete(revoke_browser_session))
         .route(routes::USAGE, get(usage))
         .route(routes::RADIO_RELAY, get(radio))
         .route(routes::RADIO_RELAY_TITLE, get(radio_title))
@@ -209,6 +206,11 @@ fn root_io_routes(m: App) -> Router<App> {
     // own lock and revision check.
     // A diff pane's patch must not wait behind a long session operation.
     Router::new()
+        // Browser sessions have their own lock and root-generation check; a revocation
+        // must not wait behind, or hold up, session lifecycle changes.
+        .route(routes::WEB_PAIR, post(mint_browser_pairing))
+        .route(routes::WEB_SESSIONS, get(list_browser_sessions))
+        .route(routes::WEB_SESSION, delete(revoke_browser_session))
         .route(routes::STATE_TRASH, delete(empty_trash))
         .route(routes::STATE_ITEM, delete(delete_stored_state))
         // A save carries the editor's baseline and its new text, each up to the read limit.

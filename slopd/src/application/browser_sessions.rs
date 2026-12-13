@@ -3,7 +3,8 @@
 //! tokens. Each session remembers the root token it was paired under, so rotating the
 //! root token revokes every browser, also when the rotation happens while the daemon
 //! is down. Cookie transport and origin policy belong to `api/browser_auth.rs`.
-//! The per-request cookie check never writes the file; changes save on a blocking thread.
+//! Saving the file syncs it. The per-request cookie check (`admit`) never waits for that
+//! write; the other changes run whole on the blocking pool through `off_runtime`.
 //! A lease slides: a request that can carry a fresh cookie back renews a session past half
 //! its TTL, so only a browser left unused for `SESSION_TTL` has to pair again.
 
@@ -602,6 +603,19 @@ impl BrowserSessions {
             }
         }
     }
+}
+
+/// Run a store call that may save the sessions file on the blocking pool, never on a
+/// runtime worker. `None` only if the call panicked. The call finishes, and its write
+/// lands, even when the requester goes away.
+pub(crate) async fn off_runtime<T: Send + 'static>(
+    services: &Arc<super::Services>,
+    call: impl FnOnce(&BrowserSessions) -> T + Send + 'static,
+) -> Option<T> {
+    let services = services.clone();
+    tokio::task::spawn_blocking(move || call(&services.browser_sessions))
+        .await
+        .ok()
 }
 
 #[cfg(test)]

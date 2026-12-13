@@ -8,7 +8,9 @@ use axum::routing::{get, post};
 use url::Url;
 
 use super::App;
-use crate::application::browser_sessions::{BrowserLease, PairingRefused, SESSION_TTL};
+use crate::application::browser_sessions::{
+    BrowserLease, PairingRefused, SESSION_TTL, off_runtime,
+};
 use crate::shared::protocol::BROWSER_PROOF_HEADER;
 
 /// The session cookie's name, before its port suffix; see `cookie_name`.
@@ -42,16 +44,20 @@ async fn exchange(
     let origin = browser_origin(&headers).ok_or(StatusCode::FORBIDDEN)?;
     // Read generation and token together, or a racing rotation's session survives restart.
     let (generation, root_token) = app.config_authority.root_identity().await;
-    let label = header_str(&headers, header::USER_AGENT).unwrap_or("Browser");
-    let pairing = app
-        .services
-        .browser_sessions
-        .exchange(generation, &root_token, &form.code, label)
-        .map_err(|refused| match refused {
-            // Distinct so the page can say to revoke a browser rather than retry the code.
-            PairingRefused::Full => StatusCode::CONFLICT,
-            PairingRefused::Rejected => StatusCode::UNAUTHORIZED,
-        })?;
+    let label = header_str(&headers, header::USER_AGENT)
+        .unwrap_or("Browser")
+        .to_owned();
+    // A successful pairing saves the sessions file; keep that synced write off the runtime.
+    let pairing = off_runtime(&app.services, move |sessions| {
+        sessions.exchange(generation, &root_token, &form.code, &label)
+    })
+    .await
+    .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?
+    .map_err(|refused| match refused {
+        // Distinct so the page can say to revoke a browser rather than retry the code.
+        PairingRefused::Full => StatusCode::CONFLICT,
+        PairingRefused::Rejected => StatusCode::UNAUTHORIZED,
+    })?;
     let cookie = session_cookie(
         &cookie_name(&headers),
         &pairing.cookie,

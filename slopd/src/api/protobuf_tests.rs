@@ -485,6 +485,50 @@ async fn root_session_snapshots_continue_during_an_unrelated_lifecycle_transacti
     transaction.await;
 }
 
+#[tokio::test]
+async fn browser_pairing_and_revocation_continue_during_a_lifecycle_transaction() {
+    let manager = crate::application::test_application(crate::config::Config::default());
+    let generation = manager.config_authority.root_generation();
+    let app = crate::api::router(manager.clone())
+        .layer(Extension(crate::credentials::Cap::Root))
+        .layer(Extension(crate::api::RootGeneration(generation)));
+    let browsers = &manager.services.browser_sessions;
+    let code = browsers.mint(generation).unwrap();
+    browsers
+        .exchange(generation, "root", &code, "phone")
+        .unwrap();
+    let id = browsers.list(generation).unwrap()[0].id.clone();
+
+    let (release, wait) = tokio::sync::oneshot::channel::<()>();
+    let transaction = manager
+        .sessions
+        .session_operation(async { wait.await.unwrap() });
+    tokio::pin!(transaction);
+    assert!(futures::poll!(transaction.as_mut()).is_pending());
+    for request in [
+        Request::post("/api/web/pair").body(Body::empty()).unwrap(),
+        Request::get("/api/web/sessions")
+            .body(Body::empty())
+            .unwrap(),
+        Request::delete(format!("/api/web/sessions/{id}"))
+            .body(Body::empty())
+            .unwrap(),
+    ] {
+        let path = request.uri().path().to_owned();
+        let response = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            app.clone().oneshot(request),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("{path} waited on the session boundary"))
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+    }
+    assert!(browsers.list(generation).unwrap().is_empty());
+    release.send(()).unwrap();
+    transaction.await;
+}
+
 #[test]
 fn radio_output_patch_preserves_empty_device_and_round_trips_config_view() {
     let mut config = crate::config::Config::default();

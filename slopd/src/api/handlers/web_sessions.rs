@@ -2,13 +2,15 @@
 //! A paired browser is root-equivalent and may list and revoke; only the root bearer
 //! mints codes, so a browser session cannot enrol further browsers.
 //! Cookie admission and the pairing page belong to `api/browser_auth.rs`.
+//! These routes skip the session boundary; store calls run on the blocking pool
+//! because a change saves the sessions file with a synced write.
 
 use axum::Extension;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 
 use super::super::{ApiError, ApiResult, App, Proto, RootGeneration, err};
-use crate::application::browser_sessions::Revocation;
+use crate::application::browser_sessions::{Revocation, off_runtime};
 use crate::credentials::Cap;
 use crate::shared::wire;
 
@@ -18,10 +20,9 @@ pub(crate) async fn mint_browser_pairing(
     Extension(RootGeneration(generation)): Extension<RootGeneration>,
 ) -> ApiResult<wire::BrowserPairing> {
     require_bearer(&cap)?;
-    let code = app
-        .services
-        .browser_sessions
-        .mint(generation)
+    let code = off_runtime(&app.services, move |sessions| sessions.mint(generation))
+        .await
+        .flatten()
         .ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, "pairing codes unavailable"))?;
     Ok(Proto(wire::BrowserPairing {
         code,
@@ -33,10 +34,9 @@ pub(crate) async fn list_browser_sessions(
     State(app): State<App>,
     Extension(RootGeneration(generation)): Extension<RootGeneration>,
 ) -> ApiResult<wire::BrowserSessions> {
-    let sessions = app
-        .services
-        .browser_sessions
-        .list(generation)
+    let sessions = off_runtime(&app.services, move |sessions| sessions.list(generation))
+        .await
+        .flatten()
         .ok_or_else(|| {
             err(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -51,7 +51,17 @@ pub(crate) async fn revoke_browser_session(
     Extension(RootGeneration(generation)): Extension<RootGeneration>,
     Path(id): Path<String>,
 ) -> ApiResult {
-    match app.services.browser_sessions.revoke(generation, &id) {
+    let revocation = off_runtime(&app.services, move |sessions| {
+        sessions.revoke(generation, &id)
+    })
+    .await
+    .ok_or_else(|| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "browser session revocation failed",
+        )
+    })?;
+    match revocation {
         Revocation::Revoked => Ok(Proto(wire::Ack { ok: true })),
         Revocation::Missing => Err(err(StatusCode::NOT_FOUND, "browser session not found")),
         Revocation::Unsaved => Err(err(

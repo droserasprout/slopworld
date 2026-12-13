@@ -333,7 +333,7 @@ impl SessionEdits {
             .session(name)
             .cloned()
             .ok_or_else(|| anyhow!("no such session: {name}"))?;
-        let trashed = crate::sandbox::trash_state(&session, name)?;
+        let trashed = trash_state(session.clone(), name.to_owned()).await?;
         if let Err(e) = self.configuration.remove_agent_record(name).await {
             if let Some(path) = trashed.as_deref()
                 && let Err(restore) = crate::sandbox::restore_trashed_state(&session, path)
@@ -344,9 +344,7 @@ impl SessionEdits {
             }
             return Err(e);
         }
-        if let Err(e) = crate::sandbox::purge_trash() {
-            tracing::warn!("purging private-state trash: {e:#}");
-        }
+        purge_expired_trash().await;
         // This transaction removes only this row. A full reconciliation would
         // probe and potentially restart every unrelated session for each deletion.
         self.sessions.forget(name).await;
@@ -357,8 +355,12 @@ impl SessionEdits {
     /// Stop the agent. Move its private tool state to the daemon trash for two weeks of recovery.
     /// Keep the configured agent. Initialize new private state when it starts again.
     pub(crate) async fn reset_state(&self, name: &str) -> Result<()> {
+        // Owned: a cancelled request must not release the boundary while the
+        // blocking pool is still moving this agent's state into the trash.
+        let manager = self.clone();
+        let name = name.to_owned();
         self.sessions
-            .session_operation(self.reset_state_inner(name))
+            .owned_session_operation(async move { manager.reset_state_inner(&name).await })
             .await
     }
 
@@ -378,10 +380,8 @@ impl SessionEdits {
             .session(name)
             .cloned()
             .ok_or_else(|| anyhow!("no such session: {name}"))?;
-        crate::sandbox::trash_state(&session, &format!("{name}-reset"))?;
-        if let Err(e) = crate::sandbox::purge_trash() {
-            tracing::warn!("purging private-state trash: {e:#}");
-        }
+        trash_state(session, format!("{name}-reset")).await?;
+        purge_expired_trash().await;
         self.sessions.sync_from_config().await;
         Ok(())
     }
@@ -438,6 +438,26 @@ impl SessionEdits {
         crate::sandbox::finish_restored_state(&session)?;
         self.sessions.sync_from_config().await;
         Ok(session.name)
+    }
+}
+
+/// Move one agent's private state into the trash on the blocking pool (a rename and a
+/// small metadata write). Callers run inside an owned session operation, so the
+/// boundary stays held until the move finishes even if the requester goes away.
+async fn trash_state(session: SessionCfg, label: String) -> Result<Option<std::path::PathBuf>> {
+    tokio::task::spawn_blocking(move || crate::sandbox::trash_state(&session, &label))
+        .await
+        .map_err(|e| anyhow!("trashing private state: {e}"))?
+}
+
+/// Detach expired trash entries under the boundary (renames only) and delete them on a
+/// background thread, so an old agent's large tree never holds the boundary or a
+/// runtime worker. A failure only delays the purge to the next delete, reset or start.
+async fn purge_expired_trash() {
+    match tokio::task::spawn_blocking(crate::sandbox::detach_expired_trash).await {
+        Ok(Ok(expired)) => crate::sandbox::remove_in_background(vec![expired]),
+        Ok(Err(e)) => tracing::warn!("purging private-state trash: {e:#}"),
+        Err(e) => tracing::warn!("purging private-state trash: {e}"),
     }
 }
 

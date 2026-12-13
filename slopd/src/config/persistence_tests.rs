@@ -226,6 +226,108 @@ async fn library_save_moves_kinds_and_removes_stale_toml_only() {
 }
 
 #[tokio::test]
+async fn library_edit_changes_only_the_edited_and_removed_files() {
+    use crate::storage::{target::Target, transaction::Mutation};
+    let fixture = LibraryFixture::new();
+    let kept = LibraryItemCfg::named("kept").with_text("same");
+    let edited = LibraryItemCfg::named("edited").with_text("before");
+    let removed = LibraryItemCfg::named("removed").with_text("gone soon");
+    save_library(&fixture.dirs(), &[kept.clone(), edited.clone(), removed])
+        .await
+        .unwrap();
+    // A hand-formatted file holding the same item is not rewritten either.
+    fixture
+        .write(
+            "prompts/hand.toml",
+            "# mine\nname = \"hand\"\nlink = \"project\"\ntext = \"x\"\n",
+        )
+        .await;
+    let hand = LibraryItemCfg::named("hand").with_text("x");
+    let kept_path = fixture.0.join("prompts/kept.toml");
+    let kept_mtime = std::fs::metadata(&kept_path).unwrap().modified().unwrap();
+
+    let next = [kept, edited.with_text("after"), hand];
+    let binding = crate::config::fixtures::binding(&fixture.0.join("config.toml")).unwrap();
+    let changes = crate::config::catalog::replacement_changes(&binding, &next)
+        .await
+        .unwrap();
+    let summary: Vec<_> = changes
+        .iter()
+        .map(|change| {
+            let Target::Config(path) = &change.target else {
+                panic!("library change outside the config root");
+            };
+            let action = match &change.mutation {
+                Mutation::Replace(_) => "replace",
+                Mutation::Retire => "retire",
+                Mutation::Create(_) => "create",
+            };
+            (path.to_string_lossy().into_owned(), action)
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("prompts/edited.toml".to_owned(), "replace"),
+            ("prompts/removed.toml".to_owned(), "retire"),
+        ]
+    );
+
+    save_library(&fixture.dirs(), &next).await.unwrap();
+    assert_eq!(
+        std::fs::metadata(&kept_path).unwrap().modified().unwrap(),
+        kept_mtime
+    );
+    assert!(
+        tokio::fs::read_to_string(fixture.0.join("prompts/hand.toml"))
+            .await
+            .unwrap()
+            .starts_with("# mine")
+    );
+    let loaded = load_library(&fixture.dirs()).await.unwrap();
+    assert_eq!(loaded.len(), 3);
+    assert_eq!(
+        loaded
+            .iter()
+            .find(|item| item.name == "edited")
+            .unwrap()
+            .text,
+        "after"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn symlinked_library_item_does_not_block_edits_to_other_items() {
+    let fixture = LibraryFixture::new();
+    let outside = LibraryFixture::new();
+    let linked = LibraryItemCfg::named("linked").with_text("dotfiles");
+    let other = LibraryItemCfg::named("other").with_text("before");
+    save_library(&fixture.dirs(), &[linked.clone(), other.clone()])
+        .await
+        .unwrap();
+    let link = fixture.0.join("prompts/linked.toml");
+    let real = outside.0.join("linked.toml");
+    tokio::fs::create_dir_all(&outside.0).await.unwrap();
+    tokio::fs::rename(&link, &real).await.unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+
+    save_library(&fixture.dirs(), &[linked, other.with_text("after")])
+        .await
+        .unwrap();
+    assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+    let loaded = load_library(&fixture.dirs()).await.unwrap();
+    assert_eq!(
+        loaded
+            .iter()
+            .find(|item| item.name == "other")
+            .unwrap()
+            .text,
+        "after"
+    );
+}
+
+#[tokio::test]
 async fn clearing_modeled_settings_preserves_only_unknown_fields() {
     let root = crate::test_support::fixture("clear-settings");
     let path = root.join("config.toml");

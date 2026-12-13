@@ -132,6 +132,18 @@ pub(crate) struct Detached {
 }
 
 impl Detached {
+    /// Nothing was detached; no `.deleting` directory is made.
+    fn none() -> Self {
+        Self {
+            dir: None,
+            entries: 0,
+        }
+    }
+
+    pub(crate) fn entries(&self) -> usize {
+        self.entries
+    }
+
     /// Delete the detached entries. A failure leaves them for the startup sweep.
     pub(crate) fn remove(mut self) -> Result<usize> {
         if let Some(dir) = self.dir.take() {
@@ -161,6 +173,10 @@ impl Drop for Detached {
 /// Remove on an unjoined OS thread, not the blocking pool that runtime shutdown waits for.
 /// Process exit abandons the removal; the next start sweeps what is left.
 pub(crate) fn remove_in_background(detached: Vec<Detached>) {
+    let detached: Vec<_> = detached
+        .into_iter()
+        .filter(|detached| detached.dir.is_some())
+        .collect();
     if detached.is_empty() {
         return;
     }
@@ -190,6 +206,21 @@ fn spawn_removal(remove: impl FnOnce() + Send + 'static) {
 /// Held by a test to keep background removals waiting, as a large tree would.
 #[cfg(test)]
 static REMOVAL_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+pub(crate) fn hold_background_removals() -> std::sync::MutexGuard<'static, ()> {
+    REMOVAL_GATE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(test)]
+pub(crate) fn detached_entry_count() -> usize {
+    std::fs::read_dir(detached_root()).map_or(0, |dirs| {
+        dirs.flatten()
+            .filter_map(|dir| std::fs::read_dir(dir.path()).ok())
+            .map(Iterator::count)
+            .sum()
+    })
+}
 
 /// Remove one detached directory; leftovers stay in `.deleting` for the startup sweep.
 fn remove_detached_dir(dir: &Path) -> Result<()> {
@@ -550,34 +581,34 @@ pub(crate) fn remove_ephemeral_state(s: &SessionCfg) -> Result<()> {
     std::fs::remove_dir_all(&path).with_context(|| format!("removing {}", path.display()))
 }
 
-/// Automatically remove expired entries only from the daemon's trash directory.
+/// Detach the expired entries of the daemon's trash directory; the caller removes them
+/// after releasing the session boundary, as with `detach_trash`. Only renames happen
+/// here, so a large expired tree never holds the boundary or a runtime worker.
 /// Keep live and orphaned directories regardless of age. A stopped agent can need its state later.
-pub(crate) fn purge_trash() -> Result<usize> {
+pub(crate) fn detach_expired_trash() -> Result<Detached> {
     const RETAIN: std::time::Duration = std::time::Duration::from_secs(14 * 24 * 60 * 60);
     let root = trash_root();
     let Some(entries) = trash_entries()? else {
-        return Ok(0);
+        return Ok(Detached::none());
     };
     let now = std::time::SystemTime::now();
-    let mut purged = 0;
+    let mut expired = Vec::new();
     for entry in entries {
         let entry = entry.with_context(|| format!("reading {}", root.display()))?;
         // Read symlink metadata without following the link, as elsewhere in this module.
-        // Treating a symlink as its target directory causes `remove_dir_all` to fail and prevents deletion.
+        // The entry is renamed, never its target.
         let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
             continue;
         };
         let Ok(modified) = meta.modified() else {
             continue;
         };
-        if now.duration_since(modified).unwrap_or_default() < RETAIN {
-            continue;
-        }
-        let path = entry.path();
-        match remove_stored_path(&path) {
-            Ok(()) => purged += 1,
-            Err(e) => tracing::warn!("purging private-state trash {}: {e:#}", path.display()),
+        if now.duration_since(modified).unwrap_or_default() >= RETAIN {
+            expired.push(entry.path());
         }
     }
-    Ok(purged)
+    if expired.is_empty() {
+        return Ok(Detached::none());
+    }
+    detach(expired)
 }
