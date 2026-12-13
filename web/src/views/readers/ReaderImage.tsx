@@ -1,5 +1,6 @@
-//! Image reader body: the daemon's bounded bytes as an object URL,
+//! Image reader body: the daemon's bounded bytes as an image URL,
 //! fit to the pane or at 100%, over a checkerboard so transparency shows.
+//! Checkout bytes are untrusted (any agent can write them): see `imageUrl`.
 
 import { createEffect, createSignal, Show } from "solid-js";
 import { Status } from "../../ui/kit/Fields";
@@ -19,8 +20,28 @@ function imageMime(bytes: Uint8Array, name: string): string {
   return "application/octet-stream";
 }
 
+/**
+ * A URL for showing checkout bytes in an `<img>`. SVG is a document that can carry script,
+ * and a `blob:` URL has the app's origin: opened as a top-level page (dragged to the tab
+ * bar, Open Image in New Tab) it would run that script with the app's cookie and pairing
+ * proof. A `data:` URL always gets an opaque origin, so SVG gets one of those; a CSP on
+ * the app would not help, since a blob document opened by the browser does not inherit it.
+ * Raster types cannot run script and keep the cheaper blob URL. Release either kind with
+ * `URL.revokeObjectURL`, which ignores `data:` URLs.
+ */
 export function imageUrl(bytes: Uint8Array, name: string): string {
-  return URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: imageMime(bytes, name) }));
+  const type = imageMime(bytes, name);
+  if (type === "image/svg+xml") return `data:${type};base64,${base64(bytes)}`;
+  return URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type }));
+}
+
+function base64(bytes: Uint8Array): string {
+  // `String.fromCharCode` takes its arguments on the stack, so feed it in chunks.
+  let binary = "";
+  for (let start = 0; start < bytes.length; start += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000));
+  }
+  return btoa(binary);
 }
 
 export interface ImageSize {
@@ -57,6 +78,7 @@ export function ReaderImage(props: {
           <img
             class="reader-image"
             src={url()}
+            draggable={false}
             alt={props.name}
             title={props.actualSize ? "Click to fit" : "Click for 100%"}
             onClick={() => props.onToggle()}

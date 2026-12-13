@@ -146,6 +146,7 @@ function loadImages(app: AppContext, root: HTMLElement, target: FileTarget): () 
             const url = imageUrl(bytes, reference.path);
             urls.push(url);
             image.onerror = () => unavailable(image, `The browser cannot decode ${reference.path}.`);
+            image.draggable = false;
             image.src = url;
           },
           (failure: unknown) => {
