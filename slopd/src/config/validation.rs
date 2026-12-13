@@ -382,17 +382,9 @@ pub(crate) fn validate_config(cfg: &Config) -> Result<()> {
         .bind
         .parse::<std::net::SocketAddr>()
         .with_context(|| format!("The daemon bind address {:?} is invalid.", cfg.daemon.bind))?;
-    let table = crate::presets::table();
-    for (field, name) in [
-        ("agent", &cfg.defaults.agent),
-        ("shell", &cfg.defaults.shell),
-    ] {
-        let name = name.trim();
+    for (field, name) in default_presets(cfg) {
         if name.is_empty() {
             bail!("Set the default {field} to a command preset.");
-        }
-        if table.command(name).is_none() && !(field == "shell" && crate::shells::runs(name)) {
-            bail!("Command preset {name:?} does not exist.");
         }
     }
     for s in &cfg.sessions {
@@ -403,6 +395,37 @@ pub(crate) fn validate_config(cfg: &Config) -> Result<()> {
         validate_mount_paths(p)?;
     }
     crate::runtime::validate_config(cfg)?;
+    Ok(())
+}
+
+fn default_presets(cfg: &Config) -> [(&'static str, &str); 2] {
+    [
+        ("agent", cfg.defaults.agent.trim()),
+        ("shell", cfg.defaults.shell.trim()),
+    ]
+}
+
+/// Require `[defaults] agent` and `shell` to name a command preset (or, for the shell, a
+/// runnable shell). With `old`, check only the defaults that change.
+///
+/// Presets live outside the config, so an accepted default can stop resolving when its user
+/// preset file is deleted or fails to load. Unchanged defaults must not block unrelated
+/// commits or daemon startup; launches that use them report the missing preset instead.
+pub(crate) fn check_default_presets(old: Option<&Config>, new: &Config) -> Result<()> {
+    let table = crate::presets::table();
+    let before = old.map(default_presets);
+    for (field, name) in default_presets(new) {
+        let unchanged = before
+            .iter()
+            .flatten()
+            .any(|&(old_field, old_name)| old_field == field && old_name == name);
+        if unchanged {
+            continue;
+        }
+        if table.command(name).is_none() && !(field == "shell" && crate::shells::runs(name)) {
+            bail!("Command preset {name:?} does not exist.");
+        }
+    }
     Ok(())
 }
 

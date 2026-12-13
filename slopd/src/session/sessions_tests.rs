@@ -790,6 +790,57 @@ async fn removing_one_durable_session_does_not_autostart_an_unrelated_host_tab()
 }
 
 #[tokio::test]
+async fn config_reconcile_leaves_stopped_autostart_entries_down_until_daemon_startup() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    let (manager, root, socket) = rename_fixture(false).await;
+    manager
+        .configuration()
+        .update_cfg(ConfigMutation::Agents, |cfg| {
+            cfg.sessions[0].autostart = true;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    manager
+        .configuration()
+        .update_cfg(ConfigMutation::HostShells, |cfg| {
+            cfg.host_terminals.push(crate::config::HostTerminalCfg {
+                id: crate::storage_id::draft_identity(),
+                name: "stopped".into(),
+                project: "repo".into(),
+                path: root.to_string_lossy().into_owned(),
+                autostart: true,
+                ..Default::default()
+            });
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    // Every edit-driven reconcile (settings save, agent edit, worker spawn) runs this pass.
+    for _ in 0..2 {
+        manager.sync_from_config().await;
+        assert!(!manager.tmux.exists("stopped").await);
+        assert!(!manager.tmux.exists("old").await);
+    }
+
+    // Only the daemon startup pass starts autostart entries.
+    let result = manager.startup_sync_checked().await;
+    let started = manager.tmux.exists("stopped").await;
+    drop(
+        tokio::process::Command::new("tmux")
+            .args(["-S", &socket, "kill-server"])
+            .output()
+            .await,
+    );
+    std::fs::remove_dir_all(root).unwrap();
+    result.unwrap();
+    assert!(started);
+}
+
+#[tokio::test]
 async fn record_backend_rename_rolls_back_tmux_after_request_cancellation_and_retries() {
     let (manager, root, socket) = rename_fixture(true).await;
     let binding = manager.workspace.configuration.records.binding.clone();

@@ -103,6 +103,10 @@ pub(crate) async fn load(binding: &StorageBinding) -> Result<Loaded> {
 pub(crate) fn validate(cfg: &Config, worktrees: &[crate::worktrees::Worktree]) -> Result<()> {
     crate::config::validate_loaded(cfg)?;
     crate::config::validate_config(cfg)?;
+    // A default whose user preset was deleted or failed to load must not stop the daemon.
+    if let Err(error) = crate::config::check_default_presets(None, cfg) {
+        tracing::warn!("[defaults] names a missing preset: {error:#}");
+    }
     for worktree in worktrees {
         ensure!(
             cfg.projects.iter().any(|p| p.id == worktree.project_id),

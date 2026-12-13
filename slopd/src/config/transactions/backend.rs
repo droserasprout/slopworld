@@ -71,14 +71,21 @@ impl Transactions {
         {
             let revision =
                 crate::config::catalog::revision(&records.binding.config.join("config.toml"))?;
-            anyhow::ensure!(
-                self.library_revision
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .as_ref()
-                    == Some(&revision),
-                "library changed since acceptance; retry after reload"
-            );
+            let accepted = self
+                .library_revision
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                == Some(&revision);
+            if !accepted {
+                // Retrying cannot help while a file on disk is broken; name it instead.
+                match self.library_rejection_error(&revision) {
+                    Some(error) => anyhow::bail!(
+                        "The library on disk is invalid; fix or remove the file and try again: {error}"
+                    ),
+                    None => anyhow::bail!("library changed since acceptance; retry after reload"),
+                }
+            }
             let changes =
                 crate::config::catalog::replacement_changes(&records.binding, &next.library)
                     .await?;

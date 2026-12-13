@@ -197,12 +197,69 @@ pub(super) fn check_delete(
     Ok(())
 }
 
-/// Delete a user definition only when removing it cannot leave a dependency unresolved.
-pub fn delete_user(kind: PresetKind, name: &str) -> Result<(), PresetError> {
+/// Refuse deleting a user preset that `cfg` still names, unless a built-in of the same name
+/// takes its place. A missing default agent or shell would refuse every later default change,
+/// and a missing agent preset breaks that agent's launches and edits.
+pub(super) fn check_config_references(
+    kind: PresetKind,
+    name: &str,
+    builtins: &Table,
+    cfg: &crate::config::Config,
+) -> Result<(), PresetError> {
+    if builtins.contains(kind, name) {
+        return Ok(());
+    }
+    let refused = |owner: String| {
+        Err(PresetError::Invalid(format!(
+            "{owner} uses preset {name:?}. Choose another preset there first."
+        )))
+    };
+    match kind {
+        PresetKind::AppPresets => {
+            for (field, value) in [
+                ("agent", &cfg.defaults.agent),
+                ("shell", &cfg.defaults.shell),
+            ] {
+                if value.trim() == name {
+                    return refused(format!("The default {field}"));
+                }
+            }
+            if let Some(session) = cfg.sessions.iter().find(|s| s.command.trim() == name) {
+                return refused(format!("Agent {:?}", session.name));
+            }
+            if let Some(item) = cfg
+                .library
+                .iter()
+                .find(|item| item.command.as_deref().map(str::trim) == Some(name))
+            {
+                return refused(format!("Library item {:?}", item.name));
+            }
+        }
+        PresetKind::SandboxPresets => {
+            if let Some(session) = cfg
+                .sessions
+                .iter()
+                .find(|s| s.sandbox.iter().any(|dependency| dependency == name))
+            {
+                return refused(format!("Agent {:?}", session.name));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Delete a user definition only when removing it cannot leave a dependency unresolved,
+/// among presets or in the accepted config snapshot `cfg`.
+pub fn delete_user(
+    kind: PresetKind,
+    name: &str,
+    cfg: &crate::config::Config,
+) -> Result<(), PresetError> {
     let _guard = mutation_guard()?;
     let builtins = Table::builtins();
     let users = current_users()?;
     check_delete(kind, name, &builtins, &users)?;
+    check_config_references(kind, name, &builtins, cfg)?;
     remove_user(kind, name).map_err(PresetError::Storage)
 }
 

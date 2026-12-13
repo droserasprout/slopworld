@@ -77,8 +77,8 @@ impl SessionEdits {
         // Reconciliation announces only title and adoption changes; a new row must
         // reach clients that did not make this request.
         self.sessions.announce_sessions().await;
-        // sync_from_config already attempts autostart for the saved session.
-        // Retry only if no tmux session exists. Otherwise, a successful addition would report an already-running error.
+        // Ordinary reconciliation never autostarts, so a new autostart agent starts here.
+        // A surviving tmux pane of the same name was adopted above; starting it would fail.
         if autostart && !self.sessions.tmux.exists(&name).await {
             self.sessions.start(&name).await?;
         }

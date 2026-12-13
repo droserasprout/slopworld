@@ -23,7 +23,9 @@ sandbox, network, or mount edits before restarting; see
 
 ## Autostart and conversation resume
 
-**Autostart** starts a configured agent when the daemon starts.
+**Autostart** starts a configured agent when the daemon starts. An agent you stop
+stays stopped until you start it or the daemon restarts; saving settings or editing
+agents does not start it again.
 **Auto-resume last conversation** is a separate option for a fresh agent process;
 it does not run when the daemon adopts a terminal that is already running.
 Resume compatibility depends on the CLI. See

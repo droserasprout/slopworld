@@ -164,9 +164,11 @@ pub(crate) async fn delete_preset(
     Path((kind, name)): Path<(String, String)>,
 ) -> ApiResult<wire::Ack> {
     let kind = parse_kind(&kind)?;
-    let deleted = tokio::task::spawn_blocking(move || crate::presets::delete_user(kind, &name))
-        .await
-        .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    let cfg = m.sessions.config().await;
+    let deleted =
+        tokio::task::spawn_blocking(move || crate::presets::delete_user(kind, &name, &cfg))
+            .await
+            .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, error))?;
     deleted.map_err(preset_error)?;
     m.services.reload_presets_if_changed(&m.sessions).await;
     Ok(Proto(wire::Ack { ok: true }))

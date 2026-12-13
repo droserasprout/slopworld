@@ -33,6 +33,12 @@ identity as a same-name configured agent. Durable agent panes record their state
 name. Retire incompatible processes first; failure keeps identities separate. Host
 refresh preserves live identity and input queues.
 
+Only the daemon startup pass (`startup_sync_checked`) autostarts agents and saved
+host shells. Edit-driven reconciliation (`sync_from_config`: settings saves, agent
+edits, state reset, worker spawns) never starts a missing pane, because nothing records
+whether the user stopped it. Paths that must start something, such as adding an
+autostart agent, start it explicitly.
+
 Identity/grants, terminal input, and persistence have separate boundaries so unrelated
 lifecycle work need not block root input. Scoped work retains authorization; delayed
 input checks run identity. See [stores](daemon-config-stores.md),

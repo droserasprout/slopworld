@@ -65,3 +65,25 @@ fn usage_intervals_beyond_the_client_limit_are_rejected() {
             .contains("claude_session")
     );
 }
+
+#[test]
+fn unresolved_default_preset_blocks_only_the_change_that_sets_it() {
+    let mut old = Config::default();
+    old.daemon.token = "test-token".into();
+    old.defaults.agent = "missing-user-app".into();
+
+    // Startup and unrelated commits keep working when an accepted default stops resolving.
+    validate_config(&old).unwrap();
+    crate::storage::layout::validate(&old, &[]).unwrap();
+    let mut unrelated = old.clone();
+    unrelated.projects.push(ProjectCfg::at("repo", "/tmp"));
+    check_default_presets(Some(&old), &unrelated).unwrap();
+
+    // Choosing a missing preset is still refused.
+    let mut fresh = Config::default();
+    fresh.daemon.token = "test-token".into();
+    let error = check_default_presets(Some(&fresh), &old).unwrap_err();
+    assert!(error.to_string().contains("missing-user-app"), "{error}");
+    check_default_presets(None, &old).unwrap_err();
+    check_default_presets(Some(&old), &fresh).unwrap();
+}

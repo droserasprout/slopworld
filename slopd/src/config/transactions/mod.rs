@@ -34,8 +34,18 @@ pub(crate) struct Transactions {
     pub(crate) records: Arc<records::Records>,
     pub(crate) persist: Arc<tokio::sync::Mutex<()>>,
     pub(crate) library_revision: Mutex<Option<crate::config::catalog::Revision>>,
+    /// The last on-disk library revision that failed to load, with its error. A broken
+    /// catalog is examined once per change, not once per request or maintenance tick.
+    pub(crate) library_rejection: Mutex<Option<LibraryRejection>>,
     #[cfg(test)]
     pub(crate) commit_pause: Mutex<Option<(Arc<tokio::sync::Barrier>, Arc<tokio::sync::Notify>)>>,
+}
+
+/// An on-disk library revision that failed to load or validate.
+#[derive(Clone, Debug)]
+pub(crate) struct LibraryRejection {
+    pub(crate) revision: crate::config::catalog::Revision,
+    pub(crate) error: String,
 }
 
 /// Validated candidate and authentication changes.
@@ -65,6 +75,7 @@ impl Transactions {
         Self {
             records,
             library_revision: Mutex::new(library_revision),
+            library_rejection: Mutex::new(None),
             persist: Arc::new(tokio::sync::Mutex::new(())),
             #[cfg(test)]
             commit_pause: Mutex::new(None),
@@ -179,6 +190,8 @@ impl Transactions {
         if disk.writes_library() {
             self.mark_saved_library(&change.new).await;
         }
+        // A rejected library may validate against the new config; examine it again.
+        self.set_library_rejection(None);
         disk.publish();
         let token = runtime.publish(change).await;
         runtime.update_endpoint(&token).await;
@@ -188,22 +201,57 @@ impl Transactions {
     }
 
     /// Read-request shortcut only; pending recovery always requires the owned reload path.
+    /// True when the on-disk revision is the accepted one, or one already rejected.
     pub(crate) fn library_is_current(&self) -> bool {
         let records = &self.records;
-        let revision =
-            crate::config::catalog::revision(&records.binding.config.join("config.toml")).ok();
         // This is only a read-request shortcut, never publication. A pending
         // undo journal always goes through recovery before revision acceptance.
-        records
+        if !records
             .binding
             .journal()
             .is_ok_and(|path| matches!(path.try_exists(), Ok(false)))
-            && revision.is_some()
-            && *self
-                .library_revision
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                == revision
+        {
+            return false;
+        }
+        let Ok(revision) =
+            crate::config::catalog::revision(&records.binding.config.join("config.toml"))
+        else {
+            return false;
+        };
+        self.library_revision
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            == Some(&revision)
+            || self.is_rejected(&revision)
+    }
+
+    fn is_rejected(&self, revision: &crate::config::catalog::Revision) -> bool {
+        self.library_rejection
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .is_some_and(|rejection| &rejection.revision == revision)
+    }
+
+    fn set_library_rejection(&self, rejection: Option<LibraryRejection>) {
+        *self
+            .library_rejection
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = rejection;
+    }
+
+    /// Why `revision` of the on-disk library was not accepted, naming the broken file.
+    pub(super) fn library_rejection_error(
+        &self,
+        revision: &crate::config::catalog::Revision,
+    ) -> Option<String> {
+        self.library_rejection
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .filter(|rejection| &rejection.revision == revision)
+            .map(|rejection| rejection.error.clone())
     }
 
     async fn mark_saved_library(&self, expected: &Config) {
@@ -253,6 +301,7 @@ impl Transactions {
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             == Some(&stamp)
+            || self.is_rejected(&stamp)
         {
             return false;
         }
@@ -269,6 +318,13 @@ impl Transactions {
                 tracing::warn!(
                     "library changed on disk but is invalid, keeping accepted catalog: {error:#}"
                 );
+                // Remember only a stable revision; a file still being written retries.
+                if crate::config::catalog::revision(&anchor).ok().as_ref() == Some(&stamp) {
+                    self.set_library_rejection(Some(LibraryRejection {
+                        revision: stamp,
+                        error: format!("{error:#}"),
+                    }));
+                }
                 return false;
             }
         };
@@ -280,6 +336,7 @@ impl Transactions {
             .library_revision
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = Some(stamp);
+        self.set_library_rejection(None);
         drop(gate);
         true
     }
@@ -323,6 +380,7 @@ fn prepare_candidate(old: &Config, mut new: Config) -> Result<ConfigChange> {
     }
     let root_token_changed = old.daemon.token != new.daemon.token;
     validate_config(&new)?;
+    crate::config::check_default_presets(Some(old), &new)?;
     Ok(ConfigChange {
         new,
         root_token_changed,

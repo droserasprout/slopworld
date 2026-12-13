@@ -1,21 +1,38 @@
-//! Reconcile one config snapshot: prune, refresh rows, autostart, then adopt surviving panes.
+//! Reconcile one config snapshot: prune, refresh rows, autostart at daemon startup, then adopt
+//! surviving panes.
 
 use super::stop::{DetachCause, ReaderDisposition, finish_reader};
 use crate::session::*;
 
-/// Own reconciliation order; callers enter through `SessionRuntime::sync_from_config`.
+/// Own reconciliation order; callers enter through `SessionRuntime::sync_from_config` or
+/// `SessionRuntime::startup_sync_checked`.
 pub(in crate::session) struct ConfigReconciler;
+
+/// Whether a reconciliation pass starts autostart entries that have no pane.
+///
+/// Autostart means "start with the daemon": only the startup pass applies it. Later passes run
+/// after ordinary edits and must not restart an agent or saved shell the user stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::session) enum Autostart {
+    Yes,
+    No,
+}
 
 impl ConfigReconciler {
     /// Apply the snapshot before recovering panes that are absent from configuration.
-    pub(in crate::session) async fn sync(manager: &Arc<SessionRuntime>) -> Result<()> {
+    pub(in crate::session) async fn sync(
+        manager: &Arc<SessionRuntime>,
+        autostart: Autostart,
+    ) -> Result<()> {
         let cfg = manager.config().await;
         manager.prune_removed(&cfg).await;
 
         manager.upsert_sessions(&cfg).await;
         manager.upsert_host_terminals(&cfg).await;
-        manager.autostart(&cfg).await;
-        manager.autostart_host_terminals(&cfg).await;
+        if autostart == Autostart::Yes {
+            manager.autostart(&cfg).await;
+            manager.autostart_host_terminals(&cfg).await;
+        }
 
         let adopted = manager.adopt_orphans(&cfg).await?;
         if adopted {
@@ -199,15 +216,21 @@ fn identity_conflict(cfg: &Config, name: &str, live: &Live) -> bool {
 mod tests;
 
 impl SessionRuntime {
-    /// Hold the session boundary across the complete reconciliation pass.
+    /// Reconcile after a config edit, holding the session boundary across the pass.
+    /// Never autostarts: a stopped agent or saved shell stays stopped.
     pub async fn sync_from_config(self: &Arc<Self>) {
-        if let Err(error) = self.sync_from_config_checked().await {
+        if let Err(error) = self
+            .session_operation(ConfigReconciler::sync(self, Autostart::No))
+            .await
+        {
             tracing::warn!("session reconciliation failed: {error:#}");
         }
     }
 
-    /// Startup must not infer worker loss after incomplete pane discovery.
-    pub(crate) async fn sync_from_config_checked(self: &Arc<Self>) -> Result<()> {
-        self.session_operation(ConfigReconciler::sync(self)).await
+    /// The daemon startup pass: the only one that autostarts. It reports failure because
+    /// startup must not infer worker loss after incomplete pane discovery.
+    pub(crate) async fn startup_sync_checked(self: &Arc<Self>) -> Result<()> {
+        self.session_operation(ConfigReconciler::sync(self, Autostart::Yes))
+            .await
     }
 }

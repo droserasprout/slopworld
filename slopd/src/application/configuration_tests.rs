@@ -247,9 +247,37 @@ async fn invalid_library_does_not_consume_its_revision() {
             .unwrap(),
         accepted
     );
+
+    // The rejected revision is examined once: later admissions skip the exclusive reload.
+    assert!(manager.workspace.configuration.library_is_current());
+    assert!(!manager.configuration().reload_if_changed().await);
+
+    // A library edit names the broken file instead of asking for a retry that cannot help.
+    let error = manager
+        .configuration()
+        .update_cfg(ConfigMutation::Library, |cfg| {
+            cfg.library.push(LibraryItemCfg::named("other"));
+            Ok(())
+        })
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("retry.toml"), "{error}");
+    assert!(!error.contains("retry after reload"), "{error}");
+
     std::fs::write(&path, "name = 'retry'\nlink = 'project'\ntext = 'fixed'").unwrap();
+    assert!(!manager.workspace.configuration.library_is_current());
     assert!(manager.configuration().reload_if_changed().await);
     assert_eq!(manager.config().await.library[0].text, "fixed");
+    assert!(
+        manager
+            .workspace
+            .configuration
+            .library_rejection
+            .lock()
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[tokio::test]

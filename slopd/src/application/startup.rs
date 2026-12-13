@@ -49,7 +49,7 @@ pub(crate) async fn start_sessions(
     if let Err(error) = manager.tmux.ensure_server().await {
         tracing::error!("could not prepare tmux server: {error:#}");
     }
-    manager.sync_from_config_checked().await?;
+    manager.startup_sync_checked().await?;
     manager.recover_missing_worker_tasks().await?;
     manager.resume_startup_input().await;
     manager.prune_stale_credentials().await;
