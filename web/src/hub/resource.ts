@@ -7,6 +7,10 @@
 //!   `applyPush` may publish a push directly when the push carries the full value;
 //!   that supersedes any read already in flight.
 //! - Concurrent `refresh()` callers share the winning result.
+//! - Refreshes coalesce: while a read is in flight on the current connection, further
+//!   `refresh()` calls (a burst of pushes, a mutation's own reload) share one trailing
+//!   read that starts when it settles, instead of starting one read each. Every caller
+//!   still gets a read that started after its call.
 //! - Loading is lazy: the first `retain()` starts it, the last `release()` stops
 //!   following pushes and reconnects. The value stays cached.
 //! - A `snapshot` value arrives in the socket's first messages (the daemon's
@@ -35,6 +39,14 @@ export interface ResourceOptions<T, C extends EventCase = EventCase> {
   connectRefresh?: boolean;
 }
 
+/** A read on one connection, and the single trailing read queued behind it. */
+interface InFlight {
+  generation: number;
+  /** Settles when the read has published or been dropped. */
+  run: Promise<void>;
+  next: Promise<void> | null;
+}
+
 export class Resource<T, C extends EventCase = EventCase> {
   readonly value = new Value<T | null>(null);
   readonly error = new Value<string | null>(null);
@@ -46,6 +58,7 @@ export class Resource<T, C extends EventCase = EventCase> {
   #refs = 0;
   #snapshotTimer: unknown = null;
   #pending: Promise<void> | null = null;
+  #inflight: InFlight | null = null;
   #detach: (() => void)[] = [];
 
   #endpoint: number | undefined;
@@ -73,9 +86,29 @@ export class Resource<T, C extends EventCase = EventCase> {
     // Offline there is nothing to read. Leave the revision alone: a read still in
     // flight from the lost connection must clear `loading` when it settles.
     if (!this.hub.connected) return Promise.resolve();
-    const revision = ++this.#revision;
     const generation = this.hub.generation;
+    const current = this.#inflight;
+    if (current && current.generation === generation) {
+      // The read in flight may have been served before the caller's change: queue one
+      // trailing read for every caller that arrives meanwhile.
+      if (!current.next) {
+        current.next = (async () => {
+          await current.run;
+          await this.refresh();
+        })();
+        this.#pending = current.next;
+      }
+      return this.#settled(current.next);
+    }
+    const revision = ++this.#revision;
     this.loading.set(true);
+    let settle!: () => void;
+    const record: InFlight = {
+      generation,
+      run: new Promise<void>((resolve) => (settle = resolve)),
+      next: null,
+    };
+    this.#inflight = record;
     const run = (async () => {
       try {
         const next = await this.options.load(this.hub);
@@ -87,7 +120,9 @@ export class Resource<T, C extends EventCase = EventCase> {
         if (revision !== this.#revision || generation !== this.hub.generation) return;
         this.error.set(describeError(error));
       } finally {
+        if (this.#inflight === record) this.#inflight = null;
         if (revision === this.#revision) this.loading.set(false);
+        settle();
       }
     })();
     this.#pending = run;
@@ -118,6 +153,7 @@ export class Resource<T, C extends EventCase = EventCase> {
     this.#endpoint = endpoint;
     this.#revision++;
     this.#pending = null;
+    this.#inflight = null;
     this.loading.set(false);
     this.error.set(null);
     this.value.set(null);

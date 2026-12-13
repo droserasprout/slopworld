@@ -466,6 +466,51 @@ describe("following checkouts", () => {
     expect(await pollsAfter(50_000)).toBe(0);
     hub.stop();
   });
+
+  it("gives up on line counts that never complete and keeps the watched cadence", async () => {
+    let polls = 0;
+    let counts = 0;
+    let stamp = "a";
+    const hub = await connect((_method, url) => {
+      const query = new URLSearchParams(url.split("?")[1]);
+      const counting = query.get("counts") !== "false";
+      if (counting) counts++;
+      else polls++;
+      if (!counting && query.get("stamp") === stamp)
+        return toBinary(GitResultSchema, create(GitResultSchema, { repo: true, stamp, unchanged: true }));
+      const result = { repo: true, root: "/demo", branch: "main", changed: 1n, stamp };
+      const files = [create(GitFileSchema, { path: "f.txt", status: " M" })];
+      // An unreadable untracked file: the daemon never completes the count.
+      return toBinary(GitResultSchema, create(GitResultSchema, { ...result, files, countsComplete: false }));
+    });
+    const watches = { watched: () => true, watch: () => () => {} } as unknown as FileWatches;
+    const projects = {
+      current: (current: BrowseScope) => current,
+      scopes: new Value([scope]),
+      selected: new Value([scope]),
+    } as unknown as ProjectsService;
+    const service = new GitService(hub, projects, watches);
+    const after = async (ms: number) => {
+      polls = 0;
+      counts = 0;
+      vi.setSystemTime(Date.now() + ms);
+      service.follow([scope]);
+      await settle();
+      await settle();
+      return { polls, counts };
+    };
+    expect(await after(0)).toEqual({ polls: 1, counts: 1 });
+    expect(await after(5_001)).toEqual({ polls: 1, counts: 1 });
+    expect(await after(5_001)).toEqual({ polls: 1, counts: 1 });
+    // Three incomplete passes on one stamp: the partial counts stand until the stamp moves.
+    expect(service.get(scope).countsComplete).toBe(false);
+    expect(await after(5_001)).toEqual({ polls: 0, counts: 0 });
+    expect(await after(55_000)).toEqual({ polls: 1, counts: 0 });
+    stamp = "b";
+    expect(await after(60_001)).toEqual({ polls: 1, counts: 1 });
+    expect(await after(5_001)).toEqual({ polls: 1, counts: 1 });
+    hub.stop();
+  });
 });
 
 describe("Boards", () => {

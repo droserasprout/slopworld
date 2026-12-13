@@ -53,16 +53,64 @@ const libraryPush = (name: string) =>
   toBinary(EventSchema, create(EventSchema, { payload: { case: "library", value: { library: [{ name }] } } }));
 
 describe("Resource", () => {
-  it("keeps the newest read when older ones settle later", async () => {
+  it("coalesces refreshes during a read into one trailing read", async () => {
     const transport = new Socketed();
     const hub = new Hub(transport, clock);
     hub.start();
     await tick();
-    const reads = [deferred<string>(), deferred<string>()];
-    let n = 0;
-    const resource = new Resource(hub, { load: () => reads[n++]!.promise });
+    const reads: ReturnType<typeof deferred<string>>[] = [];
+    const resource = new Resource(hub, {
+      load: () => {
+        const read = deferred<string>();
+        reads.push(read);
+        return read.promise;
+      },
+      refreshOn: ["projects"],
+    });
     resource.retain();
-    void resource.refresh();
+    const push = () =>
+      transport.handlers!.message(
+        toBinary(EventSchema, create(EventSchema, { payload: { case: "projects", value: {} } })),
+      );
+    // A burst of pushes and a mutation's own reload while the first read is in flight.
+    push();
+    push();
+    const own = resource.refresh();
+    push();
+    await tick();
+    expect(reads.length).toBe(1);
+    reads[0]!.resolve("before the burst");
+    await tick();
+    expect(reads.length).toBe(2);
+    let done = false;
+    void own.then(() => (done = true));
+    await tick();
+    expect(done).toBe(false);
+    reads[1]!.resolve("after the burst");
+    await own;
+    expect(resource.value.get()).toBe("after the burst");
+    expect(reads.length).toBe(2);
+  });
+
+  it("keeps the newest read when one from a replaced connection settles later", async () => {
+    const manual = new ManualClock();
+    const transport = new Socketed();
+    const hub = new Hub(transport, manual);
+    hub.start();
+    await tick();
+    const reads: ReturnType<typeof deferred<string>>[] = [];
+    const resource = new Resource(hub, {
+      load: () => {
+        const read = deferred<string>();
+        reads.push(read);
+        return read.promise;
+      },
+    });
+    resource.retain();
+    transport.handlers!.closed("gone");
+    manual.fire();
+    await tick();
+    expect(reads.length).toBe(2);
     reads[1]!.resolve("new");
     await tick();
     reads[0]!.resolve("old");
@@ -220,14 +268,22 @@ describe("Resource", () => {
     expect(resource.error.get()).toBeNull();
     expect(resource.value.get()).toBe("ok");
 
+    // A failure that a trailing read follows is replaced by that read's result.
     void resource.refresh();
     void resource.refresh();
-    reads[3]!.resolve("newest");
+    reads[2]!.reject(new Error("failed before the trailing read"));
     await tick();
-    reads[2]!.reject(new Error("superseded"));
+    reads[3]!.resolve("newest");
     await tick();
     expect(resource.error.get()).toBeNull();
     expect(resource.value.get()).toBe("newest");
+
+    // A failure from a replaced connection is ignored.
+    void resource.refresh();
+    transport.handlers!.closed("gone");
+    reads[4]!.reject(new Error("superseded"));
+    await tick();
+    expect(resource.error.get()).toBeNull();
   });
 
   it("after the last release, pushes and reconnects no longer refresh", async () => {
@@ -315,12 +371,12 @@ describe("Resource", () => {
     void resource.refresh().then(() => settled.push(`older saw ${resource.value.get()}`));
     void resource.refresh().then(() => settled.push(`newer saw ${resource.value.get()}`));
     reads[0]!.resolve("first");
-    reads[1]!.resolve("second");
     await tick();
     expect(settled).toEqual([]);
-    reads[2]!.resolve("third");
+    expect(reads.length).toBe(2);
+    reads[1]!.resolve("second");
     await tick();
-    expect(settled.sort()).toEqual(["newer saw third", "older saw third"]);
+    expect(settled.sort()).toEqual(["newer saw second", "older saw second"]);
   });
 
   describe("snapshot values", () => {

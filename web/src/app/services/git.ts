@@ -134,8 +134,13 @@ export interface GitRepo {
   readonly nextRefresh: number;
   /** The daemon's stamp for this snapshot; empty from a daemon without stamps. */
   readonly stamp: string;
-  /** The stamp whose line counts are shown. Behind `stamp`, counting is still due. */
+  /**
+   * The stamp whose line counts are settled: counted in full, or given up after
+   * `COUNT_PASSES` incomplete passes and shown partial. Behind `stamp`, counting is still due.
+   */
   readonly countedStamp: string;
+  /** Incomplete count passes on `stamp`. */
+  readonly countPasses: number;
 }
 
 const recordKey = (path: string, untracked: boolean) => `${untracked ? "?" : " "}${path}`;
@@ -332,6 +337,7 @@ function emptyRepo(scope: BrowseScope): GitRepo {
     nextRefresh: 0,
     stamp: "",
     countedStamp: "",
+    countPasses: 0,
   };
 }
 
@@ -362,6 +368,12 @@ function countsDue(repo: GitRepo): boolean {
 }
 
 const POLL_MS = 5000;
+/**
+ * Incomplete count passes per stamp before its counts are shown partial and settled.
+ * An unreadable untracked file or a pass over the daemon's time budget never completes,
+ * and retrying it every poll would bypass the watched cadence for good.
+ */
+const COUNT_PASSES = 3;
 
 export class GitService {
   readonly repos = new Value<ReadonlyMap<string, GitRepo>>(new Map());
@@ -504,6 +516,7 @@ export class GitService {
       parent: parentState(result.parent, previous.root === result.root ? previous.parent : undefined),
       nextRefresh: Date.now() + POLL_MS,
       stamp: result.stamp,
+      ...(result.stamp !== previous.stamp && { countPasses: 0 }),
       ...(sameTree
         ? {}
         : {
@@ -524,6 +537,7 @@ export class GitService {
 
   /** Keep the usable tree if counting fails or the status moved on. */
   async #counts(scope: BrowseScope, generation: number, connection: number): Promise<void> {
+    const stamp = this.get(scope).stamp;
     let result: GitResult;
     try {
       result = await this.hub.call("git", "GET", { query: { path: scope.root } });
@@ -553,10 +567,15 @@ export class GitService {
         countsComplete: true,
       };
     }
-    // A partial pass leaves the stamp behind, so the next poll counts again.
+    // A partial pass leaves the stamp behind, so the next poll counts again, up to
+    // COUNT_PASSES times for one stamp. A pass begun on an older stamp settles nothing.
     const working = !needsWorkingCounts(repo) || !!patch.sections;
     const parentDone = !needsParentCounts(repo) || !!patch.parent;
     if (working && parentDone) patch.countedStamp = repo.stamp;
+    else if (repo.stamp === stamp) {
+      if (repo.countPasses + 1 >= COUNT_PASSES) patch.countedStamp = stamp;
+      else patch.countPasses = repo.countPasses + 1;
+    }
     if (Object.keys(patch).length) this.#set(scope, patch);
   }
 
