@@ -47,9 +47,12 @@ screen, and the client budgets its requests across panes. History capture must n
 input or panel switching. The WebSocket connection owns both intake and outbound
 pumping. Writer completion stops new intake and cancels commands waiting for admission;
 admitted commands retain their guards through effects and cleanup before the socket and
-terminal subscriptions are released. Each socket drains the shared event broadcast
-into its own outbox (`api/ws/outbound.rs`) without waiting for its writer: unwatched
-panes' frames are dropped and watched panes keep only their latest frame between
+terminal subscriptions are released. The capture reader publishes a frame on the shared
+event broadcast only while some socket watches that pane; unwatched panes keep rendering
+for activity and update only the retained screen a later subscribe reads, so the ring's
+rate follows what clients watch, not how many sessions run. Each socket drains the
+shared event broadcast into its own outbox (`api/ws/outbound.rs`) without waiting for
+its writer: frames of panes it does not watch are dropped and watched panes keep only their latest frame between
 control events, so other panes' output cannot push a slow peer off the ring. Send
 timeout/failure, broadcast lag, and more than 256 queued control events close the
 socket so reconnect restores catalogs and terminal state; every write, the lag close

@@ -328,7 +328,11 @@ impl SessionRuntime {
     }
 
     async fn publish_frame_effects(&self, name: &str, effects: FrameEffects) {
-        if let Some(screen) = effects.screen {
+        // Only subscribed panes stream frames: the shared event ring must not fill with
+        // frames every socket discards. The retained screen is already committed, and a
+        // subscriber registers its watch before reading it, so a frame skipped here is
+        // the one that subscriber reads.
+        if let Some(screen) = effects.screen.filter(|_| self.watched(name)) {
             crate::perf::count("frame-screen-events", 1);
             self.emit(Event::Screen { screen });
         }

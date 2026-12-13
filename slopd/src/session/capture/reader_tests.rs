@@ -9,6 +9,7 @@ use crate::session::{AgentLifetime, SessionRole};
 async fn due_output_reaches_the_screen_for_watched_and_unwatched_panes() {
     for watched in [false, true] {
         let manager = crate::session::test_manager(Config::default());
+        let _watch = watched.then(|| manager.watching("agent"));
         let mut live = Live::new(SessionCfg::named("agent"));
         live.role = SessionRole::Agent(AgentLifetime::Temporary);
         manager.live.write().await.insert("agent".into(), live);
@@ -46,9 +47,11 @@ async fn due_output_reaches_the_screen_for_watched_and_unwatched_panes() {
                 .iter()
                 .any(|line| line.contains("hello"))
         );
-        assert!(
-            matches!(events.try_recv(), Ok(event) if matches!(event.event(), Event::Screen { .. }))
-        );
+        // The retained screen moves for every pane; only a watched pane streams the frame
+        // into the shared event ring, which every socket would otherwise receive and drop.
+        let streamed = std::iter::from_fn(|| events.try_recv().ok())
+            .any(|event| matches!(event.event(), Event::Screen { .. }));
+        assert_eq!(streamed, watched);
         assert!(!schedule.dirty);
         assert_eq!(schedule.deadline(), None);
     }
