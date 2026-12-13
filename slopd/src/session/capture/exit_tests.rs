@@ -885,9 +885,13 @@ async fn a_saved_shell_closed_by_the_user_is_forgotten_and_a_signalled_one_kept(
     // The shells start through the production start path, so their panes carry
     // exactly the exit retention a real host shell gets.
     let socket = crate::test_support::TmuxSocket::new();
+    // Not /tmp: the isolated test's data root lives under it, and a project directory
+    // that contains the agent records is refused at launch.
+    let project = tempfile::tempdir().unwrap();
+    let project_dir = project.path().to_string_lossy().into_owned();
     let mut cfg = Config::default();
     cfg.projects
-        .push(ProjectCfg::at("project", "/tmp".to_owned()));
+        .push(ProjectCfg::at("project", project_dir.clone()));
     let manager = crate::session::test_manager_with_socket(cfg, socket.path.clone());
     manager.tmux.ensure_server().await.unwrap();
     for (name, script, kept) in [
@@ -896,7 +900,7 @@ async fn a_saved_shell_closed_by_the_user_is_forgotten_and_a_signalled_one_kept(
     ] {
         manager
             .host_records
-            .remember(&manager, name, "project", "/tmp")
+            .remember(&manager, name, "project", &project_dir)
             .await
             .unwrap();
         let mut live = Live::new(SessionCfg {
