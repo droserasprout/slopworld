@@ -373,9 +373,11 @@ describe("renderer and latency", () => {
     expect(ctx.drawImage).not.toHaveBeenCalled();
     // A user scroll brings new rows: the rest still move rather than repaint.
     renderer.paint(frame(lines.slice(1).concat("history line 40"), { off: 5 }), false);
-    const painted = ctx.fillText.mock.calls.map((call) => call[0]).join("|");
-    expect(painted).toContain("history line 40");
-    expect(painted).not.toContain("history line 20");
+    // The mock measures every string as one cell, so text draws glyph by glyph
+    // and blanks draw nothing: compare the glyphs joined without spaces.
+    const painted = ctx.fillText.mock.calls.map((call) => call[0]).join("");
+    expect(painted).toContain("historyline40");
+    expect(painted).not.toContain("historyline20");
   });
 
   it("frees its surfaces on release and repaints everything on the next paint", () => {
@@ -388,7 +390,10 @@ describe("renderer and latency", () => {
     expect(surfaces.slice(0, 2).map((surface) => surface.width + surface.height)).toEqual([0, 0]);
     ctx.fillText.mockClear();
     renderer.paint(shown, true);
-    expect(ctx.fillText.mock.calls.map((call) => call[0])).toEqual(expect.arrayContaining(["top", "bottom"]));
+    // Glyph by glyph under the mock (see above).
+    const painted = ctx.fillText.mock.calls.map((call) => call[0]).join("");
+    expect(painted).toContain("top");
+    expect(painted).toContain("bottom");
   });
 
   it("draws a plain ASCII run in one call only when the font keeps it on the grid", () => {

@@ -334,7 +334,8 @@ export class TerminalRenderer {
   #scratchCopy(): Layer | null {
     const { width, height } = this.#layer;
     if (!width || !height) return null;
-    const scratch = (sharedScratch ??= this.makeLayer());
+    sharedScratch ??= this.makeLayer();
+    const scratch = sharedScratch;
     if (scratch.width < width) scratch.width = width;
     if (scratch.height < height) scratch.height = height;
     const ctx = scratch.getContext("2d") as LayerContext | null;
