@@ -221,6 +221,15 @@
 .tree-row .agent-more:focus-visible {
   visibility: visible;
 }
+/* Without hover (phones, tablets) the selected session and the current pane show theirs. */
+@media (hover: none) {
+  .tree-row:is(.selected, .current):has(> .agent-more) {
+    padding-right: calc(var(--space-1) + var(--row-action-w));
+  }
+  .tree-row:is(.selected, .current) .agent-more {
+    visibility: visible;
+  }
+}
 
 /* Tree pane header and pane rows (the Open section). */
 .tree-sidebar {

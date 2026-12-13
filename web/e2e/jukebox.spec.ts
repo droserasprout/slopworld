@@ -21,6 +21,10 @@ test("station presets update the jukebox catalog in another client", async ({ pa
   try {
     await page.getByRole("button", { name: "Add station" }).click();
     const editor = page.getByRole("dialog", { name: "Add station" });
+    // Shift+Tab from the first field wraps inside the modal; it must not reach the app behind it.
+    await expect(editor.locator(":focus")).toHaveCount(1);
+    await page.keyboard.press("Shift+Tab");
+    await expect(editor.locator(":focus")).toHaveCount(1);
     await editor.getByLabel("Station ID").fill(id);
     await editor.getByLabel("Name", { exact: true }).fill(name);
     await editor.getByLabel("Stream URL").fill("http://127.0.0.1:1/radio");

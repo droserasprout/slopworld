@@ -9,6 +9,7 @@ import { createSignal, For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import { useValue } from "../reactive";
 import { DEFAULT_MIN_SIZE, moveRect, type Rect, resizeRect, type Size } from "./dialogGeometry";
+import { tabbables, trapTarget } from "./focusTrap";
 import { Icon } from "./Icon";
 import { MenuFrame } from "./Menu";
 import { closeOverlay, type Overlay, overlays } from "./overlay";
@@ -29,9 +30,6 @@ export function Overlays() {
   );
 }
 
-const FOCUSABLE =
-  "input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex='-1'])";
-
 function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
   const app = useApp();
   let el!: HTMLDivElement;
@@ -43,7 +41,8 @@ function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
     // dialog moved the workspace on (a new agent's terminal): then that pane takes it.
     if (overlays.get().some((o) => o.kind === "dialog")) {
       const below = document.querySelectorAll<HTMLElement>(".dialog");
-      below[below.length - 1]?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+      const top = below[below.length - 1];
+      if (top) tabbables(top)[0]?.focus();
     } else if (
       app.workspace.focusRequest.get() === focusRequest &&
       previousFocus?.isConnected &&
@@ -59,18 +58,17 @@ function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
     const first =
       el.querySelector<HTMLElement>("[autofocus], .dialog-body input, .dialog-body textarea, .dialog-body select") ??
       el.querySelector<HTMLElement>(".dialog-actions .btn.primary, .dialog-actions .btn.danger") ??
-      el.querySelector<HTMLElement>(FOCUSABLE);
+      tabbables(el)[0];
     first?.focus();
   });
+  // Only at the edges of what Tab visits does focus need redirecting; elsewhere the
+  // browser's own order stays inside the dialog.
   const trapTab = (e: KeyboardEvent) => {
-    const fields = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((field) => field.offsetParent !== null);
-    if (fields.length === 0) return;
-    const at = fields.indexOf(document.activeElement as HTMLElement);
-    const next = e.shiftKey ? (at <= 0 ? fields.length - 1 : at - 1) : at < 0 || at === fields.length - 1 ? 0 : at + 1;
-    if ((e.shiftKey && at <= 0) || (!e.shiftKey && (at < 0 || at === fields.length - 1))) {
-      e.preventDefault();
-      fields[next]!.focus();
-    }
+    const fields = tabbables(el);
+    const next = trapTarget(fields.length, fields.indexOf(document.activeElement as HTMLElement), e.shiftKey);
+    if (next === null) return;
+    e.preventDefault();
+    fields[next]!.focus();
   };
   // Geometry stays with the stylesheet (centred, natural size) until the first move or
   // resize; from then on the frame is placed and sized explicitly.

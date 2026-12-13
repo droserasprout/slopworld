@@ -77,6 +77,16 @@
 .browse-row:hover .browse-tail.replaceable {
   display: none;
 }
+/* Without hover, headings (New file, New folder) and the selected row show their buttons. */
+@media (hover: none) {
+  .browse-heading .browse-hover,
+  .browse-row.selected .browse-hover {
+    display: flex;
+  }
+  .browse-row.selected .browse-tail.replaceable {
+    display: none;
+  }
+}
 .browse-actions {
   display: flex;
   gap: 2px;

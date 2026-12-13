@@ -7,7 +7,7 @@ see [Browse several checkouts](project-worktrees.md#browse-several-checkouts).
 ## Browse and open files
 
 1. Open **Files**, expand a project and checkout, then expand its folders.
-2. Right-click a file and choose **View** to read it or **Edit** to edit it.
+2. Right-click a file (long-press on a touch screen) and choose **View** to read it or **Edit** to edit it.
 3. For Markdown, use **View** for the rendered reader or **View source** for source.
 
 Text files open in a highlighted code pane in the client. Images open in the native

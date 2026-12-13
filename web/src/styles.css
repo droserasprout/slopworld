@@ -136,6 +136,11 @@ select {
   border-inline-end: 1px solid var(--line);
   min-height: 0;
 }
+/* A touch long-press here opens SlopWorld's menu (platform/touchMenu.ts), not iOS's callout. */
+.sidebar,
+.topbar-context {
+  -webkit-touch-callout: none;
+}
 [data-sidebar-side="right"] .sidebar {
   border-inline-end: 0;
   border-inline-start: 1px solid var(--line);
