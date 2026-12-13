@@ -26,7 +26,8 @@ takes precedence over image-data fallback. Middle-click pastes PRIMARY text only
 A program in a terminal can copy text to your clipboard (OSC 52). The copy happens at
 once when it follows your own input to that terminal within five seconds, as with a yank
 in an editor. Otherwise a notice names the session and offers **Copy**; nothing is
-copied unless you click it.
+copied unless you click it. Safari and other iOS browsers refuse a copy that you did not
+click for, so there the same notice appears even right after you type.
 
 SlopWorld uses function keys for workspace navigation. Hold Shift to forward a
 function key to the CLI without Shift. Escape goes to the CLI.

@@ -5,6 +5,7 @@
 
 import { createSignal, onSettled, Show } from "solid-js";
 import { useApp } from "../app/context";
+import { describeError } from "../protocol/wire";
 import { openJukeboxMenu } from "../views/jukebox/jukeboxMenu";
 import { toggleSettings } from "../views/settings/SettingsView";
 import { CommandPalette } from "./CommandPalette";
@@ -33,14 +34,19 @@ export function App() {
   // The narrow-screen toggles keep focus where it is, so an open soft keyboard stays up.
   const keepFocus = (event: MouseEvent) => event.preventDefault();
 
-  // A terminal program's clipboard write that no recent input explains waits for a click.
+  // A terminal program's clipboard write that no recent input explains, or that the
+  // browser refused without a gesture, waits for a click.
   onSettled(() =>
     app.hub.clipboardRequest.subscribe((request) => {
       if (!request) return;
       const size = request.text.length === 1 ? "1 character" : `${request.text.length} characters`;
       showNotice(`${request.name} wants to copy ${size} to the clipboard`, "info", {
         label: "Copy",
-        run: request.accept,
+        run: () => {
+          request.accept().catch((error: unknown) => {
+            showNotice(`clipboard write failed: ${describeError(error)}`, "danger");
+          });
+        },
       });
     }),
   );

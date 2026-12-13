@@ -29,6 +29,9 @@ webkit2gtk = "=2.0.2"
 toml = "0.8"
 url = "2"
 
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util", "net", "rt", "test-util"] }
+
 # Copied from the root workspace, which this standalone workspace cannot inherit.
 [profile.release]
 lto = "thin"

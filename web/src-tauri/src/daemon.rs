@@ -27,7 +27,6 @@ use socket_deflate::{DEFLATE_PROTOCOL, MessageInflater, PROTOCOL};
 
 const PROTOBUF: &str = "application/x-protobuf";
 const MAX_MESSAGE: usize = 32 * 1024 * 1024;
-const HTTP_TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 // tungstenite 0.24 rejects offer lists that contain spaces.
 const OFFER: &str = "slopworld.protobuf.v2.deflate,slopworld.protobuf.v2";
@@ -123,7 +122,7 @@ pub struct Bridge {
 }
 
 /// Cancellable requests by webview ID. An early cancel leaves a mark that expires after
-/// the request timeout; pages start IDs at random so reloads avoid marked IDs.
+/// `CANCEL_MARK_TTL`; pages start IDs at random so reloads avoid marked IDs.
 #[derive(Default)]
 struct Requests(Mutex<HashMap<u64, Cancel>>);
 
@@ -132,7 +131,9 @@ enum Cancel {
     Cancelled(Instant),
 }
 
-const CANCEL_MARK_TTL: Duration = HTTP_TIMEOUT;
+/// How long a cancel that found no running request is remembered. A cancel only races
+/// ahead of its own request's start, so this needs to outlast IPC delay, not the request.
+const CANCEL_MARK_TTL: Duration = Duration::from_secs(60);
 
 struct Registered<'a> {
     requests: &'a Requests,
@@ -209,19 +210,28 @@ enum Outbound {
 impl Bridge {
     pub fn new() -> Result<Self> {
         Ok(Self {
-            // No proxies or redirects: credentials stay at the selected endpoint.
-            http: reqwest::Client::builder()
-                .no_proxy()
-                .redirect(reqwest::redirect::Policy::none())
-                .timeout(HTTP_TIMEOUT)
-                .build()
-                .context("build the HTTP client")?,
+            http: http_client()?,
             sockets: Arc::default(),
             endpoint_identity: Mutex::default(),
             next_socket: AtomicU64::new(1),
             requests: Requests::default(),
         })
     }
+}
+
+/// No proxies or redirects: credentials stay at the selected endpoint.
+///
+/// Only connecting is bounded. Routes such as song recognition, commits with hooks and
+/// worktree or worker creation legitimately run past any fixed total, and giving up
+/// cancels the daemon's work. The webview's `AbortSignal` owns cancellation, through
+/// `daemon_http_cancel`, as it does for `fetch` in the browser transport.
+fn http_client() -> Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(CONNECT_TIMEOUT)
+        .build()
+        .context("build the HTTP client")
 }
 
 /// Bridge tables hold plain routes, so they stay valid after a panicking holder.
@@ -536,7 +546,36 @@ pub fn daemon_close(id: u64, bridge: tauri::State<'_, Bridge>) {
 
 #[cfg(test)]
 mod tests {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
     use super::*;
+
+    /// The paused clock jumps straight to the daemon's late reply, so any total timeout
+    /// shorter than it would fire first.
+    #[tokio::test(start_paused = true)]
+    async fn the_bridge_waits_for_a_slow_daemon_reply() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let daemon = tokio::spawn(async move {
+            let (mut stream, _peer) = listener.accept().await.unwrap();
+            let mut request = [0; 4096];
+            let read = stream.read(&mut request).await.unwrap();
+            assert!(read > 0, "the request arrived");
+            tokio::time::sleep(Duration::from_secs(120)).await;
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok")
+                .await
+                .unwrap();
+        });
+        let reply = http_client()
+            .unwrap()
+            .post(format!("http://{address}/api/jukebox/recognize"))
+            .send()
+            .await
+            .expect("no total timeout cuts the request");
+        assert_eq!(reply.text().await.unwrap(), "ok");
+        daemon.await.unwrap();
+    }
 
     #[test]
     fn api_routes_stay_under_the_daemon_mount() {

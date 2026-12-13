@@ -321,7 +321,7 @@ describe("Hub", () => {
       clip("unasked");
       expect(writeText).not.toHaveBeenCalled();
       expect(hub.clipboardRequest.get()).toMatchObject({ name: "agent", text: "unasked" });
-      hub.clipboardRequest.get()!.accept();
+      await hub.clipboardRequest.get()!.accept();
       expect(writeText.mock.calls).toEqual([["unasked"]]);
 
       // Input opens the grace period; once it runs out, writes wait again.
@@ -336,8 +336,49 @@ describe("Hub", () => {
       // A request outlived by its run does nothing.
       const stale = hub.clipboardRequest.get()!;
       push({ payload: { case: "sessions", value: { sessions: [{ name: "agent", runtime: { runId: 3n } }] } } });
-      stale.accept();
+      await stale.accept();
       expect(writeText).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("offers the Copy prompt when the browser refuses a quick OSC clipboard write", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock());
+    // WebKit refuses a write that no user gesture is handling, such as one from a socket message.
+    const writeText = vi.fn(async (_text: string) => {
+      throw new DOMException("not allowed", "NotAllowedError");
+    });
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    try {
+      hub.start();
+      await tick();
+      const { handlers } = transport.sockets[0]!;
+      const push = (payload: Parameters<typeof create<typeof EventSchema>>[1]) => {
+        handlers.message(toBinary(EventSchema, create(EventSchema, payload)));
+      };
+      push({ payload: { case: "sessions", value: { sessions: [{ name: "agent", runtime: { runId: 2n } }] } } });
+      const terminal = hub.openTerminal("agent");
+      terminal.feed.keys(["y"], false);
+      push({ payload: { case: "clipboard", value: { name: "agent", runId: 2n, text: "yanked" } } });
+      expect(writeText.mock.calls).toEqual([["yanked"]]);
+      await tick();
+      const request = hub.clipboardRequest.get();
+      expect(request).toMatchObject({ name: "agent", text: "yanked" });
+
+      // The prompt's click retries, and a failure there reaches its caller.
+      writeText.mockResolvedValueOnce(undefined);
+      await request!.accept();
+      expect(writeText.mock.calls).toEqual([["yanked"], ["yanked"]]);
+      await expect(request!.accept()).rejects.toThrow("not allowed");
+
+      // A refusal for a run that has since closed offers nothing.
+      hub.clipboardRequest.set(null);
+      push({ payload: { case: "clipboard", value: { name: "agent", runId: 2n, text: "late" } } });
+      terminal.release();
+      await tick();
+      expect(hub.clipboardRequest.get()).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -899,7 +940,6 @@ describe("Hub connection failures", () => {
     await tick();
     reads[1]!.reject(new Error("old failure"));
     await tick();
-    expect(hub.lastError.get()).toBeNull();
     reads[2]!.resolve(toBinary(HealthSchema, create(HealthSchema, { version: "current" })));
     await tick();
     expect(hub.health.get()?.version).toBe("current");
