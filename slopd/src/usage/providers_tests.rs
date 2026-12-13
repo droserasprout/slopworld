@@ -398,3 +398,16 @@ fn pipelines_use_configured_credentials_requests_and_matching_parsers() {
         handle.join().unwrap();
     }
 }
+
+#[test]
+fn a_deeply_nested_raw_value_in_credentials_is_an_error_not_a_stack_overflow() {
+    // A sandboxed agent can write its profile's login file; serde_json < 1.0.157 aborted here.
+    let Some(root) = crate::test_support::isolated() else {
+        return;
+    };
+    let path = root.join("credentials");
+    let hostile = crate::test_support::nested_raw_value_json(120);
+    std::fs::write(&path, format!(r#"{{"claudeAiOauth":{hostile}}}"#)).unwrap();
+    let read = crate::test_support::on_worker_stack(|| read_anthropic_creds_once(&path));
+    assert!(!credentials_missing(&read.err().unwrap()));
+}

@@ -1052,9 +1052,9 @@
     },
     {
       "name": "serde_json",
-      "version": "1.0.154",
+      "version": "1.0.157",
       "license": "MIT OR Apache-2.0",
-      "url": "https://crates.io/crates/serde_json/1.0.154"
+      "url": "https://crates.io/crates/serde_json/1.0.157"
     },
     {
       "name": "serde_path_to_error",
@@ -2938,9 +2938,9 @@
     },
     {
       "name": "serde_json",
-      "version": "1.0.154",
+      "version": "1.0.157",
       "license": "MIT OR Apache-2.0",
-      "url": "https://crates.io/crates/serde_json/1.0.154"
+      "url": "https://crates.io/crates/serde_json/1.0.157"
     },
     {
       "name": "serde_repr",

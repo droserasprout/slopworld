@@ -127,3 +127,23 @@ fn overlays_from_files_without_write_stamps_are_evicted_first() {
     assert!(preferences.devices.contains_key("current"));
     assert!(!preferences.devices.contains_key("legacy-1"));
 }
+
+#[test]
+fn a_deeply_nested_raw_value_document_is_rejected_without_overflowing_the_stack() {
+    // Isolated so the abort serde_json < 1.0.157 causes fails this test, not the whole run.
+    let Some(_root) = crate::test_support::isolated() else {
+        return;
+    };
+    let temp = crate::test_support::fixture("client-preferences-nesting");
+    let store = Store::new(temp.join("preferences.json"), EventPublisher::new(4));
+    let hostile = crate::test_support::nested_raw_value_json(120);
+    assert!(hostile.len() <= DOCUMENT_LIMIT);
+    let update = wire::ClientPreferencesUpdate {
+        expected_revision: Some(0),
+        shared_json: Some(format!(r#"{{"theme":{hostile}}}"#)),
+        device_json: None,
+    };
+    let saved = crate::test_support::on_worker_stack(|| store.save("phone", &update));
+    assert!(matches!(saved, Err(SaveError::Invalid)));
+    assert_eq!(store.get("phone").unwrap().revision, 0);
+}

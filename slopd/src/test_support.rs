@@ -330,3 +330,31 @@ impl crate::tmux::Tmux {
         .await
     }
 }
+
+/// JSON text that nests `{"$serde_json::private::RawValue": "..."}` `layers` deep, each layer
+/// wrapping the next in 120 brackets (RUSTSEC-2026-0650). serde_json before 1.0.157 restarted
+/// its nesting limit inside every layer, so 80 layers (85 KB) overflowed a 2 MiB stack and
+/// aborted the process. 120 layers is 176 KB, under the preference document limit.
+pub(crate) fn nested_raw_value_json(layers: usize) -> String {
+    let mut nested = "1".to_string();
+    for _ in 0..layers {
+        // \u escapes keep the growth per layer linear rather than doubling backslashes.
+        let text = format!("{}{nested}{}", "[".repeat(120), "]".repeat(120))
+            .replace('\\', "\\u005c")
+            .replace('"', "\\u0022");
+        nested = format!(r#"{{"$serde_json::private::RawValue":"{text}"}}"#);
+    }
+    nested
+}
+
+/// Run `work` on a thread with a tokio worker's 2 MiB stack, so stack depth matches the daemon.
+pub(crate) fn on_worker_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn_scoped(scope, work)
+            .unwrap()
+            .join()
+            .unwrap()
+    })
+}

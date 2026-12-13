@@ -203,3 +203,20 @@ fn a_failed_import_leaves_no_profile_behind() {
     write(&home.join(".claude.json"), "{}");
     create(&table, "claude", DEFAULT, true).unwrap();
 }
+
+#[test]
+fn a_deeply_nested_raw_value_login_is_listed_by_path_without_overflowing_the_stack() {
+    // The usage poller lists logins from files the sandboxed agent writes; serde_json
+    // < 1.0.157 aborted the daemon on this one.
+    let Some(_home) = isolated_home() else { return };
+    let table = Table::builtins();
+    create(&table, "claude", "default", false).unwrap();
+    let profile = dir("claude", "default").unwrap();
+    let credentials = profile.join(".claude/.credentials.json");
+    let hostile = crate::test_support::nested_raw_value_json(120);
+    write(&credentials, &format!(r#"{{"claudeAiOauth":{hostile}}}"#));
+    write(&profile.join(".claude.json"), &hostile);
+    let listed = crate::test_support::on_worker_stack(|| logins("claude"));
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].account, credentials.to_string_lossy());
+}
