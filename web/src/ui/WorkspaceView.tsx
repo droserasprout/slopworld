@@ -8,7 +8,17 @@
 //! group never remounts the panes that stay open.
 
 import { Dynamic, type JSX } from "@solidjs/web";
-import { type Accessor, createContext, createMemo, createSignal, For, mapArray, Show, useContext } from "solid-js";
+import {
+  type Accessor,
+  createContext,
+  createMemo,
+  createSignal,
+  For,
+  mapArray,
+  onCleanup,
+  Show,
+  useContext,
+} from "solid-js";
 import { useApp } from "../app/context";
 import { viewDefinition } from "../views/registry";
 import { isPaneDrag, PANE_MIME, SESSION_MIME } from "../workspace/drag";
@@ -81,7 +91,13 @@ function SplitView(props: { split: Accessor<Split> }) {
   // Sizes shown while a handle is dragged; the layout takes them on release only.
   const [preview, setPreview] = createSignal<readonly number[] | undefined>(undefined);
 
+  // Ends the drag in progress; set while a handle holds the pointer.
+  let endDrag: ((commit: boolean) => void) | undefined;
+  // The split unmounts when a drag closes one of two panes; release the terminals.
+  onCleanup(() => endDrag?.(false));
+
   const startDrag = (index: number, e: PointerEvent) => {
+    if (e.button !== 0 || endDrag) return;
     e.preventDefault();
     const handle = e.currentTarget as HTMLElement;
     handle.setPointerCapture(e.pointerId);
@@ -103,16 +119,25 @@ function SplitView(props: { split: Accessor<Split> }) {
       latest = sizes;
       setPreview(sizes);
     };
-    const up = () => {
+    const end = (commit: boolean) => {
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", up);
       handle.removeEventListener("pointercancel", up);
-      if (latest) app.workspace.resize(split.id, latest);
+      handle.removeEventListener("lostpointercapture", up);
+      endDrag = undefined;
+      if (commit && latest) app.workspace.resize(split.id, latest);
       setPreview(undefined);
+      // Terminals fit once, on release, as for the sidebar drag (SW-334).
+      app.workspace.layoutDragging.set(false);
     };
+    // Lost capture without pointerup (the handle unmounted) ends the drag like a cancel.
+    const up = () => end(true);
+    endDrag = end;
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", up);
     handle.addEventListener("pointercancel", up);
+    handle.addEventListener("lostpointercapture", up);
+    app.workspace.layoutDragging.set(true);
   };
 
   return (

@@ -248,7 +248,7 @@ fn a_kitty_graphics_command_is_no_title() {
 #[test]
 fn capture_metadata_preserves_titles_and_parses_numeric_flags() {
     assert_eq!(
-        CaptureMetadata::parse("1 12 3 1 0 1 0 0 1 fix the thing\n"),
+        CaptureMetadata::parse("1 12 3 1 0 1 0 0 1 0 underline 0 1 9 0 1 1 fix the thing\n"),
         CaptureMetadata {
             bracketed_paste: true,
             cx: 12,
@@ -259,21 +259,43 @@ fn capture_metadata_preserves_titles_and_parses_numeric_flags() {
                 sgr: true,
                 ..Default::default()
             },
+            modes: super::ScreenModes {
+                cursor_visible: false,
+                cursor_shape: Some(super::CursorShape::Underline),
+                cursor_blinking: false,
+                scroll_region: Some((1, 9)),
+                autowrap: false,
+                insert: true,
+                origin: true,
+            },
             title: "fix the thing".into(),
         }
     );
     assert_eq!(
-        CaptureMetadata::parse("0 12 3 0 0 0 0 0 0 vim\n"),
+        CaptureMetadata::parse("0 12 3 0 0 0 0 0 0 1 default 0 0 23 1 0 0 vim\n"),
         CaptureMetadata {
             cx: 12,
             cy: 3,
+            modes: super::ScreenModes {
+                scroll_region: Some((0, 23)),
+                ..Default::default()
+            },
             title: "vim".into(),
+            ..Default::default()
+        }
+    );
+    assert_eq!(
+        CaptureMetadata::parse("0 0 0 0 0 0 0 0 0 1 bar 1 0 23 1 0 0 \n").modes,
+        super::ScreenModes {
+            cursor_shape: Some(super::CursorShape::Bar),
+            cursor_blinking: true,
+            scroll_region: Some((0, 23)),
             ..Default::default()
         }
     );
     assert_eq!(CaptureMetadata::parse(""), CaptureMetadata::default());
     assert_eq!(
-        CaptureMetadata::parse("0 bad bad 0 bad bad bad bad bad "),
+        CaptureMetadata::parse("0 bad bad 0 bad bad bad bad bad bad bad bad bad bad bad bad bad "),
         CaptureMetadata::default()
     );
 }

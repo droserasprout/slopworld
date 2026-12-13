@@ -9,6 +9,8 @@ use anyhow::{Context, Result};
 pub(super) const CAPTURE_FORMAT: &str = concat!(
     "#{bracket_paste_flag} #{cursor_x} #{cursor_y} #{alternate_on} #{mouse_standard_flag} ",
     "#{mouse_button_flag} #{mouse_all_flag} #{mouse_utf8_flag} #{mouse_sgr_flag} ",
+    "#{cursor_flag} #{cursor_shape} #{cursor_blinking} #{scroll_region_upper} ",
+    "#{scroll_region_lower} #{wrap_flag} #{insert_flag} #{origin_flag} ",
     "#{?#{&&:#{@slopworld_title_marked},",
     "#{&&:#{==:#{@slopworld_marked_source},#{@slopworld_title_source}},",
     "#{&&:#{==:#{@slopworld_marked_pane},#{pane_title}},",

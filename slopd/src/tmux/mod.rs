@@ -83,6 +83,8 @@ pub struct Screen {
     /// Read this state from tmux to restore the emulator mode after a daemon restart.
     /// Otherwise, `alt_screen` remains false and wheel events scroll history instead of reaching the application.
     pub alt_screen: bool,
+    /// Cursor and screen modes an application usually sets once (SW-271).
+    pub modes: ScreenModes,
 }
 
 impl Screen {
@@ -97,8 +99,51 @@ impl Screen {
             cy: metadata.cy,
             title: metadata.title,
             alt_screen: metadata.alt_screen,
+            modes: metadata.modes,
         }
     }
+}
+
+/// Cursor and screen modes retained by the surviving pane. Applications such as
+/// ncurses (`curs_set(0)`), a shell's vi-mode cursor or apt's progress region set
+/// these once, so a reattached mirror must replay them. `Default` is a fresh
+/// terminal's state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScreenModes {
+    /// DECTCEM (`?25`).
+    pub cursor_visible: bool,
+    /// DECSCUSR shape; `None` is the terminal's default style.
+    pub cursor_shape: Option<CursorShape>,
+    pub cursor_blinking: bool,
+    /// DECSTBM rows, zero-based and inclusive, as tmux reports them.
+    pub scroll_region: Option<(u16, u16)>,
+    /// DECAWM (`?7`).
+    pub autowrap: bool,
+    /// IRM (`4`).
+    pub insert: bool,
+    /// DECOM (`?6`): cursor addressing relative to the scroll region.
+    pub origin: bool,
+}
+
+impl Default for ScreenModes {
+    fn default() -> Self {
+        Self {
+            cursor_visible: true,
+            cursor_shape: None,
+            cursor_blinking: false,
+            scroll_region: None,
+            autowrap: true,
+            insert: false,
+            origin: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CursorShape {
+    Block,
+    Underline,
+    Bar,
 }
 
 /// Application mouse tracking and encoding retained by the surviving pane.
@@ -462,31 +507,53 @@ struct CaptureMetadata {
     cy: u16,
     alt_screen: bool,
     mouse: MouseModes,
+    modes: ScreenModes,
     title: String,
 }
 
 impl CaptureMetadata {
     /// Preserve title spaces; missing or malformed fields use startup defaults.
     fn parse(response: &str) -> Self {
-        let mut fields = response.splitn(10, ' ');
+        let mut fields = response.splitn(18, ' ');
+        let mut next = || fields.next().map(str::trim_end);
+        let bracketed_paste = next() == Some("1");
+        let cx = next().and_then(|v| v.parse().ok()).unwrap_or(0);
+        let cy = next().and_then(|v| v.parse().ok()).unwrap_or(0);
+        let alt_screen = next() == Some("1");
+        let mouse = MouseModes {
+            standard: next() == Some("1"),
+            button: next() == Some("1"),
+            all: next() == Some("1"),
+            utf8: next() == Some("1"),
+            sgr: next() == Some("1"),
+        };
+        let defaults = ScreenModes::default();
+        let cursor_visible = next() != Some("0");
+        let cursor_shape = match next() {
+            Some("block") => Some(CursorShape::Block),
+            Some("underline") => Some(CursorShape::Underline),
+            Some("bar") => Some(CursorShape::Bar),
+            _ => defaults.cursor_shape,
+        };
+        let cursor_blinking = next() == Some("1");
+        let upper: Option<u16> = next().and_then(|v| v.parse().ok());
+        let lower: Option<u16> = next().and_then(|v| v.parse().ok());
+        let modes = ScreenModes {
+            cursor_visible,
+            cursor_shape,
+            cursor_blinking,
+            scroll_region: upper.zip(lower).filter(|(upper, lower)| upper < lower),
+            autowrap: next() != Some("0"),
+            insert: next() == Some("1"),
+            origin: next() == Some("1"),
+        };
         Self {
-            bracketed_paste: fields.next().is_some_and(|v| v.trim_end() == "1"),
-            cx: fields
-                .next()
-                .and_then(|v| v.trim_end().parse().ok())
-                .unwrap_or(0),
-            cy: fields
-                .next()
-                .and_then(|v| v.trim_end().parse().ok())
-                .unwrap_or(0),
-            alt_screen: fields.next().is_some_and(|v| v.trim_end() == "1"),
-            mouse: MouseModes {
-                standard: fields.next().is_some_and(|v| v.trim_end() == "1"),
-                button: fields.next().is_some_and(|v| v.trim_end() == "1"),
-                all: fields.next().is_some_and(|v| v.trim_end() == "1"),
-                utf8: fields.next().is_some_and(|v| v.trim_end() == "1"),
-                sgr: fields.next().is_some_and(|v| v.trim_end() == "1"),
-            },
+            bracketed_paste,
+            cx,
+            cy,
+            alt_screen,
+            mouse,
+            modes,
             title: clean_title(fields.next().unwrap_or("")),
         }
     }

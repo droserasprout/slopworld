@@ -216,7 +216,7 @@ async fn attach_snapshot_drops_output_it_contains_and_leaves_later_output_queued
             b"",
             b"%end 1 7 1",
             b"%begin 1 8 1",
-            b"1 3 1 0 0 0 0 0 0 title",
+            b"1 3 1 0 0 0 0 0 0 1 default 0 0 23 1 0 0 title",
             b"%end 1 8 1",
             b"%output %0 after",
         ],

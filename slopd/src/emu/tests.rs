@@ -1199,3 +1199,30 @@ fn scroll_snapshot_carries_the_count_of_its_own_rows() {
     let rows = crate::emu::serialize_grid_rows(&snapshot.grid);
     assert!(rows[0].contains("line-8"), "{rows:?}");
 }
+
+#[test]
+fn deleting_half_a_wide_character_blanks_both_halves() {
+    // DCH on the leading half moves the spacer under a column-0 cursor (SW-465).
+    let mut e = SessionEmu::new(20, 2);
+    e.feed("界X\x1b[1G\x1b[P".as_bytes());
+    let f = e.render();
+    assert_eq!((f.cx, f.cy), (0, 0));
+    assert_eq!(f.lines[0].as_ref(), "\x1b[0m X");
+    drop(e.capture_visible_grid());
+
+    // ICH inside the pair pushes the spacer away from its leading half.
+    let mut e = SessionEmu::new(20, 2);
+    e.feed("A界X\x1b[1;3H\x1b[@".as_bytes());
+    let f = e.render();
+    assert_eq!((f.cx, f.cy), (2, 0));
+    assert_eq!(f.lines[0].as_ref(), "\x1b[0mA   X");
+
+    // ECH on the leading half leaves the spacer behind it.
+    let mut e = SessionEmu::new(20, 2);
+    e.feed("界X".as_bytes());
+    drop(e.render());
+    e.feed(b"\x1b[1G\x1b[X\x1b[1;2H");
+    let f = e.render();
+    assert_eq!((f.cx, f.cy), (1, 0));
+    assert_eq!(f.lines[0].as_ref(), "\x1b[0m  X");
+}

@@ -238,8 +238,7 @@ fn seed_emulator(e: &mut SessionEmu, cap: &crate::tmux::Screen, rows: u16) {
     // The application's pen is not captured. Leave the default rather than the last row's
     // colours, or cells it writes later, assuming its own pen, take those colours.
     seed.push_str("\x1b[0m");
-    // CUP restores the cursor using one-based row and column coordinates.
-    seed.push_str(&format!("\x1b[{};{}H", cap.cy + 1, cap.cx + 1));
+    push_screen_modes(&mut seed, cap, rows);
     if cap.bracketed_paste {
         seed.push_str("\x1b[?2004h");
     }
@@ -261,6 +260,49 @@ fn seed_emulator(e: &mut SessionEmu, cap: &crate::tmux::Screen, rows: u16) {
         seed.push_str(&format!("\x1b]0;{}\x07", cap.title));
     }
     e.feed(seed.as_bytes());
+}
+
+/// Replay the cursor position and the modes applications set once (SW-271), after the
+/// rows so autowrap, insert mode and the scroll region cannot alter the seeded content.
+fn push_screen_modes(seed: &mut String, cap: &crate::tmux::Screen, rows: u16) {
+    use crate::tmux::CursorShape;
+    let modes = &cap.modes;
+    let mut top = 0;
+    // DECSTBM takes one-based inclusive rows and homes the cursor.
+    if let Some((upper, lower)) = modes.scroll_region
+        && (upper > 0 || lower.saturating_add(1) < rows)
+    {
+        seed.push_str(&format!("\x1b[{};{}r", upper + 1, lower + 1));
+        top = upper;
+    }
+    // DECOM makes CUP relative to the region; tmux reports the cursor in absolute rows.
+    let cy = if modes.origin {
+        seed.push_str("\x1b[?6h");
+        cap.cy.saturating_sub(top)
+    } else {
+        cap.cy
+    };
+    // CUP restores the cursor using one-based row and column coordinates.
+    seed.push_str(&format!("\x1b[{};{}H", cy + 1, cap.cx + 1));
+    if !modes.cursor_visible {
+        seed.push_str("\x1b[?25l");
+    }
+    // DECSCUSR: odd parameters blink, even ones are steady.
+    if let Some(shape) = modes.cursor_shape {
+        let blinking = match shape {
+            CursorShape::Block => 1,
+            CursorShape::Underline => 3,
+            CursorShape::Bar => 5,
+        };
+        let style = blinking + u8::from(!modes.cursor_blinking);
+        seed.push_str(&format!("\x1b[{style} q"));
+    }
+    if !modes.autowrap {
+        seed.push_str("\x1b[?7l");
+    }
+    if modes.insert {
+        seed.push_str("\x1b[4h");
+    }
 }
 
 fn feed_event(emu: &Mutex<SessionEmu>, event: &PaneEvent) -> Fed {

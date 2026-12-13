@@ -351,6 +351,7 @@ fn snapshot_seed_restores_primary_history_cursor_and_title() {
             cy: 1,
             title: "restored title".into(),
             alt_screen: false,
+            modes: Default::default(),
         },
         2,
     );
@@ -388,6 +389,7 @@ fn snapshot_seed_leaves_no_row_colours_on_later_rows_or_the_pen() {
             cy: 1,
             title: String::new(),
             alt_screen: false,
+            modes: Default::default(),
         },
         3,
     );
@@ -396,6 +398,107 @@ fn snapshot_seed_leaves_no_row_colours_on_later_rows_or_the_pen() {
     let mut direct = SessionEmu::new(20, 3);
     direct.feed(b"\x1b[42mgreen\x1b[0m\r\nplain!\r\n\x1b[44mblue\x1b[0m");
     assert_eq!(seeded.render().lines, direct.render().lines);
+}
+
+#[test]
+fn snapshot_seed_restores_cursor_and_screen_modes() {
+    use crate::tmux::{CursorShape, ScreenModes};
+    let seeded = |modes: ScreenModes, cy: u16| {
+        let mut emu = SessionEmu::new(20, 6);
+        seed_emulator(
+            &mut emu,
+            &crate::tmux::Screen {
+                bracketed_paste: false,
+                mouse: Default::default(),
+                lines: (0..6).map(|row| format!("row{row}")).collect(),
+                cx: 4,
+                cy,
+                title: String::new(),
+                alt_screen: false,
+                modes,
+            },
+            6,
+        );
+        emu
+    };
+
+    // A hidden steady underline cursor stays hidden and keeps its shape.
+    let mut emu = seeded(
+        ScreenModes {
+            cursor_visible: false,
+            cursor_shape: Some(CursorShape::Underline),
+            cursor_blinking: false,
+            ..Default::default()
+        },
+        2,
+    );
+    let frame = emu.render();
+    assert_eq!(
+        (frame.cx, frame.cy),
+        (0, 6),
+        "a hidden cursor renders off-grid"
+    );
+    emu.feed(b"\x1b[?25h");
+    let frame = emu.render();
+    assert_eq!((frame.cx, frame.cy), (4, 2));
+    assert_eq!(frame.cursor_shape, 1);
+    assert!(!frame.cursor_blink);
+
+    // A blinking bar.
+    let frame = seeded(
+        ScreenModes {
+            cursor_shape: Some(CursorShape::Bar),
+            cursor_blinking: true,
+            ..Default::default()
+        },
+        2,
+    )
+    .render();
+    assert_eq!((frame.cursor_shape, frame.cursor_blink), (2, true));
+
+    // A linefeed at the region's bottom scrolls rows 1-3 only, under origin mode.
+    let mut emu = seeded(
+        ScreenModes {
+            scroll_region: Some((1, 3)),
+            origin: true,
+            ..Default::default()
+        },
+        3,
+    );
+    let frame = emu.render();
+    assert_eq!((frame.cx, frame.cy), (4, 3));
+    emu.feed(b"\n");
+    let lines = emu.render().lines;
+    let text: Vec<_> = lines
+        .iter()
+        .map(|l| l.trim_start_matches("\x1b[0m"))
+        .collect();
+    assert_eq!(text, ["row0", "row2", "row3", "", "row4", "row5"]);
+
+    // Autowrap off overwrites the last column; insert mode shifts the row right.
+    let mut emu = seeded(
+        ScreenModes {
+            autowrap: false,
+            ..Default::default()
+        },
+        0,
+    );
+    emu.feed(b"\x1b[1;19Habcd");
+    let lines = emu.render().lines;
+    assert_eq!(
+        lines[0].trim_start_matches("\x1b[0m"),
+        "row0              ad"
+    );
+    assert_eq!(lines[1].trim_start_matches("\x1b[0m"), "row1");
+    let mut emu = seeded(
+        ScreenModes {
+            insert: true,
+            ..Default::default()
+        },
+        0,
+    );
+    emu.feed(b"\x1b[1;1HX");
+    assert_eq!(emu.render().lines[0].trim_start_matches("\x1b[0m"), "Xrow0");
 }
 
 #[test]
@@ -411,6 +514,7 @@ fn snapshot_seed_keeps_primary_history_out_of_alternate_screen() {
             cy: 0,
             title: String::new(),
             alt_screen: true,
+            modes: Default::default(),
         },
         2,
     );

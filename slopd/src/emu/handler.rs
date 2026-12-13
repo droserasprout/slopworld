@@ -161,6 +161,22 @@ impl Handler for Mirror<'_> {
     fn clear_line(&mut self, mode: LineClearMode) {
         self.term.clear_line(mode);
     }
+    // Alacritty shifts or erases cells without keeping wide pairs intact. Like
+    // xterm and tmux, a wide character that loses either half is blanked whole;
+    // an orphaned spacer under the cursor would otherwise underflow Alacritty's
+    // renderable cursor column (SW-465).
+    fn insert_blank(&mut self, count: usize) {
+        self.term.insert_blank(count);
+        self.repair_wide_pairs();
+    }
+    fn erase_chars(&mut self, count: usize) {
+        self.term.erase_chars(count);
+        self.repair_wide_pairs();
+    }
+    fn delete_chars(&mut self, count: usize) {
+        self.term.delete_chars(count);
+        self.repair_wide_pairs();
+    }
 
     forward! {
         set_title(title: Option<String>);
@@ -169,7 +185,6 @@ impl Handler for Mirror<'_> {
         goto(line: i32, col: usize);
         goto_line(line: i32);
         goto_col(col: usize);
-        insert_blank(count: usize);
         move_up(count: usize);
         move_down(count: usize);
         identify_terminal(intermediate: Option<char>);
@@ -184,8 +199,6 @@ impl Handler for Mirror<'_> {
         bell();
         substitute();
         set_horizontal_tabstop();
-        erase_chars(count: usize);
-        delete_chars(count: usize);
         move_backward_tabs(count: u16);
         move_forward_tabs(count: u16);
         save_cursor_position();
@@ -225,6 +238,12 @@ impl Handler for Mirror<'_> {
 }
 
 impl Mirror<'_> {
+    fn repair_wide_pairs(&mut self) {
+        if repair_wide_pairs(self.term) {
+            self.cache.invalidate();
+        }
+    }
+
     fn input_tmux_wide_scalar(&mut self, c: char) {
         // Reuse Alacritty's wide-character insertion, wrapping, scrolling and
         // damage handling, then replace only the scalar. Promoting a narrow
@@ -359,6 +378,36 @@ fn previous_base_column(term: &Term<SideSink>) -> Option<Column> {
         column.0 = column.0.checked_sub(1)?;
     }
     Some(column)
+}
+
+/// Blank every wide character or spacer on the cursor row whose partner cell
+/// is gone, using the cursor's background as the erase operations do. Returns
+/// whether a cell changed; repaired cells may lie outside Alacritty's damage.
+fn repair_wide_pairs(term: &mut Term<SideSink>) -> bool {
+    let line = term.grid().cursor.point.line;
+    let bg = term.grid().cursor.template.bg;
+    let row = &mut term.grid_mut()[line][..];
+    let flags: Vec<Flags> = row.iter().map(|cell| cell.flags).collect();
+    let mut repaired = false;
+    for (column, cell) in row.iter_mut().enumerate() {
+        let orphan = if cell.flags.contains(Flags::WIDE_CHAR) {
+            !flags
+                .get(column + 1)
+                .is_some_and(|next| next.contains(Flags::WIDE_CHAR_SPACER))
+        } else if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+            !column
+                .checked_sub(1)
+                .and_then(|previous| flags.get(previous))
+                .is_some_and(|previous| previous.contains(Flags::WIDE_CHAR))
+        } else {
+            false
+        };
+        if orphan {
+            *cell = bg.into();
+            repaired = true;
+        }
+    }
+    repaired
 }
 
 /// Turn a just-written narrow cell into a wide one when tmux's grapheme width
