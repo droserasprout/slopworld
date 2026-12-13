@@ -69,6 +69,9 @@ pub(crate) fn print_task(t: &Value) {
     if let Some(ahead) = t["worker_slot_ahead"].as_u64() {
         outln!("  waiting for a worker slot ({ahead} ahead)");
     }
+    if let Some(held) = t["recipient_held"].as_str() {
+        outln!("  held: {held}; follow-ups wait until someone answers it in that terminal");
+    }
     if let Some(worker) = t.get("worker") {
         outln!(
             "  worker {} under {}{}",

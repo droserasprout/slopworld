@@ -201,7 +201,7 @@ pub(crate) fn wait_for_task(
                 if is_terminal(status) {
                     return Ok(v);
                 }
-                progress.report(status, None);
+                progress.report(&wait_state(&v, status), None);
                 interval
             }
             Err(error) if error.kind == FailureKind::Unauthorized => {
@@ -226,6 +226,19 @@ pub(crate) fn wait_for_task(
             Err(error) => return Err(progress.refused(error)),
         };
         thread::sleep(pause);
+    }
+}
+
+/// A recipient held by a dialog is reported at once and with each heartbeat: the task
+/// cannot move until a person answers it, so the waiting parent should tell the user.
+fn wait_state(v: &Value, status: &str) -> String {
+    match v
+        .get("task")
+        .and_then(|task| task.get("recipient_held"))
+        .and_then(Value::as_str)
+    {
+        Some(held) => format!("{status}, held: {held}; ask the user to answer it in that terminal"),
+        None => status.to_owned(),
     }
 }
 

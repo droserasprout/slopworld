@@ -41,6 +41,7 @@ fn task_view(task: crate::tasks::Task) -> wire::Task {
             durable: worker.durable,
         }),
         worker_slot_ahead: None,
+        recipient_held: None,
     }
 }
 
@@ -350,18 +351,32 @@ pub(crate) async fn one_task(
     } else {
         m.sessions.task_store().task_for_async(&who, &id).await
     };
-    task.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?
-        .map(|task| {
-            Proto(wire::TaskResult {
-                task: Some(task_view_queued(&m, task)),
-            })
-        })
+    let task = task
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?
         .ok_or_else(|| {
             err(
                 StatusCode::NOT_FOUND,
                 format!("Task {id} was not found or is not available to this caller."),
             )
-        })
+        })?;
+    let held = recipient_held(&m, &task).await;
+    let mut view = task_view_queued(&m, task);
+    view.recipient_held = held;
+    Ok(Proto(wire::TaskResult { task: Some(view) }))
+}
+
+/// Why an open task's recipient cannot read follow-ups: it waits on a dialog only a person
+/// should answer. `task show` and `task wait` print it, so a parent does not wait silently.
+async fn recipient_held(m: &App, task: &crate::tasks::Task) -> Option<String> {
+    use crate::tasks::Status;
+    if !matches!(
+        task.status,
+        Status::Queued | Status::Accepted | Status::Working
+    ) {
+        return None;
+    }
+    let dialog = m.sessions.input_hold_for_identity(&task.to_id).await?;
+    Some(format!("{} waits on {}", task.to, dialog.describe()))
 }
 
 pub(crate) async fn update_task(

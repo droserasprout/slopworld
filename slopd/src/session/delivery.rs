@@ -3,6 +3,7 @@
 //! supply composed text. Capture/input owns the queue and execution of admitted input.
 
 use super::*;
+use crate::session::dialogs::{AgentUi, DialogKind};
 use crate::session::input::ENTER_GAP;
 
 // Stop waiting for a startup prompt after this interval.
@@ -64,8 +65,7 @@ pub(crate) struct DeliveryTarget {
     identity: String,
     run_id: u64,
     requires_paste_mode: bool,
-    requires_codex_composer: bool,
-    refuses_claude_dialogs: bool,
+    ui: AgentUi,
 }
 
 impl DeliveryTarget {
@@ -81,35 +81,18 @@ impl DeliveryTarget {
                 .as_ref()
                 .and_then(|emu| emu.lock().ok().map(|emu| emu.bracketed_paste_enabled()))
                 .unwrap_or(false);
-        // Codex enables paste while its startup UI is still consuming input.
-        // A quiet banner is not its composer: require the visible cursor on the
-        // composer row, and recheck this at admission after waiting on locks.
-        let composer_ready = !self.requires_codex_composer
-            || live.screen.as_ref().is_some_and(|screen| {
-                screen
-                    .lines
-                    .get(usize::from(screen.cy))
-                    .is_some_and(|line| strip_sgr(line).trim_start().starts_with('›'))
-            });
-        // Claude enables paste under its folder-trust and onboarding choices too, and
-        // Enter there picks the default ("No, exit"). Wait for the dialog to be answered.
-        let dialog_free = !self.refuses_claude_dialogs
-            || !live.screen.as_ref().is_some_and(|screen| {
-                claude_dialog_shown(screen.lines.iter().map(|line| strip_sgr(line)))
-            });
-        paste_ready && composer_ready && dialog_free
+        // A quiet banner is not Codex's composer; recheck at admission after waiting on locks.
+        paste_ready && self.ui.composer_ready(live.screen.as_ref()) && self.dialog(live).is_none()
     }
-}
 
-/// A Claude selection dialog: the folder-trust question, onboarding or any other choice
-/// list ends with its confirmation footer as the last printed line, where the composer's
-/// own rows sit otherwise. Only that shape counts: transcript text above the composer,
-/// even text quoting the trust question, must never block input.
-fn claude_dialog_shown(lines: impl Iterator<Item = String>) -> bool {
-    lines
-        .filter(|line| !line.trim().is_empty())
-        .last()
-        .is_some_and(|last| last.to_lowercase().contains("enter to confirm"))
+    /// A selection dialog takes the paste's place and Enter picks its highlighted option
+    /// (Claude's trust default is "No, exit"; a permission prompt's is "Yes"). Hold input
+    /// until someone answers it.
+    fn dialog(&self, live: &Live) -> Option<DialogKind> {
+        live.screen
+            .as_ref()
+            .and_then(|screen| self.ui.dialog(screen))
+    }
 }
 
 /// The agent executable's file name, as the template's command line names it. A wrapper
@@ -127,22 +110,56 @@ fn agent_executable(cfg: &Config, session: &SessionCfg) -> Option<String> {
         })
 }
 
+fn agent_ui(cfg: &Config, live: &Live) -> AgentUi {
+    if live.role.is_host() {
+        return AgentUi::Other;
+    }
+    AgentUi::from_executable(agent_executable(cfg, &live.cfg).as_deref())
+}
+
 impl SessionRuntime {
+    /// The dialog holding automated input to this session, as delivery would judge it now.
+    pub(crate) async fn input_hold(&self, name: &str) -> Option<DialogKind> {
+        let cfg = self.config().await;
+        let live = self.live.read().await;
+        let live = live.get(name).filter(|live| live.state != State::Down)?;
+        agent_ui(&cfg, live).dialog(live.screen.as_ref()?)
+    }
+
+    /// [`Self::input_hold`] for the live session with this persistent identity.
+    pub(crate) async fn input_hold_for_identity(&self, identity: &str) -> Option<DialogKind> {
+        let name = self
+            .live
+            .read()
+            .await
+            .iter()
+            .find(|(_, live)| live.cfg.state_id == identity)
+            .map(|(name, _)| name.clone())?;
+        self.input_hold(&name).await
+    }
+
+    /// Why a follow-up was not admitted. A dialog is named: the parent must ask the user
+    /// to answer it, since sending again cannot help until then.
+    async fn followup_not_ready(&self, target: &DeliveryTarget) -> anyhow::Error {
+        match self.input_hold(&target.name).await {
+            Some(dialog) => anyhow::anyhow!(
+                "Worker is waiting on {}; follow-up was not delivered. Someone must answer it \
+                 in the worker's terminal before a follow-up can reach the agent.",
+                dialog.describe()
+            ),
+            None => anyhow::anyhow!("Worker was not ready; follow-up was not delivered."),
+        }
+    }
+
     /// Capture the destination before spawning, while the caller owns the session boundary.
     async fn delivery_target(&self, name: &str) -> Option<DeliveryTarget> {
         let cfg = self.config().await;
-        self.live.read().await.get(name).map(|live| {
-            let executable = (!live.role.is_host())
-                .then(|| agent_executable(&cfg, &live.cfg))
-                .flatten();
-            DeliveryTarget {
-                name: name.to_string(),
-                identity: live.cfg.state_id.clone(),
-                run_id: live.run_id,
-                requires_codex_composer: executable.as_deref() == Some("codex"),
-                refuses_claude_dialogs: executable.as_deref() == Some("claude"),
-                requires_paste_mode: !live.role.is_host() && !cfg.runs_shell(&live.cfg),
-            }
+        self.live.read().await.get(name).map(|live| DeliveryTarget {
+            name: name.to_string(),
+            identity: live.cfg.state_id.clone(),
+            run_id: live.run_id,
+            ui: agent_ui(&cfg, live),
+            requires_paste_mode: !live.role.is_host() && !cfg.runs_shell(&live.cfg),
         })
     }
 
@@ -234,7 +251,7 @@ impl SessionRuntime {
             .await
         {
             Ready::Settled(_) => Ok(()),
-            Ready::Timeout => bail!("Worker was not ready; follow-up was not delivered."),
+            Ready::Timeout => Err(self.followup_not_ready(target).await),
             Ready::Gone => bail!("Worker stopped or restarted; follow-up was not delivered."),
         }
     }
@@ -256,9 +273,7 @@ impl SessionRuntime {
         {
             Admission::Submitted(_) => Ok(()),
             Admission::Gone => bail!("Worker stopped or restarted; follow-up was not delivered."),
-            Admission::Retry | Admission::Timeout => {
-                bail!("Worker was not ready; follow-up was not delivered.")
-            }
+            Admission::Retry | Admission::Timeout => Err(self.followup_not_ready(target).await),
         }
     }
 

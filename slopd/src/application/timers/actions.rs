@@ -21,16 +21,18 @@ pub(super) async fn execute(
             if !targeted.insert(target.state_id.clone()) {
                 return Ok("Skipped: another Timer targeted this agent".into());
             }
-            Ok(if app
+            if app
                 .sessions
                 .submit_scheduled_prompt(cfg, target, &timer.prompt)
                 .await?
             {
-                "Submitted"
-            } else {
-                "Skipped: busy, down or not ready"
+                return Ok("Submitted".into());
             }
-            .into())
+            // Name a dialog: the agent waits on the user, not on its own work.
+            Ok(match app.sessions.input_hold(&target.name).await {
+                Some(dialog) => format!("Skipped: agent is waiting on {}", dialog.describe()),
+                None => "Skipped: busy, down or not ready".into(),
+            })
         }
         "worker" => {
             let prompt = cfg

@@ -28,6 +28,7 @@ mod caps;
 mod capture;
 mod config;
 mod delivery;
+mod dialogs;
 mod errands;
 pub(crate) use errands::PreparedErrand;
 mod host_metadata;

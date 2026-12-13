@@ -220,7 +220,7 @@ async fn codex_startup_banner_with_paste_enabled_waits_for_the_composer() {
         .cfg
         .cmd = Some("/usr/bin/codex --no-daemon".into());
     let target = manager.delivery_target("worker").await.unwrap();
-    assert!(target.requires_codex_composer);
+    assert_eq!(target.ui, AgentUi::Codex);
     let emu = manager.live.read().await["worker"]
         .capture
         .emu
@@ -321,6 +321,67 @@ async fn claude_folder_trust_dialog_is_never_answered_by_startup_input() {
     manager.apply_frame("worker", frame).await;
     manager.deliver(&target, "Read your task").await;
     assert_prompt_submission(&mut rx, "Read your task").await;
+}
+
+/// A Claude agent "worker", idle for a turn, showing a permission prompt (SW-459).
+async fn claude_on_permission_prompt() -> (
+    std::sync::Arc<SessionRuntime>,
+    tokio::sync::mpsc::UnboundedReceiver<QueuedInput>,
+) {
+    let session = SessionCfg {
+        name: "worker".into(),
+        cmd: Some("claude".into()),
+        ..Default::default()
+    };
+    let manager = crate::session::test_manager(Config {
+        sessions: vec![session.clone()],
+        ..Default::default()
+    });
+    let rx = install_agent_row(
+        &manager,
+        session,
+        "\x1b[?2004h\x1b[2J\x1b[H Edit file\r\n src/main.rs\r\n\r\n \
+         Do you want to make this edit to main.rs?\r\n \u{276f} 1. Yes\r\n   \
+         2. Yes, allow all edits during this session (shift+tab)\r\n   3. No\r\n\r\n \
+         Esc to cancel \u{b7} Tab to amend"
+            .as_bytes(),
+    )
+    .await;
+    manager.live.write().await.get_mut("worker").unwrap().state = State::Idle;
+    (manager, rx)
+}
+
+#[tokio::test]
+async fn claude_permission_prompt_is_never_answered_by_a_timer_or_followup() {
+    let (manager, mut rx) = claude_on_permission_prompt().await;
+    assert_eq!(
+        manager.input_hold("worker").await,
+        Some(DialogKind::Permission)
+    );
+    let identity = manager.session_cfg("worker").await.unwrap().state_id;
+    assert!(
+        !manager
+            .submit_scheduled("worker", &identity, "status?")
+            .await
+            .unwrap(),
+        "an idle agent on a dialog is not ready for a scheduled prompt"
+    );
+    let target = manager.delivery_target("worker").await.unwrap();
+    let error = tokio::time::timeout(
+        Duration::from_millis(100),
+        manager.session_operation(manager.submit_followup(&target, "status?")),
+    )
+    .await
+    .expect("commit waited for readiness under admission")
+    .unwrap_err()
+    .to_string();
+    // The sender learns what holds the worker, not only that it was not ready (SW-569).
+    assert!(error.contains("waiting on a permission prompt"), "{error}");
+    assert!(rx.try_recv().is_err(), "the dialog must receive no input");
+    assert_eq!(
+        manager.input_hold_for_identity(&identity).await,
+        Some(DialogKind::Permission)
+    );
 }
 
 #[tokio::test]
@@ -1032,7 +1093,7 @@ async fn followup_wait_allows_lifecycle_and_rejects_a_replaced_run() {
 async fn followup_commit_does_not_wait_when_readiness_is_lost() {
     let (manager, mut rx) = delivery_fixture().await;
     let mut target = manager.delivery_target("worker").await.unwrap();
-    target.requires_codex_composer = true;
+    target.ui = AgentUi::Codex;
     let result = tokio::time::timeout(
         Duration::from_millis(100),
         manager.session_operation(manager.submit_followup(&target, "retry later")),

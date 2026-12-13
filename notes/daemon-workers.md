@@ -87,9 +87,15 @@ the folder-trust dialog. Host configuration and templates are not edited.
 Claude has no launch-only form: every sandboxed launch with the Claude profile preset
 marks the project folder trusted in the profile's `.claude.json` (`profiles::trust_folder`),
 keyed on the physical path; temporary projects share the `TEMP_ROOT` entry.
-Delivery also refuses to type into a Claude choice dialog (last printed line
-"Enter to confirm"), whose Enter default would exit; it times out instead. Only that
-shape counts, so transcript text quoting the dialog never blocks input.
+Automated input (startup, auto-resume, timer prompts, follow-ups) is never typed into an
+agent selection dialog: `session/dialogs.rs` recognises Claude's permission, question,
+plan-approval and trust lists (a `❯ N.` option row with no composer row below it, or a
+confirm/select/cancel footer as the last line) and Codex's numbered `›` overlays. The paste
+would be dropped and Enter would pick the highlighted option. Delivery waits instead; a
+follow-up fails naming the dialog, a timer logs it as skipped, and an open task's view
+carries `recipient_held` so `task show` and `task wait` say why nothing moves. Transcript
+quoting a dialog has the composer below it and never holds input. SW-498 plans screen
+rules as data to replace this module.
 
 Recovery rejects a name reassigned to another identity and revokes credentials before
 adoption. Durable workers use saved configuration; one-shot workers use credential-free
