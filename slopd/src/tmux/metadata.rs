@@ -225,18 +225,33 @@ impl Tmux {
 
 // Option access.
 // Startup input not yet submitted. The text lives in a named buffer (no command-length
-// limit) and the pane option names it, so both end with the tmux server and a later run
-// of the same session never sees an earlier run's text.
+// limit) and a session option names it, so both end with the tmux server. A respawned
+// run reuses the session: every delivery outcome clears the record, so a later run sees
+// an earlier run's text only if a daemon stopped before that outcome. Buffer names carry
+// the writing daemon's instance, so startup recovery touches only a previous daemon's.
 impl Tmux {
     /// Record text a new process still has to receive. Returns the buffer naming it.
     pub(crate) async fn set_startup_input(&self, name: &str, text: &str) -> Result<String> {
-        let buffer = format!("{STARTUP_BUFFER_PREFIX}{}", uuid::Uuid::new_v4().simple());
+        let buffer = format!(
+            "{}{}",
+            self.own_startup_prefix(),
+            uuid::Uuid::new_v4().simple()
+        );
         self.load_buffer(&buffer, text.as_bytes()).await?;
         if let Err(error) = self.set_option(name, STARTUP_INPUT, &buffer).await {
             drop(self.delete_buffer(&buffer).await);
             return Err(error);
         }
         Ok(buffer)
+    }
+
+    fn own_startup_prefix(&self) -> String {
+        format!("{STARTUP_BUFFER_PREFIX}{}-", self.instance)
+    }
+
+    /// Whether this daemon process wrote the record; its own delivery task still owns it.
+    pub(crate) fn owns_startup_input(&self, buffer: &str) -> bool {
+        buffer.starts_with(&self.own_startup_prefix())
     }
 
     /// The pending startup text of a pane, with the buffer that holds it.
@@ -263,14 +278,18 @@ impl Tmux {
         drop(self.delete_buffer(buffer).await);
     }
 
-    /// Startup buffers no pane names: their pane ended while no daemon was running.
+    /// A previous daemon's startup buffers no pane names: their pane ended while no daemon
+    /// was running. This daemon's own buffers belong to its delivery tasks and are kept.
     pub(crate) async fn prune_startup_buffers(
         &self,
         keep: &std::collections::HashSet<String>,
     ) -> Result<()> {
         let names = self.run(&["list-buffers", "-F", "#{buffer_name}"]).await?;
         for buffer in names.lines().map(str::trim) {
-            if buffer.starts_with(STARTUP_BUFFER_PREFIX) && !keep.contains(buffer) {
+            if buffer.starts_with(STARTUP_BUFFER_PREFIX)
+                && !self.owns_startup_input(buffer)
+                && !keep.contains(buffer)
+            {
                 drop(self.delete_buffer(buffer).await);
             }
         }

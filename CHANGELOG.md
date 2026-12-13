@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog], and this project adheres to [Semantic Versioning].
 
+## [Unreleased]
+
+### Changed
+
+- Sandbox: Sandboxed Claude agents mark their project folder trusted in their app profile (`~/.claude.json`). Temporary projects share one entry for `/tmp/slopworld`.
+
+### Fixed
+
+- Agents: Claude workers, errands and agents with an initial prompt no longer exit at start in a folder their profile had not trusted. The startup prompt used to answer the folder-trust question with "No, exit".
+- Agents: A startup prompt that had not been submitted when `slopd` stopped is delivered after the restart. A worker spawned just before a restart used to sit idle, and its task stayed queued.
+
 ## [0.3.0] - 2026-12-06
 
 SlopWorld is now a standalone web application. The RimWorld mod is gone; 0.2.1 is its last release.

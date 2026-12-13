@@ -190,6 +190,12 @@ import skips logins, transcripts, and per-machine state. Logins, settings, skill
 plugins, prompts, and MCP servers are shared by the agents on one profile: renew a
 login once in any of them, and edits made in one apply to the others.
 
+Each sandboxed Claude launch marks its project folder trusted in the profile's
+`~/.claude.json`, so Claude skips its "Do you trust this folder?" question: the sandbox
+already limits what the agent can reach. Temporary projects share one entry for
+`/tmp/slopworld`. Startup prompts are never typed into that question or another Claude
+choice dialog; they wait for the composer instead.
+
 Conversations stay private per agent, so resume picks the agent's own conversation:
 `~/.claude/projects` for Claude, and `~/.codex/sessions`, `~/.codex/archived_sessions`
 and the thread index (`CODEX_SQLITE_HOME`) for Codex. Claude Code's auto memory lives

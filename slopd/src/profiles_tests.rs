@@ -256,3 +256,21 @@ fn a_launch_folder_is_trusted_in_the_claude_state_without_losing_other_state() {
     trust_folder_in_state(&state, "/tmp/x").unwrap_err();
     assert_eq!(std::fs::read_to_string(&state).unwrap(), "{\"projects\":");
 }
+
+#[test]
+fn trust_is_keyed_on_the_physical_folder_and_shared_by_temporary_projects() {
+    let root = crate::test_support::fixture("profile-trust-key");
+    let real = root.join("real");
+    std::fs::create_dir(&real).unwrap();
+    std::os::unix::fs::symlink(&real, root.join("link")).unwrap();
+    let real = std::fs::canonicalize(&real).unwrap();
+    let real = real.to_str().unwrap();
+    assert_eq!(trust_key(root.join("link").to_str().unwrap()), real);
+    assert_eq!(trust_key(&format!("{real}/")), real);
+    // A temporary project is covered by its root, so errands never add entries.
+    let temp = crate::paths::temp_dir("errand");
+    let temp_root = std::fs::canonicalize(crate::paths::TEMP_ROOT)
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| crate::paths::TEMP_ROOT.to_owned());
+    assert_eq!(trust_key(&temp), temp_root);
+}

@@ -69,6 +69,60 @@ async fn install_agent_row(
 }
 
 #[tokio::test]
+async fn startup_recovery_leaves_this_daemons_own_records_to_their_delivery() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let manager = crate::session::test_manager_with_socket(Config::default(), &socket.path);
+    manager.tmux.spawn_sleeping("worker", "60").await.unwrap();
+    let session = SessionCfg {
+        name: "worker".into(),
+        cmd: Some("test-agent".into()),
+        ..Default::default()
+    };
+    // Autostart during reconciliation queues an initial prompt before recovery runs.
+    let mut rx = install_agent_row(&manager, session, b"starting...").await;
+    manager
+        .queue_delivery("worker", "Initial prompt".into())
+        .await;
+    let recorded = async {
+        loop {
+            if let Some((buffer, _)) = manager.tmux.startup_input("worker").await.unwrap() {
+                return buffer;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let buffer = tokio::time::timeout(Duration::from_secs(5), recorded)
+        .await
+        .unwrap();
+    manager.resume_startup_input().await;
+    // Pruning keeps the record its own delivery still owns.
+    assert_eq!(
+        manager
+            .tmux
+            .startup_input("worker")
+            .await
+            .unwrap()
+            .map(|(buffer, _)| buffer),
+        Some(buffer)
+    );
+    let emu = manager.live.read().await["worker"]
+        .capture
+        .emu
+        .clone()
+        .unwrap();
+    let frame = {
+        let mut emu = emu.lock().unwrap();
+        emu.feed(b"\x1b[2J\x1b[H\x1b[?2004hready> ");
+        emu.render()
+    };
+    manager.apply_frame("worker", frame).await;
+    assert_prompt_submission(&mut rx, "Initial prompt").await;
+    // A second delivery would settle on the same quiet screen and submit again.
+    tokio::time::sleep(SETTLE_TIME + Duration::from_millis(500)).await;
+    assert!(rx.try_recv().is_err(), "the prompt must be submitted once");
+}
+
+#[tokio::test]
 async fn startup_input_pending_when_the_daemon_stops_is_delivered_after_restart() {
     let socket = crate::test_support::TmuxSocket::new();
     let worker = || SessionCfg {
@@ -257,16 +311,6 @@ async fn claude_folder_trust_dialog_is_never_answered_by_startup_input() {
             .await,
         Ready::Timeout
     );
-    assert_eq!(
-        manager
-            .admit_delivery(
-                &target,
-                DeliveryIntent::StartupPrompt("not into the dialog"),
-                tokio::time::Instant::now() + READY_TIMEOUT
-            )
-            .await,
-        Admission::Retry
-    );
     assert!(rx.try_recv().is_err(), "the dialog must receive no input");
     // Once the dialog is answered, the composer receives the prompt.
     let frame = {
@@ -277,6 +321,39 @@ async fn claude_folder_trust_dialog_is_never_answered_by_startup_input() {
     manager.apply_frame("worker", frame).await;
     manager.deliver(&target, "Read your task").await;
     assert_prompt_submission(&mut rx, "Read your task").await;
+}
+
+#[tokio::test]
+async fn claude_transcript_quoting_the_trust_dialog_still_accepts_input() {
+    let (manager, mut rx) = delivery_fixture().await;
+    manager
+        .live
+        .write()
+        .await
+        .get_mut("worker")
+        .unwrap()
+        .cfg
+        .cmd = Some("claude".into());
+    let target = manager.delivery_target("worker").await.unwrap();
+    let emu = manager.live.read().await["worker"]
+        .capture
+        .emu
+        .clone()
+        .unwrap();
+    // An agent reading this code or its card shows the dialog's words above its composer.
+    let frame = {
+        let mut emu = emu.lock().unwrap();
+        emu.feed(
+            "\x1b[2J\x1b[H\u{25cf} Read delivery.rs:\r\n  \"Yes, I trust this folder\"\r\n  \
+             \"Is this a project you created or one you trust\"\r\n  \
+             Enter to confirm \u{b7} Esc to cancel\r\n\r\n\u{276f} \r\n  ? for shortcuts"
+                .as_bytes(),
+        );
+        emu.render()
+    };
+    manager.apply_frame("worker", frame).await;
+    manager.deliver(&target, "Next step").await;
+    assert_prompt_submission(&mut rx, "Next step").await;
 }
 
 #[tokio::test]

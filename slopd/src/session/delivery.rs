@@ -101,25 +101,20 @@ impl DeliveryTarget {
     }
 }
 
-/// A Claude selection dialog: the folder-trust question, or any choice list whose last
-/// printed line is its confirmation footer. Transcript text sits above the composer, so
-/// matching the footer only on the last line keeps a quoted footer from blocking input.
+/// A Claude selection dialog: the folder-trust question, onboarding or any other choice
+/// list ends with its confirmation footer as the last printed line, where the composer's
+/// own rows sit otherwise. Only that shape counts: transcript text above the composer,
+/// even text quoting the trust question, must never block input.
 fn claude_dialog_shown(lines: impl Iterator<Item = String>) -> bool {
-    let mut last = String::new();
-    for line in lines {
-        if line.contains("Yes, I trust this folder")
-            || line.contains("Is this a project you created or one you trust")
-        {
-            return true;
-        }
-        if !line.trim().is_empty() {
-            last = line;
-        }
-    }
-    last.to_lowercase().contains("enter to confirm")
+    lines
+        .filter(|line| !line.trim().is_empty())
+        .last()
+        .is_some_and(|last| last.to_lowercase().contains("enter to confirm"))
 }
 
-/// The agent executable's file name, as the template's command line names it.
+/// The agent executable's file name, as the template's command line names it. A wrapper
+/// (`env X=1 claude`, `npx @anthropic-ai/claude-code`) names another program and gets no
+/// agent-specific readiness guard, as for Codex.
 fn agent_executable(cfg: &Config, session: &SessionCfg) -> Option<String> {
     crate::sandbox::shell_split(&cfg.command_of(session))
         .ok()?
@@ -337,7 +332,8 @@ impl SessionRuntime {
 
     /// Startup only, after adoption and before requests: resume startup text a previous
     /// daemon recorded for a surviving pane and never submitted, with a fresh deadline.
-    /// Buffers no live pane names are removed.
+    /// Records this daemon wrote are skipped: their delivery task is still running.
+    /// A previous daemon's buffers no live pane names are removed.
     pub(crate) async fn resume_startup_input(self: &Arc<Self>) {
         let names = self.live.read().await.keys().cloned().collect::<Vec<_>>();
         let mut kept = std::collections::HashSet::new();
@@ -354,6 +350,10 @@ impl SessionRuntime {
                 }
             };
             let (buffer, text) = recorded;
+            // Autostart during reconciliation already records and delivers its own input.
+            if self.tmux.owns_startup_input(&buffer) {
+                continue;
+            }
             kept.insert(buffer.clone());
             let Some(target) = self
                 .delivery_target(&name)

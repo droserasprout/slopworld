@@ -226,7 +226,25 @@ pub(crate) fn trust_folder(
         return Ok(());
     };
     let state = path_in(&dir("claude", name_of(s))?, &host)?;
-    trust_folder_in_state(&state, folder)
+    trust_folder_in_state(&state, &trust_key(folder))
+}
+
+/// The folder Claude checks. It keys trust on its physical working directory, so resolve
+/// links and trailing slashes. Temporary projects share one entry for their root (parents
+/// count): one write in total, where an entry per errand would grow the file forever.
+fn trust_key(folder: &str) -> String {
+    let physical = |path: &str| {
+        std::fs::canonicalize(path)
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| path.trim_end_matches('/').to_owned())
+    };
+    let folder = physical(folder);
+    let temp_root = physical(crate::paths::TEMP_ROOT);
+    if Path::new(&folder).starts_with(&temp_root) {
+        temp_root
+    } else {
+        folder
+    }
 }
 
 /// Set `projects[folder].hasTrustDialogAccepted` unless the folder or a parent is trusted.

@@ -58,6 +58,8 @@ pub struct Tmux {
     verbatim_paste: Arc<tokio::sync::OnceCell<bool>>,
     commands: Arc<commands::CommandClient>,
     terminal_colors: Arc<tokio::sync::Mutex<Option<TerminalColors>>>,
+    /// Names this daemon process's startup-input records apart from a previous daemon's.
+    instance: Arc<str>,
     #[cfg(test)]
     faults: Arc<faults::TestFaults>,
 }
@@ -132,6 +134,7 @@ impl Tmux {
             verbatim_paste: Arc::default(),
             commands: Arc::default(),
             terminal_colors: Arc::default(),
+            instance: uuid::Uuid::new_v4().simple().to_string().into(),
             #[cfg(test)]
             faults: Arc::default(),
         }
